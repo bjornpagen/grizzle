@@ -35,6 +35,7 @@ import Grizzle.Logical.Sql
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Claim
+import Grizzle.Logical.KeyedGroups
 import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
 import Grizzle.Refusal
@@ -720,6 +721,7 @@ failing "integerLessThanNat 5 False 2"
 clusterInRegion : Cluster 2
 clusterInRegion = Alone 1
 
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:compiler/test/plan/src/PlanSearchTest.idr
 -- bug B23 (control innerBounds): a cross edge counted as a fence's boundary edge, so an antijoin's whole inner side in a
 -- wide region of two components (qti-pie's bnd2) was materialized, its seeks dropped, and no plan of it started
 -- anywhere (GZ0920); a cross edge applies nothing, so no Applies of it exists and it bounds no cluster.
@@ -737,6 +739,17 @@ innerBounds = MkBounding (InnerEdge (MkSide 0 noRels) (MkSide 1 noRels) (MkPredR
 =======
 innerBounds = MkBounding (InnerEdge (MkSide 0 noRels) (MkSide 1 noRels) (MkPredRef 0 (MkSpell [] (\_, _ => Done (ELit (LitBool True))))) NoEquiKeys) %search
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/PlanSearchTest.idr
+=======
+-- bug B23 (control impliedDrops): a pin of a keyed aggregation's region dropped on sight, without the proof that the
+-- test's own binding of a group key implies it, so its aggregation could read groups the test never binds (KeyedGroups);
+-- a pin is dropped only with the proof that `implied` holds of it.
+failing "Mismatch between: True and False"
+  droppedOnSight : PinSplit {r = R0} {out = []} (\_ => False) [EParam "pin" TyBool]
+  droppedOnSight = DropsPin (EParam "pin" TyBool) Refl NoPins
+
+impliedDrops : PinSplit {r = R0} {out = []} (\_ => True) [EParam "pin" TyBool]
+impliedDrops = DropsPin (EParam "pin" TyBool) Refl NoPins
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/plan/test/src/PlanSearchTest.idr
 
 main : IO ()
 main = do

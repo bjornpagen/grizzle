@@ -85,6 +85,7 @@ import Grizzle.Check.Schema.SetWise
 import Grizzle.Check.Reads
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+import Grizzle.Logical.KeyedGroups
 import Grizzle.Logical.Write
 import Grizzle.Logical.Program
 import Grizzle.Logical.Scan
@@ -2229,10 +2230,17 @@ finishRegion env renv cenv target (MkTypedRegion out ratoms bs cs th) = case low
          OverRegion items => buildHead env renv' cenv out atoms (concat bs ++ cs) target items
          OverRow b pb djs marks items => case markedOf b marks of
            MkHeadingOf bm =>
-             let cur = foldl applyCorrelation (mkJoin b atoms (concat bs ++ cs) pb BagHead) (map (letsCorrelation t) djs) in
-             andThen (markChain env b cur (letsMarks t marks)) (\curM =>
-               mapOutcome (\(MkSetOut hd body) => MkSetOut hd (MkSetRel (mkLet curM body.setRel) body.isSet))
-                 (buildHead env (bm :: renv') cenv (bm :: cenv) (AtomsSnoc AtomsNil (AtomLet bm (MkLetIx 0 Refl))) [] target items)))
+             -- each test over an aggregation's value its conjuncts key, its aggregation bound around the region at
+             -- those keys alone (KeyedGroups.keyedTests)
+             case keyedTests (mkJoin b atoms (concat bs ++ cs) pb BagHead)
+                    (map (\(MkCorrelation k h inner) => (k, MkInner h inner)) (map (letsCorrelation t) djs)) of
+               GroupedByOuterRow => refuse env (NotImplemented ExistenceOverOuterKeyedGroups)
+               TestsKeyed (MkKeyed renv2 hs binding tests) =>
+                 let cur = foldl applyCorrelation binding (map (\(k, MkInner h inner) => MkCorrelation k h inner) tests) in
+                 andThen (markChain env b cur (letsMarks (thinTrans t (hoistThin hs)) marks)) (\curM =>
+                   mapOutcome (\(MkSetOut hd body) =>
+                                 MkSetOut hd (MkSetRel (wrapHoist hs (mkLet curM body.setRel)) (trans (wrapHoistRows hs (mkLet curM body.setRel)) body.isSet)))
+                     (buildHead env (bm :: renv2) cenv (bm :: cenv) (AtomsSnoc AtomsNil (AtomLet bm (MkLetIx 0 Refl))) [] target items)))
 
 ||| A callee's typed arm as its reader reads it: its head's terms at the callee's heading `hq`. A callee whose head states
 ||| a mark is bound as a set, never placed (bindsOf), so no arm holds one.
@@ -2339,6 +2347,7 @@ data Unfolded : CheckedSchema -> Type where
 -- its arguments, or a derived relation's rules.
 data Tested : CheckedSchema -> Type where
   TestsQuery : Name -> List ArgumentDesc -> List RowsArgumentDesc -> Tested s
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Program.idr
 <<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -2365,14 +2374,25 @@ testedName (TestsDerived n _ _) = n
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 =======
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+  ||| A derived relation's rules at a heading (its declared one, or its group keys' alone: groupKeyed).
+  TestsDerived : Name -> Decl (envOf s) KRelation -> Heading (rosterOf (envOf s)) -> NonEmpty RuleDesc -> Tested s
+
+testedName : Tested s -> Name
+testedName (TestsQuery q _ _) = q
+testedName (TestsDerived n _ _ _) = n
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/ir/src/Grizzle/Check/Program.idr
 
 -- Whether a definition's or a query's rules aggregate: their rows are no rule's to unfold into another.
 aggregatingArms : NonEmpty RuleDesc -> Bool
 aggregatingArms arms = any (\a => isAggregating (neToList a.projection)) (neToList arms)
 
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Program.idr
 <<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/ir/src/Grizzle/Check/Program.idr
 ||| An aggregating rule's group keys, its heads of no aggregate: Missing when it has none, a rule of one group (there
 ||| even over no row).
 groupKeys : RuleDesc -> Lookup (NonEmpty ProjectedDesc)
@@ -2422,12 +2442,23 @@ groupKeyed {s} d reads (MkNonEmpty a as) = case (keyed a, keyedAll as) of
         HeadingOk h _ => Found h
         AttributeTwice _ => Missing
 
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Program.idr
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 =======
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+||| The group keys of an aggregating relation's rules a test's bindings (`reads`) do not bind, each once: a rule of no
+||| key binds none (one group, over every row).
+unboundKeys : NonEmpty RuleDesc -> List String -> List String
+unboundKeys arms reads =
+  nub (concatMap (\rule => case groupKeys rule of
+                    Found ks => filter (\k => not (elem k reads)) (map (\(MkProjected n _) => nameText n) (neToList ks))
+                    Missing => []) (neToList arms))
+
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/ir/src/Grizzle/Check/Program.idr
 unfoldedIndex : Unfolded s -> Nat
 unfoldedIndex (ByQuery b) = b.index
 unfoldedIndex (ByDerived d) = d.index
@@ -3000,6 +3031,7 @@ mutual
   innerAt fuel at renv cenv b src bindings = case src of
     SourceQuery q bs rs => testedThrough fuel at renv cenv b (TestsQuery q bs rs) bindings
     SourceRelation n => case derivedRules at n of
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Program.idr
 <<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -3016,6 +3048,18 @@ mutual
 =======
       Found (d, arms) => testedThrough fuel at renv cenv b (TestsDerived n d arms) bindings
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+      -- an aggregating relation read by its group keys alone is its rules' bodies under those keys (groupKeyed)
+      Found (d, arms) => case (aggregatingArms arms, groupKeyed d (map (\(MkBinding a _) => a.text) bindings) arms) of
+        (True, Found (hk, keyArms)) => testedThrough fuel at renv cenv b (TestsDerived n d hk keyArms) bindings
+        -- one that reads an aggregate's value is read at its keys alone (KeyedGroups), each bound by the test
+        (True, Missing) => case unboundKeys arms (map (\(MkBinding a _) => a.text) bindings) of
+          (u :: us) => andThen (gatherAll attrName (u :: us)) (\ns => case ns of
+            (x :: xs) => refuse at (NotImplemented (ProbeGroupKeyUnbound (declName (envOf s) d) (MkNonEmpty (Authored x) (map Authored xs))))
+            [] => testedThrough fuel at renv cenv b (TestsDerived n d (heading (envOf s) d) arms) bindings)
+          [] => testedThrough fuel at renv cenv b (TestsDerived n d (heading (envOf s) d) arms) bindings
+        _ => testedThrough fuel at renv cenv b (TestsDerived n d (heading (envOf s) d) arms) bindings
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/ir/src/Grizzle/Check/Program.idr
       Missing => innerAtom at renv cenv b src bindings
     _ => innerAtom at renv cenv b src bindings
 
@@ -3065,6 +3109,7 @@ mutual
     where
       testedAggregates : Tested s -> Bool
       testedAggregates (TestsQuery q _ _) = setBoundQuery at q
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Program.idr
 <<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -3092,19 +3137,26 @@ mutual
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 =======
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+      testedAggregates (TestsDerived _ _ _ arms) = aggregatingArms arms
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/ir/src/Grizzle/Check/Program.idr
       -- the arms' rows as a set: a query's bound to its arguments, a derived relation's its rules' union
       testedSet : (Env s) -> Tested s -> List String -> Outcome (SetOut renv (b :: cenv))
       testedSet src (TestsQuery q bs rs) reads =
         boundSet fuel src renv (b :: cenv) q bs rs (\v => not (null (anyAtomReads v) && null (outerReads v))) reads
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Program.idr
 <<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/ir/src/Grizzle/Check/Program.idr
       testedSet src (TestsDerived _ d _ arms) _ = derivedSet fuel src renv (b :: cenv) d arms []
       -- the callee typed at its own nodes: a query checked against the test's binding, a derived relation projecting
       -- every attribute the bindings name
       testedCallee : (Env s) -> Tested s -> List String -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
       testedCallee src (TestsQuery q bs rs) reads = queryCallee fuel [] src renv q bs rs (\v => not (null (outerReads v))) reads
       testedCallee src (TestsDerived n d hq arms) reads = derivedCallee fuel [] src renv n d hq arms reads
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Program.idr
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
@@ -3126,6 +3178,8 @@ mutual
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 =======
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/ir/src/Grizzle/Check/Program.idr
 
   -- A disjunct as an arm of its disjunction's union under the current row: the one row where its predicates hold,
   -- under the semijoin or antijoin of each of its tests over the test's inner side.
@@ -3455,6 +3509,7 @@ mutual
   calleeOf (S fuel) visited at renv rule (ByQuery b) =
     queryCallee fuel visited at renv b.query b.scalars b.rowsArgs (\v => not (null (atomReads b.index v) && null (outerReads v)))
       (ruleReadsOfAtom b.index rule)
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Program.idr
 <<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -3476,15 +3531,20 @@ mutual
 =======
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   calleeOf (S fuel) visited at renv rule (ByDerived d) = derivedCallee fuel visited at renv d.relation d.decl d.arms (ruleReadsOfAtom d.index rule)
+=======
+  calleeOf (S fuel) visited at renv rule (ByDerived d) = derivedCallee fuel visited at renv d.relation d.decl (heading (envOf s) d.decl) d.arms (ruleReadsOfAtom d.index rule)
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/ir/src/Grizzle/Check/Program.idr
 
-  ||| A derived relation's definition at the source reading it, typed at its own node (derivedEnv) at its declared
-  ||| heading, every attribute `reads` names one it projects. A relation in `visited` (the chain being placed) reads
+  ||| A derived relation's definition at the source reading it, typed at its own node (derivedEnv) at heading `hq` (its declared
+  ||| one, or its group keys' alone: groupKeyed), every attribute `reads` names one it projects. A relation in `visited` (the chain being placed) reads
   ||| itself; its arms are typed with `fuel`, its caller's less one.
   derivedCallee : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List String) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
-               -> Name -> Decl (envOf s) KRelation -> NonEmpty RuleDesc -> (reads : List String) -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
-  derivedCallee fuel visited at renv n d arms reads =
+               -> Name -> Decl (envOf s) KRelation -> (hq : Heading (rosterOf (envOf s))) -> NonEmpty RuleDesc -> (reads : List String)
+               -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
+  derivedCallee fuel visited at renv n d hq arms reads =
     let q = nameText n
         projected = map (\(MkProjected p _) => p.text) (neToList arms.neHead.projection)
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Program.idr
         name = declName (envOf s) d
         hq = heading (envOf s) d in
 <<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
@@ -3494,6 +3554,9 @@ mutual
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 =======
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+        name = declName (envOf s) d in
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/ir/src/Grizzle/Check/Program.idr
     if elem q visited then refuse at (BoundQueryRefused n ReadsItself)
     else case filter (\a => not (elem a projected)) reads of
       (a :: _) => refuse at (UnknownAttribute (MkQualName (MkSchemaName (envLayer at)) q) a NoNearest)

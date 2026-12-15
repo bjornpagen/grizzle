@@ -1842,7 +1842,11 @@ mutual
 
   statementProblems : Tele (FencePlan {r} ip) k -> List (ArmName, PlanPart {r} ip)
   statementProblems Lin = []
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:compiler/src/Grizzle/Plan/Node.idr
   statementProblems (fs :< MkFencePlan (MkFence _ nm (StatementBody _ (MkPlanEntry node shared)) _) _) =
+=======
+  statementProblems (fs :< MkFencePlan (MkFence _ nm (StatementBody (MkPlanEntry node shared)) _) _) =
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/plan/src/Grizzle/Plan/Node.idr
     statementProblems fs ++ map (\(a, p) => (under nm a, p)) (planParts node shared)
   statementProblems (fs :< MkFencePlan (MkFence _ _ (RegionBody _ _) _) _) = statementProblems fs
 

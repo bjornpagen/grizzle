@@ -919,9 +919,12 @@ data Unimplemented : Type where
   ||| A derived parent an aggregating arm of whose definition the probe binds by only part of its group key, naming the
   ||| group key columns no pair binds: the probe would read every group of the bound part, not one keyed group.
   ProbeGroupKeyUnbound : (relation : QualName) -> (unbound : NonEmpty AttrName) -> Unimplemented
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:compiler/src/Grizzle/Refusal.idr
   ||| A derived parent losing rows otherwise than by an insert into a relation one region tests under an antijoin of an
   ||| arm of its definition (a removal or an update of a relation it reads, a test below an aggregation), or a derived
   ||| child gaining rows otherwise than by an insert (Plan.Catalogue derivedLeavers).
+=======
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/core/src/Grizzle/Refusal.idr
   ProbeDerivedRowsOtherwise : Unimplemented
   ||| A tuple constraint over a derived relation whose rows a write makes arrive otherwise than by an insert into a
   ||| relation its definition reads positively: an update, a deletion under an antijoin, a change below an aggregation.
@@ -964,6 +967,9 @@ data Unimplemented : Type where
   ExistenceOverSetHead : Unimplemented
   ExistenceOverOtherTerm : Unimplemented
   ExistenceBeyondOneRegion : Unimplemented
+  ||| An existence test over an aggregation that binds its group keys by the outer row's columns: a group per outer row,
+  ||| which a grouped lateral fence (one keyed group read per outer row) is to read (Logical.KeyedGroups).
+  ExistenceOverOuterKeyedGroups : Unimplemented
   LetBindingPlanned : Unimplemented
   LetBindingRows : Unimplemented
   CallRead : (function : String) -> Unimplemented

@@ -155,7 +155,7 @@ problemFacts pp =
                  pp.fenceCount (scansOf pp.top.region pp.top.plan) pp.top.rows
 
 planFacts : PlanEntry {r} ip h -> List ProblemFacts
-planFacts e = concatMap (\(_, p) => case p of { ProblemPart pp => [problemFacts pp]; RowPart _ => [] }) (problemsOf e.node)
+planFacts e = concatMap (\(_, p) => case p of { ProblemPart pp => [problemFacts pp]; RowPart _ => []; SharedPart _ _ _ => [] }) (entryProblems e)
 
 ||| One size a fence's work counts in (Plan.Node.Degree), named by what it reads: a scan's relation, its index (the
 ||| plan's name for it, `whole` for a read of the relation whole) and the index columns its probe binds (its prefix);
@@ -1339,14 +1339,30 @@ derivedLeaversChecks (MkPlannedReads _ _ ws) =
 -- Review); finishGroups antijoins SweepPending, two arms each holding an antijoin of its own (den's sweeps); claimTasks
 -- antijoins PausedKind, a list of values (PauseKinds) joined to Paused (Pausing under an antijoin of Resumption, den's
 -- pause guard); claimRoots antijoins PausedRoot, Root joined to a list of values (RootTargets) and Paused; claimNone
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:compiler/test/plan/src/CatalogueTest.idr
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
 -- antijoins PausedNone over a list of no values. A list of values is read as its literal rows, never by its name; a one-row list, a write's as a read's (every write term optimized, Plan.Catalogue.WriteTerm), as the literals ConstantRow detaches (claimTasks seeks Pausing at 'sweeps' and compares its row's kind with 'sweep'). The
 =======
 -- antijoins PausedNone over a list of no values; spendNone antijoins the aggregate Spent by its group keys alone. A list of values is read as its literal rows, never by its name. The
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
+=======
+-- antijoins PausedNone over a list of no values; spendNone antijoins the aggregate Spent by its group keys alone. A list of values is read as its literal rows, never by its name. The
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/plan/test/src/CatalogueTest.idr
 -- read freeRoots tests PausedRoot under an ordered limit: its one-row values list is detached into literals (Opt's
 -- ConstantRow), so Root and Pausing meet by no predicate inside the test and are crossed there. Every statement reads no
 -- derived relation's table, lays no statement fence, scans nothing, and seeks each relation it reads by the index named.
+||| The occurrences of `pat` in `s`, overlapping ones each counted.
+countOf : String -> String -> Nat
+countOf pat s = go (unpack s)
+  where
+    go : List Char -> Nat
+    go [] = 0
+    go cs@(_ :: rest) = (if isPrefixOf (unpack pat) cs then 1 else 0) + go rest
+
+||| A shared test's CTE as its statement prints it (Plan.Project's sharedCtes).
+sharedCte : String
+sharedCte = " AS MATERIALIZED (SELECT 1 FROM ("
+
 derivedWriteChecks : Planned -> List String
 derivedWriteChecks (MkPlannedReads rs _ ws) =
   concatMap (\(w, ixs) => case filter (\(n, _) => isSuffixOf w n) ws of
@@ -1361,13 +1377,13 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
             , ("claimByRoot", ["Root__pkey", "Pausing__pkey", "Resumption__pkey"])
             , ("spendNone", ["Root__pkey", "AttemptEnd__how__root__task__idx", "Requeue__pkey"]) ]
   -- a test reading no row of its binding over several relations (PausedKind by a literal kind, PausedRoot by the root
-  -- parameter): its closed inner side planned as its own statement, tested once as an InitPlan over its sublink fence,
-  -- `NOT EXISTS (SELECT 1 FROM (<its statement> OFFSET 0) AS q_k)`, advised under q_k and its subquery NO_GATHER under
-  -- exists_<n>
+  -- parameter): its closed inner side planned as its own statement, a shared test laid once at the statement's top,
+  -- `q_k AS MATERIALIZED (SELECT 1 FROM (<its statement> OFFSET 0) AS q_b LIMIT 1)`, tested as an InitPlan
+  -- `NOT EXISTS (SELECT 1 FROM q_k)`, its CTE scan NO_GATHER under exists_<n>
   ++ concatMap (\w => case filter (\(n, _) => isSuffixOf w n) ws of
                         [(_, sts)] => let sql = concat sts in
-                          (if isInfixOf "NOT EXISTS (SELECT 1 FROM (SELECT " sql && isInfixOf " OFFSET 0) AS q__" sql then []
-                           else [w ++ " does not test its closed side over a sublink fence: " ++ show sts])
+                          (if isInfixOf "NOT EXISTS (SELECT 1 FROM q__" sql && countOf sharedCte sql == 1 then []
+                           else [w ++ " does not test its closed side as one shared test: " ++ show sts])
                           ++ (if isInfixOf "@exists_" sql then [] else [w ++ "'s sublink is not advised under its exists_<n>: " ++ show sts])
                         _ => [])
                ["claimLit", "claimByRoot", "spendNone"]
@@ -1387,6 +1403,7 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
         _ => ["freeRoots is not planned once: " ++ show (map (.name) rs)])
   -- heldRoots: putAdvanced's shape, a disjunction of a predicate and tests over two closed unions (Held, Spoken: a
   -- derived relation of two rules each, by the read's parameter), each union planned once as a statement of its own
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:compiler/test/plan/src/CatalogueTest.idr
   -- (its arms' UNION) and tested over its sublink fence, every arm sought by its key
   ++ (case filter (\rg => rg.name == "heldRoots") rs of
         [rg] => checks "heldRoots" (rg.sql ++ rg.advice) ["Root__pkey", "Pausing__pkey", "Resumption__pkey"]
@@ -1394,6 +1411,28 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
                       else ["heldRoots does not test its closed unions over sublink fences: " ++ rg.sql])
                   ++ map (\o => "heldRoots reads by no bound seek: " ++ o) (filter (\o => isPrefixOf "own " o && not (seekBound o)) rg.occurrences)
         _ => ["heldRoots is not planned once: " ++ show (map (.name) rs)])
+=======
+  -- (its arms' UNION ALL: an existence test reads the first row any arm holds, no sort or hash over the union), one
+  -- shared test laid once at the statement's top however many of the disjunction's arms test it
+  -- (Held is tested in two: a copy per arm would be planned twice, its second copy renamed by PostgreSQL and planned
+  -- unadvised), each of its three tests an InitPlan over the one CTE, every arm sought by its key
+  ++ (case filter (\rg => rg.name == "heldRoots") rs of
+        [rg] => checks "heldRoots" (rg.sql ++ rg.advice) ["Root__pkey", "Pausing__pkey", "Resumption__pkey"]
+                  ++ (if countOf sharedCte rg.sql == 2 && countOf "EXISTS (SELECT 1 FROM q__" rg.sql == 3 && countOf "\"Shop\".\"Pausing\" AS g__" rg.sql == 2
+                         && countOf "\"Shop\".\"Resumption\" AS g__" rg.sql == 2 && not (isInfixOf " UNION SELECT " rg.sql) && countOf "@exists_" rg.advice == 3 then []
+                      else ["heldRoots does not test each closed union once, as one shared test: " ++ rg.sql])
+                  ++ map (\o => "heldRoots reads by no bound seek: " ++ o) (filter (\o => isPrefixOf "own " o && not (seekBound o)) rg.occurrences)
+        _ => ["heldRoots is not planned once: " ++ show (map (.name) rs)])
+  -- heldRow: a rule of no relation (the parameter alone) tested by the closed union Held: one row under its shared test,
+  -- `SELECT $1 ... WHERE EXISTS (SELECT 1 FROM q_n)` with q_n the one CTE over Held's UNION ALL, its probe the InitPlan
+  -- exists_1. A closed side read through a fence had no fence to stand in a row of no relation, so this was refused.
+  ++ (case filter (\rg => rg.name == "heldRow") rs of
+        [rg] => checks "heldRow" (rg.sql ++ rg.advice) ["Pausing__pkey", "Resumption__pkey"]
+                  ++ (if countOf sharedCte rg.sql == 1 && countOf "EXISTS (SELECT 1 FROM q__" rg.sql == 1 && isInfixOf " UNION ALL " rg.sql
+                         && not (isInfixOf "\"Shop\".\"Root\"" rg.sql) && countOf "@exists_1)" rg.advice == 1 then []
+                      else ["heldRow is not one row under its shared test: " ++ rg.sql ++ " advice " ++ rg.advice])
+        _ => ["heldRow is not planned once: " ++ show (map (.name) rs)])
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/plan/test/src/CatalogueTest.idr
   ++ (case filter (\(n, _) => isSuffixOf "claimTasks" n) ws of
         [(_, sts)] => if isInfixOf "g__1.\"target\" = E'sweeps'::text" (concat sts) && isInfixOf "E'sweep'::text = g__0.\"kind\"" (concat sts)
                            && not (isInfixOf "PauseKinds" (concat sts)) then []
@@ -1412,10 +1451,26 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
     checks : String -> String -> List String -> List String
     checks w sql ixs =
       concatMap (\d => if isInfixOf ("\"Shop\".\"" ++ d ++ "\"") sql then [w ++ " reads a table of derived " ++ d ++ ": " ++ sql] else []) derivedNames
-      ++ (if isInfixOf "MATERIALIZED" sql then [w ++ " lays a statement fence: " ++ sql] else [])
+      ++ (if countOf "MATERIALIZED" sql /= countOf sharedCte sql then [w ++ " lays a statement fence: " ++ sql] else [])
       ++ (if isInfixOf "SEQ_SCAN(" sql then [w ++ " scans: " ++ sql] else [])
       ++ (if w /= "freeRoots" && w /= "heldRoots" && not (isNil (unseeked sql)) then [w ++ " reads " ++ show (unseeked sql) ++ " by no seek: " ++ sql] else [])
       ++ concatMap (\ix => if isInfixOf ("\"Shop\".\"" ++ ix ++ "\")") sql then [] else [w ++ " is not advised " ++ ix ++ "'s seek: " ++ sql]) ixs
+
+-- The keyed-groups case (lower's keyed-groups.desc, its golden lower-qti's): spendOver tests the aggregate Spent (a count
+-- of AttemptEnd ⋈ Requeue by root and task) by its value through the query overSpent, both group keys bound by its
+-- parameters: its one group, Spent's body sought by the parameters through AttemptEnd's (how, root, task) index,
+-- aggregated and tested once, no table of Spent read and AttemptEnd never read whole.
+keyedGroupChecks : Planned -> List String
+keyedGroupChecks (MkPlannedReads _ _ ws) =
+  concatMap (\w => case filter (\(n, _) => isSuffixOf w n) ws of
+                     [(_, sts)] => let sql = concat sts in
+                       (if isInfixOf "count(" sql && isInfixOf "GROUP BY" sql then [] else [w ++ " computes no group of Spent: " ++ sql])
+                       ++ (if isInfixOf "\"Shop\".\"Spent\"" sql then [w ++ " reads a table of derived Spent: " ++ sql] else [])
+                       ++ (if isInfixOf "\"Shop\".\"AttemptEnd__how__root__task__idx\"" sql then [] else [w ++ " seeks AttemptEnd by no index prefix: " ++ sql])
+                       ++ (if isInfixOf "SEQ_SCAN(g" sql && isInfixOf "AttemptEnd\" AS g" sql && not (isInfixOf "\"Shop\".\"AttemptEnd__how__root__task__idx\")" sql)
+                             then [w ++ " reads AttemptEnd whole: " ++ sql] else [])
+                     _ => [w ++ " is not planned once: " ++ show (map fst ws)])
+            ["spendOver"]
 
 -- The read-back of write `w` reads Entry (`reads`) or does not: the semijoin stands where the write's call wrote a
 -- relation the inclusion's sides read before it, and is a read of EntryOwner alone where it wrote neither.
@@ -1468,6 +1523,7 @@ letTestedChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "tagged
 markedChecks : Planned -> List String
 markedChecks (MkPlannedReads rs _ _) =
   mark "ownedMark" 1 ++ mark "unblockedMark" 1 ++ mark "twoMarks" 3
+  ++ closedMark "anyHeld"
   ++ exact "ownedMark" "CASE WHEN EXISTS (SELECT 1 FROM \"Owned\".\"EntryOwner\" AS g__1 WHERE g__1.\"identifier\" = g__0.\"identifier\" OFFSET 0) THEN true ELSE false END AS \"owned\""
   ++ exact "unblockedMark" "CASE WHEN NOT EXISTS (SELECT 1 FROM \"Owned\".\"Blocked\" AS g__1 WHERE g__1.\"identifier\" = g__0.\"identifier\" OFFSET 0) THEN g__0.\"flagged\" ELSE false END AS \"open\""
   where
@@ -1494,6 +1550,22 @@ markedChecks (MkPlannedReads rs _ _) =
     -- the relations a problem scans
     scanned : ProblemFacts -> List String
     scanned p = map (\s : ScanFacts => s.relation) p.scans
+
+    -- a closed mark (heldOf, a union of two rules of two relations each, tested by parameters alone): its statement's
+    -- shared test, `q_f AS MATERIALIZED (SELECT 1 FROM (<the union, UNION ALL> OFFSET 0) AS q_b LIMIT 1)`, read by the
+    -- mark `EXISTS (SELECT 1 FROM q_f)`, an InitPlan exists_1 advised NO_GATHER of q_f, its arms' relations advised under
+    -- their own plans, Entry alone in the read's own problem
+    closedMark : String -> List String
+    closedMark suffix = case filter (\rg => isSuffixOf suffix rg.name) rs of
+      [rg] =>
+        (if isInfixOf "CASE WHEN EXISTS (SELECT 1 FROM q__" rg.sql && countOf sharedCte rg.sql == 1 && isInfixOf " UNION ALL " rg.sql && not (isInfixOf " UNION SELECT " rg.sql) then []
+         else [suffix ++ ": does not mark by its union's shared test: " ++ rg.sql])
+        ++ (if isInfixOf "EXISTS" (whereOf rg.sql) then [suffix ++ ": tests in its WHERE: " ++ rg.sql] else [])
+        ++ (if any (\i => isPrefixOf "NO_GATHER(q__" i && isInfixOf "@exists_1)" i) rg.items then []
+            else [suffix ++ ": its shared test is not advised under exists_1: " ++ rg.advice])
+        ++ (if any (\i => isPrefixOf "INDEX_SCAN(" i && isInfixOf "@q__" i) rg.items then []
+            else [suffix ++ ": its union's relations are not advised: " ++ rg.advice])
+      _ => [suffix ++ " is not planned once: " ++ show (map (.name) rs)]
 
     -- 1 .. n
     marksBelow : Nat -> List Nat
@@ -2468,10 +2540,17 @@ catalogueFailures = do
   dw <- (fixtureFailures pg) "../lower/fixtures/derived-write.desc" derivedWriteChecks
 =======
   dw <- (fixtureFailures pg) "../../lower/test/fixtures/derived-write.desc" derivedWriteChecks
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:compiler/test/plan/src/CatalogueTest.idr
   -- a derived parent losing rows by inserts under its antijoin: the children of the scored docs probed from the
   -- call's rows by key, tested against both arms of the parent (lane R4-LEAVER)
   dw <- map (dw ++) ((fixtureFailures pg) "../../lower/test/fixtures/derived-leavers.desc" derivedLeaversChecks)
 >>>>>>> e94a921f5cd270aff3d6f051250f5678b1f1f60e:compiler/plan/test/src/CatalogueTest.idr
+=======
+  -- tests over an aggregation's value its conjuncts key (KeyedGroups): its groups read at those keys alone
+  kg <- (fixtureFailures pg) "../../lower/test/fixtures/keyed-groups.desc" keyedGroupChecks
+  ku <- (refusedExactly pg) "fixtures/keyed-groups-unbound.desc" ["binds by only part of its group key"] []
+  ko <- (refusedExactly pg) "fixtures/keyed-groups-outer.desc" ["an aggregation whose group keys the outer row binds"] []
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/plan/test/src/CatalogueTest.idr
   -- a program union whose arms mix a placed query and a relation, read directly or as a derived relation's rules
   pu <- (fixtureFailures pg) "fixtures/program-union.desc" programUnionChecks
   -- an existence test whose inner side is itself a tested query: a nested test, its let the let's fence
@@ -2555,4 +2634,8 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:compiler/test/plan/src/CatalogueTest.idr
   pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+=======
+  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ mk ++ ds ++ dw ++ kg ++ ku ++ ko ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/plan/test/src/CatalogueTest.idr

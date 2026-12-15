@@ -36,6 +36,7 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	self-equality-kept pin-uncollapsed leavers-none-dropped)
 =======
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225
 <<<<<<< 0fa90faebf324ea70ea6a084f6f9dedadd894b37
 <<<<<<< 50b77f245b161fb2431ecd152085512371058c21
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
@@ -79,6 +80,9 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 =======
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned fenced-let-inlined)
 >>>>>>> 9f17a85ea03322119a2053ef6eb0823753b25715
+=======
+	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned group-keys-ignored union-side-unplanned lay-per-arm pin-dropped-unproven groups-whole)
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -351,6 +355,19 @@ mutate_leavers-none-dropped() {
 	edit "$1/compiler/analysis/src/Grizzle/Analysis/Catalogue.idr" 's/Inserts => not (kept q parent);/Inserts => True;/' 'Inserts => True;'
 }
 
+# Drop a keyed aggregation's pin on sight: splitPins drops a conjunct the test's own key binding does not imply (no proof
+# that `implied` holds of it), so G could read groups the test never binds. Killed by the build: DropsPin takes that proof.
+mutate_pin-dropped-unproven() {
+	edit "$1/compiler/ir/src/Grizzle/Logical/KeyedGroups.idr" 's/^  _ | False = KeepsPin c (splitPins f cs)$/  _ | False = DropsPin c Refl (splitPins f cs)/' '_ | False = DropsPin c Refl (splitPins f cs)'
+}
+
+# Read a keyed side's aggregation whole: keyedSide restricts G by none of its keys' terms (its pins dropped, none
+# restated), so spendOver's G aggregates every group of AttemptEnd ⋈ Requeue (a whole read of AttemptEnd: plan-test's
+# keyed groups, lower-qti's keyed-groups refused).
+mutate_groups-whole() {
+	edit "$1/compiler/ir/src/Grizzle/Logical/KeyedGroups.idr" 's/(mkJoin inn'"'"' atoms'"'"' (sel'"'"' ++ pins) pB'"'"' sbB'"'"')/(mkJoin inn'"'"' atoms'"'"' sel'"'"' pB'"'"' sbB'"'"')/' '(mkJoin inn'"'"' atoms'"'"' sel'"'"' pB'"'"' sbB'"'"')'
+}
+
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered
 # orders unread (Plan.Node's methodViable, which both the enumeration and validatePlan read).
 mutate_merge-unordered() {
@@ -397,10 +414,13 @@ mutate_inner-cross-dropped() {
 # as a statement of its own: planRel's closedSides finds no closed side, and the test is refused ExistenceOverOtherTerm.
 # Its observer: plan-test's derived-write contract (claimLit, claimByRoot).
 mutate_closed-side-unplanned() {
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225
 <<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	edit "$1/compiler/src/Grizzle/Plan/Rel.idr" 's/^closedSide (FacetUnion _ _ _ _) = False$/closedSide _ = False\nclosedSide (FacetUnion _ _ _ _) = False/' 'closedSide _ = False'
 =======
+=======
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68
 	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^  closedSide (FacetUnion _ _ _ _) = False$/  closedSide _ = False\n  closedSide (FacetUnion _ _ _ _) = False/' '  closedSide _ = False'
 }
 
@@ -426,6 +446,7 @@ mutate_lay-per-arm() {
 # Its observer: plan-test's derived-write contract (spendNone), lower-qti's derived-write golden.
 mutate_group-keys-ignored() {
 	edit "$1/compiler/ir/src/Grizzle/Check/Program.idr" 's/^        (True, Found (hk, keyArms)) =>/        (False, Found (hk, keyArms)) =>/' '(False, Found (hk, keyArms))'
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225
 >>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7
 }
 
@@ -499,6 +520,8 @@ mutate_lateral-row-unread() {
 # den-request (every den golden at SweepsSpendAttempt).
 mutate_fenced-let-inlined() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^letForm _ _ = FencedLet$/letForm _ _ = InlinedLet/' 'letForm _ _ = InlinedLet'
+=======
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68
 }
 
 # --- Running -------------------------------------------------------------------------------------------------------

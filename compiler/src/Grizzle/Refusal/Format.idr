@@ -831,9 +831,15 @@ unimplementedDoc SplitReadBeyondSemijoin = "a split read other than a single par
 unimplementedDoc GuardWithoutSourceLock = "a guard without its source lock before the first read"
 unimplementedDoc ProbeSelectedDerivedSide = "planning a commit-time probe of a set-wise check whose derived side is selected"
 unimplementedDoc ProbeUnfusedDerivedArrivals = "planning a commit-time probe of a derived relation whose arrivals no one match region holds"
+<<<<<<< 5a6e69918702f5ada0580180517f6afe895b0225:compiler/src/Grizzle/Refusal/Format.idr
 unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a derived parent an arm of whose definition, bound by an arrival, has an order and limit, a recursion, a lateral join or an aggregation not over one match region"
 unimplementedDoc (ProbeGroupKeyUnbound q cs) = "planning a commit-time probe of " <+> qual q <+> " through an aggregation its probe binds by only part of its group key: no pair binds " <+> quotedNames (neMap attrNameText cs)
 unimplementedDoc ProbeDerivedRowsOtherwise = "planning a probe of the rows a write removes from a derived parent otherwise than by an insert under its antijoin, or adds to a derived child otherwise than by an insert"
+=======
+unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a derived parent whose definition is no union of arms each one table's rows"
+unimplementedDoc (ProbeGroupKeyUnbound q cs) = "planning a commit-time probe of " <+> qual q <+> " through an aggregation its probe binds by only part of its group key: no pair binds " <+> quotedNames (neMap attrNameText cs)
+unimplementedDoc ProbeDerivedRowsOtherwise = "planning a probe of the rows a write removes from a derived parent, or adds to a derived child otherwise than by an insert"
+>>>>>>> ccb3a15d760e7a3702d4a6829cab18e452a57f68:compiler/core/src/Grizzle/Refusal/Format.idr
 unimplementedDoc ProbeDerivedGainsOtherwise = "planning a probe of the rows a derived relation gains otherwise than by an insert"
 unimplementedDoc ProbeDerivedKeyArm = "planning a commit-time probe of a derived relation's key over an arm no one match region holds"
 unimplementedDoc MaintainCountedRelation = "maintaining a stored derived relation whose rows carry a count"
@@ -856,6 +862,7 @@ unimplementedDoc OrderKeyNotOutput = "an order key that is not an output column"
 unimplementedDoc ExistenceOverSetHead = "existence tests over a set-headed binding"
 unimplementedDoc ExistenceOverOtherTerm = "an existence test over a term other than one relation or relation parameter"
 unimplementedDoc ExistenceBeyondOneRegion = "existence tests over a term other than one match region"
+unimplementedDoc ExistenceOverOuterKeyedGroups = "existence tests over an aggregation whose group keys the outer row binds, one group per outer row"
 unimplementedDoc LetBindingPlanned = "a let binding"
 unimplementedDoc LetBindingRows = "a let binding's rows"
 unimplementedDoc (CallRead fn) = "a call of " <+> Quote (QName fn)
