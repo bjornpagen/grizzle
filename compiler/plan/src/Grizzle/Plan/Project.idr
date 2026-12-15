@@ -220,8 +220,8 @@ builtinFn f as = EFnCall (Catalog f) as
 builtinInt : {0 ar : Nat} -> Integer -> SqlExpr ar NotNull
 builtinInt n = ELit (LitInt n)
 
-builtinText : {0 ar : Nat} -> (s : String) -> {auto 0 ok : hasNul s = False} -> SqlExpr ar NotNull
-builtinText s = ELit (LitText (pgText s))
+builtinText : {0 ar : Nat} -> PgText -> SqlExpr ar NotNull
+builtinText t = ELit (LitText t)
 
 -- A builtin column's name, its heading attribute's.
 builtinCol : UserName -> SqlIdent
@@ -277,14 +277,14 @@ builtinItem arg a (CallSplit t sep) = map pieces (arg t)
   where
     pieces : SqlExpr ar NotNull -> FromItem ar
     pieces x =
-      placed pieceName (ECase ((EBinOp OpEq x (builtinText ""), EArray (TyBuiltin TText) [builtinText ""]) ::: [])
+      placed pieceName (ECase ((EBinOp OpEq x (builtinText (pgText "")), EArray (TyBuiltin TText) [builtinText (pgText "")]) ::: [])
                               (builtinFn FnStringToArray [x, separatorLit sep])) a
 builtinItem arg a (CallTokens t) = map tokens (arg t)
   where
     tokens : SqlExpr ar NotNull -> FromItem ar
     tokens x =
-      let collapsed = builtinFn FnBtrim [builtinFn FnRegexpReplace [x, builtinText "[\\t\\n\\r ]+", builtinText " ", builtinText "g"], builtinText " "]
-       in placed tokenName (builtinFn FnStringToArray [collapsed, builtinText " "]) a
+      let collapsed = builtinFn FnBtrim [builtinFn FnRegexpReplace [x, builtinText (pgText "[\\t\\n\\r ]+"), builtinText (pgText " "), builtinText (pgText "g")], builtinText (pgText " ")]
+       in placed tokenName (builtinFn FnStringToArray [collapsed, builtinText (pgText " ")]) a
 builtinItem arg a (CallSeries l h) = [| series (arg l) (arg h) |]
   where
     series : SqlExpr ar NotNull -> SqlExpr ar NotNull -> FromItem ar
@@ -1249,12 +1249,12 @@ adviceUnder {r} outer e =
       else Left (TermRefused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented ImportReadTwice)) []))
     Left why => Left why
   where
-    viewsIn : JoinRegion {r} ip fv n -> List String
-    viewsIn rg = concatMap (\rr => case rr.source of { ImportView _ _ v _ => [identText v.name]; _ => [] }) (toList rg.rels)
-    fenceViews : TeleAt (FencePlan {r} ip) -> List String
+    viewsIn : JoinRegion {r} ip fv n -> List SqlIdent
+    viewsIn rg = concatMap (\rr => case rr.source of { ImportView _ _ v _ => [v.name]; _ => [] }) (toList rg.rels)
+    fenceViews : TeleAt (FencePlan {r} ip) -> List SqlIdent
     fenceViews (MkTeleAt _ (MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp))) = viewsIn rp.region
     fenceViews (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _ _) _) ChosenStatement)) = []
-    importViews : (ArmName, PlanPart {r} ip) -> List String
+    importViews : (ArmName, PlanPart {r} ip) -> List SqlIdent
     importViews (_, ProblemPart pp) = viewsIn pp.top.region ++ concatMap fenceViews (teleItems pp.fences)
     importViews (_, RowPart _) = []
     -- A region fence's join advice; a statement fence's own problems are walked by problemsOf, under its fence's name.
