@@ -164,8 +164,8 @@ recreation c =
 
 export
 checkViewIdentity : IO ()
-checkViewIdentity = case (identName "LiveOwner", identName "Analytics") of
-  (IsIdentName live, IsIdentName root) =>
+checkViewIdentity = case (userName "LiveOwner", userName "Analytics") of
+  (IsUserName live, IsUserName root) =>
     let schemas = [UserSchema root, InternalsSchema root]
         names = [UserRelation live, Content StoredTable (contentNameOf (sha256Utf8 "published"))]
         objects = [spellIn s n | s <- schemas, n <- names]

@@ -31,7 +31,6 @@ import Grizzle.Ddl.Role
 import Grizzle.Ddl.Graph
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Alter
-import Grizzle.Ddl.Law
 import Grizzle.Migrate.Kinds
 import Grizzle.Migrate.Gate
 
@@ -437,7 +436,6 @@ effectOf c@(AlterDomainDropCheck _ _)          = Unmodeled (opKindOf c)
 effectOf (AlterLoginLimit r _)                 = Requires [roleKey r.name]
 effectOf (InstallExtensions _)                 = Requires []
 effectOf (CallProgram w _ _ _ _)               = Requires [fnKey (writeSpec w).name, roleKey (writeCaller w)]
-effectOf (CheckLaw l)                          = Requires [typeRelKey l.child, typeRelKey l.parent]
 
 ||| A plan in order from one catalog to another: each change's effect steps the catalog, and the last leaves `next`.
 public export

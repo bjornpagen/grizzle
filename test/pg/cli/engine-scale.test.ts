@@ -1,7 +1,7 @@
 /**
  * The engine's cost per declaration, held to its bound: a generate request of `n` queries over `n` relations, each
  * query reading its own relation parameter (v1's shape, carried by the importer), answered by the engine the Idris gate
- * built in the checkout (compiler/compile/build/exec/grizzle-compile), its user CPU read from the kernel's account of
+ * built in the checkout (compiler/build/exec/grizzle-compile), its user CPU read from the kernel's account of
  * the waited child (/proc/self/stat cutime).
  *
  * The bound from first principles: checking and lowering a query is linear in its size, and resolving a name is one
@@ -119,7 +119,7 @@ const answered = (checkoutRoot: string, n: number) =>
 		const request = requestOf(n)
 		const before = yield* childrenUserMillis
 		const answer = yield* exchange(
-			{ executable: `${checkoutRoot}/compiler/compile/build/exec/grizzle-compile`, args: [] },
+			{ executable: `${checkoutRoot}/compiler/build/exec/grizzle-compile`, args: [] },
 			request
 		)
 		const after = yield* childrenUserMillis

@@ -9,7 +9,6 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
-import Grizzle.Desc.Ast
 import Grizzle.Refusal
 import Grizzle.Schema.Env
 import Grizzle.Check.Schema.Verdict
@@ -21,28 +20,28 @@ import Grizzle.Check.Schema.Verdict
 export
 record NameTable (0 e : SchemaEnv) where
   constructor MkNameTable
-  ofLayer : TotalMap Name (Decl e KLayer)
-  ofRefinement : TotalMap Name (Decl e KRefinement)
-  ofEnum : TotalMap Name (Decl e KEnum)
-  ofSum : TotalMap Name (Decl e KSum)
-  ofRelation : TotalMap Name (Decl e KRelation)
-  ofConstraint : TotalMap Name (Decl e KConstraint)
-  ofLockGroup : TotalMap Name (Decl e KLockGroup)
-  ofFunction : TotalMap Name (Decl e KFunction)
-  ofClaims : TotalMap Name (Decl e KClaims)
-  ofQuery : TotalMap Name (Decl e KQuery)
-  ofUpdate : TotalMap Name (Decl e KUpdate)
-  ofPrincipal : TotalMap Name (Decl e KPrincipal)
-  ofLogin : TotalMap Name (Decl e KLogin)
-  ofEndpoint : TotalMap Name (Decl e KEndpoint)
-  ofFlow : TotalMap Name (Decl e KFlow)
-  ofPsqlLogin : TotalMap Name (Decl e KPsqlLogin)
-  ofWatch : TotalMap Name (Decl e KWatch)
-  ofPublication : TotalMap Name (Decl e KPublication)
-  ofSnapshot : TotalMap Name (Decl e KSnapshot)
+  ofLayer : TotalMap String (Decl e KLayer)
+  ofRefinement : TotalMap String (Decl e KRefinement)
+  ofEnum : TotalMap String (Decl e KEnum)
+  ofSum : TotalMap String (Decl e KSum)
+  ofRelation : TotalMap String (Decl e KRelation)
+  ofConstraint : TotalMap String (Decl e KConstraint)
+  ofLockGroup : TotalMap String (Decl e KLockGroup)
+  ofFunction : TotalMap String (Decl e KFunction)
+  ofClaims : TotalMap String (Decl e KClaims)
+  ofQuery : TotalMap String (Decl e KQuery)
+  ofUpdate : TotalMap String (Decl e KUpdate)
+  ofPrincipal : TotalMap String (Decl e KPrincipal)
+  ofLogin : TotalMap String (Decl e KLogin)
+  ofEndpoint : TotalMap String (Decl e KEndpoint)
+  ofFlow : TotalMap String (Decl e KFlow)
+  ofPsqlLogin : TotalMap String (Decl e KPsqlLogin)
+  ofWatch : TotalMap String (Decl e KWatch)
+  ofPublication : TotalMap String (Decl e KPublication)
+  ofSnapshot : TotalMap String (Decl e KSnapshot)
 
 ||| The names of one slotted kind: the table's map for it.
-slots : NameTable e -> (k : SlotKind) -> TotalMap Name (Decl e k)
+slots : NameTable e -> (k : SlotKind) -> TotalMap String (Decl e k)
 slots t KLayer = t.ofLayer
 slots t KRefinement = t.ofRefinement
 slots t KEnum = t.ofEnum
@@ -64,7 +63,7 @@ slots t KPublication = t.ofPublication
 slots t KSnapshot = t.ofSnapshot
 
 ||| The table with `n` naming `d` among its kind's names.
-withName : NameTable e -> (k : SlotKind) -> Name -> Decl e k -> NameTable e
+withName : NameTable e -> (k : SlotKind) -> String -> Decl e k -> NameTable e
 withName t KLayer n d = { ofLayer $= insertMap n d } t
 withName t KRefinement n d = { ofRefinement $= insertMap n d } t
 withName t KEnum n d = { ofEnum $= insertMap n d } t
@@ -93,10 +92,10 @@ noNames = MkNameTable emptyMap emptyMap emptyMap emptyMap emptyMap emptyMap empt
 ||| each entry put in its kind's map; an entry past its kind's count names no declaration of the env and is dropped (the
 ||| check's own index built both), a policy has no slot.
 export
-nameTableOf : (e : SchemaEnv) -> List ((DeclKind, Name), Nat) -> NameTable e
+nameTableOf : (e : SchemaEnv) -> List ((DeclKind, String), Nat) -> NameTable e
 nameTableOf e entries = foldl add noNames entries
   where
-    add : NameTable e -> ((DeclKind, Name), Nat) -> NameTable e
+    add : NameTable e -> ((DeclKind, String), Nat) -> NameTable e
     add t ((dk, n), i) = case slotOf dk of
       Slotted k => case natToFin i (countOf (rosterOf e).counts k) of
         Just f => withName t k n (MkDecl (MkSlot f))
@@ -105,12 +104,12 @@ nameTableOf e entries = foldl add noNames entries
 
 ||| A declaration of a kind by its name, or Missing where the env declares none.
 export
-lookupName : NameTable e -> (k : SlotKind) -> Name -> Lookup (Decl e k)
+lookupName : NameTable e -> (k : SlotKind) -> String -> Lookup (Decl e k)
 lookupName t k n = lookupMap n (slots t k)
 
 ||| A declaration of a kind by its name, refused at `p` as an unknown declaration where the env declares none.
 export
-resolve : NameTable e -> (k : SlotKind) -> JsonPath -> Name -> Outcome (Decl e k)
+resolve : NameTable e -> (k : SlotKind) -> JsonPath -> String -> Outcome (Decl e k)
 resolve t k p n = case lookupName t k n of
   Found d => Done d
-  Missing => Refused (MkNonEmpty (refuseAt p (UnknownDeclaration (slotDeclKind k) n.text NoNearest)) [])
+  Missing => Refused (MkNonEmpty (refuseAt p (UnknownDeclaration (slotDeclKind k) n NoNearest)) [])

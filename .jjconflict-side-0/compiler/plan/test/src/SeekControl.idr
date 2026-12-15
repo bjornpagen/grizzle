@@ -29,7 +29,7 @@ import Grizzle.Plan.Node
 
 public export
 TableA : QualName
-TableA = MkQualName (MkSchemaName "t") (userNameLit "a")
+TableA = MkQualName (MkSchemaName "t") "a"
 
 public export
 SpelledA : QualIdent
@@ -78,13 +78,31 @@ failing "Mismatch between: ArrayRows ?occurrence ?rows and TableRel (MkOccId 0) 
 
 ||| One walk of a relation's key index, planned.
 plannedA : (s : CheckedSchema) -> (a : Decl (envOf s) KRelation)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
         -> Outcome (Planned s [MkSeekDemand a [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) [] []])
 plannedA s a = planIndexes s (MkDependencies emptyMap []) [MkSeekDemand a [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) [] []]
+=======
+        -> Outcome (Planned s [MkSeekDemand a [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) []])
+plannedA s a = planIndexes s (MkDependencies emptyMap []) [MkSeekDemand a [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) []]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        -> Outcome (Planned s [MkSeekDemand a [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) []])
+plannedA s a = planIndexes s (MkDependencies emptyMap []) [MkSeekDemand a [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) []]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- bug B09 (control plannedA): a seek stated by hand, naming an index no planner chose for its demand
 failing "MkPlannedSeek"
   forgedSeek : {0 s : CheckedSchema} -> {a, b : Decl (envOf s) KRelation} -> {ca : Column s a}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
             -> PlannedSeek (PlanA a ca) (MkSeekDemand b [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) [] [])
+=======
+            -> PlannedSeek (PlanA a ca) (MkSeekDemand b [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) [])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+            -> PlannedSeek (PlanA a ca) (MkSeekDemand b [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) [])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   forgedSeek = MkPlannedSeek (IndexA a ca) Here Refl ExactPrefix 0
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -94,12 +112,28 @@ failing "MkPlannedSeek"
 ||| Relation a probed by its key column ca.
 public export
 KeyedDemand : {0 s : CheckedSchema} -> (a : Decl (envOf s) KRelation) -> Column s a -> SeekDemand s
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 KeyedDemand a ca = MkSeekDemand a [ca] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) [] []
+=======
+KeyedDemand a ca = MkSeekDemand a [ca] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+KeyedDemand a ca = MkSeekDemand a [ca] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) []
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Relation a walked, binding nothing.
 public export
 WalkDemand : {0 s : CheckedSchema} -> (a : Decl (envOf s) KRelation) -> SeekDemand s
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 WalkDemand a = MkSeekDemand a [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) [] []
+=======
+WalkDemand a = MkSeekDemand a [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+WalkDemand a = MkSeekDemand a [] NoRange [] TargetRow (MkDeclPath DeclSchema TableA) []
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A seek binding relation a's key column is restricted by it.
 keyedRestricted : {0 s : CheckedSchema} -> {a : Decl (envOf s) KRelation} -> {ca : Column s a} -> Restricted (KeyedDemand a ca)

@@ -156,11 +156,10 @@ plainLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ re
     at (InDeclaration d) = "declaration " ++ declPathKey d
 
 ||| A case's golden files, or the internal error that fails it outright (never a golden). Den's expansion refused:
-||| `refusals.txt` alone. Expanded: the expanded description (`expanded.desc.json`, canonical, beside its format and
-||| version), every node den inserted with the author's node it stands for (`origin.txt`), and the check's verdict, its
-||| refusals (`refusals.txt`, each at the author's node, with the inserted node it was raised at) or the declarations it
-||| admitted (`checked.txt`), and then the one lowering's verdict on them: its refusals (`lowering.txt`) or the
-||| installation's DDL (`installation.sql`).
+||| `refusals.txt` alone. Expanded: the expanded description (`expanded.desc.json`, canonical), every node den inserted
+||| with the author's node it stands for (`origin.txt`), and the check's verdict, its refusals (`refusals.txt`, each at
+||| the author's node, with the inserted node it was raised at) or the declarations it admitted (`checked.txt`), and then
+||| the one lowering's verdict on them: its refusals (`lowering.txt`) or the installation's DDL (`installation.sql`).
 filesOf : (0 pg : Pg19Assumed) -> CompileInput -> Either String (List (String, String))
 filesOf pg i0 = case expandFlows i0.description of
   Refused rs => Right [("refusals.txt", unlines (map plainLine (neToList rs)))]
@@ -169,9 +168,21 @@ filesOf pg i0 = case expandFlows i0.description of
    ((n :: ns), _) => Left ("a claim-cycle read declares a scan (it must walk its relation by key): " ++ concat (intersperse ", " (map (.text) (n :: ns))))
    ([], (n :: ns)) => Left ("a den read aggregates a relation it does not bind by its group (a MAX, MIN or count over a whole relation): " ++ concat (intersperse ", " (map (\(r, a) => r.text ++ " reads " ++ a.text) (n :: ns))))
    ([], []) =>
-    let common = [ ("expanded.desc.json", encodeVersionedDesc e.description ++ "\n")
+    let common = [ ("expanded.desc.json", encodeDesc e.description ++ "\n")
                  , ("origin.txt", unlines (map (\(x, y) => printJsonPath x ++ " <- " ++ printJsonPath y) (originEntries e.origin)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+                 , ("manifest.txt", unlines (concatMap manifestLines e.den)) ] in
+=======
                  , ("manifest.txt", unlines (map renderDoc (concatMap manifestLines e.den))) ] in
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+                 , ("manifest.txt", unlines (map renderDoc (concatMap manifestLines e.den))) ] in
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                 , ("manifest.txt", unlines (map renderDoc (concatMap manifestLines e.den))) ] in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     case (checkInstallation pg) Fresh authorsOnly (unspanned e.description i0.emit) of
       Done c => case lower BootstrapSuperuser AdviceOff c noBundleImports of
         -- admitted and lowered: the installation's DDL, one statement per object in creation order, what a PG19
@@ -183,6 +194,24 @@ filesOf pg i0 = case expandFlows i0.description of
       Refused rs => Right (("refusals.txt", unlines (map (refusalLine e) (neToList rs))) :: common)
       Internal m => Left ("ICE in the check: " ++ (renderDoc (iceDoc m)))
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    -- Every claim-cycle read of a flow that declares a scan (its admission, Unadmitted by kind, among them): each kind's Due and Expired, walks of ReadyFirst,
+    -- ReadyAgain and Lease by key. A declared scan there fails the case, so the analysis (GZ0307 on any undeclared whole
+    -- read) holds each walk keyed. (Admission joins when Unadmitted is stored: it reads the request relations whole.)
+    scannedClaimReads : Expanded -> List Name
+    scannedClaimReads e =
+      let layers = neToList (layerList e.description)
+          qs = concatMap (.queries) layers
+          ps = concatMap (.updatePrograms) layers in
+      filter (\n => any (\q => q.name == n && not (isNil q.scans)) qs) (concatMap (\m => concatMap (\k => [k.due, k.expired]) m.kinds) e.den)
+        ++ filter (\n => any (\p => p.name == n && not (isNil p.scans)) ps) (map (.admit) e.den)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- Every claim-cycle read of a flow that declares a scan: each kind's Due and Expired, walks of ReadyFirst, ReadyAgain
     -- and Lease by key. A declared scan there fails the case, so the analysis (GZ0307 on any undeclared whole read) holds
     -- each walk keyed. Admission, an update program, states no scan by its type (UpdateProgramDesc has none).
@@ -191,6 +220,13 @@ filesOf pg i0 = case expandFlows i0.description of
       let layers = neToList (layerList e.description)
           qs = concatMap (.queries) layers in
       filter (\n => any (\q => q.name == n && not (isNil q.scans)) qs) (concatMap (\m => concatMap (\k => [k.due, k.expired]) m.kinds) e.den)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
     -- The plan contract on aggregates: every read in a den program, query or derived relation of an aggregating
     -- derived relation (one whose rules project a MAX, MIN or count) binds each of its group columns (the columns its
@@ -299,7 +335,7 @@ readsUnused rs = if all isUnused rs then Found (map relOf rs) else Missing
     isUnused : Refusal -> Bool
     isUnused r = case r.kind of { PolicyRefused _ _ _ => True; _ => False }
     relOf : Refusal -> String
-    relOf r = case r.kind of { PolicyRefused _ q _ => q.name.userNameText; _ => "" }
+    relOf r = case r.kind of { PolicyRefused _ q _ => q.name; _ => "" }
 covering
 readsAttempt : (0 pg : Pg19Assumed) -> String -> Expanded -> EmitMap -> Nat -> NonEmpty SchemaDesc -> IO ()
 readsAttempt pg dir e em fuel ls = case stackLayers ls of

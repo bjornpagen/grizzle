@@ -1,3 +1,44 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| The program checker: each query and update program of a checked schema admitted, every refusal gathered at its
+||| node's path under `description`.
+|||
+||| This is the first slice (the generate spine's). A query is a union of Datalog rules over base and derived
+||| relations, its selection's conjuncts comparisons of attributes and parameters, its projection terms;
+||| an update program is a call whose changes insert a relation parameter's tuples, one change a relation. Everything
+||| else is refused NotImplemented at its node (an ordering, a nested relation, a recursive rule, a literal's typing,
+||| an aggregation, `one` cardinality, guards, read-backs, loads), so an admission claims only what it decided. Types
+||| are not decided here: Logical.Build elaborates each admitted program, the one typing, and refuses a term's type at
+||| its node.
+module Grizzle.Check.Program
+
+import Data.List
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Desc.Ast
+import Grizzle.Check.Schema
+import Grizzle.Scalar.Registry
+
+%default total
+
+refuseAt : JsonPath -> RefusalKind -> Refusal
+refuseAt p k = MkRefusal (InDescription p) k
+
+notYet : JsonPath -> String -> List Refusal
+notYet p what = [refuseAt p (NotImplemented what)]
+
+indexed : List a -> List (Nat, a)
+indexed = go 0
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The program checker and elaborator, one walk: each query and update program of a checked schema is checked and
 ||| built into its logical IR in the same pass, every refusal gathered at its node's path under `description`. An
 ||| admitted program holds its IR, never its description: nothing after admission reads a program's node again.
@@ -84,11 +125,417 @@ outcomeList f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (outcomeList f 
 
 indexed : List a -> List (Nat, a)
 indexed = go Z
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     go : Nat -> List a -> List (Nat, a)
     go _ [] = []
     go n (x :: xs) = (n, x) :: go (S n) xs
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+--------------------------------------------------------------------------------
+-- The slice: which expressions a rule may hold
+--------------------------------------------------------------------------------
+
+-- This module decides only the slice's shape, by constructor: what a rule's terms are typed as, and every refusal a
+-- type makes (an unknown attribute or parameter, a comparison of two types, an equality that is not identity), is
+-- Logical.Build's elaborator, the one typing.
+
+repeatedNames : List String -> List Nat
+repeatedNames xs = map fst (filter (\(j, x) => elem x (take j xs)) (indexed xs))
+
+||| An expression of the slice by its shape: a leaf term (an attribute or a parameter), a predicate (a comparison, a
+||| conjunction, a disjunction, a negation), or outside the slice (its refusals).
+data Shape : Type where
+  LeafShape : Shape
+  PredicateShape : Shape
+  Outside : List Refusal -> Shape
+
+refusalsOf : Shape -> List Refusal
+refusalsOf (Outside rs) = rs
+refusalsOf _ = []
+
+mutual
+  shapeOf : JsonPath -> ExprDesc -> Shape
+  shapeOf _ (ExprAttribute _ _) = LeafShape
+  shapeOf _ (ExprParam _) = LeafShape
+  shapeOf p (ExprCompare _ l r) = case (shapeOf (p ++ [AtKey "left"]) l, shapeOf (p ++ [AtKey "right"]) r) of
+    (LeafShape, LeafShape) => PredicateShape
+    (x, y) => Outside (refusalsOf x ++ refusalsOf y ++ (case (x, y) of
+                (Outside _, _) => []
+                (_, Outside _) => []
+                _ => notYet p "a comparison of predicates"))
+  shapeOf p (ExprAnd (MkNonEmpty a as)) = conjunction (p ++ [AtKey "args"]) 0 a as
+  shapeOf p (ExprOr (MkNonEmpty a as)) = conjunction (p ++ [AtKey "args"]) 0 a as
+  shapeOf p (ExprNot a) = case shapeOf (p ++ [AtKey "arg"]) a of
+    PredicateShape => PredicateShape
+    Outside rs => Outside rs
+    LeafShape => Outside (notYet p "a negation of a term")
+  shapeOf p _ = Outside (notYet p "this expression")
+
+  conjunction : JsonPath -> Nat -> ExprDesc -> List ExprDesc -> Shape
+  conjunction p j e [] = conjunct (shapeOf (p ++ [AtIndex j]) e) (p ++ [AtIndex j]) PredicateShape
+  conjunction p j e (x :: xs) = conjunct (shapeOf (p ++ [AtIndex j]) e) (p ++ [AtIndex j]) (conjunction p (S j) x xs)
+
+  conjunct : Shape -> JsonPath -> Shape -> Shape
+  conjunct PredicateShape _ PredicateShape = PredicateShape
+  conjunct LeafShape at r = Outside (notYet at "a term as a conjunct" ++ refusalsOf r)
+  conjunct x _ r = Outside (refusalsOf x ++ refusalsOf r)
+
+--------------------------------------------------------------------------------
+-- Rules and queries
+--------------------------------------------------------------------------------
+
+atomRefusals : CheckedSchema -> JsonPath -> (Nat, AtomDesc) -> List Refusal
+atomRefusals c p (j, a) =
+  let at = p ++ [AtIndex j, AtKey "source"] in
+  case a.source of
+    SourceRelation n => case relationNamed c n.text of
+      Found _ => []
+      Missing => [refuseAt at (UnknownDeclaration DeclRelation n.text NoNearest)]
+    _ => notYet at "an atom over a query, a parameter, the rule itself or a function"
+
+bindingRefusals : JsonPath -> List BindingDesc -> List Refusal
+bindingRefusals p bs = concatMap check (indexed bs)
+  where
+    check : (Nat, BindingDesc) -> List Refusal
+    check (k, MkBinding _ v) =
+      let at = p ++ [AtIndex k] in
+      case shapeOf (at ++ [AtKey "value"]) v of
+        LeafShape => []
+        x => refusalsOf x ++ notYet at "a binding to a predicate"
+
+ruleRefusals : CheckedSchema -> JsonPath -> RuleDesc -> List Refusal
+ruleRefusals c p r =
+  let atomRs = concatMap (atomRefusals c (p ++ [AtKey "atoms"])) (indexed r.atoms) in
+  if not (null atomRs) then atomRs
+  else concatMap (\(i, a) => bindingRefusals (p ++ [AtKey "atoms", AtIndex i, AtKey "bindings"]) a.bindings) (indexed r.atoms)
+       ++ concatMap (\(j, e) => let at = p ++ [AtKey "selection", AtIndex j] in case shapeOf at e of
+                       PredicateShape => []
+                       LeafShape => notYet at "a term as a predicate"
+                       Outside rs => rs)
+                    (indexed r.selection)
+       ++ map (\j => refuseAt (p ++ [AtKey "projection", AtIndex j]) (NotImplemented "a projection naming an attribute twice"))
+              (repeatedNames (map (.name.text) (neToList r.projection)))
+       ++ concatMap (\(j, h) => let at = p ++ [AtKey "projection", AtIndex j, AtKey "head"] in case h.head of
+                       HeadTerm e => case shapeOf (at ++ [AtKey "value"]) e of
+                         LeafShape => []
+                         PredicateShape => notYet at "a predicate as a term"
+                         Outside rs => rs
+                       _ => notYet at "an aggregation")
+                    (indexed (neToList r.projection))
+
+bodyRefusals : CheckedSchema -> JsonPath -> RelationExprDesc -> List Refusal
+bodyRefusals c p (RelRules (MkNonEmpty r [])) = ruleRefusals c (p ++ [AtKey "arms", AtIndex 0]) r
+bodyRefusals _ p (RelRules _) = notYet (p ++ [AtKey "arms"]) "a union of several rules"
+bodyRefusals _ p _ = notYet p "a relation expression other than a union of rules"
+
+||| Proof that a query's every node is decided well formed. Decided only by admitPrograms.
+export
+data Admitted : QueryDesc -> Type where
+  MkAdmitted : Admitted q
+
+||| Proof that an update program's every change is decided well formed. Decided only by admitPrograms.
+export
+data AdmittedUpdate : UpdateProgramDesc -> Type where
+  MkAdmittedUpdate : AdmittedUpdate w
+
+public export
+record AdmittedQuery where
+  constructor MkAdmittedQuery
+  path : DeclPath
+  desc : QueryDesc
+  0 admitted : Admitted desc
+
+public export
+record AdmittedWrite where
+  constructor MkAdmittedWrite
+  path : DeclPath
+  desc : UpdateProgramDesc
+  0 admitted : AdmittedUpdate desc
+
+queryRefusals : CheckedSchema -> JsonPath -> QueryDesc -> List Refusal
+queryRefusals c p q =
+  (case q.cardinality of
+     One => notYet (p ++ [AtKey "cardinality"]) "a query of exactly one tuple"
+     Many => [])
+  ++ concatMap (\(j, x) => case x.type of
+                  ParamScalar t => typeRefusalsIn c (p ++ [AtKey "params", AtIndex j, AtKey "type", AtKey "type"]) t
+                  _ => notYet (p ++ [AtKey "params", AtIndex j]) "a relation or pattern parameter of a query")
+               (indexed q.params)
+  ++ map (\j => refuseAt (p ++ [AtKey "params", AtIndex j]) (NotImplemented "two parameters of one name"))
+         (repeatedNames (map (.name.text) q.params))
+  ++ bodyRefusals c (p ++ [AtKey "body"]) q.body
+
+--------------------------------------------------------------------------------
+-- Update programs
+--------------------------------------------------------------------------------
+
+changeRefusals : CheckedSchema -> List ParamDesc -> JsonPath -> ChangeDesc -> List Refusal
+changeRefusals c params p ch =
+  case relationNamed c ch.relation.text of
+    Missing => [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation ch.relation.text NoNearest)]
+    Found (rel, r) => case r.definition of
+      DefinitionDerived _ _ => [refuseAt (p ++ [AtKey "relation"]) (RelationNotMutable rel)]
+      DefinitionBase _ attrs =>
+        (if null ch.guards then [] else notYet (p ++ [AtKey "guards"]) "a change's guards")
+        ++ (case ch.op of
+              ChangeInsert => insertRefusals rel (neToList attrs)
+              _ => notYet (p ++ [AtKey "op"]) "a change other than an insert")
+  where
+    insertRefusals : QualName -> List BaseAttributeDesc -> List Refusal
+    insertRefusals rel attrs = case ch.tuples of
+      TuplesExpr _ => notYet (p ++ [AtKey "tuples"]) "an insert of a relation expression"
+      TuplesParam n => case findFirst (\q => q.name == n) params of
+        Missing => [refuseAt (p ++ [AtKey "tuples"]) (UnknownDeclaration DeclUpdateProgram n.text NoNearest)]
+        Found q => case q.type of
+          ParamRelation heading =>
+            let given = map (\a => (a.name.text, a.type)) (neToList heading)
+                written = filter (\a => case a.writing of { WritingCaller => True; _ => False }) attrs
+            in concatMap (\(name, t) => case findFirst (\a => a.name.text == name) written of
+                            Found a => if typeEq a.type t then [] else notYet (p ++ [AtKey "tuples"]) "an insert of another type"
+                            Missing => [refuseAt (p ++ [AtKey "tuples"]) (AttributeNotCallerWritten rel name)]) given
+               ++ concatMap (\a => case lookupAssoc a.name.text given of
+                               Found _ => []
+                               Missing => [refuseAt (p ++ [AtKey "tuples"]) (UnknownAttribute rel a.name.text NoNearest)])
+                            written
+          _ => notYet (p ++ [AtKey "tuples"]) "an insert of a scalar or pattern parameter"
+
+writeRefusals : CheckedSchema -> JsonPath -> UpdateProgramDesc -> List Refusal
+writeRefusals c p w =
+  (case w.mode of
+     ModeLoad => notYet (p ++ [AtKey "mode"]) "a load"
+     ModeCall => [])
+  ++ (if null w.reads then [] else notYet (p ++ [AtKey "reads"]) "a read-back")
+  ++ map (\j => refuseAt (p ++ [AtKey "params", AtIndex j]) (NotImplemented "two parameters of one name"))
+         (repeatedNames (map (.name.text) w.params))
+  ++ concatMap (\(j, x) => let at = p ++ [AtKey "params", AtIndex j] in case x.type of
+                  ParamRelation heading =>
+                    map (\k => refuseAt (at ++ [AtKey "type", AtKey "heading", AtIndex k]) (NotImplemented "a heading naming an attribute twice"))
+                        (repeatedNames (map (.name.text) (neToList heading)))
+                    ++ (if any (\ch => case ch.tuples of { TuplesParam n => n == x.name; _ => False }) (neToList w.changes)
+                          then [] else notYet at "a parameter no change reads")
+                  _ => notYet at "a scalar or pattern parameter of an update program")
+               (indexed w.params)
+  ++ concatMap (\(j, ch) => changeRefusals c w.params (p ++ [AtKey "changes", AtIndex j]) ch) (indexed (neToList w.changes))
+  ++ twice (indexed (neToList w.changes))
+  where
+    twice : List (Nat, ChangeDesc) -> List Refusal
+    twice [] = []
+    twice ((j, ch) :: rest) =
+      (if any (\(_, o) => o.relation == ch.relation) rest
+          then case relationNamed c ch.relation.text of
+                 Found (rel, _) => [refuseAt (p ++ [AtKey "changes", AtIndex j]) (TwoMembersOneKey rel)]
+                 Missing => []
+          else []) ++ twice rest
+
+--------------------------------------------------------------------------------
+-- Admission
+--------------------------------------------------------------------------------
+
+||| Every query and update program of a checked schema, admitted.
+export
+record AdmittedPrograms where
+  constructor MkAdmittedPrograms
+  queries : List AdmittedQuery
+  writes : List AdmittedWrite
+
+export
+admittedQueries : AdmittedPrograms -> List AdmittedQuery
+admittedQueries = (.queries)
+
+export
+admittedWrites : AdmittedPrograms -> List AdmittedWrite
+admittedWrites = (.writes)
+
+||| Every program refusal of the schema, or its admitted programs.
+export
+admitPrograms : CheckedSchema -> Outcome AdmittedPrograms
+admitPrograms c =
+  let layers = indexed (neToList (checkedDesc c).schemas)
+      qs : List (SchemaName, JsonPath, QueryDesc)
+      qs = concatMap (\(i, s) => map (\(j, q) => (MkSchemaName s.name.text, [AtKey "schemas", AtIndex i, AtKey "queries", AtIndex j], q))
+                                     (indexed s.queries)) layers
+      ws : List (SchemaName, JsonPath, UpdateProgramDesc)
+      ws = concatMap (\(i, s) => map (\(j, w) => (MkSchemaName s.name.text, [AtKey "schemas", AtIndex i, AtKey "updatePrograms", AtIndex j], w))
+                                     (indexed s.updatePrograms)) layers
+      found : List Refusal
+      found = concatMap (\(_, p, q) => queryRefusals c p q) qs ++ concatMap (\(_, p, w) => writeRefusals c p w) ws
+  in case found of
+       (x :: xs) => Refused (MkNonEmpty x xs)
+       [] => Done (MkAdmittedPrograms
+               (map (\(l, _, q) => MkAdmittedQuery (MkDeclPath DeclQuery (MkQualName l q.name.text)) q MkAdmitted) qs)
+               (map (\(l, _, w) => MkAdmittedWrite (MkDeclPath DeclUpdateProgram (MkQualName l w.name.text)) w MkAdmittedUpdate) ws))
+
+--------------------------------------------------------------------------------
+-- The one typing of a Desc compute
+--------------------------------------------------------------------------------
+
+firstRange : List ScalarTy -> Lookup ScalarTy
+firstRange [] = Missing
+firstRange (TyRange e :: _) = Found e
+firstRange (_ :: ts) = firstRange ts
+
+firstSearch : List ScalarTy -> Lookup SearchConfig
+firstSearch [] = Missing
+firstSearch (TySearch c :: _) = Found c
+firstSearch (_ :: ts) = firstSearch ts
+
+firstVector : List ScalarTy -> Lookup Bits32
+firstVector [] = Missing
+firstVector (TyVector d :: _) = Found d
+firstVector (_ :: ts) = firstVector ts
+
+-- The registry's function a Desc compute names, chosen by its argument types (not yet checked against them).
+candidate : ComputeFn -> List ScalarTy -> Lookup ScalarFn
+candidate fn args =
+  let first = headLookup args in
+  case fn of
+    FnAdd => arith Add first
+    FnSub => arith Sub first
+    FnMul => arith Mul first
+    FnDiv => arith Div first
+    FnMod => arith Mod first
+    FnNeg => arith Neg first
+    FnQuot => arith Quot first
+    FnAbs => arith Abs first
+    FnSign => arith Sign first
+    FnRound => arith Round first
+    FnTrunc => arith Trunc first
+    FnCeil => arith Ceil first
+    FnFloor => arith Floor first
+    FnGcd => arith Gcd first
+    FnLcm => arith Lcm first
+    FnPower => arith Power first
+    FnSqrt => arith Sqrt first
+    FnWidthBucket => arith WidthBucket first
+    FnMinScale => arith MinScale first
+    Desc.Ast.FnLeast => case first of { Found t => Found (Scalar.Registry.FnLeast t); Missing => Missing }
+    Desc.Ast.FnGreatest => case first of { Found t => Found (Scalar.Registry.FnGreatest t); Missing => Missing }
+    FnLower => range Lower
+    FnUpper => range Upper
+    FnWidth => range Width
+    FnPointIn => range PointIn
+    FnAllen => range Allen
+    FnCharLength => Found (FnText CharLength)
+    FnOctetLength => Found (FnText OctetLength)
+    FnUtf16Length => Found (FnText Utf16Length)
+    FnConcat => Found (FnText Concat)
+    FnStartsWith => Found (FnText StartsWith)
+    FnEndsWith => Found (FnText EndsWith)
+    FnContains => Found (FnText Contains)
+    FnMatches => Found (FnText Matches)
+    FnTranslate => Found (FnText Translate)
+    FnLowerAscii => Found (FnText LowerAscii)
+    FnLowercase => Found (FnText Lowercase)
+    FnCollapse => Found (FnText Collapse)
+    FnResolveReference => Found (FnText ResolveReference)
+    FnCutBefore => Found (FnText CutBefore)
+    FnCutFrom => Found (FnText CutFrom)
+    FnTrim => Found (FnText Trim)
+    FnReplace => Found (FnText Replace)
+    FnIsXsdPattern => Found (FnText IsXsdPattern)
+    FnParseFloat8 => Found (FnText ParseFloat8)
+    FnParseNumeric => Found (FnText ParseNumeric)
+    FnUtf8Text => Found (FnText Utf8Text)
+    FnFromBase64 => Found (FnText FromBase64)
+    FnSha256 => case first of
+      Found TyText => Found (FnText Sha256Text)
+      _ => Found (FnText Sha256Bytes)
+    FnTextDocument => search TextDocument
+    FnWebsearchMatches => search WebsearchMatches
+    FnPlainMatches => search PlainMatches
+    FnWebsearchRank => search WebsearchRank
+    FnPlainRank => search PlainRank
+    FnWebsearchRankCd => search WebsearchRankCd
+    FnPlainRankCd => search PlainRankCd
+    FnUnion => set Union
+    FnIntersection => set Intersection
+    FnDifference => set Difference
+    FnCardinality => set Cardinality
+    FnSubset => set Subset
+    FnDisjoint => set Disjoint
+    Desc.Ast.FnSingleton => case first of
+      Found (TyEnum q o) => Found (FnSingleton q o)
+      _ => Missing
+    FnNetWithin => net NetWithin
+    FnNetStrictlyWithin => net NetStrictlyWithin
+    FnNetContains => net NetContains
+    FnNetStrictlyContains => net NetStrictlyContains
+    FnNetOverlaps => net NetOverlaps
+    FnWall => Found (FnTime Wall)
+    FnEpochDay => Found (FnTime EpochDay)
+    FnDateOfEpochDay => Found (FnTime DateOfEpochDay)
+    Desc.Ast.FnFloatBits => Found Scalar.Registry.FnFloatBits
+    Desc.Ast.FnCosineDistance => case firstVector args of
+      Found d => Found (Scalar.Registry.FnCosineDistance d)
+      Missing => Missing
+    FnPlusMillis => Missing
+    FnUtcHour => Missing
+    FnFramedSha256 => Missing
+    FnShard => Missing
+  where
+    arith : ArithOp -> Lookup ScalarTy -> Lookup ScalarFn
+    arith op (Found t) = Found (FnArith op t)
+    arith _ Missing = Missing
+
+    range : RangeOp -> Lookup ScalarFn
+    range op = case firstRange args of
+      Found TyInt4 => Found (FnRange op EndInt4)
+      Found TyInt8 => Found (FnRange op EndInt8)
+      Found (TyNumeric _) => Found (FnRange op EndNumeric)
+      Found TyDate => Found (FnRange op EndDate)
+      Found TyTimestamp => Found (FnRange op EndTimestamp)
+      _ => Missing
+
+    search : SearchOp -> Lookup ScalarFn
+    search op = case firstSearch args of
+      Found c => Found (FnSearch op c)
+      Missing => Missing
+
+    -- A set function over the enumeration of its first argument.
+    set : SetOp -> Lookup ScalarFn
+    set op = case args of
+      (TySet q :: _) => Found (FnSet op q)
+      _ => Missing
+
+    netTy : ScalarTy -> Lookup NetTy
+    netTy TyInet = Found NetInet
+    netTy TyCidr = Found NetCidr
+    netTy _ = Missing
+
+    net : NetOp -> Lookup ScalarFn
+    net op = case args of
+      [l, r] => case (netTy l, netTy r) of
+        (Found a, Found b) => Found (FnNet op a b)
+        _ => Missing
+      _ => Missing
+
+||| The registry's function a Desc compute applies to arguments of these types, or Missing when the registry has none
+||| for them (the checker refuses it at the compute's node). The one typing of a Desc compute.
+export
+resolveCompute : ComputeFn -> List ScalarTy -> Lookup ScalarFn
+resolveCompute fn args = case candidate fn args of
+  Found f => if paramList (scalarSig f) == args then Found f else Missing
+  Missing => Missing
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 indexOf : String -> List String -> Lookup Nat
 indexOf s xs = go Z xs
   where
@@ -437,6 +884,11 @@ truthHeading = MkHeading [] Refl
 derivedAtomOf : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> (r : Decl (envOf s) KRelation) -> SomeAtom {r = rosterOf (envOf s)} renv cenv
 derivedAtomOf s r = MkSomeAtom (heading (envOf s) r) (AtomDerived (MkDerivedRef (declName (envOf s) r) (heading (envOf s) r) (keyPositions s r)))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Whether a relation reads an imported relation: it is one, or a derived relation whose body reads one (through the
 -- derived relations it reads, each visit spending fuel, so a recursive definition ends).
 importRead : {s : CheckedSchema} -> Env s -> Nat -> Decl (envOf s) KRelation -> Bool
@@ -453,12 +905,30 @@ isRowRule : RuleSite -> Bool
 isRowRule RowRule = True
 isRowRule _ = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| What a rule reads rows from (an atom, or a semijoin's or antijoin's inner side), refused at its `source` node where
 ||| the environment points: a relation of the schema or a relation parameter, in every rule; a function's rows, or the
 ||| relation's own rows inside a recursive arm, in a derived relation's rule and a row predicate's.
 atomOf : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> SourceDesc -> Outcome (SomeAtom {r = rosterOf (envOf s)} renv cenv)
 atomOf env _ _ (SourceRelation n) = case lookupName (envNames env) KRelation (nameText n) of
   Found r => case definition s r of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+    -- a program reads an import through its principal's barrier view; a derived relation's or a row predicate's read of
+    -- one waits on a plan of its own
+    ImportedFrom _ => case envSite env of
+      ProgramRule _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
+      _ => notYet env ReadOfImported
+    -- a derived relation the storage plan stores is the table holding its rows, which a program's rule reads as one;
+    -- any other has no table: it is read through its definition, a list of values as its own literal rows (a test
+    -- over it probes them where it stands, never a read of the relation by its name)
+    DerivedBody dr => case siteQueries (envSite env) of
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- a program reads an import through its principal's barrier view; so does a derived relation's rule, which is
     -- never stored (Analysis.Storage: ReadsImport) and is inlined into each program reading it, at that program's
     -- principal's view; a row predicate's read of one has no principal to read as
@@ -472,6 +942,10 @@ atomOf env _ _ (SourceRelation n) = case lookupName (envNames env) KRelation (na
     -- a row predicate reading a derived relation over an import has no principal to read the import as
     DerivedBody dr => if isRowRule (envSite env) && importRead env (S (declarationCount (envOf s) KRelation)) r
       then notYet env ReadOfImported else case siteQueries (envSite env) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Found qs => case (storageOf qs.storage (declName (envOf s) r), dr.body) of
         (Found (Stored _), _) => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
         (_, RelValues _ _ tuples) =>
@@ -1836,16 +2310,95 @@ data Unfolded : CheckedSchema -> Type where
 -- its arguments, or a derived relation's rules.
 data Tested : CheckedSchema -> Type where
   TestsQuery : Name -> List ArgumentDesc -> List RowsArgumentDesc -> Tested s
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  ||| A derived relation's rules at a heading (its declared one, or its group keys' alone: groupKeyed).
+  TestsDerived : Name -> Decl (envOf s) KRelation -> Heading (rosterOf (envOf s)) -> NonEmpty RuleDesc -> Tested s
+
+testedName : Tested s -> Name
+testedName (TestsQuery q _ _) = q
+testedName (TestsDerived n _ _ _) = n
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   TestsDerived : Name -> Decl (envOf s) KRelation -> NonEmpty RuleDesc -> Tested s
 
 testedName : Tested s -> Name
 testedName (TestsQuery q _ _) = q
 testedName (TestsDerived n _ _) = n
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Whether a definition's or a query's rules aggregate: their rows are no rule's to unfold into another.
 aggregatingArms : NonEmpty RuleDesc -> Bool
 aggregatingArms arms = any (\a => isAggregating (neToList a.projection)) (neToList arms)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+||| An aggregating rule's group keys, its heads of no aggregate: Missing when it has none, a rule of one group (there
+||| even over no row).
+groupKeys : RuleDesc -> Lookup (NonEmpty ProjectedDesc)
+groupKeys rule = case filter isKey (neToList rule.projection) of
+  [] => Missing
+  (k :: ks) => Found (MkNonEmpty k ks)
+  where
+    isKey : ProjectedDesc -> Bool
+    isKey (MkProjected _ (HeadTerm _)) = True
+    isKey _ = False
+
+||| An aggregating derived relation's rules as a test reading only attributes `reads` sees them, when every attribute
+||| it reads is a group key of every rule: each rule's body under its group keys alone (a NonEmpty projection, so a
+||| rule of no key, one group there over no row, is never one), at the keys' heading. A rule states no condition after
+||| its grouping (RuleDesc has no HAVING), so a group is there exactly where a row of its body is, with its keys: the
+||| test reads the bodies, no aggregate. Missing when a rule has no key, the rules' keys differ, or the test reads an
+||| aggregate's value.
+groupKeyed : {s : CheckedSchema} -> Decl (envOf s) KRelation -> List String -> NonEmpty RuleDesc
+          -> Lookup (Heading (rosterOf (envOf s)), NonEmpty RuleDesc)
+groupKeyed {s} d reads (MkNonEmpty a as) = case (keyed a, keyedAll as) of
+  (Found a', Found as') =>
+    let names = keyNames a' in
+    if all (\x => keyNames x == names) as' && all (\x => elem x names) reads
+      then mapLookup (\hk => (hk, MkNonEmpty a' as')) (keyHeading names)
+      else Missing
+  _ => Missing
+  where
+    keyNames : RuleDesc -> List String
+    keyNames rule = sort (map (\(MkProjected n _) => nameText n) (neToList rule.projection))
+
+    keyed : RuleDesc -> Lookup RuleDesc
+    keyed rule = mapLookup (\ks => { projection := ks } rule) (groupKeys rule)
+
+    keyedAll : List RuleDesc -> Lookup (List RuleDesc)
+    keyedAll [] = Found []
+    keyedAll (x :: xs) = case (keyed x, keyedAll xs) of
+      (Found y, Found ys) => Found (y :: ys)
+      _ => Missing
+
+    -- the declared heading's attributes the keys name, each key one of them
+    keyHeading : List String -> Lookup (Heading (rosterOf (envOf s)))
+    keyHeading names =
+      let kept = filter (\f => case attributeName f of { Authored u => elem (userNameText u) names; Positional _ _ => False })
+                        (attributes (heading (envOf s) d)) in
+      if length kept /= length names then Missing
+      else case mkHeading kept of
+        HeadingOk h _ => Found h
+        AttributeTwice _ => Missing
+
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 unfoldedIndex : Unfolded s -> Nat
 unfoldedIndex (ByQuery b) = b.index
 unfoldedIndex (ByDerived d) = d.index
@@ -1907,12 +2460,27 @@ shapedRules (RelOrder input by) = mapLookup (\(arms, ls) => (arms, ls ++ [ShapeO
 shapedRules (RelTake input n) = mapLookup (\(arms, ls) => (arms, ls ++ [ShapeTake n])) (shapedRules input)
 shapedRules _ = Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Whether a layer keeps whether its input is empty: an order does, and a take of a literal count of at least one row.
 keepsEmptiness : Shaping -> Bool
 keepsEmptiness (ShapeOrder _) = True
 keepsEmptiness (ShapeTake (CountLiteral n)) = safeInteger n > 0
 keepsEmptiness (ShapeTake (CountParam _)) = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Whether a rule of the arms states a test as a value in its head (a mark): a callee whose head does is bound as a set
 ||| before its reader's region (bindsOf), its marks dependent joins of its own binding row, never placed in another.
 markingArms : NonEmpty RuleDesc -> Bool
@@ -2403,7 +2971,22 @@ mutual
   innerAt fuel at renv cenv b src bindings = case src of
     SourceQuery q bs rs => testedThrough fuel at renv cenv b (TestsQuery q bs rs) bindings
     SourceRelation n => case derivedRules at n of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+      -- an aggregating relation read by its group keys alone is its rules' bodies under those keys (groupKeyed)
+      Found (d, arms) => case (aggregatingArms arms, groupKeyed d (map (\(MkBinding a _) => a.text) bindings) arms) of
+        (True, Found (hk, keyArms)) => testedThrough fuel at renv cenv b (TestsDerived n d hk keyArms) bindings
+        _ => testedThrough fuel at renv cenv b (TestsDerived n d (heading (envOf s) d) arms) bindings
+=======
       Found (d, arms) => testedThrough fuel at renv cenv b (TestsDerived n d arms) bindings
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      Found (d, arms) => testedThrough fuel at renv cenv b (TestsDerived n d arms) bindings
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      Found (d, arms) => testedThrough fuel at renv cenv b (TestsDerived n d arms) bindings
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Missing => innerAtom at renv cenv b src bindings
     _ => innerAtom at renv cenv b src bindings
 
@@ -2420,7 +3003,19 @@ mutual
   testedThrough (S fuel) at renv cenv b t bindings =
     let src = under at [AtKey "source"]
         reads = map (\(MkBinding a _) => a.text) bindings in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    if testedAggregates t
+=======
     if testedAggregates t && not (emptinessOnly t)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    if testedAggregates t && not (emptinessOnly t)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    if testedAggregates t && not (emptinessOnly t)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       then andThen (testedSet src t reads) (\(MkSetOut l bound) =>
              mapOutcome (\(MkRelOut h inner) => MkRelOut h (mkSetLet bound inner))
                (innerOf (shiftLet at) (l :: renv) cenv b (MkSomeAtom l (AtomLet l (MkLetIx 0 Refl))) bindings))
@@ -2441,6 +3036,15 @@ mutual
     where
       testedAggregates : Tested s -> Bool
       testedAggregates (TestsQuery q _ _) = setBoundQuery at q
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+      testedAggregates (TestsDerived _ _ _ arms) = aggregatingArms arms
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       testedAggregates (TestsDerived _ _ arms) = aggregatingArms arms
       -- whether the test reads only its callee's emptiness, which its orders and takes of at least one row keep: no
       -- binding, and a query whose rules aggregate not, under orders and literal takes alone, so the test reads their
@@ -2452,10 +3056,31 @@ mutual
           _ => False
         _ => False
       emptinessOnly _ = False
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       -- the arms' rows as a set: a query's bound to its arguments, a derived relation's its rules' union
       testedSet : (Env s) -> Tested s -> List String -> Outcome (SetOut renv (b :: cenv))
       testedSet src (TestsQuery q bs rs) reads =
         boundSet fuel src renv (b :: cenv) q bs rs (\v => not (null (anyAtomReads v) && null (outerReads v))) reads
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+      testedSet src (TestsDerived _ d _ arms) _ = derivedSet fuel src renv (b :: cenv) d arms []
+      -- the callee typed at its own nodes: a query checked against the test's binding, a derived relation projecting
+      -- every attribute the bindings name
+      testedCallee : (Env s) -> Tested s -> List String -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
+      testedCallee src (TestsQuery q bs rs) reads = queryCallee fuel [] src renv q bs rs (\v => not (null (outerReads v))) reads
+      testedCallee src (TestsDerived n d hq arms) reads = derivedCallee fuel [] src renv n d hq arms reads
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       testedSet src (TestsDerived _ d arms) _ = derivedSet fuel src renv (b :: cenv) d arms []
       -- the callee typed at its own nodes: a query checked against the test's binding, a derived relation projecting
       -- every attribute the bindings name
@@ -2465,6 +3090,13 @@ mutual
           then andThen (calleeChecked src [] q bs rs (\v => not (null (outerReads v))) reads) (\c => checkedCallee fuel [] src renv q bs c c.checkedArms)
           else queryCallee fuel [] src renv q bs rs (\v => not (null (outerReads v))) reads
       testedCallee src (TestsDerived n d arms) reads = derivedCallee fuel [] src renv n d arms reads
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   -- A disjunct as an arm of its disjunction's union under the current row: the one row where its predicates hold,
   -- under the semijoin or antijoin of each of its tests over the test's inner side.
@@ -2581,6 +3213,29 @@ mutual
           -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List String)
           -> Outcome (SetOut renv cenv)
   boundSet fuel at renv cenv q bs rs readsItsAtom reads =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    andThen (unplacedSet fuel at renv q bs rs readsItsAtom reads) (\u =>
+      andThen (gatherAll (argAt at cenv) u.unplacedParams) (\args => placedSet cenv args u.unplacedRows u.unplaced))
+
+  ||| A bound query's rows as a set over no correlation row (its arms, typed at their own nodes, each built, their union
+  ||| under the orders and takes its body states, in its own environment), beside its scalar parameters, each at its
+  ||| argument's node, and the reader's rows for its relation parameters: what its reader places over its own rows.
+  unplacedSet : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> Name
+             -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List String)
+             -> Outcome (UnplacedSet s renv)
+  unplacedSet Z at _ q _ _ _ _ = refuse at (BoundQueryRefused q ReadsItself)
+  unplacedSet (S fuel) at renv q bs rs readsItsAtom reads =
+    andThen (calleeChecked at [] q bs rs readsItsAtom reads) (\c =>
+    andThen (checkedCallee fuel [] at renv q bs c c.checkedArms) (\(MkCalleeRegions hq regions ps rows _ subject) =>
+      andThen (andThen (neGather (\t => finishRegion at renv [] (Declared subject hq) t) regions) (unionOfSets at)) (\(MkSetOut h set) =>
+        mapOutcome (MkUnplacedSet ps rows) (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey))))
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     andThen (calleeChecked at [] q bs rs readsItsAtom reads) (\c =>
     andThen (unplacedSet fuel at renv q bs c) (\u =>
       andThen (gatherAll (argAt at cenv) u.unplacedParams) (\args => placedSet cenv args u.unplacedRows u.unplaced)))
@@ -2595,6 +3250,13 @@ mutual
     andThen (checkedCallee fuel [] at renv q bs c c.checkedArms) (\(MkCalleeRegions hq regions ps rows _ subject) =>
       andThen (andThen (neGather (\t => finishRegion at renv [] (Declared subject hq) t) regions) (unionOfSets at)) (\(MkSetOut h set) =>
         mapOutcome (MkUnplacedSet ps rows) (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   ||| A union of rules as a set, each rule at its own node, every other one at the heading of the first whose head states no
   ||| bare literal (headingFirst). A union of rules
@@ -2690,9 +3352,26 @@ mutual
       atomFrom at (Found (PlacedAt u)) _ = mapOutcome (SlotAt at) (andThen (calleeOf fuel visited at renv rule u) calleeArmsOf)
       atomFrom _ (Found (SetBound u)) _ = mapOutcome SetAt (setOf fuel env renv cenv rule u)
       atomFrom at (Found (LateralBound b)) _ =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+        mapOutcome (LateralAt at) (unplacedSet fuel at renv b.query b.scalars b.rowsArgs
+                                     (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule))
+=======
         mapOutcome (LateralAt at) (andThen (calleeChecked at [] b.query b.scalars b.rowsArgs
                                                (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule))
                                      (unplacedSet fuel at renv b.query b.scalars))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        mapOutcome (LateralAt at) (andThen (calleeChecked at [] b.query b.scalars b.rowsArgs
+                                               (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule))
+                                     (unplacedSet fuel at renv b.query b.scalars))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        mapOutcome (LateralAt at) (andThen (calleeChecked at [] b.query b.scalars b.rowsArgs
+                                               (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule))
+                                     (unplacedSet fuel at renv b.query b.scalars))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       atomFrom at Missing src = case (src, envSite at) of
         (SourceBuiltin c, ProgramRule _) => Done (BuiltinAt at c)
         (SourceBuiltin c, DerivedRule _ _) => Done (BuiltinAt at c)
@@ -2737,6 +3416,26 @@ mutual
   calleeOf (S fuel) visited at renv rule (ByQuery b) =
     queryCallee fuel visited at renv b.query b.scalars b.rowsArgs (\v => not (null (atomReads b.index v) && null (outerReads v)))
       (ruleReadsOfAtom b.index rule)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  calleeOf (S fuel) visited at renv rule (ByDerived d) = derivedCallee fuel visited at renv d.relation d.decl (heading (envOf s) d.decl) d.arms (ruleReadsOfAtom d.index rule)
+
+  ||| A derived relation's definition at the source reading it, typed at its own node (derivedEnv) at heading `hq` (its declared
+  ||| one, or its group keys' alone: groupKeyed), every attribute `reads` names one it projects. A relation in `visited` (the chain being placed) reads
+  ||| itself; its arms are typed with `fuel`, its caller's less one.
+  derivedCallee : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List String) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
+               -> Name -> Decl (envOf s) KRelation -> (hq : Heading (rosterOf (envOf s))) -> NonEmpty RuleDesc -> (reads : List String)
+               -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
+  derivedCallee fuel visited at renv n d hq arms reads =
+    let q = nameText n
+        projected = map (\(MkProjected p _) => p.text) (neToList arms.neHead.projection)
+        name = declName (envOf s) d in
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   calleeOf (S fuel) visited at renv rule (ByDerived d) = derivedCallee fuel visited at renv d.relation d.decl d.arms (ruleReadsOfAtom d.index rule)
 
   ||| A derived relation's definition at the source reading it, typed at its own node (derivedEnv) at its declared
@@ -2749,6 +3448,13 @@ mutual
         projected = map (\(MkProjected p _) => p.text) (neToList arms.neHead.projection)
         name = declName (envOf s) d
         hq = heading (envOf s) d in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     if elem q visited then refuse at (BoundQueryRefused n ReadsItself)
     else case filter (\a => not (elem a projected)) reads of
       (a :: _) => refuse at (UnknownAttribute (MkQualName (MkSchemaName (envLayer at)) q) a NoNearest)
@@ -4061,12 +4767,33 @@ record WriteFacts {0 r : Roster} (w : WriteIR r) where
 ||| An arm's name, as its program's writer names arms: an author's own name, never `committed` (refused at the arm's
 ||| node `at` as `committed` says), or one of den's (a den program naming another is den's fault, an internal error).
 armNameIn : (w : Writer) -> JsonPath -> (committed : UserName -> RefusalKind) -> String -> Outcome (ArmTag w)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+armNameIn ByAuthor at committed n = andThen (attrName n) (\u => case decEq (u.userNameText == committedTag) False of
+  Yes ok => Done (ArmAuthored u ok)
+  No _ => Refused (neSingleton (refuseAt at (committed u))))
+armNameIn ByDen at _ n = case denArmNamed n of
+  Found d => Done (ArmInternal d)
+  Missing => ice (Missed (LookupMember MArm (SubjectNode at)))
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 armNameIn ByAuthor at committed n = andThen (attrName n) (\u => case decEq (u == committedTag) False of
   Yes ok => Done (ArmAuthored u ok)
   No _ => Refused (neSingleton (refuseAt at (committed u))))
 armNameIn ByDen at _ n = andThen (attrName n) (\u => case denArmNamed u of
   Found d => Done (ArmInternal d)
   Missing => ice (Missed (LookupMember MArm (SubjectNode at))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A non-empty list split at its last element.
 splitLastOf : a -> List a -> (List a, a)
@@ -4159,7 +4886,20 @@ record BuiltStrata (s : CheckedSchema) (before : List (Heading (rosterOf (envOf 
 ||| who wrote the program, names its arms.
 writeProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> InclusionOrder -> Writer -> DeclPath -> JsonPath -> UpdateProgramDesc
             -> Outcome (w : (WriteIR (rosterOf (envOf c))) ** WriteFacts w)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata reads expecteds gates scans arms) =
+  andThen (scansAt c nt at scans) $ \scans' =>
+=======
 writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata reads expecteds gates arms) =
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata reads expecteds gates arms) =
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata reads expecteds gates arms) =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let layer = layerOf p
       byStratum = indexed (neToList strata)
       changes = concatMap (\st => neToList st.changes) (neToList strata)
@@ -4185,10 +4925,29 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
                   (gatesOf c nt env at gates)) (\((backs, (ans, armWires)), gs) =>
       let strata' = map (\(MkNonEmpty x xs) => orderStratum order (MkNonEmpty (snd x) (map snd xs))) built
           ordered = concatMap stratumChanges strata'
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+          w0 = MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) gs scans' wr [] ans in
+      andThen (both (inheritedGatesOf c nt env (namedRelations qs (S qs.remaining) (concatMap (\l => exprSources l.body) lets ++ concatMap changeSources changes ++ concatMap (\r => exprSources r.body) reads ++ concatMap (\a => exprSources a.body) arms)) (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
+      closeWith (refusing (concatMap (\(k, b) => twice k (indexed (neToList b))) (indexed built)))
+        (Done (MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) (gs ++ igs) scans' wr es ans
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           w0 = MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) gs wr [] ans in
       andThen (both (inheritedGatesOf c nt env (namedRelations qs (S qs.remaining) (concatMap (\l => exprSources l.body) lets ++ concatMap changeSources changes ++ concatMap (\r => exprSources r.body) reads ++ concatMap (\a => exprSources a.body) arms)) (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
       closeWith (refusing (concatMap (\(k, b) => twice k (indexed (neToList b))) (indexed built)))
         (Done (MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) (gs ++ igs) wr es ans
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                  ** MkWriteFacts params'.facts (map snd backs) armWires)))))))
   where
     strataAt : Nat -> JsonPath
@@ -4209,20 +4968,66 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
         inserted (MkChange ChangePut (TargetRelation n) _) = case lookupName nt KRelation n.text of { Found r => [r]; Missing => [] }
         inserted _ = []
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    -- Whether a change can meet a conflict on a relation's key (it writes rows of it) or on an inclusion out of a child
+    -- into a parent (it writes rows of the child, or moves or removes rows of the parent).
+=======
     -- Whether a change can meet a conflict on a relation's key: it writes rows of it.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    -- Whether a change can meet a conflict on a relation's key: it writes rows of it.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    -- Whether a change can meet a conflict on a relation's key: it writes rows of it.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     writesRows : Logical.Write.ChangeOp -> Bool
     writesRows DeleteOp = False
     writesRows (DeleteUnderOp) = False
     writesRows _ = True
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    movesRows : Logical.Write.ChangeOp -> Bool
+    movesRows UpdateOp = True
+    movesRows DeleteOp = True
+    movesRows DeleteUnderOp = True
+    movesRows _ = False
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
     -- The changes, by their place in the program's order, that can meet constraint `d`, or why it is no conflict.
     sitesOf : {0 ls : List (Heading (rosterOf (envOf c)))} -> List (Change (rosterOf (envOf c)) ls) -> Decl (envOf c) KConstraint -> Either ExpectedFault (List Nat)
     sitesOf cs d =
       let at' = \rel, ok => map fst (filter (\(_, x) => relRefName x.target == declName (envOf c) rel && ok x.op) (indexed cs)) in
       case constraintRole c d of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+        KeyOf r _ => Right (at' r writesRows)
+        OverlapKeyOf r _ => Right (at' r writesRows)
+        InclusionOf child (NativeInclusion i) => Right (at' child writesRows ++ at' (nativeParent i) movesRows)
+        InclusionOf child (SetWise {parent} _) => Right (at' child writesRows ++ at' parent movesRows)
+=======
         -- only a key's unique violation (23505) is answered as an arm: the call rolls back whole and the runtime reads
         -- the key by the name the DDL minted; an overlap key (23P01), an inclusion or a law stays its own refusal
         KeyOf r _ => Right (at' r writesRows)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        -- only a key's unique violation (23505) is answered as an arm: the call rolls back whole and the runtime reads
+        -- the key by the name the DDL minted; an overlap key (23P01), an inclusion or a law stays its own refusal
+        KeyOf r _ => Right (at' r writesRows)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        -- only a key's unique violation (23505) is answered as an arm: the call rolls back whole and the runtime reads
+        -- the key by the name the DDL minted; an overlap key (23P01), an inclusion or a law stays its own refusal
+        KeyOf r _ => Right (at' r writesRows)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         _ => Left NoConflict
 
     -- The program's expected conflicts, each at its node `expected[j]`: its constraint resolved (a key or an
@@ -4419,8 +5224,23 @@ record AdmittedPrograms (s : CheckedSchema) where
   queries : List (AdmittedQuery s)
   writes : List (AdmittedWrite s)
   snapshots : List (AdmittedSnapshot s)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  ||| Every query an admitted query reads as an atom, by its path (queriesRead).
+  readAsAtoms : List DeclPath
+=======
   ||| Every query some program reads, by its path (queriesRead).
   readByPrograms : List DeclPath
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| Every query some program reads, by its path (queriesRead).
+  readByPrograms : List DeclPath
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| Every query some program reads, by its path (queriesRead).
+  readByPrograms : List DeclPath
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 admittedQueries : AdmittedPrograms s -> List (AdmittedQuery s)
@@ -4430,6 +5250,50 @@ export
 admittedSnapshots : AdmittedPrograms s -> List (AdmittedSnapshot s)
 admittedSnapshots = (.snapshots)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+||| Every query some admitted query reads as an atom (a match atom of any of its rules, at any depth of its relation
+||| expression), by its declaration's path: its rules are built into the reader's IR (buildRule), so one no principal
+||| serves is a definition, not a program. Read off each query's node once, at admission (admitPrograms).
+export
+queriesRead : AdmittedPrograms s -> List DeclPath
+queriesRead = (.readAsAtoms)
+
+-- The named queries rules read: as match atoms, and as the sources of their tests (a semijoin or an antijoin, under
+-- any connective).
+rulesQueries : NonEmpty RuleDesc -> List Name
+rulesQueries rs = concatMap (\r => concatMap (\(MkAtom src _) => sourceQuery src) r.atoms ++ concatMap tested r.selection) (neToList rs)
+  where
+    sourceQuery : SourceDesc -> List Name
+    sourceQuery (SourceQuery n _ _) = [n]
+    sourceQuery _ = []
+    tested : ExprDesc -> List Name
+    testedAll : List ExprDesc -> List Name
+    tested (ExprSemijoin s _) = sourceQuery s
+    tested (ExprAntijoin s _) = sourceQuery s
+    tested (ExprNot x) = tested x
+    tested (ExprAnd (MkNonEmpty x xs)) = tested x ++ testedAll xs
+    tested (ExprOr (MkNonEmpty x xs)) = tested x ++ testedAll xs
+    tested _ = []
+    testedAll [] = []
+    testedAll (x :: xs) = tested x ++ testedAll xs
+
+-- The named queries a query's relation expression reads as match atoms, at any depth.
+atomQueries : RelationExprDesc -> List Name
+atomQueries (RelRules arms) = rulesQueries arms
+atomQueries (RelValues _ _ _) = []
+atomQueries (RelRecursive _ b i) = rulesQueries b ++ rulesQueries i
+atomQueries (RelNest input _ _ child) = atomQueries input ++ atomQueries child
+atomQueries (RelOrder input _) = atomQueries input
+atomQueries (RelTake input _) = atomQueries input
+atomQueries (RelNearest input _ _) = atomQueries input
+atomQueries (RelPage input _ _) = atomQueries input
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Every query some program reads (a query, a snapshot's body, a derived relation's definition or an update program: its
 ||| rules, tests, lets, changes, guards, read-backs and outcome arms, and the rows it binds a bound query's relation
 ||| parameters to, at any depth), by its declaration's path: its rules are built into the reader's IR (buildRule), so one
@@ -4494,6 +5358,13 @@ updateQueries u =
     change : ChangeDesc -> List Name
     change ch = concatMap (\br => (case br.tuples of { TuplesExpr e => exprQueries e; _ => [] }) ++ testsQueries br.guards)
                           (neToList ch.branches)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 
 export
@@ -4536,6 +5407,27 @@ admitPrograms c dens adm sp =
       ss = gatherAll (\d => let (p, x) = snapshotNode adm d in mapOutcome (MkAdmittedSnapshot d) (snapshotProgram c nt called (declPath (envOf c) d) p x))
                      (declarations (envOf c) KSnapshot) in
   closeWith (refusing (releaseClaimRefusals c nt))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    (mapOutcome (\(a, (b, sn)) => MkAdmittedPrograms a b sn (readAsAtoms nt)) (both qs (both ws ss)))
+  where
+    readAsAtoms : NameTable (envOf c) -> List DeclPath
+    readAsAtoms nt = concatMap (\n => case lookupName nt KQuery (nameText n) of
+                                         Found q => [declPath (envOf c) q]
+                                         Missing => [])
+                               (concatMap (\d => atomQueries (snd (queryNode adm d)).body) (declarations (envOf c) KQuery)
+                                ++ concatMap (\d => concatMap (atomQueries . (.body)) (neToList (snd (snapshotNode adm d)).bodies))
+                                             (declarations (envOf c) KSnapshot)
+                                -- a query a derived relation's definition reads as an atom is built into the definition
+                                ++ concatMap (\d => case definition c d of { DerivedBody dr => atomQueries dr.body; _ => [] })
+                                             (declarations (envOf c) KRelation))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     (mapOutcome (\(a, (b, sn)) => MkAdmittedPrograms a b sn (readByPrograms nt)) (both qs (both ws ss)))
   where
     readByPrograms : NameTable (envOf c) -> List DeclPath
@@ -4550,3 +5442,10 @@ admitPrograms c dens adm sp =
                                              (declarations (envOf c) KRelation)
                                 -- and one an update program reads into its write
                                 ++ concatMap (\d => updateQueries (snd (updateNode adm d))) (declarations (envOf c) KUpdate))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

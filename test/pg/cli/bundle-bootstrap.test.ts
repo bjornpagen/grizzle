@@ -366,7 +366,7 @@ export const aBundleBootstrapsFromEmpty = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "compiler/ir/src/Grizzle/Check/Published.idr",
+				file: "compiler/src/Grizzle/Check/Published.idr",
 				original: "                SameBundle => publishedDefinition p\n",
 				replacement: '                SameBundle => sha256Utf8 ""\n',
 				why: "A same-build import binds no definition its publisher resolves, so the bootstrap is refused."

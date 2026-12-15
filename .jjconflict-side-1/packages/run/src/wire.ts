@@ -7,11 +7,33 @@
  * format (docs, COPY, "Binary Format"). A reader throws WireUnreadable only on text the server cannot have sent for the
  * type, which the runtime reports as a defect.
  */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import { Array as Arr, Data, Number as Num, Option, String as Str } from "effect"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { Decimal } from "@bjornpagen/grizzle-text/decimal"
 import { Sha256 } from "@bjornpagen/grizzle-text/digest"
 import { regex } from "arkregex"
 import { Array as Arr, Data, Number as Num, Option, String as Str } from "effect"
 import * as calendar from "#run/calendar.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** Bytes a reader cannot have been sent for its type: a defect of the generated module or of the server. */
 export class WireUnreadable extends Data.TaggedError("WireUnreadable")<{
@@ -78,6 +100,17 @@ export const int4 = (cell: string): number => Number(integerText(cell, "int4"))
 /** An `int8`, exact. */
 export const int8 = (cell: string): bigint => BigInt(integerText(cell, "int8"))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A natural: an `int8` of the column's CHECK, at least 0 (a negative cell is unreadable). */
 export const natural = (cell: string): bigint => {
 	const value = int8(cell)
@@ -87,6 +120,16 @@ export const natural = (cell: string): bigint => {
 	return value
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** An integral `numeric` (scale 0), exact at any size. */
 export const numericIntegral = (cell: string): bigint => BigInt(integerText(cell, "numeric"))
 
@@ -123,6 +166,85 @@ export const bytea = (cell: string): Uint8Array => {
 }
 
 /** A SHA-256 digest's `bytea` text: exactly 32 bytes. */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+export const sha256 = (cell: string): Uint8Array => {
+	const bytes = bytea(cell)
+	if (bytes.length !== 32) {
+		throw unreadable(`a SHA-256 digest is 32 bytes, not ${bytes.length}`)
+	}
+	return bytes
+}
+
+/** A `numeric` as numeric_out prints it: its canonical decimal text, checked. */
+export const numeric = (cell: string): string => {
+	const unsigned = Str.startsWith("-")(cell) ? Str.slice(1)(cell) : cell
+	const point = Str.indexOf(".")(unsigned)
+	const whole = Option.match(point, {
+		onNone: () => unsigned,
+		onSome: (at) => Str.slice(0, at)(unsigned)
+	})
+	const fraction = Option.match(point, {
+		onNone: () => "0",
+		onSome: (at) => Str.slice(at + 1)(unsigned)
+	})
+	if (!isDigits(whole) || !isDigits(fraction)) {
+		throw unreadable(`numeric is no finite decimal: ${cell}`)
+	}
+	return cell
+}
+
+/** A two-digit or four-digit field of a date or time text, at `from`. */
+const field = (cell: string, from: number, width: number): number => {
+	const part = Str.slice(from, from + width)(cell)
+	if (part.length !== width || !isDigits(part)) {
+		throw unreadable(`not an ISO date or time: ${cell}`)
+	}
+	return Number(part)
+}
+
+/**
+ * Days since 1970-01-01 of a proleptic Gregorian civil date (Howard Hinnant's days-from-civil): exact for every year,
+ * where Date.UTC reads years 0 to 99 as 1900 to 1999.
+ */
+const daysFromCivil = (year: bigint, month: bigint, day: bigint): bigint => {
+	const y = month <= 2n ? year - 1n : year
+	const era = (y >= 0n ? y : y - 399n) / 400n
+	const yoe = y - era * 400n
+	const doy = (153n * (month > 2n ? month - 3n : month + 9n) + 2n) / 5n + day - 1n
+	const doe = yoe * 365n + yoe / 4n - yoe / 100n + doy
+	return era * 146_097n + doe - 719_468n
+}
+
+const fieldOf = (cell: string, from: number, width: number): bigint =>
+	BigInt(field(cell, from, width))
+
+/** A `date` (ISO, `YYYY-MM-DD`) as days since the Unix epoch. */
+export const date = (cell: string): number =>
+	Number(daysFromCivil(fieldOf(cell, 0, 4), fieldOf(cell, 5, 2), fieldOf(cell, 8, 2)))
+
+/**
+ * A `timestamp` (ISO, `YYYY-MM-DD HH:MM:SS[.ffffff]`, no time zone) as microseconds since the Unix epoch: grizzle's
+ * transaction-time timestamps.
+ */
+export const timestamp = (cell: string): bigint => {
+	const days = daysFromCivil(fieldOf(cell, 0, 4), fieldOf(cell, 5, 2), fieldOf(cell, 8, 2))
+	const seconds = fieldOf(cell, 11, 2) * 3600n + fieldOf(cell, 14, 2) * 60n + fieldOf(cell, 17, 2)
+	const fraction = cell.length > 19 ? Str.padEnd(6, "0")(Str.slice(20)(cell)) : "0"
+	if (!isDigits(fraction)) {
+		throw unreadable(`not an ISO timestamp: ${cell}`)
+	}
+	return (days * 86_400n + seconds) * 1_000_000n + BigInt(fraction)
+}
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export const sha256 = (cell: string): Sha256 => {
 	const read = Sha256.fromBytes(bytea(cell))
 	if (read.tag === "Refused") {
@@ -151,6 +273,16 @@ export const timestamp = (cell: string): bigint =>
 	Option.getOrThrowWith(calendar.timestampFromText(Str.replace(utcSuffix, "$1$2")(cell)), () =>
 		unreadable(`not a UTC timestamp: ${cell}`)
 	)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /**
  * The items of a composite's or an array's text form between `open` and `close`, split at its outermost commas, each
@@ -246,6 +378,17 @@ export const writeDate = (days: number): Uint8Array =>
 /** A `float8`'s binary form. */
 export const writeFloat8 = (value: number): Uint8Array => fixed(8, (v) => v.setFloat64(0, value))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * A one-dimensional array's binary form (`array_send`): its dimension count (0 for the empty array, else 1), its flags
  * (0: no element is NULL), its element type's OID, then for one dimension its length and lower bound 1 and each element
@@ -271,6 +414,16 @@ export const writeArray = (elements: ReadonlyArray<Uint8Array>, elementOid: numb
 	return out
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A `text`'s binary form: its UTF-8 bytes. */
 export const writeText = (value: string): Uint8Array => utf8Out.encode(value)
 
@@ -390,3 +543,26 @@ export const copyTuple = (fields: ReadonlyArray<Uint8Array>): Uint8Array => {
 	}
 	return out
 }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+
+/** A whole PGCOPY stream of rows: the header, one tuple per row, the trailer. */
+export const copyStream = <Row>(
+	rows: Iterable<Row>,
+	fields: (row: Row) => ReadonlyArray<Uint8Array>
+): Iterable<Uint8Array> =>
+	Iterator.concat(
+		[copyHeader],
+		Iterator.from(rows).map((row) => copyTuple(fields(row))),
+		[copyTrailer]
+	)
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

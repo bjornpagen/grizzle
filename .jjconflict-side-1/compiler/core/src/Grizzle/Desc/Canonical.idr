@@ -105,6 +105,15 @@ writeRefined ADecimalText t = JString t.text
 writeRefined AProjectPath t = JString t.text
 writeRefined ADigest d = JString (digestHex d)
 writeRefined ASeparator s = JString s.text
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+writeRefined APgText t = JString t.raw
+writeRefined AWording w = JString w.text
+writeRefined APatternSource p = JString p.text
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 refinedGot : PrimLaws -> (r : Refined a) -> (s : String) -> (x : a) -> refineText r s = Right x -> writeRefined r x = JString s
 refinedGot l AnyText s _ Refl = Refl
@@ -131,6 +140,21 @@ refinedGot l ADigest s x prf with (digestOfHex (unpack s))
 refinedGot l ASeparator s x prf with (checkBool (isSeparator s))
   refinedGot l ASeparator s x prf | IsTrue _ = case prf of Refl => Refl
   refinedGot l ASeparator s x prf | IsFalse _ = case prf of Refl impossible
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+refinedGot l APgText s x prf with (checkBool (hasNul s))
+  refinedGot l APgText s x prf | IsFalse _ = case prf of Refl => Refl
+  refinedGot l APgText s x prf | IsTrue _ = case prf of Refl impossible
+refinedGot l AWording s x prf with (checkBool (isWording s))
+  refinedGot l AWording s x prf | IsTrue _ = case prf of Refl => Refl
+  refinedGot l AWording s x prf | IsFalse _ = case prf of Refl impossible
+refinedGot l APatternSource s x prf with (checkBool (isSourceText s))
+  refinedGot l APatternSource s x prf | IsTrue _ = case prf of Refl => Refl
+  refinedGot l APatternSource s x prf | IsFalse _ = case prf of Refl impossible
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 textRead : PrimLaws -> (r : Refined a) -> (h : Here) -> (j : Json) -> (x : a) -> decodeText r h j = Got x -> writeRefined r x = j
 textRead l r h (JString s) x prf with (refineText r s) proof e
@@ -247,6 +271,15 @@ canonLeaf l LDecimalText h j x prf = textRead l ADecimalText h j x prf
 canonLeaf l LProjectPath h j x prf = textRead l AProjectPath h j x prf
 canonLeaf l LDigest h j x prf = textRead l ADigest h j x prf
 canonLeaf l LSeparator h j x prf = textRead l ASeparator h j x prf
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+canonLeaf l LPgText h j x prf = textRead l APgText h j x prf
+canonLeaf l LWording h j x prf = textRead l AWording h j x prf
+canonLeaf l LPatternSource h j x prf = textRead l APatternSource h j x prf
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 canonLeaf l LSafeInt h j x prf =
   let MkBoundGot i got v = bindGot (asInteger h j) (safeIntOf h) prf in
   rewrite integerGot h j got in cong JInt (safeGot h i v)
@@ -948,6 +981,21 @@ acceptLeaf l LPatternFlags (MkPatternFlags True) h = (MkPatternFlags True ** Ref
 acceptLeaf l LSeparator (MkSeparator t p) h with (checkBool (isSeparator t))
   acceptLeaf l LSeparator (MkSeparator t p) h | IsTrue q = (MkSeparator t q ** Refl)
   acceptLeaf l LSeparator (MkSeparator t p) h | IsFalse q = absurd (trans (sym p) q)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+acceptLeaf l LPgText (MkPgText t p) h with (checkBool (hasNul t))
+  acceptLeaf l LPgText (MkPgText t p) h | IsFalse q = (MkPgText t q ** Refl)
+  acceptLeaf l LPgText (MkPgText t p) h | IsTrue q = absurd (trans (sym p) q)
+acceptLeaf l LWording (MkWording t p) h with (checkBool (isWording t))
+  acceptLeaf l LWording (MkWording t p) h | IsTrue q = (MkWording t q ** Refl)
+  acceptLeaf l LWording (MkWording t p) h | IsFalse q = absurd (trans (sym p) q)
+acceptLeaf l LPatternSource (MkPatternSource t p) h with (checkBool (isSourceText t))
+  acceptLeaf l LPatternSource (MkPatternSource t p) h | IsTrue q = (MkPatternSource t q ** Refl)
+  acceptLeaf l LPatternSource (MkPatternSource t p) h | IsFalse q = absurd (trans (sym p) q)
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 acceptLeaf l LNameSet (MkNameSet [] _) h = (_ ** Refl)
 acceptLeaf l LNameSet (MkNameSet (MkName t p :: ns) asc) h with (checkBool (isNameText t))
   acceptLeaf l LNameSet (MkNameSet (MkName t p :: ns) asc) h | IsTrue q =
@@ -1558,13 +1606,29 @@ mutual
   acceptEnumSubset lw (SubsetSome vs) = armAccept lw subsetSomeA [vs] (acceptIn lw ((set1 nameS)) vs, ())
 
   0 acceptPattern : PrimLaws -> (x : PatternDesc) -> Accepts (SKnot {v = Inner} KPattern) (encodePattern x)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+  acceptPattern lw (MkPattern s f) = recordAccept lw patternF _ [f, s] (acceptIn lw ((SLeaf LPatternFlags)) f, (acceptIn lw (SLeaf LPatternSource) s, ()))
+=======
   acceptPattern lw (MkPattern s f) = recordAccept lw patternF _ [f, s] (acceptIn lw ((SLeaf LPatternFlags)) f, (acceptIn lw (textS) s, ()))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  acceptPattern lw (MkPattern s f) = recordAccept lw patternF _ [f, s] (acceptIn lw ((SLeaf LPatternFlags)) f, (acceptIn lw (textS) s, ()))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   0 acceptAttribute : PrimLaws -> (x : AttributeDesc) -> Accepts (SKnot {v = Inner} KAttribute) (encodeAttribute x)
   acceptAttribute lw (MkAttribute n t) = recordAccept lw attributeF _ [n, t] (acceptIn lw (nameS) n, (acceptType lw t, ()))
 
   0 acceptValue : PrimLaws -> (x : ValueDesc) -> Accepts (SKnot {v = Inner} KValue) (encodeValue x)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+  acceptValue lw (ValueText t) = armAccept lw valueTextA [t] (acceptIn lw pgTextS t, ())
+=======
   acceptValue lw (ValueText t) = armAccept lw valueTextA [t] (acceptIn lw (textS) t, ())
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  acceptValue lw (ValueText t) = armAccept lw valueTextA [t] (acceptIn lw (textS) t, ())
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   acceptValue lw (ValueInteger i) = armAccept lw valueIntegerA [i] (acceptIn lw ((SLeaf LIntegerText)) i, ())
   acceptValue lw (ValueDecimal d) = armAccept lw valueDecimalA [d] (acceptIn lw ((SLeaf LDecimalText)) d, ())
   acceptValue lw (ValueBoolean b) = armAccept lw valueBooleanA [b] (acceptIn lw ((SLeaf LBool)) b, ())
@@ -1707,10 +1771,23 @@ kindAt l (FKind fs) tag xs = Refl
 
 ||| The tag of the arm a choice picks.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+chosenTag : Arms v a tss -> Choice tss -> WireName
+chosenTag (ALast arm) (Here _) = arm.tag
+chosenTag (ALast _) (There c) = absurd c
+chosenTag (ACons arm _) (Here _) = arm.tag
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 chosenTag : Arms v a tss -> Choice tss -> String
 chosenTag (ALast arm) (Here _) = arm.tag.text
 chosenTag (ALast _) (There c) = absurd c
 chosenTag (ACons arm _) (Here _) = arm.tag.text
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 chosenTag (ACons _ rest) (There c) = chosenTag rest c
 
 ||| The members of the arm a choice picks, written.
@@ -1733,7 +1810,15 @@ chosenIn (ALast _) (There c) = absurd c
 chosenIn (ACons arm _) (Here _) = Here
 chosenIn (ACons _ rest) (There c) = There (chosenIn rest c)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+0 chosenKind : PrimLaws -> (as : Arms Outer a tss) -> (c : Choice tss) -> memberNamed "kind" (armMembers as c) = Found (JString (chosenTag as c).text)
+=======
 0 chosenKind : PrimLaws -> (as : Arms Outer a tss) -> (c : Choice tss) -> memberNamed "kind" (armMembers as c) = Found (JString (chosenTag as c))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+0 chosenKind : PrimLaws -> (as : Arms Outer a tss) -> (c : Choice tss) -> memberNamed "kind" (armMembers as c) = Found (JString (chosenTag as c))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 chosenKind l (ALast (MkArm t fs _ _)) (Here hs) = kindAt l fs t.text hs
 chosenKind l (ALast _) (There c) = absurd c
 chosenKind l (ACons (MkArm t fs _ _) _) (Here hs) = kindAt l fs t.text hs
@@ -1743,9 +1828,21 @@ chosenKind l (ACons (MkArm _ _ _ _) rest) (There c) = chosenKind l rest c
 notTrue False _ = Refl
 notTrue True prf = absurd prf
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+0 notInElem : PrimLaws -> (t : WireName) -> (us : List WireName) -> notIn t us = True -> Elem u us -> (t.text == u.text) = False
+notInElem l t [] _ e = absurd e
+notInElem l t (u :: us) p Here = trans (l.textSym t.text u.text) (notTrue _ (andBLeft p))
+=======
 0 notInElem : PrimLaws -> (t : String) -> (us : List String) -> notIn t us = True -> Elem u us -> (t == u) = False
 notInElem l t [] _ e = absurd e
 notInElem l t (u :: us) p Here = trans (l.textSym t u) (notTrue _ (andBLeft p))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+0 notInElem : PrimLaws -> (t : String) -> (us : List String) -> notIn t us = True -> Elem u us -> (t == u) = False
+notInElem l t [] _ e = absurd e
+notInElem l t (u :: us) p Here = trans (l.textSym t u) (notTrue _ (andBLeft p))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 notInElem l t (_ :: us) p (There e) = notInElem l t us (andBRight p) e
 
 0 justInjective : Found x = Found y -> x = y
@@ -1790,7 +1887,15 @@ mutual
     (r.fst :: q.fst ** memberGot l n dc s fs h tag _ _ r.fst q.fst r.snd q.snd)
   fieldsOut l (FKind fs) tag xs h = let q = fieldsOut l fs tag xs h in (q.fst ** kindGot l fs h tag _ q.fst q.snd)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+  0 sumOut : PrimLaws -> (as : Arms Outer a tss) -> (c : Choice tss) -> distinctTags (armTags as) = True -> (h : Here)
+=======
   0 sumOut : PrimLaws -> (as : Arms Outer a tss) -> (c : Choice tss) -> distinctTexts (armTags as) = True -> (h : Here)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  0 sumOut : PrimLaws -> (as : Arms Outer a tss) -> (c : Choice tss) -> distinctTexts (armTags as) = True -> (h : Here)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           -> IsGot (decodeShape KnotArms Grizzle.Desc.Spec.knotShape (Sum as) h (armMembers as c))
   sumOut l as c dist h with (memberNamed "kind" (armMembers as c)) proof e
     sumOut l as c dist h | Found (JString t) with (stringInjective (justInjective (trans (sym e) (chosenKind l as c))))
@@ -1801,8 +1906,18 @@ mutual
     sumOut l as c dist h | Found (JBool _) = case trans (sym e) (chosenKind l as c) of Refl impossible
     sumOut l as c dist h | Missing = case trans (sym e) (chosenKind l as c) of Refl impossible
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+  0 armOut : PrimLaws -> (every : Arms Outer a uss) -> (as : Arms Outer a tss) -> (c : Choice tss) -> distinctTags (armTags as) = True
+          -> (h : Here) -> IsGot (decodeArm KnotArms Grizzle.Desc.Spec.knotShape every as (chosenTag as c).text h (armMembers as c))
+=======
   0 armOut : PrimLaws -> (every : Arms Outer a uss) -> (as : Arms Outer a tss) -> (c : Choice tss) -> distinctTexts (armTags as) = True
           -> (h : Here) -> IsGot (decodeArm KnotArms Grizzle.Desc.Spec.knotShape every as (chosenTag as c) h (armMembers as c))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  0 armOut : PrimLaws -> (every : Arms Outer a uss) -> (as : Arms Outer a tss) -> (c : Choice tss) -> distinctTexts (armTags as) = True
+          -> (h : Here) -> IsGot (decodeArm KnotArms Grizzle.Desc.Spec.knotShape every as (chosenTag as c) h (armMembers as c))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   armOut l every (ALast (MkArm t fs inj _)) (Here hs) dist h with (t.text == t.text) proof e
     armOut l every (ALast (MkArm t fs inj _)) (Here hs) dist h | True =
       let q = fieldsOut l fs t.text hs h in (inj q.fst ** mapGotEq _ q.snd inj)
@@ -1812,10 +1927,23 @@ mutual
     armOut l every (ACons (MkArm t fs inj _) rest) (Here hs) dist h | True =
       let q = fieldsOut l fs t.text hs h in (inj q.fst ** mapGotEq _ q.snd inj)
     armOut l every (ACons (MkArm t fs inj _) rest) (Here hs) dist h | False = absurd (trans (sym e) (l.textRefl t.text))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+  armOut l every (ACons (MkArm t fs inj _) rest) (There c) dist h with (t.text == (chosenTag rest c).text) proof e
+    armOut l every (ACons (MkArm t fs inj _) rest) (There c) dist h | False = armOut l every rest c (andBRight dist) h
+    armOut l every (ACons (MkArm t fs inj _) rest) (There c) dist h | True =
+      absurd (trans (sym e) (notInElem l t (armTags rest) (andBLeft dist) (chosenIn rest c)))
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   armOut l every (ACons (MkArm t fs inj _) rest) (There c) dist h with (t.text == chosenTag rest c) proof e
     armOut l every (ACons (MkArm t fs inj _) rest) (There c) dist h | False = armOut l every rest c (andBRight dist) h
     armOut l every (ACons (MkArm t fs inj _) rest) (There c) dist h | True =
       absurd (trans (sym e) (notInElem l t.text (armTags rest) (andBLeft dist) (chosenIn rest c)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Acceptance: the layer stack

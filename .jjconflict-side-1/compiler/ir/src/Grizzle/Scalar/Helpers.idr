@@ -1,9 +1,35 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| The installed helpers: Scalar.Sql's calls to functions PostgreSQL has no expression for, each an IMMUTABLE SQL
+||| function in the installation's internals schema. This module is the one source of each helper's definition
+||| (`helperDefinition`). Which helpers a registry function's SQL calls is read off Scalar.Sql's rendering
+||| (`scalarRendered`, the one site a call is made at), so it is said once. A helper with no definition here is never
+||| installed, so a term calling one is refused where it is admitted, never emitted to fail at run time (42883).
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The installed helpers: Scalar.Sql's calls to functions PostgreSQL states no inline expression of, each an IMMUTABLE
 ||| SQL function in the installation's internals schema. This module is the one source of each helper's definition
 ||| (`helperDefinition`), total over Name's closed `Helper`: every helper a rendering can call is defined, so every term
 ||| the registry types is installed whole and none fails at run time for want of a function (42883). Which helpers a
 ||| registry function's SQL calls is read off Scalar.Sql's rendering (`scalarRendered`, the one site a call is made at),
 ||| so it is said once.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 module Grizzle.Scalar.Helpers
 
 import Data.List
@@ -15,6 +41,36 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Sql
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+
+%default total
+
+||| A helper's definition: its parameters' types (at most FUNC_MAX_ARGS, 100), its result type, and its body over
+||| `$1 .. $n`, IMMUTABLE (PostgreSQL runs it in a generated column or an index expression only so).
+public export
+record HelperDef where
+  constructor MkHelperDef
+  helper : FixedObj
+  params : List SqlType
+  0 fits : (length params <= 100) = True
+  result : SqlType
+  body : SqlExpr NotNull
+
+||| A helper Scalar.Sql calls: defined here, or not yet (a term calling it is refused).
+public export
+data HelperDefinition : Type where
+  Defined : HelperDef -> HelperDefinition
+  Undefined : HelperDefinition
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Scalar.Helpers.Uri
 import Grizzle.Scalar.Helpers.Xsd
 
@@ -53,10 +109,45 @@ int n = ELit (LitInt n)
 
 text : {0 ar : Nat} -> (s : String) -> {auto 0 ok : hasNul s = False} -> SqlExpr ar NotNull
 text s = ELit (LitText (pgText s))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The UTF-8 name every conversion uses: the installation's database encoding is UTF8 (core Types' hard assumption),
 -- so convert_to and convert_from over it depend on no setting, and the helper is IMMUTABLE where pg_proc holds the
 -- two STABLE.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+utf8 : SqlExpr NotNull
+utf8 = ELit (LitText "UTF8" Refl)
+
+||| Each fixed object's helper definition (Undefined for every fixed object that is no helper defined here).
+export
+helperDefinition : FixedObj -> HelperDefinition
+helperDefinition HelperUtf8Bytes =
+  Defined (MkHelperDef HelperUtf8Bytes [TyBuiltin TText] Refl (TyBuiltin TBytea) (EFnCall (Catalog FnConvertTo) [EParam 0, utf8]))
+helperDefinition HelperUtf8Text =
+  Defined (MkHelperDef HelperUtf8Text [TyBuiltin TBytea] Refl (TyBuiltin TText) (EFnCall (Catalog FnConvertFrom) [EParam 0, utf8]))
+helperDefinition _ = Undefined
+
+-- A placeholder argument: what a function's SQL calls does not depend on its arguments.
+placeholder : SqlExpr NotNull
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 utf8 : {0 ar : Nat} -> SqlExpr ar NotNull
 utf8 = text "UTF8"
 
@@ -158,18 +249,64 @@ helperDefinition HelperIsXsdPattern =
 
 -- A placeholder argument: what a function's SQL calls does not depend on its arguments.
 placeholder : {0 ar : Nat} -> SqlExpr ar NotNull
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 placeholder = ELit (LitInt 0)
 
 ||| The helpers a registry function's SQL calls, in call order, read off its rendering.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+fnHelpers : ScalarFn -> List FixedObj
+fnHelpers f = (scalarRendered f (replicate (fnArity f) placeholder)).helpers
+
+||| The helpers a function's SQL calls that no definition here installs.
+export
+undefinedHelpers : ScalarFn -> List FixedObj
+undefinedHelpers f = filter (\h => case helperDefinition h of { Defined _ => False; Undefined => True }) (fnHelpers f)
+=======
 fnHelpers : (ScalarFn r) -> List Helper
 fnHelpers f = (scalarRendered {ar = 0} f (replicate (fnArity f) placeholder)).helpers
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+fnHelpers : (ScalarFn r) -> List Helper
+fnHelpers f = (scalarRendered {ar = 0} f (replicate (fnArity f) placeholder)).helpers
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+fnHelpers : (ScalarFn r) -> List Helper
+fnHelpers f = (scalarRendered {ar = 0} f (replicate (fnArity f) placeholder)).helpers
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+fnHelpers : (ScalarFn r) -> List Helper
+fnHelpers f = (scalarRendered {ar = 0} f (replicate (fnArity f) placeholder)).helpers
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Parameters named from the i-th on.
 namedFrom : Nat -> List SqlType -> List (SqlIdent, SqlType)
 namedFrom _ [] = []
 namedFrom i (t :: ts) = (spell (Variable (cast i)), t) :: namedFrom (S i) ts
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 vectList : Vect n a -> List a
 vectList [] = []
 vectList (x :: xs) = x :: vectList xs
@@ -178,6 +315,16 @@ toListLength : (v : Vect n a) -> length (vectList v) = n
 toListLength [] = Refl
 toListLength (_ :: xs) = cong S (toListLength xs)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 namedFromLength : (i : Nat) -> (ts : List SqlType) -> length (namedFrom i ts) = length ts
 namedFromLength _ [] = Refl
 namedFromLength i (_ :: ts) = cong S (namedFromLength (S i) ts)
@@ -185,6 +332,39 @@ namedFromLength i (_ :: ts) = cong S (namedFromLength (S i) ts)
 ||| A helper's parameters, each named and typed (the body reads them positionally, `$1 .. $n`).
 export
 helperParams : HelperDef -> List (SqlIdent, SqlType)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+helperParams d = namedFrom 0 d.params
+
+||| A helper has as many parameters as its definition's types.
+export
+helperParamsLength : (d : HelperDef) -> length (helperParams d) = length d.params
+helperParamsLength d = namedFromLength 0 d.params
+
+||| A helper's body as the one-row SELECT its SQL function returns.
+export
+helperSelect : HelperDef -> SelectStmt
+helperSelect d =
+  MkSelectStmt False [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr d.body DerivedLabel)) [] NoWhere [] NoHaving))
+    [] NoLimit NoOffset NoRowLock
+
+||| The helpers an installation installs: each one the functions it applies call, defined here, once, in Name's order of
+||| the fixed objects (`allFixed`). A function calling a helper no definition installs was refused where its term was
+||| admitted (Check.Schema.Computed's admitTyped), so none is dropped here.
+export
+helpersOf : List ScalarFn -> List HelperDef
+helpersOf fs =
+  let called = concatMap fnHelpers fs in
+  concatMap (\h => if elem h called then (case helperDefinition h of { Defined d => [d]; Undefined => [] }) else []) allFixed
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 helperParams d = namedFrom 0 (vectList d.params)
 
 ||| A helper has as many parameters as its definition's types.
@@ -205,3 +385,13 @@ helpersOf : List (ScalarFn r) -> List HelperDef
 helpersOf fs =
   let called = concatMap fnHelpers fs in
   concatMap (\h => if elem h called then [helperDefinition h] else []) allHelpers
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

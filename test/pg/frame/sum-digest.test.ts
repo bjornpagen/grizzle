@@ -1,7 +1,7 @@
 /**
  * A sum's digest grizzle's SQL computes is the identity image grizzle v1's Variant.digest computed, byte for byte, so a
  * digest a v1 installation stored stays one value's across the crossing: Scalar.Sql's image of FnSumDigest
- * (Scalar.Image's table), as the gate's build of compiler/ir/test/grizzle-digest-probes prints it (compiler/test/
+ * (Scalar.Image's table), as the gate's build of grizzle-digest-probes prints it (compiler/test/
  * tests.list: built), run on stock PostgreSQL 19, against v1's image written here from v1's table
  * (packages/engine/src/scalar/variant-digest.ts at grizzle v1): the SHA-256 of the arm's handle's SHA-256, then each
  * field's image in declared order.
@@ -482,13 +482,13 @@ export const aSumsDigestIsV1sIdentityImage = property.explore(poolGen, {
 	kept: [],
 	kills: [
 		{
-			file: "compiler/ir/src/Grizzle/Scalar/Image.idr",
+			file: "compiler/src/Grizzle/Scalar/Image.idr",
 			original: "codePointOrder hs = sortBy (\\a, b => compare a.text b.text) (neToList hs)",
 			replacement: "codePointOrder hs = neToList hs",
 			why: "A set's members are imaged in declared order, not code point order: {red, blue}'s image is not v1's."
 		},
 		{
-			file: "compiler/ir/src/Grizzle/Scalar/Sql.idr",
+			file: "compiler/src/Grizzle/Scalar/Sql.idr",
 			original: "bytes (bytesFromList [0x7f, 0xf8, 0, 0, 0, 0, 0, 0])",
 			replacement: "bytes (bytesFromList [0x7f, 0xf8, 0, 0, 0, 0, 0, 1])",
 			why: "NaN is imaged by another NaN's bits than v1's one form, so a float field's NaN digests apart."

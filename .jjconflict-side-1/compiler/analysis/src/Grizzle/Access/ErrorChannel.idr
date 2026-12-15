@@ -11,9 +11,31 @@
 ||| (the key, the referenced columns, the dense sequence's group). Those rows lie in the view when the Read grant
 ||| covers K and, for a claim-bound grant, every binding's attribute is in K and pinned by the written row to the
 ||| same claim (Access.Terms.newRowPins): then every such row satisfies the binding, so whether one exists is a fact
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| of V_p. An update's or delete's rows are pinned to nothing, so they need an every-row grant.
+=======
 ||| of V_p. A keyed change's stored rows (an update's or a delete's old image, and the children they keep back) are
 ||| pinned by its key (Access.Terms.keyPins); whether a stored row stands at a submitted key (the missing-row refusal)
 ||| is read by Access.ReadWrite's readsWhole, proved within the view the same way.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| of V_p. A keyed change's stored rows (an update's or a delete's old image, and the children they keep back) are
+||| pinned by its key (Access.Terms.keyPins); whether a stored row stands at a submitted key (the missing-row refusal)
+||| is read by Access.ReadWrite's readsWhole, proved within the view the same way.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| of V_p. A keyed change's stored rows (an update's or a delete's old image, and the children they keep back) are
+||| pinned by its key (Access.Terms.keyPins); whether a stored row stands at a submitted key (the missing-row refusal)
+||| is read by Access.ReadWrite's readsWhole, proved within the view the same way.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| of V_p. A keyed change's stored rows (an update's or a delete's old image, and the children they keep back) are
+||| pinned by its key (Access.Terms.keyPins); whether a stored row stands at a submitted key (the missing-row refusal)
+||| is read by Access.ReadWrite's readsWhole, proved within the view the same way.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 module Grizzle.Access.ErrorChannel
 
 import Grizzle.Base.Prelude
@@ -24,6 +46,20 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Desc.Ast
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Grizzle.Logical.Build
+import Grizzle.Check.Schema
+import Grizzle.Check.Access
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
@@ -32,6 +68,16 @@ import Grizzle.Schema.Names
 import Grizzle.Check.Access
 import Grizzle.Check.Catalogue
 import Grizzle.Logical.Tuple
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Access.Views
 import Grizzle.Access.Terms
 
@@ -83,11 +129,37 @@ record ChannelEntry (principal : DeclPath) where
 ||| obligation the proof rests on: guards and policy checks run before any probe, deferred constraints are flushed
 ||| inside the function, and an error envelope carries the constraint and the submitted key only.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data ErrorChannelWithin : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+  MkErrorChannelWithin : ErrorChannelWithin vs pr pa d
+
+public export
+data ChannelDecision : (0 views : PolicyViews) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data ErrorChannelWithin : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
   MkErrorChannelWithin : ErrorChannelWithin vs pr pa d
 
 public export
 data ChannelDecision : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ChannelsProved : (0 ok : ErrorChannelWithin vs p pa d) -> List (ChannelEntry p) -> ChannelDecision vs p pa d
 
 export
@@ -106,6 +178,35 @@ entryKind e = channelKind e.channel
 -- Items
 
 ||| What a violation reveals, and where those rows are.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data Reveal : Type where
+  ||| Whether rows of `holder` agree with the written row on `cols` (each pinned as `pins` says).
+  RowsOf : (holder : QualName) -> (cols : List String) -> (pins : List Pin) -> Reveal
+  ||| The conflicting row itself, returned by ON CONFLICT DO SELECT.
+  SelectedRow : (holder : QualName) -> (key : List String) -> (pins : List Pin) -> Reveal
+  ||| The rows of a dense sequence's group: the position the database fills counts them, so the written row itself
+  ||| (read back, or returned) reveals how many there are, refused or not: never `Disclosed`.
+  GroupRows : (holder : QualName) -> (group : List String) -> (pins : List Pin) -> Reveal
+  ||| Nothing beyond the written row (a tuple constraint).
+  OwnRowOnly : Reveal
+  ||| An ON CONFLICT DO SELECT whose key no key of its relation states: an ICE.
+  ConflictKeyUnknown : Reveal
+
+record Item where
+  constructor MkItem
+  constraint : DeclPath
+  relation : QualName
+  reveal : Reveal
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data Reveal : (cs : CheckedSchema) -> Type where
   ||| Whether rows of `holder` agree with the written row on `cols` (each pinned as `pins` says).
   RowsOf : (holder : QualName) -> (cols : List String) -> (pins : List (Pin (rosterOf (envOf cs)))) -> Reveal cs
@@ -126,6 +227,16 @@ record Item (cs : CheckedSchema) where
   disclosure : Disclosure
   relation : QualName
   reveal : Reveal cs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 sameNames : List String -> List String -> Bool
 sameNames xs ys = andB (null (missingFrom xs ys)) (null (missingFrom ys xs))
@@ -136,6 +247,24 @@ startsWith (_ :: _) [] = False
 startsWith (p :: ps) (x :: xs) = andB (p == x) (startsWith ps xs)
 
 ||| A parent's pins through an inclusion's (child, parent) pairs.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+throughPairs : List (String, String) -> List Pin -> List Pin
+throughPairs pairs pins = concatMap (\(c, p) => map (\pn => { pinAttribute := p } pn) (filter (\pn => pn.pinAttribute == c) pins)) pairs
+
+||| The constraints one change can violate. Every change but a delete counts as touching every constraint of its
+||| relation: a change may recompute filled or computed attributes beside the ones it assigns.
+itemsOf : CheckedSchema -> Change -> List Item
+itemsOf cs c = conflictKeyItems ++ concatMap one (relationConstraints cs rel)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 throughPairs : List (String, String) -> List (Pin r) -> List (Pin r)
 throughPairs pairs pins = concatMap (\(c, p) => map (\pn => { pinAttribute := p } pn) (filter (\pn => pn.pinAttribute == c) pins)) pairs
 
@@ -154,38 +283,32 @@ data SchemaConstraint : Type where
 ||| error here, never a constraint whose violation goes unclassified.
 relationConstraints : (cs : CheckedSchema) -> Decl (envOf cs) KRelation -> List SchemaConstraint
 relationConstraints cs r =
-  KeyOf (declPath (envOf cs) r) Hidden (map (identNameText . columnName cs) (neToList (primaryKey cs r)))
+  KeyOf (declPath (envOf cs) r) Hidden (map (userNameText . columnName cs) (neToList (primaryKey cs r)))
     :: concatMap ofRole (declarations (envOf cs) KConstraint)
   where
     names : (i : ResolvedInclusion cs) -> List (String, String)
-    names i = map (\pr => (identNameText (columnName cs pr.childColumn), identNameText (columnName cs pr.parentColumn))) (neToList (nativePairs i))
+    names i = map (\pr => (userNameText (columnName cs pr.childColumn), userNameText (columnName cs pr.parentColumn))) (neToList (nativePairs i))
     mine : Decl (envOf cs) KRelation -> Bool
     mine r' = r == r'
     path : Decl (envOf cs) KConstraint -> DeclPath
     path = declPath (envOf cs)
     ofRole : Decl (envOf cs) KConstraint -> List SchemaConstraint
     ofRole d = case constraintRole cs d of
-      KeyOf r' k => if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (neToList (keyColumns k)))] else []
+      KeyOf r' k => if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (userNameText . columnName cs) (neToList (keyColumns k)))] else []
       OverlapKeyOf r' k =>
         -- an overlap key (23P01) reveals the rows agreeing on its equality columns and its range, as a key its columns;
         -- no ON CONFLICT names it (it determines no row), so no conflict key ever absorbs it
-        if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (neToList k.equal) ++ [identNameText (columnName cs k.period)])] else []
+        if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (userNameText . columnName cs) (neToList k.equal) ++ [userNameText (columnName cs k.period)])] else []
       PartialKeyOf r' cols _ =>
         -- a key over selected rows (23505 under its partial unique index's name) reveals the selected rows agreeing on its
         -- columns; no ON CONFLICT names it (its index holds only the selected rows), so no conflict key absorbs it
-        if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (neToList cols))] else []
+        if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (userNameText . columnName cs) (neToList cols))] else []
       -- a self-referencing inclusion is both out of and into its relation
       InclusionOf _ (NativeInclusion i) =>
         (if mine (nativeChild i) then [InclusionOut (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeParent i)) (names i)] else [])
         ++ (if mine (nativeParent i) then [InclusionIn (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeChild i)) (map (\(a, b) => (b, a)) (names i))] else [])
       -- a set-wise inclusion is judged by its commit probe (Plan.Catalogue), its violation the probe's own refusal
       InclusionOf _ (SetWise _) => []
-      -- an inclusion into an import's key: its foreign key onto the publisher's key, violated as 23503 by a child row
-      -- naming no published row (the import is never written here, so never the parent side of a change)
-      ImportReferenceOf c p ps =>
-        if mine c then [InclusionOut (path d) (constraintDisclosure cs d) (declName (envOf cs) p)
-                          (map (\pr => (userNameText (columnName cs pr.childColumn), userNameText (columnName cs pr.parentColumn))) (neToList ps))]
-        else []
       TupleOf r' _ => if mine r' then [TupleOf (path d)] else []
       -- a dense sequence owning a position is held by the stamp and the primary key: no write violates it
       DenseSequenceOf _ _ => []
@@ -202,12 +325,27 @@ relationConstraints cs r =
         ++ (if mine (nativeParent i) then [InclusionIn (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeChild i)) (map (\(a, b) => (b, a)) (names i))] else [])
       -- a fold's accumulators are written by the program appending its members: no write violates it
       FoldOf _ => []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       -- a hierarchy: its slots' key over its members a partial unique index (23505), revealing the members agreeing on the
       -- slot as a key over selected rows does; its row law a CHECK (23514) of the row itself; its set-wise laws are its
       -- probes' own refusals
       HierarchyOf q => if mine q.relation
         then [KeyOf (path d) (constraintDisclosure cs d) (map (userNameText . columnName cs) (neToList q.slots)), TupleOf (path d)]
         else []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The constraints one change can violate. Every change but a delete counts as touching every constraint of its
 ||| relation: a change may recompute filled or computed attributes beside the ones it assigns. The changed relation is
@@ -219,11 +357,70 @@ itemsOf cs c = case relationNamed cs rel of
   Found r =>
     let mine = relationConstraints cs r in
     Done (conflictKeyItems mine ++ concatMap (one r) mine)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     rel : QualName
     rel = relRefName (target c)
     site : WriteSite
     site = siteOf c
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    -- Only a new row is pinned (by its input and guards); an update's or delete's rows are pinned to nothing.
+    pins : List Pin
+    pins = case site of
+      InsertSite _ => newRowPins c
+      InsertOrSelectSite _ _ => newRowPins c
+      _ => []
+    item : DeclPath -> Reveal -> List Item
+    item k rv = [MkItem k rel rv]
+
+    one : SchemaConstraint -> List Item
+    one (KeyOf k cols) = case site of
+      DeleteSite _ _ => []
+      InsertOrSelectSite _ key => if sameNames cols key then item k (SelectedRow rel cols pins) else item k (RowsOf rel cols pins)
+      -- DO UPDATE absorbs a conflict on its own key (the existing row is the changed relation's, read in full).
+      PutSite _ key _ => if sameNames cols key then [] else item k (RowsOf rel cols pins)
+      _ => item k (RowsOf rel cols pins)
+    one (InclusionOut k parent pairs) = case site of
+      DeleteSite _ _ => []
+      _ => item k (RowsOf parent (map snd pairs) (throughPairs pairs pins))
+    -- A delete keeps back children; an update of a parent may too. pairs are (parent, child) here.
+    one (InclusionIn k child pairs _) = case site of
+      InsertSite _ => []
+      InsertOrSelectSite _ _ => []
+      _ => item k (RowsOf child (map snd pairs) [])
+    one (DenseSequenceOf k group) = item k (GroupRows rel group pins)
+    one (TupleOf k) = case site of
+      DeleteSite _ _ => []
+      _ => item k OwnRowOnly
+
+    keyed : List String -> SchemaConstraint -> Bool
+    keyed key (KeyOf _ cols) = sameNames cols key
+    keyed _ _ = False
+
+    -- ON CONFLICT DO SELECT names a key its relation holds; one it does not is the builder's bug.
+    conflictKeyItems : List Item
+    conflictKeyItems = case site of
+      InsertOrSelectSite r key =>
+        if any (keyed key) (relationConstraints cs r) then [] else [MkItem (MkDeclPath DeclRelation r) r ConflictKeyUnknown]
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- A written row (an insert's, a put's, an update's new image) is pinned by its input and guards; the stored rows a
     -- keyed change reaches (an update's or a delete's old image) by its key (Access.Terms.keyPins).
     pins : List (Pin (rosterOf (envOf cs)))
@@ -264,6 +461,16 @@ itemsOf cs c = case relationNamed cs rel of
     conflictKeyItems mine = case site of
       InsertOrSelectSite _ key0 => let key = map attrNameText key0 in
         if any (keyed key) mine then [] else [MkItem (MkDeclPath DeclRelation rel) Hidden rel ConflictKeyUnknown]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       _ => []
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -271,6 +478,37 @@ itemsOf cs c = case relationNamed cs rel of
 
 ||| Whether the rows of `holder` agreeing on `cols`, pinned by `pins`, lie in the view (and, for a returned row,
 ||| whether all of `whole` does).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+inView : ViewsFor vs p -> QualName -> (cols : List String) -> List Pin -> Bool
+inView v holder cols pins = case readGrant v holder of
+  NoRead => False
+  ReadGranted vcols EveryRow => null (missingFrom cols vcols)
+  ReadGranted vcols (ClaimBound bs) =>
+    andB (null (missingFrom cols (vcols ++ map (.attribute) (neToList bs))))
+         (all (\b => andB (elem b.attribute cols) (pinned pins b)) (neToList bs))
+
+classify : Site -> CheckedSchema -> CheckedPolicies -> ViewsFor vs p -> (it : Item) -> Outcome (ChannelEntry p)
+classify s cs cp v it = case it.reveal of
+  OwnRowOnly => within
+  ConflictKeyUnknown => Internal (MkIce "an ON CONFLICT DO SELECT names no key of its relation")
+  RowsOf holder cols pins => if inView v holder cols pins then within else disclosed holder
+  GroupRows holder group pins => if inView v holder group pins then within else refuse s (ExistenceChannel it.constraint holder)
+  SelectedRow holder key pins => case lockGroupKeyOf cs holder of
+    NoLockGroup => refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
+    InLockGroup g => if not (startsWith g key) then refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
+                     else if andB (inView v holder key pins) (inView v holder (columnNamesOf cs holder) pins)
+                       then within
+                       else refuse s (ConflictSelectUnsafe it.constraint SelectDisclosed)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 inView : ViewsFor {r} vs p -> QualName -> (cols : List String) -> List (Pin r) -> Bool
 inView v holder cols pins = case readGrant v holder of
   NoRead => False
@@ -290,29 +528,97 @@ classify s cs v it = case it.reveal of
   SelectedRow holder key pins => case definition cs holder of
     BaseMutable _ lead =>
       let q = declName (envOf cs) holder in
-      if not (startsWith (map (identNameText . columnName cs) (neToList lead)) key) then refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
-      else if andB (inView v q key pins) (inView v q (map (identNameText . columnName cs) (neToList (writtenColumns cs holder))) pins)
+      if not (startsWith (map (userNameText . columnName cs) (neToList lead)) key) then refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
+      else if andB (inView v q key pins) (inView v q (map (userNameText . columnName cs) (neToList (writtenColumns cs holder))) pins)
         then within
         else refuse s (ConflictSelectUnsafe it.constraint SelectDisclosed)
     _ => refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     revealed : Revealed
     revealed = case it.reveal of
       RowsOf holder cols _ => RowsAgreeing holder cols
       GroupRows holder group _ => RowsAgreeing holder group
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+      SelectedRow holder key _ => ReturnedRow holder key
+=======
       SelectedRow holder key _ => ReturnedRow (declName (envOf cs) holder) key
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+      SelectedRow holder key _ => ReturnedRow (declName (envOf cs) holder) key
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      SelectedRow holder key _ => ReturnedRow (declName (envOf cs) holder) key
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      SelectedRow holder key _ => ReturnedRow (declName (envOf cs) holder) key
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       _ => OwnRow
     within : Outcome (ChannelEntry p)
     within = Done (MkChannelEntry it.constraint revealed (WithinView MkViolWithinView))
     disclosed : QualName -> Outcome (ChannelEntry p)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    disclosed holder = case disclosureOf cp it.constraint of
+=======
     disclosed holder = case it.disclosure of
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    disclosed holder = case it.disclosure of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    disclosed holder = case it.disclosure of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    disclosed holder = case it.disclosure of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Disclosed => Done (MkChannelEntry it.constraint revealed (Disclosed MkDeclaredChannel))
       Hidden => refuse s (ExistenceChannel it.constraint holder)
 
 ||| Proves a write's error channel over the constraints its changes can violate, every refusal gathered.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+errorChannelWithin : Site -> CheckedSchema -> CheckedPolicies -> ViewsFor views principal -> (ir : WriteIR) ->
+                     Outcome (ChannelDecision views principal (programPath (WriteLogical ir)) (programDigest (WriteLogical ir)))
+errorChannelWithin s cs cp v ir =
+  mapOutcome (ChannelsProved MkErrorChannelWithin)
+    (gatherAll (classify s cs cp v) (concatMap (itemsOf cs) (writeChanges ir)))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 errorChannelWithin : Site -> (cs : CheckedSchema) -> {0 views : PolicyViews (rosterOf (envOf cs))} -> ViewsFor views principal -> (ir : WriteIR (rosterOf (envOf cs))) ->
                      Outcome (ChannelDecision views principal (programPath (WriteLogical ir)) (programDigest (spellerOf (rosterNames (envOf cs))) (WriteLogical ir)))
 errorChannelWithin s cs v ir =
   mapOutcome (ChannelsProved MkErrorChannelWithin)
     (andThen (mapOutcome concat (gatherAll (itemsOf cs) (writeChanges ir))) (gatherAll (classify s cs v)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

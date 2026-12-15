@@ -34,6 +34,20 @@ import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
+import { property } from "@bjornpagen/testing/property"
+import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { Array as Arr, Effect, Fiber, FileSystem, Option, String as Str } from "effect"
+import * as Pg from "pg"
+import { dropRoles, grizzleDescribed } from "#test/pg/cli/cli.fixtures.ts"
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, Fiber, FileSystem, Option, String as Str } from "effect"
@@ -48,6 +62,13 @@ import {
 	stateOf,
 	writeFunction
 } from "#test/pg/cli/cli.fixtures.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /**
  * The CPU one template build of an empty database may take.
@@ -174,6 +195,112 @@ const groupClockInput = (checkoutRoot: string): string => {
 	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+/** A client of the database as the cluster's superuser, every cell its text, ended with the scope. */
+const client = (member: PgMember, database: string) =>
+	Effect.acquireRelease(
+		Effect.promise(() => {
+			const c = new Pg.Client({
+				host: member.socket,
+				port: member.port,
+				user: bootstrapSuperuser(),
+				database,
+				types: { getTypeParser: () => (text: string) => text }
+			})
+			return c.connect().then(() => c)
+		}),
+		(c) => Effect.promise(() => c.end())
+	)
+
+/** A statement's rows, each its cells joined by `|`. */
+const query = (c: Pg.Client, sql: string) =>
+	Effect.map(
+		Effect.promise(() => c.query({ text: sql, rowMode: "array" })),
+		(r) => Arr.map(r.rows, (row: ReadonlyArray<unknown>) => Arr.join(Arr.map(row, String), "|"))
+	)
+
+/** A statement's SQLSTATE: the code it fails with, or "ok". */
+const stateOf = (c: Pg.Client, sql: string) =>
+	Effect.promise(() =>
+		c.query(sql).then(
+			() => "ok",
+			(e: unknown) =>
+				typeof e === "object" && e !== null && "code" in e ? String(e.code) : "unknown"
+		)
+	)
+
+/** The one write program of the installation `root`: its function's schema-qualified name. */
+const writeFunction = (c: Pg.Client, root: string) =>
+	Effect.map(
+		query(
+			c,
+			`SELECT format('%I.%I', n.nspname, p.proname) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__${root}' AND p.proname LIKE 'w\\_\\_%'`
+		),
+		(names) => defined(Arr.head(names).pipe(Option.getOrUndefined), `${root}'s write program`)
+	)
+
+/** The read role of the installation `root`'s one principal. */
+const readRole = (c: Pg.Client, root: string) =>
+	Effect.map(
+		query(c, `SELECT rolname FROM pg_catalog.pg_roles WHERE rolname LIKE 'r\\_\\_${root}\\_\\_%'`),
+		(names) => defined(Arr.head(names).pipe(Option.getOrUndefined), `${root}'s read role`)
+	)
+
+/** A transaction begun as the read role, the claims set, as the runtime begins a call. */
+const begin = (c: Pg.Client, role: string) =>
+	Effect.andThen(
+		query(c, "BEGIN"),
+		Effect.andThen(
+			query(c, `SET LOCAL ROLE "${role}"`),
+			query(c, "SELECT set_config('grizzle_r.claims', '{}', true)")
+		)
+	)
+
+/** The installation in `descs` drafted, generated and migrated in `dir` by the command line, each run asserted. */
+const installed = (
+	checkoutRoot: string,
+	dir: string,
+	descs: ReadonlyArray<string>,
+	member: PgMember,
+	database: string
+) =>
+	Effect.forEach(
+		[
+			["migrate", "new", "grizzle.config.ts", "init"],
+			["generate", "grizzle.config.ts"],
+			["migrate", "grizzle.config.ts", "--lock-wait", "2"]
+		],
+		(argv) =>
+			Effect.map(grizzleDescribed(checkoutRoot, dir, descs, argv, member, database), (ran) =>
+				assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`)
+			)
+	)
+
+/** A project in a fresh directory of the scope holding `inputs` by root: their files, its configuration, the checkout's packages. */
+const projectOf = (checkoutRoot: string, inputs: ReadonlyArray<readonly [string, string]>) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-stamp-" })
+		yield* Effect.forEach(inputs, ([root, text]) => fs.writeFileString(`${dir}/${root}.desc`, text))
+		yield* fs.writeFileString(
+			`${dir}/grizzle.config.ts`,
+			`export default { modules: [${Arr.join(
+				Arr.map(inputs, ([root]) => `"${root}.schema.ts"`),
+				", "
+			)}], planAdvice: "off", installer: "bootstrapSuperuser", retirements: [] }\n`
+		)
+		yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
+		return { dir, descs: Arr.map(inputs, ([root]) => `${dir}/${root}.desc`) }
+	})
+
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const ownClock = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
@@ -312,7 +439,22 @@ const groupClock = (checkoutRoot: string, member: PgMember, database: string) =>
 			"the second call of a child stamps strictly past the first"
 		)
 		assert.ok(
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+			first !== undefined &&
+				second !== undefined &&
+				first >= (nows[0] ?? 0n) &&
+				second >= (nows[1] ?? 0n),
+=======
 			first >= (nows[0] ?? 0n) && second >= (nows[1] ?? 0n),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			first >= (nows[0] ?? 0n) && second >= (nows[1] ?? 0n),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			first >= (nows[0] ?? 0n) && second >= (nows[1] ?? 0n),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			"each stamp is at or past its own call's transaction time"
 		)
 		const other = yield* query(admin, `SELECT count(*) FROM "Snaps"."Snapshot" WHERE child = 8`)

@@ -42,7 +42,7 @@ const templateBudgetMillis = 30_000
  * The driver the Idris gate builds (compiler/test/tests.list: built) and keeps among its tools, out of the build its
  * test directory's next package replaces, and the description it prints the DDL of.
  */
-const driver = new URL("../../../compiler/test/build/tools/ddl/grizzle-ddl-claims", import.meta.url)
+const driver = new URL("../../../compiler/test/build/tools/grizzle-ddl-claims", import.meta.url)
 	.pathname
 const description = new URL("../../../compiler/ir/test/claims/claims-arms.desc", import.meta.url)
 	.pathname
@@ -243,12 +243,28 @@ const checks: Readonly<Record<string, Check>> = {
 		answer: "fails 23502"
 	},
 	"the writer side reads its own row by the writer's claims": {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		as: { kind: "role", role: "w__Web__member", setting: "grizzle_w.claims", claims: '{"Session__email":"BOB@x.org","Session__sub":"u2"}' },
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		as: {
 			kind: "role",
 			role: "w__Web__member",
 			setting: "grizzle_w.claims",
 			claims: '{"Session__email":"BOB@x.org","Session__sub":"u2"}'
 		},
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		sql: holders,
 		answer: "bob@x.org|u2"
 	}

@@ -27,7 +27,7 @@ public export
 record QualName where
   constructor MkQualName
   schema : SchemaName
-  name : UserName
+  name : String
 
 
 ------------------------------------------------------------------------------
@@ -179,10 +179,10 @@ Coded SchemaName where
 
 export
 Coded QualName where
-  toCode (MkQualName (MkSchemaName s) n) = CNode 0 [CText s, CText n.userNameText]
-  fromCode (CNode 0 [CText s, CText n]) = underFound (MkQualName (MkSchemaName s)) (textUserName n)
+  toCode (MkQualName (MkSchemaName s) n) = CNode 0 [CText s, CText n]
+  fromCode (CNode 0 [CText s, CText n]) = Found (MkQualName (MkSchemaName s) n)
   fromCode _ = Missing
-  codeLeftInverse (MkQualName (MkSchemaName _) n) = rewrite textUserNameOk n in Refl
+  codeLeftInverse (MkQualName (MkSchemaName _) _) = Refl
 
 export
 DecEq SchemaName where
@@ -209,21 +209,6 @@ Eq QualName where
 export
 Ord QualName where
   compare a b = compare (toCode a) (toCode b)
-
-||| What a rule reads or builds, as a message names it: a declaration by its qualified name, or a part the rule's layer
-||| names that is no declaration (a let, a nest, a rows parameter, an arm, a read-back, a function call, a builtin, a
-||| sum's arm, the rule's own `self`, `parent`, `values`, `binding`, `grouped` or `input` rows), written
-||| `layer.name` from the name's text as the program states it (a let's or an arm's name follows no naming rule).
-public export
-data RuleSubject : Type where
-  OfDecl : QualName -> RuleSubject
-  OfLocal : SchemaName -> String -> RuleSubject
-
-export
-Eq RuleSubject where
-  OfDecl a == OfDecl b = a == b
-  OfLocal a s == OfLocal b t = a == b && s == t
-  _ == _ = False
 
 ||| The principal a verified token names (its `sub` claim): the subject of a policy's claims.
 public export
@@ -337,29 +322,6 @@ export
 Eq RangeBase where
   a == b = isYes (decCoded a b)
 
-||| A range type's extent: any range of its endpoint (an empty one, or one unbounded at an end, included), or a bounded
-||| one, never empty and both its bounds finite, so its lower and upper bounds are values (a column of it is checked so).
-public export
-data RangeExtent = AnyExtent | BoundedExtent
-
-export
-Coded RangeExtent where
-  toCode AnyExtent = CNode 0 []
-  toCode BoundedExtent = CNode 1 []
-  fromCode (CNode 0 []) = Found AnyExtent
-  fromCode (CNode 1 []) = Found BoundedExtent
-  fromCode _ = Missing
-  codeLeftInverse AnyExtent = Refl
-  codeLeftInverse BoundedExtent = Refl
-
-export
-DecEq RangeExtent where
-  decEq = decCoded
-
-export
-Eq RangeExtent where
-  a == b = isYes (decCoded a b)
-
 export
 Coded NumericPrecision where
   toCode NumericAny = CNode 0 []
@@ -459,18 +421,18 @@ lengthPrefixed n = show (length n) ++ ":" ++ n
 ||| The one canonical text of a qualified name: injective, whatever bytes its parts hold.
 public export
 qualNameKey : QualName -> String
-qualNameKey (MkQualName (MkSchemaName s) n) = lengthPrefixed s ++ lengthPrefixed n.userNameText
+qualNameKey (MkQualName (MkSchemaName s) n) = lengthPrefixed s ++ lengthPrefixed n
 
 ||| A logical attribute's name: an author's (`Authored`), or the place of an atom's attribute in a correlated rule's
 ||| binding row (`Positional i j`: atom i's attribute at position j of its heading). Closed, its equality and order
 ||| structural: a Positional name is never an Authored one, whatever its spelling, so a binding row's column cannot
 ||| collide with an author's name in one heading (bug B23: a parameter named `a0_1` beside the binding row's
-||| `a<i>_<j>` columns reached headingNamed's internal error). IdentName stays an author's name alone.
+||| `a<i>_<j>` columns reached headingNamed's internal error). UserName stays an author's name alone.
 ||| When R1x's slice 5 (AttrIx) lands, a derived row's attributes are read by position and lose their names, and this
 ||| sum shrinks back to the author's name.
 public export
 data AttrName : Type where
-  Authored : IdentName -> AttrName
+  Authored : UserName -> AttrName
   Positional : (atom : Nat) -> (position : Nat) -> AttrName
 
 
@@ -508,18 +470,18 @@ Ord AttrName where
 ||| Total: no length is checked, none can fail.
 public export
 attrNameText : AttrName -> String
-attrNameText (Authored u) = identNameText u
+attrNameText (Authored u) = userNameText u
 attrNameText (Positional i j) = "_" ++ show i ++ "_" ++ show j
 
 ||| Whether an attribute name is an author's given name.
 public export
-isAuthored : IdentName -> AttrName -> Bool
+isAuthored : UserName -> AttrName -> Bool
 isAuthored u (Authored a) = a == u
 isAuthored _ (Positional _ _) = False
 
 ||| The value an author's name keys in a list, read by an attribute's name (a place keys none).
 public export
-authoredAssoc : AttrName -> List (IdentName, a) -> Lookup a
+authoredAssoc : AttrName -> List (UserName, a) -> Lookup a
 authoredAssoc (Authored u) xs = lookupAssoc u xs
 authoredAssoc (Positional _ _) _ = Missing
 
@@ -944,10 +906,6 @@ Eq JsonSegment where
 public export
 JsonPath : Type
 JsonPath = List JsonSegment
-
-||| What a policy covers, a policy having no name of its own: a relation (a row policy) or a refinement (a scope).
-public export
-data PolicyCover = CoversRelation | CoversScope
 
 ||| A declaration of the schema description, by kind and qualified name.
 public export

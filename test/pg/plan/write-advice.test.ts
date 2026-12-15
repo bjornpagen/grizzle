@@ -132,9 +132,15 @@ const writeOf = (admin: Pg.Client, verb: string) =>
 		}
 	)
 
+<<<<<<< 60de2421193d6abcb91077c81923bc8b88e699db
+<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c
 /** A function source's line that sets the advice in force, up to the advice's text, which ends the line in `';`. */
 const adviceSet = "SET LOCAL pg_plan_advice.advice = E'"
 
+=======
+>>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c
+=======
+>>>>>>> da0fb6baac62ab82a6212d525dbbaa3b8d8d18d5
 /** The text of a function's source. */
 const sourceOf = (admin: Pg.Client, fn: string) =>
 	Effect.map(
@@ -166,6 +172,8 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 		}
 
+<<<<<<< 60de2421193d6abcb91077c81923bc8b88e699db
+<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c
 		/**
 		 * The insert's source, which states two advised statements (its insert and its key check): each one's advice is
 		 * cleared right after it, before any other advice is set, so no advice is in force past its statement.
@@ -177,6 +185,21 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 				? [Str.slice(adviceSet.length, l.length - 2)(l)]
 				: []
 		)
+=======
+=======
+>>>>>>> da0fb6baac62ab82a6212d525dbbaa3b8d8d18d5
+		// The insert states two advised statements (its insert and its key check): each one's advice is cleared right
+		// after it, before any other advice is set, so no advice is in force past its statement.
+		const addSource = yield* sourceOf(admin, add)
+		const set = /^\s*SET LOCAL pg_plan_advice\.advice = E'(.*)';$/
+		const settings = Arr.flatMap(Str.split(addSource, "\n"), (l) => {
+			const m = set.exec(l)
+			return m === null ? [] : [m[1] ?? ""]
+		})
+<<<<<<< 60de2421193d6abcb91077c81923bc8b88e699db
+>>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c
+=======
+>>>>>>> da0fb6baac62ab82a6212d525dbbaa3b8d8d18d5
 		assert.ok(
 			Arr.filter(settings, (s) => s !== "").length >= 2,
 			`${add} states two advised statements:\n${addSource}`

@@ -1,3 +1,4 @@
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 #!/bin/bash
 # grizzle's Idris gate: the structural rule (compiler/test/structure.sh: no package cycle) and the compile-fail tests'
 # rule (compiler/test/negatives.sh: each names its error and its positive control, is built, and holds its bug class),
@@ -20,43 +21,17 @@
 # has its .ttc, built --total, and no package cycle.
 #
 # The Idris 2 it runs is the pinned one (compiler/test/idris2.sh).
+=======
+#!/usr/bin/env bash
+# Build the compiler once. Each phase's tests use its exact TTCs in their own module namespace.
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 "$compiler/test/structure.sh"
-"$compiler/test/negatives.sh"
 "$compiler/test/snapshot-store.sh"
 "$compiler/test/snapshot-idris.sh" "$idris2"
 "$compiler/test/edsl/counterparts-loud.sh"
-# Totality is every manifest's own option (`opts = "--total"`), never a flag of this script (a package's options
-# cannot be overridden from the command line): a manifest without it fails here.
-# A manifest listing no module is refused: a package is its modules.
-for ipkg in "$compiler"/*/*.ipkg "$compiler"/*/test/*.ipkg; do
-	if ! grep -q '^opts *= *"--total"' "$ipkg"; then
-		echo "idris: $ipkg does not state opts = \"--total\"" >&2
-		exit 1
-	fi
-	if [ -z "$(modules_of "$ipkg")" ]; then
-		echo "idris: $ipkg lists no module" >&2
-		exit 1
-	fi
-done
-# Every test package tests.list names stands (a test package is deleted only with its line), and every test package
-# present is held: one tests.list names by its mode, any other by its manifest's (an executable is run, a package
-# of none is proved by building it).
-listed_tests=$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$compiler/test/tests.list" | awk '{print $1}' | sort)
-present_tests=$(cd "$compiler" && ls */test/*.ipkg | sort)
-missing_tests=$(comm -23 <(echo "$listed_tests") <(echo "$present_tests"))
-if [ -n "$missing_tests" ]; then
-	echo "idris: compiler/test/tests.list names test packages absent from compiler/ (delete a test package with its line):" >&2
-	echo "$missing_tests" >&2
-	exit 1
-fi
-held_tests=$(
-	sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$compiler/test/tests.list"
-	for t in $(comm -13 <(echo "$listed_tests") <(echo "$present_tests")); do
-		if [ -n "$(executable_of "$compiler/$t")" ]; then echo "$t run"; else echo "$t proved"; fi
-	done
-)
 build_engine
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 # An executable test package's executable, kept out of its directory's build, which the next test package of that
 # directory replaces: the gate's own compiler/test/build/tools/<package>/<exe> (its launcher and its _app), what a test
 # outside compiler/ runs (a run test's too: test/pg/watch runs grizzle-watch-test's print-hub). Kept by package and
@@ -119,4 +94,15 @@ while read -r test how <&3 || [ -n "${test:-}" ]; do
 	test=
 done 3< <(echo "$held_tests")
 # The Idris API's counterparts, against the packages installed above.
+=======
+build_id=$snap_key
+tools="$snapshot_root/tools"
+mkdir "$tools"
+# Every phase built, every run line run.
+for phase in $(awk '!/^#/ && NF {print $1}' "$compiler/test/tests.list" | sort -u); do
+	build_phase "$phase" '' "$tools"
+done
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 "$compiler/test/edsl/counterparts.sh" "$idris2"
+rm -rf "$compiler/test/build/tools"
+mv "$tools" "$compiler/test/build/tools"

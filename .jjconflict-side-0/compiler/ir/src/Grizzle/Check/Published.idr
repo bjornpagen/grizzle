@@ -15,7 +15,18 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Encoding.Sha256
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
 import Grizzle.Json
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Json
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Json
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Logical.Rel
 import Grizzle.TypeSpelling
 import Grizzle.Desc.Interface
@@ -164,6 +175,17 @@ resolveRead at c o = case checkBool (c.publisher == o.publisher) of
 -- The bundle
 --------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+-- Both the proof and the exported dependency use the import's own column positions: what the import reads, never the
+-- definition of the rest of the publication.
+requirement : RootName -> UserName -> QualName -> (h : List PublishedColumn) ->
+              NonEmpty (Fin (length h)) -> PublishedRead
+requirement r u q h key = ReadOf r u (MkPublishedRef q h (neSingleton (neMap finToNat key)))
+
+-- Each reader is paired with its own offer. A witness for the first principal
+-- cannot be reused for a second user, even if their headings coincide.
+data Grants : (UserName -> PublishedRead) -> List PublishedRelation -> List UserName -> Type where
+=======
 -- Both the proof and the exported dependency use the import's own column positions.
 requirement : RootName -> UserName -> Digest -> QualName -> (h : List PublishedColumn) ->
               NonEmpty (Fin (length h)) -> PublishedRelation
@@ -172,6 +194,7 @@ requirement r u pin q h key = Publish r u pin (MkPublishedRef q h (neSingleton (
 -- Each reader is paired with its own offer. A witness for the first principal
 -- cannot be reused for a second user, even if their headings coincide.
 data Grants : (UserName -> PublishedRelation) -> List PublishedRelation -> List UserName -> Type where
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   NoneLeft : Grants need [] []
   Grant : (0 exact : Projection (need u) p) -> (0 rest : Grants need ps us) ->
           Grants need (p :: ps) (u :: us)
@@ -188,7 +211,11 @@ grantFor (Grant _ rest) (There later) =
 beneficiary : PublishedRelation -> UserName
 beneficiary p = snd (publishedTo p)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+grants : (need : UserName -> PublishedRead) -> (ps : List PublishedRelation) ->
+=======
 grants : (need : UserName -> PublishedRelation) -> (ps : List PublishedRelation) ->
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
          Match (PublishedRelation, Difference) (Grants need ps (map Grizzle.Check.Published.beneficiary ps))
 grants _ [] = Fits NoneLeft
 grants need (p :: ps) = case project (need (beneficiary p)) p of
@@ -213,7 +240,11 @@ record ImportContract where
   offeredTo : NonEmpty UserName
   binding : NonEmpty (Fin (length projection))
   0 offers : List PublishedRelation
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+  0 exact : Grants (\u => requirement consumer u publication projection binding) offers (neToList offeredTo)
+=======
   0 exact : Grants (\u => requirement consumer u definition publication projection binding) offers (neToList offeredTo)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 contractConsumer : ImportContract -> RootName
@@ -247,6 +278,31 @@ export
 contractBinding : ImportContract -> NonEmpty PublishedColumn
 contractBinding imp = neMap (index' imp.projection) imp.binding
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+demand : ImportContract -> UserName -> PublishedRead
+demand imp u = requirement imp.consumer u imp.publication imp.projection imp.binding
+
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+||| The barrier view B(u, I) (Neon barrier-1 verdicts Q1.1, Q5): the one relation principal `u` of the consumer reads
+||| import `imp` by, in the consumer's imports schema, named by `u` and the imported relation. Minted only for a
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+||| A read edge's content name: the exact projection one consumer's principal reads of one publisher, and nothing else
+||| (the publisher, the consumer, the principal, the publication, the columns it reads at their pins and the keys it
+||| binds), the full SHA-256 in base32. It is the read dependency's own identity: never the consumer's local name for its
+||| import, so renaming an import keeps the view, its grant and every previously generated statement that reads it; nor
+||| the publication's definition digest, so a publisher change this read does not read (a column added, another
+||| recipient, a column no read reads dropped) keeps it too, its source view replaced under it (Migrate.Coordinated
+||| carries the view and its grants); a change to the read itself names another view.
+export
+readViewName : (publisher : RootName) -> PublishedRead -> ContentName
+readViewName pub (ReadOf consumer who (MkPublishedRef q cs keys)) =
+  contentNameOf $ jsonDigest (digestDomain "grizzle.installation.read.v4" Refl) $
+    JArray [ JString (userNameText pub)
+           , JString (userNameText consumer), JString (userNameText who)
+=======
 demand : ImportContract -> UserName -> PublishedRelation
 demand imp u = requirement imp.consumer u imp.definition imp.publication imp.projection imp.binding
 
@@ -261,6 +317,7 @@ readViewName pub (Publish consumer who d (MkPublishedRef q cs keys)) =
   contentNameOf $ jsonDigest (digestDomain "grizzle.installation.read.v3" Refl) $
     JArray [ JString (userNameText pub)
            , JString (userNameText consumer), JString (userNameText who), JString (digestHex d)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
            , JString (qualNameKey q), JArray (map column cs), JArray (map key (neToList keys)) ]
   where
     column : PublishedColumn -> Json
@@ -271,6 +328,13 @@ readViewName pub (Publish consumer who d (MkPublishedRef q cs keys)) =
 
 ||| The barrier view B(u, I) (Neon barrier-1 verdicts Q1.1, Q5): the one relation principal `u` of the consumer reads
 ||| import `imp` by, in the consumer's imports schema, named by its read edge (readViewName of the read it licenses). Minted only for a
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| principal the publication is offered to (`offered`), so a read of an import by any other principal names no view.
 export
 data BarrierViewRef : (0 u : UserName) -> (0 imp : ImportContract) -> Type where
@@ -311,6 +375,26 @@ contractReads imp = go (neToList imp.offeredTo) (\p => p)
 ||| Every barrier view of an import, one per principal the publication is offered to. The imported relation's name is
 ||| an author's (the checker admitted it), so a name that is none is an internal error.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+barrierViews : (imp : ImportContract) -> Either Ice (List (u ** BarrierViewRef u imp))
+barrierViews imp = case userName imp.relation.name of
+  NotUserName _ _ => Left (MkIce InCheckPublished (Unadmitted (AdmittedName (SubjectRelation imp.relation))))
+  IsUserName rel => Right (views rel (neToList (contractOfferedTo imp)) (\p => p))
+  where
+    views : UserName -> (xs : List UserName) ->
+            (0 member : {0 u : UserName} -> Elem u xs -> Elem u (neToList (contractOfferedTo imp))) ->
+            List (u ** BarrierViewRef u imp)
+    views _ [] _ = []
+    views rel (u :: us) member =
+      (u ** MkBarrierViewRef (spellIn (ImportsSchema imp.consumer) (BarrierView u rel)) (grantFor imp.exact (member Here))) ::
+      views rel us (\p => member (There p))
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 barrierViews : (imp : ImportContract) -> List (u ** BarrierViewRef u imp)
 barrierViews imp = views (neToList (contractOfferedTo imp)) (\p => p)
   where
@@ -321,15 +405,63 @@ barrierViews imp = views (neToList (contractOfferedTo imp)) (\p => p)
     views (u :: us) member =
       (u ** MkBarrierViewRef (spellIn (ImportsSchema imp.consumer) (Content BarrierContent (readViewName imp.publisher (demand imp u)))) (grantFor imp.exact (member Here))) ::
       views us (\p => member (There p))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+
+||| An inclusion of a consumer's base relation into an import's key, laid as a foreign key onto its publisher's relation:
+||| the consumer, its constraint (whose name the foreign key takes, on the child's table), the child relation, the
+||| publisher's relation, and each child column with the publisher's key column it names. Minted only by checkBundle,
+||| once the publisher's relation is proved a closed base relation (insert-only, no erasable group: no row it holds
+||| ever leaves it) keyed by exactly those columns, so the foreign key lands on its primary key.
+export
+record BundleReference where
+  constructor MkBundleReference
+  consumer : RootName
+  constraint : QualName
+  child : QualName
+  publisherRelation : QualName
+  pairs : NonEmpty (UserName, UserName)
+
+export
+referenceConsumer : BundleReference -> RootName
+referenceConsumer = (.consumer)
+
+export
+referenceConstraint : BundleReference -> QualName
+referenceConstraint = (.constraint)
+
+export
+referenceChild : BundleReference -> QualName
+referenceChild = (.child)
+
+export
+referenceTarget : BundleReference -> QualName
+referenceTarget = (.publisherRelation)
+
+export
+referencePairs : BundleReference -> NonEmpty (UserName, UserName)
+referencePairs = (.pairs)
+
+||| A request's installations checked together: each installation once by its root, each publisher's catalog, every
+||| import's contract, and every inclusion into an import's key as the foreign key it lays. Built only by checkBundle.
+=======
 
 ||| A request's installations checked together: each installation once by its root, each publisher's catalog, and every
 ||| import's contract. Built only by checkBundle.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 record CheckedBundle where
   constructor MkCheckedBundle
   members : List (RootName, CheckedInstallation)
   catalogs : List TargetCatalog
   contracts : List ImportContract
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+  references : List BundleReference
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 bundleMembers : CheckedBundle -> List (RootName, CheckedInstallation)
@@ -343,6 +475,13 @@ export
 bundleContracts : CheckedBundle -> List ImportContract
 bundleContracts = (.contracts)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+export
+bundleReferences : CheckedBundle -> List BundleReference
+bundleReferences = (.references)
+
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A refusal of one installation of the request, at a node of its description.
 public export
 record BundleRefusal where
@@ -389,7 +528,13 @@ contractWith catalogs e r src wanted key =
   case findFirst (\c => c.publisher == src.installation) catalogs of
     Missing => refused (at ++ [AtKey "source", AtKey "installation"]) (PublisherNotInRequest reader publisher)
     Found c => case filter (\p => fst (publishedTo p) == consumer) (offersOf c src.publication) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+      [] => case offersOf c src.publication of
+        [] => refused (at ++ [AtKey "source", AtKey "publication"]) (ReadOfUnpublished reader publisher src.publication)
+        _ :: _ => refused (at ++ [AtKey "source", AtKey "publication"]) (PrivateAcrossInstallations readerText publisherText src.publication)
+=======
       [] => refused (at ++ [AtKey "source", AtKey "publication"]) (PrivateAcrossInstallations readerText publisherText src.publication)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       (p :: ps) => case undeclared (p :: ps) of
         Found u => refused (at ++ [AtKey "source", AtKey "publication"])
                           (UnknownDeclaration DeclPrincipal (userNameText u) NoNearest)
@@ -399,20 +544,37 @@ contractWith catalogs e r src wanted key =
                                  (PublishedDomainChanged readerText publisherText src.publication name)
               -- The definition bound: the one the publisher's publication resolves to in this build (every offer of one
               -- publication carries its one definition), or the author's pin, which an offer of another definition
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+              -- refuses (GZ1110): a pin states the whole definition its import was released against, while the read
+              -- itself is the projection the import reads (requirement).
+=======
               -- refuses (GZ1110).
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
               bound : Digest
               bound = case src.definition of
                 SameBundle => publishedDefinition p
                 PinnedDigest d => d
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+          in case findFirst (\o => publishedDefinition o /= bound) (p :: ps) of
+           Found offer => refused (at ++ [AtKey "source", AtKey "definition"])
+                            (PublishedDefinitionChanged reader publisher src.publication bound (publishedDefinition offer))
+           Missing => case grants (\u => requirement consumer u src.publication wanted key) (p :: ps) of
+=======
           in case grants (\u => requirement consumer u bound src.publication wanted key) (p :: ps) of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             Fits prf => Right (MkImportContract consumer (declName e r) src.installation
                                    src.publication wanted
                                    bound (MkNonEmpty (beneficiary p) (map beneficiary ps)) key (p :: ps) prf)
             Differs (_, MissingColumn name) => badColumn name
             Differs (_, ChangedType name _ _) => badColumn name
             Differs (_, ChangedKeys) => refused (at ++ [AtKey "key"]) (PublishedKeyUnused readerText publisherText src.publication)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+            Differs (_, OtherPublication) => refused (at ++ [AtKey "source", AtKey "publication"])
+                                        (PrivateAcrossInstallations readerText publisherText src.publication)
+=======
             Differs (offer, ChangedDefinition) => refused (at ++ [AtKey "source", AtKey "definition"])
                                           (PublishedDefinitionChanged reader publisher src.publication bound (publishedDefinition offer))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             Differs (offer, WrongRecipient) => refused (at ++ [AtKey "source", AtKey "publication"])
                                         (NotARecipient readerText (userNameText (beneficiary offer)) publisherText src.publication)
   where
@@ -448,6 +610,47 @@ importsOf catalogs i =
        [] => Right (concatMap (\x => case x of { Right c => [c]; Left _ => [] }) results)
        rs => Left rs
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+-- What one inclusion into an import's key comes to: its foreign key, or its refusal.
+data Referenced = ReferenceLaid BundleReference | ReferenceRefused BundleRefusal | ReferenceBroken Ice
+
+-- Every inclusion into an import's key of one installation, against its publisher's relation: the publication the
+-- import's contract binds, whose relation must be a closed base relation (ReferencedOpen otherwise) whose primary key is
+-- exactly the columns the inclusion names (ReferencedOffKey otherwise). Each import has its contract by now (checkBundle
+-- runs this once every import resolved), so one missing is the engine's bug.
+referencesOf : List (RootName, CheckedInstallation) -> List ImportContract -> CheckedInstallation -> List Referenced
+referencesOf members contracts i =
+  let s = installationSchema i
+      root = rootOf i in
+  map (one s root) (importReferences s)
+  where
+    one : (s : CheckedSchema) -> RootName -> ImportReference s -> Referenced
+    one s root ref =
+      let q = declName (envOf s) ref.parent
+          at = declAt (envOf s) ref.constraint ++ [AtKey "rule", AtKey "to", AtKey "relation"]
+          refused = \k => ReferenceRefused (MkBundleRefusal root (refuseAt at (ImportNotHeld q k)))
+          named = map (\pr => (columnName s pr.childColumn, columnName s pr.parentColumn)) ref.pairs in
+      case findFirst (\k => contractConsumer k == root && contractRelation k == q) contracts of
+        Missing => ReferenceBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclRelation q))))
+        Found k => case findFirst (\(r, _) => r == contractPublisher k) members of
+          Missing => ReferenceBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclRelation q))))
+          Found (_, pi) =>
+            let ps = installationSchema pi in
+            case findFirst (\p => declName (envOf ps) p == contractPublication k) (declarations (envOf ps) KPublication) of
+              Missing => ReferenceBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclPublication (contractPublication k)))))
+              Found p =>
+                let r = publicationRelation ps p
+                    closed = case (definition ps r, erasableGroupOf ps r) of
+                               (BaseInsertOnly _, Missing) => True
+                               _ => False
+                    keyNames = map (userNameText . columnName ps) (neToList (primaryKey ps r))
+                    namedKeys = map (userNameText . snd) (neToList named) in
+                if not closed then refused ReferencedOpen
+                else if not (andB (length keyNames == length namedKeys) (all (\c => elem c namedKeys) keyNames)) then refused ReferencedOffKey
+                else ReferenceLaid (MkBundleReference root (declName (envOf s) ref.constraint) (declName (envOf s) ref.child) (declName (envOf ps) r) named)
+
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A request's installations checked together: each root once (two installations of one root is the request's bug,
 ||| an internal error), each installation's catalog of what it publishes, and every import's contract, its refusals
 ||| gathered across every installation.
@@ -465,4 +668,15 @@ checkBundle is =
           contracts = concatMap (\x => case x of { Right cs => cs; Left _ => [] }) results in
       case refusals of
         (r :: rs) => BundleRefused (MkNonEmpty r rs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+        [] =>
+          let referenced = concatMap (referencesOf members contracts) (neToList is) in
+          case findFirst (\x => case x of { ReferenceBroken _ => True; _ => False }) referenced of
+            Found (ReferenceBroken ice) => BundleIce ice
+            _ => case concatMap (\x => case x of { ReferenceRefused r => [r]; _ => [] }) referenced of
+              (r :: rs) => BundleRefused (MkNonEmpty r rs)
+              [] => Bundled (MkCheckedBundle members catalogs contracts
+                               (concatMap (\x => case x of { ReferenceLaid b => [b]; _ => [] }) referenced))
+=======
         [] => Bundled (MkCheckedBundle members catalogs contracts)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

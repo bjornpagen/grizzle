@@ -30,6 +30,17 @@ export const descFixturesItems: ReadonlyArray<string> = await Effect.map(
 		)
 ).pipe(Effect.runPromise)
 
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
+=======
+/** The fixtures a test reads as refused inputs: each must not decode, for the reason its test states. */
+export const refusedFixtures: ReadonlyMap<string, string> = new Map([
+	[
+		"compiler/test/ir/stamp/checked-heads-no-clock.desc",
+		"StampRun: a v5 insert-only relation that states no clock does not decode (has no member clock)"
+	]
+])
+
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 /**
  * Every file of the repository that embeds a description, stating its own version or written bare (isBareDescription,
  * which the test refuses), whatever its type (a .desc fixture, a request fixture, an Idris test's escaped string), by
@@ -56,7 +67,7 @@ export const embeddingItems: ReadonlyArray<string> = await Effect.flatMap(
 
 /** The format version the compiler reads (Grizzle.Desc.Ast's formatVersion). */
 export const formatVersion: number = await Effect.gen(function* () {
-	const ast = yield* fileText(`${repoRoot}compiler/core/src/Grizzle/Desc/Ast.idr`)
+	const ast = yield* fileText(`${repoRoot}compiler/src/Grizzle/Desc/Ast.idr`)
 	return yield* Option.match(formatVersionOf(ast), {
 		onNone: () => Effect.die("Grizzle.Desc.Ast states no formatVersion"),
 		onSome: Effect.succeed

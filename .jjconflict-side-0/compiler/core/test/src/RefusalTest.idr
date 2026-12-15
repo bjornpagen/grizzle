@@ -92,7 +92,15 @@ failing "Can't find an implementation for FromString PgSystemColumn"
 
 -- A relation and one of its attributes, as a migration's authorization names them.
 authRelation : QualName
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 authRelation = MkQualName (MkSchemaName "app") (userNameLit "item")
+=======
+authRelation = MkQualName (MkSchemaName "app") "item"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+authRelation = MkQualName (MkSchemaName "app") "item"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Control: a fill the plan never used, of an attribute.
 fillOfAttribute : RefusalKind
@@ -140,6 +148,8 @@ failing "Can't find an implementation for FromString ScheduleField"
 -- Control: a computed attribute reading another computed attribute, a tuple constraint reading a parameter, a
 -- refinement reading a row's attribute, each at its own scope.
 computedReadsComputed : RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 computedReadsComputed = ComputedNotRowLocal (MkQualName (MkSchemaName "s") (userNameLit "r")) "a" (ReadsComputed "b")
 
 tupleReadsParameter : RefusalKind
@@ -147,23 +157,61 @@ tupleReadsParameter = TupleNotRowLocal (MkQualName (MkSchemaName "s") (userNameL
 
 refinementReadsAttribute : RefusalKind
 refinementReadsAttribute = RefinementNotValueLocal (MkQualName (MkSchemaName "s") (userNameLit "t")) (ReadsRowAttribute "a")
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+computedReadsComputed = ComputedNotRowLocal (MkQualName (MkSchemaName "s") "r") "a" (ReadsComputed "b")
+
+tupleReadsParameter : RefusalKind
+tupleReadsParameter = TupleNotRowLocal (MkQualName (MkSchemaName "s") "c") ReadsParameter
+
+refinementReadsAttribute : RefusalKind
+refinementReadsAttribute = RefinementNotValueLocal (MkQualName (MkSchemaName "s") "t") (ReadsRowAttribute "a")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- bug B31 (control computedReadsComputed): a computed attribute's refusal citing a row attribute read, which a row's
 -- own term may read: only a value scope reads a row's attribute foreign.
 failing "Mismatch between: ValueScope and StoredRowScope"
   computedReadsAttribute : RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   computedReadsAttribute = ComputedNotRowLocal (MkQualName (MkSchemaName "s") (userNameLit "r")) "a" (ReadsRowAttribute "b")
+=======
+  computedReadsAttribute = ComputedNotRowLocal (MkQualName (MkSchemaName "s") "r") "a" (ReadsRowAttribute "b")
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  computedReadsAttribute = ComputedNotRowLocal (MkQualName (MkSchemaName "s") "r") "a" (ReadsRowAttribute "b")
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- bug B31 (control tupleReadsParameter): a tuple constraint's refusal citing a computed attribute read, which only a
 -- generated column refuses (42P17).
 failing "Mismatch between: StoredRowScope and RowScope"
   tupleReadsComputed : RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   tupleReadsComputed = TupleNotRowLocal (MkQualName (MkSchemaName "s") (userNameLit "c")) (ReadsComputed "a")
+=======
+  tupleReadsComputed = TupleNotRowLocal (MkQualName (MkSchemaName "s") "c") (ReadsComputed "a")
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  tupleReadsComputed = TupleNotRowLocal (MkQualName (MkSchemaName "s") "c") (ReadsComputed "a")
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- bug B31 (control refinementReadsAttribute): a refinement's refusal citing a refinement value read, its own value.
 failing "Can't find an implementation for isValueScope ValueScope = False"
   refinementReadsValue : RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   refinementReadsValue = RefinementNotValueLocal (MkQualName (MkSchemaName "t") (userNameLit "t")) ReadsRefinementValue
+=======
+  refinementReadsValue = RefinementNotValueLocal (MkQualName (MkSchemaName "t") "t") ReadsRefinementValue
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  refinementReadsValue = RefinementNotValueLocal (MkQualName (MkSchemaName "t") "t") ReadsRefinementValue
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Control: an unimplemented construct named by its arm.
 typedUnimplemented : RefusalKind

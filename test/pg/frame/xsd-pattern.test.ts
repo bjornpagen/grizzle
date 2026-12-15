@@ -1,6 +1,6 @@
 /**
- * is_xsd_pattern's SQL (compiler/ir Scalar.Helpers.Xsd's body, as the gate's build of
- * compiler/ir/test/grizzle-xsd-probes prints it: compiler/test/tests.list, built) decides, on stock PostgreSQL 19, what
+ * is_xsd_pattern's SQL (Grizzle.Scalar.Helpers.Xsd's body, as the gate's build of
+ * grizzle-xsd-probes prints it: compiler/test/tests.list, built) decides, on stock PostgreSQL 19, what
  * XML Schema 1.0's pattern reader decides (xsd.fixtures.ts, v1's packages/text regex/xsd.ts trimmed to its reader):
  * whether a text is a string of Appendix F's regExp production.
  *

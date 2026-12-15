@@ -1,0 +1,458 @@
+||| The HTTP endpoints of a generated module: the `<login>Endpoints` export the edge serves
+||| (packages/edge/src/generated.ts `Endpoints<S>`), one route per program an endpoint declaration serves, at its
+||| declared method and path (an MCP tool's at `POST /<login>/<role>/<program>`), each with its JSON Schemas, its
+||| body's byte bound and its `authorize`, the endpoint's whole typed path (the edge's `E.authorize.read | page |
+||| write` over generated JSON codecs).
+|||
+||| An endpoint is printed only from an `EndpointRoutes`, which holds C-ACCESS's ProvedEndpoint for exactly the
+||| programs it serves, one route each, so an endpoint without its proofs cannot be represented, let alone printed.
+||| Loads are never endpoints: the route's program is a read, a page or a write by type (Hyperdrive serves no COPY).
+module Grizzle.Emit.Http
+
+import Data.List1
+import Data.Fin
+import Data.String
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Spec
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.Base.Collections
+import Grizzle.Refusal
+import Grizzle.Json
+import Grizzle.Encoding.Sha256
+import Grizzle.Emit.TsAst
+import Grizzle.Emit.Contract
+import Grizzle.Emit.Codecs
+import Grizzle.Program
+import Grizzle.Emit.Runtime
+import Data.Vect
+import Grizzle.Access.Program
+import Grizzle.Access.Endpoint
+
+%default total
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- JSON Schema 2020-12: the one schema of a wire type, for the routes, OpenAPI 3.2 (Emit.OpenApi) and the MCP
+-- catalogue (Emit.Mcp)
+
+
+||| An integer schema bounded by its PostgreSQL type's range.
+intSchema : Integer -> Integer -> Json
+intSchema lo hi = JObject [("type", JString "integer"), ("minimum", JInt lo), ("maximum", JInt hi)]
+
+mutual
+  ||| A wire type's JSON Schema, as the JSON codecs read and write it: exact integers and numerics as JSON numbers
+  ||| written from their exact text, bytes and digests as base64 strings, a text's byte bound as `maxLength` (an upper
+  ||| bound on its code points; the encoder checks the bytes), a refinement type's pattern as `pattern` (checked by
+  ||| PostgreSQL's domain CHECK, stated here for clients), composites as closed objects with every member required,
+  ||| sums as `oneOf` closed objects whose `tag` is a constant.
+  export
+  jsonSchema : Wire -> Json
+  jsonSchema (Scalar WBool)      = JObject [("type", JString "boolean")]
+  jsonSchema (Scalar WInt2)      = intSchema (-32768) 32767
+  jsonSchema (Scalar WInt4)      = intSchema (-2147483648) 2147483647
+  jsonSchema (Scalar WInt8)      = intSchema (-9223372036854775808) 9223372036854775807
+  jsonSchema (Scalar WNatural)   = intSchema 0 9223372036854775807
+  jsonSchema (Scalar WFloat4)    = JObject [("type", JString "number")]
+  jsonSchema (Scalar WFloat8)    = JObject [("type", JString "number")]
+  jsonSchema (Scalar (WNumeric _)) = JObject [("type", JString "number")]
+  jsonSchema (Scalar WTimestamp) = JObject [("type", JString "string"), ("description", JString "YYYY-MM-DD HH:MM:SS.ffffff, UTC")]
+  jsonSchema (Scalar WDate)      = JObject [("type", JString "string"), ("format", JString "date")]
+  jsonSchema (Scalar WUuid)      = JObject [("type", JString "string"), ("format", JString "uuid")]
+  jsonSchema (Scalar WInet)      = JObject [("type", JString "string")]
+  jsonSchema (Scalar WCidr)      = JObject [("type", JString "string")]
+  jsonSchema (Scalar WMoney)     = JObject [("type", JString "string")]
+  jsonSchema (Scalar WSha256)    =
+    JObject [("type", JString "string"), ("contentEncoding", JString "base64"), ("minLength", JInt 44), ("maxLength", JInt 44)]
+  jsonSchema (Bytea bytes _)     =
+    JObject [("type", JString "string"), ("contentEncoding", JString "base64"), ("maxLength", JInt (4 * ((cast bytes + 2) `div` 3)))]
+  jsonSchema (Text f)            = JObject [("type", JString "string"), ("maxLength", JInt (cast (maxBytes f)))]
+  jsonSchema (Domain d w)        = case pattern d of
+    Pattern src => withPattern src (jsonSchema w)
+    NoPattern   => jsonSchema w
+  jsonSchema (Record fs)       = objectSchema fs
+<<<<<<< cf5533358bd00d0c6baca8ca3504ff32adeaa5c3:compiler/src/Grizzle/Emit/Http.idr
+  jsonSchema (Array w)           = obj [("type", JString "array"), ("items", jsonSchema w)]
+  jsonSchema (Sum _ (a ::: as)) = obj [("oneOf", JArray (armSchema a :: armSchemas as))]
+  jsonSchema (EnumCodes _ hs)       = obj [("type", JString "string"), ("enum", JArray (map (JString . keyText . snd) hs))]
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/src/Grizzle/Emit/Http.idr
+=======
+  jsonSchema (Array w)           = JObject [("type", JString "array"), ("items", jsonSchema w)]
+  jsonSchema (Sum _ (a ::: as)) = JObject [("oneOf", JArray (armSchema a :: armSchemas as))]
+  jsonSchema (EnumCodes _ hs)       = JObject [("type", JString "string"), ("enum", JArray (map (JString . keyText . snd) (forget hs)))]
+>>>>>>> f0a6cc728029dc7e90bb1322afdd0f2deab577b3:compiler/lower/src/Grizzle/Emit/Http.idr
+=======
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/lower/src/Grizzle/Emit/Http.idr
+
+  ||| A closed object schema: every member required, no other member.
+  export
+  objectSchema : List (PropKey, Wire) -> Json
+  objectSchema fs =
+    JObject [ ("type", JString "object"), ("properties", JObject (propertySchemas fs))
+        , ("required", JArray (map (JString . keyText . fst) fs)), ("additionalProperties", JBool False) ]
+
+  propertySchemas : List (PropKey, Wire) -> List (String, Json)
+  propertySchemas [] = []
+  propertySchemas ((k, w) :: rest) = (keyText k, jsonSchema w) :: propertySchemas rest
+
+  armSchema : (PropKey, List (PropKey, Wire)) -> Json
+  armSchema (tag, fs) = taggedSchema (keyText tag) (propertySchemas fs)
+
+  ||| A closed object schema of a variant: its `tag` the constant given, then its members, every one required.
+  taggedSchema : String -> List (String, Json) -> Json
+  taggedSchema tag ms =
+    JObject [ ("type", JString "object"), ("properties", JObject (("tag", JObject [("const", JString tag)]) :: ms))
+            , ("required", JArray (JString "tag" :: map (JString . fst) ms)), ("additionalProperties", JBool False) ]
+
+  armSchemas : List (PropKey, List (PropKey, Wire)) -> List Json
+  armSchemas [] = []
+  armSchemas (a :: as) = armSchema a :: armSchemas as
+
+  ||| A pattern refining a schema: both must hold (`allOf`), so a refinement type over another keeps both patterns.
+  withPattern : String -> Json -> Json
+  withPattern src inner = JObject [("allOf", JArray [inner, JObject [("pattern", JString src)]])]
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- What an endpoint serves
+
+||| The programs an endpoint may serve: the cases `QueryDb` runs, so a load is not a route by type.
+public export
+data RouteCase : CaseSpec ev k -> Type where
+  RouteRead  : RouteCase (ReadCase c ps kids)
+  RouteRoleRead : RouteCase (RoleReadCase c)
+  RoutePage  : RouteCase (PageCase f kids)
+  RouteWrite : RouteCase (WriteCase rs bs fp es)
+
+||| A segment of a route's path over its program's input of `k` members: a literal, or a member the path binds, by
+||| position, with its scalar wire (Check.Access proved it a scalar parameter of the program, bound once).
+public export
+data RouteSegment : Nat -> Type where
+  SegLiteral : Name -> RouteSegment k
+  SegMember  : Fin k -> ScalarWire -> RouteSegment k
+
+||| Where a route answers: its own path, as its endpoint declares it (Desc v7 RouteDesc: its method and segments).
+||| An MCP tool has no route: its call (ToolCall) is reached through its door alone, never at an HTTP path.
+public export
+data RouteAt : Nat -> Type where
+  Declared : Method -> NonEmpty (RouteSegment k) -> RouteAt k
+
+||| One route: a program an endpoint serves, which is a read, a page or a write by type, and where it answers.
+public export
+record Route where
+  constructor MkRoute
+  program : (ProgramSpec ev)
+  0 routable : RouteCase (shape program)
+  at : RouteAt (length (input program))
+
+||| An MCP tool's call: a program the tool runs, which is a read, a page or a write by type, with no HTTP address: the
+||| login's endpoints export holds it inside its tool (or its SQL tool's audit), outside `http`, so no HTTP request reaches it.
+public export
+record ToolCall where
+  constructor MkToolCall
+  program : (ProgramSpec ev)
+  0 callable : RouteCase (shape program)
+
+||| An endpoint declaration of a login: its proof (C-ACCESS's ProvedEndpoint, which holds the endpoint, the principal
+||| every route runs as and the programs it proved, in its members' order) and one route per proved program, by
+||| position, so a route the proof does not cover, or a proved program left unrouted, is not expressible. The policy
+||| review reads the proofs from AccessProofs (Emit.Report).
+public export
+record EndpointRoutes (0 login : IdentName) where
+  constructor MkEndpointRoutes
+  proved : ProvedEndpoint
+  routes : List Route
+  0 counted : length routes = length (provedEndpointPrograms proved)
+
+||| An endpoint's declaration.
+export
+endpointOf : EndpointRoutes lg -> DeclPath
+endpointOf e = provedEndpointPath e.proved
+
+||| The role an endpoint's routes run as: its principal's name.
+export
+roleOf : EndpointRoutes lg -> UserName
+roleOf e = (declName (provedEndpointPrincipal e.proved)).name
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- One route's value
+
+||| A route's path, the one spelling the OpenAPI document reads too: its declared segments, each member `{<member>}`
+||| (OpenAPI's path template).
+export
+routePath : LoginSpec -> Route -> String
+routePath l r = case r.at of
+  Declared _ segs => fastConcat (concatMap (\s => ["/", case s of { SegLiteral t => t.text; SegMember i _ => "{" ++ keyText (memberName (index' (input r.program) i)) ++ "}" }]) (neToList segs))
+
+||| A route's method: its declared one.
+export
+routeMethod : Route -> Method
+routeMethod r = case r.at of
+  Declared m _ => m
+
+
+||| The JSON reader of a page request (`R.PageRequest<I, F>`): its input, its size, where it starts, under the input's
+||| byte budget (`c.page` for keyset and positioned pages, `c.pageBidirectional` for bidirectional ones).
+pageRequestDecoder : PageSpec ev k -> Bits64 -> List (PropKey, Wire) -> TsExpr
+pageRequestDecoder form maxBytes fs =
+  EArrow [param PJson]
+    (ERun JsonDecode
+       [ bits64Expr maxBytes
+       , EKitArrow [] UsesKit []
+           (EKit (reader form)
+              [local PJson, EKitArrow [paramFor fs PElem] (kitUseFor fs) [] (EObject (jsonMembers ["input"] fs))]) ])
+  where
+    reader : PageSpec ev k -> Method JsonKit 2
+    reader (BidirectionalSpec _ _ _ _ _) = JPageBidirectional
+    reader _ = JPage
+
+||| A route's input JSON Schema: the program's input; a page's request around it.
+export
+inputSchemaOf : (ProgramSpec ev) -> Json
+inputSchemaOf p = case shape p of
+<<<<<<< d7e78bdbbc9db9f10742799df54215fc4a60da62:compiler/src/Grizzle/Emit/Http.idr
+  PageCase f =>
+    JObject [ ("type", JString "object")
+        , ("properties", JObject [ ("input", objectSchema (inputFields (input p)))
+                             , ("size", JObject [("type", JString "integer"), ("minimum", JInt 1)])
+=======
+  PageCase f _ =>
+    obj [ ("type", JString "object")
+        , ("properties", obj [ ("input", objectSchema (inputFields (input p)))
+                             , ("size", obj [("type", JString "integer"), ("minimum", JInt 1)])
+>>>>>>> 768857ba1df8a7f67d18b61f3a28735223d46206:compiler/lower/src/Grizzle/Emit/Http.idr
+                             , ("from", fromSchema f) ])
+        , ("required", JArray [JString "input", JString "size", JString "from"])
+        , ("additionalProperties", JBool False) ]
+  _ => objectSchema (inputFields (input p))
+  where
+    cursor : List (String, Json)
+    cursor = [("cursor", JObject [("type", JString "string")])]
+    fromSchema : PageSpec ev k -> Json
+    fromSchema (BidirectionalSpec _ _ _ _ _) =
+      JObject [("oneOf", JArray [taggedSchema "First" [], taggedSchema "After" cursor, taggedSchema "Last" [], taggedSchema "Before" cursor])]
+    fromSchema _ = JObject [("oneOf", JArray [taggedSchema "First" [], taggedSchema "After" cursor])]
+
+||| A nested read's row schema: its fields, then each child's, a Many child an array of its rows, a One child its row;
+||| every member required, no other.
+nestedSchema : List (PropKey, Wire) -> List (ChildSpec ev k) -> Json
+nestedSchema fs [] = objectSchema fs
+nestedSchema fs kids@(_ :: _) =
+  JObject [ ("type", JString "object"), ("properties", JObject (propertySchemas fs ++ kidSchemas kids))
+      , ("required", JArray (map (JString . keyText . fst) fs ++ kidNames kids)), ("additionalProperties", JBool False) ]
+  where
+    kidNames : List (ChildSpec ev k) -> List Json
+    kidNames [] = []
+    kidNames (MkChildSpec key _ _ _ _ :: rest) = JString (keyText key) :: kidNames rest
+    kidSchemas : List (ChildSpec ev k) -> List (String, Json)
+    kidSchemas [] = []
+    kidSchemas (MkChildSpec key One _ out grand :: rest) = (keyText key, nestedSchema out grand) :: kidSchemas rest
+    kidSchemas (MkChildSpec key Many _ out grand :: rest) =
+      (keyText key, JObject [("type", JString "array"), ("items", nestedSchema out grand)]) :: kidSchemas rest
+    kidSchemas (MkChildSpec key AtLeastOne _ out grand :: rest) =
+      (keyText key, JObject [("type", JString "array"), ("items", nestedSchema out grand)]) :: kidSchemas rest
+
+||| A route's output JSON Schema: a read's row or rows, a page of rows with its edges, a write's read-back.
+export
+outputSchemaOf : (ProgramSpec ev) -> Json
+outputSchemaOf p = case shape p of
+  ReadCase One _ kids  => nestedSchema (output p) kids
+  ReadCase Many _ kids => JObject [("type", JString "array"), ("items", nestedSchema (output p) kids)]
+  ReadCase AtLeastOne _ kids => JObject [("type", JString "array"), ("items", nestedSchema (output p) kids)]
+  RoleReadCase One => objectSchema (output p)
+<<<<<<< d7e78bdbbc9db9f10742799df54215fc4a60da62:compiler/src/Grizzle/Emit/Http.idr
+  RoleReadCase Many => JObject [("type", JString "array"), ("items", objectSchema (output p))]
+  RoleReadCase AtLeastOne => JObject [("type", JString "array"), ("items", objectSchema (output p))]
+  PageCase _      =>
+    JObject [ ("type", JString "object")
+        , ("properties", JObject [ ("rows", JObject [("type", JString "array"), ("items", objectSchema (output p))])
+=======
+  RoleReadCase Many => obj [("type", JString "array"), ("items", objectSchema (output p))]
+  RoleReadCase AtLeastOne => obj [("type", JString "array"), ("items", objectSchema (output p))]
+  PageCase _ kids =>
+    obj [ ("type", JString "object")
+        , ("properties", obj [ ("rows", obj [("type", JString "array"), ("items", nestedSchema (output p) kids)])
+>>>>>>> 768857ba1df8a7f67d18b61f3a28735223d46206:compiler/lower/src/Grizzle/Emit/Http.idr
+                             , ("before", edgeSchema), ("after", edgeSchema) ])
+        , ("required", JArray [JString "rows", JString "before", JString "after"])
+        , ("additionalProperties", JBool False) ]
+  _ => objectSchema (output p)
+  where
+    edgeSchema : Json
+    edgeSchema = JObject [("oneOf", JArray [taggedSchema "End" [], taggedSchema "More"[("cursor", JObject [("type", JString "string")])]])]
+
+||| A route's `authorize`: the edge's typed helper for its case over the program, its role and its JSON codecs. The
+||| case is the route's (`routable`), so a load or a watch has no clause.
+authorizeOf : LoginSpec -> UserName -> (p : (ProgramSpec ev)) -> (0 _ : RouteCase (shape p)) -> TsExpr
+authorizeOf l role p routable = go (shape p) routable
+  where
+    prog : TsExpr
+    prog = EName (tsIdent (exportName p))
+
+    roleExpr : TsExpr
+    roleExpr = EProp (EProp (EName (tsIdent (loginExport l))) "roles") (propKey role.userNameText)
+
+    rowOut : TsExpr
+    rowOut = jsonRecordEncoder (output p)
+
+    ||| A read's row as JSON, its children nested.
+    readOut : List (ChildSpec ev k) -> TsExpr
+    readOut kids = nestedJsonEncoder (output p) kids
+
+    go : (c : CaseSpec ev k) -> (0 _ : RouteCase c) -> TsExpr
+    go (ReadCase One _ kids) RouteRead =
+      ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), readOut kids]
+    go (ReadCase Many _ kids) RouteRead =
+      ERun AuthorizeRead
+        [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
+        , EArrow [param POut] (ERun JsonList [EMap (local POut) (readOut kids)]) ]
+    go (ReadCase AtLeastOne _ kids) RouteRead =
+      ERun AuthorizeRead
+        [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
+        , EArrow [param POut] (ERun JsonList [EMap (local POut) (readOut kids)]) ]
+    go (RoleReadCase One) RouteRoleRead =
+      ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
+    go (RoleReadCase Many) RouteRoleRead =
+      ERun AuthorizeRead
+        [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
+        , EArrow [param POut] (ERun JsonList [EMap (local POut) rowOut]) ]
+    go (RoleReadCase AtLeastOne) RouteRoleRead =
+      ERun AuthorizeRead
+        [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
+        , EArrow [param POut] (ERun JsonList [EMap (local POut) rowOut]) ]
+    go (PageCase f kids) RoutePage =
+      ERun AuthorizePage
+        [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (inputFields (input p)), ERun JsonPage [readOut kids]]
+    go (WriteCase _ _ _ _) RouteWrite =
+      ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
+
+||| The most bytes a route's JSON body may hold: its input within the encoder's budget at its worst-case JSON, a
+||| page's request envelope around it (Codecs' `maxBodyBytes`), so the edge's 413 never refuses a body the encoder
+||| admits.
+export
+bodyBytesOf : (ProgramSpec ev) -> Bits64
+bodyBytesOf p = case shape p of
+  PageCase f _ => maxBodyBytes (maxInputBytes p) (inputFields (input p)) (pageEnvelopeBytes (cursorOf f))
+  _ => maxBodyBytes (maxInputBytes p) (inputFields (input p)) 0
+  where
+    cursorOf : PageSpec ev k -> List (PropKey, ScalarWire)
+    cursorOf (KeysetSpec _ _ k) = forget k
+    cursorOf (BidirectionalSpec _ _ _ _ k) = forget k
+    -- a positioned page's cursor is its next position, one natural
+    cursorOf (PositionedSpec _) = [("position", ScalarOf WNatural)]
+
+||| How the edge reads a path segment's text as the member's JSON: a JSON number, a boolean, or a string (Emit.Http's
+||| JSON Schema of the same wire).
+segmentJson : ScalarWire -> TsExpr
+segmentJson (ScalarOf WBool) = EString "boolean"
+segmentJson (ScalarOf WInt2) = EString "number"
+segmentJson (ScalarOf WInt4) = EString "number"
+segmentJson (ScalarOf WInt8) = EString "number"
+segmentJson (ScalarOf WNatural) = EString "number"
+segmentJson (ScalarOf WFloat4) = EString "number"
+segmentJson (ScalarOf WFloat8) = EString "number"
+segmentJson (ScalarOf (WNumeric _)) = EString "number"
+segmentJson (ScalarOf _) = EString "string"
+segmentJson (TextOf _) = EString "string"
+segmentJson (ByteaOf _ _) = EString "string"
+segmentJson (DomainOf _ w) = segmentJson w
+
+||| A route's segments as the edge matches them: each a literal, or a member the path binds, with how its text reads.
+segmentsValue : LoginSpec -> EndpointRoutes lg -> Route -> TsExpr
+segmentsValue l e r = case r.at of
+  Declared _ (MkNonEmpty s ss) => EArray (map segment (s :: ss))
+  where
+    segment : RouteSegment (length (input r.program)) -> TsExpr
+    segment (SegLiteral t) = EObject [("kind", EString "literal"), ("text", EString t.text)]
+    segment (SegMember i w) =
+      EObject [("kind", EString "member"), ("name", EString (keyText (memberName (index' (input r.program) i)))), ("json", segmentJson w)]
+
+||| A call of a program as `role` (`ToolCall<S>`): its role, its program, its JSON Schemas, its body's budget and its
+||| authorization, what an HTTP route and an MCP tool hold alike.
+callMembers : LoginSpec -> (role : UserName) -> (p : ProgramSpec ev) -> (0 ok : RouteCase (shape p)) -> List (PropKey, TsExpr)
+callMembers l role p ok =
+  [ ("role", EString role.userNameText), ("program", EName (tsIdent (exportName p)))
+  , ("inputSchema", jsonValue (inputSchemaOf p)), ("outputSchema", jsonValue (outputSchemaOf p))
+  , ("maxBodyBytes", EInteger (cast (bodyBytesOf p))), ("authorize", authorizeOf l role p ok) ]
+
+||| One route as the edge reads it (`HttpEndpoint<S>`): its method, path and segments, then its call.
+routeValue : LoginSpec -> EndpointRoutes lg -> Route -> TsExpr
+routeValue l e r =
+  EObject ([ ("method", EString (wireWord methodWords (routeMethod r))), ("path", EString (routePath l r))
+           , ("segments", segmentsValue l e r) ] ++ callMembers l (roleOf e) (program r) (routable r))
+
+||| An MCP tool's call as the edge reads it (`ToolCall<S>`), run as `role`.
+export
+toolCallValue : LoginSpec -> (role : UserName) -> ToolCall -> TsExpr
+toolCallValue l role c = EObject (callMembers l role (program c) (callable c))
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- The endpoints export
+
+||| The name of a login's endpoints export: `<login>Endpoints` (`web` -> `webEndpoints`), one per login, so a module
+||| serving two logins exports two.
+export
+endpointsName : LoginSpec -> TsName
+endpointsName l = tsIdent (lowerFirst (loginExport l) ++ "Endpoints")
+  where
+    lowerFirst : String -> String
+    lowerFirst s = case unpack s of
+      [] => ""
+      (c :: cs) => pack (toLower c :: cs)
+
+||| A login's routes checked: each endpoint is the login's, each route's program names the endpoint's role among its
+||| roles, and each path is printed once (the first endpoint's; one program run as one role by an HTTP and an MCP
+||| endpoint is one route). Anything else is an ICE naming the endpoint.
+export
+checkedRoutes : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> Outcome (List (EndpointRoutes l.login.declared, Route))
+checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)) es)
+  where
+    go : TotalMap String () -> List (EndpointRoutes l.login.declared, Route) -> Outcome (List (EndpointRoutes l.login.declared, Route))
+    go _ [] = Done []
+    go seen ((e, r) :: rest) =
+      let path = wireWord methodWords (routeMethod r) ++ " " ++ routePath l r in
+      if not (elem (roleOf e) (roleNames (program r)))
+          then Internal (MkIce InEmitHttp (Rejected ProgramRole (SubjectDecl (endpointOf e))))
+          else case lookupMap path seen of
+            Found () => go seen rest
+            Missing  => mapOutcome ((e, r) ::) (go (insertMap path () seen) rest)
+
+||| A login's endpoints export: `{ login, http, mcp }`, typed `E.Endpoints<"<login>", E.Query<"<login>">>`, and the edge
+||| import, or nothing when the login has neither a route nor an MCP endpoint. `http` holds its declared routes alone;
+||| `mcpValues` are Emit.Mcp's MCP endpoint values for the same login, each tool holding its own call.
+export
+endpointsDecls : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> (mcpValues : List TsExpr) -> Outcome (List TsDecl)
+endpointsDecls l es mcpValues =
+  mapOutcome
+    (\rs => case (rs, mcpValues) of
+       ([], []) => []
+       _ =>
+         [ DImport Edge
+         , DConst (endpointsName l)
+             (TRun TyEndpoints [TLitString (loginName l), TRun TyQuery [TLitString (loginName l)]])
+             (frozen (EObject [ ("login", EName (tsIdent (loginExport l)))
+                              , ("http", EArray (map (\(e, r) => routeValue l e r) rs))
+                              , ("mcp", EArray mcpValues) ])) ])
+    (checkedRoutes l es)
+
+||| Every route of a login with its JSON Schemas and path: what Emit.OpenApi and Emit.Mcp's catalogue print.
+public export
+record RouteDoc where
+  constructor MkRouteDoc
+  docPath : String
+  docMethod : Method
+  docOperation : String
+  docWrites : Bool
+  docInput : Json
+  docOutput : Json
+  docMaxBodyBytes : Bits64
+
+||| A login's routes as documented: the checked routes, each once, or checkedRoutes' internal error.
+export
+routeDocs : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> Outcome (List RouteDoc)
+routeDocs l es = mapOutcome (map doc) (checkedRoutes l es)
+  where
+    doc : (EndpointRoutes l.login.declared, Route) -> RouteDoc
+    doc (e, r) = let p = program r in
+      MkRouteDoc (routePath l r) (routeMethod r) ((roleOf e).userNameText ++ "." ++ programName p) (caseWrites (shape p))
+                 (inputSchemaOf p) (outputSchemaOf p) (bodyBytesOf p)

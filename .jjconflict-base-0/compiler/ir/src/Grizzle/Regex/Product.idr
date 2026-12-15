@@ -203,18 +203,61 @@ intersectionWithin ls q =
     member : Pairing -> List Pairing -> Bool
     member p = anyOf (pairingEq p)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    successors : List Char -> Pairing -> List (Pairing, List Char)
+    successors text x =
+      concatMap (\c => let ch = chr (cast c) in
+                       map (\t => (MkPairing t (dfaAdvance dq x.right ch), ch :: text)) (advanceTuple c x.left)) cps
+
+    enqueue : List Pairing -> List (Pairing, List Char) -> List (Pairing, List Char) -> List (Pairing, List Char)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     successors : List CodePoint -> Pairing -> List (Pairing, List CodePoint)
     successors text x =
       concatMap (\c => let ch = chr (cast c) in
                        map (\t => (MkPairing t (dfaAdvance dq x.right ch), c :: text)) (advanceTuple c x.left)) cps
 
     enqueue : List Pairing -> List (Pairing, List CodePoint) -> List (Pairing, List CodePoint) -> List (Pairing, List CodePoint)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     enqueue _ queue [] = queue
     enqueue seen queue ((y, t) :: ys) =
       if orB y.right.matched (orB (member y seen) (anyOf (\e => pairingEq (fst e) y) queue))
         then enqueue seen queue ys else enqueue seen (queue ++ [(y, t)]) ys
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    explore : Nat -> List Pairing -> List (Pairing, List Char) -> Inclusion
+=======
     explore : Nat -> List Pairing -> List (Pairing, List CodePoint) -> Inclusion
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    explore : Nat -> List Pairing -> List (Pairing, List CodePoint) -> Inclusion
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    explore : Nat -> List Pairing -> List (Pairing, List CodePoint) -> Inclusion
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    explore : Nat -> List Pairing -> List (Pairing, List CodePoint) -> Inclusion
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     explore _ _ [] = Included
     explore Z _ (_ :: _) = InclusionUndecided
     explore (S f) seen ((p, text) :: queue) =
@@ -222,5 +265,21 @@ intersectionWithin ls q =
           fresh = filter (\x => andB (not x.right.matched) (not (member x seen))) closed
           seen' = fresh ++ seen
       in if anyOf (\x => andB (tupleAccepts ls x.left) (not (dfaAccepting dq x.right))) closed
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+           then NotIncluded (pack (reverse text))
+=======
            then NotIncluded (reverse text)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+           then NotIncluded (reverse text)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+           then NotIncluded (reverse text)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+           then NotIncluded (reverse text)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
            else explore f seen' (enqueue seen' queue (concatMap (successors text) fresh))

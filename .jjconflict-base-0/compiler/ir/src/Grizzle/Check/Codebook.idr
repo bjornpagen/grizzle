@@ -16,7 +16,10 @@ import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 import Grizzle.Desc.Ast
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Desc.History
@@ -75,7 +78,7 @@ enumCodesOf cb q = findFirst (\r => r.name.schema.schemaText == q.schema.schemaT
 ||| layers; a wire names the enumeration by its declared name).
 export
 enumCodesNamed : Codebook -> String -> Lookup EnumCodes
-enumCodesNamed cb n = findFirst (\r => r.name.name.userNameText == n) cb.enumerations
+enumCodesNamed cb n = findFirst (\r => r.name.name == n) cb.enumerations
 
 ||| A handle's live code in the enumeration `q`: a retired code never supplies a literal.
 export
@@ -95,8 +98,13 @@ refuseAt p k = Refused (neSingleton (MkRefusal (InDescription p) k))
 -- unordered one's in canonical order.
 declared : (e : SchemaEnv) -> Decl e KEnum -> (OrderState, List String)
 declared e d = case enumOrder e d of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
   Ordered => (Ordered, map (.text) (enumLabels e d))
   Unordered => (Unordered, sort (map (.text) (enumLabels e d)))
+=======
+  Ordered => (Ordered, neToList (enumLabels e d))
+  Unordered => (Unordered, sort (neToList (enumLabels e d)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The enumerated type of one enumeration at this version, carried from its previous enumerated type: every previous code kept, a handle
 ||| no longer declared retired, each new handle appended in the enumeration's order. An ordered enumeration that
@@ -161,7 +169,7 @@ codebookJson cb = JArray (map one cb.enumerations)
   where
     one : EnumCodes -> Json
     one r = JObject [ ("codes", JArray (map slotJson r.slots)), ("layer", JString r.name.schema.schemaText)
-                    , ("name", JString r.name.name.userNameText), ("order", JString (orderWord r.order)) ]
+                    , ("name", JString r.name.name), ("order", JString (orderWord r.order)) ]
 
 ||| Why a codebook's JSON is not one: the first node that is not (its path) and what it should be.
 public export
@@ -192,8 +200,8 @@ readCodebook v = do
     unique : List EnumCodes -> Nat -> List String -> Either CodebookUnreadable ()
     unique [] _ _ = Right ()
     unique (r :: rest) i seen =
-      if elem r.name.name.userNameText seen then refuse [AtKey "name", AtIndex i] "a unique enumeration name"
-        else unique rest (S i) (r.name.name.userNameText :: seen)
+      if elem r.name.name seen then refuse [AtKey "name", AtIndex i] "a unique enumeration name"
+        else unique rest (S i) (r.name.name :: seen)
     -- Each live handle once, at least one live, at most maxSlots codes: what nextCodebook mints.
     slotsOk : List JsonSegment -> List Slot -> Either CodebookUnreadable ()
     slotsOk rp cs =
@@ -228,8 +236,7 @@ readCodebook v = do
       m <- exactly rp ["codes", "layer", "name", "order"] j
       l <- field rp m "layer" text
       n <- field rp m "name" text
-      u <- case textUserName n of { Found u => Right u; Missing => refuse (AtKey "name" :: rp) "an author's name" }
       o <- field rp m "order" order
       cs <- field rp m "codes" (elements slot)
       slotsOk rp cs
-      Right (MkEnumCodes (MkQualName (MkSchemaName l) u) o cs)
+      Right (MkEnumCodes (MkQualName (MkSchemaName l) n) o cs)

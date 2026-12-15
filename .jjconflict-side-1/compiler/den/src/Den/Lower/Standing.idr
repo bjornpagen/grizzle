@@ -42,9 +42,9 @@ export
 standingEnumerations : FlowNames -> List EnumerationDesc
 standingEnumerations ns =
   [ MkEnumeration (ns.enumeration EStandingAdmission)
-      (ValuesUnordered [standingAdmissionName SRequested, standingAdmissionName SAdmitted, standingAdmissionName SSkipped])
+      (ValuesUnordered (MkNonEmpty (standingAdmissionName SRequested) [standingAdmissionName SAdmitted, standingAdmissionName SSkipped]))
   , MkEnumeration (ns.enumeration EStandingFinish)
-      (ValuesUnordered [standingFinishName SUnfinished, standingFinishName SDone, standingFinishName SFailed]) ]
+      (ValuesUnordered (MkNonEmpty (standingFinishName SUnfinished) [standingFinishName SDone, standingFinishName SFailed])) ]
 
 admissionTy : FlowNames -> TypeDesc
 admissionTy ns = TypeEnum (ns.enumeration EStandingAdmission) SubsetEvery

@@ -206,7 +206,23 @@ export const stringMember = (value: Json, key: string): string | undefined => {
 }
 
 /** The member `key` of an object, or none. */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+const member = (value: Json, key: string): Json | undefined =>
+=======
 export const member = (value: Json, key: string): Json | undefined =>
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+export const member = (value: Json, key: string): Json | undefined =>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+export const member = (value: Json, key: string): Json | undefined =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+export const member = (value: Json, key: string): Json | undefined =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	isObject(value) ? value.members.get(key) : undefined
 
 /** A consumer command's answer: one JSON line `{"command": command, "value": …}`, its value. */
@@ -335,11 +351,38 @@ const filesOf = (
 
 /**
  * Whether a file under migrations/ lies in a migration folder, migrations/<key>/<n>_<name>/<file>: a folder is written
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+ * once and never rewritten, while an installation's snapshot.json and interface.json, beside its folders, move with
+ * each draft.
+ */
+const inFolder = (path: string): boolean => Str.split("/")(path).length >= 3
+
+/** The migration files generate wrote beside the ones before it: at least one new, each a non-empty SQL text. */
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * once, with the snapshot and any interface for that generation.
  */
 const inFolder = (path: string): boolean => Str.split("/")(path).length >= 3
 
 /** The migration files migrate new wrote beside the ones before it: at least one new, each a non-empty SQL text. */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const newMigrations = (
 	before: ReadonlyArray<readonly [string, string]>,
 	after: ReadonlyArray<readonly [string, string]>

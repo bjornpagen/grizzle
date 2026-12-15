@@ -16,8 +16,21 @@ import Den.Lower.Names
 import Den.Lower.Payload
 import Den.Lower.Endings
 import Den.Lower.Standing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
 import Grizzle.Doc
 import Grizzle.Doc.Prose
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Doc
+import Grizzle.Doc.Prose
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Doc
+import Grizzle.Doc.Prose
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -68,9 +81,12 @@ record FlowManifest where
   lapse        : Name
   admit        : Name
   finishGroups : Name
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+=======
   ||| The attempt's end by its key, which a commit through a load (it reads nothing back) is answered by
   ||| (`<stem>Ended`, declared where a kind commits through a load).
   ended        : Name
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| Each scheduled root kind, in root order.
   schedules    : List ScheduleManifest
   kinds        : List KindManifest
@@ -105,7 +121,11 @@ manifestOf at ns f outputs declared =
   both (gatherAll kindOf (kinds f.sigs)) (gatherAll scheduleOf (scheduled (rootsIndexed f.sigs)))
   `andThen` \(ks, schedules) =>
   Done (MkFlowManifest f.stem f.writer (ns.program PClaim) (ns.program PSpend) (ns.program PRequeue)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+          (ns.program PLapse) (ns.program PAdmit) (ns.program PFinish) schedules ks declared [] [])
+=======
           (ns.program PLapse) (ns.program PAdmit) (ns.program PFinish) (ns.relation REnded) schedules ks declared [] [])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     scheduled : List (Fin (S f.sigs.nExtraRoots), RootKind) -> List (Fin (S f.sigs.nExtraRoots), Name, Schedule)
     scheduled [] = []
@@ -119,6 +139,49 @@ manifestOf at ns f outputs declared =
                     (both (failEnd at ns f k (failureAt outputs k)) (both (mintComposed at f.stem f.sigs (DueQuery k)) (mintComposed at f.stem f.sigs (ExpiredQuery k))))
       `andThen` \(d, (e, (due, expired))) => Done (MkKindManifest (kindName f.sigs k) d e due expired)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+||| A manifest as text, one line a program it names (what den's test holds as a golden).
+export
+manifestLines : FlowManifest -> List String
+manifestLines m =
+  [ "flow " ++ m.flow.text ++ " writer " ++ m.writer.text
+  , "  claim " ++ m.claim.text, "  spend " ++ m.spend.text, "  requeue " ++ m.requeue.text, "  lapse " ++ m.lapse.text
+  , "  admit " ++ m.admit.text, "  finishGroups " ++ m.finishGroups.text ]
+  ++ map scheduleLine m.schedules
+  ++ concatMap kindLines m.kinds
+  ++ map endingsLine m.endings
+  ++ map (\s => "  standing " ++ s.root.text ++ " " ++ s.standing.text ++ " roots " ++ s.roots.text) m.standings
+  where
+    mask : CronField v -> String
+    mask c = show (cast {to = Integer} c.mask)
+    scheduleLine : ScheduleManifest -> String
+    scheduleLine s = "  schedule " ++ s.root.text ++ " " ++ s.request.text ++ " cron " ++ mask s.cron.minute ++ " " ++ mask s.cron.hour
+      ++ " " ++ mask s.cron.dayOfMonth ++ " " ++ mask s.cron.month ++ " " ++ mask s.cron.dayOfWeek
+      ++ " members " ++ concat (intersperse "," (map (.text) (neToList s.members)))
+    -- each program with the arms it is chosen by, `fld.Tag` each, after `way`
+    endLines : String -> EndPrograms -> List String
+    armLines : String -> Name -> List (Name, EndPrograms) -> List String
+    endLines way (Whole p) = ["    " ++ way ++ " " ++ p.text]
+    endLines way (ByArm fld (MkNonEmpty (t, p) rest)) = endLines (way ++ " " ++ fld.text ++ "." ++ t.text) p ++ armLines way fld rest
+    armLines _ _ [] = []
+    armLines way fld ((t, p) :: rest) = endLines (way ++ " " ++ fld.text ++ "." ++ t.text) p ++ armLines way fld rest
+    endingsLine : EndingsReads -> String
+    endingsLine e = "  endings " ++ e.finish.text ++ " " ++ e.child.text ++ (case e.key of { ByFinishTask => " by task "; ByRoot => " by root " })
+      ++ e.endings.text ++ (case e.outputs of
+        NoOutputs => ""
+        OutputsRead o => " outputs " ++ o.text)
+      ++ concatMap (\a => " arm " ++ a.field.text ++ "." ++ a.tag.text ++ " " ++ a.read.text) e.arms
+      ++ concatMap (\q => " sequence " ++ q.field.text ++ " " ++ q.read.text) e.sequences
+    kindLines : KindManifest -> List String
+    kindLines k = ("  kind " ++ k.kind.text) :: ("    due " ++ k.due.text) :: ("    expired " ++ k.expired.text) :: endLines "done" k.done ++ case k.failed of
+      Bare p => ["    failed bare " ++ p.text]
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A manifest as lines, one a program it names (what den's test holds as a golden, each line rendered by renderDoc):
 ||| every name as it stands, every cron mask in decimal.
 export
@@ -159,4 +222,11 @@ manifestLines m =
     kindLines : KindManifest -> List Doc
     kindLines k = ("  kind " <+> nm k.kind) :: ("    due " <+> nm k.due) :: ("    expired " <+> nm k.expired) :: endLines "done" k.done ++ case k.failed of
       Bare p => ["    failed bare " <+> nm p]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Typed e => endLines "failed" e

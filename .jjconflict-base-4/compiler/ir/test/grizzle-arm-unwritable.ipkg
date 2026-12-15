@@ -1,9 +1,0 @@
-package grizzle-arm-unwritable
-
--- A den arm in an author's program, an author's arm name in den's, and a last outcome arm that may yield no row stated
--- total, each written out and asserted not to type-check (a `failing` block) beside its control: building the package
--- is the check (tests.list `proved`).
-depends = grizzle-core, grizzle-ir
-opts = "--total"
-sourcedir = "src"
-modules = ArmUnwritable

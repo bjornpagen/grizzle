@@ -44,7 +44,7 @@ const templateBudgetMillis = 30_000
  * The driver the Idris gate builds (compiler/test/tests.list: built) and keeps among its tools, out of the build its
  * test directory's next package replaces, and the description it prints the DDL of.
  */
-const driver = new URL("../../../compiler/test/build/tools/ddl/grizzle-ddl-claims", import.meta.url)
+const driver = new URL("../../../compiler/test/build/tools/grizzle-ddl-claims", import.meta.url)
 	.pathname
 const description = new URL("../../../compiler/ir/test/claims/claims.desc", import.meta.url)
 	.pathname

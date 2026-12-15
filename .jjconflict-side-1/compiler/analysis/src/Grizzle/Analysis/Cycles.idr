@@ -74,6 +74,19 @@ record MemberIn where
   inHub : Nat
   inCounter : Bool
   inSrcRead : Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  inSrcWriter : Bool
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   inPos : Nat
   inWrites : Bool
   inProgram : Nat
@@ -133,7 +146,23 @@ hubGraph h g =
   let subs = foldl (\m, c => insertMap c.classId (subclassesOf h c) m) emptyMap g.classes
       pairs = concatMap (linkPairs subs) g.links
       (st, sls) = foldl addLink (MkHubIds g.programCount emptyMap, []) pairs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+   in MkHubGraph st.next (memberIns st sls) (memberOuts st sls) sls
+=======
    in MkHubGraph st.next (memberIns sls) (memberOuts sls) sls
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+   in MkHubGraph st.next (memberIns sls) (memberOuts sls) sls
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+   in MkHubGraph st.next (memberIns sls) (memberOuts sls) sls
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+   in MkHubGraph st.next (memberIns sls) (memberOuts sls) sls
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     subsOf : TotalMap Nat (List Subclass) -> Nat -> List Subclass
     subsOf m i = entriesAt i m
@@ -154,6 +183,28 @@ hubGraph h g =
           (i, st2) = hubId (InHub b.ofClass.classId b.status f srcRead writerSrc) st1
        in (st2, MkSubLink a b f srcRead ss o i :: acc)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    memberOuts : HubIds -> List SubLink -> List MemberOut
+    memberOuts st sls =
+      let hubs = map (\l => (l.fromHub, l.counter, l.linkFrom)) sls
+       in concatMap (\(hb, f, a) => map (\(p, e) => MkMemberOut hb f e.pos p) a.subMembers) (dedupHubs hubs)
+
+    memberIns : HubIds -> List SubLink -> List MemberIn
+    memberIns st sls =
+      let hubs = dedupIns (map (\l => (l.toHub, l)) sls)
+       in concatMap (\(hb, l) =>
+            map (\(q, e) => MkMemberIn hb l.counter l.sourceReads
+                                       (not l.linkFrom.ofClass.fromRead) e.pos e.stmtWrites q) l.linkTo.subMembers) hubs
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     memberOuts : List SubLink -> List MemberOut
     memberOuts sls =
       let hubs = map (\l => (l.fromHub, l.counter, l.linkFrom)) sls
@@ -164,6 +215,16 @@ hubGraph h g =
       let hubs = dedupIns (map (\l => (l.toHub, l)) sls)
        in concatMap (\(hb, l) =>
             map (\(q, e) => MkMemberIn hb l.counter l.sourceReads e.pos e.stmtWrites q) l.linkTo.subMembers) hubs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       where
         dedupIns : List (Nat, SubLink) -> List (Nat, SubLink)
         dedupIns xs = map snd (mapToList (foldl (\m, (hb, l) => insertMap hb (hb, l) m) emptyMap xs))
@@ -415,7 +476,23 @@ addEdges st (e :: rest) =
         -- every program has its site; an end that is not a program is decided by the full check
         (Found su, Found sv) =>
           let out = MkMemberOut 0 e.edgeCounter e.edgeSrcPos e.edgeFrom
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+              inn = MkMemberIn 0 e.edgeCounter e.edgeSrcRead e.edgeSrcWriter e.edgeDstPos e.edgeDstWrites e.edgeTo
+=======
               inn = MkMemberIn 0 e.edgeCounter e.edgeSrcRead e.edgeDstPos e.edgeDstWrites e.edgeTo
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+              inn = MkMemberIn 0 e.edgeCounter e.edgeSrcRead e.edgeDstPos e.edgeDstWrites e.edgeTo
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+              inn = MkMemberIn 0 e.edgeCounter e.edgeSrcRead e.edgeDstPos e.edgeDstWrites e.edgeTo
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+              inn = MkMemberIn 0 e.edgeCounter e.edgeSrcRead e.edgeDstPos e.edgeDstWrites e.edgeTo
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
               siteU = withOut out su
               sv' = if e.edgeFrom == e.edgeTo then siteU else sv
               siteV = withIn inn sv'

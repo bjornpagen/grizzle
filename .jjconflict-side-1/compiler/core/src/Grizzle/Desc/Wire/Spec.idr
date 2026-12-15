@@ -34,6 +34,34 @@ isWireChars : List Char -> Bool
 isWireChars [] = True
 isWireChars (c :: cs) = andB (isWireChar c) (isWireChars cs)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+||| Code point order, the order of UTF-8 bytes (Grizzle.Json.compareNames, restated so the spec's literals reduce).
+public export
+compareWire : String -> String -> Ordering
+compareWire a b = go (unpack a) (unpack b)
+  where
+    go : List Char -> List Char -> Ordering
+    go [] [] = EQ
+    go [] (_ :: _) = LT
+    go (_ :: _) [] = GT
+    go (x :: xs) (y :: ys) = case compare (ord x) (ord y) of
+      EQ => go xs ys
+      o => o
+
+public export
+ascendingNames : List String -> Bool
+ascendingNames [] = True
+ascendingNames [_] = True
+ascendingNames (a :: b :: rest) = andB (compareWire a b == LT) (ascendingNames (b :: rest))
+
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Whether a text is a member name or an arm tag of the format: ASCII letters and digits, non-empty, and not `kind`,
 ||| the member that holds a sum's tag.
 public export
@@ -52,6 +80,8 @@ public export
 wire : (s : String) -> {auto 0 ok : isWireName s = True} -> WireName
 wire s = MkWireName s ok
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| The name of an object's member: a member of the format's, or the `kind` that holds a sum's tag.
 public export
 data MemberKey = Named WireName | KindKey
@@ -81,6 +111,10 @@ ascendingNames [] = True
 ascendingNames [_] = True
 ascendingNames (a :: b :: rest) = andB (compareKeys a b == LT) (ascendingNames (b :: rest))
 
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ------------------------------------------------------------------------------------------------------------------------
 -- The TypeScript statement (packages/schema/src/desc.ts and shape.ts, written from the spec)
 ------------------------------------------------------------------------------------------------------------------------
@@ -139,6 +173,8 @@ data ArmTs : Type where
 -- Closed vocabularies
 ------------------------------------------------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| Whether no tag of a list is `t`, decided on their texts.
 public export
 notIn : WireName -> List WireName -> Bool
@@ -151,6 +187,25 @@ public export
 distinctTags : List WireName -> Bool
 distinctTags [] = True
 distinctTags (t :: ts) = andB (notIn t ts) (distinctTags ts)
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+||| Whether no text of a list equals `t`, decided on the texts.
+public export
+notIn : String -> List String -> Bool
+notIn _ [] = True
+notIn t (u :: us) = andB (u /= t) (notIn t us)
+
+||| Whether no two texts of a list are equal, decided on the texts (literals reduce, so a vocabulary's check is
+||| computed when it is compiled).
+public export
+distinctTexts : List String -> Bool
+distinctTexts [] = True
+distinctTexts (t :: ts) = andB (notIn t ts) (distinctTexts ts)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The word of a vocabulary whose text is `s`: the first value whose text equals it.
 public export
@@ -191,19 +246,22 @@ data Leaf : Type -> Type where
   LProjectPath : Leaf ProjectPath
   ||| A SHA-256 digest: its 64 lowercase hexadecimal digits.
   LDigest : Leaf Digest
-  ||| A built document (Ast Document): its bytes in their one padded base64 spelling (RFC 4648 section 4), well-formed
-  ||| UTF-8 once read. Its text is ASCII, so the JSON reader's NFC rule for strings never reads the document's own.
-  LDocument : Leaf Document
   ||| A pattern's flags: exactly `["u"]` or `["s","u"]`.
   LPatternFlags : Leaf PatternFlags
   ||| A split's separator: one Unicode scalar value but U+0000.
   LSeparator : Leaf Separator
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   ||| A text PostgreSQL holds: no U+0000.
   LPgText : Leaf PgText
   ||| Wording a person reads: not empty, no U+0000.
   LWording : Leaf Wording
   ||| A pattern's source: a text grizzle's regex grammar reads under either flag.
   LPatternSource : Leaf PatternSource
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A set of names: an array of names ascending by their keys (each as a JSON string literal), each once.
   LNameSet : Leaf NameSet
 
@@ -319,7 +377,15 @@ mutual
   public export
   shapeAscends : Shape v a tss -> Bool
   shapeAscends (Record fs _) = ascendingNames (fieldNames fs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   shapeAscends (Sum as) = andB (armsAscend as) (distinctTags (armTags as))
+=======
+  shapeAscends (Sum as) = andB (armsAscend as) (distinctTexts (armTags as))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  shapeAscends (Sum as) = andB (armsAscend as) (distinctTexts (armTags as))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   public export
   armsAscend : Arms v a tss -> Bool
@@ -327,6 +393,8 @@ mutual
   armsAscend (ACons a rest) = andB (ascendingNames (fieldNames a.fields)) (armsAscend rest)
 
   public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   armTags : Arms v a tss -> List WireName
   armTags (ALast a) = [a.tag]
   armTags (ACons a rest) = a.tag :: armTags rest
@@ -338,6 +406,24 @@ mutual
   fieldNames (FMember k _ _ fs) = Named k :: fieldNames fs
   fieldNames (FKind fs) = KindKey :: fieldNames fs
   fieldNames FValues = [Named (wire "heading"), KindKey, Named (wire "tuples")]
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+  armTags : Arms v a tss -> List String
+  armTags (ALast a) = [a.tag.text]
+  armTags (ACons a rest) = a.tag.text :: armTags rest
+
+  ||| The member names of an object, `kind` included.
+  public export
+  fieldNames : Fields v h ts -> List String
+  fieldNames FNil = []
+  fieldNames (FMember k _ _ fs) = k.text :: fieldNames fs
+  fieldNames (FKind fs) = "kind" :: fieldNames fs
+  fieldNames FValues = ["heading", "kind", "tuples"]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 
 ||| The member types of the arm at a position.

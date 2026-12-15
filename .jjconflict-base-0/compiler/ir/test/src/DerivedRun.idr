@@ -67,7 +67,7 @@ shapeTag = MkName "ShapeTag" Refl
 -- `tags`.
 describeTagged : NonEmpty Name -> SumTypeDesc -> SemanticDesc
 describeTagged tags s =
-  oneLayer (MkSchema layer noNames [] [MkEnumeration shapeTag (ValuesOrdered (neToList tags))] [s] [baseRel] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
+  oneLayer (MkSchema layer noNames [] [MkEnumeration shapeTag (ValuesOrdered tags)] [s] [baseRel] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
 
 -- A schema of the base relation and a sum type, its tags enumeration's values its arms' tags.
 describeSum : SumTypeDesc -> SemanticDesc
@@ -197,7 +197,15 @@ derivedChecks = do
              (RelTake (RelOrder (RelRules (MkNonEmpty rule [])) (MkNonEmpty (MkOrdering x Descending) [])) (CountLiteral (MkSafeInt 1 Refl)))]))
   d4 <- check "a key naming an attribute the heading lacks is refused as unknown, never as narrower"
           (case (kinds pg) [derived (MkNonEmpty x [z]) (RelRules (MkNonEmpty rule []))] of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
              [UnknownAttribute (OfDecl _) "z" _] => True
+=======
+             [UnknownAttribute _ "z" _] => True
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+             [UnknownAttribute _ "z" _] => True
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
              _ => False)
   d5 <- check "a key naming an attribute twice is refused as repeated"
           (any (\k => case k of { KeyRepeatsAttribute _ "x" => True; _ => False })
@@ -251,7 +259,7 @@ derivedChecks = do
                          derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver other) []))] (yIs True))
   t7 <- check "a tuple constraint whose `or` holds a refused term is refused at a node of the description, never at a path naming none (B23)"
           (let d = describeWith [] [MkConstraint (MkName "BaseOr" Refl) Hidden
-                     (RuleTuple base (ExprOr (MkNonEmpty (ExprCompare CompareEq (ExprField x) (ExprLiteral (ValueText (pgText "timeback")))) [yIs True])))] in
+                     (RuleTuple base (ExprOr (MkNonEmpty (ExprCompare CompareEq (ExprField x) (ExprLiteral (ValueText "timeback"))) [yIs True])))] in
            case (checkSchema pg) (inputOf d) of
              Refused rs => all (\q => case q.at of
                                        InDescription p => case nodeIndex d p of { Found _ => True; Missing => False }

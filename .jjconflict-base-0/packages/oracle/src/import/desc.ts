@@ -2,8 +2,26 @@ import {
 	type Attribute,
 	type Binding,
 	type BaseAttribute,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 	type BuiltinSource,
 	type Clock as WriteClock,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	type BuiltinSource,
+	type Clock as WriteClock,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	type BuiltinSource,
+	type Clock as WriteClock,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	type BuiltinSource,
+	type Clock as WriteClock,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	type CompileInput,
 	type Constraint,
 	type Count,
@@ -16,8 +34,26 @@ import {
 	type LoginRole,
 	type NonEmpty,
 	type Ordering,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 	type Param,
 	type PositionOrder,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	type Param,
+	type PositionOrder,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	type Param,
+	type PositionOrder,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	type Param,
+	type PositionOrder,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	type Projected,
 	type Query,
 	type Relation,
@@ -25,15 +61,56 @@ import {
 	type Rule,
 	type Schema,
 	type Source,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	type Side,
+	type Type,
+=======
+	type SumType,
+	type Side,
+	type Type,
+	type UpdateProgram,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	type SumType,
 	type Side,
 	type Term,
 	type Type,
 	type UpdateProgram,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	type Value,
 	type Writing
 } from "@bjornpagen/grizzle-schema/desc"
 import { compareCodePoints } from "@bjornpagen/grizzle-schema/wire"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import { Array as Arr, Option, Order, Record, String as Str } from "effect"
+import {
+	canonicalText,
+	isRecord,
+	type Lifts,
+	noLifts,
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { Array as Arr, Option, Order, Record, Result, String as Str } from "effect"
 import {
 	canonicalText,
@@ -45,14 +122,45 @@ import {
 	noRows,
 	renamedParams,
 	boundArguments,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+	exprOf,
+	handlesOf,
+	type Named,
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	exprOf,
 	handlesOf,
 	type Named,
 	checkedValue,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	type Leaves,
 	typeOf,
 	valueOf
 } from "#oracle/import/expr.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import { type Built, type Headings, importLogins, paramsOf } from "#oracle/import/logins.ts"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import {
 	type Built,
 	type Headings,
@@ -60,10 +168,29 @@ import {
 	nameLogins,
 	paramsOf
 } from "#oracle/import/logins.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+import {
+	approximate,
+	at,
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import {
 	approximate,
 	at,
 	bigintText,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	entriesAt,
 	type Gap,
 	type Gather,
@@ -77,7 +204,23 @@ import {
 	unshared,
 	within
 } from "#oracle/import/read.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import { isArray, isObject, type Json } from "#oracle/json.ts"
+=======
+import { canonical, isArray, isObject, type Json, jsonArray, jsonObject } from "#oracle/json.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
 import { canonical, isArray, isObject, type Json, jsonArray, jsonNull, jsonObject } from "#oracle/json.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { canonical, isArray, isObject, type Json, jsonArray, jsonNull, jsonObject } from "#oracle/json.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { canonical, isArray, isObject, type Json, jsonArray, jsonNull, jsonObject } from "#oracle/json.ts"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** One v1 description carried into v2: the compile input, what it could not carry, and what it carried weaker. */
 export interface Imported {
@@ -96,10 +239,40 @@ const codePoints: Order.Order<string> = Order.make((a: string, b: string) => {
 
 const byName = Order.mapInput(codePoints, (a: { readonly name: string }) => a.name)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+/** A side of a key or inclusion dependency. */
+const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
+	const terms = Arr.map(listAt(side, "terms"), (t) =>
+		kindOf(t) === "field"
+			? { kind: "attribute" as const, attribute: textAt(t, "field") }
+			: { kind: "overlap" as const, attribute: textAt(t, "field") }
+	)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * A side of a key or inclusion dependency: each term an attribute; any other term (v1's `pred`, an attribute's
  * predecessor) is a named gap, never read as another construct.
  */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
+	const terms = Arr.flatMap(listAt(side, "terms"), (t) => {
+		if (kindOf(t) === "field") {
+			return [{ kind: "attribute" as const, attribute: textAt(t, "field") }]
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const sideOf = (g: Gather, leaves: Leaves, side: Json, fields: FieldsOf): Side => {
 	const conjuncts = listAt(at(side, "selection"), "conjuncts")
 	const terms = Arr.flatMap(listAt(side, "terms"), (t): ReadonlyArray<Term> => {
@@ -110,10 +283,27 @@ const sideOf = (g: Gather, leaves: Leaves, side: Json, fields: FieldsOf): Side =
 			return of !== undefined && Arr.some(conjuncts, (c) => abovesZero(c, of))
 				? [{ kind: "pred" as const, attribute: of }]
 				: [{ kind: "attribute" as const, attribute: textAt(t, "field") }]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		}
 		gap(g, `a ${kindOf(t)} term of ${textAt(side, "relation")}.${textAt(t, "field")} in a side`)
 		return []
 	})
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	return {
 		relation: textAt(side, "relation"),
 		terms: Arr.isReadonlyArrayNonEmpty(terms)
@@ -122,11 +312,38 @@ const sideOf = (g: Gather, leaves: Leaves, side: Json, fields: FieldsOf): Side =
 					gap(g, "a side of no term")
 					return [{ kind: "attribute" as const, attribute: "" }]
 				})(),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		where: Arr.map(listAt(at(side, "selection"), "conjuncts"), (c) => exprOf(g, leaves, c))
+=======
 		where: Arr.map(conjuncts, (c) => exprOf(g, leaves, c))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		where: Arr.map(conjuncts, (c) => exprOf(g, leaves, c))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		where: Arr.map(conjuncts, (c) => exprOf(g, leaves, c))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	}
 }
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+ * How a base attribute is written. A v1 drawn position (one v1 drew from the nested arrays its writer gave) is the
+=======
+ * How a base attribute is written. A v1 instant (a clock stamp, monotonic per key) is Next's stamp: the call's time on
+ * its relation's clock, past the key's last (the relation's clock is its unit's where v1 clocked it under one). A v1
+ * drawn position (one v1 drew from the nested arrays its writer gave) is the
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * A v1 family's count, which its caller wrote or v1 drew and v1's family law held equal to its members, as v2's sequence
  * states it:
  * accumulated from 0 by the sequence's appends, the same count; recorded as an approximation, since who writes it moved.
@@ -212,6 +429,13 @@ const abovesZero = (conjunct: Json, field: string): boolean => {
  * How a base attribute is written. A v1 instant (a clock stamp, monotonic per key) is Next's stamp: the call's time on
  * its relation's clock, past the key's last (the relation's clock is its unit's where v1 clocked it under one). A v1
  * drawn position (one v1 drew from the nested arrays its writer gave) is the
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * caller's in v2: the writer states each position, and the family's v2 constraint (a sequence, or a hierarchy) refuses
  * any it holds wrong, so a stored state is the one v1 would hold; recorded as an approximation, since who computes the
  * positions moved.
@@ -221,11 +445,41 @@ const writingOf = (g: Gather, leaves: Leaves, writing: Json): Writing => {
 		case "caller":
 			return { kind: "caller" }
 		case "instant":
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			return { kind: "transactionTime" }
+		case "generated":
+			return { kind: "computed", expr: exprOf(g, leaves, at(writing, "expr")) }
+		case "place": {
+			const order = at(writing, "order")
+			return kindOf(order) === "unordered"
+				? { kind: "position", order: { kind: "unordered" } }
+				: { kind: "position", order: { kind: "by", attribute: textAt(order, "field") } }
+		}
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			return { kind: "stamp" }
 		case "generated":
 			return { kind: "computed", expr: exprOf(g, leaves, at(writing, "expr")) }
 		case "place":
 			return { kind: "position" }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "drawn":
 			approximate(g, "a drawn position written by its caller, held by its sequence or hierarchy")
 			return { kind: "caller" }
@@ -323,12 +577,33 @@ const termType = (
 				case "utf16Length":
 				case "cardinality":
 					return { kind: "int4" }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				case "sha256":
 				case "framedSha256":
 				case "sumDigest":
 					return { kind: "sha256" }
 				case "hmacSha256":
 					return { kind: "bytea", bytes: { kind: "unbounded" }, content: { kind: "opaque" } }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				default:
 					gap(g, `a head term of the function ${textAt(term, "fn")}`)
 					return { kind: "bool" }
@@ -379,6 +654,19 @@ interface Rules {
 	readonly body: RelationExpr
 	readonly heading: ReadonlyArray<Attribute>
 	readonly reads: ReadonlyArray<string>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+}
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/**
 	 * The gates its rules state over the login's claims alone (v1's gate of context matches only): conjuncts every
 	 * call must meet, which v2 states as an update program's `gates`, never as a selection.
@@ -393,6 +681,16 @@ const noGates: ReadonlyArray<Expr> = []
 const gatesText = (gates: ReadonlyArray<Expr>): string =>
 	Arr.join(Arr.sort(Arr.map(gates, canonicalText), codePoints), "\n")
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** The atoms an expression's `attribute` leaves name. */
 const atomsOf = (value: unknown): ReadonlyArray<number> => {
 	if (Arr.isArray(value)) {
@@ -420,6 +718,17 @@ interface AtomSource {
 	readonly heading: string
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * What a v1 match reads: an atom of the v2 rule; a source the import cannot carry, its gap already noted, which still
  * holds its atom's place so every later atom keeps its index; or the login's context, which v2 states as no atom: each
@@ -749,9 +1058,26 @@ const refinementsMet = (
 				for (const b of Arr.isArray(bindings) ? bindings : []) {
 					const param = isRecord(b) ? paramName(b["value"]) : undefined
 					if (param !== undefined && isRecord(b) && typeof b["attribute"] === "string") {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+						Option.map(Option.fromNullishOr(headings.get(here[i] ?? "")?.get(b["attribute"])), (t) =>
+							meet(param, t)
+=======
 						Option.map(
 							Option.fromNullishOr(headings.get(here[i] ?? "")?.get(b["attribute"])),
 							(t) => meet(param, t)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+						Option.map(
+							Option.fromNullishOr(headings.get(here[i] ?? "")?.get(b["attribute"])),
+							(t) => meet(param, t)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+						Option.map(
+							Option.fromNullishOr(headings.get(here[i] ?? "")?.get(b["attribute"])),
+							(t) => meet(param, t)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						)
 					}
 				}
@@ -810,19 +1136,51 @@ const refinedParams = <T extends { readonly name: string; readonly params: Reado
 	const met = refinementsMet(headings, callee, built.value)
 	const params = Arr.map(built.value.params, (p): Param => {
 		const names = Arr.fromIterable(met.get(p.name) ?? new Set<string>())
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		if (p.type.kind !== "scalar" || p.type.type.kind === "refinement" || !Arr.isReadonlyArrayNonEmpty(names)) {
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		if (
 			p.type.kind !== "scalar" ||
 			p.type.type.kind === "refinement" ||
 			!Arr.isReadonlyArrayNonEmpty(names)
 		) {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			return p
 		}
 		const [only, ...others] = Arr.sort(names, codePoints)
 		if (Arr.isReadonlyArrayNonEmpty(others)) {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+			gap(within(top, built.declaration), `a parameter ${p.name} met by two refinements (${Arr.join([only, ...others], ", ")})`)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			gap(
 				within(top, built.declaration),
 				`a parameter ${p.name} met by two refinements (${Arr.join([only, ...others], ", ")})`
 			)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			return p
 		}
 		const refinement = named.refinements.get(only)
@@ -833,6 +1191,16 @@ const refinedParams = <T extends { readonly name: string; readonly params: Reado
 	return { ...built, value: { ...built.value, params } }
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** The headings key of a relation parameter, apart from every relation's name. */
 export const paramHeadingKey = (name: string): string => `$param ${name}`
 
@@ -840,14 +1208,46 @@ const ruleOf = (
 	g: Gather,
 	named: Named,
 	headings: Headings,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	clock: ReadonlySet<string>,
+	lift: Lifts,
+=======
 	clock: Clock,
 	outer: Lifts,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	clock: Clock,
+	outer: Lifts,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	clock: Clock,
+	outer: Lifts,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	clock: Clock,
+	outer: Lifts,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	rule: Json
 ): {
 	readonly rule: Rule
 	readonly heading: ReadonlyArray<Attribute>
 	readonly typing: Gather
 	readonly reads: ReadonlyArray<string>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+} => {
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	readonly gates: ReadonlyArray<Expr>
 } => {
 	const gates: Array<Expr> = []
@@ -865,11 +1265,65 @@ const ruleOf = (
 				return { name: lifted.name, gates: noGates }
 			})
 	}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const vars = new Map<string, Expr>()
 	const varTypes = new Map<string, Type>()
 	const reads: Array<string> = []
 	const typing: Gather = { declaration: g.declaration, gaps: [], approximations: [] }
 	const matches = listAt(rule, "matches")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	const sources = Arr.map(matches, (m): Option.Option<AtomSource> => {
+		const source = at(m, "source")
+		switch (kindOf(source)) {
+			case "relation":
+				return Option.some({
+					source: { kind: "relation", name: textAt(source, "name") },
+					heading: textAt(source, "name")
+				})
+			case "param":
+				return Option.some({
+					source: { kind: "relationParam", name: textAt(source, "name") },
+					heading: paramHeadingKey(textAt(source, "name"))
+				})
+			case "query":
+				return Arr.isReadonlyArrayNonEmpty(entriesAt(source, "bind"))
+					? Option.map(lift.query(at(source, "query")), (name) => ({
+							source: { kind: "query", name, bind: [] },
+							heading: ""
+						}))
+					: Option.map(lift.relation(at(source, "query")), (name) => ({
+							source: { kind: "relation", name },
+							heading: name
+						}))
+			default:
+				gap(g, `a ${kindOf(source)} source`)
+				return Option.none()
+		}
+	})
+	for (const [atom, match] of Arr.map(matches, (m, i) => [i, m] as const)) {
+		const heading = Option.match(sources[atom] ?? Option.none(), {
+			onNone: () => undefined,
+			onSome: (s) => headings.get(s.heading)
+		})
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const reading = Arr.map(matches, (m): Reading => {
 		const source = at(m, "source")
 		switch (kindOf(source)) {
@@ -956,18 +1410,50 @@ const ruleOf = (
 				: r?.kind === "builtin"
 					? r.heading
 					: claimTypes
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		for (const [attribute, term] of entriesAt(match, "bindings")) {
 			if (kindOf(term) !== "var") {
 				continue
 			}
 			const id = textAt(term, "var")
 			if (!vars.has(id)) {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+				vars.set(id, { kind: "attribute", atom, attribute })
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				vars.set(
 					id,
 					r?.kind === "claims"
 						? { kind: "claim", claims: textAt(r.context, "name"), attribute }
 						: { kind: "attribute", atom: atom ?? 0, attribute }
 				)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			}
 			const type = heading?.get(attribute)
 			if (type !== undefined && !varTypes.has(id)) {
@@ -975,11 +1461,58 @@ const ruleOf = (
 			}
 		}
 	}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	const leaves: Leaves = { named, vars, clock, lifts: lift }
+	const equalities: Array<Expr> = []
+	const atoms = Arr.map(matches, (m, i) => {
+		const atomSource = Option.getOrElse(sources[i] ?? Option.none(), (): AtomSource => ({
+			source: { kind: "relation", name: "" },
+			heading: ""
+		}))
+		if (atomSource.source.kind === "relation" && atomSource.source.name !== "") {
+			reads.push(atomSource.source.name)
+		}
+		return {
+			source:
+				atomSource.source.kind === "query"
+					? {
+							kind: "query" as const,
+							name: atomSource.source.name,
+							bind: Arr.flatMap(entriesAt(at(m, "source"), "bind"), ([name, term]) => {
+								if (kindOf(term) === "relationParam" || kindOf(term) === "rows") {
+									gap(g, `a query bound to a ${kindOf(term)} (${name})`)
+									return []
+								}
+								return [{ name, value: exprOf(g, leaves, term) }]
+							})
+						}
+					: atomSource.source,
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const leaves: Leaves = {
 		named,
 		vars,
 		clock,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
 		value: checkedValue,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		value: checkedValue,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		value: checkedValue,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		lifts: lift,
 		heading: (param) => Arr.fromIterable(headings.get(paramHeadingKey(param))?.keys() ?? []),
 		rows: (query, renames) => {
@@ -1059,6 +1592,16 @@ const ruleOf = (
 							...boundArguments(g, leaves, entriesAt(at(m, "source"), "bind"))
 						}
 					: atomSource,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			bindings: Arr.flatMap(
 				entriesAt(m, "bindings"),
 				([attribute, term]): ReadonlyArray<Binding> => {
@@ -1103,12 +1646,36 @@ const ruleOf = (
 	return {
 		rule: {
 			atoms,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			selection: Arr.appendAll(
+				Arr.map(listAt(rule, "where"), (w) => exprOf(g, leaves, w)),
+				equalities
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			selection: Arr.dedupeWith(
 				Arr.appendAll(
 					Arr.map(listAt(rule, "where"), (w) => exprOf(g, leaves, w)),
 					equalities
 				),
 				(x, y) => canonicalText(x) === canonicalText(y)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			),
 			projection: Arr.isReadonlyArrayNonEmpty(projection)
 				? projection
@@ -1122,8 +1689,27 @@ const ruleOf = (
 			type: termType(typing, named, varTypes, term)
 		})),
 		typing,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+		reads
+=======
 		reads,
 		gates
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		reads,
+		gates
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		reads,
+		gates
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		reads,
+		gates
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	}
 }
 
@@ -1150,7 +1736,23 @@ const stageOf = (
 	need: HeadingNeed,
 	named: Named,
 	headings: Headings,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	clock: ReadonlySet<string>,
+=======
 	clock: Clock,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	clock: Clock,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	clock: Clock,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	clock: Clock,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	lift: Lifts,
 	stage: Json
 ): Rules => {
@@ -1187,10 +1789,31 @@ const stageOf = (
 				gap(g, "a union whose rules project different attributes")
 			}
 			const rules = Arr.map(arms, (a) => a.rule)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			const gates = Option.match(Arr.head(arms), { onNone: () => noGates, onSome: (a) => a.gates })
 			if (!Arr.every(arms, (a) => gatesText(a.gates) === gatesText(gates))) {
 				gap(g, "a union whose rules are gated differently")
 			}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			return {
 				body: Arr.isReadonlyArrayNonEmpty(rules)
 					? { kind: "rules", arms: rules }
@@ -1199,8 +1822,27 @@ const stageOf = (
 							return { kind: "values", heading: [{ name: "", type: { kind: "bool" } }], tuples: [] }
 						})(),
 				heading,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+				reads: Arr.flatMap(arms, (a) => a.reads)
+=======
 				reads: Arr.flatMap(arms, (a) => a.reads),
 				gates
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				reads: Arr.flatMap(arms, (a) => a.reads),
+				gates
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				reads: Arr.flatMap(arms, (a) => a.reads),
+				gates
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				reads: Arr.flatMap(arms, (a) => a.reads),
+				gates
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			}
 		}
 		case "order": {
@@ -1248,9 +1890,30 @@ const stageOf = (
 			if (need === "typed") {
 				gap(g, "a derived relation holding a nested relation")
 			}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 			if (Arr.isReadonlyArrayNonEmpty(child.gates)) {
 				gap(g, "a nested relation's gate")
 			}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			if (Arr.isReadonlyArrayNonEmpty(child.gates)) {
+				gap(g, "a nested relation's gate")
+			}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			if (Arr.isReadonlyArrayNonEmpty(child.gates)) {
+				gap(g, "a nested relation's gate")
+			}
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			if (Arr.isReadonlyArrayNonEmpty(child.gates)) {
+				gap(g, "a nested relation's gate")
+			}
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			if (Arr.some(input.heading, (a) => a.name === textAt(attach, "name"))) {
 				gap(g, `a nested relation named as an attribute it shadows (${textAt(attach, "name")})`)
 			}
@@ -1267,8 +1930,27 @@ const stageOf = (
 					child: child.body
 				},
 				heading: input.heading,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+				reads: [...input.reads, ...child.reads]
+=======
 				reads: [...input.reads, ...child.reads],
 				gates: input.gates
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				reads: [...input.reads, ...child.reads],
+				gates: input.gates
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				reads: [...input.reads, ...child.reads],
+				gates: input.gates
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				reads: [...input.reads, ...child.reads],
+				gates: input.gates
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			}
 		}
 		default:
@@ -1276,8 +1958,27 @@ const stageOf = (
 			return {
 				body: { kind: "values", heading: [{ name: "", type: { kind: "bool" } }], tuples: [] },
 				heading: [],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+				reads: []
+=======
 				reads: [],
 				gates: noGates
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				reads: [],
+				gates: noGates
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				reads: [],
+				gates: noGates
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				reads: [],
+				gates: noGates
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			}
 	}
 }
@@ -1292,6 +1993,17 @@ const headingOf = (g: Gather, heading: ReadonlyArray<Attribute>): NonEmpty<Attri
 	return [{ name: "", type: { kind: "bool" } }]
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * The imports of a dumped v1 installation, one per root layer: v1 installed several roots as one installation, Next
  * installs each root as its own, so each root's import holds the layers it reaches (itself and its bases, transitively)
@@ -1331,6 +2043,16 @@ export const importRoots = (shared: Json): ReadonlyArray<Imported> => {
 	})
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** The import of one dumped v1 installation (the dump the oracle's dumper writes: its roots and every layer, bases first). */
 export const importDesc = (shared: Json): Imported => {
 	const dump = unshared(shared)
@@ -1338,6 +2060,19 @@ export const importDesc = (shared: Json): Imported => {
 	const approximations: Array<Gap> = []
 	const named: Named = { refinements: new Map(), sums: new Map() }
 	const headings: Headings = new Map()
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	const filled = new Map<string, ReadonlySet<string>>()
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+	const layers = listAt(dump, "layers")
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const filled = new Map<string, ReadonlySet<string>>()
 	const layers = listAt(dump, "layers")
 	/** Each relation's v1 fields, by its name, across the layers. */
@@ -1363,6 +2098,13 @@ export const importDesc = (shared: Json): Imported => {
 			)
 		)
 	)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const root = Option.getOrElse(Arr.head(textsAt(dump, "roots")), () => "")
 	const top: Gather = { declaration: "the description", gaps, approximations }
 	if (textsAt(dump, "roots").length !== 1) {
@@ -1395,7 +2137,23 @@ export const importDesc = (shared: Json): Imported => {
 			})
 			headings.set(
 				textAt(r, "name"),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+				new Map([
+=======
 				new Map<string, Type>([
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				new Map<string, Type>([
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				new Map<string, Type>([
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				new Map<string, Type>([
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					["id", { kind: "enum", name: textAt(r, "name"), only: { kind: "every" } } as const]
 				])
 			)
@@ -1441,20 +2199,63 @@ export const importDesc = (shared: Json): Imported => {
 			if (at(s, "sealed") === true) {
 				approximate(g, "a sealed unit read as one written once (firstInsert writeOnce)")
 			}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 			if (locking === "bulk") {
 				approximate(g, "a bulk unit read as bulk by its whole key (its grain states none)")
 			}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			if (locking === "bulk") {
+				approximate(g, "a bulk unit read as bulk by its whole key (its grain states none)")
+			}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			if (locking === "bulk") {
+				approximate(g, "a bulk unit read as bulk by its whole key (its grain states none)")
+			}
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			if (locking === "bulk") {
+				approximate(g, "a bulk unit read as bulk by its whole key (its grain states none)")
+			}
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			built.push({
 				declaration: g.declaration,
 				value: {
 					name: textAt(s, "name"),
 					key,
 					firstInsert: at(s, "sealed") === true ? "writeOnce" : "any",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					locking
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					locking:
 						locking === "bulk"
 							? { kind: "bulk", by: Arr.map(key, (k) => k.name) }
 							: { kind: "keyed" },
 					retention: { kind: "kept" }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				},
 				reads: []
 			})
@@ -1463,6 +2264,25 @@ export const importDesc = (shared: Json): Imported => {
 	}
 	const allGroups = Arr.flatMap(Arr.fromIterable(lockGroups.values()), (b) => b)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	const relations = new Map<string, Array<Built<Relation>>>()
+	for (const layer of layers) {
+		const built: Array<Built<Relation>> = []
+		for (const r of listAt(layer, "relations")) {
+			const name = textAt(r, "name")
+			const g = within(top, `relation ${name}`)
+			const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
+			if (kindOf(r) === "relation") {
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/**
 	 * Each v1 place (a position its relation stamps), by its layer, with the order v1 numbers a migration's stored
 	 * tuples by: its owning dense sequence states it (a v1 series over it, else one the import adds).
@@ -1483,6 +2303,15 @@ export const importDesc = (shared: Json): Imported => {
 		for (const r of listAt(layer, "relations")) {
 			const name = textAt(r, "name")
 			const g = within(top, `relation ${name}`)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			const leaves: Leaves = {
 				named,
 				vars: new Map(),
@@ -1492,6 +2321,13 @@ export const importDesc = (shared: Json): Imported => {
 				rows: noRows,
 				value: checkedValue
 			}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			if (kindOf(r) === "relation") {
 				for (const [field, f] of entriesAt(r, "fields")) {
 					const writing = at(f, "writing")
@@ -1507,6 +2343,19 @@ export const importDesc = (shared: Json): Imported => {
 						})
 					}
 				}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+				const attributes = Arr.map(entriesAt(r, "fields"), ([field, f]): BaseAttribute => ({
+					name: field,
+					type: typeOf(g, named, at(f, "type")),
+					writing: writingOf(g, leaves, at(f, "writing"))
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				const attributes = Arr.map(entriesAt(r, "fields"), ([field, f]): BaseAttribute => ({
 					name: field,
 					type: typeOf(g, named, at(f, "type")),
@@ -1514,6 +2363,13 @@ export const importDesc = (shared: Json): Imported => {
 						(kindOf(at(f, "writing")) === "caller" || kindOf(at(f, "writing")) === "drawn")
 						? accumulatedCount(g)
 						: writingOf(g, leaves, at(f, "writing"))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				}))
 				const key = textsAt(r, "primaryKey")
 				const group = Arr.findFirst(
@@ -1533,6 +2389,17 @@ export const importDesc = (shared: Json): Imported => {
 					continue
 				}
 				headings.set(name, new Map(Arr.map(sorted, (a) => [a.name, a.type] as const)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				filled.set(
 					name,
 					new Set(
@@ -1541,10 +2408,38 @@ export const importDesc = (shared: Json): Imported => {
 						)
 					)
 				)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				built.push({
 					declaration: g.declaration,
 					value: {
 						name,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+						key,
+						definition: {
+							kind: "base",
+							writeMode:
+								mutable.has(name) && Option.isSome(group)
+									? { kind: "mutable", lockGroup: group.value.value.name }
+									: { kind: "insertOnly" },
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						definition: {
 							kind: "base",
 							key,
@@ -1561,6 +2456,16 @@ export const importDesc = (shared: Json): Imported => {
 														: { kind: "own" }
 											})
 										},
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							attributes: sorted
 						}
 					},
@@ -1590,6 +2495,19 @@ export const importDesc = (shared: Json): Imported => {
 					declaration: g.declaration,
 					value: {
 						name,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+						key,
+						definition: { kind: "derived", heading, body: { kind: "values", heading, tuples } }
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						definition: {
 							kind: "derived",
 							key: { kind: "declared", attributes: key },
@@ -1597,6 +2515,16 @@ export const importDesc = (shared: Json): Imported => {
 							body: { kind: "values", heading, tuples },
 							gates: []
 						}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					},
 					reads: enumerationsIn(heading)
 				})
@@ -1629,11 +2557,33 @@ export const importDesc = (shared: Json): Imported => {
 	}
 	const visiting = new Set<string>()
 	let lifted = 0
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	const derive = (name: string, layerName: string, query: Json): void => {
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/**
 	 * A derived relation's import, its inline queries lifted under `declaration`: its own name, or the declaration a lift
 	 * it was lifted to belongs to.
 	 */
 	const derive = (name: string, declaration: string, layerName: string, query: Json): void => {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		if (headings.has(name) || visiting.has(name)) {
 			return
 		}
@@ -1642,6 +2592,31 @@ export const importDesc = (shared: Json): Imported => {
 		for (const relation of relationsRead(query)) {
 			const node = derivedNodes.get(relation)
 			if (node !== undefined) {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+				derive(relation, node[0], node[1])
+			}
+		}
+		const lift = liftsFor(name, layerName, g)
+		const rules = stageOf(g, "typed", named, headings, new Set(), lift, at(query, "stage"))
+		const heading = headingOf(g, rules.heading)
+		headings.set(name, new Map(Arr.map(heading, (a) => [a.name, a.type] as const)))
+		const stated = keyStatements.get(name)
+		const key: ReadonlyArray<string> =
+			stated ??
+			(() => {
+				approximate(g, "a derived relation keyed by its whole heading")
+				return Arr.map(heading, (a) => a.name)
+			})()
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				derive(relation, relation, node[0], node[1])
 			}
 		}
@@ -1650,11 +2625,34 @@ export const importDesc = (shared: Json): Imported => {
 		const heading = headingOf(g, rules.heading)
 		headings.set(name, new Map(Arr.map(heading, (a) => [a.name, a.type] as const)))
 		const stated = keyStatements.get(name)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const built = relations.get(layerName) ?? []
 		built.push({
 			declaration: g.declaration,
 			value: {
 				name,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+				key: Arr.isReadonlyArrayNonEmpty(key) ? key : [heading[0].name],
+				definition: { kind: "derived", heading, body: rules.body }
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				definition: {
 					kind: "derived",
 					key:
@@ -1665,6 +2663,16 @@ export const importDesc = (shared: Json): Imported => {
 					body: rules.body,
 					gates: Arr.dedupeWith(rules.gates, (x, y) => canonicalText(x) === canonicalText(y))
 				}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			},
 			reads: [...rules.reads, ...enumerationsIn(heading)]
 		})
@@ -1672,6 +2680,23 @@ export const importDesc = (shared: Json): Imported => {
 		visiting.delete(name)
 	}
 	const liftedQueries: Array<Built<Query>> = []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	const fresh = (owner: string, mark: string): string => {
+		let liftedName = ""
+		do {
+			lifted += 1
+			liftedName = `${owner}${mark}${String(lifted)}`
+		} while (headings.has(liftedName) || derivedNodes.has(liftedName) || visiting.has(liftedName))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/**
 	 * The installation's one namespace: its relations' names, then every name its logins declare (nameLogins, one pass
 	 * before any program is imported), then each lift's as it is minted.
@@ -1690,11 +2715,37 @@ export const importDesc = (shared: Json): Imported => {
 			liftedName = `${declaration}_${String(lifted)}`
 		} while (namespace.has(liftedName))
 		namespace.add(liftedName)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		return liftedName
 	}
 	/** Whether the import noted a gap of `declaration` since the gaps numbered `before`. */
 	const gappedSince = (before: number, declaration: string): boolean =>
 		Arr.some(Arr.drop(gaps, before), (x) => x.declaration === declaration)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	const liftsFor = (owner: string, layerName: string, g: Gather): Lifts => ({
+		relation: (inner) => {
+			const liftedName = fresh(owner, "Q")
+			const before = gaps.length
+			derive(liftedName, layerName, inner)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/** The lifts of a declaration's inline queries, each named by the declaration (fresh). */
 	/**
 	 * Each v1 inline query bound to parameters lifted once: v1 builds one query afresh wherever its author calls the
@@ -1728,14 +2779,83 @@ export const importDesc = (shared: Json): Imported => {
 			const liftedName = fresh(declaration)
 			const before = gaps.length
 			derive(liftedName, declaration, layerName, inner)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			if (gappedSince(before, `relation ${liftedName}`)) {
 				gap(g, `an inline query the import cannot carry (lifted as ${liftedName})`)
 				return Option.none()
 			}
 			return Option.some(liftedName)
 		},
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+		query: (inner) => {
+			const liftedName = fresh(owner, "P")
+			const qg = within(top, `query ${liftedName}`)
+			const before = gaps.length
+			const params = paramsOf(qg, named, new Set(), inner)
+			const local: Headings = new Map(headings)
+			for (const p of params) {
+				local.set(
+					paramHeadingKey(p.param.name),
+					new Map(Arr.map(p.heading, (a) => [a.name, a.type] as const))
+				)
+			}
+			const rules = stageOf(
+				qg,
+				"untyped",
+				named,
+				local,
+				new Set(),
+				liftsFor(liftedName, layerName, qg),
+				at(inner, "stage")
+			)
+			if (gappedSince(before, qg.declaration)) {
+				gap(
+					g,
+					`an inline query with its parameters bound the import cannot carry (lifted as ${liftedName})`
+				)
+				return Option.none()
+			}
+			liftedQueries.push({
+				declaration: qg.declaration,
+				value: {
+					name: liftedName,
+					cardinality: "many",
+					params: Arr.map(params, (p) => p.param),
+					body: rules.body
+				},
+				reads: rules.reads
+			})
+			return Option.some(liftedName)
+		}
+	})
+	for (const [name, [layerName, query]] of derivedNodes) {
+		derive(name, layerName, query)
+=======
+		query: (inner) => once(liftedQueryTexts, inner, g, () => liftQuery(declaration, layerName, inner))
+=======
 		query: (inner) =>
 			once(liftedQueryTexts, inner, g, () => liftQuery(declaration, layerName, inner))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		query: (inner) =>
+			once(liftedQueryTexts, inner, g, () => liftQuery(declaration, layerName, inner))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		query: (inner) =>
+			once(liftedQueryTexts, inner, g, () => liftQuery(declaration, layerName, inner))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	})
 	const liftQuery = (
 		declaration: string,
@@ -1781,25 +2901,97 @@ export const importDesc = (shared: Json): Imported => {
 			reads: rules.reads
 		})
 		return Result.succeed({ name: liftedName, gates: rules.gates })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+}
+	for (const [name, [layerName, query]] of derivedNodes) {
+		derive(name, name, layerName, query)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
 	}
 	for (const [name, [layerName, query]] of derivedNodes) {
 		derive(name, name, layerName, query)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	}
+	for (const [name, [layerName, query]] of derivedNodes) {
+		derive(name, name, layerName, query)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	}
+	for (const [name, [layerName, query]] of derivedNodes) {
+		derive(name, name, layerName, query)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	}
 	const logins = importLogins(
 		{
 			top,
 			named,
 			headings,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			filled,
 			enumerated: new Set(
 				Arr.flatMap(Arr.fromIterable(enumerations.values()), (built) =>
 					Arr.map(built, (e) => e.value.name)
 				)
 			),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			paramKey: paramHeadingKey,
 			body: (g, owner, local, clock, query) => {
 				const lift = liftsFor(owner, root, g)
 				const rules = stageOf(g, "untyped", named, local, clock, lift, at(query, "stage"))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+				return { body: rules.body, reads: rules.reads }
+			}
+		},
+		listAt(dump, "logins")
+	)
+
+	const constraints = new Map<string, Array<Built<Constraint>>>()
+	for (const layer of layers) {
+		const built: Array<Built<Constraint>> = []
+		const layerName = textAt(layer, "name")
+		for (const [i, s] of Arr.map(
+			listAt(layer, "statements"),
+			(statement, n) => [n, statement] as const
+		)) {
+			const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
+			const named1 = (kind: string, relation: string) =>
+				`${layerName}_${kind}_${relation}_${String(i)}`
+			switch (kindOf(s)) {
+				case "key": {
+					const side = at(s, "side")
+					const name = named1("key", textAt(side, "relation"))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				return { body: rules.body, reads: rules.reads, gates: rules.gates }
 			}
 		},
@@ -1832,6 +3024,26 @@ export const importDesc = (shared: Json): Imported => {
 			gap(g, `a partial key over ${relation}, of no base key`)
 		}
 		const projectedAttributes = Arr.dedupe([...attributes, ...baseKey])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		const heading = Arr.map(
+			projectedAttributes,
+			(attribute): Attribute => ({
+				name: attribute,
+				type:
+					types?.get(attribute) ??
+					(() => {
+						gap(g, `a partial key's attribute ${relation}.${attribute} of no known type`)
+						return { kind: "bool" as const }
+					})()
+			})
+		)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const heading = Arr.map(projectedAttributes, (attribute): Attribute => ({
 			name: attribute,
 			type:
@@ -1841,10 +3053,26 @@ export const importDesc = (shared: Json): Imported => {
 					return { kind: "bool" as const }
 				})()
 		}))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const vars = new Map<string, Expr>()
 		const where = Arr.map(listAt(at(side, "selection"), "conjuncts"), (c) =>
 			exprOf(
 				g,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+				{ named, vars, clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows },
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				{
 					named,
 					vars,
@@ -1854,6 +3082,13 @@ export const importDesc = (shared: Json): Imported => {
 					rows: noRows,
 					value: checkedValue
 				},
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				fieldsAsVars(c, vars)
 			)
 		)
@@ -1906,6 +3141,15 @@ export const importDesc = (shared: Json): Imported => {
 			listAt(layer, "statements"),
 			(statement, n) => [n, statement] as const
 		)) {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			const leaves: Leaves = {
 				named,
 				vars: new Map(),
@@ -1915,6 +3159,13 @@ export const importDesc = (shared: Json): Imported => {
 				rows: noRows,
 				value: checkedValue
 			}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			const i = first + j
 			/**
 			 * A statement's constraint name: its kind and its ordinal among the installation's statements, unique among the
@@ -1931,20 +3182,58 @@ export const importDesc = (shared: Json): Imported => {
 						filteredKey(side, layerName)
 						break
 					}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					const g = within(top, `constraint ${name}`)
 					built.push({
 						declaration: g.declaration,
 						value: {
 							name,
 							disclosure: "hidden",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+							rule: { kind: "key", side: sideOf(g, leaves, side) }
+=======
 							rule: { kind: "key", side: sideOf(g, leaves, side, fieldsOf) }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+							rule: { kind: "key", side: sideOf(g, leaves, side, fieldsOf) }
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+							rule: { kind: "key", side: sideOf(g, leaves, side, fieldsOf) }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						},
 						reads: [textAt(side, "relation")]
 					})
 					break
 				}
 				case "contained": {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					const name = named1("in", textAt(at(s, "left"), "relation"))
+=======
 					const name = named1("in")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					const name = named1("in")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					const name = named1("in")
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					const name = named1("in")
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					const g = within(top, `constraint ${name}`)
 					built.push({
 						declaration: g.declaration,
@@ -1953,8 +3242,23 @@ export const importDesc = (shared: Json): Imported => {
 							disclosure: "hidden",
 							rule: {
 								kind: "inclusion",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+								from: sideOf(g, leaves, at(s, "left")),
+								to: sideOf(g, leaves, at(s, "right"))
+=======
 								from: sideOf(g, leaves, at(s, "left"), fieldsOf),
 								to: sideOf(g, leaves, at(s, "right"), fieldsOf)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+								from: sideOf(g, leaves, at(s, "left"), fieldsOf),
+								to: sideOf(g, leaves, at(s, "right"), fieldsOf)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+								from: sideOf(g, leaves, at(s, "left"), fieldsOf),
+								to: sideOf(g, leaves, at(s, "right"), fieldsOf)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							}
 						},
 						reads: [textAt(at(s, "left"), "relation"), textAt(at(s, "right"), "relation")]
@@ -1962,7 +3266,23 @@ export const importDesc = (shared: Json): Imported => {
 					break
 				}
 				case "check": {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					const name = `${textAt(s, "relation")}_${textAt(s, "name")}`
+=======
 					const name = `${textAt(s, "name")}_${String(i)}`
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					const name = `${textAt(s, "name")}_${String(i)}`
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					const name = `${textAt(s, "name")}_${String(i)}`
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					const name = `${textAt(s, "name")}_${String(i)}`
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					const g = within(top, `constraint ${name}`)
 					built.push({
 						declaration: g.declaration,
@@ -1980,6 +3300,18 @@ export const importDesc = (shared: Json): Imported => {
 					break
 				}
 				case "series": {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					const name = named1("dense", textAt(s, "relation"))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					const name = named1("dense")
 					const relation = textAt(s, "relation")
 					const attribute = textAt(s, "field")
@@ -1990,6 +3322,16 @@ export const importDesc = (shared: Json): Imported => {
 					if (Option.isSome(place)) {
 						owned.add(place.value)
 					}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					built.push({
 						declaration: `constraint ${name}`,
 						value: {
@@ -1997,6 +3339,22 @@ export const importDesc = (shared: Json): Imported => {
 							disclosure: "hidden",
 							rule: {
 								kind: "denseSequence",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+								relation: textAt(s, "relation"),
+								attribute: textAt(s, "field")
+							}
+						},
+						reads: [textAt(s, "relation")]
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 								relation,
 								attribute,
 								writing: Option.isSome(place)
@@ -2005,12 +3363,38 @@ export const importDesc = (shared: Json): Imported => {
 							}
 						},
 						reads: [relation]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					})
 					break
 				}
 				case "family": {
 					const member = at(s, "member")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					const name = named1("sequence", textAt(member, "relation"))
+=======
 					const name = named1("sequence")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					const name = named1("sequence")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					const name = named1("sequence")
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					const name = named1("sequence")
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					const g = within(top, `constraint ${name}`)
 					if (textAt(s, "order") !== "ordered") {
 						gap(g, `a family ordered ${textAt(s, "order")}`)
@@ -2022,12 +3406,37 @@ export const importDesc = (shared: Json): Imported => {
 							disclosure: "hidden",
 							rule: {
 								kind: "sequence",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+								member: sideOf(g, leaves, member),
+								slots: {
+									owner: textAt(at(s, "slots"), "owner"),
+									count: textAt(at(s, "slots"), "count")
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+								}
+=======
+								},
+								writing: { kind: "caller" }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 								member: sideOf(g, leaves, member, fieldsOf),
 								slots: {
 									owner: textAt(at(s, "slots"), "owner"),
 									count: textAt(at(s, "slots"), "count")
 								},
 								writing: { kind: "caller" }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							}
 						},
 						reads: [textAt(member, "relation"), textAt(at(s, "slots"), "owner")]
@@ -2036,7 +3445,23 @@ export const importDesc = (shared: Json): Imported => {
 				}
 				case "tree": {
 					const member = at(s, "member")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					const name = named1("hierarchy", textAt(member, "relation"))
+=======
 					const name = named1("hierarchy")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					const name = named1("hierarchy")
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					const name = named1("hierarchy")
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					const name = named1("hierarchy")
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					const g = within(top, `constraint ${name}`)
 					const treeRoot = textsAt(s, "root")
 					if (!Arr.isReadonlyArrayNonEmpty(treeRoot)) {
@@ -2050,13 +3475,44 @@ export const importDesc = (shared: Json): Imported => {
 							disclosure: "hidden",
 							rule: {
 								kind: "hierarchy",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+								member: sideOf(g, leaves, member),
+=======
 								member: sideOf(g, leaves, member, fieldsOf),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+								member: sideOf(g, leaves, member, fieldsOf),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+								member: sideOf(g, leaves, member, fieldsOf),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 								slots: {
 									owner: textAt(at(s, "slots"), "owner"),
 									count: textAt(at(s, "slots"), "count")
 								},
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+								root: treeRoot
+=======
 								root: treeRoot,
 								writing: { kind: "caller" }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+								root: treeRoot,
+								writing: { kind: "caller" }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+								root: treeRoot,
+								writing: { kind: "caller" }
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+								root: treeRoot,
+								writing: { kind: "caller" }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							}
 						},
 						reads: [textAt(member, "relation"), textAt(at(s, "slots"), "owner")]
@@ -2073,6 +3529,20 @@ export const importDesc = (shared: Json): Imported => {
 		for (const f of listAt(layer, "functions")) {
 			gap(within(top, `function ${textAt(f, "name")}`), "a declared function")
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+		constraints.set(layerName, built)
+	}
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		for (const place of placed) {
 			if (!owned.has(place)) {
 				const name = `place_${place.relation}_${place.attribute}`
@@ -2108,6 +3578,15 @@ export const importDesc = (shared: Json): Imported => {
 		let us: ReadonlyArray<Built<UpdateProgram>> = logins.updatePrograms
 		for (let pass = 0; pass <= qs.length + us.length; pass++) {
 			const types = new Map(
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+				Arr.map(qs, (q) => [q.value.name, new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))] as const)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				Arr.map(
 					qs,
 					(q) =>
@@ -2116,6 +3595,13 @@ export const importDesc = (shared: Json): Imported => {
 							new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))
 						] as const
 				)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			)
 			const callee = (query: string, param: string): Type | undefined => {
 				const t = types.get(query)?.get(param)
@@ -2129,6 +3615,15 @@ export const importDesc = (shared: Json): Imported => {
 			}
 		}
 		const types = new Map(
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+			Arr.map(qs, (q) => [q.value.name, new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))] as const)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			Arr.map(
 				qs,
 				(q) =>
@@ -2137,6 +3632,13 @@ export const importDesc = (shared: Json): Imported => {
 						new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))
 					] as const
 			)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		)
 		const callee = (query: string, param: string): Type | undefined => {
 			const t = types.get(query)?.get(param)
@@ -2148,6 +3650,16 @@ export const importDesc = (shared: Json): Imported => {
 		}
 	}
 	const { queries, updatePrograms } = refinedAll()
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const left = new Set(Arr.map(gaps, (x) => x.declaration))
 	const relationLeft = (r: string) =>
 		Str.startsWith("enumeration ")(r) ? left.has(r) : left.has(`relation ${r}`)
@@ -2157,8 +3669,29 @@ export const importDesc = (shared: Json): Imported => {
 		for (const built of [
 			...Arr.flatMap(Arr.fromIterable(relations.values()), (b) => b),
 			...Arr.flatMap(Arr.fromIterable(constraints.values()), (b) => b),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			...logins.queries,
+			...liftedQueries,
+			...logins.updatePrograms,
+=======
 			...queries,
 			...updatePrograms,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			...queries,
+			...updatePrograms,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			...queries,
+			...updatePrograms,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			...queries,
+			...updatePrograms,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			...logins.policies
 		]) {
 			if (!left.has(built.declaration)) {
@@ -2182,8 +3715,28 @@ export const importDesc = (shared: Json): Imported => {
 			(b) => b.value
 		)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	const keptQueries = kept([...logins.queries, ...liftedQueries])
+	const keptPrograms = kept(logins.updatePrograms)
+=======
 	const keptQueries = kept(queries)
 	const keptPrograms = kept(updatePrograms)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	const keptQueries = kept(queries)
+	const keptPrograms = kept(updatePrograms)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	const keptQueries = kept(queries)
+	const keptPrograms = kept(updatePrograms)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	const keptQueries = kept(queries)
+	const keptPrograms = kept(updatePrograms)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const programs = new Set([
 		...Arr.map(keptQueries, (q) => q.name),
 		...Arr.map(keptPrograms, (u) => u.name)
@@ -2197,6 +3750,28 @@ export const importDesc = (shared: Json): Imported => {
 	}))
 	const principalNames = new Set(Arr.map(principals, (p) => p.name))
 	const policies = Arr.filter(kept(logins.policies), (p) => principalNames.has(p.principal))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	const loginRoles = Arr.flatMap(kept(logins.loginRoles), (l): ReadonlyArray<LoginRole> => {
+		const held = Arr.filter(l.principals, (p) => principalNames.has(p))
+		return Arr.isReadonlyArrayNonEmpty(held) ? [{ ...l, principals: held }] : []
+	})
+	const endpoints = Arr.flatMap(kept(logins.endpoints), (e): ReadonlyArray<Endpoint> => {
+		if (!principalNames.has(e.principal)) {
+			return []
+		}
+		if (e.kind !== "http") {
+			return [e]
+		}
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/**
 	 * Every login role v1 declares, with every principal of it the import keeps; a principal the import leaves out (its declaration
 	 * gapped) is a gap of the role naming it, and a role none of whose principals is kept is a gap too, never dropped
@@ -2217,36 +3792,98 @@ export const importDesc = (shared: Json): Imported => {
 		if (!principalNames.has(e.principal)) {
 			return []
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const routes = Arr.filter(e.routes, (r) => programs.has(r.program))
 		return Arr.isReadonlyArrayNonEmpty(routes) ? [{ ...e, routes }] : []
 	})
 	const order = layerOrder(layers, root)
 	const first = Option.getOrElse(Arr.head(order), () => root)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	/**
+	 * Each sum's tags, in the first layer beside it: the roster v1's variant names where its labels are exactly the
+	 * arms' tags, else an ordered enumeration `<Sum>Tag` of the arms' tags in v1's arm order, which the import adds.
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/**
 	 * Each sum's tags, in the first layer beside it: the roster v1's variant names where its labels are exactly the
 	 * arms' tags (one enumeration, nominal: moved to the first layer from whichever layer declared it, so the sum's tag
 	 * and every column of the roster are one type), else an ordered enumeration `<Sum>Tag` of the arms' tags in v1's arm
 	 * order, which the import adds.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	 */
 	const firstEnumerations = enumerations.get(first) ?? []
 	const sums = Arr.map(Arr.fromIterable(named.sums.values()), (sum): SumType => {
 		const armTags = Arr.map(sum.arms, (arm) => arm.tag)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		const roster = Arr.findFirst(firstEnumerations, (e) => e.value.name === sum.tags)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const declaring = Arr.findFirst(Arr.fromIterable(enumerations), ([, es]) =>
 			Arr.some(es, (e) => e.value.name === sum.tags)
 		)
 		const roster = Option.flatMap(declaring, ([, es]) => Arr.findFirst(es, (e) => e.value.name === sum.tags))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const sameLabels = Option.match(roster, {
 			onNone: () => false,
 			onSome: (e) =>
 				Arr.join(Arr.sort(e.value.values.values, codePoints), "\n") ===
 				Arr.join(Arr.sort(armTags, codePoints), "\n")
 		})
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		if (sameLabels) {
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		if (sameLabels && Option.isSome(declaring) && Option.isSome(roster)) {
 			const [layerName, es] = declaring.value
 			if (layerName !== first) {
 				enumerations.set(layerName, Arr.filter(es, (e) => e !== roster.value))
 				firstEnumerations.push(roster.value)
 			}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			return sum
 		}
 		const tags = `${sum.name}Tag`
@@ -2258,6 +3895,16 @@ export const importDesc = (shared: Json): Imported => {
 		return { ...sum, tags }
 	})
 	enumerations.set(first, firstEnumerations)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const schemas = Arr.map(order, (layerName): Schema => {
 		const layer = Option.getOrElse(
 			Arr.findFirst(layers, (l) => textAt(l, "name") === layerName),
@@ -2268,7 +3915,23 @@ export const importDesc = (shared: Json): Imported => {
 			bases: textsAt(layer, "bases"),
 			refinements: layerName === first ? Arr.fromIterable(named.refinements.values()) : [],
 			enumerations: kept(enumerations.get(layerName) ?? []),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			sums: layerName === first ? Arr.fromIterable(named.sums.values()) : [],
+=======
 			sums: layerName === first ? sums : [],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			sums: layerName === first ? sums : [],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			sums: layerName === first ? sums : [],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			sums: layerName === first ? sums : [],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			relations: kept(relations.get(layerName) ?? []),
 			constraints: kept(constraints.get(layerName) ?? []),
 			lockGroups: kept(lockGroups.get(layerName) ?? []),
@@ -2276,6 +3939,22 @@ export const importDesc = (shared: Json): Imported => {
 			claims: layerName === root ? kept(logins.claims) : [],
 			policies: layerName === root ? policies : [],
 			queries: layerName === root ? keptQueries : [],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			updatePrograms: layerName === root ? keptPrograms : [],
+			principals: layerName === root ? principals : [],
+			loginRoles: layerName === root ? loginRoles : [],
+			endpoints: layerName === root ? endpoints : [],
+			flows: []
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			snapshots: [],
 			updatePrograms: layerName === root ? keptPrograms : [],
 			principals: layerName === root ? principals : [],
@@ -2285,6 +3964,16 @@ export const importDesc = (shared: Json): Imported => {
 			endpoints: layerName === root ? endpoints : [],
 			flows: [],
 			watches: []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		}
 	})
 	return {
@@ -2296,6 +3985,18 @@ export const importDesc = (shared: Json): Imported => {
 				schemas: Arr.isReadonlyArrayNonEmpty(schemas) ? schemas : [emptyLayer(root)]
 			},
 			spans: { files: [], spans: [] },
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			emit: { exports: [] }
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			emit: {
 				exports: Arr.map(loginRoles, (l) => ({
 					kind: "loginRole" as const,
@@ -2304,18 +4005,49 @@ export const importDesc = (shared: Json): Imported => {
 					export: l.name
 				}))
 			}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		},
 		gaps,
 		approximations
 	}
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * The one module an imported installation's exports stand in, by its root: each login role's, so its generated module
  * (`<root>.schema.g.js`) exports the login's endpoints, which the oracle's candidate host serves.
  */
 export const importedModule = (root: string): string => `${root}.schema.ts`
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const emptyLayer = (name: string): Schema => ({
 	name,
 	bases: [],
@@ -2329,6 +4061,22 @@ const emptyLayer = (name: string): Schema => ({
 	claims: [],
 	policies: [],
 	queries: [],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	updatePrograms: [],
+	principals: [],
+	loginRoles: [],
+	endpoints: [],
+	flows: []
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	snapshots: [],
 	updatePrograms: [],
 	principals: [],
@@ -2338,6 +4086,16 @@ const emptyLayer = (name: string): Schema => ({
 	endpoints: [],
 	flows: [],
 	watches: []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 })
 
 /**

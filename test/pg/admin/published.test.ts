@@ -1,7 +1,7 @@
 /**
- * A two-installation install of the barrier on stock PostgreSQL 19: compiler/ddl's PublishedTest writes, for a checked
+ * A two-installation install of the barrier on stock PostgreSQL 19: PublishedTest writes, for a checked
  * bundle of QTI (publishing Qti.items, Item's id and title, to Wbr's visitor) and the e2e fixture (importing it as
- * Zone), every installation's barrier objects, the publisher's first (compiler/ddl/test/golden/published.Qti-Wbr.sql:
+ * Zone), every installation's barrier objects, the publisher's first (compiler/test/ddl/golden/published.Qti-Wbr.sql:
  * QTI's publisher role, published schema and source view; then Wbr's import role, imports schema, its offer on the
  * source view and its barrier view). Over QTI's relation and Wbr's read roles, which the installations' own objects
  * make, they install in one transaction, each barrier view created as its owner. Then the visitor reads its barrier
@@ -32,11 +32,18 @@ import * as Pg from "pg"
  */
 const templateBudgetMillis = 10_000
 
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 /** The install's golden, as the checkout holds it (Checkout.dir, so a kill's mutant of it on disk is what a case reads). */
 const goldenFile = "compiler/ddl/test/golden/published.Qti-Wbr.sql"
 
 /** The statement that creates the importing schema's barrier view, up to the view's name. */
 const barrierView = 'CREATE VIEW "__grizzle__Wbr__imports".'
+=======
+const goldenFile = new URL(
+	"../../../compiler/test/ddl/golden/published.Qti-Wbr.sql",
+	import.meta.url
+).pathname
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 
 const empty = Template.database({
 	declaredIn: import.meta,
@@ -167,7 +174,7 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 		kept: [],
 		kills: [
 			{
-				file: "compiler/ddl/test/golden/published.Qti-Wbr.sql",
+				file: "compiler/test/ddl/golden/published.Qti-Wbr.sql",
 				original:
 					'GRANT SELECT ("id") ON TABLE "__grizzle__Wbr__imports".pb__pijh6rmznp7hwcoh4humcshao4tf6ba6ojs5fagkmxhurpf25wea TO "r__Wbr__visitor"',
 				replacement:

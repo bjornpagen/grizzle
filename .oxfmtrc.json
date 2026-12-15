@@ -22,7 +22,7 @@
 		"*.md",
 		"upstream/**",
 		"vendor/**",
-		"compiler/**/test/golden/**",
+		"compiler/test/*/golden/**",
 		"test/fixtures/e2e-v1/request.json",
 		"test/fixtures/e2e-v1/refused.json",
 		"test/fixtures/consumers/blueprint/release.request.json",

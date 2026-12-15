@@ -1,11 +1,36 @@
 module Grizzle.Ddl.ConstraintName
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+-- Every constraint's name, spelled once. Ddl.Objects names each constraint it builds by these, and a write's refusal
+-- table reads PostgreSQL's CONSTRAINT_NAME through constraintIdent, so the name a statement raises and the name the
+-- refusal classifies are one spelling. What each raises: a primary or unique key 23505, a foreign key 23503, a NOT
+-- NULL 23502, a column's or a domain's CHECK (its type's byte bound, NFC) and a tuple CHECK 23514.
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Every constraint's name, spelled once (Name's `spell`, which joins a derived name's parts with `__`). Ddl.Objects
 -- names each constraint it builds by these, and a write's refusal table reads PostgreSQL's CONSTRAINT_NAME through
 -- constraintIdent, so the name a statement raises and the name the refusal classifies are one spelling. What each
 -- raises: a primary or unique key 23505, a foreign key 23503, a NOT NULL 23502, a column's or a domain's CHECK (its
 -- type's byte bound, NFC) and a tuple CHECK 23514. A key's index lives in its schema's namespace, so its name holds
 -- its table's; a name past NAMEDATALEN is refused at its declaration (Name's catalogue check), never truncated.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -14,16 +39,81 @@ import Grizzle.Desc.Ast
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Check.Schema
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+
+%default total
+
+||| A table's primary key: `<T>_pkey`.
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Analysis.Catalogue
 import Grizzle.Schema.Env
 
 %default total
 
 ||| A table's primary key: `<T>__pkey`.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 primaryKeyIdent : UserName -> SqlIdent
 primaryKeyIdent t = spell (Derived PrimaryKeyName (OnUser t []))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A table's key beyond its primary key, by its columns: `<T>_<cols>_key`.
+export
+uniqueIdent : UserName -> List UserName -> SqlIdent
+uniqueIdent t cols = spell (Derived UniqueName (OnUser t cols))
+
+||| A child table's foreign key, by its inclusion dependency's name: `<T>_<inclusion>_fkey`.
+export
+foreignKeyIdent : UserName -> UserName -> SqlIdent
+foreignKeyIdent t k = spell (Derived ForeignKeyName (OnUser t [k]))
+
+||| A table's CHECK of a tuple constraint, by the constraint's name: `<T>_<constraint>_check`.
+export
+tupleCheckIdent : UserName -> UserName -> SqlIdent
+tupleCheckIdent t k = spell (Derived CheckName (OnUser t [k]))
+
+||| A column's CHECK of its type, by the column and the check's tag: `<T>_<column>_<tag>_check`.
+export
+columnCheckIdent : UserName -> UserName -> UserName -> SqlIdent
+columnCheckIdent t c tag = spell (Derived CheckName (OnUser t [c, tag]))
+
+||| A domain's CHECK of its base type, by the check's tag: `<D>_<tag>_check`.
+export
+domainCheckIdent : UserName -> UserName -> SqlIdent
+domainCheckIdent d tag = spell (Derived CheckName (OnUser d [tag]))
+
+||| A column's NOT NULL: `<T>_<column>_not_null`.
+export
+notNullIdent : UserName -> UserName -> SqlIdent
+notNullIdent t c = spell (Derived NotNullName (OnUser t [c]))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A table's UNIQUE constraint beside its primary key, by the declaration it first stands for (a declared key, else the
 ||| inclusion dependency referencing it): `<T>__<decl>__key`.
 export
@@ -54,10 +144,66 @@ domainCheckIdent d tag = spell (TableConstraint d (DomainCheck tag))
 export
 notNullIdent : UserName -> UserName -> SqlIdent
 notNullIdent t c = spell (TableConstraint t (NotNullOf c))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 user : String -> Outcome UserName
 user s = case userName s of
   IsUserName u    => Done u
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  NotUserName _ _ => Internal (MkIce ("a name refused at its declaration reached DDL: " ++ s))
+
+indexed : List a -> List (Nat, a)
+indexed = go 0
+  where
+    go : Nat -> List a -> List (Nat, a)
+    go _ []        = []
+    go i (x :: xs) = (i, x) :: go (S i) xs
+
+||| A constraint's node in the description, where its refusal stands.
+export
+constraintPath : CheckedSchema -> DeclPath -> Outcome JsonPath
+constraintPath cs k = case firstFound at (indexed (neToList (checkedDesc cs).schemas)) of
+    Found p => Done p
+    Missing => Internal (MkIce ("a checked constraint not declared: " ++ k.declName.name))
+  where
+    at : (Nat, SchemaDesc) -> Lookup JsonPath
+    at (i, s) = case findFirst (\(_, c) => s.name.text == k.declName.schema.schemaText && c.name.text == k.declName.name) (indexed s.constraints) of
+      Found (j, _) => Found ([AtKey "schemas", AtIndex i, AtKey "constraints", AtIndex j])
+      Missing      => Missing
+
+||| The name PostgreSQL reports (CONSTRAINT_NAME) when a write breaks the constraint: a relation's path names its
+||| primary key; an inclusion onto a key, its foreign key. An inclusion onto a non-key target is no PostgreSQL
+||| constraint (a constraint check at commit, not built), refused at its node as Ddl.Objects refuses it.
+export
+constraintIdent : CheckedSchema -> DeclPath -> Outcome SqlIdent
+constraintIdent cs k = case k.declKind of
+  DeclRelation => mapOutcome primaryKeyIdent (user k.declName.name)
+  DeclConstraint => case findFirst (\i => i.path == k) (resolvedInclusions cs) of
+    Found i => case i.enforcement of
+      Immediate => andThen (user i.child.name) (\t => mapOutcome (foreignKeyIdent t) (user k.declName.name))
+      AtCommit  => andThen (constraintPath cs k) (\p => Refused (neSingleton (MkRefusal (InDescription p)
+                     (NotImplemented ("an inclusion dependency onto a non-key target, checked at commit: " ++ k.declName.name)))))
+    Missing => Internal (MkIce ("a constraint no PostgreSQL constraint enforces: " ++ k.declName.name))
+  _ => Internal (MkIce ("not a constraint: " ++ k.declName.name))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   NotUserName _ _ => Internal (MkIce InDdlConstraintName (Unadmitted (AdmittedName WholeInstallation)))
 
 ||| A computed attribute's check of a value its write's input gives: `<column>__derived__check` in its table's namespace,
@@ -135,9 +281,24 @@ constraintIdent s d = case constraintRole s d of
     -- a fold is held by the program appending its members, its accumulators no caller writes: the owner's primary key
     -- names it, the row its end stands in
     FoldOf f => primaryKeyOf s f.owner
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
     -- a hierarchy is one name on its relation's table, its slots' key's (`<T>__<decl>__key`): its partial unique index
     -- (23505), its row law's CHECK (23514) and its laws' commit-time probes (23514) all raise under it
     HierarchyOf q => declaredKeyIdent s q.relation d
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    -- a hierarchy is one name on its relation's table, its slots' key's (`<T>__<decl>__key`): its partial unique index
+    -- (23505), its row law's CHECK (23514) and its laws' commit-time probes (23514) all raise under it
+    HierarchyOf q => declaredKeyIdent s q.relation d
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    -- a hierarchy is one name on its relation's table, its slots' key's (`<T>__<decl>__key`): its partial unique index
+    -- (23505), its row law's CHECK (23514) and its laws' commit-time probes (23514) all raise under it
+    HierarchyOf q => declaredKeyIdent s q.relation d
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     enforcedBy : (r : Decl (envOf s) KRelation) -> Decl (envOf s) KConstraint -> Outcome SqlIdent
     enforcedBy r k = case uniqueHolding s r k of
@@ -154,14 +315,13 @@ constraintRefIdent s (PrimaryKeyOf q) = case relationNamed s q of
 constraintRefIdent s (ConstraintDecl q) = case constraintNamed s q of
   Found d => constraintIdent s d
   Missing => Internal (MkIce InDdlConstraintName (Missed (LookupDecl (MkDeclPath DeclConstraint q))))
-
-||| A unique index's name, the name a write that meets it is refused under (23505): its primary key's, a UNIQUE's by its
-||| first source, a constraint's partial index by its declaration (`<T>__<decl>__key`).
-export
-uniqueIndexIdent : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UniqueIndex s r -> Outcome SqlIdent
-uniqueIndexIdent s r ix = case ix.origin of
-  UniquePrimary => primaryKeyOf s r
-  UniqueDeclared _ u => uniqueOf s r u
-  UniqueImplied u => uniqueOf s r u
-  UniqueSelected d => declaredKeyIdent s r d
-
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

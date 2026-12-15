@@ -30,7 +30,7 @@ the types of `program.ts`). The schema module itself is never imported by produc
 | a read | `Read<I, O, R>` | `QueryDb` | `g.query` |
 | a page | `Page<I, Row, "Keyset" \| "Bidirectional", R>` | `QueryDb` | `g.paged` |
 | a write | `Write<I, O, K, R>` | `QueryDb` | `g.write` |
-| a load | `Load<I, O, K, R>` | `CopyDb` | `g.load` |
+| a load | `Load<P, D, A, K, L, R>` | `CopyDb` | `g.load` |
 | a watch | `Watch<I, Row, R>` | `QueryDb` and `LiveDb` | a live read |
 | a login | `Login<Name, Roles>` | | `g.login`; its `roles` record holds each `Role` |
 | a brand | a type only (`string & R.Brand<"ItemId">`) | | each domain |
@@ -83,7 +83,7 @@ type NonEmpty<A> = [A, ...A[]]
 | `Read` | `tag: "Read"`, `name`, `roles`, `prepared.statement`, `cardinality: "One" \| "Many"` | `prepared.encode`, `decode` |
 | `Page` | `tag: "Page"`, `name`, `roles`, `form` (below) | each statement's `encode`, `decode`, `cursorOf` |
 | `Write` | `tag: "Write"`, `name`, `roles`, `calls` (keyed by role: `{ [role]: { statement } }`), `refusals[]` | `calls[role].encode`, `outcome`, violating codecs |
-| `Load` | `tag: "Load"`, `name`, `roles`, `stagingTables` (non-empty: `copy`, `columns`), `calls` (keyed by role), `refusals[]` | `stagingTables[].encode`, `calls[role].encode`, `outcome`, violating codecs |
+| `Load` | `tag: "Load"`, `name`, `roles`, `stagingTables` (non-empty: `copy`, `columns`), `calls` (keyed by role), `expected[]`, `refusals[]` | `stagingTables[].encode`, `calls[role].encode`, violating codecs |
 | `Watch` | `tag: "Watch"`, `name`, `roles`, `snapshot.statement`, `live` (`relation`, `key`, `refresh.statement`) | `snapshot.encode`, `live.refresh.encode`, `decode`, `keyOf` |
 
 - **Read.** `decode(rows)` reads every row into the output: for `One` the row itself (exactly one row, else a
@@ -98,7 +98,8 @@ type NonEmpty<A> = [A, ...A[]]
   the outcome and the commit mark (`pg_current_xact_id()`). There is no other write form.
 - **Load.** `stagingTables` is non-empty by type (a program that fills no staging table is a Write). Each is an installed
   `UNLOGGED` staging table `st_…` filled by `copy` (`COPY "__grizzle_<root>".st_… (cols) FROM STDIN (FORMAT binary)`);
-  each of `calls` (one per role) calls the load's apply function `a_…`, which reads and clears the rows of its own
+  each of `calls` (one per role) calls the load's apply function `a_…`, binding the load's scalars (`<Prog>$Params`)
+  once as its parameters, which reads and clears the rows of its own
   transaction.
 - **Page.** `form` is `{ tag: "Keyset", first, after }`, `{ tag: "Bidirectional", first, after, last, before }` or
   `{ tag: "Positioned", at }`, each a statement asking for `size + 1` rows (`last` and `before` in descending key
@@ -244,7 +245,10 @@ COMMIT
 ### Loads
 
 On a client of the `CopyDb` pool (out of pipeline mode), each awaited in turn: `BEGIN` (its answer must be `BEGIN`),
-the prologue, each staging table's `COPY … FROM STDIN (FORMAT binary)` with its stream, the apply call, `COMMIT`. Before
+the prologue, each staging table's `COPY … FROM STDIN (FORMAT binary)` with its documents' stream (each a
+`<Prog>$Document`), the apply call binding the scalars once, `COMMIT`. It answers `{ tag: "committed", documents }`,
+each document `Applied`, `Refused` (pass, refusal) or `Expected` (pass, its expected key's answer), or, where the apply
+call raised an expected key's unique violation, that arm's answer, the whole load rolled back. Before
 `COMMIT` is sent every failure proves a rollback (retry safe); `CommitUnknown` only after.
 
 ### Watch
@@ -334,7 +338,7 @@ R.principal(role, claims): Principal<Name>
 R.read(program, input, who): Effect<O, ReadError, R.QueryDb | R.Deadline>
 R.page(program, { input, size, from }, who): Effect<PageOf<Row>, ReadError, R.QueryDb | R.Deadline>
 R.write(program, input, who): Effect<O, WriteError<K>, R.QueryDb | R.Deadline>
-R.load(program, input, who): Effect<O, WriteError<K>, R.CopyDb | R.Deadline>
+R.load(program, params, documents, who): Effect<LoadOutcome<K, A>, WriteError<K>, R.CopyDb | R.Deadline>
 R.watch(program, input, who, perRead): Stream<LiveEvent<Row>, ReadError, R.QueryDb | R.LiveDb>
 R.probeCache: Effect<void, Unavailable, R.QueryDb | R.Deadline>   // the Hyperdrive cache probe, for a deploy gate
 R.Deadline.within(duration)(effect)          // every call runs under a deadline

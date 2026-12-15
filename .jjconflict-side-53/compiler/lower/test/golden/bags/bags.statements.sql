@@ -1,3 +1,0 @@
-SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Bags"."Bag__pkey") NO_GATHER(g__0)'; PREPARE s__72xxjfzdyk2zk6jdlopwpgwzkmudvlpvdhxfgzyawfwrsthvkjta(int8) AS SELECT g__0."heaviest" AS "heaviest", g__0."n" AS "n", g__0."total" AS "total" FROM "Bags"."Bag" AS g__0 WHERE g__0."bag" = $1::int8;
-SET pg_plan_advice.advice = E''; PREPARE s__yahmjqbadlory3fqel67mg77berujvcq45trjqwka3govlbgxcvq(int8[]) AS SELECT "__grizzle__Bags".w__akincmri2p2yg2ywajnlfrhvr2gqcqonwhgh6dxguhenunhs6snq($1::int8[]);
-SET pg_plan_advice.advice = E''; PREPARE s__m2egj5jn6drt2me3aettt4g2nd6j4l47m42omhjru2e33pwehwja(int8[], int8[], int4[]) AS SELECT "__grizzle__Bags".w__geqhvjpqc6p6e34umu6pf3gqaqwivwl62yfdtgq7fkwmz3wvyarq($1::int8[], $2::int8[], $3::int4[]);

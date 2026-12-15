@@ -22,35 +22,6 @@ public export
 data SlotKind = KLayer | KRefinement | KEnum | KSum | KRelation | KConstraint | KLockGroup | KFunction | KClaims
               | KQuery | KUpdate | KPrincipal | KLogin | KEndpoint | KFlow | KPsqlLogin | KWatch | KPublication | KSnapshot
 
-||| Whether PostgreSQL holds a kind's declarations by their names, as identifiers (each within its 63 bytes): a layer
-||| (its schema), a refinement and an enumeration (their domains), a sum (its composite type), a relation (its table),
-||| a constraint (its UNIQUE or CHECK), a lock group (its founding table), a function (its SQL function), a claims
-||| declaration (its accessors and domains), a principal (its read and writer roles), a login and a psql login (their
-||| roles) and a publication (its PostgreSQL publication). A query's or an update program's name is no identifier (each
-||| is spelled content-addressed), nor is an endpoint's, a flow's, a watch's or a snapshot's (each is named outside
-||| PostgreSQL): their names are author's names of no byte bound.
-public export
-identKind : SlotKind -> Bool
-identKind KQuery = False
-identKind KUpdate = False
-identKind KEndpoint = False
-identKind KFlow = False
-identKind KWatch = False
-identKind KSnapshot = False
-identKind KLayer = True
-identKind KRefinement = True
-identKind KEnum = True
-identKind KSum = True
-identKind KRelation = True
-identKind KConstraint = True
-identKind KLockGroup = True
-identKind KFunction = True
-identKind KClaims = True
-identKind KPrincipal = True
-identKind KLogin = True
-identKind KPsqlLogin = True
-identKind KPublication = True
-
 ||| A slotted kind's declaration kind.
 public export
 slotDeclKind : SlotKind -> DeclKind
@@ -159,12 +130,20 @@ countOf c KSnapshot = c.nSnapshots
 public export
 data RefinementRange = RangesOver RangeBase | NotRangeable
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 ||| An enumeration's order and its label count (none for an uninhabited type).
+=======
+||| An enumeration's order and its label count less one (an enumeration holds at least one label).
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record EnumMeta where
   constructor MkEnumMeta
   order : OrderState
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
   labelCount : Nat
+=======
+  labelsLess : Nat
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The roster: the counts, each enumeration's meta, each sum's arm count less one (a sum holds at least one arm) and
 ||| each refinement's range.
@@ -178,15 +157,12 @@ record Roster where
   ||| Whether each refinement's `=` is leakproof: PostgreSQL compares a refinement by its base type's operator, so it is
   ||| its base's, decided once where the roster is built from the refinement's base.
   refinementEqLeakproof : Vect counts.nRefinements Bool
-  ||| Whether each refinement is ordered: PostgreSQL orders a refinement by its base type's btree operator class, so it is
-  ||| ordered exactly when its base is (Scalar.Registry.isOrderedTy), decided once where the roster is built from its base.
-  refinementOrder : Vect counts.nRefinements OrderState
 
 ||| The roster of no declaration: what a term over built-in types alone is typed by, where no schema stands (a test's
 ||| hand-built terms).
 public export
 EmptyRoster : Roster
-EmptyRoster = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] [] [] []
+EmptyRoster = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] [] []
 
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -203,7 +179,11 @@ record Slot (0 r : Roster) (0 k : SlotKind) where
 public export
 record Label (0 r : Roster) (0 d : Slot r KEnum) where
   constructor MkLabel
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
   labelIx : Fin (index d.slotIx r.enums).labelCount
+=======
+  labelIx : Fin (S (index d.slotIx r.enums).labelsLess)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| An arm of sum `d`: bounded by `d`'s own arm count.
 public export
@@ -216,11 +196,14 @@ public export
 enumOrderOf : (r : Roster) -> Slot r KEnum -> OrderState
 enumOrderOf r d = (index d.slotIx r.enums).order
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 ||| An enumeration's label count, the roster's one copy of it.
 public export
 enumLabelCount : (r : Roster) -> Slot r KEnum -> Nat
 enumLabelCount r d = (index d.slotIx r.enums).labelCount
 
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Every slot of a kind, in declaration order.
 public export
 slotsOfKind : (r : Roster) -> (k : SlotKind) -> Vect (countOf r.counts k) (Slot r k)
@@ -239,11 +222,6 @@ Eq (Slot r k) where
 export
 Ord (Slot r k) where
   compare a b = compare (finToNat a.slotIx) (finToNat b.slotIx)
-
-||| A refinement's order, the roster's one copy of it.
-public export
-refinementOrderOf : (r : Roster) -> Slot r KRefinement -> OrderState
-refinementOrderOf r d = index d.slotIx r.refinementOrder
 
 ||| A refinement's range, the roster's one copy of it.
 public export

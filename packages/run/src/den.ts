@@ -1,6 +1,6 @@
 /**
- * den's runtime: the typed binding of a flow's task handlers to the programs den generates for it (compiler/den,
- * Den.Lower.Programs), the one ledger of its tasks. A flow's manifest (`Flow`) is what `grizzle generate` emits
+ * den's runtime: the typed binding of a flow's task handlers to the programs den generates for it
+ * (Den.Lower.Programs), the one ledger of its tasks. A flow's manifest (`Flow`) is what `grizzle generate` emits
  * for it into the generated module: per kind its due query, its done and failed ends (one program per output or failure
  * arm, chosen by the ending's tag), and its lease; and the flow's fixed programs. This module drives them:
  *
@@ -17,23 +17,34 @@
  * attempt; den's own rows and the app's rows a commit writes through its program are exactly once.
  */
 
-import { Array as Arr, Clock, DateTime, Duration, Effect, Option, Record as Rec } from "effect"
-import { Hex } from "effect/encoding"
+import {
+	Array as Arr,
+	Clock,
+	Data,
+	DateTime,
+	Duration,
+	Effect,
+	Option,
+	Record as Rec
+} from "effect"
 import { Deadline, remaining } from "#run/deadline.ts"
 import type { CommitUnknown, ReadError, Refused, WriteError } from "#run/errors.ts"
 import type { RefusalKeys } from "#run/errors.ts"
 import type { Principal } from "#run/principal.ts"
+import type { Load, Read, Write } from "#run/program.ts"
+import { load, read, write } from "#run/run.ts"
+import type { CopyDb, QueryDb } from "#run/session.ts"
 
-/** A task, by its root and its own digest (hex): stable across its attempts. */
+/** A task, by its root and its own digest (SHA-256, as the programs hold them): stable across its attempts. */
 export interface TaskRef {
-	readonly root: string
-	readonly task: string
+	readonly root: Uint8Array
+	readonly task: Uint8Array
 }
 
 /** One attempt of a task, as its claim names it, and the holder that claimed it. */
 export interface Attempt extends TaskRef {
-	readonly attempt: string
-	readonly holder: string
+	readonly attempt: Uint8Array
+	readonly holder: Uint8Array
 }
 
 /** A due task of a kind, with its input. */
@@ -62,7 +73,7 @@ export type Lapsable =
  * free (resourceBusy: another root's claim took the last seat first, and this claim was rolled back whole).
  */
 export type ClaimOutcome =
-	| { readonly tag: "claimed"; readonly attempt: string; readonly untilMillis: number }
+	| { readonly tag: "claimed"; readonly attempt: Uint8Array; readonly untilMillis: number }
 	| { readonly tag: "held" }
 	| { readonly tag: "resulted" }
 	| { readonly tag: "due"; readonly dueMillis: number }
@@ -73,11 +84,11 @@ export type ClaimOutcome =
  * ended the attempt `how`, or this holder's lease had passed, so the end wrote nothing.
  */
 export type EndOutcome =
-	| {
-			readonly tag: "ended"
-			readonly how: "done" | "failed" | "spent" | "transient" | "later" | "lapsed"
-	  }
+	| { readonly tag: "ended"; readonly how: EndHow }
 	| { readonly tag: "leaseLost" }
+
+/** How an attempt ended, each value den's own enumeration names. */
+export type EndHow = "done" | "failed" | "fenced" | "lapsed" | "later" | "spent" | "transient"
 
 /** A task's handler's ending: its output, its failure, or a requeue after `delayMillis`. */
 export type Ending<Out, Fail> =
@@ -92,73 +103,79 @@ export type Bare = typeof bare
 
 /** What a handler sees of its task: its identity and attempt, and when its lease passes (epoch milliseconds). */
 export interface TaskContext extends TaskRef {
-	readonly attempt: string
+	readonly attempt: Uint8Array
 	readonly untilMillis: number
 }
 
-/** A program call as the flow's writer `R`, in the environment `Env` its calls run in (a session and a deadline). */
-type Call<R extends string, A, E, Env> = (who: Principal<string, R>) => Effect.Effect<A, E, Env>
+/** A program call as the flow's writer `W` (its principal, login and role), in the environment `Env` its calls run in (a session and a deadline). */
+type Call<W extends Principal<string, string>, A, E, Env> = (who: W) => Effect.Effect<A, E, Env>
 
 /** One task kind's programs, as the generated module states them. */
-export interface KindPrograms<R extends string, In, Out, Fail, Env> {
+export interface KindPrograms<W extends Principal<string, string>, In, Out, Fail, Env> {
 	/** The kind's next due task (`Next`). */
-	readonly next: Call<R, Next<In>, ReadError, Env>
+	readonly next: Call<W, Next<In>, ReadError, Env>
 	/** The kind's next claim whose lease passed (`Lapsable`): a walk of its live claims by (kind, lease). */
-	readonly expired: Call<R, Lapsable, ReadError, Env>
+	readonly expired: Call<W, Lapsable, ReadError, Env>
 	/** The attempt ended done with `output` (the commit program of its arm). */
 	readonly done: (
 		attempt: Attempt,
 		output: Out
-	) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
+	) => Call<W, EndOutcome, WriteError<RefusalKeys>, Env>
 	/** The attempt ended failed with `failure` (FailAttempt, or the fail program of its arm). */
 	readonly failed: (
 		attempt: Attempt,
 		failure: Fail
-	) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
+	) => Call<W, EndOutcome, WriteError<RefusalKeys>, Env>
 }
 
 /** Any kind of a flow, whatever its payloads (its ends take what its own kind declares). */
-export type AnyKind<R extends string, Env> = KindPrograms<R, unknown, never, never, Env>
+export type AnyKind<W extends Principal<string, string>, Env> = KindPrograms<
+	W,
+	unknown,
+	never,
+	never,
+	Env
+>
 
 /** What an admission pass came to: its requests admitted (admissions serialize, so no seat is ever met). */
 export type AdmitOutcome = { readonly tag: "admitted" }
 
 /** A flow's manifest: its kinds' programs, and its fixed programs. */
 export interface Flow<
-	R extends string,
-	Kinds extends Readonly<Record<string, AnyKind<R, Env>>>,
+	W extends Principal<string, string>,
+	Kinds extends Readonly<Record<string, AnyKind<W, Env>>>,
 	Env
 > {
 	readonly kinds: Kinds
 	readonly claim: (
 		task: TaskRef,
-		holder: string,
+		holder: Uint8Array,
 		leaseMillis: number
-	) => Call<R, ClaimOutcome, WriteError<RefusalKeys>, Env>
+	) => Call<W, ClaimOutcome, WriteError<RefusalKeys>, Env>
 	readonly requeue: (
 		attempt: Attempt,
 		how: "transient" | "later",
 		delayMillis: number
-	) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
-	readonly spend: (attempt: Attempt) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
-	readonly lapse: (attempt: AttemptRef) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
+	) => Call<W, EndOutcome, WriteError<RefusalKeys>, Env>
+	readonly spend: (attempt: Attempt) => Call<W, EndOutcome, WriteError<RefusalKeys>, Env>
+	readonly lapse: (attempt: AttemptRef) => Call<W, EndOutcome, WriteError<RefusalKeys>, Env>
 	/** Admits pending requests; admissions serialize on their lock group, so none meets another's seat. */
-	readonly admit: Call<R, AdmitOutcome, WriteError<RefusalKeys>, Env>
-	readonly finishGroups: Call<R, void, WriteError<RefusalKeys>, Env>
+	readonly admit: Call<W, AdmitOutcome, WriteError<RefusalKeys>, Env>
+	readonly finishGroups: Call<W, void, WriteError<RefusalKeys>, Env>
 	/** Each scheduled root kind of the flow (`tick`). */
-	readonly schedules: ReadonlyArray<Schedule<R, Env>>
+	readonly schedules: ReadonlyArray<Schedule<W, Env>>
 }
 
 /** An attempt by its task and attempt digest, whoever holds it. */
 export interface AttemptRef extends TaskRef {
-	readonly attempt: string
+	readonly attempt: Uint8Array
 }
 
-type InOf<K> = K extends KindPrograms<infer _R, infer In, infer _O, infer _F, infer _E> ? In : never
+type InOf<K> = K extends KindPrograms<infer _W, infer In, infer _O, infer _F, infer _E> ? In : never
 type OutOf<K> =
-	K extends KindPrograms<infer _R, infer _I, infer Out, infer _F, infer _E> ? Out : never
+	K extends KindPrograms<infer _W, infer _I, infer Out, infer _F, infer _E> ? Out : never
 type FailOf<K> =
-	K extends KindPrograms<infer _R, infer _I, infer _O, infer Fail, infer _E> ? Fail : never
+	K extends KindPrograms<infer _W, infer _I, infer _O, infer Fail, infer _E> ? Fail : never
 
 /** A kind's handler: its task's input and context to its ending, under the app's services `R`. */
 export interface Handler<In, Out, Fail, S> {
@@ -197,10 +214,9 @@ const callWithin =
 			Deadline.within(Duration.min(left, Duration.millis(millis)))(self)
 		)
 
-/** A holder for one claim: 32 random bytes as hex, the claim's own. */
-const mintHolder: Effect.Effect<string> = Effect.map(
-	Effect.sync(() => crypto.getRandomValues(new Uint8Array(32))),
-	Hex.encode
+/** A holder for one claim: 32 random bytes, the claim's own. */
+const mintHolder: Effect.Effect<Uint8Array> = Effect.sync(() =>
+	crypto.getRandomValues(new Uint8Array(32))
 )
 
 /** What one task of a `work` call came to. */
@@ -215,11 +231,11 @@ export type Worked =
  * another, while the caller's deadline holds one more lease (a task it cannot hold is left for the next wake). A call's failures that are the
  * database's (unavailable, stale) fail the pass; a commit whose outcome is unknown is reported, never retried.
  */
-export const work = <R extends string, In, Out, Fail, Env, S>(
-	flow: Flow<R, Readonly<Record<string, AnyKind<R, Env>>>, Env>,
-	programs: KindPrograms<R, In, Out, Fail, Env>,
+export const work = <W extends Principal<string, string>, In, Out, Fail, Env, S>(
+	flow: Flow<W, Readonly<Record<string, AnyKind<W, Env>>>, Env>,
+	programs: KindPrograms<W, In, Out, Fail, Env>,
 	handler: Handler<In, Out, Fail, S>,
-	who: Principal<string, R>,
+	who: W,
 	callMillis: number
 ): Effect.Effect<
 	ReadonlyArray<Worked>,
@@ -251,7 +267,7 @@ export const work = <R extends string, In, Out, Fail, Env, S>(
 					untilMillis: claimed.untilMillis
 				})
 				.pipe(Effect.timeout(Duration.millis(budget)), Effect.exit)
-			const ended = (call: Call<R, EndOutcome, WriteError<RefusalKeys>, Env>) =>
+			const ended = (call: Call<W, EndOutcome, WriteError<RefusalKeys>, Env>) =>
 				callWithin(callMillis)(call(who)).pipe(Effect.map((end): Worked => ({ tag: "Ended", end })))
 			const outcome =
 				ran._tag === "Failure"
@@ -303,12 +319,12 @@ export interface Housekept {
  * settled finishes.
  */
 export const housekeep = <
-	R extends string,
-	Kinds extends Readonly<Record<string, AnyKind<R, Env>>>,
+	W extends Principal<string, string>,
+	Kinds extends Readonly<Record<string, AnyKind<W, Env>>>,
 	Env
 >(
-	flow: Flow<R, Kinds, Env>,
-	who: Principal<string, R>,
+	flow: Flow<W, Kinds, Env>,
+	who: W,
 	callMillis: number
 ): Effect.Effect<Housekept, WriteError<RefusalKeys>, Exclude<Env, Deadline> | Deadline> =>
 	Effect.gen(function* () {
@@ -341,7 +357,7 @@ export interface Cron {
 }
 
 /** A scheduled root kind: its request, called for each member at every minute its cron matches. */
-export interface Schedule<R extends string, Env> {
+export interface Schedule<W extends Principal<string, string>, Env> {
 	readonly root: string
 	readonly cron: Cron
 	readonly members: readonly [string, ...Array<string>]
@@ -352,7 +368,7 @@ export interface Schedule<R extends string, Env> {
 	readonly request: (
 		atMillis: number,
 		member: string
-	) => Call<R, void, WriteError<RefusalKeys>, Env>
+	) => Call<W, void, WriteError<RefusalKeys>, Env>
 }
 
 const holds = (mask: bigint, value: number): boolean => ((mask >> BigInt(value)) & 1n) === 1n
@@ -446,19 +462,19 @@ export const latest = (cron: Cron, minuteMillis: number): Latest => {
  * already requested is den's identical replay and writes nothing: every later tick, two schedulers or a restart request
  * nothing twice.
  */
-export const tick = <R extends string, Env>(
-	schedules: ReadonlyArray<Schedule<R, Env>>,
-	who: Principal<string, R>,
+export const tick = <W extends Principal<string, string>, Env>(
+	schedules: ReadonlyArray<Schedule<W, Env>>,
+	who: W,
 	minuteMillis: number,
 	callMillis: number
 ): Effect.Effect<number, WriteError<RefusalKeys>, Exclude<Env, Deadline> | Deadline> => {
-	const due: ReadonlyArray<readonly [Schedule<R, Env>, number, string]> = Arr.flatMap(
+	const due: ReadonlyArray<readonly [Schedule<W, Env>, number, string]> = Arr.flatMap(
 		schedules,
-		(s: Schedule<R, Env>): ReadonlyArray<readonly [Schedule<R, Env>, number, string]> => {
+		(s: Schedule<W, Env>): ReadonlyArray<readonly [Schedule<W, Env>, number, string]> => {
 			const at = latest(s.cron, minuteMillis)
 			return at.tag === "Never"
 				? []
-				: Arr.map(s.members, (member): readonly [Schedule<R, Env>, number, string] => [
+				: Arr.map(s.members, (member): readonly [Schedule<W, Env>, number, string] => [
 						s,
 						at.atMillis,
 						member
@@ -474,10 +490,10 @@ export const tick = <R extends string, Env>(
 }
 
 /** One kind's programs bound to its handler: a pass of its due tasks (`work`). */
-export interface Worker<R extends string, Env, S> {
+export interface Worker<W extends Principal<string, string>, Env, S> {
 	readonly kind: string
 	readonly pass: (
-		who: Principal<string, R>,
+		who: W,
 		callMillis: number
 	) => Effect.Effect<
 		ReadonlyArray<Worked>,
@@ -496,15 +512,15 @@ const handlerOf = <S>(handler: unknown): Handler<unknown, never, never, S> =>
 
 /** Each kind of `flow` bound to its handler: one handler a kind, none missing, none twice, each typed by its kind. */
 export const workers = <
-	R extends string,
-	Kinds extends Readonly<Record<string, AnyKind<R, Env>>>,
+	W extends Principal<string, string>,
+	Kinds extends Readonly<Record<string, AnyKind<W, Env>>>,
 	Env,
 	S
 >(
-	flow: Flow<R, Kinds, Env>,
+	flow: Flow<W, Kinds, Env>,
 	handlers: Handlers<NoInfer<Kinds>, S>
-): ReadonlyArray<Worker<R, Env, S>> =>
-	Arr.map(Rec.toEntries(flow.kinds), ([kind, programs]): Worker<R, Env, S> => ({
+): ReadonlyArray<Worker<W, Env, S>> =>
+	Arr.map(Rec.toEntries(flow.kinds), ([kind, programs]): Worker<W, Env, S> => ({
 		kind,
 		pass: (who, callMillis) =>
 			Option.match(Rec.get(handlers, kind), {
@@ -527,14 +543,14 @@ export interface Drained {
  * script, a test).
  */
 export const drain = <
-	R extends string,
-	Kinds extends Readonly<Record<string, AnyKind<R, Env>>>,
+	W extends Principal<string, string>,
+	Kinds extends Readonly<Record<string, AnyKind<W, Env>>>,
 	Env,
 	S
 >(
-	flow: Flow<R, Kinds, Env>,
-	bound: ReadonlyArray<Worker<R, Env, S>>,
-	who: Principal<string, R>,
+	flow: Flow<W, Kinds, Env>,
+	bound: ReadonlyArray<Worker<W, Env, S>>,
+	who: W,
 	callMillis: number
 ): Effect.Effect<Drained, WriteError<RefusalKeys>, Exclude<Env, Deadline> | Deadline | S> =>
 	Effect.gen(function* () {
@@ -574,14 +590,14 @@ export interface Woken {
  * (a schedule's request of a key already requested is den's identical replay; a claim is the task's once).
  */
 export const wake = <
-	R extends string,
-	Kinds extends Readonly<Record<string, AnyKind<R, Env>>>,
+	W extends Principal<string, string>,
+	Kinds extends Readonly<Record<string, AnyKind<W, Env>>>,
 	Env,
 	S
 >(
-	flow: Flow<R, Kinds, Env>,
-	bound: ReadonlyArray<Worker<R, Env, S>>,
-	who: Principal<string, R>,
+	flow: Flow<W, Kinds, Env>,
+	bound: ReadonlyArray<Worker<W, Env, S>>,
+	who: W,
 	minuteMillis: number,
 	callMillis: number
 ): Effect.Effect<Woken, WriteError<RefusalKeys>, Exclude<Env, Deadline> | Deadline | S> =>
@@ -619,3 +635,366 @@ export const inProcess = <F extends string, A, E, R>(serves: Serves<F, A, E, R>)
 		})
 	}
 }
+
+/** What an end program takes from its attempt: its task, the attempt and its holder. */
+export interface AttemptKeys {
+	readonly root: Uint8Array
+	readonly task: Uint8Array
+	readonly attempt: Uint8Array
+	readonly holder: Uint8Array
+}
+
+/** One end program's call, bound to its input: called as a principal of its login, it answers the end's outcome. */
+export type Bound<L extends string, R extends string> = (
+	who: Principal<L, R>
+) => Effect.Effect<EndOutcome, WriteError<RefusalKeys>, FlowEnv<L>>
+
+/**
+ * A kind's end, as the generated module emits it: from the attempt's keys and the ending's output, the bound call of
+ * the program the output's tags choose, its input written out member by member where the module states its types.
+ */
+export type DenEnd<Out, L extends string, R extends string> = (
+	keys: AttemptKeys,
+	output: Out
+) => Bound<L, R>
+
+/** What a holder's end reads back: the attempt's end, whoever made it, and its own passed lease where it wrote nothing. */
+export interface HolderEndRow {
+	readonly ended: ReadonlyArray<{ readonly how: EndHow }>
+	readonly leaseLost: ReadonlyArray<unknown>
+}
+
+/** What a lapse reads back: the attempt's end, whoever made it. */
+export interface LapseRow {
+	readonly ended: ReadonlyArray<{ readonly how: EndHow }>
+}
+
+/** What a claim reads back, one channel an outcome (Den.Lower.Programs). */
+export interface ClaimRow {
+	readonly claimed: ReadonlyArray<{ readonly attempt: Uint8Array; readonly until: bigint }>
+	readonly held: ReadonlyArray<unknown>
+	readonly resulted: ReadonlyArray<unknown>
+	readonly due: ReadonlyArray<{ readonly due: bigint }>
+}
+
+/** A claim's answer: its read-backs, or, where its kind holds a resource, committed or the expected `resourceBusy`. */
+export type ClaimAnswer =
+	| ClaimRow
+	| { readonly tag: "committed"; readonly row: ClaimRow }
+	| { readonly tag: "resourceBusy" }
+
+/** A due task's row: its task and when it was due; its other members are its input. */
+export interface DueRow {
+	readonly root: Uint8Array
+	readonly task: Uint8Array
+	readonly due: bigint
+}
+
+/** A live claim whose lease passed. */
+export interface ExpiredRow {
+	readonly root: Uint8Array
+	readonly task: Uint8Array
+	readonly attempt: Uint8Array
+}
+
+/** The rows a walk of den's asks for: the next one. */
+export interface First {
+	readonly limit: bigint
+}
+
+/** A kind's manifest: its walks and its done end, its failure `Failed`. */
+export interface KindManifest<D extends DueRow, Out, Failed, L extends string, R extends string> {
+	readonly due: Read<First, ReadonlyArray<D>, L, R>
+	readonly expired: Read<First, ReadonlyArray<ExpiredRow>, L, R>
+	readonly done: DenEnd<Out, L, R>
+	readonly failed: Failed
+}
+
+/** A failure with no value, through the flow's FailAttempt. */
+export interface BareFail<Ks extends RefusalKeys, L extends string, R extends string> {
+	readonly tag: "Bare"
+	readonly program: Write<AttemptKeys, HolderEndRow, Ks, L, R>
+}
+
+/** A scheduled root as the manifest states it: its request takes the instants and members it requests. */
+export interface ScheduleManifest<Ks extends RefusalKeys, L extends string, R extends string> {
+	readonly root: string
+	readonly cron: Cron
+	readonly members: readonly [string, ...Array<string>]
+	readonly request: Write<
+		{ readonly requests: ReadonlyArray<{ readonly at: bigint; readonly member: string }> },
+		unknown,
+		Ks,
+		L,
+		R
+	>
+}
+
+/** A flow's fixed programs and schedules, each typed by the program it names. */
+export interface FlowManifest<
+	CKs extends RefusalKeys,
+	SKs extends RefusalKeys,
+	QKs extends RefusalKeys,
+	LKs extends RefusalKeys,
+	AKs extends RefusalKeys,
+	GKs extends RefusalKeys,
+	TKs extends RefusalKeys,
+	L extends string,
+	R extends string
+> {
+	readonly claim: Write<
+		{
+			readonly root: Uint8Array
+			readonly task: Uint8Array
+			readonly holder: Uint8Array
+			readonly lease: bigint
+		},
+		ClaimAnswer,
+		CKs,
+		L,
+		R
+	>
+	readonly spend: Write<AttemptKeys, HolderEndRow, SKs, L, R>
+	readonly requeue: Write<
+		AttemptKeys & { readonly how: EndHow; readonly delay: bigint },
+		HolderEndRow,
+		QKs,
+		L,
+		R
+	>
+	readonly lapse: Write<
+		{ readonly root: Uint8Array; readonly task: Uint8Array; readonly attempt: Uint8Array },
+		LapseRow,
+		LKs,
+		L,
+		R
+	>
+	readonly admit: Write<Readonly<Record<string, never>>, unknown, AKs, L, R>
+	readonly finishGroups: Write<Readonly<Record<string, never>>, unknown, GKs, L, R>
+	readonly schedules: ReadonlyArray<ScheduleManifest<TKs, L, R>>
+}
+
+/** Where a generated flow's calls run: a session of its login (a load's COPY session among them), under a deadline. */
+export type FlowEnv<L extends string> = QueryDb<L> | CopyDb<L> | Deadline
+
+/** Epoch milliseconds of a timestamp's microseconds. */
+const millisOf = (micros: bigint): number => Number(micros / 1000n)
+
+/** An end's answer: the attempt's end, or the holder's lease passed before it. */
+const holderEnded = (row: HolderEndRow): EndOutcome =>
+	Option.match(Arr.head(row.ended), {
+		onSome: (e): EndOutcome => ({ tag: "ended", how: e.how }),
+		onNone: (): EndOutcome => ({ tag: "leaseLost" })
+	})
+
+/**
+ * A claim's answer as den reads it: claimed, held, resulted or due, one channel each; a claim whose channels are all
+ * empty read a task that does not exist, which no caller of den's (it claims only what a walk answered) can name.
+ */
+const claimOutcome = (task: TaskRef, row: ClaimRow): Effect.Effect<ClaimOutcome> =>
+	Option.match(Arr.head(row.claimed), {
+		onSome: (c) =>
+			Effect.succeed<ClaimOutcome>({
+				tag: "claimed",
+				attempt: c.attempt,
+				untilMillis: millisOf(c.until)
+			}),
+		onNone: () =>
+			row.held.length > 0
+				? Effect.succeed<ClaimOutcome>({ tag: "held" })
+				: row.resulted.length > 0
+					? Effect.succeed<ClaimOutcome>({ tag: "resulted" })
+					: Option.match(Arr.head(row.due), {
+							onSome: (d) =>
+								Effect.succeed<ClaimOutcome>({ tag: "due", dueMillis: millisOf(d.due) }),
+							onNone: () => Effect.die(new UnknownTask({ task }))
+						})
+	})
+
+/** A claim of a task no row of den's holds: den's caller named a task no walk answered. */
+export class UnknownTask extends Data.TaggedError("UnknownTask")<{ readonly task: TaskRef }> {}
+
+/** A claim's answer of `task` as den reads it. */
+const answerOf =
+	(task: TaskRef) =>
+	(answer: ClaimAnswer): Effect.Effect<ClaimOutcome> =>
+		"tag" in answer
+			? answer.tag === "committed"
+				? claimOutcome(task, answer.row)
+				: Effect.succeed<ClaimOutcome>({ tag: "resourceBusy" })
+			: claimOutcome(task, answer)
+
+/** The next due task of a walk's one row, its input the row's members past its task and its due. */
+const nextOf = <D extends DueRow>(rows: ReadonlyArray<D>): Next<Omit<D, keyof DueRow>> =>
+	Option.match(Arr.head(rows), {
+		onNone: (): Next<Omit<D, keyof DueRow>> => ({ tag: "Idle" }),
+		onSome: ({ root, task, due: _due, ...input }): Next<Omit<D, keyof DueRow>> => ({
+			tag: "Due",
+			task: { root, task, input }
+		})
+	})
+
+const keysOf = (a: Attempt): AttemptKeys => ({
+	root: a.root,
+	task: a.task,
+	attempt: a.attempt,
+	holder: a.holder
+})
+
+/** One end program's call with its input, bound where the generated module states their types. */
+export const bind =
+	<I, Ks extends RefusalKeys, L extends string, R extends string>(
+		program: Write<I, HolderEndRow, Ks, L, R>,
+		input: I
+	): Bound<L, R> =>
+	(who) =>
+		Effect.map(write(program, input, who), holderEnded)
+
+/** The key an attempt's end is read by. */
+export interface AttemptRefKeys {
+	readonly root: Uint8Array
+	readonly task: Uint8Array
+	readonly attempt: Uint8Array
+}
+
+/**
+ * One end program that is a load (a commit through the app's load: its rows staged by COPY), bound with its input:
+ * the load writes its one document or refuses it (the document's refusal, as the program's own call would fail), and,
+ * since a load reads nothing back, the attempt's end is read after it by the flow's Ended query: the end, whoever made
+ * it, or none where the holder's lease had passed and the load wrote nothing.
+ */
+export const bindLoad =
+	<I extends AttemptKeys, Ks extends RefusalKeys, L extends string, R extends string>(
+		program: Load<I, Ks, L, R>,
+		input: I,
+		ended: Read<AttemptRefKeys, ReadonlyArray<{ readonly how: EndHow }>, L, R>
+	): Bound<L, R> =>
+	(who) =>
+		Effect.gen(function* () {
+			const documents = yield* load(program, [input], who)
+			const refusal = Arr.findFirst(documents, (d) => d.tag === "Refused")
+			if (Option.isSome(refusal) && refusal.value.tag === "Refused") {
+				return yield* refusal.value.refusal
+			}
+			const ends = yield* read(
+				ended,
+				{ root: input.root, task: input.task, attempt: input.attempt },
+				who
+			)
+			return Option.match(Arr.head(ends), {
+				onSome: (e): EndOutcome => ({ tag: "ended", how: e.how }),
+				onNone: (): EndOutcome => ({ tag: "leaseLost" })
+			})
+		})
+
+/** A kind's end as den's runtime calls it: the attempt's keys and the output to the call the output chooses. */
+const endBy =
+	<Out, L extends string, R extends string>(end: DenEnd<Out, L, R>) =>
+	(attempt: Attempt, output: Out): Bound<L, R> =>
+		end(keysOf(attempt), output)
+
+/** A kind's walks, read as `who`. */
+const walksOf = <D extends DueRow, L extends string, R extends string>(
+	due: Read<First, ReadonlyArray<D>, L, R>,
+	expired: Read<First, ReadonlyArray<ExpiredRow>, L, R>
+) => ({
+	next: (who: Principal<L, R>) => Effect.map(read(due, { limit: 1n }, who), nextOf),
+	expired: (who: Principal<L, R>) =>
+		Effect.map(read(expired, { limit: 1n }, who), (rows) =>
+			Option.match(Arr.head(rows), {
+				onNone: (): Lapsable => ({ tag: "Clear" }),
+				onSome: (x): Lapsable => ({
+					tag: "Expired",
+					attempt: { root: x.root, task: x.task, attempt: x.attempt }
+				})
+			})
+		)
+})
+
+/** A kind that fails with no value, bound to den's runtime: its walks and its ends. */
+export const kind = <
+	D extends DueRow,
+	Out,
+	FKs extends RefusalKeys,
+	L extends string,
+	R extends string
+>(
+	k: KindManifest<D, Out, BareFail<FKs, L, R>, L, R>
+): KindPrograms<Principal<L, R>, Omit<D, keyof DueRow>, Out, Bare, FlowEnv<L>> => ({
+	...walksOf(k.due, k.expired),
+	done: endBy(k.done),
+	failed: (attempt) => bind(k.failed.program, keysOf(attempt))
+})
+
+/** A kind that fails with a value, bound to den's runtime: its walks and its ends. */
+export const kindTyped = <D extends DueRow, Out, F, L extends string, R extends string>(
+	k: KindManifest<D, Out, DenEnd<F, L, R>, L, R>
+): KindPrograms<Principal<L, R>, Omit<D, keyof DueRow>, Out, F, FlowEnv<L>> => ({
+	...walksOf(k.due, k.expired),
+	done: endBy(k.done),
+	failed: endBy(k.failed)
+})
+
+/** A flow's manifest bound to den's runtime, its kinds each bound where the module states its types (`kind`). */
+export const flow = <
+	Kinds extends Readonly<Record<string, AnyKind<Principal<L, R>, FlowEnv<L>>>>,
+	CKs extends RefusalKeys,
+	SKs extends RefusalKeys,
+	QKs extends RefusalKeys,
+	LKs extends RefusalKeys,
+	AKs extends RefusalKeys,
+	GKs extends RefusalKeys,
+	TKs extends RefusalKeys,
+	L extends string,
+	R extends string
+>(
+	m: FlowManifest<CKs, SKs, QKs, LKs, AKs, GKs, TKs, L, R>,
+	kinds: Kinds
+): Flow<Principal<L, R>, Kinds, FlowEnv<L>> => ({
+	kinds,
+	claim: (task, holder, leaseMillis) => (who) =>
+		Effect.flatMap(
+			write(m.claim, { root: task.root, task: task.task, holder, lease: BigInt(leaseMillis) }, who),
+			answerOf(task)
+		),
+	requeue: (attempt, how, delayMillis) => (who) =>
+		Effect.map(
+			write(m.requeue, { ...keysOf(attempt), how, delay: BigInt(delayMillis) }, who),
+			holderEnded
+		),
+	spend: (attempt) => (who) => Effect.map(write(m.spend, keysOf(attempt), who), holderEnded),
+	lapse: (attempt) => (who) =>
+		Effect.map(
+			write(m.lapse, { root: attempt.root, task: attempt.task, attempt: attempt.attempt }, who),
+			(row) =>
+				Option.match(Arr.head(row.ended), {
+					onSome: (e): EndOutcome => ({ tag: "ended", how: e.how }),
+					onNone: (): EndOutcome => ({ tag: "leaseLost" })
+				})
+		),
+	admit: (who) => Effect.as(write(m.admit, {}, who), { tag: "admitted" } as const),
+	finishGroups: (who) => Effect.asVoid(write(m.finishGroups, {}, who)),
+	schedules: Arr.map(m.schedules, (s): Schedule<Principal<L, R>, FlowEnv<L>> => ({
+		root: s.root,
+		cron: s.cron,
+		members: s.members,
+		request: (atMillis, member) => (who) =>
+			Effect.asVoid(write(s.request, { requests: [{ at: BigInt(atMillis) * 1000n, member }] }, who))
+	}))
+})
+
+/** The type of a flow bound from its manifest `M`, as its generated module declares it. */
+export type FlowOf<M> = M extends {
+	readonly kinds: infer Kinds
+	readonly claim: Write<infer _I, infer _O, infer _Ks, infer L, infer R>
+}
+	? Flow<Principal<L, R>, { readonly [K in keyof Kinds]: KindOf<Kinds[K], L, R> }, FlowEnv<L>>
+	: never
+
+/** A kind's programs from its manifest. */
+export type KindOf<K, L extends string, R extends string> =
+	K extends KindManifest<infer D, infer Out, infer Failed, L, R>
+		? Failed extends DenEnd<infer F, L, R>
+			? KindPrograms<Principal<L, R>, Omit<D, keyof DueRow>, Out, F, FlowEnv<L>>
+			: KindPrograms<Principal<L, R>, Omit<D, keyof DueRow>, Out, Bare, FlowEnv<L>>
+		: never

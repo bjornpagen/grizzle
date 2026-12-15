@@ -1,3 +1,24 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A declared key beside a relation's primary key. Owner N-KEYS. (KeySize sizes every key, and decides a key column
+||| over a float, KeySize.floatKeyColumn, whose Accepted FloatKeyColumn the checked schema stores: floatKeyColumns.)
+|||
+||| Contract with Check.Schema:
+||| - `declaredKey` is called for every key constraint whose side resolved, `rule` its rule's node (its key sized by
+|||   KeySize.keyCheck); an Accepted
+|||   DeclaredKey is stored in the checked schema (Check.Schema.declaredKeys) and given to Inclusion.inclusionTarget
+|||   for every inclusion dependency of the description.
+module Grizzle.Check.Schema.Keys
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A relation's keys: its primary key and each key the schema declares beside it, decided once while the schema is
 ||| checked and stored as fields of the relation's entry in the one checked catalogue (Check.Catalogue: its KeyEntry,
 ||| KeyEnforcer and uniques instantiate these types with the catalogue's own columns and declarations). Owner N-KEYS.
@@ -19,17 +40,64 @@ import Grizzle.PgAxiom
 import Data.List
 import Data.List.Elem
 import Decidable.Equality
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
 import Grizzle.Check.Schema.Resolved
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 import Grizzle.Check.Schema.Temporal
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Check.Schema.Temporal
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Check.Schema.Temporal
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Check.Schema.Temporal
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Check.Schema.KeySize
 
 %default total
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| An admitted declared key: its constraint and its side.
+public export
+record DeclaredKey where
+  constructor MkDeclaredKey
+  path : DeclPath
+  side : ResolvedSide
+
+export
+declaredKey : (constraint : DeclPath) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> ResolvedSide
+           -> Verdict DeclaredKey
+declaredKey _ _ rule _ = declinedAt rule (NotImplemented "a declared key beside the primary key")
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Which index a duplicate of a key meets first, decided once: the primary key's own; a UNIQUE of the key's own; or,
 ||| for a key holding another key's columns, that key's (whose index was created first, so PostgreSQL reports it).
 public export
@@ -266,7 +334,19 @@ data KeyOver : Type where
 ||| A declared key's check: its columns as the side resolved them, sized as a primary key is, or its refusals. `rule` is
 ||| the key rule's node (the side's terms at `rule ++ [side, terms]`); `over` is the relation it is declared over.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+declaredKey : (0 kl : KeyLimits) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (over : KeyOver)
+=======
 declaredKey : (0 kl : KeyLimits) -> (keyTypes : KeyTypes) -> (rule : JsonPath) -> (over : KeyOver)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+declaredKey : (0 kl : KeyLimits) -> (keyTypes : KeyTypes) -> (rule : JsonPath) -> (over : KeyOver)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+declaredKey : (0 kl : KeyLimits) -> (keyTypes : KeyTypes) -> (rule : JsonPath) -> (over : KeyOver)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
            -> ResolvedSide -> Verdict (NonEmpty SideColumn)
 declaredKey kl rs rule over side =
   let sideAt = rule ++ [AtKey "side"]
@@ -299,3 +379,13 @@ declaredKey kl rs rule over side =
   in case sizing ++ rowsAndTerms ++ overDerived of
        [] => Accepted side.columns
        (x :: xs) => Declined (MkNonEmpty x xs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

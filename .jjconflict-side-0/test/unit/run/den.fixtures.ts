@@ -15,18 +15,35 @@ import {
 	type WriteError
 } from "@bjornpagen/grizzle-run"
 import type { Role } from "@bjornpagen/grizzle-run"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+import { assert } from "@bjornpagen/testing/assert"
+import { regex } from "arkregex"
+import { Array as Arr, Clock, DateTime, Duration, Effect, Fiber, Option, Result } from "effect"
+=======
 import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { assert } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
 import { Array as Arr, Clock, DateTime, Duration, Effect, Fiber, Option, Result } from "effect"
 import { Hex } from "effect/encoding"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { TestClock } from "effect/testing"
 
 const writer: Role<"den", "writer", { readonly sub: string }> = {
 	login: "den",
 	name: "writer",
 	dbRole: "r_writer",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
 	admission: { tag: "AllOpen", open: [] },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	admission: { tag: "AllOpen", open: [] },
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	admission: { tag: "AllOpen", open: [] },
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	claims: () => ({ tag: "Encoded", value: { sub: "den" } }),
 	json: (claims) => `{"sub":"${claims.sub}"}`
 }
@@ -62,11 +79,14 @@ type Seen =
 /** A claim's lease: it ends at this many milliseconds of the test clock, which starts at 0. */
 const leaseMillis = 200
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+=======
 /** A task's id from its readable name, and back: the fixtures name their tasks, den's programs hold bytes. */
 const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text)
 const textOf = (bytes: Uint8Array): string =>
 	utf8Text(bytes) ?? assert.fail("a fixture's id is its own UTF-8 text")
 
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A holder's spelling: 32 bytes of lower-case hex. */
 const hex64 = regex("^[0-9a-f]{64}$")
 
@@ -78,8 +98,13 @@ export const passOf = (c: DenCase) =>
 	Effect.gen(function* () {
 		const seen: Array<Seen> = []
 		const dueTasks: ReadonlyArray<den.DueTask<{ readonly n: number }>> = [
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+			{ root: "r", task: "t1", input: { n: 1 } },
+			{ root: "r", task: "t2", input: { n: 2 } }
+=======
 			{ root: bytesOf("r"), task: bytesOf("t1"), input: { n: 1 } },
 			{ root: bytesOf("r"), task: bytesOf("t2"), input: { n: 2 } }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		]
 		let taken = 0
 		const runs: Array<string> = []
@@ -103,7 +128,11 @@ export const passOf = (c: DenCase) =>
 							})
 			})
 		const kind: den.KindPrograms<
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+			"writer",
+=======
 			typeof who,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			{ readonly n: number },
 			{ readonly n: number },
 			den.Bare,
@@ -120,6 +149,30 @@ export const passOf = (c: DenCase) =>
 						onSome: (t): den.Next<{ readonly n: number }> => ({ tag: "Due", task: t })
 					})
 				}),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+			done: (attempt) => () => ended(attempt.holder, "done"),
+			failed: (attempt) => () => ended(attempt.holder, "failed")
+		}
+		const flow: den.Flow<"writer", { readonly Step: typeof kind }, never> = {
+			kinds: { Step: kind },
+			claim: (_task, holder) => () =>
+				Effect.sync(() => {
+					seen.push({ program: "claim", holder })
+					const answers: {
+						readonly [T in ClaimAnswer]: Extract<den.ClaimOutcome, { readonly tag: T }>
+					} = {
+						claimed: { tag: "claimed", attempt: "a0", untilMillis: leaseMillis },
+						held: { tag: "held" },
+						resulted: { tag: "resulted" },
+						due: { tag: "due", dueMillis: leaseMillis },
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+						alreadyClaimed: { tag: "alreadyClaimed" },
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
 			done: (attempt) => () => ended(Hex.encode(attempt.holder), "done"),
 			failed: (attempt) => () => ended(Hex.encode(attempt.holder), "failed")
 		}
@@ -135,6 +188,7 @@ export const passOf = (c: DenCase) =>
 						held: { tag: "held" },
 						resulted: { tag: "resulted" },
 						due: { tag: "due", dueMillis: leaseMillis },
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						resourceBusy: { tag: "resourceBusy" }
 					}
 					return answers[c.claim]
@@ -144,7 +198,11 @@ export const passOf = (c: DenCase) =>
 					seen.push({ program: "requeue", how, delayMillis })
 					return { tag: "ended", how } as const
 				}),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+			spend: (attempt) => () => ended(attempt.holder, "spend"),
+=======
 			spend: (attempt) => () => ended(Hex.encode(attempt.holder), "spend"),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			lapse: () => () => Effect.succeed({ tag: "leaseLost" } as const),
 			admit: () => Effect.succeed({ tag: "admitted" } as const),
 			finishGroups: () => Effect.void,
@@ -156,7 +214,11 @@ export const passOf = (c: DenCase) =>
 			refused: () => den.bare,
 			run: (input, task) =>
 				Effect.gen(function* () {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+					runs.push(task.task)
+=======
 					runs.push(textOf(task.task))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					switch (c.run) {
 						case "done":
 							return { tag: "Done", output: { n: input.n } } as const
@@ -354,7 +416,11 @@ export const tickRunRequestsEachInstantOnce = (run: (typeof tickRuns)[number]) =
 	Effect.gen(function* () {
 		const held = new Set<string>()
 		const writes: Array<string> = []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+		const schedule: den.Schedule<"writer", never> = {
+=======
 		const schedule: den.Schedule<typeof who, never> = {
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			root: "Window",
 			cron: run.cron,
 			members: ["a", "b"],
@@ -393,7 +459,11 @@ const pendingFlow = (tasks: ReadonlyArray<string>) => {
 	const pending = new Set<string>(tasks)
 	const runs: Array<string> = []
 	const kind: den.KindPrograms<
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+		"writer",
+=======
 		typeof who,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		{ readonly n: number },
 		{ readonly n: number },
 		den.Bare,
@@ -406,21 +476,36 @@ const pendingFlow = (tasks: ReadonlyArray<string>) => {
 					onNone: (): den.Next<{ readonly n: number }> => ({ tag: "Idle" }),
 					onSome: (task): den.Next<{ readonly n: number }> => ({
 						tag: "Due",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+						task: { root: "r", task, input: { n: 1 } }
+=======
 						task: { root: bytesOf("r"), task: bytesOf(task), input: { n: 1 } }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					})
 				})
 			),
 		done: (attempt) => () =>
 			Effect.sync(() => {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+				pending.delete(attempt.task)
+=======
 				pending.delete(textOf(attempt.task))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				return { tag: "ended", how: "done" } as const
 			}),
 		failed: () => () => Effect.succeed({ tag: "ended", how: "failed" } as const)
 	}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+	const flow: den.Flow<"writer", { readonly Step: typeof kind }, never> = {
+		kinds: { Step: kind },
+		claim: () => () =>
+			Effect.succeed({ tag: "claimed", attempt: "a0", untilMillis: leaseMillis } as const),
+=======
 	const flow: den.Flow<typeof who, { readonly Step: typeof kind }, never> = {
 		kinds: { Step: kind },
 		claim: () => () =>
 			Effect.succeed({ tag: "claimed", attempt: bytesOf("a0"), untilMillis: leaseMillis } as const),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		requeue: (_a, how) => () => Effect.succeed({ tag: "ended", how } as const),
 		spend: () => () => Effect.succeed({ tag: "ended", how: "spent" } as const),
 		lapse: () => () => Effect.succeed({ tag: "leaseLost" } as const),
@@ -435,7 +520,11 @@ const pendingFlow = (tasks: ReadonlyArray<string>) => {
 			refused: () => den.bare,
 			run: (input, task) =>
 				Effect.sync(() => {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+					runs.push(task.task)
+=======
 					runs.push(textOf(task.task))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					return { tag: "Done", output: { n: input.n } } as const
 				})
 		}

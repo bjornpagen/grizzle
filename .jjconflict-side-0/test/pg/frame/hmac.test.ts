@@ -33,7 +33,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
 
 /** The printer the Idris gate builds, run from the checkout under test. */
-const printer = new URL("../../../compiler/test/build/tools/ir/grizzle-digest-probes", import.meta.url)
+const printer = new URL("../../../compiler/test/build/tools/grizzle-digest-probes", import.meta.url)
 	.pathname
 
 /** One printed case: its key's and its message's input types and the SELECT of their HMAC as hex over $1, $2. */

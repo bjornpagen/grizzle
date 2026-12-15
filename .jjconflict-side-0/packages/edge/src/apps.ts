@@ -1,6 +1,6 @@
 import { type Json, type JsonObject, jsonArray, jsonObject } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Number as Num, Record as Rec, Result, String as Str } from "effect"
-import type { CspSource, McpCsp, McpDocument, McpResource, McpToolUi } from "#edge/generated.ts"
+import type { CspSource, McpCsp, McpResource, McpToolUi } from "#edge/generated.ts"
 import { canonicalOrigin } from "#edge/oauth/resource.ts"
 
 /** The MCP Apps view's MIME type (ext-apps specification 2026-01-26). */
@@ -55,28 +55,6 @@ const isDnsHost = (host: string): boolean => {
 /** A resource's URI: `ui://<login>/<name>` for an app, `grizzle://<login>/<name>` for a text. */
 const resourceUri = (login: string, resource: McpResource): string =>
 	`${resource.kind === "app" ? "ui" : "grizzle"}://${login}/${resource.name}`
-
-/** The fatal UTF-8 reader of a document: a byte order mark is kept, and bytes that are not UTF-8 are refused. */
-const utf8Document = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
-
-/**
- * A document's bytes as the text the edge serves: its base64 read in its one spelling, then its bytes read as UTF-8
- * whole, so the text's UTF-8 is exactly the bytes the build wrote (the JSON answer encodes it back to them); or why
- * not, which is no engine's output.
- */
-const documentText = (document: McpDocument): Result.Result<string, string> => {
-	const bytes = Result.try({
-		try: () => Uint8Array.fromBase64(document.base64),
-		catch: () => "is no base64"
-	})
-	if (Result.isFailure(bytes) || bytes.success.toBase64() !== document.base64) {
-		return Result.fail("is no base64 in its one spelling")
-	}
-	return Result.try({
-		try: () => utf8Document.decode(bytes.success),
-		catch: () => "is no well-formed UTF-8"
-	})
-}
 
 /** Whether a text is an HTML5 document: its doctype first, after any whitespace. */
 const isHtmlDocument = (html: string): boolean =>
@@ -158,6 +136,19 @@ export const mountedResource = (
 		const listing = jsonObject([
 			["uri", uri],
 			["name", resource.name],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			["description", resource.description],
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			["mimeType", "text/plain"]
 		])
 		return Result.succeed({
@@ -173,11 +164,7 @@ export const mountedResource = (
 			])
 		})
 	}
-	const html = documentText(resource.html)
-	if (Result.isFailure(html)) {
-		return Result.fail(`app ${resource.name}'s document ${html.failure}`)
-	}
-	if (!isHtmlDocument(html.success)) {
+	if (!isHtmlDocument(resource.html)) {
 		return Result.fail(`app ${resource.name}'s HTML is no HTML5 document`)
 	}
 	return Result.map(boundCsp(resource.name, resource.csp, settings), (csp) => {
@@ -205,6 +192,19 @@ export const mountedResource = (
 		const listing = jsonObject([
 			["uri", uri],
 			["name", resource.name],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			["description", resource.description],
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			["mimeType", appMimeType],
 			["_meta", jsonObject([["ui", ui]])]
 		])
@@ -216,7 +216,7 @@ export const mountedResource = (
 				jsonObject([
 					["uri", uri],
 					["mimeType", appMimeType],
-					["text", html.success],
+					["text", resource.html],
 					["_meta", jsonObject([["ui", ui]])]
 				])
 			])

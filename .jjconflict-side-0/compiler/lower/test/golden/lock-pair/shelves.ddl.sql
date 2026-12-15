@@ -113,6 +113,14 @@ CREATE POLICY "clerk__writer_select__policy" ON "Shelves"."Stock" AS PERMISSIVE 
 GRANT INSERT ("shelf") ON TABLE "Shelves"."Stock" TO "w__Shelves__clerk";
 GRANT INSERT ("sku") ON TABLE "Shelves"."Stock" TO "w__Shelves__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shelves"."Stock" AS PERMISSIVE FOR INSERT TO "w__Shelves__clerk" WITH CHECK (true);
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/lock-pair/shelves.ddl.sql
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE TYPE "__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra AS ("shelf" text, "sku" text);
 GRANT USAGE ON SCHEMA "__grizzle__Shelves" TO "r__Shelves__clerk";
 GRANT "w__Shelves__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -121,13 +129,63 @@ CREATE FUNCTION "__grizzle__Shelves".w__sb7qukjowdpw7tdxragdmbgn47jxrdvqgocvvpu2
 REVOKE ALL ON FUNCTION "__grizzle__Shelves".w__sb7qukjowdpw7tdxragdmbgn47jxrdvqgocvvpu2cglshraor57q("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shelves".w__sb7qukjowdpw7tdxragdmbgn47jxrdvqgocvvpu2cglshraor57q("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) TO "r__Shelves__clerk";
 ALTER FUNCTION "__grizzle__Shelves".w__sb7qukjowdpw7tdxragdmbgn47jxrdvqgocvvpu2cglshraor57q("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) OWNER TO "w__Shelves__clerk";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+=======
+GRANT USAGE ON SCHEMA "__grizzle__Shelves" TO "r__Shelves__clerk";
+GRANT "w__Shelves__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__Shelves" TO "w__Shelves__clerk";
+CREATE FUNCTION "__grizzle__Shelves".w__edd7xewjskeyve54vdw4ntnnuvvuocelpmuazifyrxi3ezhjupbq(p__1 text[], p__2 text[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tIF cardinality(p__1) <> cardinality(p__1) OR EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e(__v) WHERE __e.__v IS NULL) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__2), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tIF cardinality(p__2) <> cardinality(p__1) OR EXISTS (SELECT FROM pg_catalog.unnest(p__2) AS __e(__v) WHERE __e.__v IS NULL) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Shelves"."Stock" AS g__1 ("shelf", "sku") SELECT * FROM (SELECT g__0."shelf" AS "shelf", g__0."sku" AS "sku" FROM unnest($1, $2) AS g__0("shelf", "sku") ORDER BY g__0."shelf", g__0."sku" OFFSET 0) AS q__2 ON CONFLICT ("shelf", "sku") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
+REVOKE ALL ON FUNCTION "__grizzle__Shelves".w__edd7xewjskeyve54vdw4ntnnuvvuocelpmuazifyrxi3ezhjupbq(text[], text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__Shelves".w__edd7xewjskeyve54vdw4ntnnuvvuocelpmuazifyrxi3ezhjupbq(text[], text[]) TO "r__Shelves__clerk";
+ALTER FUNCTION "__grizzle__Shelves".w__edd7xewjskeyve54vdw4ntnnuvvuocelpmuazifyrxi3ezhjupbq(text[], text[]) OWNER TO "w__Shelves__clerk";
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+CREATE TYPE "__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra AS ("shelf" text, "sku" text);
+GRANT USAGE ON SCHEMA "__grizzle__Shelves" TO "r__Shelves__clerk";
+GRANT "w__Shelves__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__Shelves" TO "w__Shelves__clerk";
+CREATE FUNCTION "__grizzle__Shelves".w__sb7qukjowdpw7tdxragdmbgn47jxrdvqgocvvpu2cglshraor57q(p__1 "__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Shelves"."Stock" AS g__1 ("shelf", "sku") SELECT * FROM (SELECT g__0."shelf" AS "shelf", g__0."sku" AS "sku" FROM unnest($1) AS g__0("shelf", "sku") ORDER BY g__0."shelf", g__0."sku" OFFSET 0) AS q__2 ON CONFLICT ("shelf", "sku") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
+REVOKE ALL ON FUNCTION "__grizzle__Shelves".w__sb7qukjowdpw7tdxragdmbgn47jxrdvqgocvvpu2cglshraor57q("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__Shelves".w__sb7qukjowdpw7tdxragdmbgn47jxrdvqgocvvpu2cglshraor57q("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) TO "r__Shelves__clerk";
+ALTER FUNCTION "__grizzle__Shelves".w__sb7qukjowdpw7tdxragdmbgn47jxrdvqgocvvpu2cglshraor57q("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) OWNER TO "w__Shelves__clerk";
+>>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/lock-pair/shelves.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Shelves" FROM "w__Shelves__clerk";
 REVOKE "w__Shelves__clerk" FROM CURRENT_USER;
 GRANT "w__Shelves__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shelves" TO "w__Shelves__clerk";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/lock-pair/shelves.ddl.sql
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+>>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/lock-pair/shelves.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Shelves".w__s4zjvyl5ivkrtqmr5zt3xxazsmzbixbeqolidjeu7jru7udnyu6a(p__1 "__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Shelves"."Stock" AS g__1 ("shelf", "sku") SELECT * FROM (SELECT g__0."shelf" AS "shelf", g__0."sku" AS "sku" FROM unnest($1) AS g__0("shelf", "sku") ORDER BY g__0."shelf", g__0."sku" OFFSET 0) AS q__2 ON CONFLICT ("shelf", "sku") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Shelves".w__s4zjvyl5ivkrtqmr5zt3xxazsmzbixbeqolidjeu7jru7udnyu6a("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shelves".w__s4zjvyl5ivkrtqmr5zt3xxazsmzbixbeqolidjeu7jru7udnyu6a("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) TO "r__Shelves__clerk";
 ALTER FUNCTION "__grizzle__Shelves".w__s4zjvyl5ivkrtqmr5zt3xxazsmzbixbeqolidjeu7jru7udnyu6a("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) OWNER TO "w__Shelves__clerk";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/lock-pair/shelves.ddl.sql
+=======
+CREATE FUNCTION "__grizzle__Shelves".w__h6ylv4isjqv3fz66jqa3ghnn6oezfbty6ojxhjfbrkyxdm5wv4nq(p__1 text[], p__2 text[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tIF cardinality(p__1) <> cardinality(p__1) OR EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e(__v) WHERE __e.__v IS NULL) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__2), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tIF cardinality(p__2) <> cardinality(p__1) OR EXISTS (SELECT FROM pg_catalog.unnest(p__2) AS __e(__v) WHERE __e.__v IS NULL) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Shelves"."Stock" AS g__1 ("shelf", "sku") SELECT * FROM (SELECT g__0."shelf" AS "shelf", g__0."sku" AS "sku" FROM unnest($1, $2) AS g__0("shelf", "sku") ORDER BY g__0."shelf", g__0."sku" OFFSET 0) AS q__2 ON CONFLICT ("shelf", "sku") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
+REVOKE ALL ON FUNCTION "__grizzle__Shelves".w__h6ylv4isjqv3fz66jqa3ghnn6oezfbty6ojxhjfbrkyxdm5wv4nq(text[], text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__Shelves".w__h6ylv4isjqv3fz66jqa3ghnn6oezfbty6ojxhjfbrkyxdm5wv4nq(text[], text[]) TO "r__Shelves__clerk";
+ALTER FUNCTION "__grizzle__Shelves".w__h6ylv4isjqv3fz66jqa3ghnn6oezfbty6ojxhjfbrkyxdm5wv4nq(text[], text[]) OWNER TO "w__Shelves__clerk";
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/lock-pair/shelves.ddl.sql
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Shelves" FROM "w__Shelves__clerk";
 REVOKE "w__Shelves__clerk" FROM CURRENT_USER;

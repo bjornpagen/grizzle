@@ -164,8 +164,18 @@ recreation c =
 
 export
 checkViewIdentity : IO ()
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 checkViewIdentity = case (identName "LiveOwner", identName "Analytics") of
   (IsIdentName live, IsIdentName root) =>
+=======
+checkViewIdentity = case (userName "LiveOwner", userName "Analytics") of
+  (IsUserName live, IsUserName root) =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+checkViewIdentity = case (userName "LiveOwner", userName "Analytics") of
+  (IsUserName live, IsUserName root) =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     let schemas = [UserSchema root, InternalsSchema root]
         names = [UserRelation live, Content StoredTable (contentNameOf (sha256Utf8 "published"))]
         objects = [spellIn s n | s <- schemas, n <- names]

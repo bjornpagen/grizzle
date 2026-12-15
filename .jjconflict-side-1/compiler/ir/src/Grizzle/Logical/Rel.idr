@@ -1,6 +1,22 @@
 module Grizzle.Logical.Rel
 
 import Data.Vect
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Data.Bits
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Scalar.Registry
+import Grizzle.Logical.Expr
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Decidable.Equality
 import Data.Bits
 import Grizzle.Base.Prelude
@@ -10,6 +26,16 @@ import Grizzle.Scalar.Registry
 import Grizzle.Name
 import Grizzle.Logical.Expr
 import Grizzle.Desc.Separator
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -35,13 +61,55 @@ import Grizzle.Desc.Separator
 
 ||| A relation bound by an enclosing `Let` or `Fix`: its position in the relation environment, proved.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data LetIx : List Heading -> Heading -> Type where
+=======
 data LetIx : List (Heading r) -> (Heading r) -> Type where
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+data LetIx : List (Heading r) -> (Heading r) -> Type where
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data LetIx : List (Heading r) -> (Heading r) -> Type where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+data LetIx : List (Heading r) -> (Heading r) -> Type where
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   MkLetIx : (pos : Nat) -> (0 prf : headingAt renv pos = Found h) -> LetIx renv h
 
 export
 letPos : LetIx renv h -> Nat
 letPos (MkLetIx p _) = p
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A relation of the catalogue, base or derived alike: its name, its heading and its keys (each a non-empty list of
+||| attribute positions; the primary key first, then every other key). The builder reads all three from the checked
+||| schema, so a reference agrees with its declaration.
+public export
+data RelRef : Heading -> Type where
+  MkRelRef : (rel : QualName) -> (hd : Heading) -> (keys : NonEmpty (NonEmpty Nat)) -> RelRef hd
+
+export
+relRefName : RelRef h -> QualName
+relRefName (MkRelRef q _ _) = q
+
+export
+relRefKeys : RelRef h -> NonEmpty (NonEmpty Nat)
+relRefKeys (MkRelRef _ _ ks) = ks
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| What a digest field digests (Scalar.Registry's sha256Text and sha256Bytes): a text's UTF-8 bytes, or a bytea's own.
 public export
 data Digested : (ScalarTy r) -> Type where
@@ -255,12 +323,45 @@ strengthenBuiltin t (BSeries a b) = case (strengthenExpr t a, strengthenExpr t b
 strengthenBuiltin t (BSumArm ty c g h) = case strengthenExpr t c of
   Strong c' => StrongBuiltin (BSumArm ty c' g h)
   ReadsDropped => BuiltinReadsDropped
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ------------------------------------------------------------------------------------------------------------------------
 -- Match regions
 ------------------------------------------------------------------------------------------------------------------------
 
 ||| One atom of a match region. Atoms read only the correlation context, never each other: a region is a conjunctive
 ||| query over independent inputs (correlation between inputs is a dependent join, `DJoin`).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+data Atom : List Heading -> List Heading -> Heading -> Type where
+  ||| A relation of the catalogue (base or derived).
+  AtomRel : RelRef h -> Atom renv cenv h
+  ||| A relation an enclosing `Let` or `Fix` binds (the recursion's own rows are `Fix`'s binding).
+  AtomLet : (hd : Heading) -> LetIx renv hd -> Atom renv cenv hd
+  ||| A rows parameter of the program (a load reads the rows COPY wrote).
+  AtomRows : (param : String) -> (hd : Heading) -> Atom renv cenv hd
+  ||| A constant relation written inline: its rows, one literal per attribute in the heading's order.
+  AtomValues : (hd : Heading) -> List (LitRow (attributes hd)) -> Atom renv cenv hd
+  ||| A declared set-returning function, its arguments over the correlation context.
+  AtomCall : (fn : String) -> (hd : Heading) -> NamedArgs cenv -> Atom renv cenv hd
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Where a rows atom's rows come from: a relation parameter of the program, by its name; the parent rows a nested
 ||| read's child statement reads, one entry per row of its parent's result, which no author's parameter can be; or the
 ||| tuples the write's own insert into a stored relation added (`added R`), which its function captures as the insert
@@ -304,22 +405,71 @@ data Atom : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
   AtomValues : (hd : (Heading r)) -> List (LitRow {r} (attributes hd)) -> Atom renv cenv hd
   ||| A declared set-returning function, its arguments over the correlation context.
   AtomCall : (fn : String) -> (hd : (Heading r)) -> NamedArgs {r} cenv -> Atom renv cenv hd
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The atoms of a region, first atom deepest: after atoms h1 .. hn the region's row context is hn :: .. :: h1 :: cenv,
 ||| so atom i (0-based, in the rule's order) is row n - 1 - i and the correlation rows follow at n and above.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data Atoms : List Heading -> List Heading -> List Heading -> Type where
+  AtomsNil : Atoms renv cenv cenv
+  AtomsSnoc : Atoms renv cenv mid -> Atom renv cenv h -> Atoms renv cenv (h :: mid)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data Atoms : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
   AtomsNil : Atoms renv cenv cenv
   AtomsSnoc : Atoms renv cenv mid -> Atom renv cenv h -> Atoms renv cenv (h :: mid)
   ||| A set-returning builtin after the atoms before it: its arguments are terms over their rows and the correlation
   ||| rows below them (`mid`), so it reads only atoms written before it, never itself or a later one.
   AtomsBuiltin : Atoms renv cenv mid -> Builtin mid f -> (0 heading : builtinHeading f = h) -> Atoms renv cenv (h :: mid)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 atomsCount : Atoms renv cenv out -> Nat
 atomsCount AtomsNil = Z
 atomsCount (AtomsSnoc rest _) = S (atomsCount rest)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 atomsCount (AtomsBuiltin rest _ hd) = S (atomsCount rest)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+atomsCount (AtomsBuiltin rest _ hd) = S (atomsCount rest)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+atomsCount (AtomsBuiltin rest _ hd) = S (atomsCount rest)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+atomsCount (AtomsBuiltin rest _ hd) = S (atomsCount rest)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 atomMask : Atom renv cenv h -> ThinMask
@@ -330,7 +480,22 @@ export
 atomsMask : Atoms renv cenv out -> ThinMask
 atomsMask AtomsNil = maskEmpty
 atomsMask (AtomsSnoc rest a) = maskUnion (atomsMask rest) (atomMask a)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 atomsMask (AtomsBuiltin rest b hd) = maskUnion (atomsMask rest) (maskDrop (atomsCount rest) (builtinMask b))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+atomsMask (AtomsBuiltin rest b hd) = maskUnion (atomsMask rest) (maskDrop (atomsCount rest) (builtinMask b))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+atomsMask (AtomsBuiltin rest b hd) = maskUnion (atomsMask rest) (maskDrop (atomsCount rest) (builtinMask b))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+atomsMask (AtomsBuiltin rest b hd) = maskUnion (atomsMask rest) (maskDrop (atomsCount rest) (builtinMask b))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Whether a region's head is a set (Datalog's projection: duplicates removed) or a bag (one output row per binding
 ||| of the atoms: the input an aggregation counts and sums over).
@@ -366,6 +531,25 @@ Eq AggFn where
   AggMax == AggMax = True
   _ == _ = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| The output of an aggregation (γ), one column per attribute of its heading: a grouping term, or an aggregate of a
+||| term over the group's rows. An aggregate's result type is its attribute's; the builder checks it against
+||| PostgreSQL's (count is int8, sum of int4 is int8, ...).
+public export
+data Grouping : List Heading -> List Attribute -> Type where
+  GroupNil : Grouping ctx []
+  GroupKey : Expr ctx (attributeTy f) -> Grouping ctx fs -> Grouping ctx (f :: fs)
+  GroupAgg : AggFn -> AnyExpr ctx -> Grouping ctx fs -> Grouping ctx (f :: fs)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Whether PostgreSQL 19 orders a type for min and max (pg_aggregate: the integers, floats, numeric, money, date,
 ||| timestamptz, text, inet and bytea, an enumeration whose order the author declared), and so whether a min or a max of it
 ||| is defined. A refinement is ordered as its base is (`RefinedExtreme`).
@@ -467,12 +651,38 @@ data Grouping : List (Heading r) -> List (Attribute r) -> Type where
   GroupKey : Expr ctx (attributeTy f) -> Grouping ctx fs -> Grouping ctx (f :: fs)
   GroupAgg : (fn : AggFn) -> {a : (ScalarTy r)} -> Expr {r} ctx a -> (0 typing : AggTyping fn a (attributeTy f))
           -> Grouping ctx fs -> Grouping ctx (f :: fs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 groupingMask : Grouping ctx fs -> ThinMask
 groupingMask GroupNil = maskEmpty
 groupingMask (GroupKey e rest) = maskUnion (exprMask e) (groupingMask rest)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+groupingMask (GroupAgg _ (MkAnyExpr _ e) rest) = maskUnion (exprMask e) (groupingMask rest)
+=======
 groupingMask (GroupAgg _ e _ rest) = maskUnion (exprMask e) (groupingMask rest)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+groupingMask (GroupAgg _ e _ rest) = maskUnion (exprMask e) (groupingMask rest)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+groupingMask (GroupAgg _ e _ rest) = maskUnion (exprMask e) (groupingMask rest)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+groupingMask (GroupAgg _ e _ rest) = maskUnion (exprMask e) (groupingMask rest)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 data Direction : Type where
@@ -481,13 +691,51 @@ data Direction : Type where
 
 ||| One key of an order: a term over the ordered row, and its direction.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+record OrderKey (ctx : List Heading) where
+  constructor MkOrderKey
+  orderTerm : AnyExpr ctx
+  direction : Direction
+=======
 data OrderKey : List (Heading r) -> Type where
   MkOrderKey : {tp : (ScalarTy r)} -> Expr {r} ctx tp -> Direction -> OrderKey ctx
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+data OrderKey : List (Heading r) -> Type where
+  MkOrderKey : {tp : (ScalarTy r)} -> Expr {r} ctx tp -> Direction -> OrderKey ctx
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data OrderKey : List (Heading r) -> Type where
+  MkOrderKey : {tp : (ScalarTy r)} -> Expr {r} ctx tp -> Direction -> OrderKey ctx
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+data OrderKey : List (Heading r) -> Type where
+  MkOrderKey : {tp : (ScalarTy r)} -> Expr {r} ctx tp -> Direction -> OrderKey ctx
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| An order: at least one key. The builder completes every order a result leaves the database by with the ordered
 ||| relation's key, so ties never decide a row's position.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+record OrderBy (ctx : List Heading) where
+=======
 record OrderBy (ctx : List (Heading r)) where
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+record OrderBy (ctx : List (Heading r)) where
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+record OrderBy (ctx : List (Heading r)) where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+record OrderBy (ctx : List (Heading r)) where
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   constructor MkOrderBy
   firstKey : OrderKey ctx
   laterKeys : List (OrderKey ctx)
@@ -497,11 +745,37 @@ orderMask : OrderBy ctx -> ThinMask
 orderMask (MkOrderBy k ks) = maskUnions (map keyMask (k :: ks))
   where
     keyMask : OrderKey ctx -> ThinMask
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    keyMask (MkOrderKey (MkAnyExpr _ e) _) = exprMask e
+
+||| How many rows an order keeps.
+public export
+data Limit : List Heading -> Type where
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     keyMask (MkOrderKey e _) = exprMask e
 
 ||| How many rows an order keeps.
 public export
 data Limit : List (Heading r) -> Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Unlimited : Limit cenv
   ||| At most this many rows (an int8 literal or parameter, or an outer row's term).
   LimitTo : Expr cenv TyInt8 -> Limit cenv
@@ -511,6 +785,23 @@ limitMask : Limit cenv -> ThinMask
 limitMask Unlimited = maskEmpty
 limitMask (LimitTo e) = exprMask e
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| An exact order, or an approximate nearest-first order (a vector distance answered by an approximate index, whose
+||| answer may differ from the exact one).
+public export
+data OrderMode : Type where
+  ExactOrder : OrderMode
+  NearestFirst : OrderMode
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| How an order takes its rows: exactly, then at most a limit; or nearest first (a vector distance an approximate index
 ||| answers, whose answer may differ from the exact one), which takes a limit always.
 public export
@@ -534,6 +825,16 @@ public export
 specMask : OrderSpec cenv h -> ThinMask
 specMask (ExactOrder o lim) = maskUnion (maskDrop 1 (orderMask o)) (limitMask lim)
 specMask (NearestFirst o n) = maskUnion (maskDrop 1 (orderMask o)) (exprMask n)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Dependent joins
@@ -548,15 +849,64 @@ data DKind : Type where
   DSemi : DKind
   ||| ▷: the left rows for which the right side is empty (NOT EXISTS; stratified negation).
   DAnti : DKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  ||| The right side holds exactly one row per left row (a lookup by key, a one-row aggregate); the builder proves it.
+  DOne : DKind
+=======
   ||| The left rows each marked with whether the right side is non-empty for it (EXISTS as a value): a rule's head
   ||| that states a test as a term.
   DMark : DKind
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  ||| The left rows each marked with whether the right side is non-empty for it (EXISTS as a value): a rule's head
+  ||| that states a test as a term.
+  DMark : DKind
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| The left rows each marked with whether the right side is non-empty for it (EXISTS as a value): a rule's head
+  ||| that states a test as a term.
+  DMark : DKind
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| The left rows each marked with whether the right side is non-empty for it (EXISTS as a value): a rule's head
+  ||| that states a test as a term.
+  DMark : DKind
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 Eq DKind where
   DInner == DInner = True
   DSemi == DSemi = True
   DAnti == DAnti = True
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  DOne == DOne = True
+  _ == _ = False
+
+||| A dependent join's output: the left heading for ⋉ and ▷, a projection over the pair for ⋈ and the one-row join.
+public export
+data DOut : DKind -> List Heading -> Heading -> Heading -> Heading -> Type where
+  SemiOut : DOut DSemi cenv l r l
+  AntiOut : DOut DAnti cenv l r l
+  InnerOut : (hd : Heading) -> Proj (r :: l :: cenv) (attributes hd) -> DOut DInner cenv l r hd
+  OneOut : (hd : Heading) -> Proj (r :: l :: cenv) (attributes hd) -> DOut DOne cenv l r hd
+
+export
+doutMask : DOut k cenv l r h -> ThinMask
+doutMask (InnerOut _ p) = maskDrop 2 (projMask p)
+doutMask (OneOut _ p) = maskDrop 2 (projMask p)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   DMark == DMark = True
   _ == _ = False
 
@@ -578,12 +928,72 @@ export
 doutMask : DOut k cenv l rh h -> ThinMask
 doutMask (InnerOut _ p) = maskDrop 2 (projMask p)
 doutMask (MarkOut _ p) = maskDrop 2 (projMask p)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 doutMask _ = maskEmpty
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Relations
 ------------------------------------------------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A relational term. Build nodes with the smart constructors (`mkJoin`, ...): they compute the stored mask, and
+||| `masksCorrect` checks every node's stored mask against its recomputation (the property the tests hold).
+public export
+data Rel : List Heading -> List Heading -> Heading -> Type where
+  ||| One match region: π_head σ_selection (atom_1 ⋈ .. ⋈ atom_n), its head a set or a bag.
+  Join : (hd : Heading) -> Atoms renv cenv out -> (selection : List (Expr out TyBool)) -> Proj out (attributes hd)
+      -> SetOrBag -> (mask : ThinMask) -> Rel renv cenv hd
+  ||| γ: one row per distinct grouping, its aggregates over the input rows of that grouping. With no grouping term it
+  ||| is one row (the builder admits only aggregates defined on no row there: count).
+  GroupBy : (hd : Heading) -> Rel renv cenv l -> Grouping (l :: cenv) (attributes hd) -> (mask : ThinMask)
+         -> Rel renv cenv hd
+  ||| The input in an order, then at most a limit of its rows.
+  OrderLimit : OrderMode -> Rel renv cenv h -> OrderBy (h :: cenv) -> Limit cenv -> (mask : ThinMask) -> Rel renv cenv h
+  ||| ∪ of at least two arms (a set union: the arms of a rule).
+  FacetUnion : Rel renv cenv h -> Rel renv cenv h -> List (Rel renv cenv h) -> (mask : ThinMask) -> Rel renv cenv h
+  ||| μ: the least fixpoint of base ∪ recursive arm, the arm reading the rows so far as relation 0.
+  Fix : Rel renv cenv h -> Rel (h :: renv) cenv h -> (mask : ThinMask) -> Rel renv cenv h
+  ||| A relation bound once and read by the body as relation 0.
+  Let : Rel renv cenv l -> Rel (l :: renv) cenv h -> (mask : ThinMask) -> Rel renv cenv h
+  ||| A dependent join: the right side under the left row.
+  DJoin : (k : DKind) -> Rel renv cenv l -> Rel renv (l :: cenv) r -> DOut k cenv l r h -> (mask : ThinMask)
+       -> Rel renv cenv h
+
+||| The correlation rows a term reads (stored, O(1)).
+export
+relMask : Rel renv cenv h -> ThinMask
+relMask (Join _ _ _ _ _ m) = m
+relMask (GroupBy _ _ _ m) = m
+relMask (OrderLimit _ _ _ _ m) = m
+relMask (FacetUnion _ _ _ m) = m
+relMask (Fix _ _ m) = m
+relMask (Let _ _ m) = m
+relMask (DJoin _ _ _ _ m) = m
+
+||| Whether a term reads the correlation row at a position (for a dependent join's right side, 0 is the left row).
+export
+readsOuter : Rel renv cenv h -> Nat -> Bool
+readsOuter r n = maskHas (relMask r) n
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A node's stored mask: the correlation rows it reads, with an erased proof that it is `f`, its formula over the
 ||| node's own terms and its children's stored masks. Every node holds one, so every stored mask is its term's whole
 ||| mask by construction: reading it is O(1), and no stale mask is expressible.
@@ -595,10 +1005,114 @@ record MaskOf (0 f : ThinMask) where
 
 ||| The mask of a match region over its atoms, selection and head.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 regionMask : Atoms renv cenv out -> List (Expr out TyBool) -> Proj out fs -> ThinMask
 regionMask atoms sel hd =
   maskUnion (atomsMask atoms) (maskDrop (atomsCount atoms) (maskUnion (listMask sel) (projMask hd)))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+export
+mkJoin : (hd : Heading) -> Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) -> SetOrBag
+      -> Rel renv cenv hd
+mkJoin hd atoms sel p sb = Join hd atoms sel p sb (regionMask atoms sel p)
+
+export
+mkGroupBy : (hd : Heading) -> Rel renv cenv l -> Grouping (l :: cenv) (attributes hd) -> Rel renv cenv hd
+mkGroupBy hd input g = GroupBy hd input g (maskUnion (relMask input) (maskDrop 1 (groupingMask g)))
+
+export
+mkOrderLimit : OrderMode -> Rel renv cenv h -> OrderBy (h :: cenv) -> Limit cenv -> Rel renv cenv h
+mkOrderLimit md input o lim =
+  OrderLimit md input o lim (maskUnion (relMask input) (maskUnion (maskDrop 1 (orderMask o)) (limitMask lim)))
+
+export
+mkFacetUnion : Rel renv cenv h -> Rel renv cenv h -> List (Rel renv cenv h) -> Rel renv cenv h
+mkFacetUnion a b rest = FacetUnion a b rest (maskUnions (relMask a :: relMask b :: map relMask rest))
+
+export
+mkFix : Rel renv cenv h -> Rel (h :: renv) cenv h -> Rel renv cenv h
+mkFix base recursive = Fix base recursive (maskUnion (relMask base) (relMask recursive))
+
+export
+mkLet : Rel renv cenv l -> Rel (l :: renv) cenv h -> Rel renv cenv h
+mkLet bound body = Let bound body (maskUnion (relMask bound) (relMask body))
+
+export
+mkDJoin : (k : DKind) -> Rel renv cenv l -> Rel renv (l :: cenv) r -> DOut k cenv l r h -> Rel renv cenv h
+mkDJoin k left right out =
+  DJoin k left right out (maskUnion (relMask left) (maskUnion (maskDrop 1 (relMask right)) (doutMask out)))
+
+------------------------------------------------------------------------------------------------------------------------
+-- The mask property
+------------------------------------------------------------------------------------------------------------------------
+
+mutual
+  ||| A term's mask recomputed from its leaves, ignoring every stored mask.
+  export
+  recomputeMask : Rel renv cenv h -> ThinMask
+  recomputeMask (Join _ atoms sel p _ _) = regionMask atoms sel p
+  recomputeMask (GroupBy _ input g _) = maskUnion (recomputeMask input) (maskDrop 1 (groupingMask g))
+  recomputeMask (OrderLimit _ input o lim _) =
+    maskUnion (recomputeMask input) (maskUnion (maskDrop 1 (orderMask o)) (limitMask lim))
+  recomputeMask (FacetUnion a b rest _) = maskUnion (recomputeMask a) (maskUnion (recomputeMask b) (armsRecompute rest))
+  recomputeMask (Fix base recursive _) = maskUnion (recomputeMask base) (recomputeMask recursive)
+  recomputeMask (Let bound body _) = maskUnion (recomputeMask bound) (recomputeMask body)
+  recomputeMask (DJoin _ left right out _) =
+    maskUnion (recomputeMask left) (maskUnion (maskDrop 1 (recomputeMask right)) (doutMask out))
+
+  armsRecompute : List (Rel renv cenv h) -> ThinMask
+  armsRecompute [] = maskEmpty
+  armsRecompute (a :: as) = maskUnion (recomputeMask a) (armsRecompute as)
+
+-- A node's mask from its children's stored masks and its own terms: one node's work.
+localMask : Rel renv cenv h -> ThinMask
+localMask (Join _ atoms sel p _ _) = regionMask atoms sel p
+localMask (GroupBy _ input g _) = maskUnion (relMask input) (maskDrop 1 (groupingMask g))
+localMask (OrderLimit _ input o lim _) = maskUnion (relMask input) (maskUnion (maskDrop 1 (orderMask o)) (limitMask lim))
+localMask (FacetUnion a b rest _) = maskUnions (relMask a :: relMask b :: map relMask rest)
+localMask (Fix base arm _) = maskUnion (relMask base) (relMask arm)
+localMask (Let bound body _) = maskUnion (relMask bound) (relMask body)
+localMask (DJoin _ left right out _) = maskUnion (relMask left) (maskUnion (maskDrop 1 (relMask right)) (doutMask out))
+
+mutual
+  ||| Every node's stored mask equals its recomputation: the free-correlation property. Each node is checked against
+  ||| its children's stored masks, which are checked in turn, so by induction every stored mask is its full
+  ||| recomputation (`recomputeMask`), in one pass over the term.
+  export
+  masksCorrect : Rel renv cenv h -> Bool
+  masksCorrect r = if relMask r == localMask r then childrenCorrect r else False
+
+  childrenCorrect : Rel renv cenv h -> Bool
+  childrenCorrect (Join _ _ _ _ _ _) = True
+  childrenCorrect (GroupBy _ input _ _) = masksCorrect input
+  childrenCorrect (OrderLimit _ input _ _ _) = masksCorrect input
+  childrenCorrect (FacetUnion a b rest _) = if masksCorrect a then (if masksCorrect b then armsCorrect rest else False) else False
+  childrenCorrect (Fix base recursive _) = if masksCorrect base then masksCorrect recursive else False
+  childrenCorrect (Let bound body _) = if masksCorrect bound then masksCorrect body else False
+  childrenCorrect (DJoin _ left right _ _) = if masksCorrect left then masksCorrect right else False
+
+  armsCorrect : List (Rel renv cenv h) -> Bool
+  armsCorrect [] = True
+  armsCorrect (a :: as) = if masksCorrect a then armsCorrect as else False
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 mutual
   ||| A relational term. Each node stores its mask (`MaskOf`), its formula a function of its own terms and its
   ||| children's masks; the smart constructors (`mkJoin`, ...) compute it.
@@ -782,6 +1296,16 @@ mutual
   relsParams : List (Rel {r} renv cenv h) -> List (ParamRead r)
   relsParams [] = []
   relsParams (q :: qs) = relParams q ++ relsParams qs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Let uses
@@ -806,7 +1330,22 @@ atomUses _ _ = Unused
 atomsUses : Nat -> Atoms renv cenv out -> Uses
 atomsUses _ AtomsNil = Unused
 atomsUses n (AtomsSnoc rest a) = addUses (atomsUses n rest) (atomUses n a)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 atomsUses n (AtomsBuiltin rest _ hd) = atomsUses n rest
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+atomsUses n (AtomsBuiltin rest _ hd) = atomsUses n rest
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+atomsUses n (AtomsBuiltin rest _ hd) = atomsUses n rest
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+atomsUses n (AtomsBuiltin rest _ hd) = atomsUses n rest
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 mutual
   ||| How often a term reads the relation at a position of its relation environment (a read inside a fixpoint's recursive arm
@@ -815,7 +1354,23 @@ mutual
   usesOf : Nat -> Rel renv cenv h -> Uses
   usesOf n (Join _ atoms _ _ _ _) = atomsUses n atoms
   usesOf n (GroupBy _ input _ _) = usesOf n input
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  usesOf n (OrderLimit _ input _ _ _) = usesOf n input
+=======
   usesOf n (OrderLimit input _ _) = usesOf n input
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  usesOf n (OrderLimit input _ _) = usesOf n input
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  usesOf n (OrderLimit input _ _) = usesOf n input
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  usesOf n (OrderLimit input _ _) = usesOf n input
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   usesOf n (FacetUnion a b rest _) = addUses (usesOf n a) (addUses (usesOf n b) (armsUses n rest))
   usesOf n (Fix base recursive _) = addUses (usesOf n base) (manyIfUsed (usesOf (S n) recursive))
   usesOf n (Let bound body _) = addUses (usesOf n bound) (usesOf (S n) body)
@@ -841,6 +1396,23 @@ letUses body = usesOf Z body
 mutual
   ||| A result's type: a flat heading and, per nested relation, its name, its cardinality and its own result type.
   public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  data OutTy : Type where
+    OutNode : Heading -> List OutChild -> OutTy
+
+  public export
+  data OutChild : Type where
+    MkOutChild : (childName : String) -> Cardinality -> OutTy -> OutChild
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   data OutTy : (0 r : Roster) -> Type where
     OutNode : (Heading r) -> List (OutChild r) -> (OutTy r)
 
@@ -852,13 +1424,47 @@ mutual
 public export
 data ColOrder : (Heading r) -> Type where
   MkColOrder : {tp : (ScalarTy r)} -> ColIx {r} h tp -> Direction -> ColOrder h
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The order a result leaves the database in: its result key ascending (the canonical order; the key is the analysis'
 ||| to find), or the columns its author stated, completed by the result key so ties never decide a position.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data ResultOrder : Type where
+  ByResultKey : ResultOrder
+  ByColumns : List (Nat, Direction) -> ResultOrder
+=======
 data ResultOrder : (Heading r) -> Type where
   ByResultKey : ResultOrder h
   ByColumns : NonEmpty (ColOrder h) -> ResultOrder h
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+data ResultOrder : (Heading r) -> Type where
+  ByResultKey : ResultOrder h
+  ByColumns : NonEmpty (ColOrder h) -> ResultOrder h
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data ResultOrder : (Heading r) -> Type where
+  ByResultKey : ResultOrder h
+  ByColumns : NonEmpty (ColOrder h) -> ResultOrder h
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+data ResultOrder : (Heading r) -> Type where
+  ByResultKey : ResultOrder h
+  ByColumns : NonEmpty (ColOrder h) -> ResultOrder h
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 mutual
   ||| A query in nested-relational normal form: one relation per nesting depth of its result type, each child a
@@ -866,12 +1472,39 @@ mutual
   ||| child is ordered by its canonical order (tie-broken by its key); a `One` child holds exactly one row per parent
   ||| row, which the builder proves.
   public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  data NestedPlan : List Heading -> List Heading -> OutTy -> Type where
+    MkNestedPlan : (root : Rel renv cenv h) -> ResultOrder -> Children renv (h :: cenv) cs
+                -> NestedPlan renv cenv (OutNode h cs)
+
+  public export
+  data Children : List Heading -> List Heading -> List OutChild -> Type where
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   data NestedPlan : List (Heading r) -> List (Heading r) -> (OutTy r) -> Type where
     MkNestedPlan : (root : Rel renv cenv h) -> ResultOrder h -> Children renv (h :: cenv) cs
                 -> NestedPlan renv cenv (OutNode h cs)
 
   public export
   data Children : List (Heading r) -> List (Heading r) -> List (OutChild r) -> Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     NoChildren : Children renv ctx []
     Child : (childName : String) -> (card : Cardinality) -> NestedPlan renv ctx t -> Children renv ctx cs
          -> Children renv ctx (MkOutChild childName card t :: cs)
@@ -883,6 +1516,26 @@ mutual
 ||| What an atom reads, for the closure: a catalogue relation (two occurrences of one relation have one identity), a
 ||| let-bound relation (identified by its environment position), a rows parameter, a constant relation or a call.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data AtomIdentity : Type where
+  OfRelation : QualName -> AtomIdentity
+  OfLet : Nat -> AtomIdentity
+  OfRows : String -> AtomIdentity
+  ||| A constant relation, by the canonical key of its rows (two equal constant relations are one), and how many rows
+  ||| it lists.
+  OfValues : (rowsKey : String) -> (rows : Nat) -> AtomIdentity
+  ||| A call, by its function and the canonical key of its arguments.
+  OfCall : (fn : String) -> (argsKey : String) -> AtomIdentity
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data AtomIdentity : (0 r : Roster) -> Type where
   OfRelation : QualName -> (AtomIdentity r)
   ||| A derived relation, by its name (two reads of one derived relation have one identity).
@@ -895,18 +1548,75 @@ data AtomIdentity : (0 r : Roster) -> Type where
   OfCall : (fn : String) -> List (NamedKey r) -> (AtomIdentity r)
   ||| A set-returning builtin's rows, by its atom's place in its region: two builtins are never one atom.
   OfBuiltin : (atom : Nat) -> (AtomIdentity r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| One atom of a region view: its identity, its arity and its declared keys (attribute positions; none for an atom
 ||| that declares none).
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+record ViewAtom where
+  constructor MkViewAtom
+  identity : AtomIdentity
+=======
 record ViewAtom (0 r : Roster) where
   constructor MkViewAtom
   identity : (AtomIdentity r)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+record ViewAtom (0 r : Roster) where
+  constructor MkViewAtom
+  identity : (AtomIdentity r)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+record ViewAtom (0 r : Roster) where
+  constructor MkViewAtom
+  identity : (AtomIdentity r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+record ViewAtom (0 r : Roster) where
+  constructor MkViewAtom
+  identity : (AtomIdentity r)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   arity : Nat
   declaredKeys : List (NonEmpty Nat)
 
 ||| A scalar term of a region as the closure reads it. `ViewSlot atom col`: attribute `col` of the region's atom
 ||| `atom` (0-based in the rule's order); `ViewOuter row col`: an attribute of correlation row `row` (fixed for one
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| evaluation of the region); `ViewApp` an immutable application by its canonical function key; every other term is
+||| opaque, identified by its canonical key (`ViewOpaque`), so equal opaque terms still meet in one class.
+public export
+data ViewTerm : Type where
+  ViewSlot : (atom : Nat) -> (col : Nat) -> ViewTerm
+  ViewOuter : (row : Nat) -> (col : Nat) -> ViewTerm
+  ||| A literal by its key, and whether that key is its value's class (`litKeyCanonical`).
+  ViewConst : (constKey : String) -> (canonical : Bool) -> ViewTerm
+  ViewParam : (name : String) -> (tyKey : String) -> ViewTerm
+  ViewClaim : (claims : String) -> (field : String) -> ViewTerm
+  ViewApp : (fn : String) -> List ViewTerm -> ViewTerm
+  ViewOpaque : (key : String) -> ViewTerm
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| evaluation of the region); `ViewApp` an application of an immutable function congruent under `=`, by its function
 ||| and its arguments' views; every other term is opaque, by its key (`ViewOpaque`), so equal opaque terms still meet
 ||| in one class.
@@ -964,10 +1674,54 @@ Eq (ViewTerm r) where
 export
 Ord (ViewTerm r) where
   compare = viewCompare
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A match region as the closure reads it: its atoms, the equalities its selection states (each conjunct, nested conjunctions flattened,
 ||| that is an equality of two terms of one type), and the terms its head mentions.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+record RegionView where
+  constructor MkRegionView
+  viewAtoms : List ViewAtom
+  equalities : List (ViewTerm, ViewTerm)
+  mentioned : List ViewTerm
+
+viewAtom : Atom renv cenv h -> ViewAtom
+viewAtom (AtomRel (MkRelRef q hd ks)) = MkViewAtom (OfRelation q) (length (attributes hd)) (neToList ks)
+viewAtom (AtomLet hd ix) = MkViewAtom (OfLet (letPos ix)) (length (attributes hd)) []
+viewAtom (AtomRows p hd) = MkViewAtom (OfRows p) (length (attributes hd)) []
+viewAtom (AtomValues hd rows) =
+  MkViewAtom (OfValues (fastConcat (map (literalsKey . litRowLiterals) rows)) (length rows)) (length (attributes hd)) []
+viewAtom (AtomCall fn hd args) = MkViewAtom (OfCall fn (namedArgsKey args)) (length (attributes hd)) []
+
+viewAtoms : Atoms renv cenv out -> List ViewAtom
+viewAtoms atoms = reverse (go atoms)
+  where
+    go : Atoms renv cenv o -> List ViewAtom
+    go AtomsNil = []
+    go (AtomsSnoc rest a) = viewAtom a :: go rest
+
+-- Rows below n are the region's atoms (row n - 1 - i is atom i); rows at n and above are correlation rows.
+viewCol : (n : Nat) -> Nat -> Nat -> ViewTerm
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 record RegionView (0 r : Roster) where
   constructor MkRegionView
   viewAtoms : List (ViewAtom r)
@@ -996,10 +1750,61 @@ viewAtoms atoms = reverse (go atoms)
 
 -- Rows below n are the region's atoms (row n - 1 - i is atom i); rows at n and above are correlation rows.
 viewCol : (n : Nat) -> Nat -> Nat -> (ViewTerm r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 viewCol n row col = if row < n then ViewSlot (minus (minus n row) 1) col else ViewOuter (minus row n) col
 
 mutual
   export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  viewTerm : (n : Nat) -> Expr ctx tp -> ViewTerm
+  viewTerm n (ECol r c) = viewCol n (rowPos r) (colPos c)
+  viewTerm _ (ELit t v) = ViewConst (litKey t v) (litKeyCanonical t v)
+  viewTerm _ (EParam nm t) = ViewParam nm (scalarTyKey t)
+  viewTerm _ (EClaim c f _) = ViewClaim c f
+  -- Congruence closure relates an application by its arguments only where the function is immutable and congruent
+  -- under `=` (Registry.fnCongruence): `a = b` says nothing of `a::text` and `b::text` when a is 1.0 and b 1.00.
+  viewTerm n e@(EApply f as) = case (fnVolatility f, fnCongruence f) of
+    (Immutable, Congruent) => ViewApp (fnKey f) (viewArgs n as)
+    _ => ViewOpaque (exprKey e)
+  viewTerm _ e = ViewOpaque (exprKey e)
+
+  viewArgs : (n : Nat) -> Args ctx ts -> List ViewTerm
+  viewArgs _ ArgNil = []
+  viewArgs n (ArgCons x xs) = viewTerm n x :: viewArgs n xs
+
+-- An equality conjunct: the registry's `=` at one type.
+isEquality : ScalarFn -> Bool
+isEquality (FnCompare CmpEq _) = True
+isEquality _ = False
+
+equalityOf : (n : Nat) -> Expr ctx tp -> Lookup (ViewTerm, ViewTerm)
+equalityOf n (EApply f as) = if isEquality f
+  then (case viewArgs n as of
+          [a, b] => Found (a, b)
+          _ => Missing)
+  else Missing
+equalityOf _ _ = Missing
+
+equalitiesOf : (n : Nat) -> List (Expr ctx TyBool) -> List (ViewTerm, ViewTerm)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   viewTerm : (n : Nat) -> Expr {r} ctx tp -> (ViewTerm r)
   viewTerm n (ECol r c) = viewCol n (rowPos r) (colPos c)
   viewTerm _ (ELit t v) = ViewConst (litIdentity t v) t v
@@ -1053,6 +1858,16 @@ equalityOf n (EApply (FnCompare CmpEq _) (ArgCons a (ArgCons b ArgNil))) = Found
 equalityOf _ _ = Missing
 
 equalitiesOf : (n : Nat) -> List (Expr {r} ctx TyBool) -> List ((ViewTerm r), (ViewTerm r))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 equalitiesOf _ [] = []
 equalitiesOf n (c :: cs) = case equalityOf n c of
   Found eq => eq :: equalitiesOf n cs
@@ -1060,13 +1875,45 @@ equalitiesOf n (c :: cs) = case equalityOf n c of
 
 ||| The view terms of a projection's terms, in attribute order.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+projViewTerms : (n : Nat) -> Proj ctx fs -> List ViewTerm
+=======
 projViewTerms : (n : Nat) -> Proj {r} ctx fs -> List (ViewTerm r)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+projViewTerms : (n : Nat) -> Proj {r} ctx fs -> List (ViewTerm r)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+projViewTerms : (n : Nat) -> Proj {r} ctx fs -> List (ViewTerm r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+projViewTerms : (n : Nat) -> Proj {r} ctx fs -> List (ViewTerm r)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 projViewTerms _ ProjNil = []
 projViewTerms n (ProjCons e rest) = viewTerm n e :: projViewTerms n rest
 
 ||| The region view of a match region's parts (the closure's input).
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+regionView : Atoms renv cenv out -> List (Expr out TyBool) -> Proj out fs -> RegionView
+=======
 regionView : Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> (RegionView r)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+regionView : Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> (RegionView r)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+regionView : Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> (RegionView r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+regionView : Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> (RegionView r)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 regionView atoms sel p =
   let n = atomsCount atoms in
   MkRegionView (viewAtoms atoms) (equalitiesOf n (concatMap conjuncts sel)) (projViewTerms n p)
@@ -1077,38 +1924,135 @@ regionView atoms sel p =
 
 thinAtom : Thin c c' -> Atom renv c h -> Atom renv c' h
 thinAtom _ (AtomRel ref) = AtomRel ref
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 thinAtom _ (AtomDerived ref) = AtomDerived ref
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+thinAtom _ (AtomDerived ref) = AtomDerived ref
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+thinAtom _ (AtomDerived ref) = AtomDerived ref
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+thinAtom _ (AtomDerived ref) = AtomDerived ref
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 thinAtom _ (AtomLet hd ix) = AtomLet hd ix
 thinAtom _ (AtomRows p hd) = AtomRows p hd
 thinAtom _ (AtomValues hd rows) = AtomValues hd rows
 thinAtom t (AtomCall fn hd args) = AtomCall fn hd (thinNamed t args)
 
 -- A region's atoms moved to a larger correlation context, with the thinning lifted over the region's own rows.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data ThinnedAtoms : List Heading -> List Heading -> List Heading -> Type where
+=======
 data ThinnedAtoms : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+data ThinnedAtoms : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data ThinnedAtoms : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+data ThinnedAtoms : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   MkThinnedAtoms : Atoms renv c' out' -> Thin out out' -> ThinnedAtoms renv c' out
 
 thinAtoms : Thin c c' -> Atoms renv c out -> ThinnedAtoms renv c' out
 thinAtoms t AtomsNil = MkThinnedAtoms AtomsNil t
 thinAtoms t (AtomsSnoc rest a) = case thinAtoms t rest of
   MkThinnedAtoms rest' tl => MkThinnedAtoms (AtomsSnoc rest' (thinAtom t a)) (Keep tl)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 thinAtoms t (AtomsBuiltin rest b hd) = case thinAtoms t rest of
   MkThinnedAtoms rest' tl => MkThinnedAtoms (AtomsBuiltin rest' (thinBuiltin tl b) hd) (Keep tl)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+thinAtoms t (AtomsBuiltin rest b hd) = case thinAtoms t rest of
+  MkThinnedAtoms rest' tl => MkThinnedAtoms (AtomsBuiltin rest' (thinBuiltin tl b) hd) (Keep tl)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+thinAtoms t (AtomsBuiltin rest b hd) = case thinAtoms t rest of
+  MkThinnedAtoms rest' tl => MkThinnedAtoms (AtomsBuiltin rest' (thinBuiltin tl b) hd) (Keep tl)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+thinAtoms t (AtomsBuiltin rest b hd) = case thinAtoms t rest of
+  MkThinnedAtoms rest' tl => MkThinnedAtoms (AtomsBuiltin rest' (thinBuiltin tl b) hd) (Keep tl)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 thinGrouping : Thin xs ys -> Grouping xs fs -> Grouping ys fs
 thinGrouping _ GroupNil = GroupNil
 thinGrouping t (GroupKey e rest) = GroupKey (thinExpr t e) (thinGrouping t rest)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+thinGrouping t (GroupAgg fn (MkAnyExpr tp e) rest) = GroupAgg fn (MkAnyExpr tp (thinExpr t e)) (thinGrouping t rest)
+=======
 thinGrouping t (GroupAgg fn e ty rest) = GroupAgg fn (thinExpr t e) ty (thinGrouping t rest)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+thinGrouping t (GroupAgg fn e ty rest) = GroupAgg fn (thinExpr t e) ty (thinGrouping t rest)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+thinGrouping t (GroupAgg fn e ty rest) = GroupAgg fn (thinExpr t e) ty (thinGrouping t rest)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+thinGrouping t (GroupAgg fn e ty rest) = GroupAgg fn (thinExpr t e) ty (thinGrouping t rest)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 thinOrder : Thin xs ys -> OrderBy xs -> OrderBy ys
 thinOrder t (MkOrderBy k ks) = MkOrderBy (thinKey k) (map thinKey ks)
   where
     thinKey : OrderKey xs -> OrderKey ys
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    thinKey (MkOrderKey (MkAnyExpr tp e) d) = MkOrderKey (MkAnyExpr tp (thinExpr t e)) d
+=======
     thinKey (MkOrderKey e d) = MkOrderKey (thinExpr t e) d
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    thinKey (MkOrderKey e d) = MkOrderKey (thinExpr t e) d
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    thinKey (MkOrderKey e d) = MkOrderKey (thinExpr t e) d
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    thinKey (MkOrderKey e d) = MkOrderKey (thinExpr t e) d
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 thinLimit : Thin xs ys -> Limit xs -> Limit ys
 thinLimit _ Unlimited = Unlimited
 thinLimit t (LimitTo e) = LimitTo (thinExpr t e)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+thinDOut : Thin c c' -> DOut k c l r h -> DOut k c' l r h
+thinDOut _ SemiOut = SemiOut
+thinDOut _ AntiOut = AntiOut
+thinDOut t (InnerOut hd p) = InnerOut hd (thinProj (Keep (Keep t)) p)
+thinDOut t (OneOut hd p) = OneOut hd (thinProj (Keep (Keep t)) p)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 thinSpec : Thin xs ys -> OrderSpec xs h -> OrderSpec ys h
 thinSpec t (ExactOrder o lim) = ExactOrder (thinOrder (Keep t) o) (thinLimit t lim)
 thinSpec t (NearestFirst o n) = NearestFirst (thinOrder (Keep t) o) (thinExpr t n)
@@ -1118,6 +2062,16 @@ thinDOut _ SemiOut = SemiOut
 thinDOut _ AntiOut = AntiOut
 thinDOut t (InnerOut hd p) = InnerOut hd (thinProj (Keep (Keep t)) p)
 thinDOut t (MarkOut hd p) = MarkOut hd (thinProj (Keep (Keep t)) p)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 mutual
   ||| A term moved to a larger correlation context (masks recomputed).
@@ -1126,7 +2080,23 @@ mutual
   thinRel t (Join hd atoms sel p sb _) = case thinAtoms t atoms of
     MkThinnedAtoms atoms' tl => mkJoin hd atoms' (thinList tl sel) (thinProj tl p) sb
   thinRel t (GroupBy hd input g _) = mkGroupBy hd (thinRel t input) (thinGrouping (Keep t) g)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  thinRel t (OrderLimit md input o lim _) = mkOrderLimit md (thinRel t input) (thinOrder (Keep t) o) (thinLimit t lim)
+=======
   thinRel t (OrderLimit input spec _) = mkOrderLimit (thinRel t input) (thinSpec t spec)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  thinRel t (OrderLimit input spec _) = mkOrderLimit (thinRel t input) (thinSpec t spec)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  thinRel t (OrderLimit input spec _) = mkOrderLimit (thinRel t input) (thinSpec t spec)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  thinRel t (OrderLimit input spec _) = mkOrderLimit (thinRel t input) (thinSpec t spec)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   thinRel t (FacetUnion a b rest _) = mkFacetUnion (thinRel t a) (thinRel t b) (thinRels t rest)
   thinRel t (Fix base arm _) = mkFix (thinRel t base) (thinRel t arm)
   thinRel t (Let bound body _) = mkLet (thinRel t bound) (thinRel t body)
@@ -1137,11 +2107,44 @@ mutual
   thinRels t (r :: rs) = thinRel t r :: thinRels t rs
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data StrongRelR : List Heading -> List Heading -> Heading -> Type where
+=======
 data StrongRelR : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+data StrongRelR : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data StrongRelR : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+data StrongRelR : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   StrongRel : Rel renv c h -> StrongRelR renv c h
   ||| The term reads a correlation row the smaller context lacks.
   RelReadsDropped : StrongRelR renv c h
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data StrongAtomR : List Heading -> List Heading -> Heading -> Type where
+  StrongAtom : Atom renv c h -> StrongAtomR renv c h
+  AtomReadsDropped : StrongAtomR renv c h
+
+strengthenAtom : Thin c c' -> Atom renv c' h -> StrongAtomR renv c h
+strengthenAtom _ (AtomRel ref) = StrongAtom (AtomRel ref)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data StrongAtomR : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
   StrongAtom : Atom renv c h -> StrongAtomR renv c h
   AtomReadsDropped : StrongAtomR renv c h
@@ -1149,6 +2152,16 @@ data StrongAtomR : List (Heading r) -> List (Heading r) -> (Heading r) -> Type w
 strengthenAtom : Narrowing c c' -> Atom renv c' h -> StrongAtomR renv c h
 strengthenAtom _ (AtomRel ref) = StrongAtom (AtomRel ref)
 strengthenAtom _ (AtomDerived ref) = StrongAtom (AtomDerived ref)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 strengthenAtom _ (AtomLet hd ix) = StrongAtom (AtomLet hd ix)
 strengthenAtom _ (AtomRows p hd) = StrongAtom (AtomRows p hd)
 strengthenAtom _ (AtomValues hd rows) = StrongAtom (AtomValues hd rows)
@@ -1157,6 +2170,32 @@ strengthenAtom t (AtomCall fn hd args) = case strengthenNamed t args of
   NamedReadDropped => AtomReadsDropped
 
 -- A region's atoms moved to a smaller correlation context: the thinning lifted over the region's own rows.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data StrongAtomsR : List Heading -> List Heading -> List Heading -> Type where
+  StrongAtoms : Atoms renv c out -> Thin out out' -> StrongAtomsR renv c out'
+  AtomsReadDropped : StrongAtomsR renv c out'
+
+strengthenAtoms : Thin c c' -> Atoms renv c' out' -> StrongAtomsR renv c out'
+strengthenAtoms t AtomsNil = StrongAtoms AtomsNil t
+strengthenAtoms t (AtomsSnoc rest a) = case (strengthenAtoms t rest, strengthenAtom t a) of
+  (StrongAtoms rest' tl, StrongAtom a') => StrongAtoms (AtomsSnoc rest' a') (Keep tl)
+  _ => AtomsReadDropped
+
+data StrongGroupingR : List Heading -> List Attribute -> Type where
+  StrongGrouping : Grouping xs fs -> StrongGroupingR xs fs
+  GroupingReadsDropped : StrongGroupingR xs fs
+
+strengthenGrouping : Thin xs ys -> Grouping ys fs -> StrongGroupingR xs fs
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data StrongAtomsR : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
   StrongAtoms : Atoms renv c out -> Narrowing out out' -> StrongAtomsR renv c out'
   AtomsReadDropped : StrongAtomsR renv c out'
@@ -1177,10 +2216,40 @@ data StrongGroupingR : List (Heading r) -> List (Attribute r) -> Type where
   GroupingReadsDropped : StrongGroupingR xs fs
 
 strengthenGrouping : Narrowing xs ys -> Grouping ys fs -> StrongGroupingR xs fs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 strengthenGrouping _ GroupNil = StrongGrouping GroupNil
 strengthenGrouping t (GroupKey e rest) = case (strengthenExpr t e, strengthenGrouping t rest) of
   (Strong e', StrongGrouping rest') => StrongGrouping (GroupKey e' rest')
   _ => GroupingReadsDropped
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+strengthenGrouping t (GroupAgg fn (MkAnyExpr tp e) rest) = case (strengthenExpr t e, strengthenGrouping t rest) of
+  (Strong e', StrongGrouping rest') => StrongGrouping (GroupAgg fn (MkAnyExpr tp e') rest')
+  _ => GroupingReadsDropped
+
+data StrongOrderR : List Heading -> Type where
+  StrongOrder : OrderBy xs -> StrongOrderR xs
+  OrderReadsDropped : StrongOrderR xs
+
+strengthenOrder : Thin xs ys -> OrderBy ys -> StrongOrderR xs
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 strengthenGrouping t (GroupAgg fn e ty rest) = case (strengthenExpr t e, strengthenGrouping t rest) of
   (Strong e', StrongGrouping rest') => StrongGrouping (GroupAgg fn e' ty rest')
   _ => GroupingReadsDropped
@@ -1190,13 +2259,43 @@ data StrongOrderR : List (Heading r) -> Type where
   OrderReadsDropped : StrongOrderR xs
 
 strengthenOrder : Narrowing xs ys -> OrderBy ys -> StrongOrderR xs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 strengthenOrder t (MkOrderBy k ks) = case (key k, keys ks) of
     (Found k', Found ks') => StrongOrder (MkOrderBy k' ks')
     _ => OrderReadsDropped
   where
     key : OrderKey ys -> Lookup (OrderKey xs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    key (MkOrderKey (MkAnyExpr tp e) d) = case strengthenExpr t e of
+      Strong e' => Found (MkOrderKey (MkAnyExpr tp e') d)
+=======
     key (MkOrderKey e d) = case strengthenExpr t e of
       Strong e' => Found (MkOrderKey e' d)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    key (MkOrderKey e d) = case strengthenExpr t e of
+      Strong e' => Found (MkOrderKey e' d)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    key (MkOrderKey e d) = case strengthenExpr t e of
+      Strong e' => Found (MkOrderKey e' d)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    key (MkOrderKey e d) = case strengthenExpr t e of
+      Strong e' => Found (MkOrderKey e' d)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       ReadsDropped => Missing
     keys : List (OrderKey ys) -> Lookup (List (OrderKey xs))
     keys [] = Found []
@@ -1204,16 +2303,72 @@ strengthenOrder t (MkOrderBy k ks) = case (key k, keys ks) of
       (Found x', Found rest') => Found (x' :: rest')
       _ => Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data StrongLimitR : List Heading -> Type where
+  StrongLimit : Limit xs -> StrongLimitR xs
+  LimitReadsDropped : StrongLimitR xs
+
+strengthenLimit : Thin xs ys -> Limit ys -> StrongLimitR xs
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data StrongLimitR : List (Heading r) -> Type where
   StrongLimit : Limit xs -> StrongLimitR xs
   LimitReadsDropped : StrongLimitR xs
 
 strengthenLimit : Narrowing xs ys -> Limit ys -> StrongLimitR xs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 strengthenLimit _ Unlimited = StrongLimit Unlimited
 strengthenLimit t (LimitTo e) = case strengthenExpr t e of
   Strong e' => StrongLimit (LimitTo e')
   ReadsDropped => LimitReadsDropped
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data StrongDOutR : DKind -> List Heading -> Heading -> Heading -> Heading -> Type where
+  StrongDOut : DOut k c l r h -> StrongDOutR k c l r h
+  DOutReadsDropped : StrongDOutR k c l r h
+
+strengthenDOut : Thin c c' -> DOut k c' l r h -> StrongDOutR k c l r h
+strengthenDOut _ SemiOut = StrongDOut SemiOut
+strengthenDOut _ AntiOut = StrongDOut AntiOut
+strengthenDOut t (InnerOut hd p) = case strengthenProj (Keep (Keep t)) p of
+  StrongProj p' => StrongDOut (InnerOut hd p')
+  ProjReadsDropped => DOutReadsDropped
+strengthenDOut t (OneOut hd p) = case strengthenProj (Keep (Keep t)) p of
+  StrongProj p' => StrongDOut (OneOut hd p')
+  ProjReadsDropped => DOutReadsDropped
+
+mutual
+  ||| A term moved to a smaller correlation context, when it reads only rows the thinning keeps (decorrelating a
+  ||| dependent join whose right side reads nothing of the left row is `strengthenRel (Drop ThinId) right`).
+  export
+  strengthenRel : Thin c c' -> Rel renv c' h -> StrongRelR renv c h
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data StrongSpecR : List (Heading r) -> (Heading r) -> Type where
   StrongSpec : OrderSpec xs h -> StrongSpecR xs h
   SpecReadsDropped : StrongSpecR xs h
@@ -1246,17 +2401,54 @@ mutual
   ||| `strengthenRel (Thinned (Drop ThinId)) right`).
   export
   strengthenRel : Narrowing c c' -> Rel renv c' h -> StrongRelR renv c h
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   strengthenRel t (Join hd atoms sel p sb _) = case strengthenAtoms t atoms of
     AtomsReadDropped => RelReadsDropped
     StrongAtoms atoms' tl => case (strengthenList tl sel, strengthenProj tl p) of
       (StrongList sel', StrongProj p') => StrongRel (mkJoin hd atoms' sel' p' sb)
       _ => RelReadsDropped
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  strengthenRel t (GroupBy hd input g _) = case (strengthenRel t input, strengthenGrouping (Keep t) g) of
+    (StrongRel input', StrongGrouping g') => StrongRel (mkGroupBy hd input' g')
+    _ => RelReadsDropped
+  strengthenRel t (OrderLimit md input o lim _) =
+    case (strengthenRel t input, strengthenOrder (Keep t) o, strengthenLimit t lim) of
+      (StrongRel input', StrongOrder o', StrongLimit lim') => StrongRel (mkOrderLimit md input' o' lim')
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   strengthenRel t (GroupBy hd input g _) = case (strengthenRel t input, strengthenGrouping (NKeep t) g) of
     (StrongRel input', StrongGrouping g') => StrongRel (mkGroupBy hd input' g')
     _ => RelReadsDropped
   strengthenRel t (OrderLimit input spec _) =
     case (strengthenRel t input, strengthenSpec t spec) of
       (StrongRel input', StrongSpec spec') => StrongRel (mkOrderLimit input' spec')
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       _ => RelReadsDropped
   strengthenRel t (FacetUnion a b rest _) = case (strengthenRel t a, strengthenRel t b, strengthenRels t rest) of
     (StrongRel a', StrongRel b', Found rest') => StrongRel (mkFacetUnion a' b' rest')
@@ -1268,11 +2460,37 @@ mutual
     (StrongRel bound', StrongRel body') => StrongRel (mkLet bound' body')
     _ => RelReadsDropped
   strengthenRel t (DJoin k left right out _) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    case (strengthenRel t left, strengthenRel (Keep t) right, strengthenDOut t out) of
+      (StrongRel left', StrongRel right', StrongDOut out') => StrongRel (mkDJoin k left' right' out')
+      _ => RelReadsDropped
+
+  strengthenRels : Thin c c' -> List (Rel renv c' h) -> Lookup (List (Rel renv c h))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     case (strengthenRel t left, strengthenRel (NKeep t) right, strengthenDOut t out) of
       (StrongRel left', StrongRel right', StrongDOut out') => StrongRel (mkDJoin k left' right' out')
       _ => RelReadsDropped
 
   strengthenRels : Narrowing c c' -> List (Rel renv c' h) -> Lookup (List (Rel renv c h))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   strengthenRels _ [] = Found []
   strengthenRels t (r :: rs) = case (strengthenRel t r, strengthenRels t rs) of
     (StrongRel r', Found rs') => Found (r' :: rs')
@@ -1294,15 +2512,66 @@ letUnthin t (MkLetIx p prf) = case unthinRow t (MkRowIx p prf) of
   Pre (MkRowIx p' prf') => Found (MkLetIx p' prf')
   NotInImage => Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+letsAtom : Thin r r' -> Atom r c h -> Atom r' c h
+letsAtom t (AtomLet hd ix) = AtomLet hd (letThin t ix)
+letsAtom _ (AtomRel ref) = AtomRel ref
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 letsAtom : Thin r r' -> Atom r c h -> Atom r' c h
 letsAtom t (AtomLet hd ix) = AtomLet hd (letThin t ix)
 letsAtom _ (AtomRel ref) = AtomRel ref
 letsAtom _ (AtomDerived ref) = AtomDerived ref
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 letsAtom _ (AtomRows p hd) = AtomRows p hd
 letsAtom _ (AtomValues hd rows) = AtomValues hd rows
 letsAtom _ (AtomCall fn hd args) = AtomCall fn hd args
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+letsAtoms : Thin r r' -> Atoms r c out -> Atoms r' c out
+letsAtoms _ AtomsNil = AtomsNil
+letsAtoms t (AtomsSnoc rest a) = AtomsSnoc (letsAtoms t rest) (letsAtom t a)
+
+mutual
+  ||| A term moved to a larger relation environment (weakening is `thinLets (Drop ThinId)`). Masks are unchanged:
+  ||| they are over the correlation context.
+  export
+  thinLets : Thin r r' -> Rel r c h -> Rel r' c h
+  thinLets t (Join hd atoms sel p sb m) = Join hd (letsAtoms t atoms) sel p sb m
+  thinLets t (GroupBy hd input g m) = GroupBy hd (thinLets t input) g m
+  thinLets t (OrderLimit md input o lim m) = OrderLimit md (thinLets t input) o lim m
+  thinLets t (FacetUnion a b rest m) = FacetUnion (thinLets t a) (thinLets t b) (thinLetsAll t rest) m
+  thinLets t (Fix base arm m) = Fix (thinLets t base) (thinLets (Keep t) arm) m
+  thinLets t (Let bound body m) = Let (thinLets t bound) (thinLets (Keep t) body) m
+  thinLets t (DJoin k left right out m) = DJoin k (thinLets t left) (thinLets t right) out m
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 letsAtoms : Thin r r' -> Atoms r c out -> Atoms r' c out
 letsAtoms _ AtomsNil = AtomsNil
@@ -1354,11 +2623,32 @@ mutual
   thinLets t (DJoin k left right out m) =
     DJoin k (thinLets t left) (thinLets t right) out
       (moved m (rewrite thinLetsMask t left in rewrite thinLetsMask t right in Refl))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   thinLetsAll : Thin r r' -> List (Rel r c h) -> List (Rel r' c h)
   thinLetsAll _ [] = []
   thinLetsAll t (x :: xs) = thinLets t x :: thinLetsAll t xs
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   0 thinLetsMask : (t : Thin r r') -> (q : Rel r c h) -> relMask (thinLets t q) = relMask q
   thinLetsMask t (Join _ _ _ _ _ (MkMaskOf _ _)) = Refl
   thinLetsMask t (GroupBy _ _ _ (MkMaskOf _ _)) = Refl
@@ -1372,10 +2662,31 @@ mutual
   thinLetsAllMask _ [] = Refl
   thinLetsAllMask t (q :: qs) = rewrite thinLetsMask t q in rewrite thinLetsAllMask t qs in Refl
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 weakenLets : Rel renv cenv h -> Rel (l :: renv) cenv h
 weakenLets = thinLets (Drop ThinId)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ------------------------------------------------------------------------------------------------------------------------
 -- Instantiation: a callee's term placed into its reader (rows, parameters, relation parameters and lets)
 ------------------------------------------------------------------------------------------------------------------------
@@ -1543,13 +2854,38 @@ export
 instDOut : Subst c c' -> ParamSub c' -> DOut k c l rh h -> DOut k c' l rh h
 instDOut s ps = iDOut s (given {renv' = []} ps NoRows)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 unletsAtom : Thin r r' -> Atom r' c h -> Lookup (Atom r c h)
 unletsAtom t (AtomLet hd ix) = case letUnthin t ix of
   Found ix' => Found (AtomLet hd ix')
   Missing => Missing
 unletsAtom _ (AtomRel ref) = Found (AtomRel ref)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 unletsAtom _ (AtomDerived ref) = Found (AtomDerived ref)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+unletsAtom _ (AtomDerived ref) = Found (AtomDerived ref)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+unletsAtom _ (AtomDerived ref) = Found (AtomDerived ref)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+unletsAtom _ (AtomDerived ref) = Found (AtomDerived ref)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 unletsAtom _ (AtomRows p hd) = Found (AtomRows p hd)
 unletsAtom _ (AtomValues hd rows) = Found (AtomValues hd rows)
 unletsAtom _ (AtomCall fn hd args) = Found (AtomCall fn hd args)
@@ -1560,11 +2896,56 @@ unletsAtoms _ AtomsNil = Found AtomsNil
 unletsAtoms t (AtomsSnoc rest a) = case (unletsAtoms t rest, unletsAtom t a) of
   (Found rest', Found a') => Found (AtomsSnoc rest' a')
   _ => Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 unletsAtoms t (AtomsBuiltin rest b hd) = mapLookup (\rest' => AtomsBuiltin rest' b hd) (unletsAtoms t rest)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+unletsAtoms t (AtomsBuiltin rest b hd) = mapLookup (\rest' => AtomsBuiltin rest' b hd) (unletsAtoms t rest)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+unletsAtoms t (AtomsBuiltin rest b hd) = mapLookup (\rest' => AtomsBuiltin rest' b hd) (unletsAtoms t rest)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+unletsAtoms t (AtomsBuiltin rest b hd) = mapLookup (\rest' => AtomsBuiltin rest' b hd) (unletsAtoms t rest)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 mutual
   unlets : Thin r r' -> Rel r' c h -> Lookup (Rel r c h)
   unlets t (Join hd atoms sel p sb m) = case unletsAtoms t atoms of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    Found atoms' => Found (Join hd atoms' sel p sb m)
+    Missing => Missing
+  unlets t (GroupBy hd input g m) = case unlets t input of
+    Found input' => Found (GroupBy hd input' g m)
+    Missing => Missing
+  unlets t (OrderLimit md input o lim m) = case unlets t input of
+    Found input' => Found (OrderLimit md input' o lim m)
+    Missing => Missing
+  unlets t (FacetUnion a b rest m) = case (unlets t a, unlets t b, unletsAll t rest) of
+    (Found a', Found b', Found rest') => Found (FacetUnion a' b' rest' m)
+    _ => Missing
+  unlets t (Fix base arm m) = case (unlets t base, unlets (Keep t) arm) of
+    (Found base', Found arm') => Found (Fix base' arm' m)
+    _ => Missing
+  unlets t (Let bound body m) = case (unlets t bound, unlets (Keep t) body) of
+    (Found bound', Found body') => Found (Let bound' body' m)
+    _ => Missing
+  unlets t (DJoin k left right out m) = case (unlets t left, unlets t right) of
+    (Found left', Found right') => Found (DJoin k left' right' out m)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     Found atoms' => Found (mkJoin hd atoms' sel p sb)
     Missing => Missing
   unlets t (GroupBy hd input g m) = case unlets t input of
@@ -1584,6 +2965,16 @@ mutual
     _ => Missing
   unlets t (DJoin k left right out m) = case (unlets t left, unlets t right) of
     (Found left', Found right') => Found (mkDJoin k left' right' out)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     _ => Missing
 
   unletsAll : Thin r r' -> List (Rel r' c h) -> Lookup (List (Rel r c h))
@@ -1593,7 +2984,23 @@ mutual
     _ => Missing
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data DropLetR : List Heading -> List Heading -> Heading -> Type where
+=======
 data DropLetR : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+data DropLetR : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data DropLetR : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+data DropLetR : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Dropped : Rel renv cenv h -> DropLetR renv cenv h
   ReadsLet : DropLetR renv cenv h
 
@@ -1604,6 +3011,23 @@ dropLet body = case unlets (Drop ThinId) body of
   Found r => Dropped r
   Missing => ReadsLet
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| An atom that reads neither environment: it can stand at any depth of either.
+public export
+data ClosedAtom : Heading -> Type where
+  ClosedRel : RelRef h -> ClosedAtom h
+  ClosedRows : (param : String) -> (hd : Heading) -> ClosedAtom hd
+  ClosedValues : (hd : Heading) -> List (LitRow (attributes hd)) -> ClosedAtom hd
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A body under two lets, without the outer binding, when it never reads it: `let a = A in let b = B in y` is
 ||| `let b = (let a = A in B) in y` where y reads b alone.
 export
@@ -1657,6 +3081,16 @@ data ClosedAtom : (Heading r) -> Type where
   ClosedRel : RelRef h -> ClosedAtom h
   ClosedRows : (source : RowsSource) -> (hd : (Heading r)) -> ClosedAtom {r} hd
   ClosedValues : (hd : (Heading r)) -> List (LitRow {r} (attributes hd)) -> ClosedAtom hd
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 closedAtom : ClosedAtom h -> Atom renv cenv h
 closedAtom (ClosedRel ref) = AtomRel ref
@@ -1664,11 +3098,37 @@ closedAtom (ClosedRows p hd) = AtomRows p hd
 closedAtom (ClosedValues hd rows) = AtomValues hd rows
 
 -- A relation-environment substitution: position 0 (under some binders) replaced by a closed atom, the rest kept.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data LetSub : List Heading -> List Heading -> Type where
+  LetSubHere : ClosedAtom l -> LetSub (l :: r) r
+  LetSubUnder : LetSub r r' -> LetSub (x :: r) (x :: r')
+
+data LetTarget : List Heading -> List Heading -> Heading -> Type where
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data LetSub : List (Heading r) -> List (Heading r) -> Type where
   LetSubHere : ClosedAtom l -> LetSub (l :: r) r
   LetSubUnder : LetSub r r' -> LetSub (x :: r) (x :: r')
 
 data LetTarget : List (Heading r) -> List (Heading r) -> (Heading r) -> Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   StillLet : LetIx r' h -> LetTarget r' c h
   ByAtom : Atom r' c h -> LetTarget r' c h
 
@@ -1685,7 +3145,22 @@ letSubAtom s (AtomLet hd ix) = case letSubIx s ix of
   StillLet ix' => AtomLet hd ix'
   ByAtom a => a
 letSubAtom _ (AtomRel ref) = AtomRel ref
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 letSubAtom _ (AtomDerived ref) = AtomDerived ref
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+letSubAtom _ (AtomDerived ref) = AtomDerived ref
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+letSubAtom _ (AtomDerived ref) = AtomDerived ref
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+letSubAtom _ (AtomDerived ref) = AtomDerived ref
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 letSubAtom _ (AtomRows p hd) = AtomRows p hd
 letSubAtom _ (AtomValues hd rows) = AtomValues hd rows
 letSubAtom _ (AtomCall fn hd args) = AtomCall fn hd args
@@ -1693,6 +3168,27 @@ letSubAtom _ (AtomCall fn hd args) = AtomCall fn hd args
 letSubAtoms : LetSub r r' -> Atoms r c out -> Atoms r' c out
 letSubAtoms _ AtomsNil = AtomsNil
 letSubAtoms s (AtomsSnoc rest a) = AtomsSnoc (letSubAtoms s rest) (letSubAtom s a)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+
+mutual
+  letSubRel : LetSub r r' -> Rel r c h -> Rel r' c h
+  letSubRel s (Join hd atoms sel p sb m) = Join hd (letSubAtoms s atoms) sel p sb m
+  letSubRel s (GroupBy hd input g m) = GroupBy hd (letSubRel s input) g m
+  letSubRel s (OrderLimit md input o lim m) = OrderLimit md (letSubRel s input) o lim m
+  letSubRel s (FacetUnion a b rest m) = FacetUnion (letSubRel s a) (letSubRel s b) (letSubAll s rest) m
+  letSubRel s (Fix base arm m) = Fix (letSubRel s base) (letSubRel (LetSubUnder s) arm) m
+  letSubRel s (Let bound body m) = Let (letSubRel s bound) (letSubRel (LetSubUnder s) body) m
+  letSubRel s (DJoin k left right out m) = DJoin k (letSubRel s left) (letSubRel s right) out m
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 letSubAtoms s (AtomsBuiltin rest b hd) = AtomsBuiltin (letSubAtoms s rest) b hd
 
 mutual
@@ -1704,6 +3200,16 @@ mutual
   letSubRel s (Fix base arm _) = mkFix (letSubRel s base) (letSubRel (LetSubUnder s) arm)
   letSubRel s (Let bound body _) = mkLet (letSubRel s bound) (letSubRel (LetSubUnder s) body)
   letSubRel s (DJoin k left right out _) = mkDJoin k (letSubRel s left) (letSubRel s right) out
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   letSubAll : LetSub r r' -> List (Rel r c h) -> List (Rel r' c h)
   letSubAll _ [] = []
@@ -1715,6 +3221,17 @@ export
 replaceLetAtom : Rel (l :: renv) cenv h -> ClosedAtom l -> Rel renv cenv h
 replaceLetAtom body a = letSubRel (LetSubHere a) body
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 0 letSubRows : (s : LetSub r r') -> (q : Rel r c h) -> rowsOf (letSubRel s q) = rowsOf q
 letSubRows _ (Join _ _ _ _ _ _) = Refl
 letSubRows _ (GroupBy _ _ _ _) = Refl
@@ -1859,10 +3376,57 @@ mutual
   armsDigests [] acc = acc
   armsDigests (x :: xs) acc = armsDigests xs (common acc (headDigests x))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ------------------------------------------------------------------------------------------------------------------------
 -- Relations read
 ------------------------------------------------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+-- Each function puts its relations before an accumulator, in reading order (linear in the term's size).
+atomsRead : Atoms renv cenv out -> List QualName -> List QualName
+atomsRead AtomsNil acc = acc
+atomsRead (AtomsSnoc rest (AtomRel ref)) acc = atomsRead rest (relRefName ref :: acc)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+atomsRead (AtomsSnoc rest _) acc = atomsRead rest acc
+=======
+atomsRead (AtomsSnoc rest (AtomDerived ref)) acc = atomsRead rest (derivedRefName ref :: acc)
+atomsRead (AtomsSnoc rest _) acc = atomsRead rest acc
+atomsRead (AtomsBuiltin rest _ hd) acc = atomsRead rest acc
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+
+mutual
+  relationsReadOnto : Rel renv cenv h -> List QualName -> List QualName
+  relationsReadOnto (Join _ atoms _ _ _ _) acc = atomsRead atoms acc
+  relationsReadOnto (GroupBy _ input _ _) acc = relationsReadOnto input acc
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  relationsReadOnto (OrderLimit _ input _ _ _) acc = relationsReadOnto input acc
+=======
+  relationsReadOnto (OrderLimit input _ _) acc = relationsReadOnto input acc
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+  relationsReadOnto (FacetUnion a b rest _) acc = relationsReadOnto a (relationsReadOnto b (armsRead rest acc))
+  relationsReadOnto (Fix base arm _) acc = relationsReadOnto base (relationsReadOnto arm acc)
+  relationsReadOnto (Let bound body _) acc = relationsReadOnto bound (relationsReadOnto body acc)
+  relationsReadOnto (DJoin _ left right _ _) acc = relationsReadOnto left (relationsReadOnto right acc)
+
+  armsRead : List (Rel renv cenv h) -> List QualName -> List QualName
+  armsRead [] acc = acc
+  armsRead (a :: as) acc = relationsReadOnto a (armsRead as acc)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Which reads a walk of a term collects: every catalogue relation it reads (a table, a stored derived relation's
 ||| included, or a derived relation by its name), or only the derived relations it reads by their names (through their
 ||| definitions: no table holds their rows).
@@ -1890,11 +3454,37 @@ mutual
   armsRead : ReadsKept -> List (Rel renv cenv h) -> List QualName -> List QualName
   armsRead _ [] acc = acc
   armsRead k (a :: as) acc = relationsReadOnto k a (armsRead k as acc)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Every catalogue relation a term reads (base or derived), let-bound relations included, in reading order, repeats
 ||| kept.
 export
 relationsRead : Rel renv cenv h -> List QualName
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+relationsRead r = relationsReadOnto r []
+
+||| A term with its environments and heading, for lists of terms of different shapes.
+public export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+record SomeRel where
+  constructor MkSomeRel
+  someRenv : List Heading
+  someCenv : List Heading
+  someHeading : Heading
+=======
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 relationsRead r = relationsReadOnto EveryRead r []
 
 ||| The derived relations a term reads by their names, through their definitions (a stored one is read as its table,
@@ -1905,11 +3495,28 @@ derivedReadsByName r = relationsReadOnto ByDefinition r []
 
 ||| A term with its environments and heading, for lists of terms of different shapes.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 record SomeRel (0 r : Roster) where
   constructor MkSomeRel
   someRenv : List (Heading r)
   someCenv : List (Heading r)
   someHeading : (Heading r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   someRel : Rel someRenv someCenv someHeading
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1918,6 +3525,23 @@ record SomeRel (0 r : Roster) where
 
 ||| A heading as a value whose type is that heading (the indices of `Rel` are erased).
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data HeadingOf : Heading -> Type where
+  MkHeadingOf : (h : Heading) -> HeadingOf h
+
+export
+atomHeadingOf : Atom renv cenv h -> HeadingOf h
+atomHeadingOf (AtomRel (MkRelRef _ hd _)) = MkHeadingOf hd
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data HeadingOf : (Heading r) -> Type where
   MkHeadingOf : (h : (Heading r)) -> HeadingOf {r} h
 
@@ -1925,11 +3549,32 @@ export
 atomHeadingOf : Atom renv cenv h -> HeadingOf h
 atomHeadingOf (AtomRel (MkRelRef _ hd _ _)) = MkHeadingOf hd
 atomHeadingOf (AtomDerived (MkDerivedRef _ hd _)) = MkHeadingOf hd
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 atomHeadingOf (AtomLet hd _) = MkHeadingOf hd
 atomHeadingOf (AtomRows _ hd) = MkHeadingOf hd
 atomHeadingOf (AtomValues hd _) = MkHeadingOf hd
 atomHeadingOf (AtomCall _ hd _) = MkHeadingOf hd
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A builtin's heading, its function's.
 export
 builtinHeadingOf : Builtin ctx f -> HeadingOf (builtinHeading f)
@@ -1947,18 +3592,60 @@ namedRead (AtomRel (MkRelRef q hd _ _)) = Found (q, MkHeadingOf hd)
 namedRead (AtomDerived (MkDerivedRef q hd _)) = Found (q, MkHeadingOf hd)
 namedRead _ = Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 mutual
   ||| A term's heading, read from the node that states it.
   export
   headingOfRel : Rel renv cenv h -> HeadingOf h
   headingOfRel (Join hd _ _ _ _ _) = MkHeadingOf hd
   headingOfRel (GroupBy hd _ _ _) = MkHeadingOf hd
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  headingOfRel (OrderLimit _ input _ _ _) = headingOfRel input
+=======
   headingOfRel (OrderLimit input _ _) = headingOfRel input
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  headingOfRel (OrderLimit input _ _) = headingOfRel input
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  headingOfRel (OrderLimit input _ _) = headingOfRel input
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  headingOfRel (OrderLimit input _ _) = headingOfRel input
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   headingOfRel (FacetUnion a _ _ _) = headingOfRel a
   headingOfRel (Fix base _ _) = headingOfRel base
   headingOfRel (Let _ body _) = headingOfRel body
   headingOfRel (DJoin _ left _ out _) = doutHeading left out
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  doutHeading : Rel renv cenv l -> DOut k cenv l r h -> HeadingOf h
+  doutHeading left SemiOut = headingOfRel left
+  doutHeading left AntiOut = headingOfRel left
+  doutHeading _ (InnerOut hd _) = MkHeadingOf hd
+  doutHeading _ (OneOut hd _) = MkHeadingOf hd
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   doutHeading : Rel renv cenv l -> DOut k cenv l rh h -> HeadingOf h
   doutHeading left SemiOut = headingOfRel left
   doutHeading left AntiOut = headingOfRel left
@@ -2007,3 +3694,13 @@ nestedAdded p = nestedAddedOnto p []
 export
 relAdded : Rel renv cenv h -> List QualName
 relAdded r = addedOnto r []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

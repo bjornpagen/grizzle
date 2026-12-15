@@ -1,0 +1,5 @@
+<<<<<<< b2786255986217be40918c801099ad0c28f91159:compiler/test/lower/golden/constant-parent/shop.programs.json
+{"addProducts":["s__zn2jocw2eetxwhmdf4a4omnic3lnfwnintthqsy4xt52zodhbjaq"],"addReviews":["s__p3iaf62fa4gpg2epcyuzmqnmi6ajiuebyybdtldrst7fpwepcvza"],"addTags":["s__l35wyjolvmewwzucd2ia4onc6jnq4kpvy6hdxsbrjgmq7yd43ajq"],"products":["s__ezlgrk6zqxsgpxlpjesq7mett3gve655wju4itrlkhdfje24vava"],"reviewers":["s__azlwtzvkamqse42lhr6lpks3kf4hqctziawo57t7hncg4g5lt72a"],"reviewsOf":["s__wz5yks4t7lmjt2ts2rv6kfv7inqligpdwjhrkudg7d2mxih7nssa"]}
+=======
+{"addProducts":["s__bduwqclb4tyfm5nvh6xs7r7cdeks2ijarmli4pustefr4adqvvya"],"addReviews":["s__hqm6gwsgsqpyfqnhbazt3ugxeyar5srw75wg3mrqcgbdrn72p2jq"],"namesOf":["s__pt37oug6d4e236j23rjqsscbtpsmqgm2f42oknekvlvshyui5tgq"],"products":["s__ezlgrk6zqxsgpxlpjesq7mett3gve655wju4itrlkhdfje24vava"],"reviewers":["s__azlwtzvkamqse42lhr6lpks3kf4hqctziawo57t7hncg4g5lt72a"],"reviewsOf":["s__wz5yks4t7lmjt2ts2rv6kfv7inqligpdwjhrkudg7d2mxih7nssa"]}
+>>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86:compiler/lower/test/golden/derived-union/shop.programs.json

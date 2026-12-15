@@ -1,6 +1,6 @@
 /**
- * Every PostgreSQL assumption the compiler relies on (compiler/core Grizzle.PgAxiom, each axiom's `axiomTest`), probed
- * against stock PostgreSQL 19: the probes as the gate's build of compiler/core/test/grizzle-core-axioms prints them
+ * Every PostgreSQL assumption the compiler relies on (Grizzle.PgAxiom, each axiom's `axiomTest`), probed
+ * against stock PostgreSQL 19: the probes as the gate's build of grizzle-core-axioms prints them
  * (compiler/test/tests.list: built), each axiom on a fresh database, each probe of an axiom that states several on a
  * database of its own. A limit holds at its edge and fails past it with its SQLSTATE, a result returns its text, an
  * error fails with its SQLSTATE, and two sessions' statements each do what they state, blocking where they state they
@@ -73,8 +73,15 @@ interface Axiom {
 }
 
 /** The printer the Idris gate builds, run from the checkout under test. */
+<<<<<<< beeeb7d72d04ccf9300f0b8bf165022e1c31b3e2
 const printer = new URL("../../../compiler/test/build/tools/grizzle-core-axioms", import.meta.url)
 	.pathname
+=======
+const printer = new URL(
+	"../../../compiler/test/build/tools/core/grizzle-core-axioms",
+	import.meta.url
+).pathname
+>>>>>>> 6e62e0025493a6712eeb83c7b2fc5d1bc16ffe2d
 
 /** A member of a printed object: its text, number, items or object, or a failed read naming what is missing. */
 const memberOf = (value: Json, key: string): Json => {

@@ -3,9 +3,8 @@
 # text the TypeScript API writes for the same declarations, committed beside it (counterparts/<name>.desc.json, the
 # TypeScript writer's canonical text of the description beside its format and version, with no trailing newline).
 #
-# Usage: IDRIS2_PACKAGE_PATH=<packages> compiler/test/edsl/counterparts.sh <idris2>
-#   IDRIS2_PACKAGE_PATH  where grizzle-core, grizzle-ir and grizzle-edsl are built (this directory's src is the one
-#                        source dir; everything it imports comes from those packages)
+# Usage: IDRIS2_PATH=<compiler/build/ttc> compiler/test/edsl/counterparts.sh <idris2>
+#   Only the test sources live here. Imports come from the compiler the gate just built.
 #
 # No exit is silent: every step names itself (`step`), each command's output (Idris writes its errors to standard
 # output) is kept and shown when the step fails, and any other non-zero exit names the step it stopped in (the ERR
@@ -32,34 +31,30 @@ fail() {
 }
 
 step="running Counterpart.Main (the Idris API writing each counterpart's description)"
-if ! "$idris2" -p grizzle-core -p grizzle-ir -p grizzle-edsl --source-dir "$here/src" --build-dir "$work/build" \
+if ! "$idris2" --total --source-dir "$here/src" --build-dir "$work/build" \
 	--exec main "$here/src/Counterpart/Main.idr" > "$work/written" 2> "$work/written.err"; then
 	cat "$work/written.err" >> "$work/written"
 	fail "Idris could not build or run Counterpart.Main" "$work/written"
 fi
 
-# One line per counterpart, in Main's order.
-names=(qti)
-for i in "${!names[@]}"; do
-	name=${names[$i]}
-	step="comparing $name with counterparts/$name.desc.json"
-	[ -e "$here/counterparts/$name.desc.json" ] || fail "counterparts/$name.desc.json is missing"
-	sed -n "$((i + 1))p" "$work/written" | tr -d '\n' > "$work/$name"
-	[ -s "$work/$name" ] || fail "Counterpart.Main wrote no line $((i + 1)) for $name" "$work/written"
-	if ! cmp -s "$work/$name" "$here/counterparts/$name.desc.json"; then
-		diff <(tr ',' '\n' < "$here/counterparts/$name.desc.json") <(tr ',' '\n' < "$work/$name") | head -20 > "$work/$name.diff" || true
-		fail "$name's description is not the TypeScript writer's (committed, then the Idris API's)" "$work/$name.diff"
-	fi
-	echo "counterparts: $name byte-identical ($(wc -c < "$work/$name") bytes)"
-done
+# Counterpart.Main writes exactly one line. Compare the whole stream, including its terminator.
+step="comparing qti with counterparts/qti.desc.json"
+expected="$here/counterparts/qti.desc.json"
+[ -s "$expected" ] || fail "counterparts/qti.desc.json is missing or empty"
+{ cat "$expected"; printf '\n'; } > "$work/expected"
+if ! cmp -s "$work/written" "$work/expected"; then
+	diff <(tr ',' '\n' < "$work/expected") <(tr ',' '\n' < "$work/written") | head -20 > "$work/qti.diff" || true
+	fail "qti's description is not the TypeScript writer's (committed, then the Idris API's)" "$work/qti.diff"
+fi
+echo "counterparts: qti byte-identical ($(wc -c < "$expected") bytes)"
 
 # The compile-fail corpora beside the counterparts (compiler/test/negatives.sh requires every source of this directory
-# holding a `failing` block to be named here): each is type-checked against the same packages, and must build. idris2
+# holding a `failing` block to be named here): each is type-checked against the same compiler, and must build. idris2
 # exits 0 on an import it cannot find, so each module's binary is required too.
 checked=(Diagnostics.Edsl)
 for module in "${checked[@]}"; do
 	step="type-checking the compile-fail corpus $module"
-	if ! "$idris2" -p grizzle-core -p grizzle-ir -p grizzle-edsl --source-dir "$here/src" --build-dir "$work/build" \
+	if ! "$idris2" --total --source-dir "$here/src" --build-dir "$work/build" \
 		--check "$here/src/${module//.//}.idr" > "$work/$module.out" 2>&1; then
 		fail "Idris refused $module" "$work/$module.out"
 	fi

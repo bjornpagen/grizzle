@@ -5,6 +5,26 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
+
+%default total
+
+-- The logical IR of an update program (a write, or a load: one lowering). A program is a set of changes the builder
+-- puts in strata (statement order), each change a typed operation of one relation fed by one input relation; guards
+-- are relations under the input row (non-empty: the row passes); read-backs are nested plans over the state after
+-- every change. Every change's input and guards read the state before the call; the strata order only the statements.
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Name
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
@@ -18,11 +38,46 @@ import public Grizzle.Logical.Arm
 -- relation; guards are relations under the input row (non-empty: the row passes); read-backs are nested plans over the
 -- state after the last stratum. A stratum's changes' inputs and guards read the state the strata before it left (the
 -- state before the call, for the first), never a write of their own stratum.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Row predicates
 ------------------------------------------------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A predicate over one row of heading `checked`: a relation evaluated under that row (correlation row 0), which holds
+||| for the row exactly when it is non-empty. Scalar conditions are its selection; conditions over other relations are
+||| its atoms and dependent joins (semijoins, antijoins), and claims are its terms. The one form of a guard, a policy's
+||| rows and an access proof's predicate.
+public export
+record RowPred where
+  constructor MkRowPred
+  checked : Heading
+  predHeading : Heading
+  predBody : Rel [] [checked] predHeading
+
+||| Every catalogue relation a row predicate reads.
+export
+rowPredRelations : RowPred -> List QualName
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A predicate over one row of heading `checked`, its index: a relation evaluated under that row (correlation row 0),
 ||| which holds for the row exactly when it is non-empty. Scalar conditions are its selection; conditions over other
 ||| relations are its atoms and dependent joins (semijoins, antijoins), and claims are its terms. The one form of a guard,
@@ -37,6 +92,16 @@ record RowPred (checked : (Heading r)) where
 ||| Every catalogue relation a row predicate reads.
 export
 rowPredRelations : RowPred {r} h -> List QualName
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 rowPredRelations p = relationsRead (predBody p)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -58,6 +123,69 @@ data ChangeOp : Type where
   PutOp : ChangeOp
   UpdateOp : ChangeOp
   DeleteOp : ChangeOp
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+
+||| How each attribute of the changed relation is written from the input row (row 0): from a term over it, filled by
+||| the database (transaction time, a computed attribute, a position), or kept as stored (an update's unset
+||| attributes; a delete keeps every attribute but its key, which locates the row).
+public export
+data Assignment : List Heading -> List Attribute -> Type where
+  AssignNil : Assignment ctx []
+  AssignFrom : Expr ctx (attributeTy f) -> Assignment ctx fs -> Assignment ctx (f :: fs)
+  AssignFilled : Assignment ctx fs -> Assignment ctx (f :: fs)
+  AssignKept : Assignment ctx fs -> Assignment ctx (f :: fs)
+
+||| The attribute names an assignment writes from the input.
+export
+assignedNames : (fs : List Attribute) -> Assignment ctx fs -> List String
+assignedNames [] AssignNil = []
+assignedNames (f :: fs) (AssignFrom _ rest) = attributeName f :: assignedNames fs rest
+assignedNames (_ :: fs) (AssignFilled rest) = assignedNames fs rest
+assignedNames (_ :: fs) (AssignKept rest) = assignedNames fs rest
+
+||| One change: an operation on one relation, its input relation (each row one operation), the guards every input
+||| row must pass (else the call is refused), and the assignment of the relation's attributes from the input row.
+public export
+record Change where
+  constructor MkChange
+  op : ChangeOp
+  targetHeading : Heading
+  target : RelRef targetHeading
+  inputHeading : Heading
+  input : Rel [] [] inputHeading
+  guards : List RowPred
+  assignment : Assignment [inputHeading] (attributes targetHeading)
+
+||| Changes in statement order: each stratum's changes touch distinct relations and may run in any order among
+||| themselves; a stratum runs after every stratum before it (parents inserted before the rows that include them,
+||| children deleted before their parents), the order Logical.Build computes from the inclusion dependencies.
+public export
+record Stratum where
+  constructor MkStratum
+  firstChange : Change
+  laterChanges : List Change
+
+export
+stratumChanges : Stratum -> List Change
+stratumChanges (MkStratum c cs) = c :: cs
+
+||| A read-back: a named nested result over the state after every change.
+public export
+record ReadBack where
+  constructor MkReadBack
+  readName : String
+  readTy : OutTy
+  readPlan : NestedPlan [] [] readTy
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A delete of every row whose key leads with the input row (its attributes a proper lead of the key): every row
   ||| under one key of a lock group, as an erasable group's erase program deletes its members.
   DeleteUnderOp : ChangeOp
@@ -73,11 +201,11 @@ data ClockName : Type where
 ||| stamp's by its relation's layer and name and its column. Every name here is an author's the catalogue admitted.
 export
 clockKeyOf : ClockName -> Lookup ClockKey
-clockKeyOf (GroupClockName g) = case (identName (schemaText g.schema), identName g.name.userNameText) of
-  (IsIdentName l, IsIdentName n) => Found (GroupClockKey l n)
+clockKeyOf (GroupClockName g) = case (userName (schemaText g.schema), userName g.name) of
+  (IsUserName l, IsUserName n) => Found (GroupClockKey l n)
   _ => Missing
-clockKeyOf (ChildClockName r c) = case (identName (schemaText r.schema), identName r.name.userNameText, identName c) of
-  (IsIdentName l, IsIdentName n, IsIdentName cn) => Found (ColumnClockKey l n cn)
+clockKeyOf (ChildClockName r c) = case (userName (schemaText r.schema), userName r.name, userName c) of
+  (IsUserName l, IsUserName n, IsUserName cn) => Found (ColumnClockKey l n cn)
   _ => Missing
 
 ||| Where a stamp takes its value (Check.Schema.Stamp.stampFillOf): its clock's one head, at the value the row's `key`
@@ -155,7 +283,7 @@ stratumChanges (MkStratum c cs) = c :: cs
 public export
 record ReadBack (0 r : Roster) (0 ls : List (Heading r)) where
   constructor MkReadBack
-  readName : IdentName
+  readName : UserName
   readTy : (OutTy r)
   readPlan : NestedPlan {r} ls [] readTy
 
@@ -191,6 +319,16 @@ export
 letCount : Lets r ls -> Nat
 letCount NoLets = 0
 letCount (LetThen rest _ _ _ _) = S (letCount rest)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Whether the program is one call of a write function, or COPY into its rows parameters' tables then one call.
 public export
@@ -200,6 +338,24 @@ data ProgramMode : Type where
 
 ||| A scalar parameter, or a rows parameter (a load's COPY target).
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data ParamSpec : Type where
+  ScalarParam : (name : String) -> ScalarTy -> ParamSpec
+  RowsParam : (name : String) -> Heading -> ParamSpec
+
+||| An update program's logical IR.
+public export
+record WriteIR where
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data ParamSpec : (0 r : Roster) -> Type where
   ScalarParam : (name : String) -> (ScalarTy r) -> (ParamSpec r)
   RowsParam : (name : String) -> (Heading r) -> (ParamSpec r)
@@ -281,11 +437,38 @@ record ExpectedConflict (0 r : Roster) (0 w : Writer) where
 ||| An update program's logical IR.
 public export
 record WriteIR (0 r : Roster) where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   constructor MkWriteIR
   path : DeclPath
   ||| The program's node in the description it was built from (refusals of later passes point there).
   at : JsonPath
   mode : ProgramMode
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  params : List ParamSpec
+  strata : List Stratum
+  readBacks : List ReadBack
+
+export
+writeChanges : WriteIR -> List Change
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   params : List (ParamSpec r)
   ||| Its lets' headings, the latest first: the relation environment of every change.
   letEnv : List (Heading r)
@@ -296,6 +479,17 @@ record WriteIR (0 r : Roster) where
   ||| relation is no term of the empty context they are typed in, so a gate cannot read one). A call failing any is
   ||| refused NotPermitted before its lock is taken.
   gates : List (Expr {r} [] TyBool)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  ||| The relations the program declares it reads whole (Logical.Scan).
+  scans : DeclaredScans
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| The conflicts it answers as outcomes, never as refusals (every other conflict it can meet stays a refusal of its
   ||| own, its constraint named): each arm with the key or inclusion it answers and the changes that can meet it.
   ||| Who wrote it: what names its arms.
@@ -306,6 +500,16 @@ record WriteIR (0 r : Roster) where
 
 export
 writeChanges : (w : WriteIR r) -> List (Change r w.letEnv)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 writeChanges w = concatMap stratumChanges (strata w)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -323,6 +527,30 @@ data CountUse : Type where
 public export
 data WriteSite : Type where
   InsertSite : QualName -> WriteSite
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  InsertOrSelectSite : QualName -> (conflictKey : List String) -> WriteSite
+  PutSite : QualName -> (conflictKey : List String) -> (setCols : List String) -> WriteSite
+  UpdateSite : QualName -> (setCols : List String) -> CountUse -> WriteSite
+  DeleteSite : QualName -> CountUse -> WriteSite
+
+-- The primary key's attribute names, in the key's order (one pass over the heading, then the key's positions).
+keyNames : (h : Heading) -> RelRef h -> List String
+keyNames h ref = case relRefKeys ref of
+  MkNonEmpty pk _ => namesAt (neToList pk)
+  where
+    byPos : TotalMap Nat String
+    byPos = mapFromList (zip [0 .. length (attributes h)] (map attributeName (attributes h)))
+    namesAt : List Nat -> List String
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   InsertOrSelectSite : QualName -> (conflictKey : List AttrName) -> WriteSite
   PutSite : QualName -> (conflictKey : List AttrName) -> (setCols : List AttrName) -> WriteSite
   UpdateSite : QualName -> (setCols : List AttrName) -> CountUse -> WriteSite
@@ -336,6 +564,16 @@ keyNames h ref = case relRefKeys ref of
     byPos : TotalMap Nat AttrName
     byPos = mapFromList (zip [0 .. length (attributes h)] (map attributeName (attributes h)))
     namesAt : List Nat -> List AttrName
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     namesAt [] = []
     namesAt (p :: ps) = case lookupMap p byPos of
       Found n => n :: namesAt ps
@@ -343,11 +581,45 @@ keyNames h ref = case relRefKeys ref of
 
 -- The attributes a change writes: every non-key attribute it does not keep (from the input, or filled by the
 -- database), in one pass over the heading with the key's positions as a set.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+setNames : (fs : List Attribute) -> Assignment ctx fs -> List Nat -> List String
+=======
 setNames : (fs : List (Attribute r)) -> Assignment {r} ctx fs -> List Nat -> List AttrName
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+setNames : (fs : List (Attribute r)) -> Assignment {r} ctx fs -> List Nat -> List AttrName
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+setNames : (fs : List (Attribute r)) -> Assignment {r} ctx fs -> List Nat -> List AttrName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+setNames : (fs : List (Attribute r)) -> Assignment {r} ctx fs -> List Nat -> List AttrName
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 setNames fs asg key = go Z fs asg
   where
     keySet : TotalMap Nat ()
     keySet = mapFromList (map (\k => (k, ())) key)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    go : Nat -> (gs : List Attribute) -> Assignment ctx gs -> List String
+    go _ [] AssignNil = []
+    go i (f :: gs) (AssignFrom _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
+    go i (f :: gs) (AssignFilled rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
+    go i (_ :: gs) (AssignKept rest) = go (S i) gs rest
+
+primaryPositions : RelRef h -> List Nat
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     go : Nat -> (gs : List (Attribute r)) -> Assignment {r} ctx gs -> List AttrName
     go _ [] AssignNil = []
     go i (f :: gs) (AssignFrom _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
@@ -358,18 +630,68 @@ setNames fs asg key = go Z fs asg
     go i (_ :: gs) (AssignKept rest) = go (S i) gs rest
 
 primaryPositions : RelRef {r} h -> List Nat
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 primaryPositions ref = case relRefKeys ref of
   MkNonEmpty pk _ => neToList pk
 
 ||| The site of one change. A program states no count it returns (Desc has none), so every count is unused.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+siteOf : Change -> WriteSite
+=======
 siteOf : (Change r ls) -> WriteSite
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+siteOf : (Change r ls) -> WriteSite
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+siteOf : (Change r ls) -> WriteSite
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+siteOf : (Change r ls) -> WriteSite
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 siteOf (MkChange op th tref _ _ _ asg) = case op of
   InsertOp RefuseConflict => InsertSite (relRefName tref)
   InsertOp FirstWriterWins => InsertOrSelectSite (relRefName tref) (keyNames th tref)
   PutOp => PutSite (relRefName tref) (keyNames th tref) (setNames (attributes th) asg (primaryPositions tref))
   UpdateOp => UpdateSite (relRefName tref) (setNames (attributes th) asg (primaryPositions tref)) CountUnused
   DeleteOp => DeleteSite (relRefName tref) CountUnused
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+
+export
+writeSites : WriteIR -> List WriteSite
+writeSites w = map siteOf (writeChanges w)
+
+||| The relations a program reads before its changes: each change's input and guards.
+export
+writeReads : WriteIR -> List SomeRel
+writeReads w = concatMap reads (writeChanges w)
+  where
+    reads : Change -> List SomeRel
+    reads c = MkSomeRel [] [] (inputHeading c) (input c)
+           :: map (\g => MkSomeRel [] [checked g] (predHeading g) (predBody g)) (guards c)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   DeleteUnderOp => DeleteSite (relRefName tref) CountUnused
 
 export
@@ -395,3 +717,13 @@ writeAdded w =
              ++ concatMap (\c => relAdded (input c) ++ concatMap (\g => relAdded (predBody g)) (guards c)) (writeChanges w) in
   filter (\q => elem q read) (map (\c => relRefName (target c)) (writeChanges w))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

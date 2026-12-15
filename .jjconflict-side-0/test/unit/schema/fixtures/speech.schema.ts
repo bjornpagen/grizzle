@@ -166,7 +166,11 @@ export const Speak = den.task("Speak", {
 	retry: den.once,
 	waits: den.untilSettled,
 	due: () => den.dueWhenSpawned,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+	commit: den.commitsThrough(spokenOf, () => [])
+=======
 	commit: den.commitsThrough(spokenOf, () => [], {})
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 })
 
 /** ReadBack: one recorded sentence read back inside the deployment as a student plays it. */

@@ -85,7 +85,18 @@ export
 record SetWiseCheck (s : CheckedSchema) where
   constructor MkSetWiseCheck
   path : Decl (envOf s) KConstraint
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
   law : SetWiseLaw
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  law : SetWiseLaw
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  law : SetWiseLaw
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   child : Decl (envOf s) KRelation
   childRows : CheckRows s child
   parent : Decl (envOf s) KRelation
@@ -97,11 +108,26 @@ export
 checkPath : SetWiseCheck s -> Decl (envOf s) KConstraint
 checkPath = (.path)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Which of its constraint's set-wise laws the check is.
 export
 checkLaw : SetWiseCheck s -> SetWiseLaw
 checkLaw = (.law)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 checkChild : SetWiseCheck s -> Decl (envOf s) KRelation
 checkChild = (.child)
@@ -146,11 +172,25 @@ ice f = Internal (MkIce InLogicalSetWise f)
 -- A relation's column the checker named: a name the checker resolved in the relation's heading, so a miss is an
 -- internal error.
 columnNamed : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> String -> Outcome (Column s r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 columnNamed s r n = case identName n of
   IsIdentName u => case column s r u of
     Found c => Done c
     Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (declName (envOf s) r))))
   NotIdentName _ => ice (Unadmitted (AdmittedName (SubjectRelation (declName (envOf s) r))))
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+columnNamed s r n = case userName n of
+  IsUserName u => case column s r u of
+    Found c => Done c
+    Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (declName (envOf s) r))))
+  NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectRelation (declName (envOf s) r))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 neOutcome : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
 neOutcome f (MkNonEmpty x xs) = andThen (f x) (\y => mapOutcome (MkNonEmpty y) (gatherAll f xs))
@@ -172,7 +212,19 @@ fromSetWise : (s : CheckedSchema) -> (k : Decl (envOf s) KConstraint) -> (c, p :
 fromSetWise s k c p sw =
   andThen (neOutcome readPair sw.columns) (\pairs =>
   andThen (rowsOf s c sw.childRows) (\cr =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  mapOutcome (\pr => MkSetWiseCheck k c cr p pr pairs (obligationOf sw.probes)) (rowsOf s p sw.parentRows)))
+=======
   mapOutcome (\pr => MkSetWiseCheck k sw.law c cr p pr pairs (obligationOf sw.probes)) (rowsOf s p sw.parentRows)))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  mapOutcome (\pr => MkSetWiseCheck k sw.law c cr p pr pairs (obligationOf sw.probes)) (rowsOf s p sw.parentRows)))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  mapOutcome (\pr => MkSetWiseCheck k sw.law c cr p pr pairs (obligationOf sw.probes)) (rowsOf s p sw.parentRows)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     -- a pair the checker named, as the columns of the sides' relations, each with its reading
     readPair : PairedAttributes -> Outcome (ReadPair s c p)
@@ -183,7 +235,19 @@ fromSetWise s k c p sw =
 ||| sides. The one check setWiseChecks holds for it, and the one the catalogue's constraint facts read off its declaration.
 export
 atCommitCheck : ResolvedInclusion s -> SetWiseCheck s
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+atCommitCheck i = MkSetWiseCheck (nativePath i) (nativeChild i) EveryRow (nativeParent i) EveryRow
+=======
 atCommitCheck i = MkSetWiseCheck (nativePath i) SoleLaw (nativeChild i) EveryRow (nativeParent i) EveryRow
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+atCommitCheck i = MkSetWiseCheck (nativePath i) SoleLaw (nativeChild i) EveryRow (nativeParent i) EveryRow
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+atCommitCheck i = MkSetWiseCheck (nativePath i) SoleLaw (nativeChild i) EveryRow (nativeParent i) EveryRow
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                    (neMap (\pr => MkReadPair pr AsValue AsValue) (nativePairs i)) ProbeArrivals
 
 ||| Every set-wise check of a checked catalogue: each set-wise inclusion the checker admitted, and each native one the
@@ -212,6 +276,21 @@ setWiseChecks s = mapOutcome concat (gatherAll one (declarations (envOf s) KCons
         AtCommit => Done [atCommitCheck q.inclusion]
         Immediate _ => Done []
       FoldOf _ => Done []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
       -- a hierarchy's two laws, each over its one relation: its members' parents present, their positions gapless
       HierarchyOf q => andThen (fromSetWise s k q.relation q.relation q.parentLaw) (\pl =>
                          mapOutcome (\gl => [pl, gl]) (fromSetWise s k q.relation q.relation q.gapless))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      -- a hierarchy's two laws, each over its one relation: its members' parents present, their positions gapless
+      HierarchyOf q => andThen (fromSetWise s k q.relation q.relation q.parentLaw) (\pl =>
+                         mapOutcome (\gl => [pl, gl]) (fromSetWise s k q.relation q.relation q.gapless))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      -- a hierarchy's two laws, each over its one relation: its members' parents present, their positions gapless
+      HierarchyOf q => andThen (fromSetWise s k q.relation q.relation q.parentLaw) (\pl =>
+                         mapOutcome (\gl => [pl, gl]) (fromSetWise s k q.relation q.relation q.gapless))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

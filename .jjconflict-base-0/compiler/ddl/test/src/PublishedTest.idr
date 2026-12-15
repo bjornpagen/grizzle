@@ -1,13 +1,159 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Ddl.Published over a checked two-installation bundle: QTI publishing Qti.items (Item's id and title) to Wbr's
 ||| principal visitor, and the e2e fixture (rooted at Wbr, so its roles are no other test's on the shared cluster) importing it as Zone. The publisher
 ||| role reads only its own relation, and each recipient's import role only the source view offered to it. The
 ||| visitor's read role reads only its own barrier view, never the source or the relation. Two consumers sharing one
 ||| projection each hold only their own grants. Each installation's statements, publisher first, are written to golden/published.Qti-Wbr.sql,
 ||| which test/pg/admin/published.test.ts installs on PostgreSQL 19.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 module PublishedTest
 
 import Data.List
 import Data.List1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import System
+import Grizzle.Base.Prelude
+import Grizzle.Encoding.Sha256
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.Logical.Rel
+import Grizzle.Desc.Interface
+import Grizzle.Sql.Ast
+import Grizzle.Sql.PlPgSql
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.Role
+import Grizzle.Ddl.Key
+import Grizzle.Ddl.Codec
+import Grizzle.Migrate.Installation
+import Grizzle.Migrate.Published
+
+%default total
+
+-- All projections retaining the primary key. Dropping an earlier column changes its position.
+projections : List (List Attribute, Nat)
+projections = [(a ++ [MkAttribute "id" TyInt4] ++ b, length a)
+              | a <- [[], [MkAttribute "extra" TyDate]], b <- [[], [MkAttribute "label" TyText]]]
+
+-- Every demand occurs twice, as in a self-join. Distinct projections must survive coalescing.
+world : RootName -> RootName -> UserName -> Digest -> Predecessor -> Predecessor -> Either String (List Binding)
+world publisher consumer who policy source reader =
+  let q = MkQualName (MkSchemaName "qti") "Item"
+      offered = MkHeading q [MkAttribute "extra" TyDate, MkAttribute "id" TyInt4, MkAttribute "label" TyText] Refl
+      project = \h, i => Publish consumer who policy (MkRelRef q h (neSingleton (neSingleton i)))
+      demand = \(cols, i) => case mkHeading q cols of
+        AttributeTwice n => Left ("repeated test attribute " ++ n)
+        HeadingOk h => Right (Reads publisher (project h i)) in do
+  reqs <- traverse demand projections
+  let contract = case reader of
+        Initial _ => sha256Utf8 "reader"
+        Following _ => sha256Utf8 "new reader"
+      p = MkGeneration source (sha256Utf8 "export") [project offered 1] []
+      c = MkGeneration reader contract [] (reqs ++ reverse reqs)
+  case admit [p, c] of
+    Left _ => Left "projection refused"
+    Right candidate => case bindings candidate of
+      Left _ => Left "binding refused"
+      Right bs => Right bs
+
+-- The query must name the selected columns. A star would silently widen the import.
+named : SqlIdent -> SqlIdent -> SelectItem -> Bool
+named a col (SelectExpr (ECol b x) label) =
+  a == b && x == col && case label of
+    DerivedLabel => True
+    Labelled n => n == col
+named _ _ _ = False
+
+projects : QualIdent -> List SqlIdent -> SelectStmt -> Bool
+projects source cols (MkSelectStmt _ [] (BodySingle
+    (MkSelectCore SelectAll items [FromTable t a] NoWhere [] NoHaving)) [] NoLimit _ NoRowLock) =
+  t == source && length cols == length (forget items) && all id (zipWith (named a) cols (forget items))
+projects _ _ _ = False
+
+selects : SqlIdent -> QualIdent -> List SqlIdent -> NonEmpty (GrantObj ReadRole) -> Bool
+selects reader target cols grants = map selection (neToList grants) == map (\c => [(reader, target, c)]) cols
+  where
+    selection : GrantObj ReadRole -> List (SqlIdent, QualIdent, SqlIdent)
+    selection (GrantSelect t c r) = [(roleIdent r, t, c)]
+    selection _ = []
+
+correct : RootName -> RootName -> UserName -> Binding -> Bool
+correct publisher consumer who b =
+  let src = sourceName b
+      dest = importName b
+      reader = spell (Grizzle.Name.ReadRole consumer who)
+      cols = neToList (readColumns b)
+      view = importView b
+      stored = storedOf {lockEv = \_, _ => ()} (DbView view) in
+  src.schema == spell (InternalsSchema publisher) && dest.schema == spell (InternalsSchema consumer) &&
+  src.name == dest.name && roleIdent (readerRole b) == reader &&
+  selects reader src cols (sourceGrants b) && selects reader dest cols (importGrants b) &&
+  view.name == dest && projects src cols view.query &&
+  stored.key == typeRelKey dest && sort stored.deps == sort [schemaKey dest.schema, typeRelKey src]
+
+-- The same read survives a consumer redeploy. A new recipient, principal, policy or projection must produce another
+-- physical name, leaving the old one intact.
+names : RootName -> RootName -> UserName -> Digest -> Predecessor -> Either String (List SqlIdent)
+names publisher consumer who policy source = do
+  let install = world publisher consumer who policy source
+  old <- install (Initial consumer)
+  new <- install (Following (MkVersion consumer 0 (sha256Utf8 "reader")))
+  let expected = sort (map (map attributeName . fst) projections)
+      actual = \b => map identText (neToList (readColumns b))
+      pairs = \bs => sort (map (\b => (actual b, (importName b).name)) bs)
+  if sort (map actual old) /= expected then Left "missing, widened or repeated projection" else
+    if not (all (correct publisher consumer who) (old ++ new)) then Left "incorrect projection, dependency or grant" else
+      if pairs old /= pairs new then Left "consumer redeploy changed a view name" else Right (map snd (pairs old))
+
+-- A publisher redeploy that changes no projection keeps every name (ruling 1: the name is the projection alone).
+stable : RootName -> RootName -> UserName -> Digest -> Either String (List SqlIdent)
+stable publisher consumer who policy = do
+  first <- names publisher consumer who policy (Initial publisher)
+  later <- names publisher consumer who policy (Following (MkVersion publisher 0 (sha256Utf8 "export")))
+  if first == later then Right first else Left "a publisher redeploy renamed a publication"
+
+search : Either String (List SqlIdent)
+search = case (userName "qti", userName "analytics", userName "metis", userName "read", userName "audit") of
+  (IsUserName p, IsUserName c, IsUserName other, IsUserName r, IsUserName audit) =>
+    map concat (sequence [stable p consumer who (sha256Utf8 policy)
+       | consumer <- [c, other], who <- [r, audit], policy <- ["first", "second"]])
+  _ => Left "invalid test names"
+
+export
+checkPublished : IO ()
+checkPublished = case search of
+  Left err => die ("FAILED: " ++ err)
+  Right ns => if length (nub ns) == length ns
+    then putStrLn ("grizzle-ddl: " ++ show (length ns) ++ " distinct projected reads survive consumer redeploy")
+    else die "FAILED: different publications shared a name"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.String
 import System
 import System.File
@@ -71,7 +217,19 @@ publisher recipients =
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
   ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
   ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
+=======
   ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The e2e fixture, rooted at `root`, importing Zone(id int4) keyed by id from Qti's Qti.items.
 consumer : String -> String -> String
@@ -212,3 +370,13 @@ checkPublished pg = do
         fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
     (Left e, _) => do putStrLn ("FAILED: the one-consumer bundle: " ++ e); exitFailure
     (_, Left e) => do putStrLn ("FAILED: the two-consumer bundle: " ++ e); exitFailure
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

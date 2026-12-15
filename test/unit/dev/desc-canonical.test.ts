@@ -10,9 +10,14 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { property } from "@bjornpagen/testing/property"
+<<<<<<< 604343eda74f0250f674f39dea033add3077dd84
 import { Array as Arr, Effect, Option } from "effect"
 import { canonicalFault } from "#scripts/dev/shared/desc-canonical.ts"
 import { embeddedDescriptions } from "#scripts/dev/shared/desc-embeds.ts"
+=======
+import { Array as Arr, Effect } from "effect"
+import { embeddedDescriptions, isBareDescription } from "#scripts/dev/shared/desc-embeds.ts"
+>>>>>>> ad2738a4a9e8e693c55fbd3ed19b0cf024515031
 import { fileText, joinPath } from "#test/support/files.ts"
 import { descFixtures, embeddingFiles } from "#test/unit/dev/desc-canonical.dictionary.ts"
 import { formatVersion } from "#test/unit/dev/desc-canonical.fixtures.ts"
@@ -39,7 +44,7 @@ export const everyDescFixtureIsItsCanonicalText = property.exhaust(descFixtures,
 	kept: [],
 	kills: [
 		{
-			file: "compiler/plan/test/fixtures/scan.desc",
+			file: "compiler/test/plan/fixtures/scan.desc",
 			original: '{"description":',
 			replacement: '{ "description":',
 			why: "A fixture an editor reformatted: whitespace out of its one form, which every reader refuses."
@@ -63,6 +68,10 @@ export const everyEmbeddedDescStatesTheCurrentVersion = property.exhaust(embeddi
 		Effect.gen(function* () {
 			const checkout = yield* resources.checkout
 			const text = yield* fileText(joinPath(checkout, file))
+			assert.ok(
+				!isBareDescription(text),
+				`${file} holds a description stating no format version: write it beside its format and version (encodeVersionedDesc), so a Desc bump finds it`
+			)
 			const stale = Arr.filter(embeddedDescriptions(text), (e) => e.version !== formatVersion)
 			assert.ok(
 				stale.length === 0,
@@ -80,7 +89,7 @@ export const everyEmbeddedDescStatesTheCurrentVersion = property.exhaust(embeddi
 	kept: [],
 	kills: [
 		{
-			file: "compiler/analysis/test/src/IndexTest.idr",
+			file: "compiler/test/analysis/src/IndexTest.idr",
 			original: '\\"spans\\":{\\"files\\":[],\\"spans\\":[]},\\"version\\":',
 			replacement: '\\"spans\\":{\\"files\\":[],\\"spans\\":[]},\\"version\\":1',
 			why: "An Idris test's escaped description a Desc bump left behind, at a version no reader takes."

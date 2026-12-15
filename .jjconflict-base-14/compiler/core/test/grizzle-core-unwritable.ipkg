@@ -1,9 +1,0 @@
-package grizzle-core-unwritable
-
--- Bugs written as the programs that caused them, each asserted not to type-check (`failing` blocks): building the
--- package is the check (tests.list `proved`).
-depends = grizzle-core
-opts = "--total"
-sourcedir = "src"
-modules = Unwritable
-        , LockTableTest

@@ -15,12 +15,42 @@ import Data.String
 import Data.Nat
 import Grizzle.Base.Prelude
 import Grizzle.Types
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 import Grizzle.TypeSpelling
 import Grizzle.Desc.Ast
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.TypeSpelling
+import Grizzle.Desc.Ast
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.TypeSpelling
+import Grizzle.Desc.Ast
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.TypeSpelling
+import Grizzle.Desc.Ast
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Runtime
 import Grizzle.Refusal
 import Data.Vect
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Grizzle.Emit.Contract
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.Fin
 import Decidable.Equality
 import Grizzle.Sql.Ast
@@ -28,6 +58,16 @@ import Grizzle.Name
 import Grizzle.Emit.Contract
 import Grizzle.Program
 import public Grizzle.Sql.PlPgSql
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Json
 import Grizzle.Base.Collections
 import Grizzle.Encoding.Sha256
@@ -37,6 +77,33 @@ import Grizzle.Encoding.Sha256
 -- ---------------------------------------------------------------------------------------------------------------
 -- Names
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A name with its first letter upper-cased (`titles` -> `Titles`).
+export
+capitalized : String -> String
+capitalized s = case unpack s of
+  [] => ""
+  (c :: cs) => pack (toUpper c :: cs)
+
+||| A codec's parameter: `r` a row, `rows` every row, `e` an element, `a` a sum arm, `c` the kit, `i` an input,
+||| `p` a payload, `k` claims. Fixed identifiers (`tsIdent` is total and leaves a valid identifier unchanged).
+public export
+param : String -> TsName
+param = tsIdent
+
+public export
+local : String -> TsExpr
+local s = EName (param s)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Which of a program's types a name derives: its input's or its row's.
 public export
 data ProgramPart = PartInput | PartRow
@@ -121,6 +188,16 @@ unread PDocuments = tsNameLit "_documents"
 public export
 local : CodecParam -> TsExpr
 local p = EName (param p)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A generated export's value: `R.frozen(e)`, the runtime's deep freeze typed as the identity, so the value's object
 ||| literal keeps its contextual type (an arrow's parameters are typed by the export's declared type; `Object.freeze`
@@ -129,6 +206,20 @@ public export
 frozen : TsExpr -> TsExpr
 frozen e = ERun Frozen [e]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+strings : List String -> TsExpr
+strings ss = EArray (map EString ss)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A path's keys as the array of texts a refusal carries (`["a", "b"]`).
 public export
 keyStrings : List PropKey -> TsExpr
@@ -137,6 +228,16 @@ keyStrings ks = EArray (map (EString . keyText) ks)
 ||| A sum cell's slots (Logical.SumCell): its arms with fields, in order, by tag.
 sumSlots : List (PropKey, List (PropKey, Wire)) -> TsExpr
 sumSlots arms = keyStrings (map fst (filter (\(_, fs) => not (isNil fs)) arms))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 natExpr : Nat -> TsExpr
@@ -148,7 +249,23 @@ bits64Expr b = EInteger (cast b)
 
 ||| The expression an input path names under `root` (`i.a.b`).
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+pathOf : TsExpr -> List String -> TsExpr
+=======
 pathOf : TsExpr -> List PropKey -> TsExpr
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+pathOf : TsExpr -> List PropKey -> TsExpr
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+pathOf : TsExpr -> List PropKey -> TsExpr
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+pathOf : TsExpr -> List PropKey -> TsExpr
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 pathOf = foldl EProp
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -163,7 +280,22 @@ scalarType WBool      = TBoolean
 scalarType WInt2      = TNumber
 scalarType WInt4      = TNumber
 scalarType WInt8      = TBigint
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 scalarType WNatural   = TBigint
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+scalarType WNatural   = TBigint
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+scalarType WNatural   = TBigint
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+scalarType WNatural   = TBigint
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 scalarType WFloat4    = TNumber
 scalarType WFloat8    = TNumber
 scalarType (WNumeric NumericIntegral) = TBigint
@@ -180,7 +312,23 @@ scalarType WSha256    = TBytes
 ||| pattern domain, its base type otherwise), so tsc evaluates each pattern once, wherever the domain is used.
 export
 domainType : DomainRef -> TsType
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+domainType d = TRef (tsIdent (name d)) []
+=======
 domainType d = TRef (tsIdent d.decl.name) []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+domainType d = TRef (tsIdent d.decl.name) []
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+domainType d = TRef (tsIdent d.decl.name) []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+domainType d = TRef (tsIdent d.decl.name) []
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 mutual
   ||| The TypeScript type of a wire value. Composites and sums print inline here; Emit.Dts names the composites of
@@ -189,6 +337,32 @@ mutual
   wireType : Wire -> TsType
   wireType (Scalar s)     = scalarType s
   wireType (Text _)       = TString
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  wireType (Bytea _)      = TBytes
+  wireType (Domain d _)   = domainType d
+  wireType (Record _ fs)  = TRecord (fieldTypes fs)
+  wireType (Array w)      = TArray (wireType w)
+  wireType (Sum (a ::: as)) = TUnion (armType a ::: armTypes as)
+
+  export
+  fieldTypes : List (String, Wire) -> List TsField
+  fieldTypes [] = []
+  fieldTypes ((k, w) :: fs) = MkTsField k (wireType w) :: fieldTypes fs
+
+  armType : (String, List (String, Wire)) -> TsType
+  armType (tag, fs) = TRecord (MkTsField "tag" (TLitString tag) :: fieldTypes fs)
+
+  armTypes : List (String, List (String, Wire)) -> List TsType
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   wireType (Bytea _ _)    = TBytes
   wireType (Domain d _)   = domainType d
   wireType (Record fs)  = TRecord (fieldTypes fs)
@@ -205,6 +379,16 @@ mutual
   armType (tag, fs) = TRecord (MkTsField "tag" (TLitString (keyText tag)) :: fieldTypes fs)
 
   armTypes : List (PropKey, List (PropKey, Wire)) -> List TsType
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   armTypes [] = []
   armTypes (a :: as) = armType a :: armTypes as
 
@@ -214,7 +398,23 @@ public export
 data ScalarWire : Type where
   ScalarOf  : WireScalar -> ScalarWire
   TextOf    : TextFacts -> ScalarWire
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  ByteaOf   : (maxBytes : Bits64) -> ScalarWire
+=======
   ByteaOf   : (maxBytes : Bits64) -> ByteContent -> ScalarWire
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  ByteaOf   : (maxBytes : Bits64) -> ByteContent -> ScalarWire
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ByteaOf   : (maxBytes : Bits64) -> ByteContent -> ScalarWire
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ByteaOf   : (maxBytes : Bits64) -> ByteContent -> ScalarWire
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   DomainOf  : DomainRef -> ScalarWire -> ScalarWire
 
 ||| A scalar wire as the wire it is.
@@ -222,19 +422,69 @@ export
 scalarWire : ScalarWire -> Wire
 scalarWire (ScalarOf s)   = Scalar s
 scalarWire (TextOf f)     = Text f
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+scalarWire (ByteaOf b)    = Bytea b
+=======
 scalarWire (ByteaOf b c)  = Bytea b c
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+scalarWire (ByteaOf b c)  = Bytea b c
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+scalarWire (ByteaOf b c)  = Bytea b c
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+scalarWire (ByteaOf b c)  = Bytea b c
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 scalarWire (DomainOf d w) = Domain d (scalarWire w)
 
 ||| A wire read as a scalar wire, or the kind it is instead (the adapter's one check, naming what it met).
 public export
 data ScalarRead : Type where
   IsScalar  : ScalarWire -> ScalarRead
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  NotScalar : (kind : String) -> ScalarRead
+=======
   NotScalar : (kind : NonScalarWire) -> ScalarRead
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  NotScalar : (kind : NonScalarWire) -> ScalarRead
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  NotScalar : (kind : NonScalarWire) -> ScalarRead
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  NotScalar : (kind : NonScalarWire) -> ScalarRead
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 readScalar : Wire -> ScalarRead
 readScalar (Scalar s)   = IsScalar (ScalarOf s)
 readScalar (Text f)     = IsScalar (TextOf f)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+readScalar (Bytea b)    = IsScalar (ByteaOf b)
+readScalar (Domain d w) = case readScalar w of
+  IsScalar sw => IsScalar (DomainOf d sw)
+  NotScalar k => NotScalar k
+readScalar (Record _ _) = NotScalar "composite"
+readScalar (Array _)    = NotScalar "array"
+readScalar (Sum _)      = NotScalar "sum"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readScalar (Bytea b c)  = IsScalar (ByteaOf b c)
 readScalar (Domain d w) = case readScalar w of
   IsScalar sw => IsScalar (DomainOf d sw)
@@ -243,6 +493,16 @@ readScalar (Record _) = NotScalar WireComposite
 readScalar (Array _)    = NotScalar WireArray
 readScalar (Sum _ _)    = NotScalar WireSum
 readScalar (EnumCodes _ _) = NotScalar WireEnumeration
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A scalar's tag in every kit (Grizzle.Emit.Runtime): `c.int8`, `R.wire.int8`, `R.kit.keyPart.int8`, `R.json.of.int8`.
 public export
@@ -251,7 +511,22 @@ fixedOf WBool      = TagBool
 fixedOf WInt2      = TagInt2
 fixedOf WInt4      = TagInt4
 fixedOf WInt8      = TagInt8
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 fixedOf WNatural   = TagNatural
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+fixedOf WNatural   = TagNatural
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+fixedOf WNatural   = TagNatural
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+fixedOf WNatural   = TagNatural
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 fixedOf WFloat4    = TagFloat4
 fixedOf WFloat8    = TagFloat8
 fixedOf (WNumeric NumericIntegral) = TagNumericIntegral
@@ -269,6 +544,30 @@ public export
 readTagOf : ScalarWire -> ReadTag
 readTagOf (ScalarOf s)   = Fixed (fixedOf s)
 readTagOf (TextOf _)     = ReadText
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+readTagOf (ByteaOf _)    = ReadBytea
+readTagOf (DomainOf _ w) = readTagOf w
+
+||| What kind of value a wire holds, by name (a refinement type its base's): two refinement types of one name are one
+||| only when their kinds agree. It names no runtime member.
+wireKind : Wire -> String
+wireKind (Scalar s)   = fixedName (fixedOf s)
+wireKind (Text _)     = "text"
+wireKind (Bytea _)    = "bytea"
+wireKind (Domain _ b) = wireKind b
+wireKind (Record _ _) = "record"
+wireKind (Array _)    = "array"
+wireKind (Sum _)      = "sum"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readTagOf (ByteaOf _ _)  = ReadBytea
 readTagOf (DomainOf _ w) = readTagOf w
 
@@ -281,6 +580,16 @@ handleNames hs = EObject (map (\(c, h) => (propKey (show c), EString (keyText h)
 export
 handleCodes : List1 (Nat, PropKey) -> TsExpr
 handleCodes hs = EObject (map (\(c, h) => (h, natExpr c)) (forget hs))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Decoders: a row's text cells to fixed-shape object literals
@@ -291,9 +600,33 @@ cellOf row i = ERun KitAt [row, natExpr i]
 ||| A parameter that may go unread: an arrow over fields that may be none (a sum arm with no field, an empty heading) names its
 ||| parameter `_x` when it reads nothing, which `noUnusedParameters` admits.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+paramFor : List a -> String -> TsName
+paramFor [] s = param ("_" ++ s)
+paramFor _  s = param s
+=======
 paramFor : List a -> CodecParam -> TsName
 paramFor [] p = unread p
 paramFor _  p = param p
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+paramFor : List a -> CodecParam -> TsName
+paramFor [] p = unread p
+paramFor _  p = param p
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+paramFor : List a -> CodecParam -> TsName
+paramFor [] p = unread p
+paramFor _  p = param p
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+paramFor : List a -> CodecParam -> TsName
+paramFor [] p = unread p
+paramFor _  p = param p
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| An arrow handed a kit over fields that may be none reads its kit only when there is a field.
 public export
@@ -301,10 +634,35 @@ kitUseFor : List a -> KitUse
 kitUseFor [] = IgnoresKit
 kitUseFor _  = UsesKit
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A pattern refinement type's guard, declared once per module (Emit.Js `DLocal`): `is<Name>`.
+export
+guardName : DomainRef -> TsName
+guardName d = tsIdent ("is" ++ capitalized (name d))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A pattern refinement type's guard, declared once per module (Emit.Js `DLocal`): `<Name>$Guard`.
 export
 guardName : DomainRef -> TsName
 guardName d = derivedName (DomainGuard d.decl.name)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 mutual
   ||| The value of one text cell: `R.wire.<reader>(cell)`; a pattern refinement type's text narrowed once by
@@ -319,6 +677,30 @@ mutual
     NoPattern => readCell w cell
   readCell (Scalar s)       cell = ERun (WireRead (Fixed (fixedOf s))) [cell]
   readCell (Text _)         cell = ERun (WireRead ReadText) [cell]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  readCell (Bytea _)        cell = ERun (WireRead ReadBytea) [cell]
+  readCell (Record _ fs)    cell =
+    ERun KitComposite [cell, EArrow [paramFor fs "f"] (EObject (readFields fs (local "f")))]
+  readCell (Array w)        cell =
+    ECall (EProp (ERun WireArray [cell]) "map") [EArrow [param "e"] (readCell w (local "e"))]
+  readCell (Sum (a ::: as)) cell = ERun KitSum [cell, EObject (armReader a :: armReaders as)]
+
+  ||| The members of `fields`, member n read from cell n of `row` (an expression of `Cells`).
+  export
+  readFields : List (String, Wire) -> TsExpr -> List (String, TsExpr)
+  readFields fs row = go 0 fs
+    where
+      go : Nat -> List (String, Wire) -> List (String, TsExpr)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   readCell (Bytea _ _)      cell = ERun (WireRead ReadBytea) [cell]
   readCell (Record fs)    cell =
     ERun KitComposite [cell, EArrow [paramFor fs PFields] (EObject (readFields fs (local PFields)))]
@@ -333,14 +715,49 @@ mutual
   readFields fs row = go 0 fs
     where
       go : Nat -> List (PropKey, Wire) -> List (PropKey, TsExpr)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       go _ [] = []
       go i ((k, w) :: rest) = (k, readCell w (cellOf row i)) :: go (S i) rest
 
   ||| An arm's reader: the arm's fields, the sum's fields after its tag.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  armReader : (String, List (String, Wire)) -> (String, TsExpr)
+  armReader (tag, fs) = (tag, EArrow [paramFor fs "a"] (EObject (("tag", EString tag) :: readFields fs (local "a"))))
+
+  armReaders : List (String, List (String, Wire)) -> List (String, TsExpr)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   armReader : (PropKey, List (PropKey, Wire)) -> (PropKey, TsExpr)
   armReader (tag, fs) = (tag, EArrow [paramFor fs PArm] (EObject (("tag", EString (keyText tag)) :: readFields fs (local PArm))))
 
   armReaders : List (PropKey, List (PropKey, Wire)) -> List (PropKey, TsExpr)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   armReaders [] = []
   armReaders (a :: as) = armReader a :: armReaders as
 
@@ -353,20 +770,70 @@ data RowSource : Type where
 
 ||| One row's decoder: `(r) => ({ ... })`, what `Page.decode` is.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+rowDecoder : RowSource -> List (String, Wire) -> TsExpr
+rowDecoder Columns   fs = EArrow [paramFor fs "r"] (EObject (readFields fs (local "r")))
+rowDecoder OneRecord fs =
+  EArrow [param "r"]
+    (ERun KitComposite [cellOf (local "r") 0, EArrow [paramFor fs "f"] (EObject (readFields fs (local "f")))])
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 rowDecoder : RowSource -> List (PropKey, Wire) -> TsExpr
 rowDecoder Columns   fs = EArrow [paramFor fs PRow] (EObject (readFields fs (local PRow)))
 rowDecoder OneRecord fs =
   EArrow [param PRow]
     (ERun KitComposite [cellOf (local PRow) 0, EArrow [paramFor fs PFields] (EObject (readFields fs (local PFields)))])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A read's decoder over every row: `R.kit.one(rows, f)` (exactly one row, else a defect) or `rows.map(f)` (the
 ||| rows in result-key order, which the statement's ORDER BY fixed).
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+rowsDecoder : Cardinality -> RowSource -> List (String, Wire) -> TsExpr
+rowsDecoder One  src fs = EArrow [param "rows"] (ERun KitOne [local "rows", rowDecoder src fs])
+rowsDecoder Many src fs = EArrow [param "rows"] (ECall (EProp (local "rows") "map") [rowDecoder src fs])
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 rowsDecoder : Cardinality -> RowSource -> List (PropKey, Wire) -> TsExpr
 rowsDecoder One  src fs = EArrow [param PRows] (ERun KitOne [local PRows, rowDecoder src fs])
 rowsDecoder Many src fs = EArrow [param PRows] (EMap (local PRows) (rowDecoder src fs))
 rowsDecoder AtLeastOne src fs = EArrow [param PRows] (ERun KitNonEmpty [local PRows, rowDecoder src fs])
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Encoders: an input to its parameters, checked before any I/O
@@ -382,6 +849,28 @@ data ValueSite : Type where
 ||| knows (`c.rows` and `c.array` hand their element writer its path, `q`, the outer path and the index).
 public export
 data MemberPath : Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  Static : List String -> MemberPath
+  Under  : TsName -> List String -> MemberPath
+
+public export
+pathExpr : MemberPath -> TsExpr
+pathExpr (Static p)  = strings p
+pathExpr (Under q p) = case p of
+  [] => EName q
+  _  => ECall (EProp (EName q) "concat") [strings p]
+
+child : MemberPath -> String -> MemberPath
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Static : List PropKey -> MemberPath
   Under  : TsName -> List PropKey -> MemberPath
 
@@ -393,21 +882,74 @@ pathExpr (Under q p) = case p of
   _  => EConcat (EName q) (keyStrings p)
 
 child : MemberPath -> PropKey -> MemberPath
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 child (Static p)  k = Static (p ++ [k])
 child (Under q p) k = Under q (p ++ [k])
 
 ||| A scalar's check on any kit: a text by its byte bound and, unless the compiler proved it NFC-closed, NFC
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| (`c.text`; `c.textNfc` checks the bound alone), bytes by their bound (`c.bytea`), or a fixed scalar by its tag.
+public export
+data ScalarCall : Kit -> Type where
+  Bounded     : Method k 3 -> Bits64 -> ScalarCall k
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| (`c.text`; `c.textNfc` checks the bound alone), bytes by their bound and content, or a fixed scalar by its tag.
 public export
 data ScalarCall : Kit -> Type where
   Bounded     : Method k 3 -> Bits64 -> ScalarCall k
   BytesCall   : Bits64 -> ByteContent -> ScalarCall k
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A numeric of a declared typmod: `c.numeric(value, precision, scale, path)`.
   NumericCall : (precision : Bits32) -> (scale : Int32) -> ScalarCall k
   FixedCall   : FixedTag -> ScalarCall k
 
 public export
 scalarCall : ScalarWire -> ScalarCall k
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+scalarCall (TextOf (MkTextFacts bytes CheckNfc))  = Bounded MText bytes
+scalarCall (TextOf (MkTextFacts bytes ProvedNfc)) = Bounded MTextNfc bytes
+scalarCall (ByteaOf bytes) = Bounded MBytea bytes
+scalarCall (ScalarOf (WNumeric (NumericFixed p sc))) = NumericCall p sc
+scalarCall (ScalarOf s)    = FixedCall (fixedOf s)
+scalarCall (DomainOf _ w)  = scalarCall w
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 scalarCall (TextOf (MkTextFacts bytes CheckNfc _))  = Bounded MText bytes
 scalarCall (TextOf (MkTextFacts bytes ProvedNfc _)) = Bounded MTextNfc bytes
 scalarCall (ByteaOf bytes content) = BytesCall bytes content
@@ -423,13 +965,38 @@ byteCall method bytes content v p = EKit method [v, bits64Expr bytes, EString (k
     kind ContentUtf8 = "utf8"
     kind ContentOpaque = "opaque"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A scalar's check and value on an encoder's or a JSON reader's kit, which check every fixed scalar
 ||| (`c.<tag>(value, path)`). Every byte counts toward the input's budget, which `R.kit.encode` and `R.json.decode` hold.
 public export
 writeScalar : (k : Kit) -> (0 _ : NotCopy k) -> ScalarWire -> TsExpr -> MemberPath -> TsExpr
 writeScalar k nc w v p = case scalarCall {k} w of
   Bounded m bytes  => EKit m [v, bits64Expr bytes, pathExpr p]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
   BytesCall b c    => byteCall (MBytea {k}) b c v p
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  BytesCall b c    => byteCall (MBytea {k}) b c v p
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  BytesCall b c    => byteCall (MBytea {k}) b c v p
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  BytesCall b c    => byteCall (MBytea {k}) b c v p
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   NumericCall pr sc => EKit {k} MNumeric [v, EInteger (cast pr), EInteger (cast sc), pathExpr p]
   FixedCall t      => EKit (MScalar t (EveryScalar nc)) [v, pathExpr p]
 
@@ -439,6 +1006,21 @@ public export
 copyScalar : ScalarWire -> TsExpr -> MemberPath -> Outcome TsExpr
 copyScalar w v p = case scalarCall {k = CopyKit} w of
   Bounded m bytes  => Done (EKit m [v, bits64Expr bytes, pathExpr p])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  NumericCall pr sc => Done (EKit {k = CopyKit} MNumeric [v, EInteger (cast pr), EInteger (cast sc), pathExpr p])
+  FixedCall t      => case binaryWriter t of
+    Writes b     => Done (EKit (MScalar t (Binary b)) [v, pathExpr p])
+    NoBinaryOf n => Internal (MkIce ("Emit.Codecs: a COPY column of " ++ n ++ ", which the runtime writes in no binary form"))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   BytesCall b c    => Done (byteCall (MBytea {k = CopyKit}) b c v p)
   NumericCall pr sc => Done (EKit {k = CopyKit} MNumeric [v, EInteger (cast pr), EInteger (cast sc), pathExpr p])
   FixedCall t      => case binaryWriter t of
@@ -463,6 +1045,16 @@ copyScalar w v p = case scalarCall {k = CopyKit} w of
     fixedSpelling TagCidr = SpellCidr
     fixedSpelling TagMoney = SpellMoney
     fixedSpelling TagSha256 = SpellSha256
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 mutual
   ||| One member's check and parameter text on an encoder's kit: a scalar's (`writeScalar`), but bytes and a digest
@@ -471,6 +1063,43 @@ mutual
   ||| (`c.sumOf` dispatches on the value's tag). Every refusal carries the member's path.
   public export
   writeParam : ValueSite -> Wire -> TsExpr -> MemberPath -> TsExpr
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  writeParam InLiteral (Bytea bytes)    v p = EKit MByteaText [v, bits64Expr bytes, pathExpr p]
+  writeParam InLiteral (Scalar WSha256) v p = EKit MSha256Text [v, pathExpr p]
+  writeParam _ (Text f)         v p = writeScalar EncodeKit EncodeNotCopy (TextOf f) v p
+  writeParam AsParam (Bytea b)  v p = writeScalar EncodeKit EncodeNotCopy (ByteaOf b) v p
+  writeParam _ (Scalar s)       v p = writeScalar EncodeKit EncodeNotCopy (ScalarOf s) v p
+  writeParam pl (Domain _ w)    v p = writeParam pl w v p
+  writeParam _ (Record _ fs)    v p = EKit MRecord [EArray (writeFields p fs v)]
+  writeParam _ (Array w)        v p =
+    EKit MArray
+      [v, pathExpr p, EKitArrow [param "v"] UsesKit [param "q"] (writeParam InLiteral w (local "v") (Under (param "q") []))]
+  writeParam _ (Sum (a ::: as)) v p = EKit MSumOf [v, EObject (armWriter p a :: armWriters p as)]
+
+  ||| A composite's fields, each in a literal, its path the composite's and the field's name.
+  public export
+  writeFields : MemberPath -> List (String, Wire) -> TsExpr -> List TsExpr
+  writeFields _ [] _ = []
+  writeFields p ((k, w) :: fs) v = writeParam InLiteral w (EProp v k) (child p k) :: writeFields p fs v
+
+  armWriter : MemberPath -> (String, List (String, Wire)) -> (String, TsExpr)
+  armWriter p (tag, fs) = (tag, EKitArrow [paramFor fs "a"] (kitUseFor fs) [] (EArray (writeFields p fs (local "a"))))
+
+  armWriters : MemberPath -> List (String, List (String, Wire)) -> List (String, TsExpr)
+  armWriters _ [] = []
+  armWriters p (a :: as) = armWriter p a :: armWriters p as
+
+||| Where a prepared statement's input members live: the call's input itself, or a page call's `input` member.
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   writeParam InLiteral (Bytea b c)      v p = byteCall MByteaText b c v p
   writeParam InLiteral (Scalar WSha256) v p = EKit MSha256Text [v, pathExpr p]
   writeParam _ (Text f)         v p = writeScalar EncodeKit EncodeNotCopy (TextOf f) v p
@@ -499,10 +1128,74 @@ mutual
 
 ||| Where a prepared statement's input members live: the call's input itself, a page call's `input` member, or a nested
 ||| read's child statement's `input` member (beside its `parents`, its parent level's rows).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 data InputRoot : Type where
   WholeInput   : InputRoot
   PageInput    : InputRoot
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+
+rootExpr : InputRoot -> TsExpr
+rootExpr WholeInput   = local "i"
+rootExpr PageInput    = EProp (local "i") "input"
+
+||| One `$n`, indexed by where the statement's input lives, so a page's own parameter cannot be stated in another
+||| statement: an input member; a relation input as one composite-array text; a page's size + 1, part k of its cursor
+||| or its start position.
+public export
+data RootParam : InputRoot -> Type where
+  Member       : (path : List String) -> Wire -> RootParam root
+  Rows         : (path : List String) -> (compositeType : String) -> List (String, Wire) -> RootParam root
+  LimitPlusOne : RootParam PageInput
+  CursorPart   : Nat -> RootParam PageInput
+  PositionFrom : Int64 -> RootParam PageInput
+
+||| A Contract parameter under a root, or the reason it cannot stand there (the adapter's ICE).
+public export
+data ParamRead : InputRoot -> Type where
+  ParamIs  : RootParam root -> ParamRead root
+  Misplaced : (what : String) -> ParamRead root
+
+export
+readParam : (root : InputRoot) -> ParamSource -> ParamRead root
+readParam _ (FromField p w)   = ParamIs (Member p w)
+readParam _ (FromRows p t fs) = ParamIs (Rows p t fs)
+readParam PageInput (FromPage LimitPlusOne)       = ParamIs LimitPlusOne
+readParam PageInput (FromPage (CursorPart k _))   = ParamIs (CursorPart k)
+readParam PageInput (FromPage (PositionFrom f))   = ParamIs (PositionFrom f)
+readParam _ (FromPage _)     = Misplaced "a page's own parameter outside a page statement"
+
+||| One `$n`'s writer (`c.rows`: the server resolves its type from the function's signature; `c.limit`, `c.after`,
+||| `c.position`).
+export
+paramExpr : {root : InputRoot} -> RootParam root -> TsExpr
+paramExpr (Member p w) = writeParam AsParam w (pathOf (rootExpr root) p) (Static p)
+paramExpr (Rows p _ fs) =
+  EKit MRows
+    [ pathOf (rootExpr root) p, strings p
+    , EKitArrow [paramFor fs "e"] (kitUseFor fs) [paramFor fs "q"] (EArray (writeFields (Under (param "q") []) fs (local "e"))) ]
+paramExpr LimitPlusOne     = EKit MLimit [EProp (local "i") "size"]
+paramExpr (CursorPart k)   = EKit MAfter [EProp (local "i") "from", natExpr k]
+paramExpr (PositionFrom f) = EKit MPosition [EProp (local "i") "from", EBigint (cast f)]
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ChildInput   : InputRoot
 
 rootExpr : InputRoot -> TsExpr
@@ -528,11 +1221,25 @@ memberWire : InputMember -> Wire
 memberWire (FieldInput _ w) = w
 memberWire (RowsInput _ fs) = Array (Record fs)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+||| How many `$n` a member binds: a field one, a relation input one a field.
+export
+memberWidth : InputMember -> Nat
+memberWidth (FieldInput _ _) = 1
+memberWidth (RowsInput _ fs) = length fs
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| How many `$n` a member binds: one, a field or a relation input (one array of its row type, ROW-ABI).
 export
 memberWidth : InputMember -> Nat
 memberWidth (FieldInput _ _) = 1
 memberWidth (RowsInput _ _) = 1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Each member's width, by position.
 export
@@ -582,25 +1289,80 @@ everyMember ms = map FromInput (allFins ms)
     allFins [] = []
     allFins (_ :: xs) = FZ :: map FS (allFins xs)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+||| A parameter's writers (`c.columns`, a relation input's one array a field, spread in their order; `c.limit`,
+=======
 ||| A parameter's writers (`c.rows`, a relation input's one array of its row type; `c.limit`,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| A parameter's writers (`c.rows`, a relation input's one array of its row type; `c.limit`,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| `c.after`, `c.position`): the server resolves each one's type from the statement's or function's signature.
 export
 paramExpr : {root : InputRoot} -> (ms : List InputMember) -> RootParam (length ms) root -> ParamItem
 paramExpr ms (FromInput i) = case index' ms i of
   FieldInput n w => OneParam (writeParam AsParam w (pathOf (rootExpr root) [n]) (Static [n]))
   RowsInput n fs =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+    SpreadParams (EKit MColumns
+      [ pathOf (rootExpr root) [n], keyStrings [n], natExpr (length fs)
+=======
     OneParam (EKit MRows
       [ pathOf (rootExpr root) [n], keyStrings [n]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    OneParam (EKit MRows
+      [ pathOf (rootExpr root) [n], keyStrings [n]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       , EKitArrow [paramFor fs PElem] (kitUseFor fs) [paramFor fs PPath] (EArray (writeFields (Under (param PPath) []) fs (local PElem))) ])
 paramExpr _ LimitPlusOne     = OneParam (EKit MLimit [EProp (local PInput) "size"])
 paramExpr _ (CursorPart k)   = OneParam (EKit MAfter [EProp (local PInput) "from", natExpr k])
 paramExpr _ (PositionFrom f) = OneParam (EKit MPosition [EProp (local PInput) "from", EBigint (cast f)])
 paramExpr _ (FromParents cs) = SpreadParams (EKit MParents [EProp (local PInput) "parents", EArray (map natExpr (forget cs))])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A prepared statement's encoder: `(i) => R.kit.encode(max, (c) => [$1, $2, ...])`, refusing with the member's
 ||| path, the input's byte budget held across every writer. A statement with no parameters takes `R.kit.noParams`
 ||| (an encoder that reads nothing names no parameter, which `noUnusedParameters` refuses).
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+preparedEncoder : {root : InputRoot} -> Bits64 -> List (RootParam root) -> TsExpr
+preparedEncoder _        [] = ERunValue NoParams
+preparedEncoder maxBytes ps =
+  EArrow [param "i"] (ERun KitEncode [bits64Expr maxBytes, EKitArrow [] UsesKit [] (EArray (map paramExpr ps))])
+
+||| A load's COPY encoder: the PGCOPY binary stream of the relation input at `p`, one tuple per row, its columns
+||| (scalar wires by type: PostgreSQL reads binary composites and arrays, but the COPY checker writes scalars only, so
+||| a staging table's columns are scalars) in the order of the COPY statement's, under the same budget.
+export
+copyEncoder : Bits64 -> List String -> List1 (String, ScalarWire) -> Outcome TsExpr
+copyEncoder maxBytes p fs =
+  mapOutcome
+    (\cells => EArrow [param "i"]
+       (ERun KitCopy
+          [pathOf (local "i") p, bits64Expr maxBytes, EKitArrow [param "e"] UsesKit [] (EArray cells)]))
+    (gatherAll (\(k, w) => copyScalar w (EProp (local "e") k) (Static (p ++ [k]))) (forget fs))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 preparedEncoder : {root : InputRoot} -> Bits64 -> (ms : List InputMember) -> List (RootParam (length ms) root) -> TsExpr
 preparedEncoder _        _  [] = ERunValue NoParams
 preparedEncoder maxBytes ms ps =
@@ -696,6 +1458,16 @@ copyEncoder maxBytes member cs =
       mapOutcome
         (\e => EKit MArmField [EProp (local PElem) k, EString (keyText arm), EInteger (cast oid), EKitArrow [param PArm] UsesKit [] e])
         (element el (EProp (local PArm) f) (at [k, f]))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Keys: page cursors and violating rows
@@ -709,9 +1481,70 @@ keyPart w v = ERun (KitKeyPart (readTagOf w)) [v]
 ||| key is at least one member, each named with its scalar wire (Check.Schema's `KeyFits`), so an empty or composite
 ||| key cannot be stated.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+keyEncoder : List1 (String, ScalarWire) -> TsExpr
+keyEncoder key = EArrow [param "r"] (ERun KitCursor [EArray (map (\(k, w) => keyPart w (EProp (local "r") k)) (forget key))])
+
+||| What a positioned page seeks by: an int8 position, or a refinement type over one.
+public export
+data PositionWire : ScalarWire -> Type where
+  Int8Position   : PositionWire (ScalarOf WInt8)
+  DomainPosition : PositionWire w -> PositionWire (DomainOf d w)
+
+||| A positioned page's cursor: the position after the row's, `R.kit.nextPosition(r.position)` (the cursor names the
+||| next position to read); the member is an int8 position by type.
+export
+positionCursor : (member : String) -> (w : ScalarWire) -> (0 _ : PositionWire w) -> TsExpr
+positionCursor member _ _ = EArrow [param "r"] (ERun KitNextPosition [EProp (local "r") member])
+
+||| Violating keys from DETAIL: the keys a checked constraint raised in its error's DETAIL (one array literal).
+export
+violatingDetail : TsExpr
+violatingDetail = ERunValue DetailKeys
+
+||| Violating keys from a read: one key, the composite literal of the violating row's key cells (already their
+||| texts), one per key column, at least one by type.
+export
+violatingRow : List1 a -> TsExpr
+violatingRow (_ ::: cols) = EArrow [param "r"] (ERun KitKeyText [EArray (go 0 (() :: map (const ()) cols))])
+  where
+    go : Nat -> List () -> List TsExpr
+    go _ [] = []
+    go i (_ :: rest) = cellOf (local "r") i :: go (S i) rest
+=======
 keyEncoder : List1 (PropKey, ScalarWire) -> TsExpr
 keyEncoder key = EArrow [param PRow] (ERun KitCursor [EArray (map (\(k, w) => keyPart w (EProp (local PRow) k)) (forget key))])
 
+||| What a positioned page seeks by: a natural position, or a refinement type over one.
+public export
+data PositionWire : ScalarWire -> Type where
+  NaturalPosition : PositionWire (ScalarOf WNatural)
+  DomainPosition : PositionWire w -> PositionWire (DomainOf d w)
+
+||| A positioned page's cursor: the position after the row's, `R.kit.nextPosition(r.position)` (the cursor names the
+||| next position to read); the member is a natural position by type.
+export
+positionCursor : (member : PropKey) -> (w : ScalarWire) -> (0 _ : PositionWire w) -> TsExpr
+positionCursor member _ _ = EArrow [param PRow] (ERun KitNextPosition [EProp (local PRow) member])
+
+=======
+keyEncoder : List1 (PropKey, ScalarWire) -> TsExpr
+keyEncoder key = EArrow [param PRow] (ERun KitCursor [EArray (map (\(k, w) => keyPart w (EProp (local PRow) k)) (forget key))])
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+keyEncoder : List1 (PropKey, ScalarWire) -> TsExpr
+keyEncoder key = EArrow [param PRow] (ERun KitCursor [EArray (map (\(k, w) => keyPart w (EProp (local PRow) k)) (forget key))])
+
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+keyEncoder : List1 (PropKey, ScalarWire) -> TsExpr
+keyEncoder key = EArrow [param PRow] (ERun KitCursor [EArray (map (\(k, w) => keyPart w (EProp (local PRow) k)) (forget key))])
+
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Violating keys from DETAIL, each typed by its key's columns: `(d) => R.kit.detailKeys(d).map((t) => R.kit.composite(t, …))`,
 ||| the keys a refusal raised in its error's DETAIL (one array literal of their composite texts), each read as a composite
 ||| of its columns by their wires.
@@ -725,6 +1558,16 @@ violatingDetail ks =
 export
 violatingRow : List1 (PropKey, Wire) -> TsExpr
 violatingRow ks = rowDecoder Columns (forget ks)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- JSON: claims, and an endpoint's body and answer
@@ -740,7 +1583,23 @@ data ClaimSource : Type where
 
 ||| The payload member a claim source reads.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+sourceMember : ClaimSource -> String
+=======
 sourceMember : ClaimSource -> PropKey
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+sourceMember : ClaimSource -> PropKey
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+sourceMember : ClaimSource -> PropKey
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+sourceMember : ClaimSource -> PropKey
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 sourceMember FromToken    = "token"
 sourceMember FromAttested = "attested"
 
@@ -752,14 +1611,84 @@ public export
 record Claim where
   constructor MkClaim
   source : ClaimSource
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  jsonPath : List1 String
+  wire : ScalarWire
+
+||| Who supplied a JSON value: a caller's body (its refinement types and texts are checked by PostgreSQL when the call
+||| binds them: the domain CHECK, DomainRefused), or a verified token's claims, which no statement binds as a domain
+||| parameter, so every claim text is NFC-checked here whatever its refinement type proves.
+public export
+data JsonSource : Type where
+  FromBody   : JsonSource
+  FromClaims : JsonSource
+
+=======
   jsonPath : List1 PropKey
   wire : ScalarWire
 
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  jsonPath : List1 PropKey
+  wire : ScalarWire
+
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  jsonPath : List1 PropKey
+  wire : ScalarWire
+
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  jsonPath : List1 PropKey
+  wire : ScalarWire
+
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 mutual
   ||| The JSON reader of a wire type: `c.<tag>(json, path)`, refusing with the member's whole path (strict: a number
   ||| is read from its text, a text is checked as its parameter would be). Composites and sums read their members, an
   ||| array its elements. A pattern refinement type's text is narrowed by `R.kit.narrow` and the module's guard.
   export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  jsonRead : JsonSource -> Wire -> TsExpr -> List String -> TsExpr
+  jsonRead FromClaims (Text (MkTextFacts bytes _)) v p = EKit {k = JsonKit} MText [v, bits64Expr bytes, strings p]
+  jsonRead FromBody (Text f) v p = writeScalar JsonKit JsonNotCopy (TextOf f) v (Static p)
+  jsonRead _ (Bytea bytes)  v p = writeScalar JsonKit JsonNotCopy (ByteaOf bytes) v (Static p)
+  jsonRead src (Domain d w) v p = case pattern d of
+    Pattern _ => ERun KitNarrow [jsonRead src w v p, EName (guardName d)]
+    NoPattern => jsonRead src w v p
+  jsonRead src (Record _ fs) v p =
+    EKit JRecord [v, strings p, EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers src p fs))]
+  jsonRead src (Array w) v p = EKit JArray [v, strings p, EKitArrow [param "e"] UsesKit [] (jsonRead src w (local "e") p)]
+  jsonRead src (Sum (a ::: as)) v p = EKit JSum [v, strings p, EObject (jsonArm src p a :: jsonArms src p as)]
+  jsonRead _ (Scalar s) v p = writeScalar JsonKit JsonNotCopy (ScalarOf s) v (Static p)
+
+  ||| The members of a JSON object `e` (the kit's element parameter) read as `fs`, each path under `p`.
+  export
+  jsonMembers : JsonSource -> List String -> List (String, Wire) -> List (String, TsExpr)
+  jsonMembers _ _ [] = []
+  jsonMembers src p ((k, w) :: fs) =
+    (k, jsonRead src w (EKit JMember [local "e", EString k, strings p]) (p ++ [k])) :: jsonMembers src p fs
+
+  jsonArm : JsonSource -> List String -> (String, List (String, Wire)) -> (String, TsExpr)
+  jsonArm src p (tag, fs) =
+    (tag, EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (("tag", EString tag) :: jsonMembers src p fs)))
+
+  jsonArms : JsonSource -> List String -> List (String, List (String, Wire)) -> List (String, TsExpr)
+  jsonArms _ _ [] = []
+  jsonArms src p (a :: as) = jsonArm src p a :: jsonArms src p as
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   jsonRead : Wire -> TsExpr -> List PropKey -> TsExpr
   jsonRead (Text f) v p = writeScalar JsonKit JsonNotCopy (TextOf f) v (Static p)
   jsonRead (Bytea b c)    v p = writeScalar JsonKit JsonNotCopy (ByteaOf b c) v (Static p)
@@ -787,6 +1716,16 @@ mutual
   jsonArms : List PropKey -> List (PropKey, List (PropKey, Wire)) -> List (PropKey, TsExpr)
   jsonArms _ [] = []
   jsonArms p (a :: as) = jsonArm p a :: jsonArms p as
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 mutual
   ||| The JSON writer of a wire type: `R.json.of.<tag>(v)`; composites and sums as objects with every member, arrays
@@ -794,6 +1733,53 @@ mutual
   export
   jsonWrite : Wire -> TsExpr -> TsExpr
   jsonWrite (Domain _ w)   v = jsonWrite w v
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  jsonWrite (Record _ fs)  v = ERun JsonObject [EArray (jsonFields fs v)]
+  jsonWrite (Array w)      v =
+    ERun JsonList [ECall (EProp v "map") [EArrow [param "e"] (jsonWrite w (local "e"))]]
+  jsonWrite (Sum (a ::: as)) v = ERun JsonSumOf [v, EObject (jsonArmWriter a :: jsonArmWriters as)]
+  jsonWrite (Scalar s)     v = ERun (JsonOf (Fixed (fixedOf s))) [v]
+  jsonWrite (Text _)       v = ERun (JsonOf ReadText) [v]
+  jsonWrite (Bytea _)      v = ERun (JsonOf ReadBytea) [v]
+
+  export
+  jsonFields : List (String, Wire) -> TsExpr -> List TsExpr
+  jsonFields [] _ = []
+  jsonFields ((k, w) :: fs) v = EArray [EString k, jsonWrite w (EProp v k)] :: jsonFields fs v
+
+  ||| An arm's object: its `tag` (a JSON string, which a JS string is) and its fields.
+  jsonArmWriter : (String, List (String, Wire)) -> (String, TsExpr)
+  jsonArmWriter (tag, fs) =
+    (tag, EArrow [paramFor fs "a"] (ERun JsonObject [EArray (EArray [EString "tag", EString tag] :: jsonFields fs (local "a"))]))
+
+  jsonArmWriters : List (String, List (String, Wire)) -> List (String, TsExpr)
+  jsonArmWriters [] = []
+  jsonArmWriters (a :: as) = jsonArmWriter a :: jsonArmWriters as
+
+||| A record's JSON decoder, under the input's byte budget:
+||| `(j) => R.json.decode(max, (c) => c.record(j, [], (e, c) => ({ member: c.<tag>(c.member(e, "member", path), path) })))`.
+export
+jsonRecordDecoder : Bits64 -> List (String, Wire) -> TsExpr
+jsonRecordDecoder maxBytes fs =
+  EArrow [param "j"]
+    (ERun JsonDecode
+       [ bits64Expr maxBytes
+       , EKitArrow [] UsesKit [] (EKit JRecord [local "j", strings [], EKitArrow [paramFor fs "e"] (kitUseFor fs) [] (EObject (jsonMembers FromBody [] fs))]) ])
+
+||| A record's JSON encoder: `(o) => R.json.object([["member", ...], ...])`.
+export
+jsonRecordEncoder : List (String, Wire) -> TsExpr
+jsonRecordEncoder fs = EArrow [paramFor fs "o"] (ERun JsonObject [EArray (jsonFields fs (local "o"))])
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   jsonWrite (Record fs)  v = ERun JsonObject [EArray (jsonFields fs v)]
   jsonWrite (Array w)      v =
     ERun JsonList [EMap v (EArrow [param PElem] (jsonWrite w (local PElem)))]
@@ -843,6 +1829,16 @@ export
 jsonRecordEncoder : List (PropKey, Wire) -> TsExpr
 jsonRecordEncoder fs = EArrow [paramFor fs POut] (ERun JsonObject [EArray (jsonFields fs (local POut))])
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The most bytes a verified Clerk token holds: the edge refuses a longer one before verifying it (docs/edge.md,
 ||| packages/edge clerk.ts), so a payload's claims are within it.
@@ -850,6 +1846,43 @@ export
 clerkTokenBytes : Bits64
 clerkTokenBytes = 4096
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A role's claims decoder: the edge's principal payload (`JsonObject`, `{ token, attested }`) to the role's typed
+||| claims, each claim read at its source's member and JSON path by its wire type's reader and refused with that path,
+||| under the token's byte bound.
+export
+claimsDecoder : TotalMap String Claim -> TsExpr
+claimsDecoder claims =
+  let cs = mapToList claims in
+  EArrow [paramFor cs "p"]
+    (ERun JsonDecode [bits64Expr clerkTokenBytes, EKitArrow [] (kitUseFor cs) [] (EObject (map claimMember cs))])
+  where
+    claimMember : (String, Claim) -> (String, TsExpr)
+    claimMember (m, MkClaim src path w) =
+      let at = sourceMember src :: forget path in
+      (m, jsonRead FromClaims (scalarWire w) (EKit JAt [local "p", strings at]) at)
+
+||| The claims' canonical JSON for the prologue (`grizzle_r.claims`): members in ascending order of their UTF-8 bytes
+||| (the map's own order, code points ordering as UTF-8 bytes do), as docs/desc.md's canonical JSON
+||| (`R.json.canonical` writes them without whitespace).
+export
+claimsJson : TotalMap String Claim -> TsExpr
+claimsJson claims =
+  let cs = mapToList claims in
+  EArrow [paramFor cs "k"] (ERun JsonCanonical [EArray (map entry cs)])
+  where
+    entry : (String, Claim) -> TsExpr
+    entry (m, MkClaim _ _ w) = EArray [EString m, jsonWrite (scalarWire w) (EProp (local "k") m)]
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| One arm of a claims sum a role holds: its name (the decoded claims' `tag`), the claims it alone carries, and each
 ||| sum's `arm` member it fixes (a role holding two sums decodes a combination of one arm of each) with that sum's arm
 ||| name, which the prologue's JSON states beside the claims the token carried.
@@ -918,6 +1951,16 @@ claimsJson (SumRole claims arms) =
       let cs = mapToList claims ++ mapToList a.armClaims in
       (propKey a.armName, EArrow [paramFor cs PArm]
         (EArray (map (claimEntry (local PArm)) cs ++ map (\(m, n) => EArray [EString (keyText m), EString n]) a.armNames)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The program view Emit.Dts and Emit.Js print from
@@ -937,9 +1980,33 @@ jsonExpr (JArray xs)  = EArray (items xs)
     items (y :: ys) = jsonExpr y :: items ys
 jsonExpr (JObject ms) = EObject (members ms)
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    members : List (String, Json) -> List (String, TsExpr)
+    members [] = []
+    members ((k, v) :: rest) = (k, jsonExpr v) :: members rest
+=======
     members : List (String, Json) -> List (PropKey, TsExpr)
     members [] = []
     members ((k, v) :: rest) = (propKey k, jsonExpr v) :: members rest
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    members : List (String, Json) -> List (PropKey, TsExpr)
+    members [] = []
+    members ((k, v) :: rest) = (propKey k, jsonExpr v) :: members rest
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    members : List (String, Json) -> List (PropKey, TsExpr)
+    members [] = []
+    members ((k, v) :: rest) = (propKey k, jsonExpr v) :: members rest
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    members : List (String, Json) -> List (PropKey, TsExpr)
+    members [] = []
+    members ((k, v) :: rest) = (propKey k, jsonExpr v) :: members rest
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A JSON value as the edge holds it (`@bjornpagen/grizzle-text/json`'s Json): objects, arrays and numbers built by
 ||| the runtime's JSON writers (`R.json.object`, `R.json.list`, `R.json.of.int8` from the exact integer), strings and
@@ -960,6 +2027,24 @@ jsonValue (JObject ms) = ERun JsonObject [EArray (members ms)]
     members [] = []
     members ((k, v) :: rest) = EArray [EString k, jsonValue v] :: members rest
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A prepared statement as a program holds it: the statement's JSON (Emit.Contract) and where each `$n` comes from,
+||| indexed by where its input lives.
+public export
+record PreparedSpec (root : InputRoot) where
+  constructor MkPreparedSpec
+  statement : Json
+  params : List (RootParam root)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A prepared statement as a program holds it: the opaque statement (Program.mkStmt's, printed to the contract's JSON
 ||| only by Emit.Js) and where each `$n` comes from, one per parameter the statement states (the erased `arity`,
 ||| minted by `preparedOf`), indexed by the program's input length and where its input lives.
@@ -981,16 +2066,91 @@ preparedOf : Stmt ev -> (ms : List InputMember) -> (ps : List (RootParam (length
 preparedOf st ms ps = case decEq (paramsWidth (widthsOf ms) ps) (length (stmtParams st)) of
   Yes ok => Done (MkPreparedSpec st ps (widthsOf ms) ok)
   No _ => Internal (MkIce InEmitCodecs (LengthsDiffer PairStatementParameters WholeInstallation))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+
+||| A page's statements, one per start (docs/generated-module.md "Page").
+||| Each form with its cursor: a keyset page's key (at least one member, each a scalar wire), a positioned page's one
+||| int8 position member.
+public export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data PageSpec : Type where
+  KeysetSpec        : (first, after : PreparedSpec PageInput) -> (cursor : List1 (String, ScalarWire)) -> PageSpec
+  BidirectionalSpec : (first, after, last, before : PreparedSpec PageInput) -> (cursor : List1 (String, ScalarWire))
+                   -> PageSpec
+  PositionedSpec    : (at : PreparedSpec PageInput) -> (position : String) -> (w : ScalarWire) -> (0 _ : PositionWire w)
+                   -> PageSpec
+
+||| One COPY of a load: its statement and columns (JSON), the relation input it streams, its fields.
+public export
+record CopySpec where
+  constructor MkCopySpec
+  copy : String
+  columns : Json
+  inputPath : List String
+  fields : List1 (String, ScalarWire)
+
+||| How a refusal's violating keys are learned: from the error's DETAIL, or by a read after the rollback.
+public export
+data ViolatingSpec : Type where
+  ViolatingFromDetail : ViolatingSpec
+  ViolatingFromRead   : PreparedSpec WholeInput -> (keyColumns : List1 (String, Wire)) -> ViolatingSpec
+
+public export
+record RefusalSpec where
+  constructor MkRefusalSpec
+  sqlstate : String
+  constraintName : String
+  constraintId : String
+  violating : ViolatingSpec
+
+||| What a program is, by its case, with what each case alone holds.
+public export
+data CaseSpec : Type where
+  ReadCase  : Cardinality -> PreparedSpec WholeInput -> CaseSpec
+  PageCase  : PageSpec -> CaseSpec
+  ||| A write: its refusals (each role's call of its own write function is the program's `roles`, `CallOf`).
+  WriteCase : List RefusalSpec -> CaseSpec
+  ||| A load: its COPYs and its refusals (each role's call of its own apply function is the program's `roles`).
+  LoadCase  : List1 CopySpec -> List RefusalSpec -> CaseSpec
+=======
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A page's statements, one per start (docs/generated-module.md "Page").
 ||| Each form with its cursor: a keyset page's key (at least one member, each a scalar wire); a positioned page's cursor
 ||| is its next position, the runtime's own (its start and its rows), which no row carries.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data PageSpec : (0 ev : Evidence) -> Nat -> Type where
   KeysetSpec        : (first, after : PreparedSpec ev k PageInput) -> (cursor : List1 (PropKey, ScalarWire)) -> PageSpec ev k
   BidirectionalSpec : (first, after, last, before : PreparedSpec ev k PageInput) -> (cursor : List1 (PropKey, ScalarWire))
                    -> PageSpec ev k
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  PositionedSpec    : (at : PreparedSpec ev k PageInput) -> (position : PropKey) -> (w : ScalarWire) -> (0 _ : PositionWire w)
+                   -> PageSpec ev k
+=======
   PositionedSpec    : (at : PreparedSpec ev k PageInput) -> PageSpec ev k
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  PositionedSpec    : (at : PreparedSpec ev k PageInput) -> PageSpec ev k
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  PositionedSpec    : (at : PreparedSpec ev k PageInput) -> PageSpec ev k
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| One COPY of a load: its staging table and columns (Program's StagingTableCopy, which prints the COPY statement and its
 ||| columns' JSON) and the relation input it streams (by position), whose fields its encoder writes as the stage's
@@ -1007,6 +2167,14 @@ data ViolatingSpec : (0 ev : Evidence) -> Nat -> Type where
   ViolatingFromDetail : ViolatingSpec ev k
   ViolatingFromRead   : PreparedSpec ev k WholeInput -> ViolatingSpec ev k
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| An expected conflict a write answers itself: a unique violation (23505) of `constraint`, the compiler's own name of
 ||| the key it minted (Ddl.ConstraintName.constraintIdent), rolls the call back whole and answers its arm `{ tag: arm }`
 ||| as the call's outcome, never a refusal (WriteIR.expected: only a key's conflict, Check.Program). Both are spelt as
@@ -1017,6 +2185,13 @@ record ExpectedArmSpec where
   constraint : SqlIdent
   arm : UserName
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record RefusalSpec (0 ev : Evidence) (k : Nat) where
   constructor MkRefusalSpec
@@ -1077,7 +2252,19 @@ data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
   PageCase  : PageSpec ev k -> CaseSpec ev k
   ||| A write: its refusals, its read-backs and its lock footprint (each role's call of its own write function is the
   ||| program's `roles`, `CallOf`).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  WriteCase : List (RefusalSpec ev k) -> List ReadBackSpec -> CallFootprint k -> CaseSpec ev k
+=======
   WriteCase : List (RefusalSpec ev k) -> List ReadBackSpec -> CallFootprint k -> List ExpectedArmSpec -> CaseSpec ev k
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  WriteCase : List (RefusalSpec ev k) -> List ReadBackSpec -> CallFootprint k -> List ExpectedArmSpec -> CaseSpec ev k
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  WriteCase : List (RefusalSpec ev k) -> List ReadBackSpec -> CallFootprint k -> List ExpectedArmSpec -> CaseSpec ev k
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A load: its COPYs, its refusals and its lock footprint (each role's call of its own apply function is the program's
   ||| `roles`).
   LoadCase  : List1 (CopySpec k) -> List (RefusalSpec ev k) -> CallFootprint k -> CaseSpec ev k
@@ -1098,12 +2285,51 @@ applyCallOf : Stmt ev -> Outcome (ApplyCall ev)
 applyCallOf s with (stmtParams s) proof eq
   _ | [] = Done (MkApplyCall s eq)
   _ | (_ :: _) = Internal (MkIce InEmitCodecs (LengthsDiffer PairStatementParameters WholeInstallation))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| What a role holds in a program of a case: a write's or a load's role its call of its own function (the role's
 ||| writer owns it), any other case's role nothing.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+CallOf : CaseSpec -> Type
+CallOf (WriteCase _)  = PreparedSpec WholeInput
+CallOf (LoadCase _ _) = PreparedSpec WholeInput
+CallOf (ReadCase _ _)  = ()
+CallOf (PageCase _)    = ()
+
+||| One program of a generated module: its declaration and (erased) the digest of the IR it was lowered from (the
+||| access proofs' index), its export name, its program name, its input and output fields, where its result fields
+||| come from, its input's byte budget, its case, and the roles that may run it, each once by the map, a write's or
+||| load's each with its call, so a role without a call or a call without a role is not expressible.
+public export
+record ProgramSpec where
+=======
+CallOf : {k : Nat} -> CaseSpec ev k -> Type
+CallOf (WriteCase _ _ _)  = PreparedSpec ev k WholeInput
+=======
 CallOf : {k : Nat} -> CaseSpec ev k -> Type
 CallOf (WriteCase _ _ _ _)  = PreparedSpec ev k WholeInput
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+CallOf : {k : Nat} -> CaseSpec ev k -> Type
+CallOf (WriteCase _ _ _ _)  = PreparedSpec ev k WholeInput
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+CallOf : {k : Nat} -> CaseSpec ev k -> Type
+CallOf (WriteCase _ _ _ _)  = PreparedSpec ev k WholeInput
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CallOf (LoadCase _ _ _) = ApplyCall ev
 CallOf (ReadCase _ _ _) = ()
 CallOf (RoleReadCase _) = PreparedSpec ev k WholeInput
@@ -1200,6 +2426,14 @@ data CallGate : (0 ev : Evidence) -> Type where
   Ungated : CallGate ev
   GatedBy : Stmt ev -> CallGate ev
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Whether a caller is admitted to a program, as its role's admission statement reads it: always (an ungated program),
 ||| or where the conjunction of its gates over the read side's claim accessors holds. A read's call gate is
 ||| `SELECT <internals>.gate(<this conjunction>)` and a role's admission statement selects it as one column, both
@@ -1218,6 +2452,13 @@ data RoleAdmission : Type where
   AllOpen : (openNames : List DeclPath) -> RoleAdmission
   Batched : (openNames : List DeclPath) -> (statement : Json) -> (gated : List1 DeclPath) -> RoleAdmission
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| One program of a generated module: its declaration (its program name is the declaration's) and (erased) the digest
 ||| of the IR it was lowered from (the access proofs' index), its export name, its input's members (each once; every
 ||| statement parameter that reads one names it by position) and output fields, where its result fields come from, its
@@ -1225,10 +2466,42 @@ data RoleAdmission : Type where
 ||| its call, so a role without a call or a call without a role is not expressible.
 public export
 record ProgramSpec (0 ev : Evidence) where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   constructor MkProgramSpec
   programPath : DeclPath
   0 programDigest : Digest
   exportName : String
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  programName : String
+  input : List (String, Wire)
+  output : List (String, Wire)
+  source : RowSource
+  maxInputBytes : Bits64
+  shape : CaseSpec
+  roles : TotalMap String (CallOf shape)
+
+||| The names of the roles that may run a program, ascending.
+export
+roleNames : ProgramSpec -> List String
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   input : List InputMember
   output : List (PropKey, Wire)
   source : RowSource
@@ -1236,7 +2509,18 @@ record ProgramSpec (0 ev : Evidence) where
   shape : CaseSpec ev (length input)
   roles : TotalMap String (CallOf shape)
   gate : CallGate ev
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
   admission : Admission
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  admission : Admission
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  admission : Admission
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Each caller pattern of an input (a member, or a relation member's field, whose wire is a pattern's source), in
 ||| input order: its constraint as the write function's pattern guard raises it (`pattern <param>`, `pattern
@@ -1261,15 +2545,128 @@ programName p = p.programPath.declName.name
 ||| The names of the roles that may run a program, ascending.
 export
 roleNames : (ProgramSpec ev) -> List String
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 roleNames p = mapKeys (roles p)
 
 ||| A role of a login, by its name (the login's `TotalMap`): the PostgreSQL role its calls `SET ROLE` to, its claims.
 public export
 record RoleSpec where
   constructor MkRoleSpec
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  dbRole : String
+  claims : TotalMap String Claim
+
+||| One plan the elected verifier checks: its statement's name, its PREPARE and EXPLAIN texts, and the plan it is
+||| decided against (the chosen plan's nodes as EXPLAIN names them, data `R.kit.verdictOf` reads).
+public export
+record VerifySpec where
+  constructor MkVerifySpec
+  verifyStatement : String
+  verifyPrepare : String
+  verifyExplainOff : String
+  verifyExplainOn : String
+  expected : Json
+
+||| A login's data members, each Emit.Contract's JSON (`loginJson`), printed in this order, the contract's: every
+||| member but `name` (printed from `loginName`, so the value and its type cannot disagree), `verifier` and `roles`,
+||| which the login prints itself, so no member can be missing, repeated or one of those three.
+public export
+record LoginData where
+  constructor MkLoginData
+  bindingFormatVersion : Json
+  fingerprint : Json
+  contractId : Json
+  connections : Json
+  loadConnections : Json
+  slaMillis : Json
+  fence : Json
+  domains : Json
+  prologue : Json
+  handshake : Json
+  cacheProbe : Json
+  lease : Json
+
+||| A login's data members as `(name, value)`, in the contract's order.
+export
+loginDataMembers : LoginData -> List (String, Json)
+loginDataMembers d =
+  [ ("bindingFormatVersion", bindingFormatVersion d), ("fingerprint", fingerprint d), ("contractId", contractId d)
+  , ("connections", connections d), ("loadConnections", loadConnections d), ("slaMillis", slaMillis d)
+  , ("fence", fence d), ("domains", domains d), ("prologue", prologue d), ("handshake", handshake d)
+  , ("cacheProbe", cacheProbe d), ("lease", lease d) ]
+
+||| A login: its export name, the login role's name, its data members, the verifier's lock key, record statement and
+||| cases, and its roles by name, each once by the map.
+public export
+record LoginSpec where
+  constructor MkLoginSpec
+  loginExport : String
+  loginName : String
+  loginData : LoginData
+  verifierLockKey : String
+  verifierRecord : Json
+  verifyCases : List VerifySpec
+  loginRoles : TotalMap String RoleSpec
+
+||| Whether a program writes: a write or a load (an endpoint's route is a read, a page or a write by type; see
+||| Emit.Http's `RouteCase`).
+export
+caseWrites : CaseSpec -> Bool
+caseWrites (WriteCase _)  = True
+caseWrites (LoadCase _ _) = True
+caseWrites _                = False
+
+||| The TypeScript name of a declaration derived from an export name (`titles`, `Input` -> `TitlesInput`).
+export
+typeNameOf : String -> String -> TsName
+typeNameOf base suffix = tsIdent (capitalized base ++ suffix)
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- The names and types Emit.Dts declares and Emit.Js's values are typed by
+
+||| `<Prog>Input`, `<Prog>Row`, `<Login>_<Role>Claims` (the underscore keeps login and role apart, so two pairs never
+||| print one name).
+export
+inputTypeName : ProgramSpec -> TsName
+inputTypeName p = typeNameOf (exportName p) "Input"
+
+export
+rowTypeName : ProgramSpec -> TsName
+rowTypeName p = typeNameOf (exportName p) "Row"
+
+export
+claimsTypeName : LoginSpec -> (role : String) -> TsName
+claimsTypeName l r = typeNameOf (loginExport l) ("_" ++ capitalized r ++ "Claims")
+=======
+  dbRole : SqlIdent
+  claims : RoleClaimSet
+=======
   dbRole : SqlIdent
   claims : RoleClaimSet
   admission : RoleAdmission
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  dbRole : SqlIdent
+  claims : RoleClaimSet
+  admission : RoleAdmission
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  dbRole : SqlIdent
+  claims : RoleClaimSet
+  admission : RoleAdmission
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A login as the module states it: Program's Login (its declared and PostgreSQL names, its members, its verifier's
 ||| statements and cases, its roles) and each of its roles' claims, in the login's role order (empty for a role that
@@ -1280,11 +2677,30 @@ record LoginSpec where
   constructor MkLoginSpec
   login : Login
   roleClaims : Vect (length login.roles) RoleClaimSet
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+
+||| Each of a login's roles' claims, by the role, in the roles' order.
+export
+claimsPerRole : (rs : List RoleBinding) -> (RoleBinding -> RoleClaimSet) -> Vect (length rs) RoleClaimSet
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   roleAdmissions : Vect (length login.roles) RoleAdmission
 
 ||| Each of a login's roles' facts (its claims, its admission), by the role, in the roles' order.
 export
 claimsPerRole : (rs : List RoleBinding) -> (RoleBinding -> a) -> Vect (length rs) a
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 claimsPerRole [] _ = []
 claimsPerRole (r :: rs) f = f r :: claimsPerRole rs f
 
@@ -1313,6 +2729,22 @@ export
 verifierRecordJson : LoginSpec -> Json
 verifierRecordJson l = statementJson l.login.recordVerdict
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+||| Each role the login serves, by its name: its read role and its claims (none when it reads none).
+export
+loginRoles : LoginSpec -> TotalMap String RoleSpec
+loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims)
+  where
+    withClaims : (rs : List RoleBinding) -> Vect (length rs) RoleClaimSet -> List (String, RoleSpec)
+    withClaims [] [] = []
+    withClaims (r :: rs) (c :: cs) = (userNameText r.role, MkRoleSpec r.dbRole c) :: withClaims rs cs
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Each role the login serves, by its name: its read role, its claims (none when it reads none) and its admission.
 export
 loginRoles : LoginSpec -> TotalMap String RoleSpec
@@ -1321,12 +2753,31 @@ loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims l.roleAdmissio
     withClaims : (rs : List RoleBinding) -> Vect (length rs) RoleClaimSet -> Vect (length rs) RoleAdmission -> List (String, RoleSpec)
     withClaims [] [] [] = []
     withClaims (r :: rs) (c :: cs) (a :: as) = (userNameText r.role, MkRoleSpec r.dbRole c a) :: withClaims rs cs as
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Whether a program writes: a write or a load (an endpoint's route is a read, a page or a write by type; see
 ||| Emit.Http's `RouteCase`).
 public export
 caseWrites : CaseSpec ev k -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+caseWrites (WriteCase _ _ _)  = True
+=======
 caseWrites (WriteCase _ _ _ _)  = True
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+caseWrites (WriteCase _ _ _ _)  = True
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+caseWrites (WriteCase _ _ _ _)  = True
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 caseWrites (LoadCase _ _ _) = True
 caseWrites _                = False
 
@@ -1346,16 +2797,72 @@ rowTypeName p = derivedName (ProgramType (exportName p) PartRow)
 export
 claimsTypeName : LoginSpec -> (role : String) -> TsName
 claimsTypeName l r = derivedName (RoleClaims (loginExport l) r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 named : TsName -> TsType
 named n = TRef n []
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A union of string literals, `never` when empty (a write no constraint can refuse has `K = never`).
+=======
 ||| A union of string literals, `never` when empty.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| A union of string literals, `never` when empty.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| A union of string literals, `never` when empty.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| A union of string literals, `never` when empty.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 literals : List String -> TsType
 literals [] = TNever
 literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| The type of a program's export: `R.Read<I, O, R>`, `R.Page<I, Row, F, R>`, `R.Write<I, O, K, R>`,
+||| `R.Load<I, O, K, R>`, with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
+||| a readonly array of rows by cardinality, a write's and a load's `O` the read-back row.
+export
+programType : ProgramSpec -> TsType
+programType p =
+  let i = named (inputTypeName p)
+      row = named (rowTypeName p)
+      rs = literals (roleNames p)
+  in case shape p of
+       ReadCase One _         => TRun TyRead [i, row, rs]
+       ReadCase Many _        => TRun TyRead [i, TArray row, rs]
+       PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", rs]
+       PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", rs]
+       PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", rs]
+       WriteCase refusals     => TRun TyWrite [i, row, literals (map constraintId refusals), rs]
+       LoadCase _ refusals    => TRun TyLoad [i, row, literals (map constraintId refusals), rs]
+
+||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"role", <Login><Role>Claims>; ... }>`.
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The type of a program's export: `R.Read<I, O, L, R>`, `R.Page<I, Row, F, L, R>`, `R.Write<I, O, Ks, L, R>`,
 ||| `R.Load<I, Ks, L, R>` (I one document, Ks each refusal's constraint id with its key's type), `R.Snapshot<I, O, L, R>`, L the logins
 ||| that serve it, by name (O its bodies' results by
@@ -1377,6 +2884,16 @@ programType p logins =
        RoleReadCase AtLeastOne => TRun TyRoleRead [i, TRun TyNonEmpty [row], ls, rs]
        PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", ls, rs]
        PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", ls, rs]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+       PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
+       WriteCase refusals _ _ => TRun TyWrite [i, row, refusalKeys refusals, ls, rs]
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
        PageCase (PositionedSpec _) => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
        WriteCase refusals _ _ [] => TRun TyWrite [i, row, refusalKeys refusals, ls, rs]
        -- a program answering expected conflicts: its committed answer (tag `committed`, its read-backs its `row`) or an arm's
@@ -1384,6 +2901,13 @@ programType p logins =
          TRun TyWrite [ i, TUnion (TRecord [MkTsField (propKey "tag") (TLitString "committed"), MkTsField (propKey "row") row]
                                   ::: map (\x => TRecord [MkTsField (propKey "tag") (TLitString (userNameText x.arm))]) (a :: as))
                       , refusalKeys refusals, ls, rs]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
        LoadCase _ refusals _  => TRun TyLoad [i, refusalKeys refusals, ls, rs]
        SnapshotCase _         => TRun TySnapshot [i, row, ls, rs]
   where
@@ -1392,17 +2916,78 @@ programType p logins =
     refusalKeys rs = TRecord (map (\r => MkTsField (propKey r.constraintId) (TRecord (map (\(c, w) => MkTsField c (wireType w)) (forget r.key)))) rs)
 
 ||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"name", "role", <Login><Role>Claims>; ... }>`.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 loginType : LoginSpec -> TsType
 loginType l =
   TRun TyLogin [TLitString (loginName l), TRecord (map roleField (mapKeys (loginRoles l)))]
   where
     roleField : String -> TsField
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    roleField r = MkTsField r (TRun TyRole [TLitString r, named (claimsTypeName l r)])
+=======
     roleField r = MkTsField (propKey r) (TRun TyRole [TLitString (loginName l), TLitString r, named (claimsTypeName l r)])
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    roleField r = MkTsField (propKey r) (TRun TyRole [TLitString (loginName l), TLitString r, named (claimsTypeName l r)])
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    roleField r = MkTsField (propKey r) (TRun TyRole [TLitString (loginName l), TLitString r, named (claimsTypeName l r)])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    roleField r = MkTsField (propKey r) (TRun TyRole [TLitString (loginName l), TLitString r, named (claimsTypeName l r)])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Refinement types a module names
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| What a module's refinement types are: by name, each with its schema, pattern and base wire. One name for two
+||| different refinement types (two schemas' `Id`s in one module, which TypeScript cannot tell apart) is a conflict
+||| the caller reports as an ICE, naming both.
+public export
+data Refinements : Type where
+  Distinct   : TotalMap String (DomainRef, Wire) -> Refinements
+  NameShared : (name : String) -> Refinements
+
+sameRefinement : (DomainRef, Wire) -> (DomainRef, Wire) -> Bool
+sameRefinement (MkDomainRef s1 n1 p1, w1) (MkDomainRef s2 n2 p2, w2) =
+  s1 == s2 && n1 == n2 && samePattern p1 p2 && wireKind w1 == wireKind w2
+  where
+    samePattern : DomainPattern -> DomainPattern -> Bool
+    samePattern (Pattern a) (Pattern b) = a == b
+    samePattern NoPattern NoPattern = True
+    samePattern _ _ = False
+
+addRefinement : Refinements -> (DomainRef, Wire) -> Refinements
+addRefinement (NameShared n) _ = NameShared n
+addRefinement (Distinct m) r =
+  let key = Data.String.toLower (name (fst r)) in   -- names a TypeScript module tells apart only by case collide in `is<Name>`
+  case lookupMap key m of
+    Missing => Distinct (insertMap key r m)
+    Found old => if sameRefinement old r then Distinct m else NameShared (name (fst r))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| What a module's refinement types are, by their guard's name (`is<Name>`, which two refinement types share whenever
 ||| their TypeScript types `<name>` do): each its refinement type and base wire. Two refinement types of one guard in one
 ||| module (two schemas' `Id`s, or an `id` and an `Id`), which TypeScript cannot tell apart, are a conflict, which the
@@ -1423,12 +3008,59 @@ addRefinement (Distinct m) r =
   case lookupMap key m of
     Missing => Distinct (insertMap key r m)
     Found old => if sameDeclaration (fst old) (fst r) then Distinct m else NameShared
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 mutual
   ||| Every refinement type a wire value names, outermost first, gathered into `acc`.
   export
   refinementsOf : Refinements -> Wire -> Refinements
   refinementsOf acc (Domain d w)   = refinementsOf (addRefinement acc (d, w)) w
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  refinementsOf acc (Record _ fs)  = fieldRefinements acc fs
+  refinementsOf acc (Array w)      = refinementsOf acc w
+  refinementsOf acc (Sum ((_, fs) ::: as)) = armRefinements (fieldRefinements acc fs) as
+  refinementsOf acc (Scalar _)     = acc
+  refinementsOf acc (Text _)       = acc
+  refinementsOf acc (Bytea _)      = acc
+
+  export
+  fieldRefinements : Refinements -> List (String, Wire) -> Refinements
+  fieldRefinements acc [] = acc
+  fieldRefinements acc ((_, w) :: fs) = fieldRefinements (refinementsOf acc w) fs
+
+  armRefinements : Refinements -> List (String, List (String, Wire)) -> Refinements
+  armRefinements acc [] = acc
+  armRefinements acc ((_, fs) :: rest) = armRefinements (fieldRefinements acc fs) rest
+
+||| The refinement types a module's programs and claims name.
+export
+moduleRefinements : List ProgramSpec -> List LoginSpec -> Refinements
+moduleRefinements ps ls =
+  foldl (\acc, l => foldl roleRefinements acc (map snd (mapToList (loginRoles l))))
+        (foldl (\acc, p => fieldRefinements (fieldRefinements acc (input p)) (output p)) (Distinct emptyMap) ps)
+        ls
+  where
+    roleRefinements : Refinements -> RoleSpec -> Refinements
+    roleRefinements acc r = foldl (\a, (_, c) => refinementsOf a (scalarWire (wire c))) acc (mapToList (claims r))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   refinementsOf acc (Record fs)  = fieldRefinements acc fs
   refinementsOf acc (Array w)      = refinementsOf acc w
   refinementsOf acc (Sum _ ((_, fs) ::: as)) = armRefinements (fieldRefinements acc fs) as
@@ -1462,6 +3094,16 @@ moduleRefinements ps ls = case gathered of
       foldl (\acc, l => foldl roleRefinements acc (map snd (mapToList (loginRoles l))))
             (foldl (\acc, p => fieldRefinements (fieldRefinements acc (inputFields (input p))) (output p)) (Distinct emptyMap) ps)
             ls
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- An endpoint body's bound
@@ -1472,13 +3114,44 @@ mutual
   export
   paramTextBytes : Wire -> Nat
   paramTextBytes (Text f)       = cast (maxBytes f)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  paramTextBytes (Bytea b)      = 2 + 2 * cast b
+=======
   paramTextBytes (Bytea b _)    = 2 + 2 * cast b
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  paramTextBytes (Bytea b _)    = 2 + 2 * cast b
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  paramTextBytes (Bytea b _)    = 2 + 2 * cast b
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  paramTextBytes (Bytea b _)    = 2 + 2 * cast b
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   paramTextBytes (Domain _ w)   = paramTextBytes w
   paramTextBytes (Scalar WBool)      = 1
   paramTextBytes (Scalar WInt2)      = 6
   paramTextBytes (Scalar WInt4)      = 11
   paramTextBytes (Scalar WInt8)      = 20
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
   paramTextBytes (Scalar WNatural)   = 19
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  paramTextBytes (Scalar WNatural)   = 19
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  paramTextBytes (Scalar WNatural)   = 19
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  paramTextBytes (Scalar WNatural)   = 19
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   paramTextBytes (Scalar WFloat4)    = 15
   paramTextBytes (Scalar WFloat8)    = 24
   paramTextBytes (Scalar (WNumeric _)) = 147457   -- 131072 digits before the point, 16383 after, sign and point
@@ -1489,12 +3162,38 @@ mutual
   paramTextBytes (Scalar WCidr)      = 43
   paramTextBytes (Scalar WMoney)     = 28
   paramTextBytes (Scalar WSha256)    = 66
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  paramTextBytes (Record _ fs)  = 2 + fieldTextBytes fs
+  paramTextBytes (Array _)      = 2
+  paramTextBytes (Sum _)        = 2
+
+  fieldTextBytes : List (String, Wire) -> Nat
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   paramTextBytes (Record fs)  = 2 + fieldTextBytes fs
   paramTextBytes (Array _)      = 2
   paramTextBytes (Sum _ _)      = 2
   paramTextBytes (EnumCodes _ _)   = 5   -- a code is a smallint of at least 0
 
   fieldTextBytes : List (PropKey, Wire) -> Nat
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   fieldTextBytes [] = 0
   fieldTextBytes ((_, w) :: fs) = 3 + 2 * paramTextBytes w + fieldTextBytes fs
 
@@ -1503,12 +3202,51 @@ mutual
   ||| colons and commas), arrays counting only their brackets (each element is charged on its own).
   export
   jsonOverhead : Wire -> Nat
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  jsonOverhead (Record _ fs)  = 2 + fieldsOverhead fs
+  jsonOverhead (Sum (a ::: as)) = max (armOverhead a) (armsOverhead as)
+=======
   jsonOverhead (Record fs)  = 2 + fieldsOverhead fs
   jsonOverhead (Sum _ (a ::: as)) = max (armOverhead a) (armsOverhead as)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  jsonOverhead (Record fs)  = 2 + fieldsOverhead fs
+  jsonOverhead (Sum _ (a ::: as)) = max (armOverhead a) (armsOverhead as)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  jsonOverhead (Record fs)  = 2 + fieldsOverhead fs
+  jsonOverhead (Sum _ (a ::: as)) = max (armOverhead a) (armsOverhead as)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  jsonOverhead (Record fs)  = 2 + fieldsOverhead fs
+  jsonOverhead (Sum _ (a ::: as)) = max (armOverhead a) (armsOverhead as)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   jsonOverhead (Array _)      = 2
   jsonOverhead (Domain _ w)   = jsonOverhead w
   jsonOverhead _              = 2
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  fieldsOverhead : List (String, Wire) -> Nat
+  fieldsOverhead [] = 0
+  fieldsOverhead ((k, w) :: fs) = length k + 4 + jsonOverhead w + fieldsOverhead fs
+
+  armOverhead : (String, List (String, Wire)) -> Nat
+  armOverhead (tag, fs) = 2 + 10 + length tag + fieldsOverhead fs   -- {"tag":"<tag>",...}
+
+  armsOverhead : List (String, List (String, Wire)) -> Nat
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   fieldsOverhead : List (PropKey, Wire) -> Nat
   fieldsOverhead [] = 0
   fieldsOverhead ((k, w) :: fs) = length (keyText k) + 4 + jsonOverhead w + fieldsOverhead fs
@@ -1517,6 +3255,16 @@ mutual
   armOverhead (tag, fs) = 2 + 10 + length (keyText tag) + fieldsOverhead fs   -- {"tag":"<tag>",...}
 
   armsOverhead : List (PropKey, List (PropKey, Wire)) -> Nat
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   armsOverhead [] = 0
   armsOverhead (a :: as) = max (armOverhead a) (armsOverhead as)
 
@@ -1526,6 +3274,27 @@ mutual
   ||| charges), which bounds how many there can be.
   elementOverheads : Wire -> List Nat
   elementOverheads (Array w)      = (jsonOverhead w + 1) :: elementOverheads w
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  elementOverheads (Record _ fs)  = fieldsElements fs
+  elementOverheads (Sum ((_, fs) ::: as)) = fieldsElements fs ++ armsElements as
+  elementOverheads (Domain _ w)   = elementOverheads w
+  elementOverheads _              = []
+
+  fieldsElements : List (String, Wire) -> List Nat
+  fieldsElements [] = []
+  fieldsElements ((_, w) :: fs) = elementOverheads w ++ fieldsElements fs
+
+  armsElements : List (String, List (String, Wire)) -> List Nat
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   elementOverheads (Record fs)  = fieldsElements fs
   elementOverheads (Sum _ ((_, fs) ::: as)) = fieldsElements fs ++ armsElements as
   elementOverheads (Domain _ w)   = elementOverheads w
@@ -1536,6 +3305,16 @@ mutual
   fieldsElements ((_, w) :: fs) = elementOverheads w ++ fieldsElements fs
 
   armsElements : List (PropKey, List (PropKey, Wire)) -> List Nat
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   armsElements [] = []
   armsElements ((_, fs) :: as) = fieldsElements fs ++ armsElements as
 
@@ -1544,19 +3323,70 @@ mutual
 ||| less), each element adds at most its overhead per 2 charged bytes, and the input's own object adds its fixed
 ||| structure. A relation input (`rows`) is an array of its rows' composites. `extra` is a page request's envelope.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+maxBodyBytes : (maxBytes : Bits64) -> (input : List (String, Wire)) -> (extra : Nat) -> Bits64
+maxBodyBytes maxBytes fs extra =
+  let budget = the Nat (cast maxBytes)
+      perElement = foldl max 0 (fieldsElements fs)
+  in cast (2 + fieldsOverhead fs + extra + 6 * budget + perElement * divNatNZ (budget + 1) 2 ItIsSucc)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 maxBodyBytes : (maxBytes : Bits64) -> (input : List (PropKey, Wire)) -> (extra : Nat) -> Bits64
 maxBodyBytes maxBytes fs extra =
   let budget = the Integer (cast maxBytes)
       perElement = the Integer (cast (foldl max 0 (fieldsElements fs)))
   in cast (2 + cast (fieldsOverhead fs) + cast extra + 6 * budget + perElement * ((budget + 1) `div` 2))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A page request's envelope around its input: `{"input":…,"size":<int>,"from":{"tag":"Before","cursor":"…"}}`, the
 ||| cursor base64url of its key parts' array literal (each part quoted, escaped at most twice over, comma-separated).
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+pageEnvelopeBytes : List (String, ScalarWire) -> Nat
+pageEnvelopeBytes cursorKey =
+  let literal = 2 + sum (map (\(_, w) => 3 + 2 * paramTextBytes (scalarWire w)) cursorKey)
+  in length "{\"input\":,\"size\":,\"from\":{\"tag\":\"Before\",\"cursor\":\"\"}}" + 20 + 4 * divNatNZ (literal + 2) 3 ItIsSucc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 pageEnvelopeBytes : List (PropKey, ScalarWire) -> Nat
 pageEnvelopeBytes cursorKey =
   let literal = 2 + sum (map (\(_, w) => 3 + 2 * paramTextBytes (scalarWire w)) cursorKey)
   in length "{\"input\":,\"size\":,\"from\":{\"tag\":\"Before\",\"cursor\":\"\"}}" + 20 + 4 * cast ((the Integer (cast (literal + 2))) `div` 3)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 mutual
   ||| Whether a sum arm anywhere in a wire has a field named `tag`, which would overwrite the arm's discriminant in the
@@ -1564,6 +3394,30 @@ mutual
   export
   armShadowsTag : Wire -> Bool
   armShadowsTag (Domain _ w)  = armShadowsTag w
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  armShadowsTag (Record _ fs) = fieldsShadowTag fs
+  armShadowsTag (Array w)     = armShadowsTag w
+  armShadowsTag (Sum ((_, fs) ::: as)) = elem "tag" (map fst fs) || fieldsShadowTag fs || armsShadowTag as
+  armShadowsTag (Scalar _)    = False
+  armShadowsTag (Text _)      = False
+  armShadowsTag (Bytea _)     = False
+
+  export
+  fieldsShadowTag : List (String, Wire) -> Bool
+  fieldsShadowTag [] = False
+  fieldsShadowTag ((_, w) :: fs) = armShadowsTag w || fieldsShadowTag fs
+
+  armsShadowTag : List (String, List (String, Wire)) -> Bool
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   armShadowsTag (Record fs) = fieldsShadowTag fs
   armShadowsTag (Array w)     = armShadowsTag w
   armShadowsTag (Sum _ ((_, fs) ::: as)) = elem "tag" (map fst fs) || fieldsShadowTag fs || armsShadowTag as
@@ -1578,5 +3432,15 @@ mutual
   fieldsShadowTag ((_, w) :: fs) = armShadowsTag w || fieldsShadowTag fs
 
   armsShadowTag : List (PropKey, List (PropKey, Wire)) -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   armsShadowTag [] = False
   armsShadowTag ((_, fs) :: as) = elem "tag" (map fst fs) || fieldsShadowTag fs || armsShadowTag as

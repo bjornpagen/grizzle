@@ -3,10 +3,34 @@
  * the exit status it ends the process with.
  */
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import { Array as Arr, Data } from "effect"
+import type { ConfigFault } from "#cli/config.ts"
+import { faultText } from "#cli/config.ts"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { jsonString } from "@bjornpagen/grizzle-engine/protocol"
 import { Array as Arr, Data, String as Str } from "effect"
 import type { ConfigFault } from "#cli/config.ts"
 import { faultText, schemaImports } from "#cli/config.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** The arguments are no command (GZ0903). */
 export class ArgumentsMalformed extends Data.TaggedError("ArgumentsMalformed")<{
@@ -30,6 +54,17 @@ export class Refused extends Data.TaggedError("Refused")<{
 	readonly diagnostics: Arr.NonEmptyReadonlyArray<string>
 }> {}
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A schema module imported what a schema module may not (GZ0010): `module`, from the project root, imported `specifier`. */
 export interface ImportRefusal {
 	readonly module: string
@@ -105,6 +140,16 @@ export class Symlinked extends Data.TaggedError("Symlinked")<{
 	readonly path: string
 }> {}
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** What `grizzle check` found out of date. */
 export type Staleness = "missing" | "differs" | "extra"
 
@@ -138,6 +183,17 @@ export class FileFault extends Data.TaggedError("FileFault")<{
 	readonly detail: string
 }> {}
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** An installation's generated admin module, admin/<root>.ts, is missing or no admin module of it (GZ0915). */
 export class AdminUnloaded extends Data.TaggedError("AdminUnloaded")<{
 	readonly at: string
@@ -276,11 +332,32 @@ export class CrossSourceUnfit extends Data.TaggedError("CrossSourceUnfit")<{
 /** The database refused a statement, or the connection failed (GZ0922). */
 export class DatabaseFault extends Data.TaggedError("DatabaseFault")<{ readonly detail: string }> {}
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export type CliReason =
 	| ArgumentsMalformed
 	| ConfigUnloaded
 	| ConfigMalformed
 	| Refused
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	| ImportsRefused
 	| ModuleFailed
 	| RootMalformed
@@ -294,10 +371,31 @@ export type CliReason =
 	| ManifestMalformed
 	| NotOwned
 	| Symlinked
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	| Stale
 	| Breaking
 	| EngineFault
 	| FileFault
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	| AdminUnloaded
 	| Busy
 	| Diverged
@@ -314,6 +412,16 @@ export type CliReason =
 	| LockTableShort
 	| CrossSourceUnfit
 	| DatabaseFault
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** What a reason prints, one line each, and the exit status it ends the process with. */
 export interface Diagnostic {
@@ -321,6 +429,17 @@ export interface Diagnostic {
 	readonly status: 1 | 2 | 70
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** What an installer lacks, as a diagnostic says it. */
 const shortfallText = (l: InstallerShortfall): string => {
 	switch (l.tag) {
@@ -338,6 +457,16 @@ const shortfallText = (l: InstallerShortfall): string => {
 const importLine = (i: ImportRefusal): string =>
 	`${i.module} GZ0010 a schema module imports only ${Arr.join(schemaImports, ", ")} and the schema modules the configuration lists, not ${jsonString(i.specifier)}: add the module it names to modules`
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness }): string =>
 	`${f.path} ${stalenessCodes[f.staleness].code} ${stalenessCodes[f.staleness].text}; run grizzle generate`
 
@@ -346,6 +475,21 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * does not load (2); GZ0902 its default export is malformed, named by setting (2); GZ0903 malformed arguments (2);
  * GZ0904 a schema module failed to run (1); GZ0905 a schema module lies outside the project root or in migrations/,
  * node_modules/ or a hidden directory, or an installation's root is no plain path segment (1); GZ0906 a committed
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+ * migrations/<key>/ holds no snapshot, or one that is no canonical JSON text (1); GZ0907 migrate new: the folder a draft
+ * would write exists (1); GZ0908 grizzle.generated.json is malformed, or names a path generate may not own (1); GZ0909 generate answers a
+ * file on disk that grizzle.generated.json does not name (1); GZ0914 a generated file's path passes through a symbolic
+ * link (1); GZ0910, GZ0911, GZ0912 check: a file
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * migrations/<key>/<n>_<name>/ holds no snapshot, or one that is no canonical JSON text (1); GZ0907 migrate new: the folder a draft
  * would write exists (1); GZ0908 grizzle.generated.json is malformed, or names a path generate may not own (1); GZ0909 generate answers a
  * file on disk that grizzle.generated.json does not name (1); GZ0914 a generated file's path passes through a symbolic
@@ -354,10 +498,32 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * committed folders (1); GZ0918 migrate: a later folder met bindings leased under members no contract it accepts holds, whose deployments drain first (1); GZ0919
  * migrate: the installer may not grant CONNECT on the database a first folder's logins connect to (1); GZ0922 migrate: the database refused a statement or the connection failed (70); GZ0910,
  * GZ0911, GZ0912 check: a file
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * the engine answers is not on disk, one on disk differs, a recorded generated file the engine no longer answers (1); GZ0913 plan: an installation's drafts would break objects a running
  * binding uses (1); GZ0920 the
  * engine faulted: none for this target, a digest that does not hold, a crash, an unreadable request, an internal
  * compiler error, an answer not of the protocol (70); GZ0921 a file read or write failed (70). Engine and schema
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+ * refusals print at their TypeScript lines with their own codes (1).
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * refusals print at their TypeScript lines with their own codes (1); GZ0010 a schema module imported outside its
  * confinement (1); GZ0923 a committed migration folder is misnamed, or shares its ordinal with another (1); GZ0924
  * migrate: the migrating role owns schemas or objects outside the installation, naming them (1); GZ0925 migrate: a
@@ -370,6 +536,16 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * GZ0931 migrate: a call holds the call gate while a folder retires contracts, nothing applied (1); GZ0932 migrate new: a
  * --step module is missing, does not load, or exports no call of a write program (2); GZ0933 migrate new: the program's
  * encoder refused a --step module's input, nothing drafted (1).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -384,6 +560,17 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			return { lines: [`${reason.file} GZ0902 ${faultText(reason.fault)}`], status: 2 }
 		case "Refused":
 			return { lines: reason.diagnostics, status: 1 }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "ImportsRefused":
 			return { lines: Arr.map(reason.imports, importLine), status: 1 }
 		case "ModuleFailed":
@@ -462,6 +649,16 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 				],
 				status: 1
 			}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "Stale":
 			return { lines: Arr.map(reason.files, stalenessLine), status: 1 }
 		case "Breaking":
@@ -476,6 +673,17 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			return { lines: [`grizzle-compile GZ0920 ${reason.detail}`], status: 70 }
 		case "FileFault":
 			return { lines: [`${reason.path} GZ0921 ${reason.detail}`], status: 70 }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "AdminUnloaded":
 			return { lines: [`${reason.at} GZ0915 ${reason.detail}`], status: 1 }
 		case "Busy":
@@ -571,6 +779,16 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			return { lines: [`${reason.at} GZ0926 ${reason.detail}`], status: 1 }
 		case "DatabaseFault":
 			return { lines: [`grizzle GZ0922 ${reason.detail}`], status: 70 }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	}
 }
 

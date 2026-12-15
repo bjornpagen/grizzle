@@ -1,7 +1,7 @@
 /**
  * HMAC-SHA256 grizzle's SQL computes (Scalar.Sql's hmacSql over PostgreSQL's own sha256, no extension) is RFC 2104's,
  * byte for byte: Node's createHmac("sha256") over the same bytes, as the gate's build of
- * compiler/ir/test/grizzle-digest-probes prints it (compiler/test/tests.list: built), run on stock PostgreSQL 19.
+ * grizzle-digest-probes prints it (compiler/test/tests.list: built), run on stock PostgreSQL 19.
  *
  * - Property: over generated keys and messages of every input type (bytes of 0 to 200, so keys shorter than, as long as
  *   and longer than SHA-256's 64-byte block; sha256s; texts of any Unicode scalar, whose bytes are their UTF-8), each
@@ -319,14 +319,14 @@ export const anHmacGrizzlesSqlComputesIsCreateHmacs = property.explore(poolGen, 
 	kept: [],
 	kills: [
 		{
-			file: "compiler/ir/src/Grizzle/Scalar/Sql.idr",
+			file: "compiler/src/Grizzle/Scalar/Sql.idr",
 			original: "inner = cat FnSha256 [EBinOp OpConcat (xored kb 0x3636363636363636) message] in",
 			replacement:
 				"inner = cat FnSha256 [EBinOp OpConcat (xored kb 0x3636363636363637) message] in",
 			why: "The inner pad is not 0x36 repeated, so no HMAC is RFC 2104's."
 		},
 		{
-			file: "compiler/ir/src/Grizzle/Scalar/Sql.idr",
+			file: "compiler/src/Grizzle/Scalar/Sql.idr",
 			original:
 				"let short = ECase ((EBinOp OpGt (cat FnOctetLength [key]) (int (natToInteger block)), cat FnSha256 [key]) ::: []) key in",
 			replacement: "let short = key in",

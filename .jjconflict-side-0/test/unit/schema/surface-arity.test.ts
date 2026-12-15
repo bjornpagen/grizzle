@@ -14,7 +14,18 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
 import { argumentsOf } from "#test/support/arguments.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { argumentsOf } from "#test/support/arguments.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { argumentsOf } from "#test/support/arguments.ts"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** A class declaration's source: a function that is a class takes no call. */
 const classSource = regex("^class[\\s{]", "u")
@@ -52,9 +63,25 @@ export const everyConstructorRefusesAMissingArgument = property.exhaust(
 					if (typeof f !== "function") {
 						return
 					}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+					const args = Arr.makeBy(f.length, (i) => (i === missing ? undefined : 0))
+=======
 					const args = argumentsOf(
 						Array.from({ length: f.length }, (_, i) => (i === missing ? undefined : 0))
 					)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					const args = argumentsOf(
+						Array.from({ length: f.length }, (_, i) => (i === missing ? undefined : 0))
+					)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					const args = argumentsOf(
+						Array.from({ length: f.length }, (_, i) => (i === missing ? undefined : 0))
+					)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					let refused: unknown = undefined
 					try {
 						Reflect.apply(f, undefined, args)
@@ -63,6 +90,16 @@ export const everyConstructorRefusesAMissingArgument = property.exhaust(
 					}
 					assert.ok(
 						refused instanceof SurfaceRefusal &&
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+							refused.code === "GZ0103" &&
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							Str.includes(`g.${name} takes`)(refused.message) &&
 							Str.includes(`${parameter} is missing`)(refused.message),
 						`g.${name} without ${parameter} is refused GZ0103, naming it`

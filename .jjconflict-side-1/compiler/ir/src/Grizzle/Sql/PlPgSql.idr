@@ -2,12 +2,38 @@ module Grizzle.Sql.PlPgSql
 
 import Data.List
 import Data.List1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Sql.Advice
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
 import public Grizzle.Sql.Ast
 import public Grizzle.Sql.Advice
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -18,9 +44,39 @@ import public Grizzle.Sql.Advice
 -- STRICT` gives exact cardinality One. Fixed by the printer, so no function can differ: SECURITY DEFINER, VOLATILE,
 -- the five settings of every grizzle function (search_path = pg_catalog, row_security = on, plan_cache_mode =
 -- force_generic_plan, pg_plan_advice.advice = '', grizzle_w.claims = ''), the claims set from the prologue's
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 -- grizzle_r.claims first, then the READ COMMITTED guard (SQLSTATE 25Z01). Every native constraint grizzle creates is NOT
 -- DEFERRABLE (Ddl.Object), so each is checked at its own statement's end, inside the call; the function sets no
 -- constraint mode, so a caller's own deferred constraints keep theirs (no SET CONSTRAINTS ALL).
+=======
+-- grizzle_r.claims first, then the READ COMMITTED guard (SQLSTATE 25Z01), and after the body's statements and set-wise
+-- checks `SET CONSTRAINTS ALL IMMEDIATE`, so deferred native constraints are checked inside the call, under its
+-- settings.
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+=======
+-- grizzle_r.claims first, then the READ COMMITTED guard (SQLSTATE 25Z01). Every native constraint grizzle creates is NOT
+-- DEFERRABLE (Ddl.Object), so each is checked at its own statement's end, inside the call; the function sets no
+-- constraint mode, so a caller's own deferred constraints keep theirs (no SET CONSTRAINTS ALL).
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+-- grizzle_r.claims first, then the READ COMMITTED guard (SQLSTATE 25Z01). Every native constraint grizzle creates is NOT
+-- DEFERRABLE (Ddl.Object), so each is checked at its own statement's end, inside the call; the function sets no
+-- constraint mode, so a caller's own deferred constraints keep theirs (no SET CONSTRAINTS ALL).
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+-- grizzle_r.claims first, then the READ COMMITTED guard (SQLSTATE 25Z01). Every native constraint grizzle creates is NOT
+-- DEFERRABLE (Ddl.Object), so each is checked at its own statement's end, inside the call; the function sets no
+-- constraint mode, so a caller's own deferred constraints keep theirs (no SET CONSTRAINTS ALL).
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+-- grizzle_r.claims first, then the READ COMMITTED guard (SQLSTATE 25Z01). Every native constraint grizzle creates is NOT
+-- DEFERRABLE (Ddl.Object), so each is checked at its own statement's end, inside the call; the function sets no
+-- constraint mode, so a caller's own deferred constraints keep theirs (no SET CONSTRAINTS ALL).
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| An advisory lock's mode: `pg_advisory_xact_lock` or its `_shared` form.
 public export
@@ -36,6 +92,18 @@ record LockKey where
   constructor MkLockKey
   rank : Bits32
   mode : AdvisoryMode
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  keys : SelectStmt
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   keys : SelectStmt 0
 
 ||| The evidence an installation's functions and statements carry, both erased and both defined above this module: a
@@ -68,21 +136,77 @@ public export
 adviceOf : Advised ev b -> Advice
 adviceOf (Planned a _) = a
 adviceOf (Internal _) = noAdvice
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Where a body statement's rows go.
 public export
 data Capture : Type where
   ||| Run for its effect (a SELECT runs as PERFORM).
   NoCapture : Capture
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  ||| Appended to an array variable of the composite `type`:
+  ||| `WITH __c AS (<sql>) SELECT var || ARRAY(SELECT ROW(__c.*)::type FROM __c) INTO var`.
+  AppendRows : (var : SqlIdent) -> (type : QualIdent) -> Capture
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| Each returned column `label` appended to its array `var`, the rows a data-changing statement returns (an insert's
   ||| added tuples): `WITH __c AS (<sql>) SELECT var || coalesce(array_agg(__c.label), '{}'), … INTO var, … FROM __c`, one
   ||| statement, so the arrays stand row for row.
   AppendColumns : (columns : List1 (SqlIdent, SqlIdent)) -> Capture
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| `INTO STRICT vars`: exactly one row, else the call fails (P0002 / P0003), never a NULL variable.
   ExactlyInto : List1 SqlIdent -> Capture
   ||| The rows the statement affected (`GET DIAGNOSTICS var = ROW_COUNT` right after it, unwrapped).
   RowCountInto : (var : SqlIdent) -> Capture
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
+||| What a set-wise check raises: a constraint's violation (23514, check_violation: a commit-time probe's) or a key's
+||| conflict (23505, unique_violation: a replayed insert whose row differs from the one stored under its key).
+public export
+data CheckState = CheckViolation | KeyConflict
+
+||| The SQLSTATE a check raises.
+public export
+checkSqlstate : CheckState -> String
+checkSqlstate CheckViolation = "23514"
+checkSqlstate KeyConflict = "23505"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Why a change by key refuses a submitted key: no stored row held it, or the call submitted it twice. Its statement
 ||| answers each refused key beside its reason's code (keyedFailureCode), and the call raises the reason's SQLSTATE.
 public export
@@ -118,11 +242,49 @@ checkSqlstate KeyConflict = SqlUniqueViolation
 checkSqlstate (KeyRefused KeyUnheld) = SqlNoDataFound
 checkSqlstate (KeyRefused KeyTwice) = SqlCardinalityViolation
 checkSqlstate KeyFoundedElsewhere = SqlForeignKeyViolation
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A set-wise check, run after the body's statements: when `violation` answers any row, the call raises its state's
 ||| SQLSTATE naming `constraint`, every violating row's `key` columns in DETAIL (one array literal of the keys' texts,
 ||| sorted), so the caller learns its violating rows without another read.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+record CheckSpec where
+  constructor MkCheckSpec
+  state : CheckState
+=======
+||| A set-wise constraint check: when `violation` answers any row, the call raises 23514 (check_violation) naming
+||| `constraint`, with every violating row's `key` columns in DETAIL (one row per line, sorted), so the caller learns
+||| its violating rows without another read.
+public export
+record CheckSpec where
+  constructor MkCheckSpec
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+  constraint : SqlIdent
+  key : List1 SqlIdent
+  violation : SelectStmt
+  advice : Advice
+
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 record CheckSpec (0 ev : Evidence) (ar : Nat) where
   constructor MkCheckSpec
   state : CheckState
@@ -131,6 +293,16 @@ record CheckSpec (0 ev : Evidence) (ar : Nat) where
   violation : SelectStmt ar
   advice : Advised ev (BodySelect violation)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A SQLSTATE PostgreSQL raises as it checks a constraint natively while a statement runs: a foreign key's (23503,
 ||| foreign_key_violation) or a key's (23505, unique_violation).
 public export
@@ -144,20 +316,97 @@ Eq NativeCondition where
 
 ||| The condition's SQLSTATE.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+conditionSqlstate : NativeCondition -> String
+conditionSqlstate ForeignKeyViolation = "23503"
+conditionSqlstate UniqueViolation = "23505"
+=======
 conditionSqlstate : NativeCondition -> SqlState
 conditionSqlstate ForeignKeyViolation = SqlForeignKeyViolation
 conditionSqlstate UniqueViolation = SqlUniqueViolation
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+conditionSqlstate : NativeCondition -> SqlState
+conditionSqlstate ForeignKeyViolation = SqlForeignKeyViolation
+conditionSqlstate UniqueViolation = SqlUniqueViolation
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+conditionSqlstate : NativeCondition -> SqlState
+conditionSqlstate ForeignKeyViolation = SqlForeignKeyViolation
+conditionSqlstate UniqueViolation = SqlUniqueViolation
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+conditionSqlstate : NativeCondition -> SqlState
+conditionSqlstate ForeignKeyViolation = SqlForeignKeyViolation
+conditionSqlstate UniqueViolation = SqlUniqueViolation
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| One constraint PostgreSQL checks natively as a statement runs, and how the call reports its violation: the
 ||| planner's probe, run after the statement's rollback, answers the caller's violating keys (its select list's columns
 ||| `key`), and the call re-raises the same SQLSTATE naming the constraint, the keys in DETAIL as a set-wise check's
 ||| are (an array literal of the keys' texts, sorted). The keys are the caller's own submitted projection, never a parent's.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+record NativeRefusal where
+=======
 record NativeRefusal (0 ev : Evidence) (ar : Nat) where
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+record NativeRefusal (0 ev : Evidence) (ar : Nat) where
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+record NativeRefusal (0 ev : Evidence) (ar : Nat) where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+record NativeRefusal (0 ev : Evidence) (ar : Nat) where
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   constructor MkNativeRefusal
   condition : NativeCondition
   constraint : SqlIdent
   key : List1 SqlIdent
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  probe : SelectStmt
+  advice : Advice
+
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+||| A body statement after the lock statement (a write, a maintenance statement, a capture).
+public export
+data PlStmt : Type where
+  PlRun : Advice -> SqlBody -> Capture -> PlStmt
+  ||| An UPDATE whose `RETURNING old, new` captures are appended to two arrays (a transition constraint's Δ⁻, Δ⁺):
+  ||| `WITH __c AS (<update>) SELECT minus || ARRAY(SELECT __c.oldCol …), plus || … INTO minus, plus`.
+  PlUpdateOldNew : Advice -> UpdateStmt -> (minus : SqlIdent) -> (oldCol : SqlIdent) -> (plus : SqlIdent)
+                -> (newCol : SqlIdent) -> PlStmt
+  PlAssign : (var : SqlIdent) -> SqlExpr NotNull -> PlStmt
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
+  ||| A statement PostgreSQL checks natively (a foreign key, a key), run in a block of its own: one subtransaction,
+  ||| rolled back alone when it raises one of its constraints' conditions, so its refusal's probe runs over the call's
+  ||| earlier statements' rows and re-raises (NativeRefusal). An error of another constraint propagates unchanged.
+  PlNative : Advice -> SqlBody -> Capture -> List1 NativeRefusal -> PlStmt
+  ||| A check run where it stands, before the statements after it: raises when its SELECT answers any row (a computed
+  ||| attribute's given value differing from the computed one, checked before its insert).
+  PlCheck : CheckSpec -> PlStmt
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+
+||| The lock statement every write and apply function has, with its erased proof. `lockEv` is fixed by the pipeline
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   probe : SelectStmt ar
   advice : Advised ev (BodySelect probe)
 
@@ -221,10 +470,73 @@ data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
   PlLoop : (head : List1 (PlStmt ev ar)) -> (exit : LoopExit ar) -> (tail : List (PlStmt ev ar)) -> PlStmt ev ar
 
 ||| The lock statement every write and apply function has, with its erased proof. `ev.locks` is fixed by the pipeline
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| to the installation's lock order (Analysis.Robust's InstallationLocks), indexed by the function's own path, so a
 ||| lock statement exists only for the keys the robustness proof ordered for that program, and this module does not
 ||| import the analysis. Its keys may be empty (a write the proof needs no lock for; the printer then prints nothing),
 ||| but never absent: a function cannot omit the locks its plan requires. Printed, under its advice (the lock keys'
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| queries may read tables): `FOR __lock IN SELECT DISTINCT ON (id) … ORDER BY id, x DESC LOOP PERFORM
+||| pg_advisory_xact_lock[_shared](__lock.id); END LOOP`, `__lock` the printer's own record variable.
+public export
+record LockStatement (0 lockEv : DeclPath -> List LockKey -> Type) (path : DeclPath) where
+  constructor MkLockStatement
+  keys : List LockKey
+  0 ordered : lockEv path keys
+  advice : Advice
+
+||| What a function answers. Its RETURNS clause is derived from this, so the two cannot disagree.
+public export
+data PlResult : Type where
+  ReturnsNothing : PlResult
+  ||| `RETURN ROW(vars…, pg_current_xact_id())::type`: the read-back and the commit mark, one NOT NULL composite.
+  ReturnsRow : List SqlIdent -> (type : QualIdent) -> PlResult
+  ReturnsValue : SqlExpr NotNull -> SqlType -> PlResult
+  ||| `RETURN QUERY`, a SETOF the composite type.
+  ReturnsQuery : Advice -> SelectStmt -> (type : QualIdent) -> PlResult
+
+||| A WITH entry that only reads: a SELECT that takes no row lock.
+public export
+plainCte : Cte -> Bool
+plainCte (MkCte _ _ _ (BodySelect (MkSelectStmt _ [] _ _ _ _ NoRowLock))) = True
+plainCte _ = False
+
+||| A SELECT that takes no row lock and whose WITH entries only read (PostgreSQL runs a data-changing WITH entry only
+||| in the outermost statement, so no deeper one exists).
+public export
+isPlainRead : SelectStmt -> Bool
+isPlainRead (MkSelectStmt _ cs _ _ _ _ NoRowLock) = all plainCte cs
+isPlainRead _ = False
+
+||| A read that runs before the lock statement, its rows appended to the array `into` of `rowType`, for a lock key
+||| the plan computes from them. It takes no row lock, so the lock statement still precedes every row lock.
+public export
+record LockRead where
+  constructor MkLockRead
+  advice : Advice
+  query : SelectStmt
+  0 plain : isPlainRead query = True
+  into : SqlIdent
+  rowType : QualIdent
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| queries may read tables): `FOR __lock IN SELECT __d.__id, __d.__x, count(*) OVER () AS __ns FROM (SELECT DISTINCT ON
 ||| (id) … ORDER BY id, x DESC) AS __d ORDER BY __d.__id LOOP IF __lock.__ns > current_setting('max_locks_per_transaction')::int4
 ||| - reserve THEN RAISE (GZ005) END IF; PERFORM pg_advisory_xact_lock[_shared](__lock.id); END LOOP`, `__lock` the
@@ -269,6 +581,52 @@ data PlResult : (0 ev : Evidence) -> (ar : Nat) -> Type where
   ||| `RETURN QUERY q; RETURN;`: a function RETURNS TABLE of `columns`, the query's select list in their order. The columns are
   ||| the function's OUT parameters, so no body statement names a column or a variable by one of their names unqualified.
   ReturnsTable : (columns : List1 ResultColumn) -> (q : SelectStmt ar) -> Advised ev (BodySelect q) -> PlResult ev ar
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+
+||| A relation parameter's attribute arrays, in heading order. They are read together by a many-argument unnest, which
+||| pads a shorter array with NULLs, and the function is callable directly by its read role, so the body checks
+||| them before any statement: each one-dimensional, of the first's cardinality, holding no NULL.
+public export
+record RowsGuard where
+  constructor MkRowsGuard
+  arrays : List1 SqlIdent
+
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A body, in the order it runs: its variables (an array variable starts as its type's empty array; any other is
+||| assigned before use, by INTO STRICT, a row count or an assignment), the reads the lock keys need (as many as
+||| the plan's lock point: all its split reads, or none, when they run as the first statements after the lock), the lock
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
+||| statement, the statements (writes, maintenance, captures), the set-wise checks, and the result.
+=======
+||| statement, the statements (writes, maintenance, captures), the set-wise checks, then (printed)
+||| `SET CONSTRAINTS ALL IMMEDIATE`, and the result.
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+public export
+record FnBody (0 lockEv : DeclPath -> List LockKey -> Type) (path : DeclPath) where
+  constructor MkFnBody
+  decls : List (SqlIdent, SqlType)
+  guards : List RowsGuard
+  before : List LockRead
+  lock : LockStatement lockEv path
+  statements : List PlStmt
+  checks : List CheckSpec
+  result : PlResult
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+||| How a caller pattern parameter is sent: one source (a scalar parameter), or each source of a relation parameter's
+||| pattern column (its array).
+public export
+data PatternShape = OneSource | EachSource
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A relation parameter's one array of its row type (ROW-ABI). The function is callable directly by its read role, so
 ||| the body checks it before any statement: one-dimensional, holding no NULL row and no row with a NULL column.
@@ -281,6 +639,10 @@ record RowsGuard where
 ||| pattern column (`column` of each row of its row array).
 public export
 data PatternShape = OneSource | EachSource SqlIdent
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A caller pattern, checked before any statement (after the relation parameters' guards, so a column's array holds no
 ||| NULL): a source beginning `***` (an ARE director) or `(?` (embedded options) would restate the options its mode
@@ -324,6 +686,16 @@ record FnBody (0 ev : Evidence) (path : DeclPath) (ar : Nat) where
   statements : List (PlStmt ev ar)
   checks : List (FnCheck ev ar)
   result : PlResult ev ar
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| What kind of generated function: a write's (`w_…`) or a load's apply (`a_…`).
 public export
@@ -336,6 +708,37 @@ record FnParam where
   name : SqlIdent
   type : SqlType
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| What a function's RETURNS clause states, derived from its body's result so the two cannot disagree.
+public export
+data FnReturns = ReturnsVoid | Returns SqlType | ReturnsSetOf QualIdent
+
+export
+fnReturns : FnBody lockEv dp -> FnReturns
+fnReturns b = case result b of
+  ReturnsNothing => ReturnsVoid
+  ReturnsRow _ t => Returns (TyNamed t)
+  ReturnsValue _ t => Returns t
+  ReturnsQuery _ _ t => ReturnsSetOf t
+
+||| A generated function: its kind, the program's path (its lock proof is that program's), its content-addressed name
+||| in the internals schema, its parameters (the call's
+||| inputs; claims are never parameters, they come from the prologue), at most FUNC_MAX_ARGS (100) of them, and its
+||| body. Its owner (the writer role `w_<role>`) and its one caller (the read role `r_<role>`) are the role objects
+||| Ddl.Function.mintWriteFunction takes, and its header (SECURITY DEFINER and the fixed settings) is printed by
+||| Ddl.Print.
+public export
+record FnSpec (0 lockEv : DeclPath -> List LockKey -> Type) where
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| What a body's statement parameter `$k` is, in a function of `args` parameters: the function's own parameter (its
 ||| place among them, printed `$j`), or a local of its array type the body declares (`p_k`, its `$k`'s parameter name,
 ||| printed by that name) and a split read's fill sets before any statement reads it. A caller never sends a local.
@@ -376,10 +779,40 @@ fnColumns b = case fnReturns b of
 ||| Ddl.Print.
 public export
 record FnSpec (0 ev : Evidence) where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   constructor MkFnSpec
   kind : FnKind
   path : DeclPath
   name : QualIdent
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  params : List FnParam
+  0 argsFit : (length params <= 100) = True
+  body : FnBody lockEv path
+
+||| A body's lock keys, for the lock report.
+export
+lockKeysOf : FnBody lockEv dp -> List LockKey
+lockKeysOf b = keys (lock b)
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   {arity : Nat}
   params : Vect arity FnParam
   0 argsFit : (arity <= 100) = True
@@ -449,6 +882,16 @@ carrySpec c (MkFnSpec k p n ps fit binds (MkFnBody d g gs pg be (MkLockStatement
   MkFnSpec k p n ps fit binds
     (MkFnBody d g gs pg (map (carryFill c) be) (MkLockStatement ks res adv (c.locks o)) (carryStmts c ss) (map (carryFnCheck c) cs)
        (carryResult c r))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Installation functions ------------------------------------------------------------------------------------------
 
@@ -460,6 +903,24 @@ carrySpec c (MkFnSpec k p n ps fit binds (MkFnBody d g gs pg be (MkLockStatement
 ||| - `Moved update`: VOLATILE: the update; when it moved no row (NOT FOUND), raise.
 public export
 data Refusing : Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  Fenced      : SelectStmt -> Refusing
+  WriteFenced : InsertStmt -> SelectStmt -> Refusing
+  Moved       : UpdateStmt -> Refusing
+
+||| An internals function's body (N-MIGRATE's Migrate.AdminFunctions builds each): `Answer q`, a read (SQL, STABLE),
+||| `q`'s value or its rows; `Writes w`, one statement that writes (SQL, VOLATILE), its RETURNING the function's value
+||| (none for a void function); or `Refuses r how`, which raises `r` (under Name.raiseSqlstate and
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Fenced      : SelectStmt 0 -> Refusing
   WriteFenced : InsertStmt 0 -> SelectStmt 0 -> Refusing
   Moved       : UpdateStmt 0 -> Refusing
@@ -467,12 +928,42 @@ data Refusing : Type where
 ||| An internals function's body (N-MIGRATE's Migrate.AdminFunctions builds each): `Answer q`, a read (SQL, STABLE),
 ||| `q`'s value or its rows; `Writes w`, one statement that writes (SQL, VOLATILE), its RETURNING the function's value
 ||| (none for a void function); or `Refuses r how`, which raises `r` (under raiseSqlstate and
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Name.raiseConstraint of that one value) as `how` says and otherwise answers true. Its language and volatility
 ||| follow from its arms (Ddl.Function's mintInternal), never stated beside them.
 public export
 data InternalBody : Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  Answer  : SelectStmt -> InternalBody
+  Writes  : SqlBody -> InternalBody
+=======
   Answer  : SelectStmt 0 -> InternalBody
   Writes  : SqlBody 0 -> InternalBody
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  Answer  : SelectStmt 0 -> InternalBody
+  Writes  : SqlBody 0 -> InternalBody
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  Answer  : SelectStmt 0 -> InternalBody
+  Writes  : SqlBody 0 -> InternalBody
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  Answer  : SelectStmt 0 -> InternalBody
+  Writes  : SqlBody 0 -> InternalBody
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Refuses : InternalRaise -> Refusing -> InternalBody
 
 ||| The message an internals refusal is raised with (its SQLSTATE and constraint identify it; this is for people).
@@ -480,6 +971,19 @@ export
 raiseMessage : InternalRaise -> String
 raiseMessage FenceRefused = "grizzle: no ready installation accepts this contract"
 raiseMessage TransitionRefused = "grizzle: the installation is not in the state this transition moves from"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 raiseMessage LargeObjectStored = "grizzle: the database stores a large object, a write no grizzle program makes; the psql surface reads nothing until it is removed"
 raiseMessage GateRefused = "grizzle: the caller does not meet the program's gate"
 
@@ -490,6 +994,15 @@ raiseSqlstate FenceRefused = SqlFenceRefused
 raiseSqlstate TransitionRefused = SqlTransitionRefused
 raiseSqlstate LargeObjectStored = SqlLargeObjectStored
 raiseSqlstate GateRefused = SqlGateRefused
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A stored relation's maintenance body: the function's own parameters' count (the reached keys' arrays, `$1` …
 ||| `$own`); its locals, the arrays a kernel's RETURNING appends its captured rows to (each `type[]` starting empty), its
@@ -504,3 +1017,10 @@ record MaintainBody where
   arrays : List (SqlIdent, SqlType)
   statements : List1 (SqlBody (own + length arrays), Advice, Capture)
   hooks : List (QualIdent, List1 SqlIdent)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

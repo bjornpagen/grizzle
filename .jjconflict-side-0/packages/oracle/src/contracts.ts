@@ -1,7 +1,34 @@
 import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import { choices } from "#oracle/choice.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import {
+	canonical,
+	isArray,
+	itemsOf,
+	type Json,
+	jsonObject,
+	member,
+	parseJson
+} from "#oracle/json.ts"
+=======
 import { OracleError, RunBroken } from "#oracle/errors.ts"
 import { canonical, itemsOf, type Json, jsonObject, member, parseJson } from "#oracle/json.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import { OracleError, RunBroken } from "#oracle/errors.ts"
+import { canonical, itemsOf, type Json, jsonObject, member, parseJson } from "#oracle/json.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { OracleError, RunBroken } from "#oracle/errors.ts"
+import { canonical, itemsOf, type Json, jsonObject, member, parseJson } from "#oracle/json.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { OracleError, RunBroken } from "#oracle/errors.ts"
+import { canonical, itemsOf, type Json, jsonObject, member, parseJson } from "#oracle/json.ts"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { type Hosted, httpFor } from "#oracle/serve.ts"
 import { type Answer, exchange, type Request } from "#oracle/workload/call.ts"
 import { draw } from "#oracle/workload/draw.ts"
@@ -139,6 +166,53 @@ const paramsOf = (members: ReadonlyArray<readonly [string, Json]>): Json =>
 		["_meta", jsonObject([["io.modelcontextprotocol/protocolVersion", mcpRevision]])]
 	])
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+/** The MCP probes of one catalogue (`<schema>/mcp/<login>.json`): lists, an unknown method, each tool called. */
+const mcpProbes = (catalogue: Json, claims: Json, seed: number): ReadonlyArray<Probe> => {
+	const login = Option.flatMap(member(catalogue, "login"), (l) =>
+		typeof l === "string" ? Option.some(l) : Option.none()
+	)
+	if (Option.isNone(login)) {
+		return []
+	}
+	const stream = choices(seed)
+	const listed = member(catalogue, "tools").pipe(
+		Option.map(itemsOf),
+		Option.getOrElse((): ReadonlyArray<Json> => [])
+	)
+	const tools = Arr.flatMap(listed, (tool) => {
+		const name = member(tool, "name")
+		const schema = member(tool, "inputSchema")
+		return Option.isSome(name) && typeof name.value === "string" && Option.isSome(schema)
+			? [
+					mcpRequest(
+						login.value,
+						claims,
+						"tools/call",
+						{ kind: "tool", name: name.value },
+						paramsOf([
+							["name", name.value],
+							["arguments", draw(catalogue, schema.value, stream, 0, "valid")]
+						])
+					)
+				]
+			: []
+	})
+	return [
+		mcpRequest(login.value, claims, "tools/list", { kind: "method" }, paramsOf([])),
+		mcpRequest(login.value, claims, "resources/list", { kind: "method" }, paramsOf([])),
+		mcpRequest(login.value, claims, "oracle/no-such-method", { kind: "method" }, paramsOf([])),
+		...tools
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A tool of a catalogue, as the oracle calls it: its name and its input schema. */
 interface CatalogueTool {
 	readonly name: string
@@ -207,6 +281,16 @@ const mcpProbes = (catalogue: Catalogue, claims: Json, seed: number): ReadonlyAr
 				])
 			)
 		)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	]
 }
 
@@ -214,7 +298,23 @@ const mcpProbes = (catalogue: Catalogue, claims: Json, seed: number): ReadonlyAr
 const cataloguesIn = Effect.fn("cataloguesIn")(function* (migrations: string) {
 	const fs = yield* FileSystem.FileSystem
 	if (!(yield* fs.exists(migrations))) {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+		const none: ReadonlyArray<Json> = []
+=======
 		const none: ReadonlyArray<Catalogue> = []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		const none: ReadonlyArray<Catalogue> = []
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		const none: ReadonlyArray<Catalogue> = []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		const none: ReadonlyArray<Catalogue> = []
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		return none
 	}
 	const listed = yield* fs.readDirectory(migrations, { recursive: true })
@@ -222,6 +322,22 @@ const cataloguesIn = Effect.fn("cataloguesIn")(function* (migrations: string) {
 		Arr.filter(listed, (path) => Str.includes("/mcp/")(`/${path}`) && Str.endsWith(".json")(path)),
 		Order.String
 	)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	const read = yield* Effect.forEach(files, (file) =>
+		Effect.map(fs.readFileString(`${migrations}/${file}`), parseJson)
+	)
+	return Arr.flatMap(read, (catalogue) =>
+		Option.isSome(catalogue) && !isArray(catalogue.value) ? [catalogue.value] : []
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	return yield* Effect.forEach(files, (file) =>
 		Effect.gen(function* () {
 			const text = yield* fs.readFileString(`${migrations}/${file}`)
@@ -236,6 +352,16 @@ const cataloguesIn = Effect.fn("cataloguesIn")(function* (migrations: string) {
 			}
 			return decoded.catalogue
 		})
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	)
 })
 

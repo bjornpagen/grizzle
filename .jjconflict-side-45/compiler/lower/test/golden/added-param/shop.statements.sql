@@ -1,2 +1,0 @@
-SET pg_plan_advice.advice = E''; PREPARE s__linttasktwfdpgkzl5v4kcqc54r5bziuvcjkxe37lig4cgbntzka(text[], text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__xkr24eu4kaxfd5hlvzsl6s55w6nf777tskexvmlzjwow32mmh7va($1::text[], $2::text[], $3::"Shop"."Sku"[]) AS __c;
-SET pg_plan_advice.advice = E''; PREPARE s__jyy2epygv4ujykcztilpplevuayi4rxohcuyksjrkrsrcf226dqa(text[], "Shop"."Sku"[], text[]) AS SELECT * FROM "__grizzle__Shop".w__ycr6htkckes2fcc5s6ikh64yixiqsz3ysujkhnxzgnd3f7km7m5q($1::text[], $2::"Shop"."Sku"[], $3::text[]) AS __c;

@@ -18,6 +18,26 @@ import { repoRoot } from "#test/support/files.ts"
 const cases = ["a language as a text", "a volatility as a text", "both of the surface"] as const
 type Case = (typeof cases)[number]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+/** g.fn as an untyped caller calls it: the language and volatility each case gives. */
+const fnOf = (
+	c: Case
+): ReturnType<typeof g.fn<"keyed", { readonly key: typeof g.str.any }, g.Prim<"sha256">>> =>
+	Reflect.apply(g.fn, undefined, [
+		"keyed",
+		{ key: g.str.any },
+		g.sha256,
+		c === "a language as a text" ? "sql" : g.sql,
+		c === "a volatility as a text" ? "volatile" : g.immutable,
+		"select sha256(convert_to(key, 'UTF8'))"
+	])
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** g.fn as each case's caller calls it: the language and volatility it gives, a text where an untyped caller writes one,
  * which tsc refuses (the expected errors). */
 const fnOf = (c: Case) => {
@@ -33,6 +53,13 @@ const fnOf = (c: Case) => {
 			return g.fn("keyed", { key: g.str.any }, g.sha256, g.sql, g.immutable, body)
 	}
 }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export const aFunctionsWordsAreTheSurfaces = property.exhaust(
 	finite((source) => source.draw(element(cases))),

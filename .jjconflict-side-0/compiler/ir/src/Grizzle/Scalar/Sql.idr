@@ -1,6 +1,23 @@
 module Grizzle.Scalar.Sql
 
 import Data.Vect
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Data.List1
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.Scalar.Registry
+import Grizzle.Sql.Ast
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
@@ -14,6 +31,16 @@ import Grizzle.Scalar.Send
 import Grizzle.Scalar.Image
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -22,6 +49,21 @@ import Grizzle.Desc.Ast
 -- meaning, the function calls an installed helper in the internals schema (Ddl creates them; C.UTF-8 and the
 -- fixed regconfig keep every one IMMUTABLE).
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+||| How the printer names what the schema declares: the installation's root (whose internals schema holds the
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| helpers, Name's `Fixed Helper…`: total SQL functions of NOT NULL arguments for what PostgreSQL has no expression
+=======
+||| helpers, Name's closed `Helper`: total SQL functions of NOT NULL arguments for what PostgreSQL has no expression
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| helpers, Name's closed `Helper`: total SQL functions of NOT NULL arguments for what PostgreSQL has no expression
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+||| of), and the installation's types (refinement, sum, enumerated and set types) by their semantic names, which the
+||| pipeline spells from its checked catalogue.
+=======
 ||| Where an expression is printed: in a statement, planned under its own advice, where a STABLE builtin runs inside
 ||| the statement's plan; or in a definition (a generated column, a CHECK, a domain's predicate), which PostgreSQL
 ||| requires IMMUTABLE, so a STABLE builtin is reached through its installed IMMUTABLE helper there alone (a helper call
@@ -33,15 +75,111 @@ data ExprSite = InStatement | InDefinition
 ||| helpers, Name's closed `Helper`: total SQL functions of NOT NULL arguments for what PostgreSQL has no expression
 ||| of), and the installation's types (refinement, sum, enumerated and set types) by their semantic names, which the
 ||| pipeline spells from its checked catalogue; and where its expressions are printed.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| How the printer names what the schema declares: the installation's root (whose internals schema holds the
+||| helpers, Name's closed `Helper`: total SQL functions of NOT NULL arguments for what PostgreSQL has no expression
+||| of), and the installation's types (refinement, sum, enumerated and set types) by their semantic names, which the
+||| pipeline spells from its checked catalogue.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record SqlNames where
   constructor MkSqlNames
   root : RootName
   namedType : QualName -> QualIdent
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+
+rangeTypeOf : ScalarTy -> BuiltinType
+rangeTypeOf TyInt4 = TInt4Range
+rangeTypeOf TyDate = TDateRange
+rangeTypeOf TyTimestamp = TTstzRange
+rangeTypeOf (TyNumeric _) = TNumRange
+rangeTypeOf _ = TInt8Range
+
+||| A scalar type as SQL spells it.
+export
+sqlTypeOf : SqlNames -> ScalarTy -> SqlType
+sqlTypeOf _ TyBool = TyBuiltin TBool
+sqlTypeOf _ TyInt2 = TyBuiltin TInt2
+sqlTypeOf _ TyInt4 = TyBuiltin TInt4
+sqlTypeOf _ TyInt8 = TyBuiltin TInt8
+sqlTypeOf _ TyNatural = TyBuiltin TInt8
+sqlTypeOf _ TyFloat4 = TyBuiltin TFloat4
+sqlTypeOf _ TyFloat8 = TyBuiltin TFloat8
+sqlTypeOf _ TyMoney = TyBuiltin TMoney
+sqlTypeOf _ TyDate = TyBuiltin TDate
+sqlTypeOf _ TyTimestamp = TyBuiltin TTimestamptz
+sqlTypeOf _ TyUuid = TyBuiltin TUuid
+sqlTypeOf _ TyBytea = TyBuiltin TBytea
+sqlTypeOf _ TySha256 = TyBuiltin TBytea
+sqlTypeOf _ TyInet = TyBuiltin TInet
+sqlTypeOf _ TyCidr = TyBuiltin TCidr
+sqlTypeOf _ (TyNumeric NumericAny) = TyBuiltin TNumeric
+sqlTypeOf _ (TyNumeric NumericIntegral) = TyBuiltin TNumeric
+sqlTypeOf _ (TyNumeric (NumericFixed p s)) = TyNumeric p s
+sqlTypeOf _ TyText = TyBuiltin TText
+sqlTypeOf _ (TyRange t) = TyBuiltin (rangeTypeOf t)
+sqlTypeOf _ (TyVector d) = TyVector d
+sqlTypeOf _ (TySearch _) = TyBuiltin TTsvector
+sqlTypeOf ns (TyRefinement q) = TyNamed (namedType ns q)
+sqlTypeOf ns (TySum q) = TyNamed (namedType ns q)
+sqlTypeOf ns (TyEnum q _) = TyNamed (namedType ns q)
+sqlTypeOf ns (TySet q) = TyArray (TyNamed (namedType ns q))
+
+cat : CatalogFn -> List (SqlExpr NotNull) -> SqlExpr NotNull
+cat f = EFnCall (Catalog f)
+
+help : SqlNames -> FixedObj -> List (SqlExpr NotNull) -> SqlExpr NotNull
+help ns h = EFnCall (Installed (spellIn (InternalsSchema (root ns)) (Fixed h)))
+
+-- sha256 of the arguments' frames in order (frame: the installed IMMUTABLE helper over one argument's canonical
+-- text under the fixed DateStyle (ISO, YMD), IntervalStyle (postgres), TimeZone (UTC), extra_float_digits (1) and
+-- bytea_output (hex) the helper pins, so a digest never depends on a session's settings
+-- states: its byte length as int8send, then its UTF-8 bytes).
+framedDigest : SqlNames -> SqlExpr NotNull -> List (SqlExpr NotNull) -> SqlExpr NotNull
+framedDigest ns a as = cat FnSha256 [go (frame a) as]
+  where
+    frame : SqlExpr NotNull -> SqlExpr NotNull
+    frame x = help ns HelperFrame [x]
+
+    go : SqlExpr NotNull -> List (SqlExpr NotNull) -> SqlExpr NotNull
+    go acc [] = acc
+    go acc (x :: xs) = go (EBinOp OpConcat acc (frame x)) xs
+
+text : (s : String) -> {auto 0 noNul : hasNul s = False} -> SqlExpr NotNull
+text s = ELit (LitText s noNul)
+
+int : Integer -> SqlExpr NotNull
+int n = ELit (LitInt n)
+
+regconfig : SearchConfig -> SqlExpr NotNull
+regconfig SearchSimple = ELit (LitTyped (TyBuiltin TRegconfig) "simple" Refl)
+regconfig SearchEnglish = ELit (LitTyped (TyBuiltin TRegconfig) "english" Refl)
+
+epoch : SqlExpr NotNull
+epoch = ELit (LitTyped (TyBuiltin TDate) "1970-01-01" Refl)
+
+isIntegralTy : ScalarTy -> Bool
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+  ||| A handle's live code in its enumerated type (Grizzle.Check.Codebook, gaps left by retired codes kept), the
+  ||| value a literal of the enumeration is printed as; a handle no live code holds is missing.
+  enumCode : QualName -> String -> Lookup Nat
+=======
   ||| A handle's live code in its enumerated type (Grizzle.Check.Codebook, gaps left by retired codes kept), the
   ||| value a literal of the enumeration is printed as; a handle no live code holds is missing.
   enumCode : QualName -> String -> Lookup Nat
   site : ExprSite
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| A handle's live code in its enumerated type (Grizzle.Check.Codebook, gaps left by retired codes kept), the
+  ||| value a literal of the enumeration is printed as; a handle no live code holds is missing.
+  enumCode : QualName -> String -> Lookup Nat
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A range base's built-in range type, the one SQL type of a range: every statement's and its column's DDL.
 export
@@ -122,6 +260,16 @@ export
 helperName : SqlNames -> Helper -> QualIdent
 helperName ns h = spellIn (InternalsSchema (root ns)) (Fixed (FixedHelper h))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+-- A call of an installed helper on rendered arguments: the one site a helper call is made at.
+helpOver : {0 r : Roster} -> {0 ar : Nat} -> Helper -> List (Rendered r ar) -> Rendered r ar
+helpOver h as = MkRendered (h :: concatMap (.helpers) as)
+  (\sp, ns => mapOutcome (EFnCall (Installed (Named (helperName ns h)))) (gatherAll (\a => a.render sp ns) as))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+=======
 ||| A helper's call on its arguments: in a statement, the STABLE builtin a helper only wraps for immutability (UTF-8's
 ||| conversions, convert_to and convert_from), so no helper query runs per row under the statement's advice; in a
 ||| definition, or for any other helper, the installed helper by its name.
@@ -140,6 +288,9 @@ helperCall ns h xs = case (ns.site, builtinOf h xs) of
 helpOver : {0 r : Roster} -> {0 ar : Nat} -> Helper -> List (Rendered r ar) -> Rendered r ar
 helpOver h as = MkRendered (h :: concatMap (.helpers) as)
   (\sp, ns => mapOutcome (helperCall ns h) (gatherAll (\a => a.render sp ns) as))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A call of an installed helper on plain arguments.
 help : {0 r : Roster} -> {0 ar : Nat} -> Helper -> List (SqlExpr ar NotNull) -> Rendered r ar
@@ -175,7 +326,15 @@ frameOf (t, x) = framed (sendForm t x)
     mutual
       bytesOf : SendBytes r ar -> Framed r ar
       bytesOf (Plain b) = plain b
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+      bytesOf (Utf8Of e) = MkFramed [HelperUtf8Bytes] (\_, ns => EFnCall (Installed (Named (helperName ns HelperUtf8Bytes))) [e])
+=======
       bytesOf (Utf8Of e) = MkFramed [HelperUtf8Bytes] (\_, ns => helperCall ns HelperUtf8Bytes [e])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      bytesOf (Utf8Of e) = MkFramed [HelperUtf8Bytes] (\_, ns => EFnCall (Installed (Named (helperName ns HelperUtf8Bytes))) [e])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       bytesOf (SumOf tag arms) = armsOf (plain tag) arms
 
       framed : SendBytes r ar -> Framed r ar
@@ -227,6 +386,16 @@ epoch : {0 ar : Nat} -> SqlExpr ar NotNull
 epoch = ELit (LitTyped (TyBuiltin TDate) (pgText "1970-01-01"))
 
 isIntegralTy : (ScalarTy r) -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isIntegralTy TyInt2 = True
 isIntegralTy TyInt4 = True
 isIntegralTy TyInt8 = True
@@ -241,6 +410,40 @@ cmpOp CmpLe = OpLte
 cmpOp CmpGt = OpGt
 cmpOp CmpGe = OpGte
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+arithSql : SqlNames -> (op : ArithOp) -> ScalarTy -> Vect (arithArity op) (SqlExpr NotNull) -> SqlExpr NotNull
+arithSql _ Add _ [a, b] = EBinOp OpAdd a b
+arithSql _ Sub _ [a, b] = EBinOp OpSub a b
+arithSql _ Mul _ [a, b] = EBinOp OpMul a b
+arithSql _ Div _ [a, b] = EBinOp OpDiv a b
+arithSql _ Mod _ [a, b] = EBinOp OpMod a b
+arithSql _ Neg _ [a] = EUnOp OpNeg a
+-- integer division truncating toward zero, as int8: `/` on integers, `div` on numeric
+arithSql _ Quot t [a, b] =
+  if isIntegralTy t then ECast (EBinOp OpDiv a b) (TyBuiltin TInt8) else ECast (cat FnDiv [a, b]) (TyBuiltin TInt8)
+arithSql _ Abs _ [a] = cat FnAbs [a]
+arithSql _ Sign _ [a] = cat FnSign [a]
+arithSql _ Round _ [a, s] = cat FnRound [a, s]
+arithSql _ Trunc _ [a, s] = cat FnTrunc [a, s]
+arithSql _ Ceil _ [a] = cat FnCeil [a]
+arithSql _ Floor _ [a] = cat FnFloor [a]
+arithSql _ Gcd _ [a, b] = cat FnGcd [a, b]
+arithSql _ Lcm _ [a, b] = cat FnLcm [a, b]
+-- power answers float8 or numeric; the result is cast back to the operands' type
+arithSql ns Power t [a, b] = ECast (cat FnPower [a, b]) (sqlTypeOf ns t)
+arithSql _ Sqrt _ [a] = cat FnSqrt [a]
+arithSql _ WidthBucket _ [a, lo, hi, n] = cat FnWidthBucket [a, lo, hi, n]
+arithSql _ MinScale _ [a] = cat FnMinScale [a]
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 arithSql : {0 ar : Nat} -> (n : RosterSpell r) -> SqlNames -> (op : ArithOp) -> ScalarTy r -> Vect (arithArity op) (SqlExpr ar NotNull) -> SqlExpr ar NotNull
 arithSql _ _ Add _ [a, b] = EBinOp OpAdd a b
 arithSql _ _ Sub _ [a, b] = EBinOp OpSub a b
@@ -264,6 +467,16 @@ arithSql n ns Power t [a, b] = ECast (cat FnPower [a, b]) (sqlTypeOf n ns t)
 arithSql _ _ Sqrt _ [a] = cat FnSqrt [a]
 arithSql _ _ WidthBucket _ [a, lo, hi, n] = cat FnWidthBucket [a, lo, hi, n]
 arithSql _ _ MinScale _ [a] = cat FnMinScale [a]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 lowerAsciiFrom : String
 lowerAsciiFrom = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -271,6 +484,46 @@ lowerAsciiFrom = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 lowerAsciiTo : String
 lowerAsciiTo = "abcdefghijklmnopqrstuvwxyz"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+textSql : SqlNames -> (op : TextOp) -> Vect (textArity op) (SqlExpr NotNull) -> SqlExpr NotNull
+textSql _ CharLength [a] = cat FnCharLength [a]
+textSql _ OctetLength [a] = cat FnOctetLength [a]
+textSql ns Utf16Length [a] = help ns HelperUtf16Length [a]
+textSql _ Concat [a, b] = EBinOp OpConcat a b
+textSql _ StartsWith [a, b] = cat FnStartsWith [a, b]
+textSql _ EndsWith [a, b] = EBinOp OpEq (cat FnRight [a, cat FnCharLength [b]]) b
+textSql _ Contains [a, b] = EBinOp OpGt (cat FnStrpos [a, b]) (int 0)
+textSql _ Matches [a, p] = EBinOp OpRegexMatch a p
+textSql _ Translate [a, f, t] = cat FnTranslate [a, f, t]
+textSql _ LowerAscii [a] = cat FnTranslate [a, text lowerAsciiFrom, text lowerAsciiTo]
+textSql _ Lowercase [a] = cat FnLower [a]
+textSql ns Collapse [a] = help ns HelperCollapse [a]
+textSql ns ResolveReference [a, b] = help ns HelperResolveReference [a, b]
+textSql ns CutBefore [a, b] = help ns HelperCutBefore [a, b]
+textSql ns CutFrom [a, b] = help ns HelperCutFrom [a, b]
+textSql _ Trim [a] = cat FnBtrim [a]
+textSql _ Replace [a, f, t] = cat FnReplace [a, f, t]
+textSql ns IsXsdPattern [a] = help ns HelperIsXsdPattern [a]
+textSql _ ParseFloat8 [a] = ECast a (TyBuiltin TFloat8)
+textSql _ ParseNumeric [a] = ECast a (TyBuiltin TNumeric)
+-- convert_from and convert_to are STABLE in pg_proc; the installed helpers are IMMUTABLE over the database's fixed
+-- UTF8 encoding, so a generated digest column can use them.
+textSql ns Utf8Text [a] = help ns HelperUtf8Text [a]
+textSql _ FromBase64 [a] = cat FnDecode [a, text "base64"]
+textSql ns Sha256Text [a] = cat FnSha256 [help ns HelperUtf8Bytes [a]]
+textSql _ Sha256Bytes [a] = cat FnSha256 [a]
+
+searchSql : (op : SearchOp) -> SearchConfig -> Vect (searchArity op) (SqlExpr NotNull) -> SqlExpr NotNull
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| lowerAscii's SQL, `translate(x, 'A..Z', 'a..z')`: the one spelling every statement and policy prints it by.
 export
 lowerAsciiSql : {0 ar : Nat} -> SqlExpr ar NotNull -> SqlExpr ar NotNull
@@ -312,6 +565,16 @@ textSql Sha256Text [a] = around (\e => cat FnSha256 [e]) (help HelperUtf8Bytes [
 textSql Sha256Bytes [a] = done (cat FnSha256 [a])
 
 searchSql : {0 ar : Nat} -> (op : SearchOp) -> SearchConfig -> Vect (searchArity op) (SqlExpr ar NotNull) -> SqlExpr ar NotNull
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 searchSql TextDocument c [a] = cat FnToTsvector [regconfig c, a]
 searchSql WebsearchMatches c [d, q] = EBinOp OpTsMatch d (cat FnWebsearchToTsquery [regconfig c, q])
 searchSql PlainMatches c [d, q] = EBinOp OpTsMatch d (cat FnPlainToTsquery [regconfig c, q])
@@ -320,6 +583,24 @@ searchSql PlainRank c [d, q] = cat FnTsRank [d, cat FnPlainToTsquery [regconfig 
 searchSql WebsearchRankCd c [d, q] = cat FnTsRankCd [d, cat FnWebsearchToTsquery [regconfig c, q]]
 searchSql PlainRankCd c [d, q] = cat FnTsRankCd [d, cat FnPlainToTsquery [regconfig c, q]]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+setSql : SqlNames -> (op : SetOp) -> Vect (setArity op) (SqlExpr NotNull) -> SqlExpr NotNull
+setSql ns Union [a, b] = help ns HelperSetUnion [a, b]
+setSql ns Intersection [a, b] = help ns HelperSetIntersection [a, b]
+setSql ns Difference [a, b] = help ns HelperSetDifference [a, b]
+setSql _ Cardinality [a] = cat FnCardinality [a]
+setSql _ Subset [a, b] = EBinOp OpContainedBy a b
+setSql _ Disjoint [a, b] = EUnOp OpNot (EBinOp OpOverlaps a b)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A set operation's helper over its operands' codes (an enumeration's domain is over int2), its answer read back at
 -- the set's type.
 setHelp : {0 r : Roster} -> {0 ar : Nat} -> Helper -> Slot r KEnum -> SqlExpr ar NotNull -> SqlExpr ar NotNull -> Rendered r ar
@@ -335,6 +616,16 @@ setSql Difference q [a, b] = setHelp HelperSetDifference q a b
 setSql Cardinality _ [a] = done (cat FnCardinality [a])
 setSql Subset _ [a, b] = done (EBinOp OpContainedBy a b)
 setSql Disjoint _ [a, b] = done (EUnOp OpNot (EBinOp OpOverlaps a b))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 netOp : NetOp -> BinOp
 netOp NetWithin = OpInetSubEq
@@ -343,6 +634,48 @@ netOp NetContains = OpInetSupEq
 netOp NetStrictlyContains = OpStrictRight
 netOp NetOverlaps = OpOverlaps
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+rangeSql : SqlNames -> (op : RangeOp) -> Vect (rangeArity op) (SqlExpr NotNull) -> SqlExpr NotNull
+rangeSql _ Lower [r] = cat FnLowerBound [r]
+rangeSql _ Upper [r] = cat FnUpperBound [r]
+rangeSql _ Width [r] = EBinOp OpSub (cat FnUpperBound [r]) (cat FnLowerBound [r])
+rangeSql _ PointIn [p, r] = EBinOp OpContains r p
+rangeSql ns Allen [a, mask, b] = help ns HelperAllen [a, mask, b]
+
+||| The SQL of a function applied to its arguments.
+export
+scalarSql : SqlNames -> (f : ScalarFn) -> Vect (fnArity f) (SqlExpr NotNull) -> SqlExpr NotNull
+scalarSql _ (FnCompare op _) [a, b] = EBinOp (cmpOp op) a b
+scalarSql _ (FnLeast _) [a, b] = cat FnLeast [a, b]
+scalarSql _ (FnGreatest _) [a, b] = cat FnGreatest [a, b]
+scalarSql ns (FnArith op t) args = arithSql ns op t args
+scalarSql ns (FnText op) args = textSql ns op args
+scalarSql _ (FnSearch op c) args = searchSql op c args
+scalarSql ns (FnSet op _) args = setSql ns op args
+scalarSql ns (FnSingleton q _) [x] = EArray (TyNamed (namedType ns q)) [x]
+scalarSql _ (FnNet op _ _) [a, b] = EBinOp (netOp op) a b
+scalarSql ns (FnRange op _) args = rangeSql ns op args
+scalarSql ns (FnTime Wall) [a] = help ns HelperWall [a]
+scalarSql _ (FnTime EpochDay) [a] = EBinOp OpSub a epoch
+scalarSql _ (FnTime DateOfEpochDay) [a] = EBinOp OpAdd epoch a
+scalarSql ns (FnTime PlusMillis) [a, b] = help ns HelperPlusMillis [a, b]
+scalarSql ns (FnTime UtcHour) [a] = help ns HelperUtcHour [a]
+scalarSql _ FnFloatBits [a] = cat FnFloat8Send [a]
+scalarSql _ (FnCosineDistance _) [a, b] = EBinOp OpCosineDistance a b
+scalarSql ns (FnCast _ to) [a] = ECast a (sqlTypeOf ns to)
+scalarSql ns (FnFramedSha256 (_ ::: _)) (a :: as) = framedDigest ns a (toList as)
+scalarSql ns (FnShard n (_ ::: _)) (a :: as) =
+  help ns HelperShardOf [ELit (LitInt (cast n)), framedDigest ns a (toList as)]
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Whether ranges `a` and `b` stand in one of the Allen relations `mask` names: bit i of the mask (two's complement, as
 ||| int4and reads it) is the i-th relation of before, meets, overlaps, starts, during, finishes, equals, after, metBy,
 ||| overlappedBy, startedBy, contains, finishedBy. The relations are those of two non-empty ranges, read by PostgreSQL's
@@ -379,21 +712,12 @@ allenSql a mask b =
                (int 4096) in
   EBinOp OpNeq (cat FnInt4And [mask, code]) (int 0)
 
--- The constructor of a base's range type: [lo, hi) of two endpoints.
-rangeCtor : RangeBase -> CatalogFn
-rangeCtor RangeInt4 = FnInt4Range
-rangeCtor RangeInt8 = FnInt8Range
-rangeCtor RangeNumeric = FnNumRange
-rangeCtor RangeDate = FnDateRange
-rangeCtor RangeTimestamp = FnTstzRange
-
-rangeSql : {0 r : Roster} -> {0 ar : Nat} -> (op : RangeOp) -> RangeBase -> Vect (rangeArity op) (SqlExpr ar NotNull) -> Rendered r ar
-rangeSql Lower _ [r] = done (cat FnLowerBound [r])
-rangeSql Upper _ [r] = done (cat FnUpperBound [r])
-rangeSql Width _ [r] = done (EBinOp OpSub (cat FnUpperBound [r]) (cat FnLowerBound [r]))
-rangeSql PointIn _ [p, r] = done (EBinOp OpContains r p)
-rangeSql Allen _ [a, mask, b] = done (allenSql a mask b)
-rangeSql Make b [lo, hi] = done (cat (rangeCtor b) [lo, hi, text "[)"])
+rangeSql : {0 r : Roster} -> {0 ar : Nat} -> (op : RangeOp) -> Vect (rangeArity op) (SqlExpr ar NotNull) -> Rendered r ar
+rangeSql Lower [r] = done (cat FnLowerBound [r])
+rangeSql Upper [r] = done (cat FnUpperBound [r])
+rangeSql Width [r] = done (EBinOp OpSub (cat FnUpperBound [r]) (cat FnLowerBound [r]))
+rangeSql PointIn [p, r] = done (EBinOp OpContains r p)
+rangeSql Allen [a, mask, b] = done (allenSql a mask b)
 
 -- A timestamptz's whole milliseconds or microseconds since the Unix epoch, exact: timestamptz_send is PostgreSQL's signed int8 microseconds
 -- since 2000-01-01 (10957 days after 1970), read by the bytea-to-int8 cast. extract(epoch) is not exact at the ends of
@@ -429,7 +753,15 @@ sumDigestSql img x = MkRendered helpersOf (\sp, ns => mapOutcome (\c => cat FnSh
     bytes b = ELit (LitBytes b)
 
     utf8 : SqlNames -> SqlExpr ar NotNull -> SqlExpr ar NotNull
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+    utf8 ns e = EFnCall (Installed (Named (helperName ns HelperUtf8Bytes))) [e]
+=======
     utf8 ns e = helperCall ns HelperUtf8Bytes [e]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    utf8 ns e = EFnCall (Installed (Named (helperName ns HelperUtf8Bytes))) [e]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
     textImage : SqlNames -> SqlExpr ar NotNull -> SqlExpr ar NotNull
     textImage ns e = cat FnSha256 [utf8 ns e]
@@ -523,7 +855,15 @@ hmacSql kIn mIn k m = MkRendered helpersOf (\_, ns => Done (hmac (bytesOf ns kIn
       _ => []
 
     bytesOf : SqlNames -> HmacInput -> SqlExpr ar NotNull -> SqlExpr ar NotNull
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+    bytesOf ns HmacText e = EFnCall (Installed (Named (helperName ns HelperUtf8Bytes))) [e]
+=======
     bytesOf ns HmacText e = helperCall ns HelperUtf8Bytes [e]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    bytesOf ns HmacText e = EFnCall (Installed (Named (helperName ns HelperUtf8Bytes))) [e]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     bytesOf _ _ e = e
 
     block : Nat
@@ -565,7 +905,7 @@ scalarRendered (FnSearch op c) args = done (searchSql op c args)
 scalarRendered (FnSet op q) args = setSql op q args
 scalarRendered (FnSingleton q) [x] = named (\sp, ns => EArray (TyNamed (namedType ns (sp.slotName q))) [x])
 scalarRendered (FnNet op _ _) [a, b] = done (EBinOp (netOp op) a b)
-scalarRendered (FnRange op e) args = rangeSql op (rangeBase e) args
+scalarRendered (FnRange op _) args = rangeSql op args
 -- the wall clock at UTC is the instant itself: the offset of UTC is zero at every instant
 scalarRendered (FnTime Wall) [a] = done a
 scalarRendered (FnTime (Epoch res)) [a] = done (epochReading res a)
@@ -588,3 +928,13 @@ scalarRendered (FnHmacSha256 k m) [key, message] = hmacSql k m key message
 export
 scalarSql : {0 ar : Nat} -> (n : RosterSpell r) -> SqlNames -> (f : ScalarFn r) -> Vect (fnArity f) (SqlExpr ar NotNull) -> Outcome (SqlExpr ar NotNull)
 scalarSql n ns f args = (scalarRendered f args).render n ns
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

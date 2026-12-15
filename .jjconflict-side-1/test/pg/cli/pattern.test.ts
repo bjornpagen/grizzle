@@ -16,6 +16,16 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template } from "@bjornpagen/testing/resources"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+import { Array as Arr, Effect, FileSystem, Option } from "effect"
+import { asSuperuser, copied, dropRoles, grizzle, node } from "#test/pg/cli/cli.fixtures.ts"
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { Array as Arr, Effect, FileSystem } from "effect"
 import {
 	asSuperuser,
@@ -27,6 +37,13 @@ import {
 	type Printed,
 	printedJson
 } from "#test/pg/cli/cli.fixtures.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /**
  * The CPU one template build of an empty database may take.
@@ -68,7 +85,19 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
  * is the read's InputRefused at its path; the write tags beta by "^B" caseless, tags nothing by "^z", and refuses an
  * embedded option, a director and an invalid source as InputRefused at `like`, before its first statement.
  */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+const expected = JSON.stringify({
+=======
 const expected: Printed = {
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+const expected: Printed = {
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+const expected: Printed = {
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	docs: "Success",
 	reads: [
 		["^al", ["1", "3"]],
@@ -84,7 +113,19 @@ const expected: Printed = {
 		["(", 'InputRefused ["like"]']
 	],
 	tags: ["2:t"]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+})
+=======
 }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+}
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+}
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /**
  * The documents written, each read under its pattern, the write tagging under a valid pattern and under two refused
@@ -135,9 +176,27 @@ const sequence = (checkoutRoot: string, member: Parameters<typeof node>[3], data
 			)
 			const answered = yield* node(dir, clientProgram, [], member, database, asSuperuser)
 			assert.equal(answered.status, 0, `the client: ${Arr.join(answered.lines, "; ")}`)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+			assert.equal(
+				Arr.last(answered.lines).pipe(Option.getOrElse(() => "")),
+				expected,
+=======
 			assert.deepEqual(
 				printedJson(answered),
 				jsonOf(expected),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			assert.deepEqual(
+				printedJson(answered),
+				jsonOf(expected),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			assert.deepEqual(
+				printedJson(answered),
+				jsonOf(expected),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				"each pattern matches under its mode and a refused one is the call's refusal"
 			)
 		})

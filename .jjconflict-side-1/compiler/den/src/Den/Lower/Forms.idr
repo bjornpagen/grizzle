@@ -23,12 +23,33 @@ data Form : Type where
   ||| A kind waiting once (Programs' waitsOf fails it at its first asked requeue) that fails with a value, or finishes
   ||| an exclusive root: its once end would owe a typed failure, or a seat's release.
   WaitsOnce : (kind : Name) -> Form
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  ||| A root admitted only when named flows are idle.
+  IdleRoot : (root : Name) -> Form
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The refusal of a form, by name.
 export
 refusalOf : Form -> Unimplemented
 refusalOf (RetryOnce k) = DenRetryOnce k
 refusalOf (WaitsOnce k) = DenWaitsOnce k
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+refusalOf (IdleRoot r) = DenIdleAtAdmission r
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Whether a kind finishes an exclusive root: its once end would owe the root's seat a release.
 data Seating = NotSeated | SeatedFinish
@@ -57,13 +78,43 @@ groupForms : GroupKind -> List Form
 groupForms (MkGroupKind name0 input0 fin) = finishForms NotSeated fin
 
 ||| A root kind's forms. Lowered: entry (Request: given, derived, scheduled), input, exclusive (Schema's seats), window
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+||| (Admit); its finish's own; the idle precondition is not yet.
+rootForms : RootKind -> List Form
+rootForms (MkRootKind n entry0 input0 fin exclusive window0 pre) = finishForms (seating exclusive) fin ++ preForms pre
+=======
 ||| (Admit); its finish's own, precondition (Admit's idleGates).
 rootForms : RootKind -> List Form
 rootForms (MkRootKind n entry0 input0 fin exclusive window0 pre0) = finishForms (seating exclusive) fin
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| (Admit); its finish's own, precondition (Admit's idleGates).
+rootForms : RootKind -> List Form
+rootForms (MkRootKind n entry0 input0 fin exclusive window0 pre0) = finishForms (seating exclusive) fin
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| (Admit); its finish's own, precondition (Admit's idleGates).
+rootForms : RootKind -> List Form
+rootForms (MkRootKind n entry0 input0 fin exclusive window0 pre0) = finishForms (seating exclusive) fin
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     seating : Exclusivity -> Seating
     seating NotExclusive = NotSeated
     seating (ExclusiveBy _ _) = SeatedFinish
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    preForms : Precondition -> List Form
+    preForms Unconditional = []
+    preForms (Idle _) = [IdleRoot n]
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Every form of a flow the lowering does not lower yet, in its kinds' order: tasks, groups, roots.
 export

@@ -1,8 +1,0 @@
-package grizzle-builtin-unwritable
-
--- A set-returning builtin's misreads written out, each asserted not to type-check (`failing` blocks) beside its control:
--- building the package is the check (tests.list `proved`).
-depends = grizzle-core, grizzle-ir
-opts = "--total"
-sourcedir = "src"
-modules = BuiltinUnwritable

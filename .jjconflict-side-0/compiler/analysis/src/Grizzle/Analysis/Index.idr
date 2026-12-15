@@ -20,6 +20,26 @@
 module Grizzle.Analysis.Index
 
 import Data.List
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Analysis.Closure
+import Grizzle.Analysis.Cover
+import Grizzle.Logical.Rel
+import Grizzle.Logical.Build
+import Grizzle.Logical.Write
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
@@ -36,16 +56,38 @@ import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
 import Grizzle.Logical.Scan
-import Grizzle.Logical.Expr
-import Grizzle.Logical.Tuple
-import Grizzle.Check.Catalogue
-import Grizzle.Scalar.Registry
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Demands and indexes
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| What a keyed read fetches from each row it finds.
+public export
+data Fetch : Type where
+  ||| A read returning these columns.
+  ReadsColumns : List Bits32 -> Fetch
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The row whose columns bind a region's probe of an atom: none (the region's bound classes alone), or another atom's
 ||| row, one probe per outer row (an index nested loop from that atom).
 public export
@@ -70,75 +112,46 @@ public export
 data Fetch : Type where
   ||| A region's read, probing as `probe` states, returning these columns.
   ReadsColumns : (probe : ReadProbe) -> List Bits32 -> Fetch
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A write's lookup of its target row (an update's, a delete's, or an insert's conflict arbiter): it locks or
   ||| rewrites the row's heap tuple, so it never scans the index alone.
   TargetRow : Fetch
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A keyed read of `demandRel`: equality on `eqCols`, then `orderCols` in order, fetching `fetch`;
+||| `origin` is the program or constraint asking (for the index report) and `originAt` its node (where a refusal of
+||| the read is located).
+public export
+record SeekDemand where
+  constructor MkSeekDemand
+  demandRel : QualName
+  eqCols : List Bits32
+  orderCols : List Bits32
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The column a seek ranges over right after its equality prefix (an order comparison bounding it by a value available
 ||| before the seek: a parameter's, a constant's, an outer row's or the probe's outer atom's), or none.
 public export
 data SeekRange : (0 s : CheckedSchema) -> (0 rg : Decl (envOf s) KRelation) -> Type where
   NoRange : SeekRange s rg
   RangeOn : Column s rg -> SeekRange s rg
-
-||| A literal bound of a column of relation `rg`: the column, compared by `boundOp` with a literal at its type
-||| (`boundLiteral`, at the column's type: the comparison is at one type; `boundCanonical` when its type's equality is the
-||| literal's, Logical.Expr.litIdentity), as a statement's text states it, so PostgreSQL's own predicate test sees it in
-||| a generic plan. A seek's literal bounds decide which partial indexes serve it; a partial index's selection is a
-||| conjunction of them.
-public export
-record LiteralBound (0 s : CheckedSchema) (0 rg : Decl (envOf s) KRelation) where
-  constructor MkLiteralBound
-  boundCol : Column s rg
-  boundOp : CmpOp
-  boundCanonical : Bool
-  boundLiteral : Literal
-
--- A comparison's place among the six, for equality and order.
-opRank : CmpOp -> Nat
-opRank CmpEq = 0
-opRank CmpNe = 1
-opRank CmpLt = 2
-opRank CmpLe = 3
-opRank CmpGt = 4
-opRank CmpGe = 5
-
--- A literal bound as an ordered key: its column's position, its comparison's place and its constant.
-boundKey : LiteralBound s rg -> (Nat, Nat, Bool, Literal)
-boundKey b = (columnPos b.boundCol, opRank b.boundOp, b.boundCanonical, b.boundLiteral)
-
-export
-Eq (LiteralBound s rg) where
-  a == b = boundKey a == boundKey b
-
--- Whether `v op k` holds, decided at compile time from the two literals alone: equality and inequality of two
--- canonical constants of one type (equal exactly when their literals are), and the order of two integers. Anything
--- else is not decided, so it implies nothing.
-holdsBetween : CmpOp -> LiteralBound s rg -> LiteralBound s rg -> Bool
-holdsBetween op v k = andB (andB v.boundCanonical k.boundCanonical) (decided op v.boundLiteral k.boundLiteral)
-  where
-    ordered : CmpOp -> Ordering -> Bool
-    ordered CmpLt o = o == LT
-    ordered CmpLe o = o /= GT
-    ordered CmpGt o = o == GT
-    ordered CmpGe o = o /= LT
-    ordered CmpEq o = o == EQ
-    ordered CmpNe o = o /= EQ
-
-    decided : CmpOp -> Literal -> Literal -> Bool
-    decided CmpEq x y = x == y
-    decided CmpNe x y = not (x == y)
-    decided o (LitInteger x) (LitInteger y) = ordered o (compare x y)
-    decided _ _ _ = False
-
-||| Whether a seek's literal bounds imply a conjunct of a partial index's selection, structurally: the seek states the
-||| conjunct itself (its column, comparison and literal), or binds its column to a literal `c` by equality and `c op k`
-||| holds (holdsBetween). A column bound by a parameter implies nothing: a generic plan's predicate test sees only the
-||| statement's literals.
-export
-impliesBound : List (LiteralBound s rg) -> LiteralBound s rg -> Bool
-impliesBound bs k =
-  any (== k) bs || any (\b => andB (b.boundCol == k.boundCol) (andB (opRank b.boundOp == 0) (holdsBetween k.boundOp b k))) bs
 
 -- A probe's ranged column by its heading position, before it is a column of its relation.
 data RangeAt = Unranged | RangedAt Bits32
@@ -160,12 +173,51 @@ record SeekDemand (0 s : CheckedSchema) where
   eqCols : List (Column s demandRel)
   range : SeekRange s demandRel
   orderCols : List (Column s demandRel, Bool)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   fetch : Fetch
   origin : DeclPath
   originAt : JsonPath
-  ||| Its literal bounds: what the statement's text states of the relation's columns before the seek reads them.
-  literals : List (LiteralBound s demandRel)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| Why an index exists: a key's constraint, or the demands it serves.
+public export
+data IndexKind : Type where
+  KeyIndex : IndexKind
+  PlannedIndex : (origins : List DeclPath) -> IndexKind
+
+||| A btree index: its relation, its key columns in order, and why it exists. No index stores INCLUDE columns: a
+||| column in an INCLUDE list that a write updates turns every such update from a heap-only one into one btree insert
+||| per index of the relation, and INCLUDE turns off btree deduplication.
+public export
+record Index where
+  constructor MkIndex
+  indexRel : QualName
+  indexCols : NonEmpty Bits32
+  indexKind : IndexKind
+
+isKeyIndex : Index -> Bool
+isKeyIndex ix = case ix.indexKind of
+                  KeyIndex => True
+                  PlannedIndex _ => False
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Why an index of the relation `r` exists: its primary key, a UNIQUE beside it (the catalogue's entry, which names
 ||| its constraint), or the demands it serves.
 public export
@@ -175,10 +227,6 @@ data IndexKind : (0 s : CheckedSchema) -> (0 rg : Decl (envOf s) KRelation) -> T
   ||| A planned index, `descending` its columns stored in descending order (an order mixing directions read as one
   ||| walk; every other column ascending).
   PlannedIndex : (origins : List DeclPath) -> (descending : List (Column s rg)) -> IndexKind s rg
-  ||| A key over the relation's selected rows (Check.Catalogue's PartialKeyOf): a partial unique index, named as its
-  ||| constraint, whose selection is a conjunction of literal bounds; it serves a seek whose own literal bounds imply
-  ||| every conjunct (impliesBound).
-  PartialKeyIndex : (key : Decl (envOf s) KConstraint) -> (selection : NonEmpty (LiteralBound s rg)) -> IndexKind s rg
 
 ||| A btree index of the checked catalogue `s`: its relation, its key columns in order (that relation's own), and why
 ||| it exists. No index stores INCLUDE columns: a column in an INCLUDE list that a write updates turns every such update
@@ -195,9 +243,6 @@ Eq (IndexKind s rg) where
   PrimaryKeyIndex == PrimaryKeyIndex = True
   UniqueKeyIndex u == UniqueKeyIndex v = u.columns == v.columns
   PlannedIndex a d == PlannedIndex b e = andB (a == b) (d == e)
-  PartialKeyIndex k a == PartialKeyIndex l b = case decEq k l of
-    Yes _ => neToList a == neToList b
-    No _ => False
   _ == _ = False
 
 ||| Two indexes are one index: one relation, one column list in order, one reason.
@@ -218,7 +263,6 @@ isKeyIndex : Index s -> Bool
 isKeyIndex ix = case ix.indexKind of
   PrimaryKeyIndex => True
   UniqueKeyIndex _ => True
-  PartialKeyIndex _ _ => True
   PlannedIndex _ _ => False
 
 ||| The columns an index stores descending: none of a key's index.
@@ -231,6 +275,16 @@ descendingOf ix = case ix.indexKind of
 -- An index's columns, each with whether it is stored descending.
 indexPairs : (ix : Index s) -> List (Column s ix.indexRel, Bool)
 indexPairs ix = map (\c => (c, elem c (descendingOf ix))) (neToList ix.indexCols)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| How an index serves a demand.
 public export
@@ -242,6 +296,54 @@ data Serving : Type where
 
 ||| The indexes of an installation.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+record IndexPlan where
+  constructor MkIndexPlan
+  indexes : List Index
+
+||| One keyed read's index scan: the index of `plan` serving `d`, how it serves it, and how many leading columns the
+||| equality binds. Its constructor is private: only `planIndexes` makes one, from the index it planned for `d`, so a
+||| seek's index, serving and prefix are the planner's and no other module can state them.
+export
+data PlannedSeek : IndexPlan -> SeekDemand -> Type where
+  MkPlannedSeek : (ix : Index) -> (sv : Serving) -> (eqLength : Nat) -> PlannedSeek plan d
+
+||| The index a planned seek scans.
+export
+seekIndex : PlannedSeek plan d -> Index
+seekIndex (MkPlannedSeek ix _ _) = ix
+
+||| How the planned seek's index serves its demand.
+export
+serving : PlannedSeek plan d -> Serving
+serving (MkPlannedSeek _ sv _) = sv
+
+||| How many leading index columns the seek's equality binds.
+export
+eqPrefix : PlannedSeek plan d -> Nat
+eqPrefix (MkPlannedSeek _ _ k) = k
+
+||| One planned seek per demand, in the demands' order.
+public export
+data Seeks : IndexPlan -> List SeekDemand -> Type where
+  Nil : Seeks plan []
+  (::) : PlannedSeek plan d -> Seeks plan ds -> Seeks plan (d :: ds)
+
+||| The indexes and every demand's seek.
+public export
+record Planned (ds : List SeekDemand) where
+  constructor MkPlanned
+  plan : IndexPlan
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 record IndexPlan (0 s : CheckedSchema) where
   constructor MkIndexPlan
   indexes : List (Index s)
@@ -306,46 +408,94 @@ export
 eqPrefix : PlannedSeek {s} plan d -> Nat
 eqPrefix (MkPlannedSeek _ _ _ _ k) = k
 
-||| One planned seek per demand, in the demands' order, or none for a candidate probe the plan lost: a probe of a region's
-||| atom (demandsOfRegion asks every probe an atom could make) that no statement planned against the plan before this
-||| one chose, so no index serves it (prunedPlan) and it is no access (probesOf skips it).
+||| One planned seek per demand, in the demands' order.
 public export
 data Seeks : IndexPlan s -> List (SeekDemand s) -> Type where
   Nil : Seeks plan []
   (::) : PlannedSeek plan d -> Seeks plan ds -> Seeks plan (d :: ds)
-  Lost : Seeks plan ds -> Seeks plan (d :: ds)
 
 ||| The seeks of two demand lists planned as one: each list's own, in order.
 export
 splitSeeks : {xs : List (SeekDemand s)} -> Seeks plan (xs ++ ys) -> (Seeks plan xs, Seeks plan ys)
 splitSeeks {xs = []} ss = ([], ss)
 splitSeeks {xs = _ :: _} (sk :: ss) = let (a, b) = splitSeeks ss in (sk :: a, b)
-splitSeeks {xs = _ :: _} (Lost ss) = let (a, b) = splitSeeks ss in (Lost a, b)
 
 ||| The indexes and every demand's seek.
 public export
 record Planned (0 s : CheckedSchema) (ds : List (SeekDemand s)) where
   constructor MkPlanned
   plan : IndexPlan s
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   seeks : Seeks plan ds
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Shapes: demands without their origins, normalized
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+record Shape where
+  constructor MkShape
+  shapeRel : QualName
+  shapeEq : List Bits32
+  shapeTail : List Bits32
+
+compareShape : Shape -> Shape -> Ordering
+compareShape (MkShape r1 e1 t1) (MkShape r2 e2 t2) =
+  case compare r1 r2 of
+    EQ => case compare e1 e2 of
+            EQ => compare t1 t2
+            o => o
+    o => o
+
+Eq Shape where
+  x == y = compareShape x y == EQ
+
+Ord Shape where
+  compare = compareShape
+
+sortedSet : List Bits32 -> List Bits32
+sortedSet cs = mapKeys (mapFromList (map (\c => (c, ())) cs))
+
+||| Distinct, in order of first occurrence, dropping `without`.
+orderedDistinct : List Bits32 -> List Bits32 -> List Bits32
+orderedDistinct without cs = reverse (go cs [])
+  where
+    go : List Bits32 -> List Bits32 -> List Bits32
+    go [] acc = acc
+    go (c :: rest) acc = if elem c without || elem c acc then go rest acc else go rest (c :: acc)
+
+shapeOf : SeekDemand -> Shape
+shapeOf d = let e = sortedSet d.eqCols in MkShape d.demandRel e (orderedDistinct e d.orderCols)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A demand's shape on its relation `r`: its equality columns as a set (ascending by position), then its order columns
 -- past them, distinct, in order, each with whether it runs against the first order column's direction.
 record ShapeOn (0 s : CheckedSchema) (0 rg : Decl (envOf s) KRelation) where
   constructor MkShapeOn
   shapeEq : List (Column s rg)
   shapeTail : List (Column s rg, Bool)
-  ||| Its literal bounds, distinct, ordered: which partial indexes serve it.
-  shapeBounds : List (LiteralBound s rg)
 
 positions : List (Column s rg) -> List Nat
 positions = map columnPos
 
 compareShape : ShapeOn s rg -> ShapeOn s rg -> Ordering
-compareShape a b = compare (positions a.shapeEq, tail a, map boundKey a.shapeBounds) (positions b.shapeEq, tail b, map boundKey b.shapeBounds)
+compareShape a b = compare (positions a.shapeEq, tail a) (positions b.shapeEq, tail b)
   where
     tail : ShapeOn s rg -> List (Nat, Bool)
     tail sh = map (\(c, d) => (columnPos c, d)) sh.shapeTail
@@ -355,10 +505,6 @@ Eq (ShapeOn s rg) where
 
 Ord (ShapeOn s rg) where
   compare = compareShape
-
--- Distinct, ordered by column, comparison and constant.
-sortedBounds : List (LiteralBound s rg) -> List (LiteralBound s rg)
-sortedBounds bs = map snd (mapToList (mapFromList (map (\b => (boundKey b, b)) bs)))
 
 -- Distinct, ascending by position.
 sortedSet : List (Column s rg) -> List (Column s rg)
@@ -373,17 +519,59 @@ orderedDistinct without cs = reverse (go cs [])
     go (c :: rest) acc = if elem (fst c) without || elem (fst c) (map fst acc) then go rest acc else go rest (c :: acc)
 
 shapeOf : (d : SeekDemand s) -> ShapeOn s d.demandRel
-shapeOf d = let e = sortedSet d.eqCols in MkShapeOn e (orderedDistinct e (rangeFirst d.range d.orderCols)) (sortedBounds d.literals)
+shapeOf d = let e = sortedSet d.eqCols in MkShapeOn e (orderedDistinct e (rangeFirst d.range d.orderCols))
   where
     -- a ranged column leads the tail; an order the range starts is kept after it, any other the range breaks
     rangeFirst : SeekRange s rg -> List (Column s rg, Bool) -> List (Column s rg, Bool)
     rangeFirst NoRange os = os
     rangeFirst (RangeOn c) ((o, _) :: os) = if o == c then (c, False) :: os else [(c, False)]
     rangeFirst (RangeOn c) [] = [(c, False)]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Serving
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| How `ix` serves `s`, with the number of leading columns the equality binds.
+servesShape : Index -> Shape -> Lookup (Serving, Nat)
+servesShape ix s =
+  if ix.indexRel /= s.shapeRel then Missing
+    else
+      let k = length s.shapeEq
+          exact = sortedSet (take k (neToList ix.indexCols)) == s.shapeEq
+                    && length (take k (neToList ix.indexCols)) == k
+                    && isPrefixOf s.shapeTail (drop k (neToList ix.indexCols))
+       in if exact
+            then Found (ExactPrefix, k)
+            else if isKeyIndex ix && all (\c => elem c s.shapeEq) (neToList ix.indexCols) && not (isNil (neToList ix.indexCols))
+                   then Found (KeyPrefix, length (neToList ix.indexCols))
+                   else Missing
+
+indexServing : List Index -> Shape -> Lookup (Index, Serving, Nat)
+indexServing [] _ = Missing
+indexServing (ix :: rest) s =
+  case servesShape ix s of
+    Found (sv, k) => Found (ix, sv, k)
+    Missing => indexServing rest s
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| How an index of `r` serves a shape of `r`, with the number of leading columns the equality binds.
 servesOn : NonEmpty (Column s rg) -> List (Column s rg, Bool) -> (key : Bool) -> ShapeOn s rg -> Lookup (Serving, Nat)
 servesOn cols pairs key sh =
@@ -400,15 +588,7 @@ servesOn cols pairs key sh =
 
 -- How an index of the shape's relation serves the shape.
 servesIndex : (ix : Index s) -> ix.indexRel = rg -> ShapeOn s rg -> Lookup (Serving, Nat)
-servesIndex ix@(MkIndex q cols kind) Refl sh = let pairs = indexPairs ix in case kind of
-  PartialKeyIndex _ sel =>
-    -- its selection implied by the seek's literal bounds, it serves the seek as its key does, the columns its selection
-    -- binds by equality left out of the seek's equality prefix (the index does not hold them: its rows all agree there)
-    if all (impliesBound sh.shapeBounds) (neToList sel)
-      then let fixed = map (.boundCol) (filter (\b => opRank b.boundOp == 0) (neToList sel)) in
-           servesOn cols pairs True ({ shapeEq $= filter (\c => not (elem c fixed)) } sh)
-      else Missing
-  _ => servesOn cols pairs (isKeyIndex ix) sh
+servesIndex ix@(MkIndex q cols kind) Refl sh = servesOn cols (indexPairs ix) (isKeyIndex ix) sh
 
 -- The first index of the list serving the shape, with where it stands in the list and the proof it is the shape's
 -- relation's.
@@ -429,12 +609,38 @@ servingIn (ix :: rest) {rg} sh =
 
 served : List (Index s) -> {rg : Decl (envOf s) KRelation} -> ShapeOn s rg -> Bool
 served ixs sh = isFound (servingIn ixs sh)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Chains
 
 ||| Whether one index can serve `lo` and then `hi`, `hi` extending `lo` (see the module header).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+extends : Shape -> Shape -> Bool
+=======
 extends : ShapeOn s rg -> ShapeOn s rg -> Bool
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+extends : ShapeOn s rg -> ShapeOn s rg -> Bool
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+extends : ShapeOn s rg -> ShapeOn s rg -> Bool
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+extends : ShapeOn s rg -> ShapeOn s rg -> Bool
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 extends lo hi =
   let e1 = lo.shapeEq
       e2 = hi.shapeEq
@@ -442,6 +648,39 @@ extends lo hi =
         else if e1 == e2 then isPrefixOf lo.shapeTail hi.shapeTail && lo.shapeTail /= hi.shapeTail
           else
             let block = filter (\c => not (elem c e1)) e2
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+                p = takeWhile (\c => elem c block) lo.shapeTail
+                q = drop (length p) lo.shapeTail
+             in isNil q || (sortedSet p == sortedSet block && length p == length block && isPrefixOf q hi.shapeTail)
+
+-- An index's columns: a read binding no column and ordering by none (a full walk) walks any index of its relation, and
+-- every relation has a column 0; such a read meets its key's index first, so this index is never built for it.
+nonEmptyCols : List Bits32 -> NonEmpty Bits32
+nonEmptyCols cs = case neFromList cs of
+  HasElements ne => ne
+  EmptyList => MkNonEmpty 0 []
+
+||| The index serving a chain of shapes, each extending the one before.
+chainIndex : List DeclPath -> List Shape -> Lookup Index
+chainIndex _ [] = Missing
+chainIndex origins (first :: rest) = Found (MkIndex first.shapeRel (nonEmptyCols (go first first.shapeEq rest)) (PlannedIndex origins))
+  where
+    go : Shape -> List Bits32 -> List Shape -> List Bits32
+    go lastShape cols [] = cols ++ lastShape.shapeTail
+    go prev cols (next :: more) =
+      let block = filter (\c => not (elem c prev.shapeEq)) next.shapeEq
+          p = takeWhile (\c => elem c block) prev.shapeTail
+          arranged = p ++ filter (\c => not (elem c p)) block
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                 p = takeWhile (\c => elem (fst c) block) lo.shapeTail
                 q = drop (length p) lo.shapeTail
              in isNil q || (sortedSet (map fst p) == sortedSet block && length p == length block && isPrefixOf q hi.shapeTail)
@@ -470,6 +709,16 @@ chainIndex rg origins (first :: rest) = plannedIndex rg origins (go first (ascen
           -- a column the next shape binds by equality is stored ascending: its direction is no order's there
           p = map (\c => (fst c, False)) (takeWhile (\c => elem (fst c) block) prev.shapeTail)
           arranged = p ++ ascending (filter (\c => not (elem c (map fst p))) block)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
        in go next (cols ++ arranged) more
 
 -- Maximum bipartite matching by augmenting paths (Kuhn). Left and right copies of the shapes 0..n-1; `adj u` the shapes
@@ -509,10 +758,35 @@ maximumMatching n adj = (foldl (\m, u => snd (augment adj (S n) u ({ visited := 
         go (S j) i = i :: go j (S i)
 
 ||| The fewest chains covering `shapes` (sorted so each chain runs forward), each a list of shapes.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+chains : List Shape -> List (List Shape)
+chains shapes =
+  let ixd = zip (natsUpTo (length shapes)) shapes
+      adj = mapFromList (map (\(i, s) => (i, map fst (filter (\(j, t) => i < j && extends s t) ixd))) ixd)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 chains : List (ShapeOn s rg) -> List (List (ShapeOn s rg))
 chains shapes =
   let ixd = zip (natsUpTo (length shapes)) shapes
       adj = mapFromList (map (\(i, a) => (i, map fst (filter (\(j, t) => i < j && extends a t) ixd))) ixd)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       rightOf = maximumMatching (length shapes) adj
       next = mapFromList (map (\(v, u) => (u, v)) (mapToList rightOf))
       starts = filter (\(i, _) => not (memberMap i rightOf)) ixd
@@ -526,73 +800,68 @@ chains shapes =
         go Z _ = []
         go (S j) i = i :: go j (S i)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    follow : TotalMap Nat Shape -> TotalMap Nat Nat -> Nat -> Nat -> List Shape
+=======
     follow : TotalMap Nat (ShapeOn s rg) -> TotalMap Nat Nat -> Nat -> Nat -> List (ShapeOn s rg)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    follow : TotalMap Nat (ShapeOn s rg) -> TotalMap Nat Nat -> Nat -> Nat -> List (ShapeOn s rg)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    follow : TotalMap Nat (ShapeOn s rg) -> TotalMap Nat Nat -> Nat -> Nat -> List (ShapeOn s rg)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    follow : TotalMap Nat (ShapeOn s rg) -> TotalMap Nat Nat -> Nat -> Nat -> List (ShapeOn s rg)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     follow _ _ Z _ = []
     follow byIx next (S k) i =
       case lookupMap i byIx of
         Missing => []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+        Found s => s :: (case lookupMap i next of
+=======
         Found sh => sh :: (case lookupMap i next of
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+        Found sh => sh :: (case lookupMap i next of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        Found sh => sh :: (case lookupMap i next of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        Found sh => sh :: (case lookupMap i next of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                            Found j => follow byIx next k j
                            Missing => [])
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Planning
 
--- Whether a literal's type compares it by its value (Logical.Expr.litIdentity): its literal is then its value's one
--- spelling, so two literals agree exactly when their values do.
-canonicalAt : ScalarTy r -> Literal -> Bool
-canonicalAt t v = case litIdentity t v of
-  ValueClass => True
-  SpellingOnly => False
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+keyIndexes : Dependencies -> List Index
+keyIndexes deps =
+  concatMap (\(rel, rd) => map (\k => MkIndex rel k KeyIndex) (neToList rd.relKeys)) (mapToList deps.relations)
 
-||| A partial key's selection as a conjunction of literal bounds: each conjunct a comparison of one of the relation's
-||| columns with a literal (`=`, `<>`, `<`, `<=`, `>`, `>=`, Logical.Rel.literalComparisonRead), or a boolean column
-||| alone (`= true`). A selection with any other conjunct (a disjunction, a negation, a function of a column, a
-||| comparison of two columns) is none: its index serves no seek, since deciding it would need a prover.
-export
-selectionBounds : (s : CheckedSchema) -> (rg : Decl (envOf s) KRelation) -> TupleCheck {r = rosterOf (envOf s)} (heading (envOf s) rg)
-               -> Lookup (NonEmpty (LiteralBound s rg))
-selectionBounds s rg sel = case boundsOf (conjuncts (tupleCheckPred sel)) of
-  Found (b :: bs) => Found (MkNonEmpty b bs)
-  _ => Missing
-  where
-    colAt : Nat -> Lookup (Column s rg)
-    colAt p = indexList p (neToList (columns s rg))
-
-    boundOf : Expr {r = rosterOf (envOf s)} [heading (envOf s) rg] TyBool -> Lookup (LiteralBound s rg)
-    boundOf e = case literalComparisonRead e of
-      AgainstLiteral (ECol _ (MkColIx p _ _)) op t v => mapLookup (\c => MkLiteralBound c op (canonicalAt t v) v) (colAt p)
-      AgainstLiteral _ _ _ _ => Missing
-      NotAgainstLiteral => case e of
-        ECol _ (MkColIx p _ _) => mapLookup (\c => MkLiteralBound c CmpEq (canonicalAt {r = rosterOf (envOf s)} TyBool (LitBool True)) (LitBool True)) (colAt p)
-        _ => Missing
-
-    boundsOf : List (Expr {r = rosterOf (envOf s)} [heading (envOf s) rg] TyBool) -> Lookup (List (LiteralBound s rg))
-    boundsOf [] = Found []
-    boundsOf (e :: es) = case (boundOf e, boundsOf es) of
-      (Found b, Found bs) => Found (b :: bs)
-      _ => Missing
-
--- The partial keys of a relation whose selection is a conjunction of literal bounds (selectionBounds), each its index; a
--- partial key of any other selection stays its DDL's alone (Ddl.Objects.partialKeyIndexes) and serves no seek.
-partialKeysOn : (s : CheckedSchema) -> (rg : Decl (envOf s) KRelation) -> List (Index s)
-partialKeysOn s rg = concatMap one (declarations (envOf s) KConstraint)
-  where
-    one : Decl (envOf s) KConstraint -> List (Index s)
-    one k = case constraintRole s k of
-      PartialKeyOf q cols sel => case decEq q rg of
-        Yes _ => case selectionBounds s q sel of
-          Found bs => [MkIndex q cols (PartialKeyIndex k bs)]
-          Missing => []
-        No _ => []
-      -- a hierarchy's slots over its members (its partial unique index, Ddl.Objects.partialKeyIndexes)
-      HierarchyOf h => case decEq h.relation rg of
-        Yes _ => case selectionBounds s h.relation h.members of
-          Found bs => [MkIndex h.relation h.slots (PartialKeyIndex k bs)]
-          Missing => []
-        No _ => []
-      _ => []
-
+||| Sorted so a chain only ever runs from an earlier shape to a later one: fewer equality columns first, then a
+||| shorter order.
+shapeRank : Shape -> Shape -> Ordering
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Every unique index the checked catalogue's DDL creates: each relation's primary key's, and each UNIQUE beside it
 ||| (Keys.uniquesOf: an indexed declared key's, or a native reference's target), as the catalogue holds them. A key the
 ||| catalogue enforces by another key's index has none of its own, so no seek is planned on one.
@@ -606,11 +875,20 @@ keyIndexesOf s = concatMap relationIndexes (filter own (declarations (envOf s) K
 
     relationIndexes : Decl (envOf s) KRelation -> List (Index s)
     relationIndexes rg = MkIndex rg (primaryKey s rg) PrimaryKeyIndex :: map (\u => MkIndex rg u.columns (UniqueKeyIndex u)) (relationUniques s rg)
-                           ++ partialKeysOn s rg
 
 ||| Sorted so a chain only ever runs from an earlier shape to a later one: fewer equality columns first, then a
 ||| shorter order.
 shapeRank : ShapeOn s rg -> ShapeOn s rg -> Ordering
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 shapeRank a b =
   case compare (length a.shapeEq) (length b.shapeEq) of
     EQ => case compare (length a.shapeTail) (length b.shapeTail) of
@@ -618,6 +896,33 @@ shapeRank a b =
             o => o
     o => o
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+plannedFor : List SeekDemand -> List Index -> List Index
+plannedFor ds keys =
+  let shapes = mapKeys (mapFromList (map (\d => (shapeOf d, ())) ds))
+      unserved = filter (\s => isMissing (indexServing keys s)) shapes
+      originsOf : Shape -> List DeclPath
+      originsOf s = map (.origin) (filter (\d => shapeOf d == s) ds)
+      rels = mapKeys (mapFromList (map (\s => (s.shapeRel, ())) unserved))
+      perRel = map (\r => sortBy shapeRank (filter (\s => s.shapeRel == r) unserved)) rels
+   in concatMap (\ss => concatMap (\c => case chainIndex (concatMap originsOf c) c of
+                                            Found ix => [ix]
+                                            Missing => []) (chains ss)) perRel
+
+||| The index a demand alone would need; the plan holds one for any demand its chains failed to serve (none, by
+||| construction), so every demand is covered whatever happens.
+ownIndex : SeekDemand -> Index
+ownIndex d = let s = shapeOf d in MkIndex s.shapeRel (nonEmptyCols (s.shapeEq ++ s.shapeTail)) (PlannedIndex [d.origin])
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A relation's demands' distinct shapes, each with the origins of its demands, in the demands' order.
 record RelShapes (0 s : CheckedSchema) where
   constructor MkRelShapes
@@ -629,10 +934,10 @@ groupShapes : List (SeekDemand s) -> List (RelShapes s)
 groupShapes = foldr add []
   where
     add : SeekDemand s -> List (RelShapes s) -> List (RelShapes s)
-    add (MkSeekDemand q e g t f o at l) (MkRelShapes rg m :: gs) = case decEq q rg of
-      Yes Refl => MkRelShapes rg (insertWithMap (\new, old => new ++ old) (shapeOf (MkSeekDemand q e g t f o at l)) [o] m) :: gs
-      No _ => MkRelShapes q (singletonMap (shapeOf (MkSeekDemand q e g t f o at l)) [o]) :: MkRelShapes rg m :: gs
-    add (MkSeekDemand q e g t f o at l) [] = [MkRelShapes q (singletonMap (shapeOf (MkSeekDemand q e g t f o at l)) [o])]
+    add (MkSeekDemand q e g t f o at) (MkRelShapes rg m :: gs) = case decEq q rg of
+      Yes Refl => MkRelShapes rg (insertWithMap (\new, old => new ++ old) (shapeOf (MkSeekDemand q e g t f o at)) [o] m) :: gs
+      No _ => MkRelShapes q (singletonMap (shapeOf (MkSeekDemand q e g t f o at)) [o]) :: MkRelShapes rg m :: gs
+    add (MkSeekDemand q e g t f o at) [] = [MkRelShapes q (singletonMap (shapeOf (MkSeekDemand q e g t f o at)) [o])]
 
 -- The fewest indexes beside `keys` serving every demand, relation by relation in the order of their names (the order
 -- the DDL creates them in).
@@ -643,13 +948,9 @@ plannedFor s ds keys = concatMap planRelation (groupShapes (sortBy byName ds))
     byName a b = compare (declName (envOf s) a.demandRel) (declName (envOf s) b.demandRel)
 
     planRelation : RelShapes s -> List (Index s)
-    -- the shapes no key serves, their literal bounds dropped: a bound decides only which partial key serves a seek, so
-    -- two shapes differing in their bounds alone are one planned index's
     planRelation (MkRelShapes rg m) =
-      let unbounded = foldr (\(sh, os), acc => insertWithMap (++) ({ shapeBounds := [] } sh) os acc) emptyMap
-                        (filter (\(sh, _) => not (served keys sh)) (mapToList m))
-          unserved = sortBy shapeRank (mapKeys unbounded)
-       in concatMap (\c => case chainIndex rg (concatMap (\sh => entriesAt sh unbounded) c) c of
+      let unserved = sortBy shapeRank (filter (\sh => not (served keys sh)) (mapKeys m))
+       in concatMap (\c => case chainIndex rg (concatMap (\sh => entriesAt sh m) c) c of
                              Found ix => [ix]
                              Missing => []) (chains unserved)
 
@@ -660,10 +961,43 @@ ownIndex : SeekDemand s -> List (Index s)
 ownIndex d = let sh = shapeOf d in case plannedIndex d.demandRel [d.origin] (ascending sh.shapeEq ++ sh.shapeTail) of
   Found ix => [ix]
   Missing => []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Every demand's seek, on the index of the plan serving it. Planning gave every demand one (its chain's index, or its
 -- own when no chain covered it), so a demand no planned index covers is the planner's bug: an internal error, never a
 -- seek on an index the plan does not hold.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+seeksFor : (plan : IndexPlan) -> (ds : List SeekDemand) -> Outcome (Seeks plan ds)
+seeksFor _ [] = Done []
+seeksFor plan (d :: rest) =
+  case indexServing plan.indexes (shapeOf d) of
+    Found (ix, sv, k) => mapOutcome (MkPlannedSeek ix sv k ::) (seeksFor plan rest)
+    Missing => Internal (MkIce ("Analysis.Index.planIndexes: no planned index serves a demand of " ++ d.demandRel.name))
+
+-- A column's name, for a refusal; a position past the heading is the planner's bug.
+columnName : RelDeps -> Bits32 -> Outcome String
+columnName rd c = case indexList (cast c) rd.columnNames of
+  Found n => Done n
+  Missing => Internal (MkIce ("Analysis.Index: column " ++ show c ++ " is past its relation's heading"))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 seeksFor : (s : CheckedSchema) -> (plan : IndexPlan s) -> (ds : List (SeekDemand s)) -> Outcome (Seeks plan ds)
 seeksFor _ _ [] = Done []
 seeksFor s plan (d :: rest) =
@@ -673,13 +1007,59 @@ seeksFor s plan (d :: rest) =
 
 -- A column's name, for a refusal.
 columnText : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> Column s rg -> String
-columnText s c = identNameText (columnName s c)
+columnText s c = userNameText (columnName s c)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A read that binds a text of no byte bound by equality, or orders by one, and binds no key by its other equalities:
 ||| no btree entry can hold such a text (a PostgreSQL btree entry holds at most 2,704 bytes, and grizzle never hashes a
 ||| key silently: a relation that needs a long text's identity declares its SHA-256 digest as a field), so the read
 ||| must seek by the digest its relation declares (Cover states the digest's equality beside the text's), and is
 ||| refused otherwise. A demand on a relation the dependencies do not hold is the producer's bug.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+undigested : Dependencies -> SeekDemand -> Outcome ()
+undigested deps d =
+  case lookupMap d.demandRel deps.relations of
+    Missing => Internal (MkIce ("Analysis.Index.planIndexes: a demand reads " ++ d.demandRel.name ++ ", which no dependency holds"))
+    Found rd =>
+      let texts = sortedSet (filter (\c => elem c rd.noByteBound) (d.eqCols ++ d.orderCols))
+          others = filter (\c => not (elem c rd.noByteBound)) d.eqCols
+          keyed = any (\k => all (\c => elem c others) (neToList k)) (neToList rd.relKeys)
+       in if keyed then Done ()
+            else andThen (gatherAll (columnName rd) texts) (\names =>
+                   case map (\n => MkRefusal (InDescription d.originAt) (UndigestedText d.demandRel n)) names of
+                     [] => Done ()
+                     (r :: rs) => Refused (MkNonEmpty r rs))
+
+||| Plans the indexes of an installation: every key's, then the fewest serving every other demand; returns each
+||| demand's seek. A demand binding an undigested text (see `undigested`) is refused at its node.
+export
+planIndexes : Dependencies -> (ds : List SeekDemand) -> Outcome (Planned ds)
+planIndexes deps ds =
+  andThen (gatherAll (undigested deps) ds) (\_ =>
+      let keys = keyIndexes deps
+          chosen = keys ++ plannedFor ds keys
+          missed = filter (\d => isMissing (indexServing chosen (shapeOf d))) ds
+          plan = MkIndexPlan (chosen ++ map ownIndex missed)
+       in mapOutcome (MkPlanned plan) (seeksFor plan ds))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 undigested : (s : CheckedSchema) -> Dependencies -> SeekDemand s -> Outcome ()
 undigested s deps d =
   let rel = declName (envOf s) d.demandRel in
@@ -707,35 +1087,16 @@ planIndexes s deps ds =
           missed = filter (\d => not (served chosen (shapeOf d))) ds
           plan = MkIndexPlan (chosen ++ concatMap ownIndex missed)
        in mapOutcome (MkPlanned plan) (seeksFor s plan ds))
-
-||| The planned indexes (no key's: a key's index enforces its key, sought or not) of a plan that no index of `used`
-||| is: indexes no statement seeks, which every write would pay to maintain.
-export
-unusedIndexes : IndexPlan s -> List (Index s) -> List (Index s)
-unusedIndexes plan used = filter (\ix => not (isKeyIndex ix || elem ix used)) plan.indexes
-
-||| A plan cut to its keys' indexes and the ones `used` names, in its own order: the plan the statements are planned
-||| against again once a round of them left a planned index unsought (Plan.Catalogue.planCatalogue). Each kept index
-||| stands where it stood, so a demand the first serving index of the plan served is served by the same one here.
-export
-prunedPlan : IndexPlan s -> List (Index s) -> IndexPlan s
-prunedPlan plan used = MkIndexPlan (filter (\ix => isKeyIndex ix || elem ix used) plan.indexes)
-
-||| Every demand's seek on a pruned plan (prunedPlan), on the first of its indexes serving it, as planIndexes seeks: a
-||| demand none serves is a candidate probe no statement of the round before chose, Lost (no access).
-export
-reseek : (plan : IndexPlan s) -> (ds : List (SeekDemand s)) -> Seeks plan ds
-reseek _ [] = []
-reseek plan (d :: rest) = case servingIn plan.indexes (shapeOf d) of
-  Found (ix ** (m, p, sv, k)) => MkPlannedSeek ix m p sv k :: reseek plan rest
-  Missing => Lost (reseek plan rest)
-
-||| The indexes a list of seeks scans, in order (a lost demand's none).
-export
-seekIndexes : Seeks {s} plan ds -> List (Index s)
-seekIndexes [] = []
-seekIndexes (sk :: ss) = seekIndex sk :: seekIndexes ss
-seekIndexes (Lost ss) = seekIndexes ss
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Proof that a planned seek can be answered from its index alone (an Index Only Scan): every column its demand binds,
 ||| orders by or returns is a key column of the seek's own index (a btree returns its key columns). Heap visits for
@@ -753,6 +1114,23 @@ data IndexOnlyDecision : PlannedSeek plan d -> Type where
   VisitsHeap : IndexOnlyDecision seek
 
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+indexOnlyCovers : {d : SeekDemand} -> (seek : PlannedSeek plan d) -> IndexOnlyDecision seek
+indexOnlyCovers seek =
+  case d.fetch of
+    TargetRow => VisitsHeap
+    ReadsColumns cs =>
+      if all (\c => elem c (neToList (seekIndex seek).indexCols)) (d.eqCols ++ d.orderCols ++ cs)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 indexOnlyCovers : {d : SeekDemand s} -> (seek : PlannedSeek plan d) -> IndexOnlyDecision seek
 indexOnlyCovers seek =
   case d.fetch of
@@ -760,6 +1138,16 @@ indexOnlyCovers seek =
     ReadsColumns p cs =>
       let held = map columnAt (neToList (seekIndex seek).indexCols) in
       if all (\c => elem c held) (map columnAt (d.eqCols ++ map fst d.orderCols) ++ p.residual ++ cs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         then IndexOnly MkIndexOnlyCovers
         else VisitsHeap
 
@@ -769,21 +1157,143 @@ indexOnlyCovers seek =
 -- What a region's read of an atom returns: every column. A column the region names is read, and so may be one a
 -- correlated region or an enclosing operator reads through the atom's row, which this region does not see; every
 -- column is the set that never misses one.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+allColumns : RegionAtom -> List Bits32
+=======
 allColumns : {0 r : Roster} -> (RegionAtom r) -> List Bits32
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+allColumns : {0 r : Roster} -> (RegionAtom r) -> List Bits32
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+allColumns : {0 r : Roster} -> (RegionAtom r) -> List Bits32
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+allColumns : {0 r : Roster} -> (RegionAtom r) -> List Bits32
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 allColumns atom = go (cast atom.arity) 0
   where
     go : Nat -> Bits32 -> List Bits32
     go Z _ = []
     go (S k) x = x :: go k (x + 1)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| The keyed reads a region's atoms can make: each table atom probed with the columns its bound classes fix, and with
+||| the columns each other atom's row fixes (an index nested loop from that atom). Only tables have indexes: atoms of let
+||| bindings, rows parameters, VALUES lists and calls ask none. A text of no byte bound stays in a probe only where the
+||| probe binds a key (the text then filters after a keyed seek); it leaves the other probes of an atom that has such a
+||| keyed probe (they become walks), and an atom with none is refused UndigestedText at the read's node.
+export
+demandsOfRegion : Dependencies -> DeclPath -> JsonPath -> Facts q at -> Outcome (List SeekDemand)
+demandsOfRegion deps origin node f = mapOutcome concat (gatherAll atomDemands (atomsOf f))
+  where
+    ice : String -> Outcome a
+    ice what = Internal (MkIce ("Analysis.Index.demandsOf: " ++ what))
+
+    atomDemands : AtomAt q at -> Outcome (List SeekDemand)
+    atomDemands a =
+      case (atomOf a).atomSource of
+        Table rel =>
+          case lookupMap rel deps.relations of
+            Missing => ice (rel.name ++ " is read but no dependency holds it")
+            Found rd =>
+              let fromOthers = map (\b => fixedColumns f (columnClasses f b) a) (filter (/= a) (atomsOf f))
+                  probes = map sortedSet (fixedColumns f [] a :: filter (not . isNil) fromOthers)
+                  keyed : List Bits32 -> Bool
+                  keyed cs = any (\k => all (\c => elem c cs) (neToList k)) (neToList rd.relKeys)
+                  bare : List Bits32 -> List Bits32
+                  bare cs = filter (\c => not (elem c rd.noByteBound)) cs
+                  texts = filter (\c => elem c rd.noByteBound) (concat probes)
+                  shaped = map (\cs => if keyed cs then cs else bare cs) probes
+                  eqs = mapKeys (mapFromList (map (\cs => (cs, ())) shaped))
+               in if not (isNil texts) && not (any keyed probes)
+                    then andThen (gatherAll (columnName rd) (sortedSet texts)) (\names =>
+                           case map (\n => MkRefusal (InDescription node) (UndigestedText rel n)) names of
+                             [] => Done []
+                             (r :: rs) => Refused (MkNonEmpty r rs))
+                    else Done (map (\cs => MkSeekDemand rel cs [] (ReadsColumns (allColumns (atomOf a))) origin node) eqs)
+        _ => Done []
+
+-- Each table of a region proved empty, walked: the region still runs, no column bound.
+walks : DeclPath -> JsonPath -> List RegionAtom -> List SeekDemand
+walks origin at = concatMap (\atom => case atom.atomSource of
+                                         Table q => [MkSeekDemand q [] [] (ReadsColumns (allColumns atom)) origin at]
+                                         _ => [])
+
+||| The keyed reads of every region of a program's term. A region proved empty still runs, each of its tables walked
+||| (no column bound); a region the closure refuses (a view naming no slot of its own, never one Logical.Rel builds) is
+||| an internal error: dropping its reads would leave them without an index.
+export
+demandsOfRel : Dependencies -> DeclPath -> JsonPath -> Rel renv cenv h -> Outcome (List SeekDemand)
+demandsOfRel deps origin at r =
+  andThen (decompose r) (\rs => mapOutcome concat (gatherAll entryDemands rs.regions))
+  where
+    entryDemands : RegionEntry (whole r) -> Outcome (List SeekDemand)
+    entryDemands e = case e.closure of
+      Consistent f => demandsOfRegion deps origin at f
+      EmptyRegion e => Done (walks origin at (emptyAtoms e))
+
+||| Whether a plan already holds an index serving a demand (for storage decisions that compare a reader's seeks).
+export
+coveredByPlan : IndexPlan -> SeekDemand -> Bool
+coveredByPlan plan d = isFound (indexServing plan.indexes (shapeOf d))
+
+||| The keyed reads of every program of an installation (INTERFACES-V1 section 7).
+export
+demandsOf : Dependencies -> LogicalSet -> Outcome (List SeekDemand)
+demandsOf deps set = mapOutcome concat (gatherAll programDemands (logicalPrograms set))
+  where
+    -- an update, a delete, a put or a first-writer-wins insert finds its target row by the primary key (the DML's
+    -- target lookup, or the insert's conflict arbiter): one demand on the key, which the key's own index answers; a plain insert
+    -- finds no row (PostgreSQL's unique indexes refuse a duplicate as they insert)
+    targetDemands : LogicalProgram -> List SeekDemand
+    targetDemands (ReadLogical _) = []
+    targetDemands (WriteLogical w) = concatMap (keyProbe w) (writeChanges w)
+      where
+        keyed : ChangeOp -> Bool
+        keyed (InsertOp FirstWriterWins) = True
+        keyed (InsertOp RefuseConflict) = False
+        keyed PutOp = True
+        keyed UpdateOp = True
+        keyed DeleteOp = True
+
+        keyProbe : WriteIR -> Change -> List SeekDemand
+        keyProbe w c =
+          if keyed c.op
+            then case relRefKeys c.target of
+                   MkNonEmpty pk _ => [MkSeekDemand (relRefName c.target) (sortedSet (map cast (neToList pk))) [] TargetRow
+                                                    w.path w.at]
+            else []
+
+    programDemands : LogicalProgram -> Outcome (List SeekDemand)
+    programDemands p =
+      mapOutcome (\ds => concat ds ++ targetDemands p)
+                 (gatherAll (\t => demandsOfRel deps (programPath p) (programAt p) t.someRel) (programTerms p))
+=======
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The columns a region's read of an atom returns: every column (allColumns), but none for an existence probe of one
--- relation, which asks only whether a row exists: none (ReadsAny), or the columns its predicates read (ReadsExists), so an
--- index covering what it binds and tests answers it alone (indexOnlyCovers).
+-- relation (ReadsAny), which asks only whether a row exists, so its key index alone answers it (indexOnlyCovers).
 returned : Reach -> List Bits32 -> List Bits32
 returned ReadsAny _ = []
-returned (ReadsExists cs) _ = map cast cs
 returned _ cs = cs
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Distinct, ascending.
 sortedBits : List Bits32 -> List Bits32
 sortedBits cs = mapKeys (mapFromList (map (\c => (c, ())) cs))
@@ -822,9 +1332,25 @@ tableOf s deps q = case (relationNamed s q, lookupMap q deps.relations) of
 ||| loops above it keep it, no sort above them. The ordered probe reads exactly the rows the unordered one would (one
 ||| equality prefix), so it dominates it; the other atoms keep their probes. A walk binding no column asks one only where
 ||| the read reaches its first rows alone (`ReadsFirst`, a take of an order): the walk reads its limit's rows, the order's
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+||| index serving it; any other walk binding no column asks none: it would
+=======
 ||| index serving it; or its first row in any order (`ReadsAny`, an existence test of one relation and no predicate): it
 ||| asks the relation's key order, so its key index serves it and the probe stops at its first entry; any other walk
 ||| binding no column asks none: it would
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| index serving it; or its first row in any order (`ReadsAny`, an existence test of one relation and no predicate): it
+||| asks the relation's key order, so its key index serves it and the probe stops at its first entry; any other walk
+||| binding no column asks none: it would
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| index serving it; or its first row in any order (`ReadsAny`, an existence test of one relation and no predicate): it
+||| asks the relation's key order, so its key index serves it and the probe stops at its first entry; any other walk
+||| binding no column asks none: it would
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| add an index beside its keys' for a read of every row.
 export
 demandsOfRegion : {0 r : Roster} -> {0 q, sub : SomeRel r} -> {0 at : RegionAt q sub} -> (s : CheckedSchema) -> Dependencies -> DeclPath -> JsonPath -> (region : Nat) -> Want WantedKey -> Reach -> Facts {r} q at
@@ -895,9 +1421,21 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                   orderFor : ProbeOuter -> List (Bits32, Bool)
                   orderFor BoundAlone = case (aloneSeek, reach) of
                     ([], ReadsAll) => []
-                    ([], ReadsExists _) => []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
                     -- an existence probe binding nothing walks the key index, stopping at its first entry
                     ([], ReadsAny) => map (\c => (c, False)) (neToList rd.relKeys.neHead)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+                    -- an existence probe binding nothing walks the key index, stopping at its first entry
+                    ([], ReadsAny) => map (\c => (c, False)) (neToList rd.relKeys.neHead)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                    -- an existence probe binding nothing walks the key index, stopping at its first entry
+                    ([], ReadsAny) => map (\c => (c, False)) (neToList rd.relKeys.neHead)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                     _ => orderOf isText a
                   orderFor (BoundByAtom _) = []
                   rangeAt : RangeAt -> Outcome (SeekRange s rg)
@@ -905,25 +1443,29 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                   rangeAt (RangedAt c) = andThen (columnsAt s rg [c]) (\cs => case cs of
                     [col] => Done (RangeOn col)
                     _ => Internal (MkIce InAnalysisIndex (Disagreed DemandUnheld (SubjectRelation rel))))
-                  -- the atom's literal bounds, the statement's text's: every probe of it knows them before it reads
-                  bounded : List (Bits32, CmpOp, Constant r)
-                  bounded = literalBounds f a
-                  boundsOf : Outcome (List (LiteralBound s rg))
-                  boundsOf = mapOutcome (\cols => zipWith (\col, (_, op, c) => case c of
-                                                     Canonical _ v => MkLiteralBound col op True v
-                                                     Syntactic _ v => MkLiteralBound col op False v) cols bounded)
-                               (columnsAt s rg (map fst bounded))
-                  demandOf : List (LiteralBound s rg) -> (List Bits32, RangeAt, ReadProbe) -> Outcome (SeekDemand s)
-                  demandOf lits (cs, rgc, p) = andThen (columnsAt s rg cs) (\eqs => andThen (rangeAt rgc) (\ranged => mapOutcome (\ord =>
+                  demandOf : (List Bits32, RangeAt, ReadProbe) -> Outcome (SeekDemand s)
+                  demandOf (cs, rgc, p) = andThen (columnsAt s rg cs) (\eqs => andThen (rangeAt rgc) (\ranged => mapOutcome (\ord =>
                                        MkSeekDemand rg eqs ranged ord
-                                         (ReadsColumns p (returned reach (allColumns (atomOf a)))) origin node lits)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+                                         (ReadsColumns p (allColumns (atomOf a))) origin node)
+=======
+                                         (ReadsColumns p (returned reach (allColumns (atomOf a)))) origin node)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+                                         (ReadsColumns p (returned reach (allColumns (atomOf a)))) origin node)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                                         (ReadsColumns p (returned reach (allColumns (atomOf a)))) origin node)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                                        (mapOutcome (\cols => zip cols (map snd (orderFor p.outer))) (columnsAt s rg (map fst (orderFor p.outer))))))
                in if not (isNil texts) && not (any (\(cs, _, _) => keyed cs) probes)
                     then andThen (columnsAt s rg (sortedBits texts)) (\named =>
                            case map (\c => MkRefusal (InDescription node) (UndigestedText rel (columnText s c))) named of
                              [] => Done []
                              (x :: xs) => Refused (MkNonEmpty x xs))
-                    else andThen boundsOf (\lits => gatherAll (demandOf lits) probes))
+                    else gatherAll demandOf probes)
         _ => Done []
 
 ||| The table atoms of a region that no keyed probe reaches, each its position and relation: the atoms a plan of the
@@ -1014,7 +1556,7 @@ walks s deps origin at region atoms = mapOutcome concat (gatherAll walk (numbere
   where
     walk : (Nat, (RegionAtom r)) -> Outcome (List (SeekDemand s))
     walk (i, atom) = case atom.atomSource of
-      Table q => mapOutcome (\(rg, _) => [MkSeekDemand rg [] NoRange [] (ReadsColumns (MkReadProbe region (cast i) BoundAlone []) (allColumns atom)) origin at []])
+      Table q => mapOutcome (\(rg, _) => [MkSeekDemand rg [] NoRange [] (ReadsColumns (MkReadProbe region (cast i) BoundAlone []) (allColumns atom)) origin at])
                             (tableOf s deps q)
       _ => Done []
 
@@ -1048,9 +1590,19 @@ termReads s deps scans origin at rg =
     -- its limit's rows, never its relation whole; one whose order no index serves (no ordered demand) still does
     walksInOrder : Reach -> List (SeekDemand s) -> Bool
     walksInOrder ReadsFirst ds = any (\d => not (isNil d.orderCols)) ds
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
     walksInOrder ReadsAny ds = any (\d => not (isNil d.orderCols)) ds
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    walksInOrder ReadsAny ds = any (\d => not (isNil d.orderCols)) ds
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    walksInOrder ReadsAny ds = any (\d => not (isNil d.orderCols)) ds
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     walksInOrder ReadsAll _ = False
-    walksInOrder (ReadsExists _) _ = False
 
     -- the relations of the demands binding no equality column in no order: each seeks its relation under its declared
     -- scan alone (Plan.Rel restrictionsOf), so it is a read a declaration pays for, as each of wholeReads' relations is
@@ -1085,7 +1637,6 @@ probesOf (d :: ds) (sk :: ss) region atom =
   case d.fetch of
     ReadsColumns p _ => if andB (p.region == region) (p.atom == atom) then (d ** (p, sk)) :: rest else rest
     TargetRow => rest
-probesOf (_ :: ds) (Lost ss) region atom = probesOf ds ss region atom
 
 ||| Whether a plan already holds an index serving a demand (for storage decisions that compare a reader's seeks).
 export
@@ -1117,7 +1668,7 @@ writeDemands s w = mapOutcome concat (gatherAll keyProbe (writeChanges w))
                  let q = relRefName c.target in
                  case relationNamed s q of
                    Missing => Internal (MkIce InAnalysisIndex (Disagreed DemandUnheld (SubjectRelation q)))
-                   Found rg => mapOutcome (\eqs => [MkSeekDemand rg eqs NoRange [] TargetRow w.path w.at []])
+                   Found rg => mapOutcome (\eqs => [MkSeekDemand rg eqs NoRange [] TargetRow w.path w.at])
                                 (columnsAt s rg (sortedBits (map cast (seekOf c.op (neToList pk)))))
         else Done []
       where
@@ -1134,3 +1685,13 @@ scansUsed : DeclPath -> JsonPath -> DeclaredScans -> List QualName -> Outcome ()
 scansUsed origin at scans used = case filter (\d => not (any (\q => elem q used) d.covers)) (scanDeclarations scans) of
   [] => Done ()
   (u :: us) => Refused (neMap (\d => MkRefusal (InDescription at) (UnusedScan origin.declName d.named)) (MkNonEmpty u us))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

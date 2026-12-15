@@ -1,1 +1,0 @@
-CREATE TABLE "TimebackStored"."MediaAbsent" ("status" "TimebackStored"."MediaAbsentStatus" CONSTRAINT "status__not_null" NOT NULL, "urlDigest" bytea CONSTRAINT "urlDigest__not_null" NOT NULL, CONSTRAINT "MediaAbsent__pkey" PRIMARY KEY ("urlDigest"), CONSTRAINT "urlDigest__sha256__check" CHECK (pg_catalog.octet_length("urlDigest") = 32)) USING heap;

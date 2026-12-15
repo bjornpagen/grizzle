@@ -36,7 +36,7 @@ Eq ClaimOrigin where
 ||| (its accessor holds no value there, so the comparison never matches); or a sum's `arm`, the name of the arm its
 ||| decoder chose, which no token carries: the edge writes it per call, so it is read anywhere, as `arm = 'Verified'`.
 public export
-data ClaimPresence = InEveryArm | InArms (List1 IdentName) | ArmName
+data ClaimPresence = InEveryArm | InArms (List1 UserName) | ArmName
 
 export
 Eq ClaimPresence where
@@ -49,8 +49,8 @@ Eq ClaimPresence where
 public export
 record ClaimArm where
   constructor MkClaimArm
-  name : IdentName
-  fields : List1 IdentName
+  name : UserName
+  fields : List1 UserName
 
 ||| How a token holds a checked claims declaration: every field (a product), or exactly one arm's, the first in order
 ||| whose every field decodes (decided once per call by the edge's decoder).
@@ -65,8 +65,8 @@ export
 record ClaimSpec (0 r : Roster) where
   constructor MkClaimSpec
   declaration : QualName
-  claimsName : IdentName
-  fieldName : IdentName
+  claimsName : UserName
+  fieldName : UserName
   origin : ClaimOrigin
   type : ScalarTy r
   base : ScalarTy r
@@ -74,7 +74,7 @@ record ClaimSpec (0 r : Roster) where
 
 ||| The one mint. Check.Claims calls it from a HeldClaim and from nowhere else.
 export
-mintClaimSpec : QualName -> IdentName -> IdentName -> ClaimOrigin -> ScalarTy r -> ScalarTy r -> ClaimPresence -> ClaimSpec r
+mintClaimSpec : QualName -> UserName -> UserName -> ClaimOrigin -> ScalarTy r -> ScalarTy r -> ClaimPresence -> ClaimSpec r
 mintClaimSpec = MkClaimSpec
 
 ||| Where the claim stands among its declaration's arms.
@@ -87,11 +87,11 @@ claimDeclaration : ClaimSpec r -> QualName
 claimDeclaration = (.declaration)
 
 export
-claimClaims : ClaimSpec r -> IdentName
+claimClaims : ClaimSpec r -> UserName
 claimClaims = (.claimsName)
 
 export
-claimField : ClaimSpec r -> IdentName
+claimField : ClaimSpec r -> UserName
 claimField = (.fieldName)
 
 export
@@ -110,26 +110,26 @@ claimBase = (.base)
 ||| The claims declaration's checked name as text (a projection of the spec, never resolved back).
 export
 claimsText : ClaimSpec r -> String
-claimsText c = identNameText c.claimsName
+claimsText c = userNameText c.claimsName
 
 ||| The field's checked name as text.
 export
 fieldText : ClaimSpec r -> String
-fieldText c = identNameText c.fieldName
+fieldText c = userNameText c.fieldName
 
 ||| The claim's member in a role's claims record, `<claims>__<field>`: two checked names joined by `__`, which no
-||| IdentName holds (its `_` stand single, between runs), so the member splits one way and two claims never share one.
+||| UserName holds (its `_` stand single, between runs), so the member splits one way and two claims never share one.
 export
 claimMember : ClaimSpec r -> String
-claimMember c = identNameText c.claimsName ++ "__" ++ identNameText c.fieldName
+claimMember c = userNameText c.claimsName ++ "__" ++ userNameText c.fieldName
 
 ||| Where the edge reads the claim under its origin's member: the field at the payload's top, or under its claim.
 export
 claimJsonPath : ClaimSpec r -> List1 String
 claimJsonPath c = case c.origin of
-  FromToken AtPayload => identNameText c.fieldName ::: []
-  FromToken (AtClaim k) => k ::: [identNameText c.fieldName]
-  FromAttested => identNameText c.fieldName ::: []
+  FromToken AtPayload => userNameText c.fieldName ::: []
+  FromToken (AtClaim k) => k ::: [userNameText c.fieldName]
+  FromAttested => userNameText c.fieldName ::: []
 
 ||| Two specs are one claim when they name one field of one declaration (the rest is that field's, decided once).
 export

@@ -30,7 +30,7 @@ str : String -> Json
 str = JString
 
 qual : QualName -> Json
-qual q = JObject [("schema", str q.schema.schemaText), ("name", str q.name.userNameText)]
+qual q = JObject [("schema", str q.schema.schemaText), ("name", str q.name)]
 
 -- A set is the wire's (setJson): its elements in the order of their canonical text, each once.
 
@@ -53,7 +53,7 @@ rowsJson s rows = case rowsView rows of
   Restricted _ e hs => JObject [("kind", str "where"), ("predicate", encodeExpr e), ("claims", setJson (map (str . claimMember . heldSpec s) hs))]
 
 columnJson : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> Json
-columnJson s c = str (identNameText (columnName s c))
+columnJson s c = str (userNameText (columnName s c))
 
 throughJson : (s : CheckedSchema) -> CheckedThrough s -> Json
 throughJson _ ClaimDirect = JObject [("kind", str "claim")]

@@ -27,9 +27,9 @@ import Grizzle.Logical.Sql
 ||| A column of a heading: its name, and its index at its type.
 public export
 data HeadingCol : (Heading r) -> Type where
-  MkHeadingCol : (name : IdentName) -> (tp : (ScalarTy r)) -> ColIx {r} h tp -> HeadingCol h
+  MkHeadingCol : (name : UserName) -> (tp : (ScalarTy r)) -> ColIx {r} h tp -> HeadingCol h
 
-colName : HeadingCol {r} h -> IdentName
+colName : HeadingCol {r} h -> UserName
 colName (MkHeadingCol n _ _) = n
 
 ||| How a migration numbers a group's stored tuples: none may share a group, or ascending by a column.
@@ -43,7 +43,7 @@ data ColumnOrder : (Heading r) -> Type where
 export
 record PositionColumn {0 r : Roster} (h : (Heading r)) where
   constructor MkPositionColumn
-  positionName : IdentName
+  positionName : UserName
   positionCol : ColIx {r} h TyNatural
   groupCols : NonEmpty (HeadingCol {r} h)
   columnOrder : ColumnOrder {r} h
@@ -68,7 +68,7 @@ orderOf : PositionColumn {r} h -> ColumnOrder h
 orderOf = (.columnOrder)
 
 -- A column of the heading by name, or the checker's own bug.
-colNamed : (h : (Heading r)) -> IdentName -> Outcome (HeadingCol {r} h)
+colNamed : (h : (Heading r)) -> UserName -> Outcome (HeadingCol {r} h)
 colNamed h n = case lookupColNamed h (Authored n) of
   ColFound tp c => Done (MkHeadingCol n tp c)
   ColMissing => Internal (MkIce InLogicalPosition (Missed (LookupMember MAttribute WholeInstallation)))
@@ -76,7 +76,7 @@ colNamed h n = case lookupColNamed h (Authored n) of
 ||| A position attribute the checker admitted, its columns found in the relation's heading: the position at natural,
 ||| its group and its order. A name the heading lacks, or a position of another type, is the checker's own bug.
 export
-positionColumn : (h : (Heading r)) -> (attribute : IdentName) -> (group : NonEmpty IdentName) -> (orderedBy : List IdentName)
+positionColumn : (h : (Heading r)) -> (attribute : UserName) -> (group : NonEmpty UserName) -> (orderedBy : List UserName)
               -> (at : JsonPath) -> Outcome (PositionColumn h)
 positionColumn h attribute (MkNonEmpty g gs) orderedBy at =
   andThen (colNamed h attribute) (\(MkHeadingCol _ tp c) => case decEq tp TyNatural of
@@ -85,7 +85,7 @@ positionColumn h attribute (MkNonEmpty g gs) orderedBy at =
         mapOutcome (\o => MkPositionColumn attribute c (MkNonEmpty g' gs') o at) (order orderedBy))
     No _ => Internal (MkIce InLogicalPosition (Unadmitted (AdmittedRole MColumn WholeInstallation))))
   where
-    order : List IdentName -> Outcome (ColumnOrder {r} h)
+    order : List UserName -> Outcome (ColumnOrder {r} h)
     order [] = Done Unordered
     order (b :: _) = mapOutcome OrderedBy (colNamed h b)
 

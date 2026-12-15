@@ -229,7 +229,19 @@ data Move : InstallationState -> InstallationState -> Type where
 -- One internal table: its columns (each NOT NULL under its own name), its primary key and its other constraints.
 table : RootName -> InternalTable -> NonEmpty (InternalColumn, SqlType) -> (pk : KeyShape) -> List TableConstraint -> TableObj
 table r t cols pk more =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  MkTableObj (tableOf r t) Logged (neMap (\(c, ty) => column t c ty) cols) (conName t InternalPrimaryKey, pk) more Written
+=======
   MkTableObj (tableOf r t) Logged (neMap (\(c, ty) => column t c ty) cols) (conName t InternalPrimaryKey, pk) more Written FullPages
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  MkTableObj (tableOf r t) Logged (neMap (\(c, ty) => column t c ty) cols) (conName t InternalPrimaryKey, pk) more Written FullPages
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  MkTableObj (tableOf r t) Logged (neMap (\(c, ty) => column t c ty) cols) (conName t InternalPrimaryKey, pk) more Written FullPages
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 unique : InternalTable -> NonEmpty InternalColumn -> KeyShape -> TableConstraint
 unique t cs k = UniqueKey (conName t (InternalUnique cs)) k
@@ -602,17 +614,49 @@ record Deployment where
   constructor MkDeployment
   id : String
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+||| One lease row as `live` reads it: its deployment, its login and its member (the member's hex digest).
+=======
 ||| One lease row as `live` reads it: its deployment, its login and its member's digest.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| One lease row as `live` reads it: its deployment, its login and its member's digest.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| One lease row as `live` reads it: its deployment, its login and its member's digest.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record LeaseRow where
   constructor MkLeaseRow
   deployment : Deployment
   login      : String
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  member     : String
+
+-- Whether an installation contract has the lease's login with the lease's member.
+covers : LeaseRow -> InstallationContract -> Bool
+covers l c = any (\m => catalogText m.login == l.login && digestHex m.member == l.member) (forget (contractMembers c))
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   member     : Digest
 
 -- Whether an installation contract has the lease's login with the lease's member.
 covers : LeaseRow -> InstallationContract -> Bool
 covers l c = any (\m => catalogText m.login == l.login && m.member == l.member) (forget (contractMembers c))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Every live lease covered by an installation contract the folder accepts (its snapshot's `accepted`): a lease whose
 ||| login and member no accepted contract holds would lose its binding, so each such lease is refused, never guessed. A

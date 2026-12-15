@@ -28,10 +28,10 @@ import Grizzle.Types.Base
 -- The spelling
 ------------------------------------------------------------------------------
 
-||| A range type as the boundary spells it: its extent (`range(..)` any, `boundedrange(..)` bounded) and its endpoint, a
-||| base PostgreSQL ranges natively, or a refinement by its qualified name with the base it ranges over.
+||| A range's endpoint as the boundary spells it: a base PostgreSQL ranges natively, or a refinement by its qualified
+||| name with the base it ranges over.
 public export
-data RangeSpelling = RangeSpellBuiltin RangeExtent RangeBase | RangeSpellRefined RangeExtent QualName RangeBase
+data RangeSpelling = RangeSpellBuiltin RangeBase | RangeSpellRefined QualName RangeBase
 
 ||| A scalar type as the boundary spells it: every built-in type, and a user type by its qualified name.
 public export
@@ -153,15 +153,13 @@ record SpellingLaws where
 
 ||| A qualified name's text: its layer's, then its name's, each length-prefixed.
 qualOnto : QualName -> List Char -> List Char
-qualOnto (MkQualName (MkSchemaName s) n) rest = partOnto s (partOnto n.userNameText rest)
+qualOnto (MkQualName (MkSchemaName s) n) rest = partOnto s (partOnto n rest)
 
 ||| A qualified name at the front of a text.
 readQual : List Char -> Lookup (QualName, List Char)
 readQual cs = case readPart cs of
   Found (s, r1) => case readPart r1 of
-    Found (n, r2) => case textUserName n of
-      Found u => Found (MkQualName (MkSchemaName s) u, r2)
-      Missing => Missing
+    Found (n, r2) => Found (MkQualName (MkSchemaName s) n, r2)
     Missing => Missing
   Missing => Missing
 
@@ -183,22 +181,17 @@ readBaseClose ('t' :: 'i' :: 'm' :: 'e' :: 's' :: 't' :: 'a' :: 'm' :: 'p' :: ')
 readBaseClose _ = Missing
 
 -- A refined range's base after its refinement, read whole.
-refinedRange : RangeExtent -> QualName -> Lookup (RangeBase, List Char) -> Lookup (TypeSpelling, List Char)
-refinedRange x q (Found (b, rest)) = Found (SpellRange (RangeSpellRefined x q b), rest)
-refinedRange _ _ Missing = Missing
+refinedRange : QualName -> Lookup (RangeBase, List Char) -> Lookup (TypeSpelling, List Char)
+refinedRange q (Found (b, rest)) = Found (SpellRange (RangeSpellRefined q b), rest)
+refinedRange _ Missing = Missing
 
-0 baseClose : (x : RangeExtent) -> (q : QualName) -> (b : RangeBase) -> (r : List Char)
-           -> refinedRange x q (readBaseClose (baseOnto b (')' :: r))) = Found (SpellRange (RangeSpellRefined x q b), r)
-baseClose _ _ RangeInt4 _ = Refl
-baseClose _ _ RangeInt8 _ = Refl
-baseClose _ _ RangeNumeric _ = Refl
-baseClose _ _ RangeDate _ = Refl
-baseClose _ _ RangeTimestamp _ = Refl
-
--- A range type's word before its endpoint: `range(`, or `boundedrange(` for a bounded one.
-extentOnto : RangeExtent -> List Char -> List Char
-extentOnto AnyExtent r = 'r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: r
-extentOnto BoundedExtent r = 'b' :: 'o' :: 'u' :: 'n' :: 'd' :: 'e' :: 'd' :: 'r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: r
+0 baseClose : (q : QualName) -> (b : RangeBase) -> (r : List Char)
+           -> refinedRange q (readBaseClose (baseOnto b (')' :: r))) = Found (SpellRange (RangeSpellRefined q b), r)
+baseClose _ RangeInt4 _ = Refl
+baseClose _ RangeInt8 _ = Refl
+baseClose _ RangeNumeric _ = Refl
+baseClose _ RangeDate _ = Refl
+baseClose _ RangeTimestamp _ = Refl
 
 ||| A spelling's text, before the rest.
 export
@@ -224,10 +217,10 @@ spellOnto (SpellNumeric NumericIntegral) r =
 spellOnto (SpellNumeric (NumericFixed p s _)) r =
   'n' :: 'u' :: 'm' :: 'e' :: 'r' :: 'i' :: 'c' :: '(' :: bits32Onto p (',' :: int32Onto s (')' :: r))
 spellOnto SpellText r = 't' :: 'e' :: 'x' :: 't' :: r
-spellOnto (SpellRange (RangeSpellBuiltin x b)) r = extentOnto x (baseOnto b (')' :: r))
-spellOnto (SpellRange (RangeSpellRefined x q b)) r =
-  extentOnto x ('r' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: 'm' :: 'e' :: 'n' :: 't' :: '('
-    :: qualOnto q (')' :: ',' :: baseOnto b (')' :: r)))
+spellOnto (SpellRange (RangeSpellBuiltin b)) r = 'r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: baseOnto b (')' :: r)
+spellOnto (SpellRange (RangeSpellRefined q b)) r =
+  'r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: 'r' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: 'm' :: 'e' :: 'n' :: 't' :: '('
+    :: qualOnto q (')' :: ',' :: baseOnto b (')' :: r))
 spellOnto (SpellVector d _) r = 'v' :: 'e' :: 'c' :: 't' :: 'o' :: 'r' :: '(' :: bits32Onto d (')' :: r)
 spellOnto (SpellSearch SearchSimple) r = 's' :: 'e' :: 'a' :: 'r' :: 'c' :: 'h' :: '(' :: 's' :: 'i' :: 'm' :: 'p' :: 'l' :: 'e' :: ')' :: r
 spellOnto (SpellSearch SearchEnglish) r =
@@ -286,17 +279,6 @@ readNumeric ('(' :: cs) = readTypmod cs
 readNumeric cs = Found (SpellNumeric NumericAny, cs)
 
 ||| One spelling at the front of a text, and the text after it.
--- A range type after its word (`range(` or `boundedrange(`), of its extent: a refinement's with its base, or a base.
-rangeAfter : RangeExtent -> List Char -> Lookup (TypeSpelling, List Char)
-rangeAfter x ('r' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: 'm' :: 'e' :: 'n' :: 't' :: '(' :: r) =
-  case readQual r of
-    Found (q, ')' :: ',' :: r2) => refinedRange x q (readBaseClose r2)
-    Found _ => Missing
-    Missing => Missing
-rangeAfter x r = case readBaseClose r of
-  Found (b, rest) => Found (SpellRange (RangeSpellBuiltin x b), rest)
-  Missing => Missing
-
 export
 readSpelling : List Char -> Lookup (TypeSpelling, List Char)
 readSpelling ('b' :: 'o' :: 'o' :: 'l' :: r) = Found (SpellBool, r)
@@ -316,8 +298,14 @@ readSpelling ('i' :: 'n' :: 'e' :: 't' :: r) = Found (SpellInet, r)
 readSpelling ('c' :: 'i' :: 'd' :: 'r' :: r) = Found (SpellCidr, r)
 readSpelling ('n' :: 'u' :: 'm' :: 'e' :: 'r' :: 'i' :: 'c' :: r) = readNumeric r
 readSpelling ('t' :: 'e' :: 'x' :: 't' :: r) = Found (SpellText, r)
-readSpelling ('r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: r) = rangeAfter AnyExtent r
-readSpelling ('b' :: 'o' :: 'u' :: 'n' :: 'd' :: 'e' :: 'd' :: 'r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: r) = rangeAfter BoundedExtent r
+readSpelling ('r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: 'r' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: 'm' :: 'e' :: 'n' :: 't' :: '(' :: r) =
+  case readQual r of
+    Found (q, ')' :: ',' :: r2) => refinedRange q (readBaseClose r2)
+    Found _ => Missing
+    Missing => Missing
+readSpelling ('r' :: 'a' :: 'n' :: 'g' :: 'e' :: '(' :: r) = case readBaseClose r of
+  Found (b, rest) => Found (SpellRange (RangeSpellBuiltin b), rest)
+  Missing => Missing
 readSpelling ('v' :: 'e' :: 'c' :: 't' :: 'o' :: 'r' :: '(' :: r) = case readBits32 r of
   Found (d, ')' :: rest) => case vectorSpelling d of
     Found v => Found (v, rest)
@@ -375,7 +363,7 @@ data Follows : List Char -> Type where
 
 0 qualRoundTrip : SpellingLaws -> (q : QualName) -> (r : List Char) -> readQual (qualOnto q r) = Found (q, r)
 qualRoundTrip laws (MkQualName (MkSchemaName s) n) r =
-  rewrite partLaw laws s (partOnto n.userNameText r) in rewrite partLaw laws n.userNameText r in rewrite textUserNameOk n in Refl
+  rewrite partLaw laws s (partOnto n r) in rewrite partLaw laws n r in Refl
 
 0 closedRoundTrip : SpellingLaws -> (f : QualName -> TypeSpelling) -> (q : QualName) -> (r : List Char)
                  -> closedQual f (qualOnto q (')' :: r)) = Found (f q, r)
@@ -407,20 +395,13 @@ spellRoundTrip laws (SpellNumeric (NumericFixed p s ok)) r _ =
   rewrite int32Law laws s ')' r Refl in
   rewrite numericFixedFound p s ok in Refl
 spellRoundTrip _ SpellText _ _ = Refl
-spellRoundTrip _ (SpellRange (RangeSpellBuiltin AnyExtent RangeInt4)) _ _ = Refl
-spellRoundTrip _ (SpellRange (RangeSpellBuiltin AnyExtent RangeInt8)) _ _ = Refl
-spellRoundTrip _ (SpellRange (RangeSpellBuiltin AnyExtent RangeNumeric)) _ _ = Refl
-spellRoundTrip _ (SpellRange (RangeSpellBuiltin AnyExtent RangeDate)) _ _ = Refl
-spellRoundTrip _ (SpellRange (RangeSpellBuiltin AnyExtent RangeTimestamp)) _ _ = Refl
-spellRoundTrip _ (SpellRange (RangeSpellBuiltin BoundedExtent RangeInt4)) _ _ = Refl
-spellRoundTrip _ (SpellRange (RangeSpellBuiltin BoundedExtent RangeInt8)) _ _ = Refl
-spellRoundTrip _ (SpellRange (RangeSpellBuiltin BoundedExtent RangeNumeric)) _ _ = Refl
-spellRoundTrip _ (SpellRange (RangeSpellBuiltin BoundedExtent RangeDate)) _ _ = Refl
-spellRoundTrip _ (SpellRange (RangeSpellBuiltin BoundedExtent RangeTimestamp)) _ _ = Refl
-spellRoundTrip laws (SpellRange (RangeSpellRefined AnyExtent q b)) r _ =
-  rewrite qualRoundTrip laws q (')' :: ',' :: baseOnto b (')' :: r)) in baseClose AnyExtent q b r
-spellRoundTrip laws (SpellRange (RangeSpellRefined BoundedExtent q b)) r _ =
-  rewrite qualRoundTrip laws q (')' :: ',' :: baseOnto b (')' :: r)) in baseClose BoundedExtent q b r
+spellRoundTrip _ (SpellRange (RangeSpellBuiltin RangeInt4)) _ _ = Refl
+spellRoundTrip _ (SpellRange (RangeSpellBuiltin RangeInt8)) _ _ = Refl
+spellRoundTrip _ (SpellRange (RangeSpellBuiltin RangeNumeric)) _ _ = Refl
+spellRoundTrip _ (SpellRange (RangeSpellBuiltin RangeDate)) _ _ = Refl
+spellRoundTrip _ (SpellRange (RangeSpellBuiltin RangeTimestamp)) _ _ = Refl
+spellRoundTrip laws (SpellRange (RangeSpellRefined q b)) r _ =
+  rewrite qualRoundTrip laws q (')' :: ',' :: baseOnto b (')' :: r)) in baseClose q b r
 spellRoundTrip laws (SpellVector d ok) r _ =
   rewrite bits32Law laws d ')' r Refl in rewrite vectorWithHolds {d} (validDims d) Refl ok in Refl
 spellRoundTrip _ (SpellSearch SearchSimple) _ _ = Refl

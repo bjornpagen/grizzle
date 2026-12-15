@@ -140,22 +140,30 @@ export const counterpart = (
 
 /**
  * The reviewer door's SQL tool fixture (test/pg/sqltool/review.schema.ts) as the compile input grizzle-ddl-sqltool
- * prints the DDL of: compiler/ddl/test/sqltool/review.desc.
+ * prints the DDL of: compiler/test/ddl/sqltool/review.desc.
  */
 export const sqlToolInput: Effect.Effect<Written, WriterRefused> = Effect.flatMap(
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 	inputOf(
 		"compiler/ddl/test/sqltool/review.desc",
 		exportsOf("test/pg/sqltool/review.schema.ts", review)
 	),
+=======
+	inputOf("compiler/test/ddl/sqltool/review.desc", exportsOf("test/pg/sqltool/review.schema.ts", review)),
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 	(input) => {
 		const written = encodeInput(input)
 		return written.kind === "text"
-			? Effect.succeed({ path: "compiler/ddl/test/sqltool/review.desc", text: written.text })
+			? Effect.succeed({ path: "compiler/test/ddl/sqltool/review.desc", text: written.text })
 			: Effect.fail(
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 					new WriterRefused({
 						fixture: "compiler/ddl/test/sqltool/review.desc",
 						detail: written.refusal.message
 					})
+=======
+					new WriterRefused({ fixture: "compiler/test/ddl/sqltool/review.desc", detail: written.refusal.message })
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 				)
 	}
 )

@@ -220,6 +220,75 @@ const gitToplevel = "git's --show-toplevel flag (the checkout's root), never a c
 const metisCaller =
 	"metis's own file path or declaration name, quoted verbatim as the requirement's caller"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+const unitWord =
+	"a UTF-16 code unit, a systemd unit or the unit test tier (test/unit), never a lock group"
+const gitTree = "git's tree, a checkout's working tree or a build's tree, never a hierarchy"
+const placeWord = "English's place (in place, its place), never a position"
+const scopeWord =
+	"Effect's Scope, a lexical or async scope, a test's scope or a bound's @scope tag, never a policy"
+const recordsWord =
+	"English's verb, or the plain records of a run, never a materialized nested result"
+const toolchainDoor =
+	"the toolchain's import-doors rule and its dictionary doors, the testing library's words"
+const evidenceTag =
+	"the @evidence tag of a bound's JSDoc (the indefensible-numbers skill), never a proof term"
+const killWitness =
+	"a kill's witnesses, the testing library's word for the properties that catch it"
+const drawnCase = "a value a property draws from its generator"
+const raceWord = "English's race, a landing that loses to another, never a first-writer-wins key"
+const stepWord =
+	"English's step (a numbered part of the work, step by step, a reader stepping over bytes), never a transition"
+const inFlight = "English's in-flight, work under way, never a transaction"
+const mesonStage = "meson's install staging directory (--destdir), never a staging table"
+const levelWord = "English's block-level, a statement's nesting, never a schema layer"
+const rowSecurity =
+	"PostgreSQL's command ALTER TABLE ... ENABLE ROW LEVEL SECURITY, never a schema layer"
+const pgLockLevel =
+	"PostgreSQL's function AlterTableGetLockLevel (commands/tablecmds.c), cited by name, never a schema layer"
+const generateSeries = "PostgreSQL's set-returning function generate_series, never a dense sequence"
+const effectDiagnostic =
+	"the Effect language service's diagnostic names (promiseRaceInEffect, raceFirstWithSleepToTimeout)"
+const lintRule = "a lint rule's name (unicorn/consistent-function-scoping), never a policy"
+const testingWords =
+	"the testing library's own vocabulary (its assert door, its rosters and dictionaries, cases drawn and judged, a kill's witnesses)"
+const bTree = "a B-tree, git's tree or a checkout's working tree, never a hierarchy"
+const typeRecords = "TypeScript's records, a type's members, never a materialized nested result"
+const moduleLevel =
+	"English's module-level, a declaration's place in its module, never a schema layer"
+const oauthScope =
+	"an OAuth 2.0 scope (RFC 6749 §3.3), a token a grant holds and an MCP endpoint's protected resource requires, never a policy"
+const boundTag =
+	"the @unit and @scope tags of a bound's JSDoc (the indefensible-numbers skill), never a lock group or a policy"
+const provenance =
+	"a bound's measured provenance, which names the v1 test files it was measured on (test/pg/laws)"
+
+const boundTags =
+	"the @unit and @scope tags of a bound's JSDoc (the indefensible-numbers skill), Effect's Scope, or a systemd unit, never a lock group or a policy"
+const v1Api =
+	"v1's public API and file layout (servedLogin, served/, levelOrder, g.relation, ChangeSet, contexts, scope), which the oracle's reference side and its generated programs call as main's frozen compiler spells them"
+const sweepNames =
+	"the names of v1's records the oracle's improvements register cites (item 192's test names, NEON-SWEEP's verdict files)"
+const effectRace = "Effect's raceFirst combinator, never a first-writer-wins key"
+const v1Desc =
+	"v1's description vocabulary (its node kinds and members: stage, variant, roster, closed relation, unit, sealed, borrows, place, instant, series, attachment, tree, scope, contexts, topLevel, ChangeSet), which the importer reads to translate a v1 description into v2's"
+
+const metisNames =
+	"metis's own constraint names, quoted verbatim as its schema declares them (PersonEmailFolded: an e-mail lowered to ASCII; UserSeriesWithinPlaces), never the retired concepts"
+
+const metisCallers =
+	"metis's own code quoted as a requirement's caller (its paths, levels, declarations and v1 API calls: packages/*/src/level.ts, qti-pie's Ledger and Delivery, g.series, g.place, g.race, g.mirrors, g.contained, g.derived, change sets, drawn seeds) and the oracle importer's gap labels (an interior stage, a take stage), verbatim"
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const provenance =
 	"a bound's measured provenance, which names the v1 test files it was measured on (test/pg/laws)"
 
@@ -242,20 +311,521 @@ const apiCredits = "a speech service's API credits, never a per-document row tal
 const adjacentNames =
 	"two names standing side by side (constructors, a name ending a line beside one starting the next), never the retired concept"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "ChangeSet", why: metisCallers },
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "closed relation", why: metisCallers },
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "delivery", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "drawn", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "fold", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "g.contained", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "ledger", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "level", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "mirrors", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "place", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "race", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "series", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "transitions", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "variant", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "scope", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "stage", why: metisCallers },
+	{ file: "compiler/ddl/test/tuple/tuple.sh", phrase: "fold", why: metisNames },
+	{ file: "compiler/ddl/test/tuple/tuple.sh", phrase: "series", why: metisNames },
+	{ file: "compiler/ddl/test/tuple/tuple.sh", phrase: "place", why: metisNames },
+	{
+		file: "compiler/ir/test/src/CheckRun.idr",
+		phrase: "unit",
+		why: "metis's own pattern text, quoted verbatim (its path segment unit:<sha256 hex>), never a lock group"
+	},
+	{ file: "test/unit/oracle/compare.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/oracle/journal.test.ts", phrase: "drawn", why: drawnCase },
+	{
+		file: "packages/oracle/src/matrix/den.ts",
+		phrase: "fragment",
+		why: "a requirement's caller cites den's own file at the revision traced (den@5ca065c:packages/den/src/lower/fragment.ts)"
+	},
+	{
+		file: "packages/oracle/src/matrix/den.ts",
+		phrase: "step",
+		why: "a requirement's caller cites den's own declaration at the revision traced (den@5ca065c print.ts spawnedStepsOf)"
+	},
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "attachment", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "borrow", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "drawn", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "closed relation", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "instant", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "place", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "seal", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "series", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "stage", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "unit", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "variant", why: v1Desc },
+	{ file: "packages/oracle/src/import/expr.ts", phrase: "closed relation", why: v1Desc },
+	{ file: "packages/oracle/src/import/expr.ts", phrase: "roster", why: v1Desc },
+	{ file: "packages/oracle/src/import/expr.ts", phrase: "variant", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "stage", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "ChangeSet", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "contexts", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "scope", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "tree", why: v1Desc },
+	{ file: "packages/oracle/src/import/logins.ts", phrase: "scope", why: v1Desc },
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "g.contained", why: metisCallers },
 	{ file: "packages/oracle/src/import/desc.ts", phrase: "borrow", why: v1Desc },
 	{ file: "packages/oracle/src/import/desc.ts", phrase: "closed relation", why: v1Desc },
 	{ file: "packages/oracle/src/import/expr.ts", phrase: "closed relation", why: v1Desc },
 	{ file: "test/unit/oracle/import.test.ts", phrase: "ChangeSet", why: v1Desc },
 	{ file: "test/unit/oracle/import.test.ts", phrase: "contexts", why: v1Desc },
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	{ file: "packages/oracle/src/import/logins.ts", phrase: "contexts", why: v1Desc },
 	{ file: "packages/oracle/src/import/logins.ts", phrase: "topLevel", why: v1Desc },
 	{ file: "packages/oracle/src/import/logins.ts", phrase: "ChangeSet", why: v1Desc },
 	{ file: "packages/oracle/src/import/dump.ts", phrase: "ChangeSet", why: v1Desc },
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	{ file: "test/unit/oracle/import.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/oracle/matrix.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/oracle/report.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/oracle/workload.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/oracle/workload.test.ts", phrase: "roster", why: testingWords },
+	{ file: "test/unit/cli/qti.test.ts", phrase: "variant", why: testingWords },
+	{ file: "test/unit/run/qti.test.ts", phrase: "variant", why: testingWords },
+	{ file: "test/unit/oracle/workload.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/run/runtime.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/pg/run/runtime.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/run/runtime.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/run/replication-fence.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/run/replication-fence.test.ts", phrase: "scope", why: scopeWord },
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
+	{ file: "test/pg/admin/admin.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/admin/admin.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/cli/apply.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/cli/apply.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/cli/gate-one.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/cli/gate-one.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/cli/cli.fixtures.ts", phrase: "scope", why: scopeWord },
+	{
+		file: "test/fixtures/next-gate/golden.json",
+		phrase: "law",
+		why: "Bjorn's golden of QTI's v1 media write, as qti-pie's generated v1 states each failure's kind, verbatim"
+	},
+	{
+		file: "test/pg/cli/gate-one.test.ts",
+		phrase: "law",
+		why: "the golden's own name for each failure's kind, which the test reads as the golden states it"
+	},
+	{ file: "test/pg/axioms/pg-axioms.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/axioms/pg-axioms.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/migrate/lock-probes.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/migrate/lock-probes.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/claims/claims.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/claims/claims.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/reader/psql-reader.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/reader/psql-reader.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/reader/psql-reader.test.ts", phrase: "level", why: rowSecurity },
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+	{ file: "packages/oracle/src/matrix/qti.ts", phrase: "unit", why: unitWord },
+	{
+		file: "packages/oracle/src/matrix/qti.ts",
+		phrase: "roster",
+		why: "qti-pie's file rosters.ts, in a caller's path, never an enumerated type"
+	},
+	{
+		file: "packages/oracle/src/matrix/qti.ts",
+		phrase: "ledger",
+		why: "qti-pie's package named ledger, in a caller's path, never a migration history"
+	},
+	{ file: "test/unit/schema/qti.test.ts", phrase: "unit", why: unitWord },
+	{ file: "packages/text/src/json.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/run/kit.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/run/src/layers.ts", phrase: "scope", why: scopeWord },
+	{ file: "compiler/lower/test/golden/host/transport.g.d.ts", phrase: "scope", why: scopeWord },
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
+	{ file: "packages/cli/src/apply.ts", phrase: "scoped", why: scopeWord },
+	{ file: "packages/cli/src/engine.ts", phrase: "scoped", why: scopeWord },
+	{ file: ".fallowrc.json", phrase: "unit", why: unitWord },
+	{ file: "test/unit/cli/generate.fixtures.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/unit/run/roles.fixtures.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/unit/run/roles.test.ts", phrase: "unit", why: unitWord },
+	{
+		file: "packages/run/src/run.ts",
+		phrase: "level",
+		why: "PostgreSQL's BEGIN ISOLATION LEVEL clause, quoted as the statement it sends, never a schema layer"
+	},
+	{
+		file: "test/unit/run/protocol.test.ts",
+		phrase: "level",
+		why: "PostgreSQL's BEGIN ISOLATION LEVEL clause, quoted as the statement it sends, never a schema layer"
+	},
+	{ file: "test/pg/watch/round.test.ts", phrase: "scope", why: scopeWord },
+	{
+		file: "test/pg/watch/round.test.ts",
+		phrase: "level",
+		why: "PostgreSQL's BEGIN ISOLATION LEVEL clause, quoted as the statement it sends, never a schema layer"
+	},
+	{ file: "test/pg/watch/append.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/watch/budget.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/watch/budget.test.ts", phrase: "tree", why: bTree },
+	{ file: "test/pg/watch/budget.test.ts", phrase: "series", why: generateSeries },
+	{
+		file: "test/pg/watch/budget.test.ts",
+		phrase: "level",
+		why: "pageinspect's bt_metap level, a B-tree's depth, never a schema layer"
+	},
+	{ file: "test/pg/watch/hub.test.ts", phrase: "scope", why: scopeWord },
+	{
+		file: "test/pg/watch/hub.test.ts",
+		phrase: "level",
+		why: "PostgreSQL's BEGIN ISOLATION LEVEL clause, quoted as the statement it sends, never a schema layer"
+	},
+	{ file: "test/pg/run/watch.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/watch/hub.fixtures.ts", phrase: "scope", why: scopeWord },
+	{ file: "packages/run/src/hub.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/run/hub.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/admin/module.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/admin/module.test.ts", phrase: "unit", why: unitWord },
+	{ file: "packages/run/src/calendar.ts", phrase: "scope", why: scopeWord },
+	{ file: "packages/run/src/calendar.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/run/calendar.test.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/pg/run/calendar.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/pg/run/calendar.test.ts", phrase: "series", why: generateSeries },
+=======
+	{ file: "packages/cli/src/engine.ts", phrase: "scoped", why: scopeWord },
+	{ file: ".fallowrc.json", phrase: "unit", why: unitWord },
+	{ file: "test/unit/cli/generate.fixtures.ts", phrase: "scope", why: scopeWord },
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+	{ file: "test/unit/cli/engine.fixtures.ts", phrase: "scoped", why: scopeWord },
+	{ file: "test/e2e/harness.ts", phrase: "unit", why: boundTag },
+	{ file: "test/e2e/harness.ts", phrase: "scope", why: boundTags },
+	{ file: "test/unit/cli/generate.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/cli/generate.fixtures.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/cli/engine.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/cli/e2e.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/cli/migrate.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/cli/migrate.fixtures.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/run/protocol.fixtures.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/run/protocol.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/run/protocol.fixtures.ts", phrase: "scope", why: scopeWord },
+	{ file: "test/unit/run/protocol.test.ts", phrase: "unit", why: unitWord },
+	{ file: "AGENTS.md", phrase: "tree", why: bTree },
+	{ file: "AGENTS.md", phrase: "unit", why: unitWord },
+	{ file: "CONTRIBUTING.md", phrase: "door", why: testingWords },
+	{ file: "CONTRIBUTING.md", phrase: "drawn", why: testingWords },
+	{ file: "CONTRIBUTING.md", phrase: "judged", why: testingWords },
+	{ file: "CONTRIBUTING.md", phrase: "roster", why: testingWords },
+	{ file: "CONTRIBUTING.md", phrase: "witness", why: testingWords },
+	{ file: "CONTRIBUTING.md", phrase: "evidence", why: evidenceTag },
+	{ file: "CONTRIBUTING.md", phrase: "module level", why: moduleLevel },
+	{ file: "CONTRIBUTING.md", phrase: "total records", why: typeRecords },
+	{ file: "CONTRIBUTING.md", phrase: "scope", why: scopeWord },
+	{ file: "CONTRIBUTING.md", phrase: "step", why: stepWord },
+	{ file: "CONTRIBUTING.md", phrase: "tree", why: bTree },
+	{ file: "CONTRIBUTING.md", phrase: "unit", why: unitWord },
+	{ file: ".fallowrc.json", phrase: "records", why: recordsWord },
+	{ file: ".fallowrc.json", phrase: "tree", why: gitTree },
+	{ file: "compiler/README.md", phrase: "tree", why: gitTree },
+	{ file: "compiler/core/src/Grizzle/PgAxiom.idr", phrase: "row level security", why: rowSecurity },
+	{
+		file: "compiler/ddl/src/Grizzle/Ddl/Print.idr",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/ddl/src/Grizzle/Ddl/Drop.idr",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
+		file: "compiler/lower/test/golden/lock-pair/shelves.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/pantry-packageof/pantry.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/qti-media/timeback.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/qti-modulepaths/timeback.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/qti-media-whole/timeback.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/qti-media-given/timeback.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/shop/shop.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/helper/timeback.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/guard/guard.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/put/guard.ddl.sql",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/lower/test/golden/put/guard.ddl.sql",
+		phrase: "step",
+		why: "the put fixture's declared tuple constraint RevisionStep (QTI's CurrentDocument), its own name, never a transition constraint"
+	},
+	{
+		file: "compiler/lower/test/golden/put/guard.schema.g.ts",
+		phrase: "step",
+		why: "the put fixture's declared tuple constraint RevisionStep (QTI's CurrentDocument), its own name, never a transition constraint"
+	},
+	{
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+		file: "compiler/ddl/src/Grizzle/Migrate/Axioms.idr",
+		phrase: "AlterTableGetLockLevel",
+		why: pgLockLevel
+	},
+	{
+		file: "compiler/ddl/test/src/MigrateProbes.idr",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{
+		file: "compiler/ddl/test/src/MigrateProbes.idr",
+		phrase: "generate_series",
+		why: generateSeries
+	},
+	{
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
+		file: "compiler/ddl/test/golden/migrate.probes.json",
+		phrase: "generate_series",
+		why: generateSeries
+	},
+	{
+		file: "compiler/ddl/test/golden/migrate.probes.json",
+		phrase: "row level security",
+		why: rowSecurity
+	},
+	{ file: "test/fixtures/apply/a/snapshot.json", phrase: "row level security", why: rowSecurity },
+	{ file: "test/fixtures/apply/a/sql/194.sql", phrase: "row level security", why: rowSecurity },
+	{ file: "test/fixtures/apply/a/sql/195.sql", phrase: "row level security", why: rowSecurity },
+	{ file: "test/fixtures/apply/a/sql/196.sql", phrase: "row level security", why: rowSecurity },
+	{ file: "test/fixtures/apply/a/sql/197.sql", phrase: "row level security", why: rowSecurity },
+	{ file: "test/fixtures/apply/a/sql/198.sql", phrase: "row level security", why: rowSecurity },
+	{ file: "test/fixtures/apply/a/sql/199.sql", phrase: "row level security", why: rowSecurity },
+	{ file: "test/fixtures/apply/b/snapshot.json", phrase: "row level security", why: rowSecurity },
+	{
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+		file: "compiler/ir/src/Grizzle/Sql/Print.idr",
+		phrase: "isolation level",
+		why: "PostgreSQL's BEGIN ISOLATION LEVEL clause, which the printer writes, never a schema layer"
+	},
+	{ file: "oxlint.config.ts", phrase: "door", why: toolchainDoor },
+	{ file: "oxlint.config.ts", phrase: "place", why: placeWord },
+	{ file: "oxlint.config.ts", phrase: "scope", why: scopeWord },
+	{ file: "oxlint.config.ts", phrase: "unit", why: unitWord },
+	{ file: "package.json", phrase: "unit", why: unitWord },
+	{ file: "packages/oracle/src/agent.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/agent.ts", phrase: "served", why: v1Api },
+	{ file: "packages/oracle/src/chain.ts", phrase: "race", why: effectRace },
+	{ file: "packages/oracle/src/chain.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/chain.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/concurrency.ts", phrase: "race", why: effectRace },
+	{ file: "packages/oracle/src/concurrency.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/concurrency.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/corpus/fixture.ts", phrase: "level", why: v1Api },
+	{ file: "packages/oracle/src/databases.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/databases.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "ChangeSet", why: v1Api },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "contexts", why: v1Api },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "g.relation", why: v1Api },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "scope", why: v1Api },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/db.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/main.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/process.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/process.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/register.ts", phrase: "served", why: sweepNames },
+	{ file: "packages/oracle/src/register.ts", phrase: "variant", why: sweepNames },
+	{ file: "packages/oracle/src/serve.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/sql.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/oracle/src/sql.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/sql.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/tier2.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/oracle/src/tier2.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/workload/draw.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/oracle/src/workload/draw.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/workload/draw.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/workload/pattern.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/oracle/src/workload/pattern.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/workload/pattern.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/oracle/src/workload/run.ts", phrase: "drawn", why: drawnCase },
+	{ file: "packages/oracle/src/workload/run.ts", phrase: "scope", why: boundTags },
+	{ file: "packages/oracle/src/workload/run.ts", phrase: "unit", why: boundTags },
+	{ file: "packages/pg/bin/grizzle-pg.sh", phrase: "tree", why: gitTree },
+	{ file: "packages/pg/src/foreign-postmasters.ts", phrase: "tree", why: gitTree },
+	{ file: "packages/edge/src/clerk.ts", phrase: "scope", why: boundTag },
+	{ file: "packages/edge/src/errors.ts", phrase: "scope", why: oauthScope },
+	{ file: "packages/edge/src/mcp.ts", phrase: "scope", why: oauthScope },
+	{ file: "packages/edge/src/oauth/grant.ts", phrase: "scope", why: oauthScope },
+	{ file: "packages/edge/src/oauth/resource.ts", phrase: "scope", why: oauthScope },
+	{ file: "packages/edge/test/oauth.test.ts", phrase: "scope", why: oauthScope },
+	{ file: "packages/edge/src/clerk.ts", phrase: "unit", why: boundTag },
+	{ file: "packages/edge/src/mount.ts", phrase: "scope", why: scopeWord },
+	{ file: "packages/edge/src/node.ts", phrase: "scope", why: scopeWord },
+	{ file: "packages/edge/src/oracle.ts", phrase: "scope", why: scopeWord },
+	{ file: "packages/edge/test/edge.fixtures.ts", phrase: "scope", why: scopeWord },
+	{ file: "packages/pg/src/pin.ts", phrase: "tree", why: gitTree },
+	{ file: "packages/pg/src/postmasters.ts", phrase: "records", why: recordsWord },
+	{ file: "packages/pg/src/postmasters.ts", phrase: "tree", why: gitTree },
+	{ file: "packages/pg/src/postmasters.ts", phrase: "unit", why: unitWord },
+	{ file: "packages/text/src/decode.ts", phrase: "door", why: toolchainDoor },
+	{ file: "packages/text/src/text.ts", phrase: "unit", why: unitWord },
+	{ file: "packages/text/src/utf8.ts", phrase: "place", why: placeWord },
+	{ file: "packages/text/src/utf8.ts", phrase: "unit", why: unitWord },
+	{ file: "pg.config.ts", phrase: "evidence", why: evidenceTag },
+	{ file: "pg.config.ts", phrase: "mirrors", why: provenance },
+	{ file: "pg.config.ts", phrase: "outcomes witness", why: provenance },
+	{ file: "pg.config.ts", phrase: "pg laws", why: provenance },
+	{ file: "pg.config.ts", phrase: "plan laws", why: provenance },
+	{ file: "pg.config.ts", phrase: "scope", why: scopeWord },
+	{ file: "pg.config.ts", phrase: "tree", why: gitTree },
+	{ file: "pg.config.ts", phrase: "unit", why: unitWord },
+	{ file: "pnpm-workspace.yaml", phrase: "tree", why: gitTree },
+	{ file: "scripts/dev/shared/native-syntax.ts", phrase: "place", why: placeWord },
+	{ file: "scripts/dev/shared/native-syntax.ts", phrase: "tree", why: gitTree },
+	{ file: "scripts/dev/toolchain-imports.ts", phrase: "flight", why: inFlight },
+	{ file: "scripts/dev/toolchain-imports.ts", phrase: "place", why: placeWord },
+	{ file: "scripts/dev/toolchain-imports.ts", phrase: "scope", why: scopeWord },
+	{ file: "scripts/dev/shared/native-syntax.ts", phrase: "scope", why: scopeWord },
+	{ file: "scripts/gate.sh", phrase: "tree", why: gitTree },
+	{ file: "scripts/gate.sh", phrase: "unit", why: unitWord },
+	{ file: "scripts/gen/unicode/generate.ts", phrase: "place", why: placeWord },
+	{ file: "scripts/gen/unicode/generate.ts", phrase: "unit", why: unitWord },
+	{ file: "scripts/gen/unicode/main.ts", phrase: "unit", why: unitWord },
+	{ file: "scripts/kills.sh", phrase: "tree", why: gitTree },
+	{ file: "scripts/kills.sh", phrase: "unit", why: unitWord },
+	{ file: "scripts/kills.sh", phrase: "witness", why: killWitness },
+	{ file: "scripts/land-push.sh", phrase: "place", why: placeWord },
+	{ file: "scripts/land-push.sh", phrase: "race", why: raceWord },
+	{ file: "scripts/land-push.sh", phrase: "records", why: recordsWord },
+	{ file: "scripts/land-push.sh", phrase: "step", why: stepWord },
+	{ file: "scripts/land-push.sh", phrase: "tree", why: gitTree },
+	{ file: "scripts/land-push.sh", phrase: "unit", why: unitWord },
+	{ file: "scripts/land-push.sh", phrase: "toplevel", why: gitToplevel },
+	{ file: "scripts/pg/build.sh", phrase: "records", why: recordsWord },
+	{ file: "scripts/pg/build.sh", phrase: "stage", why: mesonStage },
+	{ file: "scripts/pg/build.sh", phrase: "tree", why: gitTree },
+	{ file: "scripts/release.sh", phrase: "unit", why: unitWord },
+	{ file: "scripts/tiers.sh", phrase: "unit", why: unitWord },
+	{ file: "scripts/tree.sh", phrase: "tree", why: gitTree },
+	{ file: "scripts/tree.sh", phrase: "unit", why: unitWord },
+	{ file: "scripts/tree.sh", phrase: "toplevel", why: gitToplevel },
+	{ file: "test.config.ts", phrase: "evidence", why: evidenceTag },
+	{ file: "test.config.ts", phrase: "scope", why: scopeWord },
+	{ file: "test.config.ts", phrase: "tree", why: gitTree },
+	{ file: "test.config.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/edsl/counterparts.fixtures.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/edsl/counterparts.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/core/utf8-writer.fixtures.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/schema/desc.fixtures.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/schema/desc.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/schema/e2e.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/schema/blueprint.test.ts", phrase: "unit", why: unitWord },
+	{ file: "packages/oracle/src/matrix/blueprint.ts", phrase: "contexts", why: metisCaller },
+	{ file: "packages/oracle/src/matrix/blueprint.ts", phrase: "door", why: metisCaller },
+	{ file: "packages/oracle/src/matrix/blueprint.ts", phrase: "level", why: metisCaller },
+	{ file: "packages/oracle/src/matrix/blueprint.ts", phrase: "mirrors", why: metisCaller },
+	{ file: "packages/oracle/src/matrix/blueprint.ts", phrase: "tree", why: metisCaller },
+	{ file: "packages/oracle/src/matrix/blueprint.ts", phrase: "unit", why: metisCaller },
+	{ file: "test/unit/schema/fixtures/import.schema.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/core/utf8-writer.test.ts", phrase: "place", why: placeWord },
+	{ file: "test/unit/core/utf8-writer.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/core/utf8.fixtures.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/core/utf8.fixtures.ts", phrase: "place", why: placeWord },
+	{ file: "test/unit/core/utf8.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/core/utf8.test.ts", phrase: "place", why: placeWord },
+	{ file: "test/unit/core/utf8.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/dev/optional-members.dictionary.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/dev/optional-members.fixtures.ts", phrase: "door", why: toolchainDoor },
+	{ file: "test/unit/dev/optional-members.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/dev/references.dictionary.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/dev/references.fixtures.ts", phrase: "door", why: toolchainDoor },
+	{ file: "test/unit/dev/references.fixtures.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/dev/references.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/substrate/postmasters.fixtures.ts", phrase: "records", why: recordsWord },
+	{ file: "test/unit/substrate/postmasters.fixtures.ts", phrase: "tree", why: gitTree },
+	{ file: "test/unit/substrate/postmasters.test.ts", phrase: "tree", why: gitTree },
+	{ file: "test/unit/substrate/postmasters.test.ts", phrase: "unit", why: unitWord },
+	{ file: "test/unit/text/nfc-boundaries.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/text/sha256.test.ts", phrase: "drawn", why: drawnCase },
+	{ file: "test/unit/text/sha256.test.ts", phrase: "place", why: placeWord },
+	{ file: "test/unit/substrate/postmasters.test.ts", phrase: "scoped", why: scopeWord },
+	{ file: "toolchain.config.ts", phrase: "function scoping", why: lintRule },
+	{ file: "toolchain.config.ts", phrase: "level", why: levelWord },
+	{ file: "tsconfig.json", phrase: "promise race", why: effectDiagnostic },
+	{ file: "tsconfig.json", phrase: "race first", why: effectDiagnostic },
+	{ file: "tsconfig.json", phrase: "scope", why: scopeWord },
+	{ file: "turbo.json", phrase: "tree", why: gitTree }
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "ChangeSet", why: v1Api },
 	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "contexts", why: v1Api },
 	{ file: "pg.config.ts", phrase: "plan laws", why: provenance },
@@ -300,6 +870,16 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "scripts/codemod/rewrite.ts", phrase: "borrow", why: v1Codemod },
 	{ file: "test/pg/cli/stamp.test.ts", phrase: "borrow", why: v1Desc },
 	{ file: "test/unit/oracle/import.test.ts", phrase: "borrow", why: v1Desc }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ]
 
 /** Where a scan of a markdown text's lines stands: in a fence or not, in a verbatim quotation or not. */

@@ -34,13 +34,13 @@ ice : Fault -> Outcome a
 ice f = Internal (MkIce InDdlReader f)
 
 -- The login's name as a user name (a declared name is one).
-loginUser : QualName -> Outcome IdentName
-loginUser q = case identName q.name.userNameText of
-  IsIdentName u => Done u
-  NotIdentName _ => ice (Unadmitted (AdmittedName WholeInstallation))
+loginUser : QualName -> Outcome UserName
+loginUser q = case userName q.name of
+  IsUserName u => Done u
+  NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
 
 -- The tool's login's role, as Ddl.Reader creates it.
-loginRole : RootName -> IdentName -> RoleRef PsqlLoginRole
+loginRole : RootName -> UserName -> RoleRef PsqlLoginRole
 loginRole = psqlLoginRef
 
 ||| One SQL tool's cursor function, or its refusals: callable by its psql login alone, its budget the tool's.

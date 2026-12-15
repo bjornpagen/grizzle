@@ -13,6 +13,18 @@ import {
 	safeInteger,
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import { Array as Arr, Context, Effect, Layer, Order, Redacted, String as Str } from "effect"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import {
 	Array as Arr,
 	Context,
@@ -25,18 +37,57 @@ import {
 	Result,
 	String as Str
 } from "effect"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import type { Signature } from "effect/crypto"
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { Jwk, Jws } from "effect/jose"
-import { documentOf, documentOfBytes } from "#edge-test/document.fixtures.ts"
 import {
 	author,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 	reviewer,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	reviewer,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	reviewer,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	reviewer,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	encodedEmpty,
 	endpointsOver,
 	insertedJson,
 	insertItem,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 	itemKeyJson,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	itemKeyJson,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	itemKeyJson,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	itemKeyJson,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	type Item,
 	itemOf,
 	listItems,
@@ -44,11 +95,37 @@ import {
 	type Runs
 } from "#edge-test/qti.endpoints.ts"
 import { authorize, type Query } from "#edge/authorize.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import { clerkCrypto } from "#edge/clerk.ts"
+import type { Endpoints } from "#edge/generated.ts"
+import { handlerOf, providing } from "#edge/host.ts"
+import { kept } from "#edge/kept.ts"
+import { mount, type Mounted } from "#edge/mount.ts"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf, providing } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
 import { type Admits, callerPrincipal, mount, type Mounted } from "#edge/mount.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import type { McpResources, ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { serveOracle } from "#edge/oracle.ts"
 import type { Hyperdrive } from "#edge/runtime.ts"
@@ -377,7 +454,23 @@ const modelRuns: Runs<ModelDb> = {
 		Effect.gen(function* () {
 			const db = yield* reachable
 			if (db.items.has(item.id)) {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+				return yield* R.refused("Item.key", { tag: "Confirmed", keys: [item.id] })
+=======
 				return yield* R.refused("Item.key", [{ id: item.id }], itemKeyJson)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				return yield* R.refused("Item.key", [{ id: item.id }], itemKeyJson)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				return yield* R.refused("Item.key", [{ id: item.id }], itemKeyJson)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				return yield* R.refused("Item.key", [{ id: item.id }], itemKeyJson)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			}
 			db.items.set(item.id, item)
 			return { inserted: item }
@@ -397,7 +490,23 @@ const reachable: Effect.Effect<Store, R.Unavailable, ModelDb> = Effect.gen(funct
 })
 
 /** The fixture module over the model. */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+export const endpoints: Endpoints<ModelDb> = endpointsOver(modelRuns)
+=======
 export const endpoints: Endpoints<string, ModelDb> = endpointsOver(modelRuns)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+export const endpoints: Endpoints<string, ModelDb> = endpointsOver(modelRuns)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+export const endpoints: Endpoints<string, ModelDb> = endpointsOver(modelRuns)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+export const endpoints: Endpoints<string, ModelDb> = endpointsOver(modelRuns)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** The Worker's environment: Clerk's key secret holding the instance's current and previous keys, and Hyperdrive. */
 interface Env {
@@ -408,6 +517,25 @@ interface Env {
 /** The deploy-time settings the fixture's app names: its media origin. */
 const mcpSettings = { MEDIA_ORIGIN: "https://media.example.com" } as const
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+/** A host serving `module` as a production mount does (Clerk's sessions), over the model's store. */
+const worker =
+	(store: Store, module: Endpoints<ModelDb>, lifetime: number) =>
+	(request: Request, env: Env): Promise<Response> =>
+		handlerOf<ModelDb | Signature.Signature | HttpClient.HttpClient>(
+			module,
+			mcpSettings,
+			resources
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A host serving `module` as a production mount does (Clerk's sessions), over the model's store, its MCP endpoints the protected resources `declared` states. */
 const worker =
 	(store: Store, module: Endpoints<string, ModelDb>, lifetime: number, declared: McpResources) =>
@@ -416,6 +544,16 @@ const worker =
 			[module],
 			mcpSettings,
 			declared
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		)(request, {
 			sessions: clerkSessions({
 				keys: {
@@ -428,6 +566,24 @@ const worker =
 				organizations: [staffOrganization]
 			}),
 			authorizedParties: [appOrigin],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			provide: providing(
+				Layer.mergeAll(
+					clerkCrypto,
+					Layer.succeed(HttpClient.HttpClient, clerkBackend),
+					Layer.succeed(ModelDb, store)
+				)
+			)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			provide: (self, slaMillis) =>
 				providing(
 					Layer.mergeAll(
@@ -437,6 +593,16 @@ const worker =
 						R.noSqlTools
 					)
 				)(self.pipe(R.Deadline.within(Duration.millis(slaMillis))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		})
 
 const envOf = (k: Keys): Env => ({
@@ -809,7 +975,23 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 				"Refused",
 				(json) =>
 					member(json, "constraint") === "Item.key" &&
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					member(json, "violating", "keys", 0) === "i_a"
+=======
 					member(json, "violating", "keys", 0, "id") === "i_a"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					member(json, "violating", "keys", 0, "id") === "i_a"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					member(json, "violating", "keys", 0, "id") === "i_a"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					member(json, "violating", "keys", 0, "id") === "i_a"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			),
 			holds: "Refused Item.key, violating i_a"
 		}
@@ -848,6 +1030,17 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		}
 	},
 	{
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		name: "a GET whose path binds its input's member",
 		situation: "a mounted answer",
 		...plain,
@@ -873,6 +1066,16 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		expected: { status: 405, body: refusal("method"), holds: "method" }
 	},
 	{
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		name: "a write",
 		situation: "a mounted answer",
 		...plain,
@@ -1316,7 +1519,23 @@ export const answered = (
 		}
 		const request = yield* c.request(k)
 		const response = yield* Effect.promise(() =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			worker(store, endpoints, c.lifetime)(request, envOf(k))
+=======
 			worker(store, endpoints, c.lifetime, resources)(request, envOf(k))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			worker(store, endpoints, c.lifetime, resources)(request, envOf(k))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			worker(store, endpoints, c.lifetime, resources)(request, envOf(k))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			worker(store, endpoints, c.lifetime, resources)(request, envOf(k))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		)
 		const text = yield* Effect.promise(() => response.text())
 		const read = readJson(text)
@@ -1334,7 +1553,22 @@ export const answered = (
  * instance's keys (a browser's session token among its makers): its status, its headers and its body's text.
  */
 export const workerAnswer = (
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 	declared: McpResources,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	declared: McpResources,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	declared: McpResources,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	declared: McpResources,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	request: (session: {
 		readonly token: Effect.Effect<string>
 		readonly post: typeof post
@@ -1345,7 +1579,23 @@ export const workerAnswer = (
 		const store: Store = { items: new Map([["i_a", { id: "i_a", title: "a" }]]), reachable: true }
 		const sent = yield* request({ token: sessionToken(activeSession, k.current), post })
 		const response = yield* Effect.promise(() =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			worker(store, endpoints, farFuture)(sent, envOf(k))
+=======
 			worker(store, endpoints, farFuture, declared)(sent, envOf(k))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			worker(store, endpoints, farFuture, declared)(sent, envOf(k))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			worker(store, endpoints, farFuture, declared)(sent, envOf(k))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			worker(store, endpoints, farFuture, declared)(sent, envOf(k))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		)
 		const text = yield* Effect.promise(() => response.text())
 		return { status: response.status, headers: response.headers, text }
@@ -1371,6 +1621,25 @@ export { clerkApi, issuer }
 /** A module the engine never emits, by what breaks it, each one mutation of the fixture module. */
 interface BrokenModule {
 	readonly name: string
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	readonly module: Endpoints<ModelDb>
+}
+
+const [listEndpoint, insertEndpoint] = endpoints.http
+const [qtiMcp] = endpoints.mcp
+
+export const brokenModules: ReadonlyArray<BrokenModule> =
+	listEndpoint === undefined || insertEndpoint === undefined || qtiMcp === undefined
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	readonly modules: Arr.NonEmptyReadonlyArray<Endpoints<string, ModelDb>>
 }
 
@@ -1399,10 +1668,207 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 	qtiMcp === undefined ||
 	listTool === undefined ||
 	insertTool === undefined
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		? []
 		: [
 				{
 					name: "an endpoint whose role may not run its program",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					module: { ...endpoints, http: [{ ...listEndpoint, role: "editor" }] }
+				},
+				{
+					name: "an endpoint whose program its role may not run",
+					module: {
+						...endpoints,
+						http: [{ ...listEndpoint, program: { ...listEndpoint.program, name: "Item.drop" } }]
+					}
+				},
+				{
+					name: "two endpoints at one path",
+					module: {
+						...endpoints,
+						http: [listEndpoint, { ...insertEndpoint, path: listEndpoint.path }]
+					}
+				},
+				{
+					name: "an MCP endpoint of no tool",
+					module: { ...endpoints, mcp: [{ ...qtiMcp, tools: [] }] }
+				},
+				{
+					name: "an MCP endpoint whose tools run as two roles",
+					module: {
+						...endpoints,
+						http: [
+							...endpoints.http,
+							{
+								...insertEndpoint,
+								path: "/web/editor/Item.insert",
+								role: "editor",
+								program: {
+									...insertEndpoint.program,
+									roles: [...insertEndpoint.program.roles, "editor"]
+								}
+							}
+						],
+						mcp: [
+							{
+								...qtiMcp,
+								tools: [
+									{
+										name: "list",
+										endpoint: listEndpoint.path,
+										ui: { kind: "none" },
+										confirm: { kind: "none" }
+									},
+									{
+										name: "insert",
+										endpoint: "/web/editor/Item.insert",
+										ui: { kind: "viewless", visibility: ["model"] },
+										confirm: { kind: "none" }
+									}
+								]
+							}
+						]
+					}
+				},
+				{
+					name: "a tool calling no endpoint",
+					module: {
+						...endpoints,
+						mcp: [
+							{
+								...qtiMcp,
+								tools: [
+									{
+										name: "t",
+										endpoint: "/nowhere",
+										ui: { kind: "none" },
+										confirm: { kind: "none" }
+									}
+								]
+							}
+						]
+					}
+				},
+				{
+					name: "two tools of one name",
+					module: {
+						...endpoints,
+						mcp: [
+							{
+								...qtiMcp,
+								tools: [
+									{ name: "t", endpoint: list, ui: { kind: "none" }, confirm: { kind: "none" } },
+									{ name: "t", endpoint: insert, ui: { kind: "none" }, confirm: { kind: "none" } }
+								]
+							}
+						]
+					}
+				},
+				{
+					name: "an app whose HTML is no document",
+					module: {
+						...endpoints,
+						mcp: [
+							{
+								...qtiMcp,
+								resources: Arr.map(qtiMcp.resources, (r) =>
+									r.kind === "app" ? { ...r, html: "<ul></ul>" } : r
+								)
+							}
+						]
+					}
+				},
+				{
+					name: "an app whose CSP names no origin",
+					module: {
+						...endpoints,
+						mcp: [
+							{
+								...qtiMcp,
+								resources: Arr.map(qtiMcp.resources, (r) =>
+									r.kind === "app"
+										? {
+												...r,
+												csp: {
+													...r.csp,
+													connectDomains: [{ kind: "origin", origin: "https://10.0.0.1" }]
+												}
+											}
+										: r
+								)
+							}
+						]
+					}
+				},
+				{
+					name: "a tool rendering an app its MCP endpoint lacks",
+					module: { ...endpoints, mcp: [{ ...qtiMcp, resources: [] }] }
+				},
+				{
+					name: "a tool rendering a text resource",
+					module: {
+						...endpoints,
+						mcp: [
+							{
+								...qtiMcp,
+								tools: Arr.map(qtiMcp.tools, (t) =>
+									t.ui.kind === "app"
+										? { ...t, ui: { kind: "app", resource: "guide", visibility: ["model"] } }
+										: t
+								)
+							}
+						]
+					}
+				},
+				{
+					name: "an MCP endpoint whose apps may only read, with a tool that writes",
+					module: { ...endpoints, mcp: [{ ...qtiMcp, appAccess: "reads" }] }
+				},
+				{
+					name: "a confirmation asking one field twice",
+					module: {
+						...endpoints,
+						mcp: [
+							{
+								...qtiMcp,
+								tools: Arr.map(qtiMcp.tools, (t) =>
+									t.confirm.kind === "elicit"
+										? {
+												...t,
+												confirm: {
+													...t.confirm,
+													fields: [...t.confirm.fields, ...t.confirm.fields]
+												}
+											}
+										: t
+								)
+							}
+						]
+					}
+				},
+				{
+					name: "an MCP endpoint at an endpoint's path",
+					module: { ...endpoints, http: [...endpoints.http, { ...listEndpoint, path: "/mcp/qti" }] }
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					modules: [{ ...endpoints, http: [{ ...listEndpoint, role: "editor" }] }]
 				},
 				{
@@ -1540,54 +2006,7 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 								{
 									...qtiMcp,
 									resources: Arr.map(qtiMcp.resources, (r) =>
-										r.kind === "app" ? { ...r, html: documentOf("<ul></ul>") } : r
-									)
-								}
-							]
-						}
-					]
-				},
-				{
-					name: "an app whose document is not UTF-8",
-					modules: [
-						{
-							...endpoints,
-							mcp: [
-								{
-									...qtiMcp,
-									resources: Arr.map(qtiMcp.resources, (r) =>
-										r.kind === "app"
-											? {
-													...r,
-													html: documentOfBytes(
-														Uint8Array.of(...new TextEncoder().encode("<!doctype html>"), 0xff)
-													)
-												}
-											: r
-									)
-								}
-							]
-						}
-					]
-				},
-				{
-					name: "an app whose document's base64 is in another spelling",
-					modules: [
-						{
-							...endpoints,
-							mcp: [
-								{
-									...qtiMcp,
-									resources: Arr.map(qtiMcp.resources, (r) =>
-										r.kind === "app"
-											? {
-													...r,
-													html: {
-														...r.html,
-														base64: `${Str.slice(0, 4)(r.html.base64)}\n${Str.slice(4)(r.html.base64)}`
-													}
-												}
-											: r
+										r.kind === "app" ? { ...r, html: "<ul></ul>" } : r
 									)
 								}
 							]
@@ -1667,6 +2086,16 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 							]
 						}
 					]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				}
 			]
 
@@ -1686,7 +2115,23 @@ export const brokenSettings: ReadonlyArray<{
 /** Whether mounting the fixture module with `settings` throws. */
 export const settingsRefused = (settings: { readonly [name: string]: string }): boolean => {
 	try {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+		handlerOf(endpoints, settings, resources)
+=======
 		handlerOf([endpoints], settings, resources)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		handlerOf([endpoints], settings, resources)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		handlerOf([endpoints], settings, resources)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		handlerOf([endpoints], settings, resources)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		return false
 	} catch {
 		return true
@@ -1696,7 +2141,23 @@ export const settingsRefused = (settings: { readonly [name: string]: string }): 
 /** Whether mounting the fixture module with `declared` as its MCP endpoints' resources throws. */
 export const resourcesRefused = (declared: McpResources): boolean => {
 	try {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+		handlerOf(endpoints, mcpSettings, declared)
+=======
 		handlerOf([endpoints], mcpSettings, declared)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		handlerOf([endpoints], mcpSettings, declared)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		handlerOf([endpoints], mcpSettings, declared)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		handlerOf([endpoints], mcpSettings, declared)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		return false
 	} catch {
 		return true
@@ -1704,11 +2165,35 @@ export const resourcesRefused = (declared: McpResources): boolean => {
 }
 
 /** Whether mounting `module` throws, as a Worker's module evaluation would. */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+export const mountRefuses = (module: Endpoints<ModelDb>): boolean => {
+	try {
+		handlerOf(module, mcpSettings, resources)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export const mountRefuses = (
 	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, ModelDb>>
 ): boolean => {
 	try {
 		handlerOf(modules, mcpSettings, resources)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		return false
 	} catch {
 		return true
@@ -1747,7 +2232,23 @@ export const oracleAnswer = (c: OracleCase): Effect.Effect<number> =>
 		Effect.gen(function* () {
 			const services = kept(Layer.succeed(ModelDb, { items: new Map(), reachable: true }))
 			yield* Effect.addFinalizer(() => Effect.promise(() => services.dispose()))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			const mounted = yield* serveOracle(endpoints, services, mcpSettings, 0)
+=======
 			const mounted = yield* serveOracle([endpoints], services, [], mcpSettings, 0)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			const mounted = yield* serveOracle([endpoints], services, [], mcpSettings, 0)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			const mounted = yield* serveOracle([endpoints], services, [], mcpSettings, 0)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			const mounted = yield* serveOracle([endpoints], services, [], mcpSettings, 0)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			const headers: Record<string, string> =
 				c.claims.kind === "header" ? { "x-oracle-claims": c.claims.value } : {}
 			const response = yield* HttpClient.execute(
@@ -1764,8 +2265,28 @@ export const oracleAnswer = (c: OracleCase): Effect.Effect<number> =>
  * The fixture module over grizzle's runtime itself, each endpoint's authorize built as a generated module builds it,
  * by the edge's authorize helpers (authorize.read, authorize.write) over R.read and R.write.
  */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+const runtimeEndpoints: Endpoints<Query> = ((): Endpoints<Query> => {
+	const over = endpointsOver<Query>({
+=======
 const runtimeEndpoints: Endpoints<"web", Query<"web">> = ((): Endpoints<"web", Query<"web">> => {
 	const over = endpointsOver<Query<"web">>({
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+const runtimeEndpoints: Endpoints<"web", Query<"web">> = ((): Endpoints<"web", Query<"web">> => {
+	const over = endpointsOver<Query<"web">>({
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+const runtimeEndpoints: Endpoints<"web", Query<"web">> = ((): Endpoints<"web", Query<"web">> => {
+	const over = endpointsOver<Query<"web">>({
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+const runtimeEndpoints: Endpoints<"web", Query<"web">> = ((): Endpoints<"web", Query<"web">> => {
+	const over = endpointsOver<Query<"web">>({
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		list: (who) => R.read(listItems, {}, who),
 		insert: (written, who) => R.write(insertItem, written, who)
 	})
@@ -1783,12 +2304,34 @@ const runtimeEndpoints: Endpoints<"web", Query<"web">> = ((): Endpoints<"web", Q
 })()
 
 /** A database no host can reach: nothing listens on port 1. */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+const unreachable = "postgresql://web@127.0.0.1:1/qti"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const unreachableString = "postgresql://web@127.0.0.1:1/qti"
 
 const unreachable = {
 	reach: { tag: "Socket", directory: "/nonexistent", port: 1, database: "qti" },
 	credential: { tag: "Peer" }
 } as const
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** A request to a mounted host, and the status it must answer. */
 interface HostCase {
@@ -1833,9 +2376,36 @@ export const hostCases: ReadonlyArray<HostCase> = [
 
 /**
  * The status a host `mount` built answers a read of Item.list with, its runtime the real one over a database nothing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+ * listens for, so a verified call ends Unavailable (503) and an unverified one 401; and, for Vercel, how many pools the
+ * mount handed to attachDatabasePool by then.
+ */
+export const hostAnswer = (
+	c: HostCase
+): Effect.Effect<{ readonly status: number; readonly attached: number }> =>
+=======
  * listens for, so a verified call ends Unavailable (503) and an unverified one 401.
  */
 export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number }> =>
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+ * listens for, so a verified call ends Unavailable (503) and an unverified one 401.
+ */
+export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number }> =>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+ * listens for, so a verified call ends Unavailable (503) and an unverified one 401.
+ */
+export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number }> =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ * listens for, so a verified call ends Unavailable (503) and an unverified one 401.
+ */
+export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number }> =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	Effect.scoped(
 		Effect.gen(function* () {
 			const k = yield* keys
@@ -1860,19 +2430,67 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 					body: "{}",
 					headers: { "content-type": "application/json", ...headers }
 				})
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			let attached = 0
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			const fetched = (mounted: Mounted) =>
 				Effect.acquireRelease(Effect.succeed(mounted), (s) => Effect.promise(() => s.dispose()))
 			switch (c.host) {
 				case "workers":
 				case "workers' cache probe": {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					const mounted = mount(runtimeEndpoints, {
+=======
 					const mounted = mount({
 						modules: [runtimeEndpoints],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					const mounted = mount({
+						modules: [runtimeEndpoints],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					const mounted = mount({
+						modules: [runtimeEndpoints],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					const mounted = mount({
+						modules: [runtimeEndpoints],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						clerk,
 						mcpResources: { qti: qtiDeclared },
 						mcpSettings,
 						kind: "workers",
 						host: {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+							hyperdrive: () => ({ connectionString: unreachable }),
+=======
 							hyperdrive: () => ({ connectionString: unreachableString }),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+							hyperdrive: () => ({ connectionString: unreachableString }),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+							hyperdrive: () => ({ connectionString: unreachableString }),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+							hyperdrive: () => ({ connectionString: unreachableString }),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							deployment: () => "test",
 							deployToken: () => deployToken
 						}
@@ -1887,22 +2505,80 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 					const response = yield* Effect.promise(() =>
 						mounted.fetch(sent, env, { waitUntil: () => undefined })
 					)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					return { status: response.status, attached }
+				}
+				case "node":
+				case "node over HTTP": {
+					const node = mount(runtimeEndpoints, {
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					return { status: response.status }
 				}
 				case "node":
 				case "node over HTTP": {
 					const node = mount({
 						modules: [runtimeEndpoints],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						clerk,
 						mcpResources: { qti: qtiDeclared },
 						mcpSettings,
 						kind: "node",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+						host: { env, connection: { connectionString: unreachable }, deploymentId: "test" }
+=======
 						host: { env, ...unreachable, deploymentId: "test", sqlTools: [] }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+						host: { env, ...unreachable, deploymentId: "test", sqlTools: [] }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+						host: { env, ...unreachable, deploymentId: "test", sqlTools: [] }
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+						host: { env, ...unreachable, deploymentId: "test", sqlTools: [] }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					})
 					yield* fetched(node)
 					if (c.host === "node") {
 						const response = yield* Effect.promise(() => node.fetch(request("http://127.0.0.1")))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+						return { status: response.status, attached }
+=======
 						return { status: response.status }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+						return { status: response.status }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+						return { status: response.status }
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+						return { status: response.status }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					}
 					const origin = yield* node.listen(0)
 					const response = yield* HttpClient.execute(
@@ -1911,26 +2587,93 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 							HttpClientRequest.bodyText("{}", "application/json")
 						)
 					).pipe(Effect.provide(FetchHttpClient.layer), Effect.orDie)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					return { status: response.status, attached }
+				}
+				case "vercel": {
+					const vercel = mount(runtimeEndpoints, {
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					return { status: response.status }
 				}
 				case "vercel": {
 					const vercel = mount({
 						modules: [runtimeEndpoints],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						clerk,
 						mcpResources: { qti: qtiDeclared },
 						mcpSettings,
 						kind: "vercel",
 						host: {
 							env,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+							connection: { connectionString: unreachable },
+							deploymentId: "test",
+							attachDatabasePool: () => {
+								attached += 1
+							},
+=======
 							...unreachable,
 							deploymentId: "test",
 							sqlTools: [],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+							...unreachable,
+							deploymentId: "test",
+							sqlTools: [],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+							...unreachable,
+							deploymentId: "test",
+							sqlTools: [],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+							...unreachable,
+							deploymentId: "test",
+							sqlTools: [],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							waitUntil: () => undefined
 						}
 					})
 					yield* fetched(vercel)
 					const response = yield* Effect.promise(() => vercel.fetch(request("https://app.example")))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					return { status: response.status, attached }
+=======
 					return { status: response.status }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					return { status: response.status }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					return { status: response.status }
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					return { status: response.status }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				}
 			}
 		})
@@ -1966,7 +2709,23 @@ export const confirmRoundTrip = (
 			Effect.gen(function* () {
 				const sent = yield* request
 				const response = yield* Effect.promise(() =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					worker(store, endpoints, farFuture)(sent, envOf(k))
+=======
 					worker(store, endpoints, farFuture, resources)(sent, envOf(k))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					worker(store, endpoints, farFuture, resources)(sent, envOf(k))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					worker(store, endpoints, farFuture, resources)(sent, envOf(k))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					worker(store, endpoints, farFuture, resources)(sent, envOf(k))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				)
 				const text = yield* Effect.promise(() => response.text())
 				const read = readJson(text)
@@ -2006,6 +2765,17 @@ export const originCases: ReadonlyArray<{ readonly text: string; readonly origin
 	{ text: "https://[::1]", origin: false },
 	{ text: "https://example..com", origin: false }
 ]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /**
  * The fixture's Clerk configuration as a deployment states it to `mount`, its Organizations none, so reading a caller
@@ -2157,3 +2927,13 @@ export const callerAs = (
 			? { kind: "principal" as const, claims: read.success.claims, sub: read.success.sub }
 			: { kind: "refused" as const, refusal: read.failure.kind }
 	})
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

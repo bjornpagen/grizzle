@@ -26,6 +26,20 @@ export
 sideColumns : TemporalSide -> NonEmpty SideColumn
 sideColumns = (.columns)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+export
+checkTemporalTerms : (relation : QualName) -> RelationDesc -> (at : JsonPath) -> NonEmpty TermDesc -> Verdict TemporalSide
+checkTemporalTerms _ _ at _ = declinedAt at (NotImplemented "a temporal (overlap) term")
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The relation's attributes, each with its position in the heading's order and its type.
 positioned : RelationDesc -> List (String, (Bits32, TypeDesc))
 positioned r = go 0 (heading r)
@@ -46,7 +60,7 @@ termAt : QualName -> List (String, (Bits32, TypeDesc)) -> JsonPath -> (Nat, Term
 termAt rel cols at (j, t) = case t of
   TermAttribute a => column a.text (\_ => False)
   TermOverlap a => case lookupAssoc a.text cols of
-    Found (_, TypeRange _ _) => column a.text (\_ => True)
+    Found (_, TypeRange _) => column a.text (\_ => True)
     Found _ => declinedAt (at ++ [AtIndex j]) (OverlapNotRange rel a.text)
     Missing => column a.text (\_ => True)
   TermPred _ => declinedAt (at ++ [AtIndex j]) (NotImplemented PredecessorBesideOverlap)
@@ -54,7 +68,7 @@ termAt rel cols at (j, t) = case t of
     column : String -> (() -> Bool) -> Verdict (SideColumn, Bool)
     column a overlap = case lookupAssoc a cols of
       Found (k, ty) => Accepted (MkSideColumn a k ty, overlap ())
-      Missing => declinedAt (at ++ [AtIndex j]) (UnknownAttribute (OfDecl rel) a NoNearest)
+      Missing => declinedAt (at ++ [AtIndex j]) (UnknownAttribute rel a NoNearest)
 
 ||| A side holding an overlap term: each term's column in the side's order, and the indices of its overlap terms (each
 ||| over a range attribute; any other term an attribute). Refused at each term that names no attribute, reads for
@@ -78,3 +92,13 @@ checkTemporalTerms rel r at ts =
     overlapsOf : Nat -> List (SideColumn, Bool) -> List Nat
     overlapsOf _ [] = []
     overlapsOf i ((_, o) :: rest) = (if o then [i] else []) ++ overlapsOf (S i) rest
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

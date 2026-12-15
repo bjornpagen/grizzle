@@ -1,7 +1,0 @@
-{
-	"subject_files": [
-		"packages/engine/src/program/workload/login.ts",
-		"packages/engine/src/physical/ddl/session.ts"
-	],
-	"reference_files": []
-}

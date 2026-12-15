@@ -22,7 +22,6 @@ module Grizzle.Lower.LoadApply
 import Data.List
 import Data.List1
 import Data.Vect
-
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
@@ -37,7 +36,6 @@ import Grizzle.Analysis.Index
 import Grizzle.Plan.Dml
 import Grizzle.Program
 import Grizzle.Lower.LoadLaws
-import Grizzle.Lower.LoadStage
 
 %default total
 
@@ -241,12 +239,30 @@ passStmts p =
 noneLeft : LoopExit 0
 noneLeft = MkLoopExit (EBinOp OpEq (var leftV) (int 0)) Refl
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+-- A text literal of a run-time text (no U+0000 in a constraint's name or a SQLSTATE: the lowering's own error).
+textOf : String -> Outcome (SqlExpr 0 NotNull)
+textOf s = case textLit s of
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A witness's text, its SQLSTATE or its constraint's name, as a text literal (no U+0000 in either: the lowering's own
 -- error).
 data WitnessText = StateText SqlState | ConstraintText SqlIdent
 
 textOf : WitnessText -> Outcome (SqlExpr 0 NotNull)
 textOf w = case textLit (case w of { StateText s => pack (sqlstateChars s); ConstraintText c => identText c }) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   IsTextLit l => Done (ELit l)
   TextHasNul => ice (Unadmitted (AdmittedNul WholeInstallation))
 
@@ -255,7 +271,19 @@ textOf w = case textLit (case w of { StateText s => pack (sqlstateChars s); Cons
 -- unnest(ARRAY[laws], ARRAY[states], ARRAY[constraints]) AS w(…) ON w.law = u.law ORDER BY u.doc`.
 resultQuery : List Witness -> Outcome (SelectStmt 0)
 resultQuery ws =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  andThen (gatherAll (\w => textOf (pack (sqlstateChars w.state))) ws) $ \states =>
+=======
   andThen (gatherAll (\w => textOf (StateText w.state)) ws) $ \states =>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  andThen (gatherAll (\w => textOf (StateText w.state)) ws) $ \states =>
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  andThen (gatherAll (\w => textOf (StateText w.state)) ws) $ \states =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   mapOutcome (\constraints =>
     let u = col aliasU
         w = col aliasW
@@ -269,7 +297,19 @@ resultQuery ws =
            , SelectExpr (u detailLabel) DerivedLabel])
       [FromJoin (InnerJoin (EBinOp OpEq (w lawLabel) (u lawLabel))) refusals witnesses]
       [MkOrderItem (u docLabel) SortAsc])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    (gatherAll (\w => textOf (identText w.constraint)) ws)
+=======
     (gatherAll (\w => textOf (ConstraintText w.constraint)) ws)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    (gatherAll (\w => textOf (ConstraintText w.constraint)) ws)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    (gatherAll (\w => textOf (ConstraintText w.constraint)) ws)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     indices : List a -> List Nat
     indices = go 0
@@ -278,30 +318,21 @@ resultQuery ws =
         go _ [] = []
         go n (_ :: ys) = n :: go (S n) ys
 
--- The parameter stage's fill, first of the body (LoadStage's ParamsFill): `INSERT INTO <params> (__xact, c__0, …)
--- VALUES (pg_current_xact_id(), p_k, …)`, over the internals alone.
-filled : ParamsFill -> Outcome (List (PlStmt ev 0))
-filled NoParamsFill = Done []
-filled (FillParams _ ref cols vals) =
-  let ins = MkInsertStmt [] ref (v 91) cols (InsertValues (vals ::: [])) NoConflict NoRowsReturned in
-  mapOutcome (\adv => [PlRun (BodyInsert ins) adv NoCapture]) (noRelation (BodyInsert ins))
-
 ||| A load's apply function's body: its gates, the program's lock statement over the stages, the prepass and the passes
 ||| (`pass`, built over `applyVars`), the pass count, the one call of the program's write function `write` with the
 ||| stages' arguments (`args`, LoadStage's argsOf), and the refusals returned (resultColumns).
 export
-applyBody : (gates : List (SqlExpr 0 NotNull)) -> (lock : LockStatement ev dp) -> (fill : ParamsFill) -> (pass : AdvisedPass ev) -> (write : FnRef)
+applyBody : (gates : List (SqlExpr 0 NotNull)) -> (lock : LockStatement ev dp) -> (pass : AdvisedPass ev) -> (write : FnRef)
          -> (args : List (SqlExpr 0 NotNull)) -> Outcome (FnBody ev dp 0)
-applyBody gates lock fill p write args =
+applyBody gates lock p write args =
   let callW = plainSelect (SelectExpr (EFnCall write args) DerivedLabel ::: []) [] []
       passes = plainSelect (SelectExpr (ESetConfig LoadPasses AssignLoadPasses (ECast (var passV) (TyBuiltin TText))) DerivedLabel ::: []) [] [] in
   andThen (noRelation (BodySelect callW)) $ \callAdvice =>
   andThen (noRelation (BodySelect passes)) $ \passesAdvice =>
   andThen (resultQuery p.witnesses) $ \out =>
-  andThen (filled fill) $ \fills =>
   mapOutcome (\outAdvice =>
     MkFnBody decls gates [] [] [] lock
-      (fills ++ [PlAssign passV (int 1), into p.prepass (rDocs ::: [rLaws, rDetails])]
+      ([PlAssign passV (int 1), into p.prepass (rDocs ::: [rLaws, rDetails])]
        ++ recorded rDocs rLaws rDetails
        ++ drops p
        ++ [ PlLoop (passStmts p) noneLeft [PlAssign passV (EBinOp OpAdd (var passV) (int 1))]
@@ -311,26 +342,23 @@ applyBody gates lock fill p write args =
       (ReturnsTable resultColumns out outAdvice))
     (noRelation (BodySelect out))
 
-||| A load's apply function's object in the internals schema: named by its content, the write function it calls (by its
-||| name), its body and its parameters' types.
+||| A load's apply function's object in the internals schema: named by its content, the write function it calls (by
+||| its name) and its body.
 export
-applyObj : (params : List FnParam) -> (write : SqlIdent) -> FnBody ev path 0 -> Obj
-applyObj params write body =
-  Content ApplyFn (contentOf ApplyFn (bytesFromUtf8 (identText write ++ "\n" ++ printFnBody {args = 0} [] body ++ concatMap (\p => "\n" ++ printType p.type) params)))
+applyObj : (write : SqlIdent) -> FnBody ev path 0 -> Obj
+applyObj write body = Content ApplyFn (contentOf ApplyFn (bytesFromUtf8 (identText write ++ "\n" ++ printFnBody {args = 0} [] body)))
 
-||| A load's apply function (`fn`, applyObj's), in the internals schema of `root`, its parameters the load's scalar
-||| parameters (`params`, the write function's of those names, each statement reading one by its name): its rows are the
-||| stages' of this transaction.
+||| A load's apply function (`fn`, applyObj's), in the internals schema of `root`, taking no parameter: its input is the
+||| stages' rows of this transaction.
 export
-applySpec : {n : Nat} -> (root : RootName) -> (path : DeclPath) -> (fn : Obj) -> (params : Vect n FnParam) -> (0 fits : (n <= 100) = True) -> FnBody ev path 0 -> FnSpec ev
-applySpec root path fn params fits body = MkFnSpec ApplyFunction path (spellIn (InternalsSchema root) fn) params fits [] body
+applySpec : (root : RootName) -> (path : DeclPath) -> (fn : Obj) -> FnBody ev path 0 -> FnSpec ev
+applySpec root path fn body = MkFnSpec ApplyFunction path (spellIn (InternalsSchema root) fn) [] Refl [] body
 
-||| A load's call of its apply function, after its COPYs: `SELECT * FROM "<internals>".a__…($1, …) AS l(…)`, its five
-||| columns the refused documents' (resultColumns), binding the load's scalar parameters (of `types`, in parameter order).
+||| A load's call of its apply function, after its COPYs: `SELECT * FROM "<internals>".a__…() AS l(…)`, its five
+||| columns the refused documents' (resultColumns), binding nothing.
 export
-applyCall : {n : Nat} -> RootName -> (fn : Obj) -> Vect n SqlType -> Outcome (Stmt ev)
-applyCall root fn types =
+applyCall : RootName -> (fn : Obj) -> Outcome (Stmt ev)
+applyCall root fn =
   let cols = forget resultColumns
-      q = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: [])
-            [FromInstalled (Internals root fn) (map EParam (toList (Data.Vect.allFins n))) aliasU (FnCols (map (.name) cols))] NoWhere [] NoHaving)) [] NoLimit NoOffset in
-  mapOutcome (\adv => mkStmt q adv types (map (\c => MkColumn (identText c.name) c.type) cols)) (noRelation (BodySelect q))
+      q = plainSelect (SelectStar ::: []) [FromInstalled (Internals root fn) [] aliasU (FnCols (map (.name) cols))] [] in
+  mapOutcome (\adv => mkStmt q adv [] (map (\c => MkColumn (identText c.name) c.type) cols)) (noRelation (BodySelect q))

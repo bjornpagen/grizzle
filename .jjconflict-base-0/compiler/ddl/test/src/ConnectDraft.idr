@@ -33,6 +33,13 @@ import Grizzle.Migrate.RoleCatalog
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Migrate.Draft
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+import Grizzle.Ddl.Law
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Migrate.Auth
 import TestDesc
 
@@ -44,7 +51,15 @@ Ev = NoBodies
 target : RootName -> String -> List (DbObject Ev) -> Target Ev
 target r tag objs =
   let cat = MkCatalogue [] [] in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+  MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 tag))) [] objs cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
+=======
   MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 tag))) [] objs cat (plannedOf cat) (committedOwn cat) emptyCodebook
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 tag))) [] objs cat (plannedOf cat) (committedOwn cat) emptyCodebook
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 required : Outcome a -> IO a
 required (Done x) = pure x

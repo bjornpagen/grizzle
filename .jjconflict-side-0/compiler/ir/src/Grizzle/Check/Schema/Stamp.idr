@@ -496,9 +496,21 @@ checkStamps s =
       Missing => Internal (MkIce InCheckStamp (Missed (LookupMember MHead WholeInstallation)))
     assemble [] _ _ (r :: rs) = Refused (neReverse (MkNonEmpty r rs))
     assemble ((r ** c ** d ** (eq, cls)) :: rest) acc heads@(MkHeads hs distinct) refusals = case cls of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       OutsideKey => assemble rest acc heads (refuseColumn r c (StampOutsideKey (declName (envOf s) r) (identNameText (columnName s c))) :: refusals)
       Childless => assemble rest acc heads (refuseColumn r c (StampChildless (declName (envOf s) r) (identNameText (columnName s c))) :: refusals)
       Unreached => assemble rest acc heads (refuseColumn r c (StampUnreached (declName (envOf s) r) (identNameText (columnName s c))) :: refusals)
+=======
+      OutsideKey => assemble rest acc heads (refuseColumn r c (StampOutsideKey (declName (envOf s) r) (userNameText (columnName s c))) :: refusals)
+      Childless => assemble rest acc heads (refuseColumn r c (StampChildless (declName (envOf s) r) (userNameText (columnName s c))) :: refusals)
+      Unreached => assemble rest acc heads (refuseColumn r c (StampUnreached (declName (envOf s) r) (userNameText (columnName s c))) :: refusals)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      OutsideKey => assemble rest acc heads (refuseColumn r c (StampOutsideKey (declName (envOf s) r) (userNameText (columnName s c))) :: refusals)
+      Childless => assemble rest acc heads (refuseColumn r c (StampChildless (declName (envOf s) r) (userNameText (columnName s c))) :: refusals)
+      Unreached => assemble rest acc heads (refuseColumn r c (StampUnreached (declName (envOf s) r) (userNameText (columnName s c))) :: refusals)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Inconsistent f => Internal (MkIce InCheckStamp f)
       Sourced (clock ** key ** src) =>
         let st = MkStamped r c d eq clock key src in
@@ -506,7 +518,15 @@ checkStamps s =
           Yes (h ** _) => case (sameTypes (neToList (headKeyTypes h)) (map (\x => columnType s x) (neToList key)),
                                 decEq (headDomainTy h) (columnType s c)) of
             (Found _, Yes _) => assemble rest (st :: acc) heads refusals
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
             _ => let k = StampClockDisagrees (declName (envOf s) r) (identNameText (columnName s c)) in
+=======
+            _ => let k = StampClockDisagrees (declName (envOf s) r) (userNameText (columnName s c)) in
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+            _ => let k = StampClockDisagrees (declName (envOf s) r) (userNameText (columnName s c)) in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                  assemble rest acc heads (refuseColumn r c k :: refusals)
           No none =>
             let h = MkClockHead (keyTypesOf key) (columnType s c) d
@@ -518,15 +538,36 @@ checkStamps s =
 export
 clockNameOf : {s : CheckedSchema} -> Clock s -> ClockName
 clockNameOf (GroupClock g) = GroupClockName (declName (envOf s) g)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 clockNameOf (ChildClock r c) = ChildClockName (declName (envOf s) r) (identNameText (columnName s c))
+=======
+clockNameOf (ChildClock r c) = ChildClockName (declName (envOf s) r) (userNameText (columnName s c))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+clockNameOf (ChildClock r c) = ChildClockName (declName (envOf s) r) (userNameText (columnName s c))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| One declared stamp column's fill, decided as checkStamps decides its source: its clock's name and the columns of its
 ||| relation holding the clock's key, in the key's order; refused at the column as checkStamps refuses it.
 export
 stampFillOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Column s r -> Outcome StampFill
 stampFillOf s r c = case classify (fuelOf s) r c of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   Sourced (sc ** key ** _) => Done (MkStampFill (clockNameOf sc) (neMap (\x => identNameText (columnName s x)) key))
   OutsideKey => Refused (MkNonEmpty (refuseColumn r c (StampOutsideKey (declName (envOf s) r) (identNameText (columnName s c)))) [])
   Childless => Refused (MkNonEmpty (refuseColumn r c (StampChildless (declName (envOf s) r) (identNameText (columnName s c)))) [])
   Unreached => Refused (MkNonEmpty (refuseColumn r c (StampUnreached (declName (envOf s) r) (identNameText (columnName s c)))) [])
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+  Sourced (sc ** key ** _) => Done (MkStampFill (clockNameOf sc) (neMap (\x => userNameText (columnName s x)) key))
+  OutsideKey => Refused (MkNonEmpty (refuseColumn r c (StampOutsideKey (declName (envOf s) r) (userNameText (columnName s c)))) [])
+  Childless => Refused (MkNonEmpty (refuseColumn r c (StampChildless (declName (envOf s) r) (userNameText (columnName s c)))) [])
+  Unreached => Refused (MkNonEmpty (refuseColumn r c (StampUnreached (declName (envOf s) r) (userNameText (columnName s c)))) [])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Inconsistent f => Internal (MkIce InCheckStamp f)

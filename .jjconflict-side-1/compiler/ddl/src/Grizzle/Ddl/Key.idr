@@ -1,5 +1,32 @@
 module Grizzle.Ddl.Key
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+-- Object identity in PostgreSQL's namespaces (ObjKey) and the walker of the SQL AST collecting the keys a statement
+-- names. The walker threads an accumulator (each key consed once), so it runs in time linear in the statement.
+
+import Data.List
+import Data.List1
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.Sql.Ast
+
+%default total
+
+-- PostgreSQL's namespaces: pg_type and pg_class overlap on tables and views (each has a row type), so domains,
+-- composite types, tables and views are one class (a domain or composite named like a table collides); indexes are
+-- their own (an index is in pg_class only, named apart from tables by Name). Installed functions are not
+-- overloaded (Name spells each once), so a function is keyed by its name. The tags order Ddl.Plan's ready objects.
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Object identity in PostgreSQL's namespaces (ObjKey), one constructor per namespace, and the walker of the SQL AST
 -- collecting the keys a statement names. The walker threads an accumulator (each key consed once), so it runs in time
 -- linear in the statement. Identity texts exist only in the snapshot codec (Ddl.Codec keyParts, Ddl.CodecRead readKey).
@@ -120,10 +147,32 @@ data ObjKey : Type where
   PolicyKey     : (table : QualCatalog) -> CatalogName -> ObjKey
 
 ||| The namespaces, as the snapshot's `class` texts name them; their tags order Ddl.Plan's ready objects.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 data ObjClass = KeySchema | KeyRole | KeyMembership | KeyTypeRel | KeyIndex | KeyConstraint | KeyFunction
               | KeyGrant | KeyRlsEnable | KeyPolicy
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+export
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 objClass : ObjKey -> ObjClass
 objClass (SchemaKey _)       = KeySchema
@@ -138,6 +187,16 @@ objClass (RlsEnableKey _)    = KeyRlsEnable
 objClass (PolicyKey _ _)     = KeyPolicy
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 objClassTag : ObjClass -> Bits8
 objClassTag KeySchema      = 0
 objClassTag KeyRole        = 1
@@ -150,6 +209,68 @@ objClassTag KeyGrant       = 7
 objClassTag KeyRlsEnable   = 8
 objClassTag KeyPolicy      = 9
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| An object's identity: its namespace and the identifier texts that name it within it, outermost first.
+public export
+record ObjKey where
+  constructor MkObjKey
+  objClass : ObjClass
+  parts    : List String
+
+export
+Eq ObjKey where
+  MkObjKey c1 p1 == MkObjKey c2 p2 = if objClassTag c1 == objClassTag c2 then p1 == p2 else False
+
+export
+Ord ObjKey where
+  compare (MkObjKey c1 p1) (MkObjKey c2 p2) =
+    case compare (objClassTag c1) (objClassTag c2) of
+      EQ  => compare p1 p2
+      ord => ord
+
+export
+qualParts : QualIdent -> List String
+qualParts q = [identText q.schema, identText q.name]
+
+export
+typeRelKey : QualIdent -> ObjKey
+typeRelKey q = MkObjKey KeyTypeRel (qualParts q)
+
+export
+fnKey : QualIdent -> ObjKey
+fnKey q = MkObjKey KeyFunction (qualParts q)
+
+export
+roleKey : SqlIdent -> ObjKey
+roleKey r = MkObjKey KeyRole [identText r]
+
+export
+schemaKey : SqlIdent -> ObjKey
+schemaKey s = MkObjKey KeySchema [identText s]
+
+public export
+Acc : Type
+Acc = List ObjKey -> List ObjKey
+
+-- A named type is a domain, a composite, or a table's or view's row type: one class.
+export
+typeRefs : SqlType -> Acc
+typeRefs (TyNamed q) acc = typeRelKey q :: acc
+typeRefs (TyArray t) acc = typeRefs t acc
+typeRefs _           acc = acc
+
+litRefs : SqlLit -> Acc
+litRefs (LitTyped t _ _)  acc = typeRefs t acc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Equality and order -------------------------------------------------------------------------------------------------
 
 export
@@ -268,6 +389,14 @@ readNames (t :: ts) = case (readCatalogName t, readNames ts) of
   (Found n, Found ns) => Found (n :: ns)
   _ => Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The roles that log in, which alone are granted CONNECT and the call gate's lock: a declared login's, and the
 -- watch hub's.
 isLogin : Obj -> Bool
@@ -279,12 +408,34 @@ loginNamed : Lookup Obj -> Bool
 loginNamed (Found o) = isLogin o
 loginNamed Missing = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- One of GrantKey's shapes exactly, its literals as keyParts writes them (a grouped or table-wide SELECT, INSERT or
 -- UPDATE key, whose REVOKE would cascade over the table's column grants, is none of them); a CONNECT grantee a login
 -- role's name.
 grantFromParts : List String -> Lookup GrantKey
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+grantFromParts [r, "CONNECT"] = case (parse RoleSpace r, readCatalogName r) of
+  (Found (Name.LoginRole _ _), Found l) => Found (ConnectKey l)
+=======
 grantFromParts [r, "CONNECT"] = case (loginNamed (parse RoleSpace r), readCatalogName r) of
   (True, Found l) => Found (ConnectKey l)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+grantFromParts [r, "CONNECT"] = case (loginNamed (parse RoleSpace r), readCatalogName r) of
+  (True, Found l) => Found (ConnectKey l)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+grantFromParts [r, "CONNECT"] = case (loginNamed (parse RoleSpace r), readCatalogName r) of
+  (True, Found l) => Found (ConnectKey l)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   _ => Missing
 grantFromParts ["PUBLIC", "REVOKE EXECUTE", "largeObjectWrites"] = Found (PublicRevokeKey LargeObjectWrites)
 grantFromParts [r, "USAGE", "0", s] = case readNames [r, s] of
@@ -293,8 +444,23 @@ grantFromParts [r, "USAGE", "0", s] = case readNames [r, s] of
 grantFromParts [r, "DELETE", "3", s, t] = case readNames [r, s, t] of
   Found [r', s', t'] => Found (DeleteKey r' (MkQualCatalog s' t'))
   _ => Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+grantFromParts [r, "SELECT TABLE", "3", s, t] = case (parse RoleSpace r, readNames [r, s, t]) of
+  (Found (Name.LoginRole _ _), Found [r', s', t']) => Found (LockShareKey r' (MkQualCatalog s' t'))
+=======
 grantFromParts [r, "SELECT TABLE", "3", s, t] = case (loginNamed (parse RoleSpace r), readNames [r, s, t]) of
   (True, Found [r', s', t']) => Found (LockShareKey r' (MkQualCatalog s' t'))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+grantFromParts [r, "SELECT TABLE", "3", s, t] = case (loginNamed (parse RoleSpace r), readNames [r, s, t]) of
+  (True, Found [r', s', t']) => Found (LockShareKey r' (MkQualCatalog s' t'))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+grantFromParts [r, "SELECT TABLE", "3", s, t] = case (loginNamed (parse RoleSpace r), readNames [r, s, t]) of
+  (True, Found [r', s', t']) => Found (LockShareKey r' (MkQualCatalog s' t'))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   _ => Missing
 grantFromParts [r, p, "3", s, t, c] = case (p, readNames [r, s, t, c]) of
   ("SELECT", Found [r', s', t', c']) => Found (ColumnKey r' PrivSelect (MkQualCatalog s' t') c')
@@ -453,29 +619,98 @@ typeRefs t acc = case typeHome t of
 
 litRefs : SqlLit -> Acc
 litRefs (LitTyped t _)  acc = typeRefs t acc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 litRefs (LitEmptyArray t) acc = typeRefs t acc
 litRefs _                 acc = acc
 
 -- pg_catalog's functions are PostgreSQL's own; an installed one is an object of the install.
 fnRefKeys : FnRef -> Acc
 fnRefKeys (Catalog _)   acc = acc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+fnRefKeys (Installed q) acc = fnKey q :: acc
+
+rowFnKeys : RowFn -> Acc
+rowFnKeys SrfUnnest         acc = acc
+rowFnKeys (InstalledRows q) acc = fnKey q :: acc
+=======
 fnRefKeys (Installed q) acc = OnObject (fnKey (objIdent q)) :: acc
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+fnRefKeys (Installed q) acc = OnObject (fnKey (objIdent q)) :: acc
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+fnRefKeys (Installed q) acc = OnObject (fnKey (objIdent q)) :: acc
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+fnRefKeys (Installed q) acc = OnObject (fnKey (objIdent q)) :: acc
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The relations, functions and types a statement names; CTE names are local and name nothing. Every recursion is
 -- on a direct subterm (a non-empty list is matched, never converted), so it is structural.
 mutual
   export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  exprRefs : SqlExpr n -> Acc
+=======
   exprRefs : SqlExpr ar n -> Acc
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  exprRefs : SqlExpr ar n -> Acc
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  exprRefs : SqlExpr ar n -> Acc
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  exprRefs : SqlExpr ar n -> Acc
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   exprRefs (ELit l)                     acc = litRefs l acc
   exprRefs (EParam _)                   acc = acc
   exprRefs (ECol _ _)                   acc = acc
   exprRefs (EUnqualCol _)               acc = acc
   exprRefs (EVar _)                     acc = acc
   exprRefs EDomainValue                 acc = acc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  exprRefs (EExcluded _)                acc = acc
+  exprRefs (EFieldAccess e _)           acc = exprRefs e acc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   exprRefs ESessionUser                 acc = acc
   exprRefs (EExcluded _)                acc = acc
   exprRefs (EFieldAccess e _)           acc = exprRefs e acc
   exprRefs (ESumArm e _)                acc = exprRefs e acc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   exprRefs (EUnOp _ e)                  acc = exprRefs e acc
   exprRefs (EBinOp _ a b)               acc = exprRefs a (exprRefs b acc)
   exprRefs (ECast e t)                  acc = exprRefs e (typeRefs t acc)
@@ -484,18 +719,85 @@ mutual
   exprRefs (ECurrentSetting _)          acc = acc
   exprRefs (ECurrentSettingMissingOk _) acc = acc
   exprRefs EAggCountStar                acc = acc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  exprRefs (EAggCount _ e)              acc = exprRefs e acc
+  exprRefs (EAggGrouped a)              acc = aggRefs a acc
+  exprRefs (EAggNullable a)             acc = aggRefs a acc
+=======
   exprRefs (EAggNullable a)             acc = aggRefs a acc
   exprRefs (EAggOfGroup a)              acc = aggRefs a acc
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  exprRefs (EAggNullable a)             acc = aggRefs a acc
+  exprRefs (EAggOfGroup a)              acc = aggRefs a acc
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  exprRefs (EAggNullable a)             acc = aggRefs a acc
+  exprRefs (EAggOfGroup a)              acc = aggRefs a acc
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  exprRefs (EAggNullable a)             acc = aggRefs a acc
+  exprRefs (EAggOfGroup a)              acc = aggRefs a acc
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   exprRefs (ECoalesce a b)              acc = exprRefs a (exprRefs b acc)
   exprRefs (ECase (w ::: ws) e)         acc = whenRefs w (whensRefs ws (exprRefs e acc))
   exprRefs (ECaseSimple x (w ::: ws) e) acc = exprRefs x (whenRefs w (whensRefs ws (exprRefs e acc)))
   exprRefs (EArray t es)                acc = typeRefs t (exprsRefs es acc)
   exprRefs (ERow (e ::: es))            acc = exprRefs e (exprsRefs es acc)
   exprRefs (EArraySubquery q)           acc = selectRefs q acc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  exprRefs (EExists q)                  acc = selectRefs q acc
+  exprRefs (ENotExists q)               acc = selectRefs q acc
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   exprRefs (EEqAny a b)                 acc = exprRefs a (exprRefs b acc)
   exprRefs (EInList a (b ::: bs))       acc = exprRefs a (exprRefs b (exprsRefs bs acc))
   exprRefs (EBetween a b c)             acc = exprRefs a (exprRefs b (exprRefs c acc))
   exprRefs (EIsNfc e)                   acc = exprRefs e acc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+
+  exprsRefs : List (SqlExpr NotNull) -> Acc
+  exprsRefs []        acc = acc
+  exprsRefs (e :: es) acc = exprRefs e (exprsRefs es acc)
+
+  whenRefs : (SqlExpr NotNull, SqlExpr NotNull) -> Acc
+  whenRefs (c, v) acc = exprRefs c (exprRefs v acc)
+
+  whensRefs : List (SqlExpr NotNull, SqlExpr NotNull) -> Acc
+  whensRefs []        acc = acc
+  whensRefs (w :: ws) acc = whenRefs w (whensRefs ws acc)
+
+  whereRefs : WhereClause -> Acc
+  whereRefs NoWhere       acc = acc
+  whereRefs (WhereExpr e) acc = exprRefs e acc
+
+  aggRefs : AggCall -> Acc
+  aggRefs (AggUnary _ _ a os)      acc = exprRefs a (ordersRefs os acc)
+  aggRefs (AggStringCall _ v d os) acc = exprRefs v (exprRefs d (ordersRefs os acc))
+
+  ordersRefs : List OrderItem -> Acc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   exprRefs (ERunning a ps (MkOrderItem e _ ::: os)) acc = runningRefs a (exprsRefs ps (exprRefs e (ordersRefs os acc)))
   exprRefs (ERunningBefore a ps (MkOrderItem e _ ::: os)) acc = runningRefs a (exprsRefs ps (exprRefs e (ordersRefs os acc)))
 
@@ -523,7 +825,18 @@ mutual
   conjunctRefs (Holds e)       acc = exprRefs e acc
   conjunctRefs (ExistsIn q)    acc = selectRefs q acc
   conjunctRefs (NotExistsIn q) acc = selectRefs q acc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
   conjunctRefs (AtOrPast _ (c ::: cs) q) acc = exprRefs c (exprsRefs cs (selectRefs q acc))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  conjunctRefs (AtOrPast _ (c ::: cs) q) acc = exprRefs c (exprsRefs cs (selectRefs q acc))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  conjunctRefs (AtOrPast _ (c ::: cs) q) acc = exprRefs c (exprsRefs cs (selectRefs q acc))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   conjunctsRefs : List (Conjunct ar) -> Acc
   conjunctsRefs []        acc = acc
@@ -533,10 +846,42 @@ mutual
   aggRefs (AggUnary _ _ a os)      acc = exprRefs a (ordersRefs os acc)
 
   ordersRefs : List (OrderItem ar) -> Acc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ordersRefs []                      acc = acc
   ordersRefs (MkOrderItem e _ :: os) acc = exprRefs e (ordersRefs os acc)
 
   export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  selectRefs : SelectStmt -> Acc
+  selectRefs (MkSelectStmt _ ctes body os NoLimit _ _)       acc = ctesRefs ctes (bodyRefs body (ordersRefs os acc))
+  selectRefs (MkSelectStmt _ ctes body os (LimitExpr e) _ _) acc =
+    ctesRefs ctes (bodyRefs body (ordersRefs os (exprRefs e acc)))
+
+  ctesRefs : List Cte -> Acc
+  ctesRefs []                    acc = acc
+  ctesRefs (MkCte _ _ _ b :: cs) acc = sqlBodyRefs b (ctesRefs cs acc)
+
+  export
+  sqlBodyRefs : SqlBody -> Acc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   selectRefs : SelectStmt ar -> Acc
   selectRefs (MkSelectStmt ctes body os NoLimit _)       acc = ctesRefs ctes (bodyRefs body (ordersRefs os acc))
   selectRefs (MkSelectStmt ctes body os (LimitExpr e) _) acc =
@@ -550,11 +895,111 @@ mutual
 
   export
   sqlBodyRefs : SqlBody ar -> Acc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   sqlBodyRefs (BodySelect q) acc = selectRefs q acc
   sqlBodyRefs (BodyInsert i) acc = insertRefs i acc
   sqlBodyRefs (BodyUpdate u) acc = updateRefs u acc
   sqlBodyRefs (BodyDelete d) acc = deleteRefs d acc
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  bodyRefs : SelectBody -> Acc
+  bodyRefs (BodySingle c)              acc = coreRefs c acc
+  bodyRefs (BodyUnionAll c (d ::: ds)) acc = coreRefs c (coreRefs d (coresRefs ds acc))
+
+  coresRefs : List SelectCore -> Acc
+  coresRefs []        acc = acc
+  coresRefs (c :: cs) acc = coreRefs c (coresRefs cs acc)
+
+  coreRefs : SelectCore -> Acc
+  coreRefs (MkSelectCore d (i ::: is) from w gs NoHaving) acc =
+    distinctRefs d (itemRefs i (itemsRefs is (fromsRefs from (whereRefs w (exprsRefs gs acc)))))
+  coreRefs (MkSelectCore d (i ::: is) from w gs (HavingExpr h)) acc =
+    distinctRefs d (itemRefs i (itemsRefs is (fromsRefs from (whereRefs w (exprsRefs gs (exprRefs h acc))))))
+
+  distinctRefs : SelectDistinct -> Acc
+  distinctRefs (SelectDistinctOn (e ::: es)) acc = exprRefs e (exprsRefs es acc)
+  distinctRefs _                             acc = acc
+
+  itemRefs : SelectItem -> Acc
+  itemRefs (SelectExpr e _) acc = exprRefs e acc
+  itemRefs _                acc = acc
+
+  itemsRefs : List SelectItem -> Acc
+  itemsRefs []        acc = acc
+  itemsRefs (i :: is) acc = itemRefs i (itemsRefs is acc)
+
+  fromsRefs : List FromItem -> Acc
+  fromsRefs []        acc = acc
+  fromsRefs (f :: fs) acc = fromRefs f (fromsRefs fs acc)
+
+  fromRefs : FromItem -> Acc
+  fromRefs (FromTable t _)                  acc = typeRelKey t :: acc
+  fromRefs (FromCte _ _)                    acc = acc
+  fromRefs (FromSubquery _ q _)             acc = selectRefs q acc
+  fromRefs (FromFn _ f as _ _)              acc = rowFnKeys f (exprsRefs as acc)
+  fromRefs (FromValues (r ::: rs) _ _)      acc = rowRefs r (rowsRefs rs acc)
+  fromRefs (FromJoin (InnerJoin e) l r)     acc = exprRefs e (fromRefs l (fromRefs r acc))
+  fromRefs (FromJoin CrossJoin l r)         acc = fromRefs l (fromRefs r acc)
+
+  rowRefs : List1 (SqlExpr NotNull) -> Acc
+  rowRefs (e ::: es) acc = exprRefs e (exprsRefs es acc)
+
+  rowsRefs : List (List1 (SqlExpr NotNull)) -> Acc
+  rowsRefs []        acc = acc
+  rowsRefs (r :: rs) acc = rowRefs r (rowsRefs rs acc)
+
+  setsRefs : List SetAssign -> Acc
+  setsRefs []                      acc = acc
+  setsRefs (MkSetAssign _ e :: ss) acc = exprRefs e (setsRefs ss acc)
+
+  returningRefs : ReturningClause -> Acc
+  returningRefs NoReturning                   acc = acc
+  returningRefs (ReturningItems _ (i ::: is)) acc = itemRefs i (itemsRefs is acc)
+
+  rowsReturningRefs : RowsReturning -> Acc
+  rowsReturningRefs NoRowsReturned             acc = acc
+  rowsReturningRefs (ReturningRows (i ::: is)) acc = itemRefs i (itemsRefs is acc)
+
+  conflictRefs : OnConflict -> Acc
+  conflictRefs (ConflictUpdate _ (MkSetAssign _ e ::: ss) w) acc = exprRefs e (setsRefs ss (whereRefs w acc))
+  conflictRefs _                                             acc = acc
+
+  dmlWhereRefs : DmlWhere -> Acc
+  dmlWhereRefs (DmlWhereExpr e) acc = exprRefs e acc
+  dmlWhereRefs _                acc = acc
+
+  insertRefs : InsertStmt -> Acc
+  insertRefs (MkInsertStmt ctes t _ _ (InsertValues (r ::: rs)) oc ret) acc =
+    ctesRefs ctes (typeRelKey t :: rowRefs r (rowsRefs rs (conflictRefs oc (rowsReturningRefs ret acc))))
+  insertRefs (MkInsertStmt ctes t _ _ (InsertSelect q) oc ret) acc =
+    ctesRefs ctes (typeRelKey t :: selectRefs q (conflictRefs oc (rowsReturningRefs ret acc)))
+
+  updateRefs : UpdateStmt -> Acc
+  updateRefs (MkUpdateStmt ctes t _ (MkSetAssign _ e ::: ss) from w ret) acc =
+    ctesRefs ctes (typeRelKey t :: exprRefs e (setsRefs ss (fromsRefs from (dmlWhereRefs w (returningRefs ret acc)))))
+
+  deleteRefs : DeleteStmt -> Acc
+  deleteRefs (MkDeleteStmt ctes t _ us w ret) acc =
+    ctesRefs ctes (typeRelKey t :: fromsRefs us (dmlWhereRefs w (rowsReturningRefs ret acc)))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   bodyRefs : SelectBody ar -> Acc
   bodyRefs (BodySingle c)              acc = coreRefs c acc
   bodyRefs (BodyUnion _ c (d ::: ds)) acc = coreRefs c (coreRefs d (coresRefs ds acc))
@@ -656,4 +1101,14 @@ mutual
   deleteRefs : DeleteStmt ar -> Acc
   deleteRefs (MkDeleteStmt ctes t _ us w ret) acc =
     ctesRefs ctes (OnObject (typeRelKey (objIdent t)) :: fromsRefs us (dmlWhereRefs w (rowsReturningRefs ret acc)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 

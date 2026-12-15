@@ -12,6 +12,32 @@ import public Grizzle.Sql.Ast
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Tuple
 import Grizzle.Check.Catalogue
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Grizzle.Check.Schema.Computed
+
+%default total
+
+-- The generated term of a column whose role is Computed.
+roleSql : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> CatalogRender -> ColumnRole s r t -> Lookup (Outcome (SqlExpr NotNull))
+roleSql render (Computed rt) = Found (rowTermSql render (storedHeading s r) rt.term rt.local)
+roleSql _ _ = Missing
+
+||| A column's generated term, when its role is Computed: the check's own typed term, spelled over its relation's
+||| stored columns.
+export
+computedColumnSql : {s : CheckedSchema} -> {r : Decl s DeclRelation} -> CatalogRender -> (c : Column s r)
+                 -> Lookup (Outcome (SqlExpr NotNull))
+computedColumnSql render c = roleSql render (columnRole c)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Schema.Env
 import Grizzle.Check.Schema.Computed
 import Grizzle.Logical.Computed
@@ -37,3 +63,13 @@ computedFns s r = concatMap fnsIn (neToList (columns s r)) ++ concatMap (\(_, c)
     fnsIn c = case columnRole s c of
       Computed rt => fnsOf rt.term
       _ => []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

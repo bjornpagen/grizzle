@@ -1,3 +1,21 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A position attribute (one past its group's greatest, stamped by the insert). Owner N-COMPUTED.
+|||
+||| Contract with Check.Schema: `checkPosition` is called for every base attribute written as a position, `at` its
+||| `writing` node, with its relation's attributes and key; an Accepted PositionAttribute is stored in the checked
+||| schema (Check.Schema.positionAttributes, by relation and attribute).
+module Grizzle.Check.Schema.Position
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Position attributes (owner N-COMPUTED): a natural column the insert adding a tuple stamps one past its group's
 ||| greatest, numbering each group's tuples 0, 1, 2, ... in insertion order (Logical.Position's stamp).
 |||
@@ -12,11 +30,45 @@ module Grizzle.Check.Schema.Position
 
 import Data.List
 import Data.List1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+
+%default total
+
+||| An admitted position attribute and the order that numbers its group.
+public export
+record PositionAttribute where
+  constructor MkPositionAttribute
+  order : PositionOrderDesc
+
+export
+checkPosition : (relation : QualName) -> (attribute : BaseAttributeDesc) -> (attributes : NonEmpty BaseAttributeDesc)
+             -> (key : NonEmpty Name) -> (at : JsonPath) -> PositionOrderDesc -> Verdict PositionAttribute
+checkPosition _ _ _ _ at _ = declinedAt at (NotImplemented "a position attribute")
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Logical.Sql
@@ -77,7 +129,7 @@ checkPosition relation heading keys column at orderAt o =
         (g :: gs) => case o of
           PositionUnordered => Accepted (MkPositionAt (MkNonEmpty g gs) UnorderedAt)
           PositionBy b => case posOf heading b.text of
-            Missing => declinedAt byAt (UnknownAttribute (OfDecl relation) b.text NoNearest)
+            Missing => declinedAt byAt (UnknownAttribute relation b.text NoNearest)
             Found bp =>
               if bp == column then declinedAt byAt (PositionRefused relation name PositionByItself)
               else let within = bp :: g :: gs in
@@ -98,3 +150,13 @@ checkPosition relation heading keys column at orderAt o =
 export
 stamp : (top : SqlExpr 0 NotNull) -> (ordinal : SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
 stamp top ordinal = EBinOp OpAdd (EBinOp OpAdd top (ELit (LitInt 1))) ordinal
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

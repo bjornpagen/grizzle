@@ -46,7 +46,7 @@ withMicros check text =
 withDuring : String -> String -> String -> String
 withDuring check endpoint text =
   replaceFirst "{\"name\":\"id\""
-    ("{\"name\":\"during\",\"type\":{\"endpoint\":" ++ endpoint ++ ",\"extent\":\"any\",\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\"")
+    ("{\"name\":\"during\",\"type\":{\"endpoint\":" ++ endpoint ++ ",\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\"")
     (withMicros check text)
 
 -- The e2e fixture with Item's column `at` of `type` (first: it sorts before `id`).
@@ -109,6 +109,23 @@ main = do
         , ("a predicate reading a row attribute is refused GZ0212, never a domain",
             (linesFrom pg) "CREATE DOMAIN" (withMicros "{\"kind\":\"check\",\"predicate\":{\"kind\":\"compare\",\"left\":{\"attribute\":\"x\",\"kind\":\"field\"},\"op\":\"ge\",\"right\":{\"kind\":\"value\"}}}" text),
             "GZ0212")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+        , ("a range over a built-in endpoint is PostgreSQL's canonical range of it",
+            (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" "{\"kind\":\"int8\"}" text),
+            "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL")
+        , ("a range over a refinement is its base's range, within each bound of the refinement's interval",
+            (itemColumn pg) "during" (withDuring documentTime micros text),
+            "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL, CONSTRAINT \"during__predicate__check\" CHECK (\"during\" <@ E'[0,)'::int8range AND \"during\" <@ E'(,253402300799999999]'::int8range)")
+        , ("negative control: a range over a refinement of every value states no CHECK",
+            (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" micros text),
+            "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL")
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         , ("a range over a built-in endpoint is PostgreSQL's canonical range of it, bounded and non-empty by its CHECK",
             (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" "{\"kind\":\"int8\"}" text),
             "\"during\" int8range CONSTRAINT \"during__not_null\" NOT NULL, CONSTRAINT \"during__bounded__check\" CHECK (NOT pg_catalog.isempty(\"during\") AND NOT pg_catalog.lower_inf(\"during\") AND NOT pg_catalog.upper_inf(\"during\"))")
@@ -121,6 +138,13 @@ main = do
         , ("a range of dates is also finite at both ends (a date bound may be 'infinity')",
             (itemColumn pg) "during" (withDuring "{\"kind\":\"none\"}" "{\"kind\":\"date\"}" text),
             "\"during\" daterange CONSTRAINT \"during__not_null\" NOT NULL, CONSTRAINT \"during__bounded__check\" CHECK (NOT pg_catalog.isempty(\"during\") AND NOT pg_catalog.lower_inf(\"during\") AND NOT pg_catalog.upper_inf(\"during\") AND pg_catalog.isfinite(pg_catalog.lower(\"during\")) AND pg_catalog.isfinite(pg_catalog.upper(\"during\")))")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         , ("a range over a type PostgreSQL ranges no built-in range type over (text) is refused GZ0233 at its endpoint",
             (linesFrom pg) "CREATE DOMAIN" (withDuring "{\"kind\":\"none\"}" "{\"bytes\":{\"bytes\":8,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}" text),
             "GZ0233")

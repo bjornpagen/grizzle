@@ -22,7 +22,18 @@ import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.TupleConstraint
 import Grizzle.Check.Schema.Verdict
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
 import Grizzle.Check.Schema.SetWise
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Check.Schema.SetWise
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Check.Schema.SetWise
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Logical.Build
 import Grizzle.Check.Installation
 import Grizzle.Desc.History
@@ -35,6 +46,18 @@ import Grizzle.Logical.Arm
 import Grizzle.Check.Access
 import Grizzle.Schema.Env
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+-- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
+testName : String -> UserName
+testName s = case textUserName s of
+  Found u => u
+  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
+
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 %default total
 
 layer, k, a, b, parent, typed, child, key, pid, kind, flag : Name
@@ -75,8 +98,18 @@ relations =
   , relation typed key (field key text) [field kind enumA]
   , relation child key (field key text) [field pid text, field kind enumK, field flag boolT] ]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+eqText : Name -> (v : String) -> {auto 0 ok : hasNul v = False} -> ExprDesc
+eqText f v = ExprCompare CompareEq (ExprField f) (ExprLiteral (ValueText (pgText v)))
+=======
 eqText : Name -> Name -> ExprDesc
 eqText f v = ExprCompare CompareEq (ExprField f) (ExprLiteral (ValueText v.text))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+eqText : Name -> Name -> ExprDesc
+eqText f v = ExprCompare CompareEq (ExprField f) (ExprLiteral (ValueText v.text))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 isTrue : Name -> ExprDesc
 isTrue f = ExprCompare CompareEq (ExprField f) (ExprLiteral (ValueBoolean True))
@@ -125,14 +158,30 @@ notRowLocal (TupleNotRowLocal _ ReadsParameter) = True
 notRowLocal _ = False
 
 childRel : QualName
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+childRel = MkQualName (MkSchemaName "T") (userNameLit "Child")
+=======
 childRel = MkQualName (MkSchemaName "T") "Child"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+childRel = MkQualName (MkSchemaName "T") "Child"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 childDesc : RelationDesc
 childDesc = relation child key (field key text) [field pid text, field kind enumK, field flag boolT]
 
 -- Every name a declaration of layer T (these cases name no undeclared one).
 inT : DeclKind -> Name -> Lookup QualName
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+inT _ n = Found (MkQualName (MkSchemaName "T") (testName n.text))
+=======
 inT _ n = Found (MkQualName (MkSchemaName "T") n.text)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+inT _ n = Found (MkQualName (MkSchemaName "T") n.text)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A selection of Child, checked directly.
 selectionOf : List ExprDesc -> Verdict Selection
@@ -150,10 +199,27 @@ pinned ws = case selectionOf ws of
 -- These rows type over built-in scalars alone, under core's roster of no declaration (EmptyRoster), so no slot names a type.
 
 rowQ : QualName
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+rowQ = MkQualName (MkSchemaName "T") (userNameLit "Row")
+
+rowHeading : Lookup (Heading EmptyRoster)
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
+rowHeading = case mkHeading [MkAttribute (Authored (identNameLit "a")) TyInt8, MkAttribute (Authored (identNameLit "b")) TyText] of
+=======
+rowHeading = case mkHeading [MkAttribute (Authored (identLit (userNameLit "a"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "b"))) TyText] of
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/SideRun.idr
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 rowQ = MkQualName (MkSchemaName "T") "Row"
 
 rowHeading : Lookup (Heading EmptyRoster)
 rowHeading = case mkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, MkAttribute (Authored (userNameLit "b")) TyText] of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   HeadingOk h _ => Found h
   _ => Missing
 
@@ -166,10 +232,23 @@ scalarsOnly = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) (\_ => Undec
     scalar _ = Internal (MkIce InTestDriver (Missed (LookupKind DeclRefinement)))
 
 rowFaults : TermFaults RowScope
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+rowFaults = MkTermFaults (\x => UnknownAttribute (OfDecl rowQ) x NoNearest) (TupleNotRowLocal (MkQualName (MkSchemaName "T") (userNameLit "C")))
+
+computedFaults : TermFaults StoredRowScope
+computedFaults = MkTermFaults (\x => UnknownAttribute (OfDecl rowQ) x NoNearest) (ComputedNotRowLocal rowQ "c")
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 rowFaults = MkTermFaults (\x => UnknownAttribute rowQ x NoNearest) (TupleNotRowLocal (MkQualName (MkSchemaName "T") "C"))
 
 computedFaults : TermFaults StoredRowScope
 computedFaults = MkTermFaults (\x => UnknownAttribute rowQ x NoNearest) (ComputedNotRowLocal rowQ "c")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 refinementFaults : TermFaults ValueScope
 refinementFaults = MkTermFaults (\x => RefinementNotValueLocal rowQ (ReadsRowAttribute x)) (RefinementNotValueLocal rowQ)
@@ -200,7 +279,15 @@ predicateAt p = case rowHeading of
   Missing => Missing
 
 isUnknown : String -> Lookup (JsonPath, RefusalKind) -> JsonPath -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+isUnknown n (Found (p, UnknownAttribute (OfDecl _) m _)) q = p == q && m == n
+=======
 isUnknown n (Found (p, UnknownAttribute _ m _)) q = p == q && m == n
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+isUnknown n (Found (p, UnknownAttribute _ m _)) q = p == q && m == n
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isUnknown _ _ _ = False
 
 isForeign : ({0 s : LocalScope} -> ForeignRead s -> Bool) -> Lookup (JsonPath, RefusalKind) -> JsonPath -> Bool
@@ -216,7 +303,15 @@ readsClaim ReadsClaim = True
 readsClaim _ = False
 
 callsF : {0 s : LocalScope} -> ForeignRead s -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+callsF (CallsFunction q) = q == MkQualName (MkSchemaName "T") (userNameLit "f")
+=======
 callsF (CallsFunction (MkQualName (MkSchemaName "T") "f")) = True
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+callsF (CallsFunction (MkQualName (MkSchemaName "T") "f")) = True
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 callsF _ = False
 
 fa, fzz : ExprDesc
@@ -246,7 +341,15 @@ typingChecks =
   , ("a rule term on a row is refused even when the row's environment carries atoms (OnRow decides, never atoms)",
       case rowHeading of
         Found h => isForeign (\w => case w of { ReadsRuleTerm => True; _ => False })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [(OfDecl rowQ, h)] [] NoAtoms } (MkTermEnv (OnRow rowQ RowScope rowFaults) scalarsOnly "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root []))
+=======
                      (oneRefusal (typeTerm ({ atoms := BindingRow 0 [(rowQ, h)] [] NoAtoms } (MkTermEnv (OnRow rowQ RowScope rowFaults) scalarsOnly "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root []))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [(rowQ, h)] [] NoAtoms } (MkTermEnv (OnRow rowQ RowScope rowFaults) scalarsOnly "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root []))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                                    [h] TyInt8 (ExprAttribute (safeNat 0) a)))
                      root
         Missing => False)
@@ -285,7 +388,15 @@ sideChecks = do
   s1 <- check "an unselected inclusion onto the parent's key is a native key (immediate)"
           ((nativeImmediate pg) [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])] == [True])
   s2 <- check "a child selection is admitted: its inclusion is SetWise's to decide, never refused for its selection"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+          (let ks = (refusals pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind "a"]) (side parent [key] [])] in
+=======
           (let ks = (refusals pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] in
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+          (let ks = (refusals pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
            not (any notImplemented ks) && not (any notRowLocal ks))
   s3 <- check "a parent selection is admitted: its inclusion is SetWise's to decide, never refused for its selection"
           (let ks = (refusals pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag])] in
@@ -294,12 +405,36 @@ sideChecks = do
           (any notRowLocal ((refusals pg) [inclusion (MkName "Param" Refl) (side child [pid] [ExprCompare CompareEq (ExprField kind) (ExprParam a)]) (side parent [key] [])]))
   s5 <- check "a selection naming no attribute of its row is refused as unknown"
           (case (refusals pg) [inclusion (MkName "Unknown" Refl) (side child [pid] [isTrue (MkName "missing" Refl)]) (side parent [key] [])] of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+             [UnknownAttribute (OfDecl _) "missing" _] => True
+=======
              [UnknownAttribute _ "missing" _] => True
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+             [UnknownAttribute _ "missing" _] => True
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
              _ => False)
   s6 <- check "a key over a selection of a base relation is admitted (a partial unique index); one whose selection reads a parameter is refused as not row-local"
           (isNil ((refusals pg) [keyOver (side child [pid] [isTrue flag])])
            && any notRowLocal ((refusals pg) [keyOver (side child [pid] [ExprCompare CompareEq (ExprField kind) (ExprParam a)])]))
   s7 <- check "a selection reads its attributes, each once"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+          (case selectionOf [eqText kind "a", isTrue flag, eqText kind "b"] of
+             Accepted s => selectionReads s == ["kind", "flag"]
+             Declined _ => False)
+  s8 <- check "kind = 'a' pins kind to a, either way round, by field or row, inside a conjunction"
+          (pinned [eqText kind "a"] == Found "a"
+           && pinned [ExprCompare CompareEq (ExprLiteral (ValueText (pgText "a"))) (ExprRow kind)] == Found "a"
+           && pinned [ExprAnd (MkNonEmpty (isTrue flag) [eqText kind "a"])] == Found "a")
+  s9 <- check "negative controls: an ordering, another attribute, a disjunction pin nothing"
+          (pinned [ExprCompare CompareGt (ExprField kind) (ExprLiteral (ValueText (pgText "a")))] == Missing
+           && pinned [isTrue flag] == Missing
+           && pinned [ExprOr (MkNonEmpty (eqText kind "a") [eqText kind "b"])] == Missing)
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           (case selectionOf [eqText kind a, isTrue flag, eqText kind b] of
              Accepted s => selectionReads s == ["kind", "flag"]
              Declined _ => False)
@@ -311,6 +446,10 @@ sideChecks = do
           (pinned [ExprCompare CompareGt (ExprField kind) (ExprLiteral (ValueText "a"))] == Missing
            && pinned [isTrue flag] == Missing
            && pinned [ExprOr (MkNonEmpty (eqText kind a) [eqText kind b])] == Missing)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   s10 <- check "a selection reading a claim or the transaction time is refused as not row-local"
           (case (selectionOf [ExprCompare CompareEq (ExprField kind) (ExprClaim a b)],
                  selectionOf [ExprCompare CompareEq (ExprField kind) ExprTransactionTime]) of
@@ -323,15 +462,61 @@ sideChecks = do
              _ => False)
   s12 <- check "an admitted inclusion's child waits for its parent in the write order, read off the checked schema"
           (case (checkSchema pg) (inputOf (describe [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])])) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
+<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+             Done (c ** _) => map (\(a, b) => (a.name, b.name)) (waitsFor (inclusionOrderOf c)) == [("Child", "Parent")]
+=======
              Done (c ** _) => waitsFor (inclusionOrderOf c) == [("Child", "Parent")]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+             Done (c ** _) => map (\(a, b) => (a.name.userNameText, b.name.userNameText)) (waitsFor (inclusionOrderOf c)) == [("Child", "Parent")]
+>>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/test/src/SideRun.idr
+=======
+             Done (c ** _) => map (\(a, b) => (a.name.userNameText, b.name.userNameText)) (waitsFor (inclusionOrderOf c)) == [("Child", "Parent")]
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/SideRun.idr
+=======
+             Done (c ** _) => waitsFor (inclusionOrderOf c) == [("Child", "Parent")]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+             Done (c ** _) => waitsFor (inclusionOrderOf c) == [("Child", "Parent")]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
              _ => False)
   s13 <- check "negative control: no inclusion, no order"
           (case (checkSchema pg) (inputOf (describe [])) of
              Done (c ** _) => isNil (waitsFor (inclusionOrderOf c))
              _ => False)
   s14 <- check "a set-wise inclusion's sides are typed once, by its path: the child's selection, every parent row"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
+          (case (logicalOf pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] of
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
+<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+          (case (logicalOf pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind "a"]) (side parent [key] [])] of
+>>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/ir/test/src/SideRun.idr
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ChildWhere")) of
+=======
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ChildWhere")) SoleLaw of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") (userNameLit "ChildWhere"))) of
+>>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/test/src/SideRun.idr
+=======
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") (userNameLit "ChildWhere"))) of
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/SideRun.idr
+=======
           (case (logicalOf pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] of
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ChildWhere")) SoleLaw of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+          (case (logicalOf pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] of
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ChildWhere")) SoleLaw of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                Found sides => case (sides.childRows, sides.parentRows) of
                  (SelectedIR _, EveryRowIR) => True
                  _ => False
@@ -345,8 +530,34 @@ sideChecks = do
                _ => False
              _ => False)
   s16 <- check "a parent selection of two conjuncts is typed over the parent's heading, its child every row"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
+          (case (logicalOf pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag, eqText kind a])] of
+<<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
+<<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+          (case (logicalOf pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag, eqText kind "a"])] of
+>>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/ir/test/src/SideRun.idr
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) of
+=======
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) SoleLaw of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") (userNameLit "ParentWhere"))) of
+>>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/ir/test/src/SideRun.idr
+=======
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") (userNameLit "ParentWhere"))) of
+>>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/SideRun.idr
+=======
           (case (logicalOf pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag, eqText kind a])] of
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) SoleLaw of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+          (case (logicalOf pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag, eqText kind a])] of
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) SoleLaw of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                Found sides => case (sides.childRows, sides.parentRows) of
                  (EveryRowIR, SelectedIR _) => True
                  _ => False

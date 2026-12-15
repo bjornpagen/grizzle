@@ -135,6 +135,48 @@ check("a write's refusal maps its SQLSTATE and constraint, its violating keys fr
 	assert.deepEqual(m.tagItem.outcome([['(i_a,"{a,b}")']]), { item: "i_a", tags: ["a", "b"] })
 })
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+check("a load streams PGCOPY, each column checked", () => {
+	const bytes = encoded(m.loadItems.stagingTables[0].encode({ items: [{ id: "i_a", rank: 3n }] }))
+	const all = Buffer.concat([...bytes])
+	assert.equal(all.subarray(0, 11).toString("latin1"), "PGCOPY\n\xff\r\n\0")
+	refused(m.loadItems.stagingTables[0].encode({ items: [{ id: "i_a", rank: 2n ** 63n }] }), [
+		"items",
+		"rank"
+	])
+=======
+check("a load streams its documents in PGCOPY, each column checked, a sum as its tag and arm arrays", () => {
+	const row = (rank, shape) => ({ id: "i_a", rank, kind: "draft", shape })
+	const stage = m.loadItems.stagingTables[0]
+	const bytes = encoded(
+		stage.encode([{ items: [row(3n, { tag: "Circle", radius: 1.5 })] }, { items: [row(3n, { tag: "Dot" })] }])
+	)
+	const all = Buffer.concat([...bytes])
+	assert.equal(all.subarray(0, 11).toString("latin1"), "PGCOPY\n\xff\r\n\0")
+	assert.equal(all.readInt16BE(19), stage.columns.length, "a tuple holds every stage column")
+	refused(stage.encode([{ items: [] }, { items: [row(2n ** 63n, { tag: "Dot" })] }]), [
+		"1",
+		"items",
+		"0",
+		"rank"
+	])
+	refused(stage.encode([{ items: [row(1n, { tag: "Square", side: 0.5 })] }]), [
+		"0",
+		"items",
+		"0",
+		"shape",
+		"side"
+	])
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+})
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 check(
 	"a load streams its documents in PGCOPY, each column checked, a sum as its tag and arm arrays",
 	() => {
@@ -164,6 +206,13 @@ check(
 		])
 	}
 )
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 check("each role decodes its own claims from the principal payload's token", () => {
 	const object = (o) => ({ tag: "JsonObject", members: new Map(Object.entries(o)) })

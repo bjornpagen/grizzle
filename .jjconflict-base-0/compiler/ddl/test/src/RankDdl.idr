@@ -26,10 +26,10 @@ import System
 %default total
 
 covering
-user : String -> IdentName
-user s = case identName s of
-  IsIdentName u => u
-  NotIdentName _ => user "Fallback"
+user : String -> UserName
+user s = case userName s of
+  IsUserName u => u
+  NotUserName _ _ => user "Fallback"
 
 covering
 root : RootName

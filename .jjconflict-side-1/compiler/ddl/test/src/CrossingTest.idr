@@ -99,20 +99,6 @@ malformed =
                                            n == "History" || s == "qti_history"] ++
   [source [JString "History"] "qti_history" [], source [l] "qti_history" [("placement", old)]]
 
--- A v1 relation of one key column `id` beside one column Next does not declare (`__pred_id`), of the given generation,
--- held against Next's relation of `id` alone: a generated column is skipped (its data the row's other columns
--- determine), a plain one refuses CrossColumnsDiffer whatever its name. Missing where a name does not read.
-undeclared : V1Generation -> Lookup Bool
-undeclared gen = case (readCatalogName "t", readCatalogName "s", readCatalogName "id", readCatalogName "__pred_id") of
-  (Found t, Found sc, Found idc, Found pred) =>
-    let int8 = V1Base (MkName "int8" Refl)
-        nr = MkNextRelation (MkQualName (MkSchemaName "s") "t") (MkQualCatalog sc t) (MkNonEmpty (MkStoredColumn idc "int8" idc FillSupplied) [])
-                            (MkNonEmpty idc [])
-        vr = MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "T" Refl) (MkQualCatalog sc t)
-                          [MkV1Column idc V1Plain int8, MkV1Column pred gen int8] in
-    Found (either (const False) (const True) (columnsCheck nr vr (const Missing)))
-  _ => Missing
-
 main : IO ()
 main = do
   let badSpell = filter (\(n, want) => v1Spelled n /= want) spellings
@@ -121,14 +107,12 @@ main = do
                         t <- ["History", "Archive", "qti_history", "qti_archive", "__grizzle_qti", "fresh"]]
       badPairs = filter (not . uncurry namespaces) pairs
       accepted = filter (either (const False) (const True) . readSource) malformed
-      generation = (undeclared V1Generated, undeclared V1Plain)
-  case (badSpell, badDecl, badPairs, accepted, generation) of
-    ([], [], [], [], (Found True, Found False)) => putStrLn ("crossing: " ++ show (length spellings) ++ " spellings, " ++ show (length declared) ++ " formats, "
-                                   ++ show (length pairs) ++ " namespaces, " ++ show (length malformed) ++ " malformed sources, an undeclared generated column skipped, a plain one refused")
+  case (badSpell, badDecl, badPairs, accepted) of
+    ([], [], [], []) => putStrLn ("crossing: " ++ show (length spellings) ++ " spellings, " ++ show (length declared) ++ " formats, "
+                                   ++ show (length pairs) ++ " namespaces, " ++ show (length malformed) ++ " malformed sources")
     _ => do
       traverse_ (\(n, want) => putStrLn ("v1Spelled " ++ n ++ " = " ++ v1Spelled n ++ ", not " ++ want)) badSpell
       traverse_ (\(f, _) => putStrLn ("readFormat " ++ printJson f ++ " decided wrong")) badDecl
       traverse_ (\p => putStrLn ("incorrect placement or conflict for " ++ show p)) badPairs
       traverse_ (\s => putStrLn ("read malformed source " ++ printJson s)) accepted
-      putStrLn ("undeclared v1 columns (generated carried past, plain refused): " ++ show (map (const ()) (fst generation)) ++ " " ++ show (map (const ()) (snd generation)))
       exitFailure

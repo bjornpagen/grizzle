@@ -1,1 +1,0 @@
-ALTER TABLE "TimebackStored"."ModulePath" ENABLE ROW LEVEL SECURITY;

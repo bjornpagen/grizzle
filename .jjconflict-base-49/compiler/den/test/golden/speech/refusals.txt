@@ -1,1 +1,0 @@
-GZ0501 $.schemas[0].flows[0] (raised at $.schemas[0].updatePrograms[1].strata[0].changes[2].branches[0].tuples.body.arms[0].atoms[2].source) the bound query `SpeechFirstFreeSlot` is no union of rules (an order, a take, a nesting or a recursion): only rules are read as an atom

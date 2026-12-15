@@ -44,10 +44,10 @@
 		// A generated module is an app's entry: the hand-written one the runtime's tests and the stub engine read.
 		"packages/run/test/fixtures/web.schema.g.js",
 		// The real emitters' module of the boundary's cases, which scripts/boundary.ts type-checks and runs as a consumer.
-		"compiler/lower/test/golden/boundary/boundary.schema.g.js",
+		"compiler/test/lower/golden/boundary/boundary.schema.g.js",
 		// Every golden generated module's TypeScript form (the boundary's and each QTI case's): a generated module is an
 		// app's entry.
-		"compiler/lower/test/golden/*/*.schema.g.ts",
+		"compiler/test/lower/golden/*/*.schema.g.ts",
 		"scripts/pack.ts",
 		"scripts/boundary.ts",
 		// The v1-to-Next codemod, run by hand over a consumer tree; and its fixtures, the Next modules it ports small v1
@@ -55,7 +55,7 @@
 		"scripts/codemod/v1-to-next.ts",
 		"test/unit/codemod/fixtures/*.next.ts",
 		// The DETAIL reader pg19-qti.sh runs with node, against PostgreSQL's own reading of the same array.
-		"compiler/lower/test/detail-keys.ts"
+		"compiler/test/lower/detail-keys.ts"
 	],
 	// The fixed specifiers the command line's resolve hooks map to the project's configuration and schema modules.
 	"ignoreDependencies": ["grizzle:admin", "grizzle:config", "grizzle:schemas"],

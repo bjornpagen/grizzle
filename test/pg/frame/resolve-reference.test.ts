@@ -1,6 +1,6 @@
 /**
  * resolve_reference, the helper whose body is Scalar.Helpers.Uri's resolveReferenceBody, as the gate's build of
- * compiler/ir/test/grizzle-uri-probes prints it (compiler/test/tests.list: built), installed on stock PostgreSQL 19 as
+ * grizzle-uri-probes prints it (compiler/test/tests.list: built), installed on stock PostgreSQL 19 as
  * `LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE`, resolves a reference against a base as RFC 3986 does: strict
  * resolution (§5.2.2), merge (§5.2.3), remove_dot_segments (§5.2.4), recomposition (§5.3), every `..` that climbs past
  * its path's root dropped.
@@ -364,7 +364,7 @@ export const resolveReferenceIsRfc3986sResolution = property.explore(
 		kept: [],
 		kills: [
 			{
-				file: "compiler/ir/src/Grizzle/Scalar/Helpers/Uri.idr",
+				file: "compiler/src/Grizzle/Scalar/Helpers/Uri.idr",
 				original: "(82, andE (notE refNamed) (unstatedE (partOf 70 Ref)))",
 				replacement: "(82, unstatedE (partOf 70 Ref))",
 				why: "A reference with an authority and an empty path keeps the base's path, where the RFC's target has none."

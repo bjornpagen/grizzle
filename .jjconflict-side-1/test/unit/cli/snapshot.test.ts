@@ -203,7 +203,7 @@ export const crossingPreservesV1Levels = property.exhaust(
 					assert.deepEqual(parsed.value.rosters, [
 						{ name: "State", slots: [{ kind: "retired", handle: "Old" }] }
 					])
-					const columns = [{ column: "id", generation: "plain", stored: { kind: "base", base: "int4" } }] as const
+					const columns = [{ column: "id", stored: { kind: "base", base: "int4" } }] as const
 					const { tables, layers, ...contract } = parsed.value
 					const source = crossSourceText({
 						...contract,

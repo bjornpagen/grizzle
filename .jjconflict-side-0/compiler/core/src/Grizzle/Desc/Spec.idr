@@ -548,6 +548,23 @@ resolutionWords =
        ResolutionMicros => Refl
     )
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+=======
+||| ConflictEnd's words.
+public export
+conflictEndWords : Words ConflictEnd
+conflictEndWords =
+  MkWords (descTs "ConflictEnd" []) (descTsName "conflictEnds") [ConflictDone, ConflictFailed]
+    (\x => case x of
+       ConflictDone => "done"
+       ConflictFailed => "failed"
+    )
+    (\x => case x of
+       ConflictDone => Refl
+       ConflictFailed => Refl
+    )
+
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| SpawnOf's words.
 public export
 spawnOfWords : Words SpawnOf
@@ -2043,6 +2060,15 @@ clockEntryTs : DescTsDecl
 clockEntryTs = descTs "ClockEntry" []
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+=======
+conflictTs : DescTsDecl
+conflictTs = descTs "Conflict"
+  [ "An expected conflict of a commit's update program, by its arm, and the end of the kind it maps to: its done end"
+  , "(den's own, in its next transaction, without the app's rows) or its typed fail end." ]
+
+public export
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 flowReadTs : DescTsDecl
 flowReadTs = descTs "FlowRead"
   [ "A declared read of a task: a query, its scalar parameters bound from the task's `input`, its relation parameters"
@@ -2768,9 +2794,27 @@ updateProgramObj =
              memberDoc "gates" ["Predicates over the caller's claims and literals every call must meet before any statement, else it is refused (NotPermitted); none for a program every bound caller may call."] (setOf (knot KExpr)) $ member "mode" (word programModeWords) $ member "name" nameS $
              memberDoc "outcome" ["A sequence: the call's outcome, the first arm whose body yields a tuple in the call's final state, the last arm's body total; none for a program whose result is its commit and read-backs alone."] (seqOf (obj outcomeArmObj)) $
              member "params" (setOf (obj paramObj)) $
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+             member "reads" (setOf (obj readBackObj)) $ memberDoc "scans" ["A set: the relations the program reads whole, in any of its terms or its laws (Query.scans)."] (setOf nameS) $ member "strata" (seq1 (obj stratumObj)) none)
+    (\[e, g, m, n, o, p, r, sc, c] => MkUpdateProgram n m p c r e g sc o) (\(MkUpdateProgram n m p c r e g sc o) => [e, g, m, n, o, p, r, sc, c])
+    (\[_, _, _, _, _, _, _, _, _] => Refl) (\(MkUpdateProgram _ _ _ _ _ _ _ _ _) => Refl) Refl
+=======
              member "reads" (setOf (obj readBackObj)) $ member "strata" (seq1 (obj stratumObj)) none)
     (\[e, g, m, n, o, p, r, c] => MkUpdateProgram n m p c r e g o) (\(MkUpdateProgram n m p c r e g o) => [e, g, m, n, o, p, r, c])
     (\[_, _, _, _, _, _, _, _] => Refl) (\(MkUpdateProgram _ _ _ _ _ _ _ _) => Refl) Refl
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+             member "reads" (setOf (obj readBackObj)) $ member "strata" (seq1 (obj stratumObj)) none)
+    (\[e, g, m, n, o, p, r, c] => MkUpdateProgram n m p c r e g o) (\(MkUpdateProgram n m p c r e g o) => [e, g, m, n, o, p, r, c])
+    (\[_, _, _, _, _, _, _, _] => Refl) (\(MkUpdateProgram _ _ _ _ _ _ _ _) => Refl) Refl
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+             member "reads" (setOf (obj readBackObj)) $ member "strata" (seq1 (obj stratumObj)) none)
+    (\[e, g, m, n, o, p, r, c] => MkUpdateProgram n m p c r e g o) (\(MkUpdateProgram n m p c r e g o) => [e, g, m, n, o, p, r, c])
+    (\[_, _, _, _, _, _, _, _] => Refl) (\(MkUpdateProgram _ _ _ _ _ _ _ _) => Refl) Refl
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- 2.8 Access
 
@@ -3310,6 +3354,7 @@ clockEntryObj = recordObj clockEntryTs (member "param" nameS $ member "resolutio
   (\[p, r] => MkClockEntry p r) (\(MkClockEntry p r) => [p, r]) (\[_, _] => Refl) (\(MkClockEntry _ _) => Refl) Refl
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 commitArms : Arms Outer CommitDesc [[], [List ClockEntryDesc, Name]]
 commitArms = ACons (arm "nothing" (kind none) (\[] => CommitNothing))
            $ ALast (arm "through" (member "clock" (setOf (obj clockEntryObj)) $ kind $ member "updateProgram" nameS none)
@@ -3327,6 +3372,31 @@ commitInj (There (Here [_, _])) = Refl
 0 commitCovers : (x : CommitDesc) -> injectArms commitArms (commitFrom x) = x
 commitCovers CommitNothing = Refl
 commitCovers (CommitThrough _ _) = Refl
+=======
+conflictObj : Obj ConflictDesc
+conflictObj = recordObj conflictTs (member "arm" nameS $ member "end" (word conflictEndWords) none)
+  (\[a, e] => MkConflict a e) (\(MkConflict a e) => [a, e]) (\[_, _] => Refl) (\(MkConflict _ _) => Refl) Refl
+
+public export
+commitArms : Arms Outer CommitDesc [[], [List ClockEntryDesc, List ConflictDesc, Name]]
+commitArms = ACons (arm "nothing" (kind none) (\[] => CommitNothing))
+           $ ALast (arm "through" (member "clock" (setOf (obj clockEntryObj)) $ member "conflicts" (setOf (obj conflictObj)) $
+                                   kind $ member "updateProgram" nameS none)
+                     (\[c, cf, u] => CommitThrough u c cf))
+
+public export
+commitFrom : CommitDesc -> Choice [[], [List ClockEntryDesc, List ConflictDesc, Name]]
+commitFrom CommitNothing = Here []
+commitFrom (CommitThrough u c cf) = There (Here [c, cf, u])
+
+0 commitInj : (c : Choice [[], [List ClockEntryDesc, List ConflictDesc, Name]]) -> commitFrom (injectArms commitArms c) = c
+commitInj (Here []) = Refl
+commitInj (There (Here [_, _, _])) = Refl
+
+0 commitCovers : (x : CommitDesc) -> injectArms commitArms (commitFrom x) = x
+commitCovers CommitNothing = Refl
+commitCovers (CommitThrough _ _ _) = Refl
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 commitObj : Obj CommitDesc

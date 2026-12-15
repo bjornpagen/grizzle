@@ -80,6 +80,26 @@ switch (command) {
 		print({ command, value: await run(admin, write(loadRelease, { release }, anAdmin)) })
 		break
 	}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+	case "commit": {
+		const loaded = [{ graph: "learningCommons" as const, release }]
+		const input = {
+			sources: [],
+			standards: [],
+			edges: [],
+			frameworks: [],
+			items: [],
+			descriptions: [],
+			codes: [],
+			outlines: [],
+			members: [],
+			placements: [],
+			frameworkStandards: [],
+			loaded
+		}
+		print({ command, value: await run(loader, load(commitRelease, {}, [input], theLoader)) })
+<<<<<<< bec9d6c5e96b11ab2cb531b94bc41daccdc210c0
+=======
 	case "work": {
 		/** A release's load: its rows (none of its own here) and its ReleaseLoaded, the counts it loaded. */
 		const loadOf = (named: string) =>
@@ -108,6 +128,9 @@ switch (command) {
 			w.tag === "Ended" ? `ended ${w.end.tag === "ended" ? w.end.how : w.end.tag}` : w.tag
 		)
 		print({ command, value: worked })
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+>>>>>>> 717fec33c33374124c23eb530ecb77b30380d7b1
 		break
 	}
 	case "cutOver": {

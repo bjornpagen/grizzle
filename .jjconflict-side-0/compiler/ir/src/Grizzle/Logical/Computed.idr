@@ -156,6 +156,46 @@ mutual
   failsAll [] = []
   failsAll (x :: xs) = snd (guardsOf x) ++ failsAll xs
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+------------------------------------------------------------------------------------------------------------------------
+-- Order: what a condition states of which term lies below which
+------------------------------------------------------------------------------------------------------------------------
+
+-- Whether a cast keeps a value, so two terms cast alike compare as the terms do: an integer, or a refinement whose base
+-- (`baseOf`) is one, to an integer type.
+keepsValue : (ScalarTy r -> ScalarTy r) -> ScalarTy r -> ScalarTy r -> Bool
+keepsValue baseOf from to = integral (baseOf from) && integral to
+
+||| A term's key as order reads it: seen through every cast that keeps a value and every refinement read at its base
+||| (`baseOf` a refinement's base type, any other type itself).
+export
+orderKeyOf : (ScalarTy r -> ScalarTy r) -> ExprKey r -> ExprKey r
+orderKeyOf baseOf k@(KApply (FnCast a b) [x]) = if keepsValue baseOf a b then orderKeyOf baseOf x else k
+orderKeyOf baseOf (KApply (FnAtBase _ _ _) [x]) = orderKeyOf baseOf x
+orderKeyOf _ k = k
+
+mutual
+  ||| What a condition states of order where it holds: each `lt(a, b)` (or `gt(b, a)`) conjunct, its sides' order keys.
+  export
+  belowFacts : (ScalarTy r -> ScalarTy r) -> Expr {r} ctx TyBool -> List (ExprKey r, ExprKey r)
+  belowFacts baseOf (EApply (FnCompare op t) (ArgCons a (ArgCons b ArgNil))) =
+    let ka = orderKeyOf baseOf (exprKey a)
+        kb = orderKeyOf baseOf (exprKey b) in
+    case op of
+      CmpLt => [(ka, kb)]
+      CmpGt => [(kb, ka)]
+      _ => []
+  belowFacts baseOf (EAnd x y ys) = belowFacts baseOf x ++ belowFacts baseOf y ++ belowFactsAll baseOf ys
+  belowFacts _ _ = []
+
+  ||| What conjuncts state of order where they all hold.
+  export
+  belowFactsAll : (ScalarTy r -> ScalarTy r) -> List (Expr {r} ctx TyBool) -> List (ExprKey r, ExprKey r)
+  belowFactsAll _ [] = []
+  belowFactsAll baseOf (x :: xs) = belowFacts baseOf x ++ belowFactsAll baseOf xs
+
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 mutual
   -- A term's interval and every precondition of its functions no interval proves, in reading order: every
   -- constructor read, every subterm walked; each column read within what the conditions guarding it state of it

@@ -60,7 +60,21 @@
 		"name": "s__gmtsh22xmyzhglypeivh6lfhdxysqepwimtkr3mdl7cotsy3vwia",
 		"text": "SELECT g__0.g__1 AS g__1 FROM (SELECT __r.rolname::text FROM pg_catalog.pg_roles AS __r WHERE __r.rolname = $1::text AND NOT pg_catalog.pg_has_role(CURRENT_USER, __r.oid, 'MEMBER WITH ADMIN OPTION')) AS g__0(g__1)",
 		"advice": "",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		"params": [
+			"text"
+		],
+=======
 		"params": ["text"],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		"params": ["text"],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		"params": ["text"],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		"columns": [
 			{
 				"name": "g__1",
@@ -128,14 +142,45 @@
 		"name": "s__3js2fvldfy7oevjhdwelityn3mbjaq6jdyjj2uezj35t55sxev6q",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".migration_history AS g__0 (ordinal, folder, file, digest) VALUES ($1::int8, $2::text, $3::text, $4::bytea)",
 		"advice": "",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		"params": [
+			"int8",
+			"text",
+			"text",
+			"bytea"
+		],
+=======
 		"params": ["int8", "text", "text", "bytea"],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		"params": ["int8", "text", "text", "bytea"],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		"params": ["int8", "text", "text", "bytea"],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		"columns": []
 	},
 	"install": {
 		"name": "s__ryrdmfzzhpi4woibuao4voee337y7obdnq4d7kelsbsihgth657q",
 		"text": "WITH q__1 AS (INSERT INTO \"__grizzle__TimebackLists\".cache_probe AS g__0 (id, n) VALUES (true, 0)) INSERT INTO \"__grizzle__TimebackLists\".installation AS g__0 (id, state, advice_mode) VALUES (true, E'ready', $1::text)",
 		"advice": "",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		"params": [
+			"text"
+		],
+=======
 		"params": ["text"],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		"params": ["text"],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		"params": ["text"],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		"columns": []
 	},
 	"fence": {
@@ -190,7 +235,21 @@
 		"name": "s__pdy5h2kjgkfgidllcjj2rruo6l5gwwswvmmwchugh65dezhcphwa",
 		"text": "UPDATE \"__grizzle__TimebackLists\".installation AS g__0 SET advice_mode = $1::text",
 		"advice": "",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		"params": [
+			"text"
+		],
+=======
 		"params": ["text"],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		"params": ["text"],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		"params": ["text"],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		"columns": []
 	},
 	"withdraw": {
@@ -204,28 +263,88 @@
 		"name": "s__ighwl6awrphbwyrv2d4kdzh7v6wnlfejsqhul3ietuln4yykotha",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".accepted_contract AS g__0 (contract) VALUES ($1::bytea) ON CONFLICT (contract) DO NOTHING",
 		"advice": "",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		"params": [
+			"bytea"
+		],
+=======
 		"params": ["bytea"],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		"params": ["bytea"],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		"params": ["bytea"],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		"columns": []
 	},
 	"contract": {
 		"name": "s__hqryuld7ev3zumfn6g2qshbbjgjraf4wogig47roeg6ypt6fk7sq",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".contract AS g__0 (id) VALUES ($1::bytea) ON CONFLICT (id) DO NOTHING",
 		"advice": "",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		"params": [
+			"bytea"
+		],
+=======
 		"params": ["bytea"],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		"params": ["bytea"],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		"params": ["bytea"],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		"columns": []
 	},
 	"member": {
 		"name": "s__7e7omvncnkapn6csm44mlogctnyd6wslt6dmvwoh2qvvyewnia2a",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".contract_member AS g__0 (contract, login, member) VALUES ($1::bytea, $2::text, $3::bytea) ON CONFLICT (contract, login) DO NOTHING",
 		"advice": "",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		"params": [
+			"bytea",
+			"text",
+			"bytea"
+		],
+=======
 		"params": ["bytea", "text", "bytea"],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		"params": ["bytea", "text", "bytea"],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		"params": ["bytea", "text", "bytea"],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		"columns": []
 	},
 	"generation": {
 		"name": "s__tylxrbtgiw3jfx2ltsp5royjkgllaycys2t3ge24haa4b3kc5b5q",
 		"text": "INSERT INTO \"__grizzle__TimebackLists\".generation AS g__0 (ordinal, folder, contract) VALUES ($1::int8, $2::text, $3::bytea)",
 		"advice": "",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		"params": [
+			"int8",
+			"text",
+			"bytea"
+		],
+=======
 		"params": ["int8", "text", "bytea"],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		"params": ["int8", "text", "bytea"],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		"params": ["int8", "text", "bytea"],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		"columns": []
 	},
 	"live": {
@@ -252,7 +371,21 @@
 		"name": "s__224y34jtzjnhrl762776uxhu57ub427wlhbrmducdg2e53wdnyrq",
 		"text": "DELETE FROM \"__grizzle__TimebackLists\".binding_lease AS g__0 WHERE g__0.deployment = $1::text",
 		"advice": "",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		"params": [
+			"text"
+		],
+=======
 		"params": ["text"],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		"params": ["text"],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		"params": ["text"],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		"columns": []
 	},
 	"connectGrantable": {

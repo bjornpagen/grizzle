@@ -68,8 +68,28 @@
 					"globalErrorInEffectFailure": "error",
 					"globalFetch": "error",
 					"globalFetchInEffect": "error",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					"globalJson": "error",
+					"globalJsonInEffect": "error",
+=======
 					"globalJson": "off",
 					"globalJsonInEffect": "off",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					"globalJson": "off",
+					"globalJsonInEffect": "off",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					"globalJson": "off",
+					"globalJsonInEffect": "off",
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					"globalJson": "off",
+					"globalJsonInEffect": "off",
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					"globalRandom": "error",
 					"globalRandomInEffect": "error",
 					"globalTimers": "error",
@@ -164,7 +184,23 @@
 					"unnecessaryTypeofType": "error",
 					"unsafeEffectTypeAssertion": "error",
 					"unstableApiUsage": "off",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+					"yieldInCallArgument": "error"
+=======
 					"yieldInCallArgument": "off"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+					"yieldInCallArgument": "off"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+					"yieldInCallArgument": "off"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					"yieldInCallArgument": "off"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				},
 				"keyPatterns": [
 					{
@@ -209,7 +245,39 @@
 						}
 					},
 					{
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
+						"include": [
+							"compiler/lower/test/golden/boundary/boundary.schema.g.ts",
+							"compiler/lower/test/golden/lock-pair/shelves.schema.g.ts",
+							"compiler/lower/test/golden/pantry-packageof/pantry.schema.g.ts",
+							"compiler/lower/test/golden/qti-media/timeback.schema.g.ts",
+							"compiler/lower/test/golden/qti-modulepaths/timeback.schema.g.ts",
+							"compiler/lower/test/golden/qti-media-whole/timeback.schema.g.ts",
+							"compiler/lower/test/golden/qti-media-given/timeback.schema.g.ts",
+							"compiler/lower/test/golden/shop/shop.schema.g.ts",
+							"compiler/lower/test/golden/guard/guard.schema.g.ts",
+							"compiler/lower/test/golden/put/guard.schema.g.ts",
+							"compiler/lower/test/golden/helper/timeback.schema.g.ts"
+						],
+=======
+						"include": ["compiler/lower/test/golden/boundary/boundary.schema.g.ts"],
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+=======
 						"include": ["**/*.g.ts"],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+						"include": ["**/*.g.ts"],
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+						"include": ["**/*.g.ts"],
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+						"include": ["**/*.g.ts"],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						"options": {
 							"diagnosticSeverity": {
 								"preferEffectArray": "off"
@@ -217,6 +285,38 @@
 						}
 					},
 					{
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
+						"include": [
+							"scripts/pack.ts",
+							"scripts/boundary.ts",
+							"compiler/lower/test/detail-keys.ts"
+						],
+=======
+						"include": ["scripts/pack.ts", "scripts/boundary.ts"],
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+						"options": {
+							"diagnosticSeverity": {
+								"nodeBuiltinImport": "off",
+								"globalJson": "off",
+								"preferEffectArray": "off",
+								"preferEffectString": "off",
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
+								"preferEffectRecord": "off",
+								"globalConsole": "off"
+=======
+								"preferEffectRecord": "off"
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						"include": [
 							"scripts/pack.ts",
 							"scripts/boundary.ts",
@@ -247,6 +347,16 @@
 								"preferEffectString": "off",
 								"preferEffectRecord": "off",
 								"globalConsole": "off"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							}
 						}
 					}
@@ -263,6 +373,28 @@
 		"test",
 		"packages/cli/src/config-module.d.ts",
 		"packages/cli/src/schemas-module.d.ts",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+		"scripts/gen",
+		"scripts/dev",
+		"scripts/pack.ts",
+		"scripts/boundary.ts",
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
+		"compiler/lower/test/golden",
+		"compiler/lower/test/detail-keys.ts",
+=======
+		"compiler/lower/test/golden/boundary",
+		"compiler/lower/test/golden/host/transport.g.d.ts",
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		"packages/cli/src/step-module.d.ts",
 		"scripts/gen",
 		"scripts/dev",
@@ -271,6 +403,16 @@
 		"scripts/boundary.ts",
 		"compiler/lower/test/golden",
 		"compiler/lower/test/detail-keys.ts",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		"oxlint.config.ts",
 		"oxlint.ast.config.ts",
 		"pg.config.ts",

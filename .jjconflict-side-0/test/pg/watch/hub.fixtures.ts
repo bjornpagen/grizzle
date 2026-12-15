@@ -3,7 +3,19 @@
  * watch test's `print-hub`: their parameters, OUT columns and bodies over the e2e watches, itemsByTag routed by tag and
  * copies whole, in the root `Web`), installed as the admin install does, SECURITY DEFINER of the internals role, the
  * hub's login holding EXECUTE on them alone. Its tables are the ones the bodies name: the change tables
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+ * `"__grizzle__Web"."ch__Web__Tag"(__xact, "tag")` and `"ch__Web__Item"(__xact)`, and the floor
+=======
  * `"__grizzle__Web"."ch__Web__Tag"(__xact, "tag")` and `"ch__Web__Item"(__xact)`, each keyed on all its columns, and the floor
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+ * `"__grizzle__Web"."ch__Web__Tag"(__xact, "tag")` and `"ch__Web__Item"(__xact)`, each keyed on all its columns, and the floor
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ * `"__grizzle__Web"."ch__Web__Tag"(__xact, "tag")` and `"ch__Web__Item"(__xact)`, each keyed on all its columns, and the floor
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * `"__grizzle__Web".installation("watchFloor")`.
  */
 
@@ -36,8 +48,25 @@ export const hubSetup = (
 		`REVOKE ALL ON SCHEMA ${schema} FROM PUBLIC`,
 		`CREATE TABLE ${schema}.installation ("watchFloor" xid8 NOT NULL)`,
 		`INSERT INTO ${schema}.installation ("watchFloor") VALUES (pg_current_xact_id())`,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		`CREATE TABLE ${schema}."ch__Web__Tag" (__xact xid8 NOT NULL, "tag" text NOT NULL)`,
+		`CREATE INDEX "ch__Web__Tag__xid" ON ${schema}."ch__Web__Tag" (__xact)`,
+		`CREATE TABLE ${schema}."ch__Web__Item" (__xact xid8 NOT NULL)`,
+		`CREATE INDEX "ch__Web__Item__xid" ON ${schema}."ch__Web__Item" (__xact)`,
+=======
 		`CREATE TABLE ${schema}."ch__Web__Tag" (__xact xid8 NOT NULL, "tag" text NOT NULL, PRIMARY KEY (__xact, "tag"))`,
 		`CREATE TABLE ${schema}."ch__Web__Item" (__xact xid8 NOT NULL, PRIMARY KEY (__xact))`,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		`CREATE TABLE ${schema}."ch__Web__Tag" (__xact xid8 NOT NULL, "tag" text NOT NULL, PRIMARY KEY (__xact, "tag"))`,
+		`CREATE TABLE ${schema}."ch__Web__Item" (__xact xid8 NOT NULL, PRIMARY KEY (__xact))`,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		`CREATE TABLE ${schema}."ch__Web__Tag" (__xact xid8 NOT NULL, "tag" text NOT NULL, PRIMARY KEY (__xact, "tag"))`,
+		`CREATE TABLE ${schema}."ch__Web__Item" (__xact xid8 NOT NULL, PRIMARY KEY (__xact))`,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		`ALTER TABLE ${schema}.installation OWNER TO ${internals}`,
 		`CREATE VIEW ${schema}.call_gate AS SELECT FROM ${schema}.installation WHERE false`,
 		`ALTER VIEW ${schema}.call_gate OWNER TO ${internals}`,
@@ -66,8 +95,25 @@ export const hubTeardown = (database: string): ReadonlyArray<string> => [
 /** The hub's login of the installation in `database`. */
 export const hubLogin = (database: string): string => `${database}_hub`
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+const watchTest = new URL(
+	"../../../compiler/test/build/tools/grizzle-watch-test",
+	import.meta.url
+).pathname
+=======
 const watchTest = new URL("../../../compiler/test/build/tools/grizzle-watch-test", import.meta.url)
 	.pathname
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+const watchTest = new URL("../../../compiler/test/build/tools/grizzle-watch-test", import.meta.url)
+	.pathname
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+const watchTest = new URL("../../../compiler/test/build/tools/grizzle-watch-test", import.meta.url)
+	.pathname
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const watchTestDirectory = new URL("../../../compiler/ir/test", import.meta.url).pathname
 
 /**

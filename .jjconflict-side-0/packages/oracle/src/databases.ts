@@ -77,10 +77,34 @@ export const databaseOf = Effect.fn("databaseOf")(function* (home: Home, cluster
 })
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+ * The configuration a database's commands read: the prepared configuration's own, its connection replaced by the database's,
+ * over its Unix socket as the account that owns the cluster. v1's is a defineConfig whose connection is an Effect, its
+ * logins signed in by peer; v2's a plain object whose connection is a function of node-postgres's client settings.
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * The configuration a database's commands read: the prepared configuration's own, over the database's Unix socket as the
  * account that owns the cluster. v1's is a defineConfig whose connection is an Effect, its logins signed in by peer;
  * v2's is the prepared configuration itself, the module setting the PostgreSQL environment v2's migrate connects by
  * (PGHOST, PGPORT, PGDATABASE, PGUSER) as the command loads it, since v2 reads its database from the environment.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  */
 export const databaseConfigText = (
 	side: Side,
@@ -108,12 +132,42 @@ export default g.defineConfig({
 `
 		: `import base from ${literal(`./${config.file}`)}
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+export default {
+	...base,
+	connection: () => ({
+		host: ${literal(database.socket)},
+		port: ${String(database.port)},
+		database: ${literal(databaseName)},
+		user: ${literal(account)}
+	})
+}
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 process.env.PGHOST = ${literal(database.socket)}
 process.env.PGPORT = ${literal(String(database.port))}
 process.env.PGDATABASE = ${literal(databaseName)}
 process.env.PGUSER = ${literal(account)}
 
 export default base
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 `
 
 /** psql over a database's socket as the cluster's owner, under the read settings, stopping at the first error. */

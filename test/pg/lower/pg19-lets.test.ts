@@ -1,5 +1,5 @@
 /**
- * An update program's let on PostgreSQL 19, through compiler/lower/test/pg19-lets.sh: lets.desc's generated DDL
+ * An update program's let on PostgreSQL 19, through compiler/test/lower/pg19-lets.sh: lets.desc's generated DDL
  * (test/fixtures/lets) installs whole on a fresh database of a cluster member, and `release`, whose let `held` both
  * its changes read, reads the let's relation once a call (its own split read), writes each held item's release and
  * receipt, and changes nothing for a holder holding nothing. The script runs as itself, from the checkout the property
@@ -67,9 +67,9 @@ export const anUpdateProgramsLetIsReadOnceOnPostgres = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						yield* Effect.forEach(
 							[
-								`${dir}/compiler/lower/test/pg19-lets.sh`,
-								`${dir}/compiler/lower/test/golden/lets/lets.ddl.sql`,
-								`${dir}/compiler/lower/test/golden/lets/lets.statements.sql`
+								`${dir}/compiler/test/lower/pg19-lets.sh`,
+								`${dir}/compiler/test/lower/golden/lets/lets.ddl.sql`,
+								`${dir}/compiler/test/lower/golden/lets/lets.statements.sql`
 							],
 							(f) => Effect.orDie(fs.readFileString(f)),
 							{ discard: true }
@@ -77,7 +77,7 @@ export const anUpdateProgramsLetIsReadOnceOnPostgres = property.exhaust(
 						const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 						const handle = yield* Effect.orDie(
 							spawner.spawn(
-								ChildProcess.make("bash", [`${dir}/compiler/lower/test/pg19-lets.sh`], {
+								ChildProcess.make("bash", [`${dir}/compiler/test/lower/pg19-lets.sh`], {
 									cwd: dir,
 									env: {
 										PGHOST: clone.member.socket,
@@ -113,12 +113,12 @@ export const anUpdateProgramsLetIsReadOnceOnPostgres = property.exhaust(
 						}
 					})
 				),
-		oracle: { kind: "specification", name: "compiler/lower/test/pg19-lets.sh's expectations" },
+		oracle: { kind: "specification", name: "compiler/test/lower/pg19-lets.sh's expectations" },
 		box: "the lowering's lets golden (release, stock) installed and called on one member",
 		kept: [],
 		kills: [
 			{
-				file: "compiler/lower/test/golden/lets/lets.ddl.sql",
+				file: "compiler/test/lower/golden/lets/lets.ddl.sql",
 				original:
 					'SELECT $1 AS "holder", g__0."item" AS "item" FROM unnest(p__2) AS g__0("item") ORDER BY',
 				replacement:

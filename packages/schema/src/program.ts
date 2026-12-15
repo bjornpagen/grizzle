@@ -2128,19 +2128,46 @@ export const textResource = (name: string, text: string): TextResource => ({
 	text: { kind: "text", name, text }
 })
 
-/** An MCP App view (SEP-1865): its name, its HTML document, its content security policy and its border. */
+/**
+ * An MCP App view (SEP-1865): its name, its HTML document (its bytes as its build wrote them, in the description as their
+ * one base64 spelling), its content security policy and its border, and its refusals.
+ */
 export interface AppResource {
 	readonly app: Extract<D.McpResource, { readonly kind: "app" }>
+	readonly refusals: ReadonlyArray<Refusal>
 }
 
-/** `g.appResource("align", html, { connect: [], resource: [], frame: [], baseUri: [] }, g.prefersBorder)`. */
+/** The fatal UTF-8 reader of an app's document: bytes that are not well-formed UTF-8 are refused, never repaired. */
+const documentText = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+
+/** Whether bytes are well-formed UTF-8. */
+const isUtf8 = (bytes: Uint8Array): boolean => {
+	try {
+		documentText.decode(bytes)
+		return true
+	} catch {
+		return false
+	}
+}
+
+/**
+ * `g.appResource("align", html, { connect: [], resource: [], frame: [], baseUri: [] }, g.prefersBorder)`: `html` is the
+ * built document's bytes (a bundler's output file as read, never a string, so nothing normalizes it); bytes that are
+ * not well-formed UTF-8 are refused GZ0102 at this call, since the edge serves the document as text.
+ */
 export const appResource = (
 	name: string,
-	html: string,
+	html: Uint8Array,
 	csp: D.Csp,
 	border: Border
 ): AppResource => ({
-	app: { kind: "app", name, html, csp, border: border.border }
+	app: { kind: "app", name, html: html.toBase64(), csp, border: border.border },
+	refusals: refusedWhen(
+		!isUtf8(html),
+		"GZ0102",
+		here(),
+		`app ${JSON.stringify(name)}'s document is not well-formed UTF-8`
+	)
 })
 
 /** What a tool shows: nothing, an app view of a resource the tool names by its value, or no view but a visibility. */
@@ -2315,6 +2342,35 @@ export const mcp = (
 			])
 		]
 	})
+	const wordings: ReadonlyArray<readonly [string, string]> = [
+		["title", title],
+		["description", description],
+		...tools.flatMap((t): ReadonlyArray<readonly [string, string]> => [
+			[`tool ${JSON.stringify(t.title)}'s title`, t.title],
+			...(t.confirm.kind === "elicit"
+				? [
+						[`tool ${JSON.stringify(t.title)}'s confirmation message`, t.confirm.message] as const,
+						...t.confirm.fields.flatMap((f): ReadonlyArray<readonly [string, string]> => [
+							[`field ${JSON.stringify(f.name)}'s title`, f.title],
+							[`field ${JSON.stringify(f.name)}'s description`, f.description],
+							...(f.kind === "choice"
+								? f.options.map(
+										(o) => [`option ${JSON.stringify(o.value)}'s title`, o.title] as const
+									)
+								: [])
+						])
+					]
+				: [])
+		])
+	]
+	const wordingRefusals = wordings.flatMap(([what, text]) =>
+		refusedWhen(
+			text === "",
+			"GZ0102",
+			span,
+			`endpoint ${name}'s ${what} is empty: wording a person reads states something`
+		)
+	)
 	const [first, ...rest] = tools
 	return {
 		name,
@@ -2323,7 +2379,22 @@ export const mcp = (
 			layer.info,
 			name,
 			span,
-			[...nameRefusals, ...budgetRefusals, ...confirmRefusals],
+<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4
+<<<<<<< 54e92009e35794fd20c088d53537146b011776c1
+=======
+>>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60
+			[
+				...nameRefusals,
+				...budgetRefusals,
+				...confirmRefusals,
+				...distinctViews.flatMap((v) => v.refusals)
+			],
+<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4
+=======
+			[...nameRefusals, ...budgetRefusals, ...confirmRefusals, ...wordingRefusals],
+>>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101
+=======
+>>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60
 			lowers((l) => {
 				const uiOf = (v: View): D.Tool["ui"] =>
 					v.kind === "none"

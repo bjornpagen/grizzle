@@ -1,16 +1,59 @@
 /**
  * `grizzle migrate new` and `grizzle plan`: each installation's committed history and its current description, sent to
  * the engine in one request with the declared authorization. migrate new writes each changed installation's next
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+ * folder, `migrations/<key>/<n>_<name>/`, whole (built beside it and renamed in), then its snapshot.json and its
+ * interface.json (or deletes interface.json when the installation exports nothing); it never rewrites an existing
+ * folder. plan prints one verdict per installation and refuses when any is breaking.
+=======
  * folder, `migrations/<key>/<n>_<name>/`, including its snapshot and any interface, by a single rename. It never rewrites a folder.
  * plan prints one verdict per installation and refuses when any is breaking.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+ * folder, `migrations/<key>/<n>_<name>/`, including its snapshot and any interface, by a single rename. It never rewrites a folder.
+ * plan prints one verdict per installation and refuses when any is breaking.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+ * folder, `migrations/<key>/<n>_<name>/`, including its snapshot and any interface, by a single rename. It never rewrites a folder.
+ * plan prints one verdict per installation and refuses when any is breaking.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ * folder, `migrations/<key>/<n>_<name>/`, including its snapshot and any interface, by a single rename. It never rewrites a folder.
+ * plan prints one verdict per installation and refuses when any is breaking.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  */
 
 import {
 	type Answer,
 	type Change,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	type NonEmpty,
+=======
 	jsonString,
 	type NonEmpty,
 	type RetireDeclaration,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	jsonString,
+	type NonEmpty,
+	type RetireDeclaration,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	jsonString,
+	type NonEmpty,
+	type RetireDeclaration,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	jsonString,
+	type NonEmpty,
+	type RetireDeclaration,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	requestLine
 } from "@bjornpagen/grizzle-engine/protocol"
 import { Array as Arr, Console, Effect, FileSystem, Path, String as Str } from "effect"
@@ -18,6 +61,74 @@ import type { ChildProcessSpawner } from "effect/process"
 import { argumentAt, type Declared } from "#cli/command.ts"
 import { isOwnedSegment } from "#cli/config.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import { Breaking, type CliError, cliError } from "#cli/errors.ts"
+import {
+	fileFault,
+	historyOf,
+	type Installation,
+	installationsOf,
+	internal,
+	refusedAt,
+	refusedLines
+} from "#cli/installations.ts"
+import type { Project } from "#cli/project.ts"
+
+type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+
+/** A committed folder's ordinal: its name's leading digits before `_`, or none for any other name. */
+const ordinalOf = (folder: string): bigint | undefined => {
+	const [digits] = Str.split("_")(folder)
+	return digits !== "" &&
+		digits !== folder &&
+		Arr.every(Arr.fromIterable(digits), (c) => c >= "0" && c <= "9")
+		? BigInt(digits)
+		: undefined
+}
+
+/**
+ * The folder an installation's next draft is written as: one past the highest ordinal of a committed folder (a
+ * directory, never a file), 1 on a fresh installation.
+ */
+const nextFolder = (
+	project: Project,
+	root: string,
+	name: string
+): Effect.Effect<string, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const dir = path.join(project.root, "migrations", root)
+		const present = yield* fs.exists(dir).pipe(Effect.mapError(fileFault(`migrations/${root}`)))
+		const entries = present
+			? yield* fs.readDirectory(dir).pipe(Effect.mapError(fileFault(`migrations/${root}`)))
+			: []
+		let highest = 0n
+		for (const e of entries) {
+			const ordinal = ordinalOf(e)
+			if (ordinal === undefined || ordinal <= highest) {
+				continue
+			}
+			const info = yield* fs
+				.stat(path.join(dir, e))
+				.pipe(Effect.mapError(fileFault(`migrations/${root}/${e}`)))
+			if (info.type === "Directory") {
+				highest = ordinal
+			}
+		}
+		return `${highest + 1n}_${name}`
+	})
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import {
 	ArgumentsMalformed,
 	Breaking,
@@ -40,6 +151,16 @@ import { loadStep, type StepArgument } from "#cli/step.ts"
 
 type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** Fails with what an answer other than the one asked for means: the author's refusals, or the engine's fault. */
 const otherAnswer = (
 	project: Project,
@@ -74,6 +195,27 @@ const sameRoots = (
 	answered.length === installations.length &&
 	Arr.every(answered, (m, i) => m.root === installations[i]?.root)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+/**
+ * Writes one installation's draft: everything cleared under hidden names beside where it goes, then renamed in. A fresh
+ * installation's whole directory (folder, snapshot, interface record) is one rename; an installed one's folder is
+ * renamed in, then its snapshot, then its interface record (written, or deleted when it exports nothing).
+ */
+const commit = (
+	project: Project,
+	root: string,
+	folder: string,
+	fresh: boolean,
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** Each draft names the successor of its own installation. */
 export const nextFolder = (i: Installation, name: string) => `${i.folders.length + 1}_${name}`
 
@@ -83,11 +225,40 @@ export const verifyFolder = (
 	root: string,
 	folder: string,
 	ordinal: number,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	change: Extract<Change, { readonly kind: "folder" }>
 ): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+		const migrations = path.join(project.root, "migrations")
+		const dir = path.join(migrations, root)
+		const pending = path.join(fresh ? migrations : dir, `.${fresh ? root : folder}.grizzle-write`)
+		const cleared = (p: string): Effect.Effect<void, CliError> =>
+			fs.remove(p, { recursive: true, force: true }).pipe(Effect.mapError(fileFault(p)))
+		yield* cleared(pending)
+		const folderIn = fresh ? path.join(pending, folder) : pending
+		yield* fs.makeDirectory(folderIn, { recursive: true }).pipe(Effect.mapError(fileFault(pending)))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		if (!Arr.every(change.files, (f) => isOwnedSegment(f.path) && Str.endsWith(".sql")(f.path))) {
 			return yield* internal(
 				`the engine answered a folder file of ${root} that is no plain SQL file name`
@@ -121,11 +292,65 @@ export const commit = (
 		const folderIn = yield* fs
 			.makeTempDirectoryScoped({ directory: dir, prefix: ".grizzle-" })
 			.pipe(Effect.mapError(fileFault(dir)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		for (const f of change.files) {
 			yield* fs
 				.writeFileString(path.join(folderIn, f.path), f.text)
 				.pipe(Effect.mapError(fileFault(f.path)))
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+		if (fresh) {
+			yield* fs
+				.writeFileString(path.join(pending, "snapshot.json"), change.snapshot)
+				.pipe(Effect.mapError(fileFault(pending)))
+			if (change.interface.kind === "exports") {
+				yield* fs
+					.writeFileString(path.join(pending, "interface.json"), change.interface.record)
+					.pipe(Effect.mapError(fileFault(pending)))
+			}
+			yield* fs.rename(pending, dir).pipe(Effect.mapError(fileFault(`migrations/${root}`)))
+			return
+		}
+		const snapshotPending = path.join(dir, ".snapshot.json.grizzle-write")
+		yield* fs
+			.writeFileString(snapshotPending, change.snapshot)
+			.pipe(Effect.mapError(fileFault(snapshotPending)))
+		const record = path.join(dir, "interface.json")
+		const recordPending = path.join(dir, ".interface.json.grizzle-write")
+		if (change.interface.kind === "exports") {
+			yield* fs
+				.writeFileString(recordPending, change.interface.record)
+				.pipe(Effect.mapError(fileFault(recordPending)))
+		}
+		yield* fs
+			.rename(pending, path.join(dir, folder))
+			.pipe(Effect.mapError(fileFault(`migrations/${root}/${folder}`)))
+		yield* fs
+			.rename(snapshotPending, path.join(dir, "snapshot.json"))
+			.pipe(Effect.mapError(fileFault(snapshotPending)))
+		yield* change.interface.kind === "exports"
+			? fs.rename(recordPending, record).pipe(Effect.mapError(fileFault(recordPending)))
+			: fs.remove(record, { force: true }).pipe(Effect.mapError(fileFault(record)))
+	})
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		yield* fs
 			.writeFileString(path.join(folderIn, "snapshot.json"), change.snapshot)
 			.pipe(Effect.mapError(fileFault(folderIn)))
@@ -176,12 +401,45 @@ const retirementOf = (project: Project, root: string): RetireDeclaration => {
 		? { kind: "predecessor", ordinal: declared.value.ordinal }
 		: { kind: "none" }
 }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** `grizzle migrate new`: drafts each changed installation's next folder; an unchanged one writes nothing. */
 export const migrateNew = (
 	project: Project,
 	engine: Engine,
 	name: string,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	declared: Declared
+): Effect.Effect<void, CliError, Services> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const installations = yield* installationsOf(project)
+		const drafted = yield* Effect.forEach(installations, (i) =>
+			Effect.all({
+				history: historyOf(project, i.root),
+				folder: nextFolder(project, i.root, name)
+			}).pipe(Effect.map((d) => ({ input: i.text, history: d.history, folder: d.folder })))
+		)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	declared: Declared,
 	steps: ReadonlyArray<StepArgument>
 ): Effect.Effect<void, CliError, Services> =>
@@ -210,6 +468,16 @@ export const migrateNew = (
 				(l) => l.step
 			)
 		}))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const request = requestLine({
 			kind: "migrateNew",
 			installations: drafted,
@@ -225,21 +493,87 @@ export const migrateNew = (
 		const changed: Array<{
 			readonly root: string
 			readonly folder: string
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			readonly fresh: boolean
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			readonly change: Extract<Change, { readonly kind: "folder" }>
 		}> = []
 		for (const [m, d] of Arr.zip(answer.migrations, drafted)) {
 			if (m.change.kind === "unchanged") {
 				continue
 			}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			if (!Arr.every(m.change.files, (f) => isOwnedSegment(f.path))) {
+				return yield* internal(
+					`the engine answered a folder file of ${m.root} that is no plain path segment`
+				)
+			}
+			const target = `migrations/${m.root}/${d.folder}`
+			const exists = yield* fs
+				.exists(path.join(project.root, target))
+				.pipe(Effect.mapError(fileFault(target)))
+			if (exists) {
+				return yield* refusedAt(target, "GZ0907 the folder exists: a draft never rewrites a folder")
+			}
+			changed.push({
+				root: m.root,
+				folder: d.folder,
+				fresh: d.history.kind === "fresh",
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			yield* verifyFolder(project, m.root, d.folder, d.ordinal, m.change)
 			changed.push({
 				root: m.root,
 				folder: d.folder,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				change: m.change
 			})
 		}
 		for (const c of changed) {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			yield* commit(project, c.root, c.folder, c.fresh, c.change)
+=======
 			yield* commit(project, c.root, c.folder, c.change)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			yield* commit(project, c.root, c.folder, c.change)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			yield* commit(project, c.root, c.folder, c.change)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			yield* commit(project, c.root, c.folder, c.change)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			yield* Console.log(`migrations/${c.root}/${c.folder}`)
 		}
 	})
@@ -252,6 +586,23 @@ export const plan = (
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+		const planned = yield* Effect.forEach(installations, (i) =>
+			Effect.map(historyOf(project, i.root), (history) => ({ input: i.text, history }))
+		)
+		const request = requestLine({
+			kind: "plan",
+			installations: planned,
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const planned = yield* installedOf(project, installations)
 		yield* strayRetirement(project, installations)
 		const request = requestLine({
@@ -260,6 +611,16 @@ export const plan = (
 				installed: p,
 				retirePredecessor: retirementOf(project, i.root)
 			})),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			authorization: declared.authorization
 		})
 		const answer = yield* exchange(engine, request)

@@ -61,7 +61,19 @@ data LockMode = Unlocked | KeyShare | Share | NoKeyUpdate | Update
 public export
 record ScanPredicate (0 r : Roster) where
   constructor MkScanPredicate
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  predicate : (Spell r)
+=======
   predicate : PredSpell r
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  predicate : PredSpell r
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  predicate : PredSpell r
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| One relation occurrence of a statement of the chosen plan.
 public export
@@ -73,6 +85,19 @@ record Occurrence {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) wher
   lock : LockMode
   atScan : List (ScanPredicate r)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+||| One parameter a statement's text binds, in its $n order: a scalar parameter, or one field of a relation parameter
+||| (each field is one array, unnested together), or a column a split read returned. A claim is never a parameter:
+||| the caller would supply it; a statement reads it through its claim accessor (the statement spelling's), from the
+||| one claims value its call holds.
+public export
+data StmtParam : (0 r : Roster) -> Type where
+  ScalarArg : (param : String) -> (ScalarTy r) -> (StmtParam r)
+  RowsField : (param : String) -> (field : (Attribute r)) -> (StmtParam r)
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| One parameter a statement's text binds, in its $n order: a scalar parameter, a relation parameter (one array of its
 ||| heading's row type, ROW-ABI: a write's arity is its inputs', never its fields'), or a column a split read returned. A claim is never a parameter:
 ||| the caller would supply it; a statement reads it through its claim accessor (the statement spelling's), from the
@@ -91,6 +116,10 @@ data StmtParam : (0 r : Roster) -> Type where
   ||| keys' (its caller passes the key columns it gathered), its kernels' captured rows' (internals to internals, no
   ||| caller's input).
   ColumnOf : (rows : MaintainedRows) -> (column : (Attribute r)) -> (StmtParam r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   SplitColumn : (splitRead : Nat) -> (column : (Attribute r)) -> (StmtParam r)
   ||| One column of the tuples the write's change of `relation` added (Logical.Rel's RowsAdded): an array the write
   ||| function fills as that change's statement returns its rows, read by every statement after it.
@@ -117,13 +146,11 @@ data WriteArity = OneRowWritten | InKeyOrder (List1 SqlIdent)
 public export
 data Arbiter = OnPrimaryKey | OnUnique ConstraintRef (List1 SqlIdent)
 
-||| What a probe's refusal says was violated: a constraint of the catalogue, a unique index of the catalogue (by the constraint it
-||| stands for: a write meeting it refused 23505 under its own identity, beside any other refusal its constraint has), a write's guard (by its write program),
+||| What a probe's refusal says was violated: a constraint of the catalogue, a write's guard (by its write program),
 ||| or a computed attribute's check of a submitted value (by its relation and attribute).
 public export
 data Violated : Type where
   ViolatesConstraint : ConstraintRef -> Violated
-  ViolatesUnique : ConstraintRef -> Violated
   ViolatesGuard : (write : QualName) -> Violated
   ViolatesComputed : (relation : QualName) -> (attribute : UserName) -> Violated
 
@@ -188,12 +215,31 @@ record KeyedRefusals where
   missing : Violation
   twice : Violation
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+||| What a change's statement does to its relation: an insert's input checks each run before it.
+public export
+data WriteAccess : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat -> Type where
+  InsertRows : WriteArity -> Arbiter -> ConflictRead {r} plan ar -> List (InputCheck {r} plan ar) -> WriteAccess {r} plan ar
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| What a change's statement does to its relation: an insert's input checks each run before it, and the labels of the
 ||| columns it answers per added row (`added`: every column of the relation's heading, in its order, where a read-back
 ||| reads the tuples it adds; none else), which the write function captures.
 public export
 data WriteAccess : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat -> Type where
   InsertRows : WriteArity -> Arbiter -> ConflictRead {r} plan ar -> List (InputCheck {r} plan ar) -> (added : List SqlIdent) -> WriteAccess {r} plan ar
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| An update or a delete by key, one statement (Plan.Catalogue.planKeyed): its rows each a submitted key no stored row
   ||| held (reason 1) or one submitted twice (reason 2), in (reason, key) order; the lowering refuses the call on any,
   ||| by the refusal of its reason (KeyedRefusals).
@@ -228,10 +274,6 @@ data PlannedStmt : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat
   ||| every change of the write and before its commit-time probes, over the keys one of its changes reaches: the stored
   ||| table's rows at those keys set equal to its definition's there.
   MaintainCall : (relation : QualName) -> Stmt {r} plan ar -> PlannedStmt {r} plan ar
-  ||| A check of an insert's rows against one unique index of its relation beside its primary key, run after every
-  ||| statement: the inserted rows the index skipped (its insert skips any conflict), each a row its index already holds
-  ||| under another primary key, refusing the call 23505 under the index's name with their keys.
-  UniqueCheck : (change : Nat) -> NativeProbe {r} UniqueViolation plan ar -> PlannedStmt {r} plan ar
 
 ||| A split read: the stored rows a change writes from, read by their own statement (Analysis.Catalogue's SplitRead,
 ||| numbered in change order), before the write's lock statement where its lock point is late and right after it

@@ -1,6 +1,19 @@
 /** What qti.test.ts reads: the QTI database's first end-to-end program (Timeback's modulePathsOf), restated in v2's schema API. */
 
 import * as g from "@bjornpagen/grizzle-schema"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import type { RelationParam } from "@bjornpagen/grizzle-schema"
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
 import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
@@ -102,12 +115,38 @@ export const theQueryReadsItsRelationParameter = Effect.sync(() => {
 })
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+ * The relation-parameter programs the builder can state over one relation R(k), each with the refusal codes the writer
+ * must give it, in order ([] for a legal one): legal reads (one atom, a self-join, an atomOn filter, a nested rule's
+ * read) and each misstatement (a name twice, beside a scalar or a page parameter, an empty heading alone, twice or in a
+ * derived relation, a parameter in a derived relation, another program's handle, a filter on an attribute the heading
+ * lacks).
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * The relation-parameter programs the builder can state over one relation R(k, v), each with the refusal codes the
  * writer must give it, in order ([] for a legal one): legal reads (one atom, a self-join, a join on another attribute,
  * a nested relation's read, a heading changed after it is declared, one parameter two changes write) and each
  * misstatement (an empty heading, another program's parameter read by a rule, by a derived relation or written by a
  * change, a binding on an attribute the heading lacks). A parameter declared twice, beside a scalar or page parameter
  * of its name, or in a derived relation is no value of the builder's types (a program's parameters are one record).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  */
 export const relationParamCases = [
 	"read once",
@@ -115,12 +154,42 @@ export const relationParamCases = [
 	"read through a filter",
 	"read in a nested rule",
 	"its heading changed after it is declared",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	"declared twice",
+	"named like a scalar parameter",
+	"named like a page parameter",
+	"of an empty heading",
+	"of an empty heading, declared twice",
+	"in a derived relation",
+	"of an empty heading in a derived relation",
+	"read by another program",
+	"filtered on an attribute it lacks"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	"of an empty heading",
 	"read by another program",
 	"read by a derived relation",
 	"filtered on an attribute it lacks",
 	"one handle written by two changes",
 	"another program's handle written by a change"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ] as const
 type RelationParamCase = (typeof relationParamCases)[number]
 
@@ -130,6 +199,132 @@ const expectedCodes: Readonly<Record<RelationParamCase, ReadonlyArray<string>>> 
 	"read through a filter": [],
 	"read in a nested rule": [],
 	"its heading changed after it is declared": [],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	"declared twice": ["GZ0104"],
+	"named like a scalar parameter": ["GZ0104"],
+	"named like a page parameter": ["GZ0104"],
+	"of an empty heading": ["GZ0101"],
+	"of an empty heading, declared twice": ["GZ0101", "GZ0104"],
+	"in a derived relation": ["GZ0102"],
+	"of an empty heading in a derived relation": ["GZ0101", "GZ0102"],
+	"read by another program": ["GZ0103"],
+	"filtered on an attribute it lacks": ["GZ0103"]
+}
+
+/** The case's layer: R(k) and the programs the case states. */
+const exportsOf = (c: RelationParamCase): Record<string, unknown> => {
+	const L = g.schema("L")
+	const R = L.relation("R", { k: g.sha256, v: g.sha256 }, ["k"])
+	const keys = { k: g.sha256 }
+	const one = (body: Parameters<typeof L.query>[1]) => ({ L, R, q: L.query("q", body) })
+	switch (c) {
+		case "read once":
+			return one((q) => ({ k: q.atom(q.relationParam("p", keys)).k }))
+		case "read twice (a self-join)":
+			return one((q) => {
+				const p = q.relationParam("p", keys)
+				const a = q.atom(p)
+				const b = q.atomOn(p, (f) => f.on("k", a.k))
+				return { a: a.k, b: b.k }
+			})
+		case "read through a filter":
+			return one((q) => {
+				const r = q.atom(R)
+				return { k: q.atomOn(q.relationParam("p", keys), (f) => f.on("k", r.v)).k }
+			})
+		case "read in a nested rule":
+			return one((q) => {
+				const p = q.relationParam("p", keys)
+				const r = q.atom(R)
+				q.nest("ps", "many", (c, outer) => ({ k: c.atomOn(p, (f) => f.on("k", outer("v"))).k }))
+				return { k: r.k }
+			})
+		case "its heading changed after it is declared":
+			return one((q) => {
+				const h: Record<string, typeof g.sha256> = { k: g.sha256 }
+				const p = q.relationParam("p", h)
+				h["x"] = g.sha256
+				Reflect.deleteProperty(h, "k")
+				return { k: q.atom(p)["k"] ?? assert.fail("the declared attribute k") }
+			})
+		case "declared twice":
+			return one((q) => {
+				const a = q.atom(q.relationParam("p", keys))
+				const b = q.atom(q.relationParam("p", { v: g.sha256 }))
+				return { a: a.k, b: b.v }
+			})
+		case "named like a scalar parameter":
+			return one((q) => {
+				const a = q.atom(q.relationParam("p", keys))
+				q.select(g.eq(a.k, q.param("p", g.sha256)))
+				return { k: a.k }
+			})
+		case "named like a page parameter":
+			return one((q) => {
+				const a = q.atom(q.relationParam("p", keys))
+				q.orderBy("k", "asc")
+				q.takeParam("p")
+				return { k: a.k }
+			})
+		case "of an empty heading":
+			return one((q) => {
+				q.atom(q.relationParam("p", {}))
+				return { k: q.atom(R).k }
+			})
+		case "of an empty heading, declared twice":
+			return one((q) => {
+				const a = q.atom(q.relationParam("p", keys))
+				q.atom(q.relationParam("p", {}))
+				return { k: a.k }
+			})
+		case "in a derived relation":
+			return {
+				L,
+				R,
+				d: L.derived("D", keys, ["k"], (q) => ({ k: q.atom(q.relationParam("p", keys)).k }))
+			}
+		case "of an empty heading in a derived relation":
+			return {
+				L,
+				R,
+				d: L.derived("D", keys, ["k"], (q) => {
+					q.atom(q.relationParam("p", {}))
+					return { k: q.atom(R).k }
+				})
+			}
+		case "read by another program": {
+			const leaked: Array<RelationParam<typeof keys>> = []
+			return {
+				L,
+				R,
+				q1: L.query("q1", (q) => {
+					const p = q.relationParam("p", keys)
+					leaked.push(p)
+					return { k: q.atom(p).k }
+				}),
+				q2: L.query("q2", (q) => ({
+					k: q.atom(Option.getOrElse(Arr.head(leaked), () => assert.fail("q1's parameter"))).k
+				}))
+			}
+		}
+		case "filtered on an attribute it lacks":
+			return one((q) => {
+				const r = q.atom(R)
+				const wide: Record<string, typeof g.sha256> = { k: g.sha256 }
+				return {
+					k: q.atomOn(q.relationParam("p", wide), (f) => f.on("v", r.v))["k"] ?? assert.fail("k")
+				}
+			})
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	"of an empty heading": ["GZ0101"],
 	"read by another program": ["GZ0103"],
 	"read by a derived relation": ["GZ0103"],
@@ -308,6 +503,16 @@ const exportsOf = (c: RelationParamCase): Record<string, unknown> => {
 				)
 			}
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	}
 }
 
@@ -360,6 +565,17 @@ export const theWriterChecks = (c: RelationParamCase) =>
 				assert.fail("one installation")
 			)
 			for (const schema of input.description.schemas) {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				for (const program of schema.updatePrograms) {
 					assert.deepEqual(
 						program.params,
@@ -389,6 +605,16 @@ export const theWriterChecks = (c: RelationParamCase) =>
 						"each change writes the one declared p"
 					)
 				}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				for (const query of schema.queries) {
 					const relationParams = Arr.filter(query.params, (p) => p.type.kind === "relation")
 					assert.deepEqual(

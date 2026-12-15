@@ -10,8 +10,17 @@
  *    drafts and migrates: the kept generation's reads are the new one's;
  * 2. Cal renaming its import while its login stays bound (the committed contract kept beside the new one) drafts and
  *    migrates: the barrier view the kept generation reads by is the one the next generation installs, unchanged;
+<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714
+<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
  * 3. that view still serves Item's rows, and the statement the client generated before the rename sends, run as the
  *    visitor's read role, answers them still.
+=======
+ * 3. that view still serves Item's rows.
+>>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
+=======
+ * 3. that view still serves Item's rows, and the statement the client generated before the rename sends, run as the
+ *    visitor's read role, answers them still.
+>>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8
  *
  * Oracle: the specification, Migrate.Coordinated's retained reads and content-named barrier views (BULLDOG
  * alias-45c3028452).
@@ -20,11 +29,25 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { finite } from "@bjornpagen/testing/gen"
+<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714
+<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
 import * as Pg from "pg"
+=======
+import { property } from "@bjornpagen/testing/property"
+import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
+>>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
+=======
+import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
+import { property } from "@bjornpagen/testing/property"
+import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
+import * as Pg from "pg"
+>>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8
 import { asSuperuser, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
@@ -100,6 +123,8 @@ export const visitor = g.principal("visitor", Cal, [], [titled], [], [], [], [],
 export const ${login} = g.loginRole("${login}", Cal, [visitor], 4, ${String(millis)})
 `
 
+<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714
+<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 /** The statement a generated client module (`*.g.js`) sends that reads Cal's imports schema, as its text. */
 const clientStatement = (js: string): string => {
 	const before = Option.map(Str.indexOf("__grizzle__Cal__imports")(js), (at) =>
@@ -117,6 +142,24 @@ const clientStatement = (js: string): string => {
 	return Arr.join(chars, "")
 }
 
+=======
+>>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
+=======
+/** The statement a generated client module (`*.g.js`) sends that reads Cal's imports schema, as its text. */
+const clientStatement = (js: string): string => {
+	const at = js.indexOf("__grizzle__Cal__imports")
+	const start = js.lastIndexOf('"SELECT', at)
+	const chars: Array<string> = []
+	for (let i = start + 1; i < js.length && js[i] !== '"'; i += 1) {
+		const c = js[i] === "\\" ? js[(i += 1)] : js[i]
+		chars.push(c ?? "")
+	}
+	return at < 0 || start < 0
+		? assert.fail("no generated statement reads Cal's imports")
+		: Arr.join(chars, "")
+}
+
+>>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8
 const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
@@ -152,9 +195,18 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			const before = yield* views
 			assert.equal(before.length, 1, `Cal's one barrier view: ${Arr.join(before, ", ")}`)
+<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714
+<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 			const previousClient = clientStatement(
 				yield* fs.readFileString(`${dir}/consumer.schema.g.js`)
 			)
+=======
+>>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
+=======
+			const previousClient = clientStatement(
+				yield* fs.readFileString(`${dir}/consumer.schema.g.js`)
+			)
+>>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8
 			yield* at("Area", "visitor_app", 12_000)
 			yield* ok(["generate", "grizzle.config.ts"])
 			yield* ok(["migrate", "new", "grizzle.config.ts", "rename"])
@@ -168,6 +220,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				`SELECT title FROM ${before[0] ?? ""} WHERE id = 1`
 			)
 			assert.deepEqual(read, ["7"], "Item's rows read by the kept barrier view")
+<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714
+<<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
+=======
+>>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8
 			const previous = yield* Effect.acquireUseRelease(
 				Effect.promise(() => {
 					const client = new Pg.Client({
@@ -198,6 +254,11 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				["1|7"],
 				`the statement the client generated before the rename, run as the visitor, still answers: ${previousClient}`
 			)
+<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714
+=======
+>>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
+=======
+>>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8
 		})
 	)
 

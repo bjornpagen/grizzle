@@ -55,6 +55,21 @@ position = "{\"attribute\":\"position\",\"kind\":\"row\"}"
 fixed : String -> String -> String
 fixed p s = "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"fixed\",\"precision\":" ++ p ++ ",\"scale\":" ++ s ++ "}}"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+-- prior-sub with `position` of numeric(4, 2) and `prior` of `priorType` computed as `expr`.
+numericSeq : String -> String -> String -> String
+numericSeq priorType expr text =
+  replaceFirst "{\"name\":\"position\",\"type\":{\"kind\":\"natural\"}" ("{\"name\":\"position\",\"type\":" ++ fixed "4" "2")
+    (replaceFirst "{\"name\":\"prior\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"expr\":{\"args\":[{\"attribute\":\"position\",\"kind\":\"row\"},{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"1\",\"type\":{\"kind\":\"natural\"}}}],\"fn\":\"sub\",\"kind\":\"compute\"}"
+      ("{\"name\":\"prior\",\"type\":" ++ priorType ++ ",\"writing\":{\"expr\":" ++ expr) text)
+
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- prior-sub with `position` of `positionType` and `prior` of `priorType` computed as `expr`.
 typedSeq : String -> String -> String -> String -> String
 typedSeq positionType priorType expr text =
@@ -77,6 +92,13 @@ rangeOver endpoint = "{\"endpoint\":" ++ endpoint ++ ",\"kind\":\"range\"}"
 boundOf : String -> String
 boundOf fn = "{\"args\":[" ++ position ++ "],\"fn\":\"" ++ fn ++ "\",\"kind\":\"compute\"}"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- `fn` of position and `other`.
 numericOf : String -> String -> String
 numericOf fn other = "{\"args\":[" ++ position ++ "," ++ other ++ "],\"fn\":\"" ++ fn ++ "\",\"kind\":\"compute\"}"
@@ -95,13 +117,39 @@ main = do
     | Left e => do putStrLn ("FAIL computed/prior-sub.desc is unreadable: " ++ show e); exitFailure
   Right stretch <- readFile "computed/stretch.desc"
     | Left e => do putStrLn ("FAIL computed/stretch.desc is unreadable: " ++ show e); exitFailure
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+  Right ranged <- readFile "../../lower/test/fixtures/range-of.desc"
+    | Left e => do putStrLn ("FAIL range-of.desc is unreadable: " ++ show e); exitFailure
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let minus = \n => "{\"args\":[" ++ position ++ "," ++ natural n ++ "],\"fn\":\"sub\",\"kind\":\"compute\"}"
       condOf = \p, t, f => "{\"kind\":\"cond\",\"pred\":" ++ p ++ ",\"whenFalse\":" ++ f ++ ",\"whenTrue\":" ++ t ++ "}"
       between = \x, lo, hi => "{\"arg\":" ++ x ++ ",\"high\":" ++ hi ++ ",\"kind\":\"between\",\"low\":" ++ lo ++ "}"
       cmp = \l, op, r => "{\"kind\":\"compare\",\"left\":" ++ l ++ ",\"op\":\"" ++ op ++ "\",\"right\":" ++ r ++ "}"
       theCond = condOf (cmp position "eq" (natural "0")) (natural "0") (minus "1")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+      castAt = \a => "{\"arg\":{\"atom\":0,\"attribute\":\"" ++ a ++ "\",\"kind\":\"attribute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}}"
+      guardOf = \l, op, r => "\"selection\":[" ++ cmp (castAt l) op (castAt r) ++ "]"
+      theGuard = guardOf "at" "lt" "end"
+      int8Lit = \t => "{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"" ++ t ++ "\",\"type\":{\"kind\":\"int8\"}}}"
+      cases =
+        [ ("rangeOf(at, end) where the selection states lt(cast(int8, at), cast(int8, end)), and rangeOf(at, at + 1): admitted",
+            (answer pg) (trim ranged), "admitted")
+        , ("rangeOf(at, end) where no guard states at below end may be empty: refused GZ0520, never a range of no value",
+            (answer pg) (replaceFirst theGuard "\"selection\":[]" (trim ranged)), "GZ0520")
+        , ("le(at, end) leaves at = end, the empty range [at, at): refused GZ0520",
+            (answer pg) (replaceFirst theGuard (guardOf "at" "le" "end") (trim ranged)), "GZ0520")
+        , ("lt(end, at) states the other order: refused GZ0520",
+            (answer pg) (replaceFirst theGuard (guardOf "end" "lt" "at") (trim ranged)), "GZ0520")
+        , ("gt(end, at) states at below end as lt(at, end) does: admitted",
+            (answer pg) (replaceFirst theGuard (guardOf "end" "gt" "at") (trim ranged)), "admitted")
+        , ("rangeOf(at, at + 0) is empty: refused GZ0520",
+            (answer pg) (replaceFirst (int8Lit "1") (int8Lit "0") (trim ranged)), "GZ0520")
+        , ("position - 1 where position is not 0 is a natural: cond(position = 0, 0, position - 1) is admitted",
+=======
       cases =
         [ ("position - 1 where position is not 0 is a natural: cond(position = 0, 0, position - 1) is admitted",
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             (answer pg) (trim cond), "admitted")
         , ("position - 1 unguarded may be -1: refused GZ0205, not admitted", (answer pg) (trim sub), "GZ0205")
         , ("position - 2 where position is not 0 may be -1 (position 1): refused at the arm, never an internal error",
@@ -135,6 +183,15 @@ main = do
         , ("the same span of Moments with no check: to - from may leave int8, refused GZ0520",
             oneCode ((answer pg) (replaceFirst "\"check\":{\"kind\":\"check\",\"predicate\":{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"253402300800000000\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}}" "\"check\":{\"kind\":\"none\"}" (trim stretch))), "GZ0520")
         , ("a guard wider than numeric(20, 0) holds proves no cast of the sum into it, refused GZ0520",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+            oneCode ((answer pg) (replaceFirst "\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"10000000000000000000\"" "\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"100000000000000000000\"" (trim stretch))), "GZ0520") ]
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             oneCode ((answer pg) (replaceFirst "\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"10000000000000000000\"" "\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"100000000000000000000\"" (trim stretch))), "GZ0520")
         , ("upper of a range is a value (every range is bounded and non-empty): Blueprint's PartStretch, admitted",
             (answer pg) (typedSeq (rangeOver "{\"kind\":\"int8\"}") "{\"kind\":\"int8\"}" (boundOf "upper") (trim sub)), "admitted")
@@ -146,6 +203,13 @@ main = do
             (answer pg) (typedSeq "{\"kind\":\"natural\"}" "{\"kind\":\"natural\"}" (clampedPrior "greatest") (trim sub)), "admitted")
         , ("negative control: least(position - 1, 0) may be -1 (position 0), so its cast to a natural is refused GZ0520",
             (answer pg) (typedSeq "{\"kind\":\"natural\"}" "{\"kind\":\"natural\"}" (clampedPrior "least") (trim sub)), "GZ0520") ]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))

@@ -5,11 +5,34 @@ import type {
 	ComputeFn,
 	Expr,
 	NonEmpty,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	PatternFlag,
+	Refinement,
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	MatchFlag,
 	PatternFlag,
 	Refinement,
 	RelationExpr,
 	RowsArgument,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	Source,
 	SumArm,
 	SumType,
@@ -17,7 +40,23 @@ import type {
 	Value
 } from "@bjornpagen/grizzle-schema/desc"
 import { computeFns } from "@bjornpagen/grizzle-schema/desc"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import { Array as Arr, Option, Order, Record, String as Str } from "effect"
+=======
 import { Array as Arr, Option, Order, Record, Result, String as Str } from "effect"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import { Array as Arr, Option, Order, Record, Result, String as Str } from "effect"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { Array as Arr, Option, Order, Record, Result, String as Str } from "effect"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { Array as Arr, Option, Order, Record, Result, String as Str } from "effect"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import {
 	approximate,
 	at,
@@ -32,7 +71,23 @@ import {
 	textAt,
 	textsAt
 } from "#oracle/import/read.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import { isArray, isNumber, isObject, type Json } from "#oracle/json.ts"
+=======
 import { isArray, isNumber, isObject, type Json, jsonArray, jsonObject } from "#oracle/json.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import { isArray, isNumber, isObject, type Json, jsonArray, jsonObject } from "#oracle/json.ts"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { isArray, isNumber, isObject, type Json, jsonArray, jsonObject } from "#oracle/json.ts"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { isArray, isNumber, isObject, type Json, jsonArray, jsonObject } from "#oracle/json.ts"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /**
  * The named types the import meets inline in v1's field descriptors (v1 states a domain and a variant where it is
@@ -44,6 +99,14 @@ export interface Named {
 	readonly sums: Map<string, SumType>
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * What v1's `value` leaf names where a term is read: the checked value itself (a refinement's, the one context that
  * holds it), or one arm's fields, where v1 states an arm's check over the whole value and reads its fields by
@@ -56,10 +119,34 @@ export type ValueLeaf =
 /** The checked value, where v1's `value` names it. */
 export const checkedValue: ValueLeaf = { kind: "checked" }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** What a term's leaves read: each rule variable's v2 term (an atom's attribute), by its v1 id. */
 export interface Leaves {
 	readonly named: Named
 	readonly vars: ReadonlyMap<string, Expr>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	/** The parameters a clocked program binds to the database's clock, each read as the transaction's timestamp. */
+	readonly clock: ReadonlySet<string>
+	/** How an inline query this term reads (a semijoin's or an antijoin's source) is carried. */
+	readonly lifts: Lifts
+}
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/** The parameters a clocked program binds to the database's clock, each by its resolution (Clock). */
 	readonly clock: Clock
 	/** How an inline query this term reads (a semijoin's or an antijoin's source) is carried. */
@@ -70,12 +157,28 @@ export interface Leaves {
 	 * A v1 rows value (`{kind: "rows", query, bind}`) as Desc's: the bound query's rules, each of its relation
 	 * parameters read as the reader's it is bound to (`renames`), or the construct that cannot be carried.
 	 */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+	readonly rows: (query: Json, renames: ReadonlyMap<string, string>) => Result.Result<RelationExpr, string>
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	readonly rows: (
 		query: Json,
 		renames: ReadonlyMap<string, string>
 	) => Result.Result<RelationExpr, string>
 	/** What v1's `value` leaf names here. */
 	readonly value: ValueLeaf
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 }
 
 /** Where no rows value can be carried: a term outside any rule. */
@@ -93,9 +196,25 @@ export const renamedParams = (node: Json, renames: ReadonlyMap<string, string>):
 	const renamed = kindOf(node) === "param" ? renames.get(textAt(node, "name")) : undefined
 	return jsonObject(
 		Arr.map(Arr.fromIterable(node.members), ([key, value]): readonly [string, Json] =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+			key === "name" && renamed !== undefined ? [key, renamed] : [key, renamedParams(value, renames)]
+=======
 			key === "name" && renamed !== undefined
 				? [key, renamed]
 				: [key, renamedParams(value, renames)]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			key === "name" && renamed !== undefined
+				? [key, renamed]
+				: [key, renamedParams(value, renames)]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			key === "name" && renamed !== undefined
+				? [key, renamed]
+				: [key, renamedParams(value, renames)]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		)
 	)
 }
@@ -117,6 +236,16 @@ const epochOf: { readonly [R in ClockResolution]: "epochMicros" | "epochMillis" 
  */
 export type Clock = ReadonlyMap<string, ClockResolution>
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * How an inline query is carried: with no parameter bound, as a derived relation of its own (`relation`); with
  * parameters bound, as a query of its own its reader binds (`query`). Each gives the declaration's name, or none where
@@ -124,6 +253,18 @@ export type Clock = ReadonlyMap<string, ClockResolution>
  */
 export interface Lifts {
 	readonly relation: (query: Json) => Option.Option<string>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	readonly query: (query: Json) => Option.Option<string>
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	readonly query: (query: Json) => Option.Option<LiftedQuery>
 }
 
@@ -134,6 +275,16 @@ export interface Lifts {
 export interface LiftedQuery {
 	readonly name: string
 	readonly gates: ReadonlyArray<Expr>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 }
 
 /** Where no inline query can be carried: a term outside any rule (a check, a computed attribute, a side). */
@@ -168,6 +319,17 @@ const flagsOf = (g: Gather, flags: string): ReadonlyArray<PatternFlag> => {
 	return Arr.contains(stated, "s") ? ["s", "u"] : ["u"]
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * A caller pattern's flags as v2 states them: `i` and `s` where v1 states them; `u` dropped, a pattern reading code
  * points always (PostgreSQL's ARE in a UTF-8 database); another flag is a gap.
@@ -182,6 +344,16 @@ const matchFlagsOf = (g: Gather, flags: string): ReadonlyArray<MatchFlag> => {
 	return Arr.filter(["i", "s"] as const, (f) => Arr.contains(stated, f))
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** The v2 type of a v1 field descriptor, declaring each refinement and sum it names in `named`. */
 export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 	switch (kindOf(desc)) {
@@ -199,6 +371,17 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 					scale: Number(numberText(at(desc, "scale")))
 				}
 			}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "computedNumeric": {
 			/** A bound of d integer digits and s fraction digits holds every value unrounded in numeric(d + s, s). */
 			const bound = at(desc, "bound")
@@ -217,6 +400,16 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 			}
 			return { kind: "numeric", precision: { kind: "fixed", precision, scale } }
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "exact":
 			switch (textAt(desc, "carrier")) {
 				case "exactInteger":
@@ -231,6 +424,17 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 			return { kind: "uuid" }
 		case "bytea":
 			return { kind: "bytea", bytes: { kind: "unbounded" }, content: { kind: "opaque" } }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "refinedBytea": {
 			const refinement = at(desc, "refinement")
 			const kind = kindOf(refinement)
@@ -250,6 +454,16 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 				content: kind === "utf8" ? { kind: "utf8" } : { kind: "opaque" }
 			}
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "sha256":
 			return { kind: "sha256" }
 		case "text": {
@@ -271,7 +485,7 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 			if (!isUndefined(at(desc, "width"))) {
 				gap(g, "a range of a fixed width")
 			}
-			return { kind: "range", endpoint: typeOf(g, named, at(desc, "endpoint")), extent: "any" }
+			return { kind: "range", endpoint: typeOf(g, named, at(desc, "endpoint")) }
 		case "closedId": {
 			const only = at(desc, "only")
 			const values = isArray(only)
@@ -297,15 +511,44 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 		}
 		case "variant":
 			return sumType(g, named, desc)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 		case "callPattern":
 		case "patternParam":
 			return { kind: "pattern", flags: matchFlagsOf(g, textAt(desc, "flags")) }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		case "callPattern":
+		case "patternParam":
+			return { kind: "pattern", flags: matchFlagsOf(g, textAt(desc, "flags")) }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		case "callPattern":
+		case "patternParam":
+			return { kind: "pattern", flags: matchFlagsOf(g, textAt(desc, "flags")) }
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		case "callPattern":
+		case "patternParam":
+			return { kind: "pattern", flags: matchFlagsOf(g, textAt(desc, "flags")) }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		default:
 			gap(g, `a ${kindOf(desc)} field`)
 			return noType
 	}
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** Whether a v1 domain is over int8 by exactly `value >= 0`, natural's own predicate. */
 const isNonnegativeInt8 = (base: Json, predicate: Json): boolean => {
 	const left = at(predicate, "left")
@@ -321,6 +564,13 @@ const isNonnegativeInt8 = (base: Json, predicate: Json): boolean => {
 	)
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A domain: v1's `natural` is v2's natural; any other is a refinement of its base by its predicate. */
 const domainType = (g: Gather, named: Named, desc: Json): Type => {
 	const name = textAt(desc, "name")
@@ -328,6 +578,25 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
 		return { kind: "natural" }
 	}
 	const predicate = at(desc, "predicate")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
+=======
+	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+	const refinement: Refinement = {
+		name,
+		base: typeOf(g, named, at(desc, "base")),
+		check: isUndefined(predicate)
+			? { kind: "none" }
+			: { kind: "check", predicate: exprOf(g, leaves, predicate) }
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const leaves: Leaves = {
 		named,
 		vars: new Map(),
@@ -347,17 +616,50 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
 			isUndefined(predicate) || nonnegative
 				? { kind: "none" }
 				: { kind: "check", predicate: exprOf(g, leaves, predicate) }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	}
 	declare(g, named.refinements, refinement, "refinement")
 	return { kind: "refinement", name }
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+/** A variant: a sum, its arms in v1's order. */
+const sumType = (g: Gather, named: Named, desc: Json): Type => {
+	const name = textAt(desc, "name")
+	const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * A variant: a sum, its arms in v1's order, its tag typed by the roster v1's variant names (g.variant(name, tagEnum,
  * arms)), the enumeration whose labels are its arms' tags, so a sum's tag fills a column of that roster.
  */
 const sumType = (g: Gather, named: Named, desc: Json): Type => {
 	const name = textAt(desc, "name")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const arms = Arr.map(listAt(desc, "arms"), (arm): SumArm => ({
 		tag: textAt(arm, "handle"),
 		attributes: Arr.map(listAt(arm, "fields"), (f) => ({
@@ -366,6 +668,15 @@ const sumType = (g: Gather, named: Named, desc: Json): Type => {
 		})),
 		check: isUndefined(at(arm, "check"))
 			? { kind: "none" }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+			: { kind: "check", predicate: exprOf(g, leaves, at(arm, "check")) }
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			: {
 					kind: "check",
 					predicate: exprOf(
@@ -382,17 +693,46 @@ const sumType = (g: Gather, named: Named, desc: Json): Type => {
 						at(arm, "check")
 					)
 				}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	}))
 	if (!Arr.isReadonlyArrayNonEmpty(arms)) {
 		gap(g, `the variant ${name} of no arm`)
 		return noType
 	}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	declare(g, named.sums, { name, arms }, "sum")
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const tags = textAt(desc, "roster")
 	if (tags === "") {
 		gap(g, `the variant ${name} naming no roster of its tags`)
 		return noType
 	}
 	declare(g, named.sums, { name, tags, arms }, "sum")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	return { kind: "sum", name }
 }
 
@@ -454,10 +794,31 @@ export const valueOf = (g: Gather, literal: Json): Value => {
 		}
 		if (literal.members.has("parts") && literal.members.has("text")) {
 			const text = textAt(literal, "text")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			const special = kindOf(at(literal, "parts"))
 			if (special === "nan" || special === "infinity" || special === "-infinity") {
 				return { kind: "typed", type: { kind: "numeric", precision: { kind: "any" } }, text }
 			}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			return Str.includes(".")(text)
 				? { kind: "decimal", decimal: text }
 				: { kind: "integer", integer: text }
@@ -486,6 +847,17 @@ const bindingsOf = (g: Gather, leaves: Leaves, node: Json, key: string): Readonl
 		value: exprOf(g, leaves, value)
 	}))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * A v1 query's `bind`, as v2's query source binds it: each scalar parameter to a term (`bind`), each relation parameter
  * to one of the reader's own (`rows`, v1's `.bind({ clauses: p.clauses })`), the one-atom rule over it projecting its
@@ -550,6 +922,17 @@ export const boundArguments = (
 	})
 })
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A source a term reads (a semijoin's or an antijoin's): a relation or a relation parameter. */
 const sourceOf = (g: Gather, leaves: Leaves, source: Json): Source => {
 	switch (kindOf(source)) {
@@ -557,14 +940,56 @@ const sourceOf = (g: Gather, leaves: Leaves, source: Json): Source => {
 			const bind = entriesAt(source, "bind")
 			const bound = Arr.isReadonlyArrayNonEmpty(bind)
 			const name = bound
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+				? leaves.lifts.query(at(source, "query"))
+=======
 				? Option.map(leaves.lifts.query(at(source, "query")), (lifted) => lifted.name)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				? Option.map(leaves.lifts.query(at(source, "query")), (lifted) => lifted.name)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				? Option.map(leaves.lifts.query(at(source, "query")), (lifted) => lifted.name)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				? Option.map(leaves.lifts.query(at(source, "query")), (lifted) => lifted.name)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				: leaves.lifts.relation(at(source, "query"))
 			if (Option.isNone(name)) {
 				gap(g, "an inline query source the import cannot carry here")
 				return { kind: "self" }
 			}
 			return bound
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+				? {
+						kind: "query",
+						name: name.value,
+						bind: Arr.flatMap(bind, ([param, term]) => {
+							if (kindOf(term) === "relationParam" || kindOf(term) === "rows") {
+								gap(g, `a query bound to a ${kindOf(term)} (${param})`)
+								return []
+							}
+							return [{ name: param, value: exprOf(g, leaves, term) }]
+						})
+					}
+=======
 				? { kind: "query", name: name.value, ...boundArguments(g, leaves, bind) }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+				? { kind: "query", name: name.value, ...boundArguments(g, leaves, bind) }
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				? { kind: "query", name: name.value, ...boundArguments(g, leaves, bind) }
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				? { kind: "query", name: name.value, ...boundArguments(g, leaves, bind) }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				: { kind: "relation", name: name.value }
 		}
 		case "relation":
@@ -603,14 +1028,48 @@ export const exprOf = (g: Gather, leaves: Leaves, e: Json): Expr => {
 		case "field":
 			return { kind: "field", attribute: textAt(e, "field") }
 		case "value":
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			if (leaves.value.kind === "arm") {
 				gap(g, `the check of the arm ${leaves.value.tag} reading its whole value`)
 				return noExpr
 			}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			return { kind: "value" }
 		case "parent":
 			return { kind: "outer", attribute: textAt(e, "column") }
 		case "param":
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+			if (leaves.clock.has(textAt(e, "name"))) {
+				approximate(
+					g,
+					"a parameter bound to the database's clock read as the transaction's timestamp"
+				)
+				return { kind: "transactionTime" }
+			}
+			return { kind: "param", name: textAt(e, "name") }
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			return Option.match(Option.fromNullishOr(leaves.clock.get(textAt(e, "name"))), {
 				onNone: (): Expr => ({ kind: "param", name: textAt(e, "name") }),
 				onSome: (resolution): Expr => ({
@@ -619,6 +1078,16 @@ export const exprOf = (g: Gather, leaves: Leaves, e: Json): Expr => {
 					args: [{ kind: "transactionTime" }]
 				})
 			})
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "literal":
 			return { kind: "literal", value: valueOf(g, at(e, "value")) }
 		case "compute": {
@@ -672,9 +1141,25 @@ export const exprOf = (g: Gather, leaves: Leaves, e: Json): Expr => {
 				)
 			}
 		case "variant":
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+			return variantOp(g, leaves, e, args())
+=======
 			return leaves.value.kind === "arm" && readsArmField(leaves.value.tag, e)
 				? { kind: "field", attribute: textAt(at(e, "op"), "field") }
 				: variantOp(g, leaves, e, args())
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			return leaves.value.kind === "arm" && readsArmField(leaves.value.tag, e)
+				? { kind: "field", attribute: textAt(at(e, "op"), "field") }
+				: variantOp(g, leaves, e, args())
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			return leaves.value.kind === "arm" && readsArmField(leaves.value.tag, e)
+				? { kind: "field", attribute: textAt(at(e, "op"), "field") }
+				: variantOp(g, leaves, e, args())
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "compare": {
 			const op = textAt(e, "op")
 			if (op === "eq" || op === "ne" || op === "lt" || op === "le" || op === "gt" || op === "ge") {
@@ -783,6 +1268,14 @@ const guardOf = (g: Gather, guard: Json, subject: Expr): Expr => {
 	}
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * Whether a v1 term is a field op of the arm `tag` over its whole value: in that arm's check, the arm's field itself,
  * the one term an arm's check reads (a field op of another arm over it, or the value read whole, is a gap where its
@@ -799,6 +1292,13 @@ const readsArmField = (tag: string, e: Json): boolean => {
 	)
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A variant operation: its tag, an arm's field, or a made value; a digest has no v2 term. */
 const variantOp = (g: Gather, leaves: Leaves, e: Json, args: ReadonlyArray<Expr>): Expr => {
 	const op = at(e, "op")

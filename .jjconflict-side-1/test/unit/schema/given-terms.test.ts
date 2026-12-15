@@ -50,6 +50,30 @@ const queryOf = (c: Case) =>
 		const { i } = r.vars({ i: Item })
 		const v = given(c)
 		const read = r.atom(Item, { id: i.id, kind: i.kind, note: i.note, weight: i.weight })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+		if (c === "an untyped literal in a head") {
+			const headed: ReturnType<typeof read.project<{ readonly id: typeof i.id }>> = Reflect.apply(
+				read.project,
+				read,
+				[{ id: i.id, n: v }]
+			)
+			return headed
+		}
+		const predicate: g.Expr<g.Prim<"bool">, never> = c === "a raw constant cell"
+			? Reflect.apply(g.eq, undefined, [i.kind, v])
+			: c === "a type as a value"
+				? Reflect.apply(g.eq, undefined, [i.note, v])
+				: c === "a Decimal"
+					? Reflect.apply(g.gt, undefined, [i.weight, v])
+					: Reflect.apply(g.and, undefined, [g.gt(i.id, 0n), true])
+		return read.select(predicate).project({ id: i.id })
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		switch (c) {
 			case "an untyped literal in a head":
 				// @ts-expect-error a head's attribute is a term: an untyped value is refused by type
@@ -67,6 +91,13 @@ const queryOf = (c: Case) =>
 				// @ts-expect-error an operator takes terms: a host boolean is refused by type
 				return read.select(g.and(g.gt(i.id, 0n), true)).project({ id: i.id })
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	})
 
 export const aValueOfNoTermIsRefusedWhereItIsGiven = property.exhaust(

@@ -49,6 +49,19 @@ branch=next
 #   <usd>`) ends `stop` with chars above 0, or a non-empty combined.md whose directory's last continuation
 #   (cont-<n>, n greatest) has such a call.log;
 # - an exhausted record, a file named exhausted.md (the neon-review skill's status=exhausted: the slice stayed empty
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+#   after recovery), whose first line is `Status: exhausted` and which names the tests that cover its question, one
+#   `Covered-by: <path>` line each, at least one, every path a *.test.ts file in the commit's tree.
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 #   after recovery), whose first line is `Status: exhausted`, which states the exact question its calls asked
 #   (`Question: <text>`) and those calls (`Calls: <text>`), and which names the tests that cover that question, one
 #   `Covered-by: <path>` line each, at least one. Every path is a *.test.ts file in the commit's tree, or an Idris test
@@ -56,6 +69,16 @@ branch=next
 #   `proved`, so the Idris gate below runs or proves it on these bits: a `built` tool, an unlisted manifest, a missing
 #   path or any other file is no cover. Exhaustion is no approval: the record only names what the landing gate itself
 #   then holds, and an answered review's unaddressed findings are never waived by one.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 # A commit that touches no packages/*/src path and nothing under compiler/ (docs, tests, formatting) needs no trailer.
 research="$HOME/.cache/grizzle/research"
 # answered <call.log>: the call it records ended `stop` with an answer.
@@ -81,6 +104,21 @@ reviewed() {
 		;;
 	exhausted.md)
 		[ -f "$file" ] && [ "$(head -n 1 "$file")" = "Status: exhausted" ] || return 1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+		tests=$(sed -n 's/^Covered-by: *//p' "$file")
+		[ -n "$tests" ] || return 1
+		while IFS= read -r t; do
+			[[ "$t" == *.test.ts ]] && git cat-file -e "$c:$t" 2> /dev/null || return 1
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		[ -n "$(sed -n 's/^Question: *//p' "$file" | tr -d '[:space:]')" ] || return 1
 		[ -n "$(sed -n 's/^Calls: *//p' "$file" | tr -d '[:space:]')" ] || return 1
 		tests=$(sed -n 's/^Covered-by: *//p' "$file")
@@ -94,6 +132,16 @@ reviewed() {
 				;;
 			*) return 1 ;;
 			esac
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		done <<< "$tests"
 		;;
 	*) return 1 ;;
@@ -266,7 +314,23 @@ unreverted() {
 }
 # checked: every commit between each remote's next and sha carries its message, holds no jj conflict side and, touching
 # packages/*/src, names its Neon review; the working tree is the commit's; and every package's typecheck, every
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+# package's lint, the dead-code scan, the format check and every repository property (test/unit/dev) pass on it. Every remote's next is an ancestor of sha, so the
+=======
 # package's lint, the dead-code scan, the format check and every unit property (test/unit) pass on it. Every remote's next is an ancestor of sha, so the
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+# package's lint, the dead-code scan, the format check and every unit property (test/unit) pass on it. Every remote's next is an ancestor of sha, so the
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+# package's lint, the dead-code scan, the format check and every unit property (test/unit) pass on it. Every remote's next is an ancestor of sha, so the
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+# package's lint, the dead-code scan, the format check and every unit property (test/unit) pass on it. Every remote's next is an ancestor of sha, so the
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 # push is a fast-forward of what was checked.
 checked() {
 	local remote base commits c message listing n changed touched reviews r
@@ -300,7 +364,23 @@ checked() {
 				while IFS= read -r r; do
 					[ -n "$r" ] || continue
 					if ! reviewed "$c" "$r"; then
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+						echo "land-push: $(git rev-parse --short "$c") names Neon-review: $r, which is neither an answered review (a non-empty review.md or combined.md whose call ended stop) nor an exhausted record (exhausted.md, Status: exhausted, Covered-by: <test> lines naming tests in the commit): recover the slice per the neon-review skill, fix the trailer, then retry" >&2
+=======
 						echo "land-push: $(git rev-parse --short "$c") names Neon-review: $r, which is neither an answered review (a non-empty review.md or combined.md whose call ended stop) nor an exhausted record (exhausted.md: first line Status: exhausted, then Question: <the question its calls asked>, Calls: <the calls and how each ended>, and Covered-by: <test> lines naming tests in the commit): recover the slice per the neon-review skill, fix the trailer, then retry" >&2
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+						echo "land-push: $(git rev-parse --short "$c") names Neon-review: $r, which is neither an answered review (a non-empty review.md or combined.md whose call ended stop) nor an exhausted record (exhausted.md: first line Status: exhausted, then Question: <the question its calls asked>, Calls: <the calls and how each ended>, and Covered-by: <test> lines naming tests in the commit): recover the slice per the neon-review skill, fix the trailer, then retry" >&2
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+						echo "land-push: $(git rev-parse --short "$c") names Neon-review: $r, which is neither an answered review (a non-empty review.md or combined.md whose call ended stop) nor an exhausted record (exhausted.md: first line Status: exhausted, then Question: <the question its calls asked>, Calls: <the calls and how each ended>, and Covered-by: <test> lines naming tests in the commit): recover the slice per the neon-review skill, fix the trailer, then retry" >&2
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+						echo "land-push: $(git rev-parse --short "$c") names Neon-review: $r, which is neither an answered review (a non-empty review.md or combined.md whose call ended stop) nor an exhausted record (exhausted.md: first line Status: exhausted, then Question: <the question its calls asked>, Calls: <the calls and how each ended>, and Covered-by: <test> lines naming tests in the commit): recover the slice per the neon-review skill, fix the trailer, then retry" >&2
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						exit 1
 					fi
 				done <<< "$reviews"
@@ -322,6 +402,24 @@ checked() {
 		echo "land-push: typecheck, lint, dead-code, format, the workspace gate or the Idris gate (compiler/test/build.sh) fails on $(git rev-parse --short "$sha"): fix it, then retry" >&2
 		exit 1
 	fi
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+	# Every repository property holds the tree that lands: every property of test/unit/dev, the rules the settled decisions
+	# hold (no optional member past its bound, no old name, every reference live, the package as a consumer takes it) and
+	# land-push's and gate.sh's own, run by the tree's own runner, which answers a property whose verdict key holds a pass
+	# at once. A repository property ran only in the full suite until 2026-12-12, so two landings broke the settled no-optional rule and
+	# landed (06ff8e15; 0824dadf, 336 optional members past the bound of 333). The runner names each failing property.
+	if ! (cd "$top" && node_modules/.bin/toolchain-test run test/unit/dev); then
+		echo "land-push: a repository property (test/unit/dev) fails on $(git rev-parse --short "$sha"), its property named above: fix it, then retry" >&2
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	# Every unit property holds the tree that lands: every property of test/unit, the repository's own (test/unit/dev: the
 	# rules the settled decisions hold, no optional member past its bound, no old name, every reference live, the package as
 	# a consumer takes it, land-push's and gate.sh's own) and every package's (run, cli, schema, oracle, ...), run by the
@@ -331,6 +429,16 @@ checked() {
 	# with test/unit/run/protocol.test.ts red. The whole tier runs in about 15 s. The runner names each failing property.
 	if ! (cd "$top" && node_modules/.bin/toolchain-test run test/unit); then
 		echo "land-push: a unit property (test/unit) fails on $(git rev-parse --short "$sha"), its property named above: fix it, then retry" >&2
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		exit 1
 	fi
 }

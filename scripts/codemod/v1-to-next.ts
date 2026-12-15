@@ -214,6 +214,7 @@ const run = (
 			return []
 		}
 		try {
+<<<<<<< 3c833d2785247e2b3fe37ca4f56f7909e06afdae
 			const out = rewrite(
 				file,
 				text,
@@ -224,6 +225,9 @@ const run = (
 				lawNamesUsed,
 				addedExports
 			)
+=======
+			const out = rewrite(file, text, tree, nextSurface, project, LAYER_NAMES, lawNamesUsed)
+>>>>>>> 6a1872c439db40d4d69d49819ff2bd9f8956e998
 			if (out.changed) {
 				write(file, out.code)
 			}
@@ -247,6 +251,7 @@ const run = (
 			) {
 				continue
 			}
+<<<<<<< 3c833d2785247e2b3fe37ca4f56f7909e06afdae
 			const code = rewrite(
 				file,
 				text,
@@ -257,6 +262,9 @@ const run = (
 				new Map(),
 				addedExports
 			).code
+=======
+			const code = rewrite(file, text, tree, nextSurface, project, LAYER_NAMES, new Map()).code
+>>>>>>> 6a1872c439db40d4d69d49819ff2bd9f8956e998
 			const snippet = loginSnippet(code)
 			if (!PRINCIPAL_SNIPPET.test(snippet)) {
 				unwritten.push(file)
@@ -282,11 +290,15 @@ const run = (
 			: treesOf(project.groupModules.map((g) => ({ file: g.module, text: g.v1 })))
 	for (const { file, text, tree } of groupTrees) {
 		if (tree !== undefined) {
+<<<<<<< 3c833d2785247e2b3fe37ca4f56f7909e06afdae
 			outputs.write(
 				file,
 				rewrite(file, text, tree, nextSurface, noProject, LAYER_NAMES, lawNamesUsed, addedExports)
 					.code
 			)
+=======
+			writeFileSync(file, rewrite(file, text, tree, nextSurface, noProject, LAYER_NAMES, lawNamesUsed).code)
+>>>>>>> 6a1872c439db40d4d69d49819ff2bd9f8956e998
 		}
 	}
 	writeAddedExports(addedExports, outputs)

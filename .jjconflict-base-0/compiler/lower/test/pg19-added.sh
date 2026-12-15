@@ -1,7 +1,25 @@
 #!/bin/bash
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+# `added R` on PostgreSQL 19 (lane N-ADDED, QtiLower's golden/added and golden/added-strata): each case's generated DDL
+# installs whole on a fresh database, Product holds a row before the call, and addProducts is called with that very row
+# and a new one.
+=======
 # `added R` on PostgreSQL 19 (lane N-ADDED, QtiLower's golden/added, golden/added-strata and golden/added-param): each
 # case's generated DDL installs whole on a fresh database, Product holds a row before the call, and the call is given
 # that very row and a new one.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+# `added R` on PostgreSQL 19 (lane N-ADDED, QtiLower's golden/added, golden/added-strata and golden/added-param): each
+# case's generated DDL installs whole on a fresh database, Product holds a row before the call, and the call is given
+# that very row and a new one.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+# `added R` on PostgreSQL 19 (lane N-ADDED, QtiLower's golden/added, golden/added-strata and golden/added-param): each
+# case's generated DDL installs whole on a fresh database, Product holds a row before the call, and the call is given
+# that very row and a new one.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 #
 # - added: its read-back `added` (the tuples the call added to Product, which its insert returns into the function's
 #   arrays) answers the new row alone: the stored row the insert skips (ON CONFLICT DO NOTHING, an identical replay) is
@@ -64,6 +82,14 @@ check() {
 
 check added "o__1, o__2" "{Gadget}|{SKU-2}" Product "SKU-1,SKU-2"
 check added-strata "o__1" "{SKU-2}" Listed "SKU-2"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 # added-param: a later stratum's insert joins `added Product` with a relation parameter no predicate joins it to,
 # projecting the parameter's columns (QTI-service's inl-single and inl-on): every tuple Product gained, crossed with
@@ -93,3 +119,10 @@ expect "added-param: Noted after it" "$(run -c "SELECT string_agg(sku || ':' || 
 refused=$(run -c "BEGIN" -c "SELECT set_config('grizzle_r.claims', '{}', true) IS NOT NULL" -c "SELECT $note(ARRAY['a', 'b'], ARRAY['Doohickey'], ARRAY['SKU-4']::\"Shop\".\"Sku\"[]) IS NOT NULL" 2>&1 | grep -o 'Noted__pkey' | head -1 || true)
 expect "added-param: noteAdded of two notes for one gained sku" "$refused" "Noted__pkey"
 cleanup
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

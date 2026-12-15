@@ -2,18 +2,53 @@ module Grizzle.Sql.Print
 
 import Data.List
 import Data.List1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Data.String
+import Grizzle.Base.Prelude
+=======
+import Data.Fin
+import Data.Vect
+import Grizzle.Base.Prelude
+import Grizzle.Base.Ascii
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.Fin
 import Data.Fin.Split
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Ascii
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Sql.PlPgSql
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
 import Grizzle.Sql.Rank
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Sql.Rank
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Sql.Rank
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Scalar.Sql
 
 %default total
@@ -23,14 +58,72 @@ import Grizzle.Scalar.Sql
 -- meaning does not depend on standard_conforming_strings; every name is Name's spelling, quoted where it holds an
 -- author's name.
 --
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The printers build a statement of tokens (Sql), each a value of a closed vocabulary: a keyword, a punctuation mark,
 -- an operator, a name, a number, a constant by where its text comes from. No printer composes or passes text: the
 -- text is written once, by `render`, the only function that spells a token.
 --
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Each printer is structurally recursive on its node: expressions, FROM items, SELECTs and WITH lists hold one
 -- another, so their printers are one mutual block.
 
 ------------------------------------------------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+-- Names, types, literals
+
+export
+printIdent : SqlIdent -> String
+printIdent i = case identQuoting i of
+  Bare => identText i
+  Quoted => "\"" ++ pack (concatMap (\c => if c == '"' then ['"', '"'] else [c]) (unpack (identText i))) ++ "\""
+
+export
+printQual : QualIdent -> String
+printQual (MkQualIdent s n) = printIdent s ++ "." ++ printIdent n
+
+commaSep : List String -> String
+commaSep = joinBy ", "
+
+identList : List SqlIdent -> String
+identList is = commaSep (map printIdent is)
+
+export
+printType : SqlType -> String
+printType (TyBuiltin b) = builtinTypeName b
+printType (TyNumeric p s) = "numeric(" ++ show p ++ ", " ++ show s ++ ")"
+-- pgvector's type and operator, qualified by the schema it is installed in, so they resolve under any search_path
+printType (TyVector d) = printIdent (spell (Fixed ExtensionsSchema)) ++ ".vector(" ++ show d ++ ")"
+printType (TyNamed q) = printQual q
+printType (TyArray t) = printType t ++ "[]"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The vocabulary
 
 ||| A keyword of SQL, PL/pgSQL or DDL the printers write, or a pg_catalog name that is no CatalogFn (a grammar form's, a
@@ -59,7 +152,19 @@ data Kw
   | KSetof | KOut | KLanguage | KSqlLanguage | KPlpgsql | KRevoke | KPublic | KOwner | KUsage | KSchema | KPolicy
   | KPermissive | KEnable | KHeap | KDatabase | KConnect | KConnection | KOption | KInsufficientPrivilege | KFormatFn
   | KAclexplode | KPgDatabase | KPgRoles | KDatacl | KDatname | KGrantee | KOid | KRolname | KPrivilegeType
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  | KFormatIdent | KAdd
+=======
   | KFormatIdent | KAdd | KFillfactor
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  | KFormatIdent | KAdd | KFillfactor
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  | KFormatIdent | KAdd | KFillfactor
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   -- PL/pgSQL's condition of every error, and the raised one's SQLSTATE in an EXCEPTION handler
   | KOthers | KSqlstateVar
   -- the stored CONNECT grant's catalog aliases, spelled as every committed snapshot holds them (Ddl.CodecRead.checkGrant)
@@ -285,7 +390,18 @@ kwText KVector = "vector"
 kwText KWhen = "WHEN"
 kwText KWhere = "WHERE"
 kwText KWith = "WITH"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
 kwText KFillfactor = "fillfactor"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+kwText KFillfactor = "fillfactor"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+kwText KFillfactor = "fillfactor"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 kwText KCreate = "CREATE"
 kwText KRole = "ROLE"
 kwText KLogin = "LOGIN"
@@ -445,6 +561,16 @@ export
 extensionKw : Extension -> Kw
 extensionKw BtreeGist = KBtreeGist
 extensionKw PgVector = KVector
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A string constant whose meaning does not depend on standard_conforming_strings: E'…' with `\` escaped and `'`
 ||| doubled (never `\'`, which backslash_quote = off refuses).
@@ -460,6 +586,27 @@ printTextLiteral s = "E'" ++ pack (concatMap esc (unpack s)) ++ "'"
     esc '\t' = ['\\', 't']
     esc c = [c]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+hexDigit : Int -> Char
+hexDigit n = if n < 10 then chr (ord '0' + n) else chr (ord 'a' + n - 10)
+
+hexByte : Bits8 -> String
+hexByte b = pack [hexDigit (cast b `div` 16), hexDigit (cast b `mod` 16)]
+
+-- An exact decimal's digits with its point: the unscaled number padded to more digits than the scale.
+decimalText : Nat -> Nat -> String
+decimalText u Z = show u
+decimalText u sc =
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A character doubled where it stands in its own quotes.
 doubling : Char -> List Char -> List Char
 doubling q = concatMap (\c => if c == q then [c, c] else [c])
@@ -574,15 +721,188 @@ tokChars (TCondition s) = conditionChars s
 tokChars (TNat n) = unpack (show n)
 tokChars (TInteger n) = unpack (show n)
 tokChars (TDecimal u sc) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let ds = unpack (show u)
       padded = replicate (minus (S sc) (length ds)) '0' ++ ds
       whole = take (minus (length padded) sc) padded
       frac = drop (minus (length padded) sc) padded in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  pack whole ++ "." ++ pack frac
+
+export
+printLit : SqlLit -> String
+printLit (LitBool True) = "true"
+printLit (LitBool False) = "false"
+printLit (LitInt n) = if n < 0 then "(" ++ show n ++ ")" else show n
+-- A numeric without a point would read as an integer (5 / 2 = 2), so a scale of 0 is cast.
+printLit (LitNumeric True u Z) = "(-" ++ show u ++ ")::numeric"
+printLit (LitNumeric False u Z) = show u ++ "::numeric"
+printLit (LitNumeric True u sc) = "(-" ++ decimalText u sc ++ ")"
+printLit (LitNumeric False u sc) = decimalText u sc
+printLit (LitText s _) = printTextLiteral s
+printLit (LitBytes b) = printTextLiteral ("\\x" ++ concatMap hexByte (bytesToList b)) ++ "::bytea"
+printLit (LitTyped t s _) = printTextLiteral s ++ "::" ++ printType t
+printLit (LitEmptyArray t) = "'{}'::" ++ printType (TyArray t)
+
+------------------------------------------------------------------------------------------------------------------------
+-- Precedence (PostgreSQL 19 gram.y, loosest first): OR 1, AND 2, NOT 3, IS 4, comparison 5, BETWEEN/IN 6,
+-- any other operator 8, + - 9, * / % 10, ^ 11, unary minus 14, :: 15, atoms 16.
+
+opSym : BinOp -> String
+opSym OpAnd = "AND"
+opSym OpOr = "OR"
+opSym OpEq = "="
+opSym OpNeq = "<>"
+opSym OpLt = "<"
+opSym OpLte = "<="
+opSym OpGt = ">"
+opSym OpGte = ">="
+opSym OpAdd = "+"
+opSym OpSub = "-"
+opSym OpMul = "*"
+opSym OpDiv = "/"
+opSym OpMod = "%"
+opSym OpPow = "^"
+opSym OpConcat = "||"
+opSym OpRegexMatch = "~"
+opSym OpContains = "@>"
+opSym OpContainedBy = "<@"
+opSym OpOverlaps = "&&"
+opSym OpStrictLeft = "<<"
+opSym OpStrictRight = ">>"
+opSym OpNotExtendRight = "&<"
+opSym OpNotExtendLeft = "&>"
+opSym OpAdjacent = "-|-"
+opSym OpInetSubEq = "<<="
+opSym OpInetSupEq = ">>="
+opSym OpTsMatch = "@@"
+opSym OpCosineDistance = "OPERATOR(" ++ printIdent (spell (Fixed ExtensionsSchema)) ++ ".<=>)"
+
+opPrecedence : BinOp -> Nat
+opPrecedence OpOr = 1
+opPrecedence OpAnd = 2
+opPrecedence OpEq = 5
+opPrecedence OpNeq = 5
+opPrecedence OpLt = 5
+opPrecedence OpLte = 5
+opPrecedence OpGt = 5
+opPrecedence OpGte = 5
+opPrecedence OpAdd = 9
+opPrecedence OpSub = 9
+opPrecedence OpMul = 10
+opPrecedence OpDiv = 10
+opPrecedence OpMod = 10
+opPrecedence OpPow = 11
+opPrecedence _ = 8
+
+-- A comparison's operands bind tighter than it (comparisons do not associate); the other operators are
+-- left-associative, so their left operand may bind as tight.
+leftNeed : BinOp -> Nat
+leftNeed op = if opPrecedence op == 5 then 6 else opPrecedence op
+
+paren : Bool -> String -> String
+paren True s = "(" ++ s ++ ")"
+paren False s = s
+
+parenBelow : Nat -> (String, Nat) -> String
+parenBelow need (s, lvl) = paren (lvl < need) s
+
+aggName : AggOp -> String
+aggName AggSum = "sum"
+aggName AggMin = "min"
+aggName AggMax = "max"
+aggName AggBoolAnd = "bool_and"
+aggName AggBoolOr = "bool_or"
+aggName AggArray = "array_agg"
+
+fnRefText : FnRef -> String
+-- Qualified, so a session's search_path (or an author's function of the same name and argument types) never
+-- resolves it to another function; LEAST and GREATEST are grammar forms, not functions in pg_catalog.
+fnRefText (Catalog FnLeast) = "LEAST"
+fnRefText (Catalog FnGreatest) = "GREATEST"
+fnRefText (Catalog f) = "pg_catalog." ++ catalogFnName f
+fnRefText (Installed q) = printQual q
+
+rowFnText : RowFn -> String
+rowFnText SrfUnnest = "unnest"
+rowFnText (InstalledRows q) = printQual q
+
+dirText : SortDir -> String
+dirText SortAsc = ""
+dirText SortDesc = " DESC"
+
+rowLockText : RowLockClause -> String
+rowLockText NoRowLock = ""
+rowLockText RowLockKeyShare = " FOR KEY SHARE"
+rowLockText RowLockShare = " FOR SHARE"
+rowLockText RowLockNoKeyUpdate = " FOR NO KEY UPDATE"
+
+doSelectText : DoSelectLock -> String
+doSelectText DoSelectNoLock = " DO SELECT"
+doSelectText DoSelectKeyShare = " DO SELECT FOR KEY SHARE"
+
+distinctWord : Bool -> String
+distinctWord True = "DISTINCT "
+distinctWord False = ""
+
+recursiveWord : Bool -> String
+recursiveWord True = "RECURSIVE "
+recursiveWord False = ""
+
+matWord : CteMat -> String
+matWord CteMaterialized = "MATERIALIZED "
+matWord CteDefault = ""
+
+lateral : Bool -> String
+lateral True = "LATERAL "
+lateral False = ""
+
+colAliases : List SqlIdent -> String
+colAliases [] = ""
+colAliases cs = "(" ++ identList cs ++ ")"
+
+conflictTarget : ConflictTarget -> String
+conflictTarget (ConflictCols cs) = "(" ++ identList (forget cs) ++ ")"
+conflictTarget (ConflictConstraint n) = "ON CONSTRAINT " ++ printIdent n
+
+offsetText : OffsetClause -> String
+offsetText NoOffset = ""
+offsetText OffsetFence = " OFFSET 0"
+
+settingLit : Setting -> String
+settingLit s = printTextLiteral (settingName s)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   whole ++ '.' :: frac
 tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainState s => pack (sqlstateChars s)
   PlainSetting s => settingName s
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+  PlainMessage ArraysNotOneRow => "grizzle: a relation parameter's arrays are not one row each"
+=======
   PlainMessage ArraysNotOneRow => "grizzle: a relation parameter's rows are not one array of whole rows"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  PlainMessage ArraysNotOneRow => "grizzle: a relation parameter's rows are not one array of whole rows"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   PlainMessage WritesReadCommitted => "grizzle writes run under READ COMMITTED"
   PlainMessage GateNotMet => "grizzle: the caller does not meet the program's gate"
   PlainMessage ConnectNotGranted => "database CONNECT not granted"
@@ -1103,11 +1423,282 @@ extensionsAbsent es a n s =
       <~> kw KWhere <~> localCol LocalE KExtname <~> op OpEq <~> local LocalV
       <~> kw KAnd <~> localCol LocalN KNspname <~> op OpEq <~> schema))
     <~> kw KAs <~> ident a <+> parens (commaSep [ident n, ident s])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The printers, one mutual block: an expression holds SELECTs (ARRAY, EXISTS, a FROM subquery), a SELECT holds
 -- expressions, and a WITH list holds data-changing statements, each printed by structural recursion on its node.
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+mutual
+
+  -- An expression at its own precedence, with the precedence it binds at.
+  expr : SqlExpr n -> (String, Nat)
+  expr (ELit l@(LitTyped _ _ _)) = (printLit l, 15)
+  expr (ELit l@(LitBytes _)) = (printLit l, 15)
+  expr (ELit l@(LitEmptyArray _)) = (printLit l, 15)
+  expr (ELit l@(LitNumeric _ _ Z)) = (printLit l, 15)
+  expr (ELit l) = (printLit l, 16)
+  expr (EParam i) = ("$" ++ show (S i), 16)
+  expr (ECol a c) = (printIdent a ++ "." ++ printIdent c, 16)
+  expr (EUnqualCol c) = (printIdent c, 16)
+  expr (EVar v) = (printIdent v, 16)
+  expr EDomainValue = ("VALUE", 16)
+  expr (EExcluded c) = ("excluded." ++ printIdent c, 16)
+  expr (EFieldAccess e f) = ("(" ++ fst (expr e) ++ ")." ++ printIdent f, 16)
+  expr (EUnOp OpNot e) = ("NOT " ++ at 3 e, 3)
+  expr (EUnOp OpNeg e) = ("-" ++ at 15 e, 14)
+  expr (EBinOp op a b) = (at (leftNeed op) a ++ " " ++ opSym op ++ " " ++ at (S (opPrecedence op)) b, opPrecedence op)
+  expr (ECast e t) = (at 16 e ++ "::" ++ printType t, 15)
+  expr (EFnCall f as) = (fnRefText f ++ "(" ++ commaSep (args as) ++ ")", 16)
+  expr (ESetConfig s _ v) = ("set_config(" ++ settingLit s ++ ", " ++ fst (expr v) ++ ", true)", 16)
+  expr (ECurrentSetting s) = ("current_setting(" ++ settingLit s ++ ")", 16)
+  expr (ECurrentSettingMissingOk s) = ("current_setting(" ++ settingLit s ++ ", true)", 16)
+  expr EAggCountStar = ("count(*)", 16)
+  expr (EAggCount d e) = ("count(" ++ distinctWord d ++ fst (expr e) ++ ")", 16)
+  expr (EAggGrouped c) = (aggCall c, 16)
+  expr (EAggNullable c) = (aggCall c, 16)
+  expr (ECoalesce a b) = ("coalesce(" ++ fst (expr a) ++ ", " ++ fst (expr b) ++ ")", 16)
+  expr (ECase ((c, v) ::: ws) e) =
+    ("CASE WHEN " ++ fst (expr c) ++ " THEN " ++ fst (expr v) ++ whens ws ++ " ELSE " ++ fst (expr e)
+      ++ " END", 16)
+  expr (ECaseSimple x ((c, v) ::: ws) e) =
+    ("CASE " ++ fst (expr x) ++ " WHEN " ++ fst (expr c) ++ " THEN " ++ fst (expr v) ++ whens ws
+      ++ " ELSE " ++ fst (expr e) ++ " END", 16)
+  expr (EArray t []) = (printLit (LitEmptyArray t), 15)
+  expr (EArray t (e :: es)) = ("ARRAY[" ++ commaSep (fst (expr e) :: args es) ++ "]::" ++ printType (TyArray t), 15)
+  expr (ERow (f ::: fs)) = ("ROW(" ++ commaSep (fst (expr f) :: args fs) ++ ")", 16)
+  expr (EArraySubquery q) = ("ARRAY(" ++ selectWith q ++ ")", 16)
+  expr (EExists q) = ("EXISTS (" ++ selectWith q ++ ")", 16)
+  expr (ENotExists q) = ("NOT EXISTS (" ++ selectWith q ++ ")", 3)
+  expr (EEqAny a b) = (at 6 a ++ " = ANY (" ++ fst (expr b) ++ ")", 5)
+  expr (EInList a (b ::: bs)) = (at 8 a ++ " IN (" ++ commaSep (fst (expr b) :: args bs) ++ ")", 6)
+  expr (EBetween a lo hi) = (at 8 a ++ " BETWEEN " ++ at 8 lo ++ " AND " ++ at 8 hi, 6)
+  expr (EIsNfc e) = (at 6 e ++ " IS NFC NORMALIZED", 4)
+
+  -- An operand that must bind at least as tightly as `need`.
+  at : Nat -> SqlExpr n -> String
+  at need e = parenBelow need (expr e)
+
+  args : List (SqlExpr NotNull) -> List String
+  args [] = []
+  args (e :: es) = fst (expr e) :: args es
+
+  whens : List (SqlExpr NotNull, SqlExpr NotNull) -> String
+  whens [] = ""
+  whens ((c, v) :: rest) = " WHEN " ++ fst (expr c) ++ " THEN " ++ fst (expr v) ++ whens rest
+
+  orderItem : OrderItem -> String
+  orderItem (MkOrderItem e d) = sortKey e ++ dirText d
+
+  -- An integer constant in ORDER BY or GROUP BY is a column ordinal; written as a cast it is the constant.
+  sortKey : SqlExpr NotNull -> String
+  sortKey (ELit (LitInt n)) = "CAST(" ++ show n ++ " AS int8)"
+  sortKey e = fst (expr e)
+
+  sortKeys : List (SqlExpr NotNull) -> List String
+  sortKeys [] = []
+  sortKeys (e :: es) = sortKey e :: sortKeys es
+
+  orderItems : List OrderItem -> List String
+  orderItems [] = []
+  orderItems (o :: rest) = orderItem o :: orderItems rest
+
+  orderBy : List OrderItem -> String
+  orderBy [] = ""
+  orderBy (o :: os) = " ORDER BY " ++ commaSep (orderItem o :: orderItems os)
+
+  aggCall : AggCall -> String
+  aggCall (AggUnary op d a os) = aggName op ++ "(" ++ distinctWord d ++ fst (expr a) ++ orderBy os ++ ")"
+  aggCall (AggStringCall d v sep os) =
+    "string_agg(" ++ distinctWord d ++ fst (expr v) ++ ", " ++ fst (expr sep) ++ orderBy os ++ ")"
+
+  exprText : SqlExpr NotNull -> String
+  exprText e = fst (expr e)
+
+  args1 : List1 (SqlExpr NotNull) -> List String
+  args1 (e ::: es) = exprText e :: args es
+
+  item : SelectItem -> String
+  item (SelectExpr e (Labelled l)) = exprText e ++ " AS " ++ printIdent l
+  item (SelectExpr e DerivedLabel) = exprText e
+  item SelectStar = "*"
+  item (SelectStarOf a) = printIdent a ++ ".*"
+
+  items1 : List1 SelectItem -> List String
+  items1 (i ::: is) = item i :: items is
+
+  items : List SelectItem -> List String
+  items [] = []
+  items (i :: is) = item i :: items is
+
+  whereText : WhereClause -> String
+  whereText NoWhere = ""
+  whereText (WhereExpr e) = " WHERE " ++ exprText e
+
+  valuesRows1 : List1 (List1 (SqlExpr NotNull)) -> List String
+  valuesRows1 (r ::: rs) = valuesRow r :: valuesRows rs
+
+  valuesRow : List1 (SqlExpr NotNull) -> String
+  valuesRow r = "(" ++ commaSep (args1 r) ++ ")"
+
+  valuesRows : List (List1 (SqlExpr NotNull)) -> List String
+  valuesRows [] = []
+  valuesRows (r :: rs) = valuesRow r :: valuesRows rs
+
+  ------------------------------------------------------------------------------------------------------------------------
+  -- FROM lists and SELECT blocks
+
+  fromItem : FromItem -> String
+  fromItem (FromTable t a) = printQual t ++ " AS " ++ printIdent a
+  fromItem (FromCte c a) = printIdent c ++ " AS " ++ printIdent a
+  fromItem (FromSubquery l q a) = lateral l ++ "(" ++ selectWith q ++ ") AS " ++ printIdent a
+  fromItem (FromFn l f as a cs) =
+    lateral l ++ rowFnText f ++ "(" ++ commaSep (args as) ++ ") AS " ++ printIdent a ++ colAliases cs
+  fromItem (FromValues rs a cs) =
+    "(VALUES " ++ commaSep (valuesRows1 rs) ++ ") AS " ++ printIdent a ++ "(" ++ identList (forget cs) ++ ")"
+  fromItem (FromJoin k l r) = fromItem l ++ joinText k (joinRight r)
+
+  -- A join's right side is parenthesized when it is itself a join, so joins associate as the AST states.
+  joinRight : FromItem -> String
+  joinRight (FromJoin k l r) = "(" ++ fromItem l ++ joinText k (joinRight r) ++ ")"
+  joinRight r = fromItem r
+
+  joinText : JoinKind -> String -> String
+  joinText (InnerJoin on) r = " JOIN " ++ r ++ " ON " ++ exprText on
+  joinText CrossJoin r = " CROSS JOIN " ++ r
+
+  fromText : String -> List FromItem -> String
+  fromText _ [] = ""
+  fromText kw fs = kw ++ commaSep (fromItems fs)
+
+  fromItems : List FromItem -> List String
+  fromItems [] = []
+  fromItems (f :: fs) = fromItem f :: fromItems fs
+
+  distinctText : SelectDistinct -> String
+  distinctText SelectAll = ""
+  distinctText SelectDistinctAll = "DISTINCT "
+  distinctText (SelectDistinctOn es) = "DISTINCT ON (" ++ commaSep (args1 es) ++ ") "
+
+  groupText : List (SqlExpr NotNull) -> String
+  groupText [] = ""
+  groupText es = " GROUP BY " ++ commaSep (sortKeys es)
+
+  havingText : HavingClause -> String
+  havingText NoHaving = ""
+  havingText (HavingExpr e) = " HAVING " ++ exprText e
+
+  core : SelectCore -> String
+  core (MkSelectCore d is fr wh gb hv) =
+    "SELECT " ++ distinctText d ++ commaSep (items1 is) ++ fromText " FROM " fr ++ whereText wh
+      ++ groupText gb ++ havingText hv
+
+  selectBody : SelectBody -> String
+  selectBody (BodySingle c) = core c
+  selectBody (BodyUnionAll c (d ::: ds)) = joinBy " UNION ALL " (core c :: core d :: cores ds)
+
+  cores : List SelectCore -> List String
+  cores [] = []
+  cores (c :: cs) = core c :: cores cs
+
+  limitText : LimitClause -> String
+  limitText NoLimit = ""
+  limitText (LimitExpr e) = " LIMIT " ++ exprText e
+
+  ------------------------------------------------------------------------------------------------------------------------
+  -- WITH lists and data-changing statements (recursive through CTE bodies, which may hold their own WITH)
+
+  returning : ReturningClause -> String
+  returning NoReturning = ""
+  returning (ReturningItems DefaultReturningAliases is) = " RETURNING " ++ commaSep (items1 is)
+  returning (ReturningItems (CustomReturningAliases o n) is) =
+    " RETURNING WITH (OLD AS " ++ printIdent o ++ ", NEW AS " ++ printIdent n ++ ") " ++ commaSep (items1 is)
+
+  rowsReturning : RowsReturning -> String
+  rowsReturning NoRowsReturned = ""
+  rowsReturning (ReturningRows is) = " RETURNING " ++ commaSep (items1 is)
+
+  setText : SetAssign -> String
+  setText (MkSetAssign c e) = printIdent c ++ " = " ++ exprText e
+
+  sets1 : List1 SetAssign -> List String
+  sets1 (x ::: xs) = setText x :: setTexts xs
+
+  setTexts : List SetAssign -> List String
+  setTexts [] = []
+  setTexts (x :: xs) = setText x :: setTexts xs
+
+  onConflict : OnConflict -> String
+  onConflict NoConflict = ""
+  onConflict (ConflictNothing t) = " ON CONFLICT " ++ conflictTarget t ++ " DO NOTHING"
+  onConflict (ConflictUpdate t ss wh) =
+    " ON CONFLICT " ++ conflictTarget t ++ " DO UPDATE SET " ++ commaSep (sets1 ss) ++ whereText wh
+  onConflict (ConflictDoSelect t k) = " ON CONFLICT " ++ conflictTarget t ++ doSelectText k
+
+  source : InsertSource -> String
+  source (InsertValues rs) = "VALUES " ++ commaSep (valuesRows1 rs)
+  source (InsertSelect q) = selectWith q
+
+  dmlWhere : DmlWhere -> String
+  dmlWhere DmlNoWhere = ""
+  dmlWhere (DmlWhereExpr e) = " WHERE " ++ exprText e
+  dmlWhere (DmlWhereCurrentOf c) = " WHERE CURRENT OF " ++ printIdent c
+
+  bodyWith : SqlBody -> String
+  bodyWith (BodySelect q) = selectWith q
+  bodyWith (BodyInsert q) = insertWith q
+  bodyWith (BodyUpdate q) = updateWith q
+  bodyWith (BodyDelete q) = deleteWith q
+
+  cte : Cte -> String
+  cte (MkCte n cs m b) = printIdent n ++ colAliases cs ++ " AS " ++ matWord m ++ "(" ++ bodyWith b ++ ")"
+
+  ctes : List Cte -> List String
+  ctes [] = []
+  ctes (c :: cs) = cte c :: ctes cs
+
+  withText : Bool -> List Cte -> String
+  withText _ [] = ""
+  withText r (c :: cs) = "WITH " ++ recursiveWord r ++ commaSep (cte c :: ctes cs) ++ " "
+
+  insertWith : InsertStmt -> String
+  insertWith (MkInsertStmt cs t a cols src oc ret) =
+    withText False cs ++ "INSERT INTO " ++ printQual t ++ " AS " ++ printIdent a ++ " (" ++ identList (forget cols)
+      ++ ") " ++ source src ++ onConflict oc ++ rowsReturning ret
+
+  updateWith : UpdateStmt -> String
+  updateWith (MkUpdateStmt cs t a ss fr wh ret) =
+    withText False cs ++ "UPDATE " ++ printQual t ++ " AS " ++ printIdent a ++ " SET "
+      ++ commaSep (sets1 ss) ++ fromText " FROM " fr ++ dmlWhere wh ++ returning ret
+
+  deleteWith : DeleteStmt -> String
+  deleteWith (MkDeleteStmt cs t a us wh ret) =
+    withText False cs ++ "DELETE FROM " ++ printQual t ++ " AS " ++ printIdent a ++ fromText " USING " us
+      ++ dmlWhere wh ++ rowsReturning ret
+
+  selectWith : SelectStmt -> String
+  selectWith (MkSelectStmt r cs b os l o k) =
+    withText r cs ++ selectBody b ++ orderBy os ++ limitText l ++ offsetText o ++ rowLockText k
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- `param i` is `$<i+1>` at its class: bare (an atom), or cast to its declared type (a cast) in a statement sent
 -- unprepared by type (printTypedBody).
 parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
@@ -1262,10 +1853,25 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     conjunct (Holds e) = expr e
     conjunct (ExistsIn q) = (kw KExists <~> parens (selectWith q), PAtom)
     conjunct (NotExistsIn q) = (kws [KNot, KExists] <~> parens (selectWith q), PNot)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     conjunct (AtOrPast o (c ::: cs) q) =
       let op = case o of { AtOrAfter => OpGte; AtOrBefore => OpLte }
           side = case cs of { [] => fst (expr c); _ => kw KRow <+> parens (commaSep (fst (expr c) :: args cs)) }
       in (side <~> opSym op <~> parens (selectWith q), PCmp)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
     -- Conjuncts AND-ed, as `c1 AND c2 AND ...` groups to the left: one bare, else the first at AND's left operand's
     -- class and each after it at its right operand's.
@@ -1399,7 +2005,18 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     onConflict : OnConflict p -> Sql
     onConflict NoConflict = neutral
     onConflict (ConflictNothing t) = sp <+> kws [KOn, KConflict] <~> conflictTarget t <~> kws [KDo, KNothing]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
     onConflict ConflictSkip = sp <+> kws [KOn, KConflict, KDo, KNothing]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    onConflict ConflictSkip = sp <+> kws [KOn, KConflict, KDo, KNothing]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    onConflict ConflictSkip = sp <+> kws [KOn, KConflict, KDo, KNothing]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     onConflict (ConflictUpdate t ss wh) =
       sp <+> kws [KOn, KConflict] <~> conflictTarget t <~> kws [KDo, KUpdate, KSet] <~> commaSep (sets1 ss)
         <+> whereSql wh
@@ -1456,10 +2073,93 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     selectWith : SelectStmt p -> Sql
     selectWith (MkSelectStmt cs b os l o) =
       withSql cs <+> selectBody b <+> orderBy os <+> limitSql l <+> offset o
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The exported printers
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+export
+printSelect : SelectStmt -> String
+printSelect = selectWith
+
+export
+printInsert : InsertStmt -> String
+printInsert = insertWith
+
+export
+printUpdate : UpdateStmt -> String
+printUpdate = updateWith
+
+export
+printDelete : DeleteStmt -> String
+printDelete = deleteWith
+
+||| A query's or data-changing statement's text (a CTE's, a PREPARE's, a PL/pgSQL statement's).
+export
+printBody : SqlBody -> String
+printBody = bodyWith
+
+||| An expression's text. Only NOT NULL expressions print.
+export
+printExpr : SqlExpr NotNull -> String
+printExpr = exprText
+
+lockModeText : TableLockMode -> String
+lockModeText AccessShare = "ACCESS SHARE"
+lockModeText RowShare = "ROW SHARE"
+lockModeText RowExclusive = "ROW EXCLUSIVE"
+lockModeText ShareUpdateExclusive = "SHARE UPDATE EXCLUSIVE"
+lockModeText Share = "SHARE"
+lockModeText ShareRowExclusive = "SHARE ROW EXCLUSIVE"
+lockModeText Exclusive = "EXCLUSIVE"
+lockModeText AccessExclusive = "ACCESS EXCLUSIVE"
+
+accessText : TxAccessMode -> String
+accessText ReadOnly = " READ ONLY"
+accessText ReadWrite = ""
+
+||| A top statement's text. A transaction is READ COMMITTED, stated (no other isolation can be written).
+export
+printSql : SqlStmt -> String
+printSql (StmtSelect q) = printSelect q
+printSql (StmtInsert q) = printInsert q
+printSql (StmtUpdate q) = printUpdate q
+printSql (StmtDelete q) = printDelete q
+printSql (StmtBegin ReadCommitted a) = "BEGIN ISOLATION LEVEL READ COMMITTED" ++ accessText a
+printSql StmtCommit = "COMMIT"
+printSql StmtRollback = "ROLLBACK"
+printSql (StmtSetLocal s _ v) = "SET LOCAL " ++ settingName s ++ " = " ++ printTextLiteral v
+printSql (StmtCopyFromStdin t cs) = "COPY " ++ printQual t ++ " (" ++ identList (forget cs) ++ ") FROM STDIN (FORMAT binary)"
+printSql (StmtPrepare n ts b) =
+  "PREPARE " ++ printIdent n ++ (case ts of { [] => ""; _ => "(" ++ commaSep (map printType ts) ++ ")" }) ++ " AS "
+    ++ printBody b
+printSql (StmtExplainExecute a n ls) =
+  "EXPLAIN (COSTS OFF, FORMAT JSON" ++ (case a of { ExplainPlain => ""; ExplainWithAdvice => ", PLAN_ADVICE" }) ++ ") EXECUTE "
+    ++ printIdent n ++ (case ls of { [] => ""; _ => "(" ++ commaSep (map printLit ls) ++ ")" })
+printSql (StmtDeallocate n) = "DEALLOCATE " ++ printIdent n
+printSql (StmtLockTable ts m w) =
+  "LOCK TABLE " ++ commaSep (map printQual (forget ts)) ++ " IN " ++ lockModeText m ++ " MODE"
+    ++ (case w of { Wait => ""; NoWait => " NOWAIT" })
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- `$<i+1>`, its type the context's (a PL/pgSQL body's named parameters).
 export
 dollar : Fin p -> Sql
@@ -1539,10 +2239,44 @@ stmt (StmtLockTable ts m w) =
 export
 printSql : SqlStmt p -> String
 printSql s = render (stmt s)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- PL/pgSQL bodies
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+-- The fixed local of every body: a set-wise check's violating keys.
+keysVar : String
+keysVar = "__keys"
+
+||| The count a SELECT run only for its effects leaves behind.
+discardVar : String
+discardVar = "__n"
+
+line : String -> String
+line s = "\t" ++ s ++ "\n"
+
+adviceLine : Advice -> String
+adviceLine a = line ("SET LOCAL pg_plan_advice.advice = " ++ printTextLiteral (printAdvice a) ++ ";")
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A line of a body: how deep it stands below the body's own statements (0: one tab) and its text.
 record Line where
   constructor MkLine
@@ -1576,6 +2310,187 @@ bodySql = bodyWith bare
 
 adviceLine : Advice -> List Line
 adviceLine a = line (kws [KSet, KLocal] <~> STok (TSettingName PlanAdvice) <~> op OpEq <~> esc (EscAdvice a) <+> semi)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+
+||| A body's own WITH list, lifted to the top of the statement that wraps it, and the body without it. PostgreSQL
+||| runs a data-changing WITH entry only in the outermost statement, never inside a FROM item or another WITH, so a
+||| body the function wraps keeps its WITH outside the wrapping.
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+record Lifted where
+  constructor MkLifted
+  recursive : Bool
+  liftedCtes : List Cte
+  core : SqlBody
+
+lift : SqlBody -> Lifted
+lift (BodySelect (MkSelectStmt r cs b os l o k)) = MkLifted r cs (BodySelect (MkSelectStmt False [] b os l o k))
+lift (BodyInsert (MkInsertStmt cs t a cols src oc ret)) = MkLifted False cs (BodyInsert (MkInsertStmt [] t a cols src oc ret))
+lift (BodyUpdate (MkUpdateStmt cs t a ss fr wh ret)) = MkLifted False cs (BodyUpdate (MkUpdateStmt [] t a ss fr wh ret))
+lift (BodyDelete (MkDeleteStmt cs t a us wh ret)) = MkLifted False cs (BodyDelete (MkDeleteStmt [] t a us wh ret))
+
+||| The lifted WITH list followed by the wrapper's own named bodies.
+withLifted : Lifted -> List String -> String
+withLifted (MkLifted _ [] _) [] = ""
+withLifted (MkLifted r cs _) extra = "WITH " ++ recursiveWord r ++ commaSep (ctes cs ++ extra) ++ " "
+
+||| Every row of a SELECT, counted into `target`: the whole query runs, as PERFORM would run it.
+countInto : String -> SelectStmt -> String
+countInto target q =
+  let l = lift (BodySelect q) in
+  line (withLifted l [] ++ "SELECT count(*) INTO " ++ target ++ " FROM (" ++ printBody (core l) ++ ") AS __c;")
+
+||| The rows a body returns, appended to the array `v` of `t`.
+appendInto : SqlIdent -> QualIdent -> SqlBody -> String
+appendInto v t s =
+  let l = lift s in
+  line (withLifted l ["__c AS (" ++ printBody (core l) ++ ")"] ++ "SELECT " ++ printIdent v
+    ++ " || ARRAY(SELECT ROW(__c.*)::" ++ printQual t ++ " FROM __c) INTO " ++ printIdent v ++ ";")
+
+runText : SqlBody -> Capture -> String
+runText (BodySelect q) NoCapture = countInto discardVar q
+runText s NoCapture = line (printBody s ++ ";")
+runText s (AppendRows v t) = appendInto v t s
+runText s (ExactlyInto vs) = line (printBody s ++ " INTO STRICT " ++ identList (forget vs) ++ ";")
+runText (BodySelect q) (RowCountInto v) = countInto (printIdent v) q
+runText s (RowCountInto v) = line (printBody s ++ ";") ++ line ("GET DIAGNOSTICS " ++ printIdent v ++ " = ROW_COUNT;")
+
+checkText : CheckSpec -> String
+checkText (MkCheckSpec c ks v a) =
+  let row = "ROW(" ++ commaSep (map (\i => "__v." ++ printIdent i) (forget ks)) ++ ")::text" in
+  adviceLine a
+    ++ line ("SELECT coalesce(array_agg(" ++ row ++ " ORDER BY " ++ row ++ "), '{}') INTO " ++ keysVar
+      ++ " FROM (" ++ printSelect v ++ ") AS __v;")
+    ++ line ("IF cardinality(" ++ keysVar ++ ") > 0 THEN")
+    ++ line ("\tRAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = " ++ printTextLiteral (identText c)
+      ++ ", MESSAGE = " ++ printTextLiteral (identText c) ++ ", DETAIL = array_to_string(" ++ keysVar ++ ", E'\\n');")
+    ++ line "END IF;"
+
+lockReadText : LockRead -> String
+lockReadText r = adviceLine (advice r) ++ appendInto (into r) (rowType r) (BodySelect (query r))
+
+stmtText : PlStmt -> String
+stmtText (PlRun a s c) = adviceLine a ++ runText s c
+stmtText (PlUpdateOldNew a u m o p n) =
+  let l = lift (BodyUpdate u) in
+  adviceLine a
+    ++ line (withLifted l ["__c AS (" ++ printBody (core l) ++ ")"] ++ "SELECT " ++ printIdent m ++ " || ARRAY(SELECT __c." ++ printIdent o
+      ++ " FROM __c), " ++ printIdent p ++ " || ARRAY(SELECT __c." ++ printIdent n ++ " FROM __c) INTO " ++ printIdent m
+      ++ ", " ++ printIdent p ++ ";")
+stmtText (PlAssign v e) = line (printIdent v ++ " := " ++ printExpr e ++ ";")
+
+modeFlag : AdvisoryMode -> String
+modeFlag LockExclusive = "true"
+modeFlag LockShared = "false"
+
+rankArm : LockKey -> String
+rankArm (MkLockKey _ m q) = "SELECT __l.id AS id, " ++ modeFlag m ++ " AS x FROM (" ++ printSelect q ++ ") AS __l(id)"
+
+-- Every id once, in its strongest requested mode, in id order alone: one global order whatever the ranks.
+lockStmtText : LockStatement lockEv dp -> String
+lockStmtText (MkLockStatement [] _ _) = ""
+lockStmtText (MkLockStatement (k :: ks) _ a) =
+  adviceLine a
+    ++ line ("FOR __lock IN SELECT DISTINCT ON (__k.id) __k.id, __k.x FROM ("
+      ++ joinBy " UNION ALL " (map rankArm (k :: ks)) ++ ") AS __k ORDER BY __k.id, __k.x DESC LOOP")
+    ++ line "\tIF __lock.x THEN PERFORM pg_advisory_xact_lock(__lock.id); ELSE PERFORM pg_advisory_xact_lock_shared(__lock.id); END IF;"
+    ++ line "END LOOP;"
+
+declText : (SqlIdent, SqlType) -> String
+declText (v, t@(TyArray _)) = line (printIdent v ++ " " ++ printType t ++ " := '{}';")
+declText (v, t) = line (printIdent v ++ " " ++ printType t ++ ";")
+
+resultText : PlResult -> String
+resultText ReturnsNothing = line "RETURN;"
+resultText (ReturnsRow vs t) =
+  line ("RETURN ROW(" ++ commaSep (map printIdent vs ++ ["pg_current_xact_id()"]) ++ ")::" ++ printQual t ++ ";")
+resultText (ReturnsValue e _) = line ("RETURN " ++ printExpr e ++ ";")
+resultText (ReturnsQuery a q _) = adviceLine a ++ line ("RETURN QUERY " ++ printSelect q ++ ";") ++ line "RETURN;"
+
+-- One relation parameter's arrays checked: dimensions first (array_position refuses a multidimensional array with its
+-- own error), then each array's cardinality against the first's and its NULLs.
+guardText : RowsGuard -> String
+guardText (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
+  where
+    raise : String
+    raise = "\tRAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'grizzle: a relation parameter''s arrays are not one row each';"
+
+    arrayGuard : SqlIdent -> SqlIdent -> String
+    arrayGuard first x =
+      line ("IF coalesce(array_ndims(" ++ printIdent x ++ "), 1) <> 1 THEN") ++ line raise ++ line "END IF;"
+        ++ line ("IF cardinality(" ++ printIdent x ++ ") <> cardinality(" ++ printIdent first ++ ") OR array_position("
+             ++ printIdent x ++ ", NULL) IS NOT NULL THEN")
+        ++ line raise ++ line "END IF;"
+
+||| A PL/pgSQL body, `DECLARE … BEGIN … END`: the claims entry and the READ COMMITTED guard (SQLSTATE 25Z01) first,
+||| then the lock statement, the statements, each under its own advice, the set-wise checks, `SET CONSTRAINTS ALL
+||| IMMEDIATE`, and the result.
+export
+printFnBody : FnBody lockEv dp -> String
+printFnBody (MkFnBody ds gs rs lk ss cs res) =
+  "DECLARE\n" ++ line (keysVar ++ " text[] := '{}';") ++ line "__lock record;" ++ line (discardVar ++ " bigint;") ++ concatMap declText ds
+    ++ "BEGIN\n"
+    ++ line "PERFORM set_config('grizzle_w.claims', current_setting('grizzle_r.claims'), true);"
+    ++ line "IF current_setting('transaction_isolation') <> 'read committed' THEN"
+    ++ line "\tRAISE EXCEPTION USING ERRCODE = '25Z01', MESSAGE = 'grizzle writes run under READ COMMITTED';"
+    ++ line "END IF;"
+    ++ concatMap guardText gs
+    ++ concatMap lockReadText rs
+    ++ lockStmtText lk
+    ++ concatMap stmtText ss
+    ++ concatMap checkText cs
+    ++ line "SET CONSTRAINTS ALL IMMEDIATE;"
+    ++ resultText res
+    ++ "END"
+
+||| A dollar-quote tag not occurring in a body, so the body needs no escaping: `$g$`, else `$g1$`, `$g2$`, ….
+export
+dollarTag : String -> String
+dollarTag b = go (S (length b)) 0
+  where
+    tagOf : Nat -> String
+    tagOf Z = "$g$"
+    tagOf n = "$g" ++ show n ++ "$"
+
+    go : Nat -> Nat -> String
+    go Z n = tagOf n
+    -- The tag may not occur anywhere but at the close: not in the body, and not across the body's end (a body
+    -- ending in `$g` would close at `$g$`'s second character).
+    go (S k) n = let t = tagOf n in if isInfixOf t (b ++ substr 0 (minus (length t) 1) t) then go k (S n) else t
+=======
+record Lifted (ar : Nat) where
+  constructor MkLifted
+  liftedCtes : List (Cte ar)
+  core : SqlBody ar
+
+lift : SqlBody ar -> Lifted ar
+lift (BodySelect (MkSelectStmt cs b os l o)) = MkLifted cs (BodySelect (MkSelectStmt [] b os l o))
+lift (BodyInsert (MkInsertStmt cs t a cols src oc ret)) = MkLifted cs (BodyInsert (MkInsertStmt [] t a cols src oc ret))
+lift (BodyUpdate (MkUpdateStmt cs t a ss fr wh ret)) = MkLifted cs (BodyUpdate (MkUpdateStmt [] t a ss fr wh ret))
+lift (BodyDelete (MkDeleteStmt cs t a us wh ret)) = MkLifted cs (BodyDelete (MkDeleteStmt [] t a us wh ret))
+
+||| The lifted WITH list followed by the wrapper's own named bodies.
+withLifted : (pr : Fin ar -> (Sql, SqlPrec)) -> Lifted ar -> List Sql -> Sql
+withLifted pr (MkLifted [] _) [] = neutral
+withLifted pr (MkLifted cs _) extra = kw KWith <~> commaSep (ctes pr cs ++ extra) <+> sp
+
+-- `__c AS (<body>)`, the lifted body as the wrapper's own WITH entry.
+asC : (pr : Fin ar -> (Sql, SqlPrec)) -> Lifted ar -> Sql
+asC pr l = local LocalC <~> kw KAs <~> parens (bodyWith pr (core l))
+
+||| Every row of a SELECT, counted into `target`: the whole query runs, as PERFORM would run it.
+countInto : (pr : Fin ar -> (Sql, SqlPrec)) -> Sql -> SelectStmt ar -> List Line
+countInto pr target q =
+  let l = lift (BodySelect q) in
+  line (withLifted pr l [] <+> kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> target <~> kw KFrom
+    <~> parens (bodyWith pr (core l)) <~> kw KAs <~> local LocalC <+> semi)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A statement's lines under its advice, the advice in force only while they run: set before them, and cleared after
 ||| them where it states any, so no PL/pgSQL expression after them (an IF's test, an assignment, an EXIT's test, a
@@ -1630,12 +2545,42 @@ countInto pr a target q =
   underWrapper x
     (line (withLifted pr x [] <+> kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> target <~> kw KFrom
          <~> fromWrapped pr x <+> semi))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- `coalesce(<keys>, '{}')`: no row gathers the empty array.
 orEmpty : Sql -> Sql
 orEmpty x = kw KCoalesce <+> parens (commaSep [x, plain PlainEmptyArray])
 
 ||| The columns a body returns, each `label` appended to its array `v` in one statement, so the arrays stand row for row.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+appendInto : (pr : Fin ar -> (Sql, SqlPrec)) -> List1 (SqlIdent, SqlIdent) -> SqlBody ar -> List Line
+appendInto pr cs s =
+  let l = lift s in
+  line (withLifted pr l [asC pr l] <+> kw KSelect
+    <~> commaSep (map (\(c, v) => ident v <~> op OpConcat <~> orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> ident c))) (forget cs))
+    <~> kw KInto <~> commaSep (map (ident . snd) (forget cs)) <~> kw KFrom <~> local LocalC <+> semi)
+
+runLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SqlBody ar -> Capture -> List Line
+runLines pr (BodySelect q) NoCapture = countInto pr (local LocalDiscard) q
+runLines pr s NoCapture = line (bodyWith pr s <+> semi)
+runLines pr s (AppendColumns cs) = appendInto pr cs s
+runLines pr s (ExactlyInto vs) = line (bodyWith pr s <~> kws [KInto, KStrict] <~> identList (forget vs) <+> semi)
+runLines pr (BodySelect q) (RowCountInto v) = countInto pr (ident v) q
+runLines pr s (RowCountInto v) =
+  line (bodyWith pr s <+> semi) ++ line (kws [KGet, KDiagnostics] <~> assign (ident v) (kw KRowCount) <+> semi)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 appendInto : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> List1 (SqlIdent, SqlIdent) -> SqlBody ar -> List Line
 appendInto pr a cs s =
   let x = wrapAs LocalC a s in
@@ -1655,6 +2600,13 @@ runLines pr a (BodySelect q) (RowCountInto v) = countInto pr a (ident v) q
 runLines pr a s (RowCountInto v) =
   -- the row count read right after its statement, before the advice is cleared (a SET is a statement of its own)
   advised a (line (bodyWith pr s <+> semi) ++ line (kws [KGet, KDiagnostics] <~> assign (ident v) (kw KRowCount) <+> semi))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Each row's key columns of `ks` under the alias `l`, as one composite text: `ROW(l.k, …)::text`.
 keyRow : FixedObj -> List1 SqlIdent -> Sql
@@ -1667,10 +2619,28 @@ keySet row = STok (TAgg AggArray) <+> parens (kw KDistinct <~> row <~> kws [KOrd
 -- A probe's violating keys gathered into __keys, each its key columns' composite text.
 keysInto : (pr : Fin ar -> (Sql, SqlPrec)) -> List1 SqlIdent -> SelectStmt ar -> Advice -> List Line
 keysInto pr ks v a =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  adviceLine a
+    ++ line (kw KSelect <~> orEmpty (keySet (keyRow LocalV ks)) <~> kw KInto <~> local LocalKeys <~> kw KFrom
+      <~> parens (selectWith pr v) <~> kw KAs <~> local LocalV <+> semi)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let x = wrapAs LocalV a (BodySelect v) in
   underWrapper x
     (line (withLifted pr x [] <+> kw KSelect <~> orEmpty (keySet (keyRow LocalV ks)) <~> kw KInto <~> local LocalKeys <~> kw KFrom
       <~> fromWrapped pr x <+> semi))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- `RAISE EXCEPTION USING <options>;`
 raise : List Sql -> Sql
@@ -1711,6 +2681,21 @@ paramVar k = ident (spell (ParamName (cast (S (finToNat k)))))
 -- A split read's fill: every column's values gathered into its local in one statement, so the locals stand row for row.
 fillLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SplitFill ev ar -> List Line
 fillLines pr f =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  let l = lift (BodySelect (query f))
+      vs = map paramVar (forget (into f)) in
+  adviceLine (adviceOf (advice f))
+    ++ line (withLifted pr l [] <+> kw KSelect
+         <~> commaSep (map (\v => orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> v))) vs)
+         <~> kw KInto <~> commaSep vs
+         <~> kw KFrom <~> parens (bodyWith pr (core l)) <~> kw KAs <~> local LocalC <+> parens (commaSep vs) <+> semi)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let x = wrapAs LocalC (adviceOf (advice f)) (BodySelect (query f))
       vs = map paramVar (forget (into f)) in
   underWrapper x
@@ -1718,6 +2703,13 @@ fillLines pr f =
          <~> commaSep (map (\v => orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> v))) vs)
          <~> kw KInto <~> commaSep vs
          <~> kw KFrom <~> fromWrapped pr x <+> parens (commaSep vs) <+> semi))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Whether any statement, inside a loop too, is of a kind (natively checked, by key): its body declares that kind's locals.
 mutual
@@ -1739,6 +2731,21 @@ isKeyed _ = False
 
 -- An update or delete by key: its statement run once, the keys of each reason gathered (each a set, sorted), then the
 -- unheld keys' refusal, then the doubled keys'.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+keyedLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SqlBody ar -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
+keyedLines pr b r ks c =
+  let l = lift b
+      gather = \n => orEmpty (keySet (keyRow LocalC ks) <~> kw KFilter
+                       <~> parens (kw KWhere <~> assign (local LocalC <+> pu PDot <+> ident r) (nat (keyedFailureCode n)))) in
+  line (withLifted pr l [] <+> kw KSelect <~> commaSep [gather KeyUnheld, gather KeyTwice] <~> kw KInto <~> commaSep [local LocalKeys, local LocalTwice]
+        <~> kw KFrom <~> parens (bodyWith pr (core l)) <~> kw KAs <~> local LocalC <+> semi)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 keyedLines : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> SqlBody ar -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
 keyedLines pr a b r ks c =
   let x = wrapAs LocalC a b
@@ -1747,6 +2754,13 @@ keyedLines pr a b r ks c =
   underWrapper x
     (line (withLifted pr x [] <+> kw KSelect <~> commaSep [gather KeyUnheld, gather KeyTwice] <~> kw KInto <~> commaSep [local LocalKeys, local LocalTwice]
         <~> kw KFrom <~> fromWrapped pr x <+> semi))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     ++ refuseAny LocalKeys (checkSqlstate (KeyRefused KeyUnheld)) c
     ++ refuseAny LocalTwice (checkSqlstate (KeyRefused KeyTwice)) c
 
@@ -1770,11 +2784,31 @@ nativeLines pr run (r ::: rs) =
         ++ deeper (deeper (keysInto pr ks v (adviceOf a) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
 mutual
   stmtLines : (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  stmtLines pr (PlRun s a c) = adviceLine (adviceOf a) ++ runLines pr s c
+  stmtLines pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
+  stmtLines pr (PlNative s a c rs) = nativeLines pr (adviceLine (adviceOf a) ++ runLines pr s c) rs
+  stmtLines pr (PlCheck c) = checkLines pr c
+  stmtLines pr (PlKeyed b a r ks c) = adviceLine (adviceOf a) ++ keyedLines pr b r ks c
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   stmtLines pr (PlRun s a c) = runLines pr (adviceOf a) s c
   stmtLines pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
   stmtLines pr (PlNative s a c rs) = nativeLines pr (runLines pr (adviceOf a) s c) rs
   stmtLines pr (PlCheck c) = checkLines pr c
   stmtLines pr (PlKeyed b a r ks c) = keyedLines pr (adviceOf a) b r ks c
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   stmtLines pr (PlFill f) = fillLines pr f
   stmtLines pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
     line (kw KLoop)
@@ -1801,8 +2835,23 @@ rankArm (MkLockKey _ m q) =
 lockLines : LockStatement ev dp -> List Line
 lockLines (MkLockStatement [] _ _ _) = []
 lockLines (MkLockStatement (k :: ks) reserve a _) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  adviceLine a
+    ++ line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
+=======
   advised a $
     line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  advised a $
+    line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  advised a $
+    line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       <~> commaSep [ localDot LocalD LocalId, localDot LocalD LocalX
                    , kw KCount <+> parens (pu PStar) <~> kw KOver <~> parens neutral <~> kw KAs <~> local LocalN ]
       <~> kw KFrom <~> parens (kws [KSelect, KDistinct, KOn] <~> parens (localDot LocalK LocalId)
@@ -1831,6 +2880,22 @@ declLines (v, t@(TyArray _)) = line (ident v <~> sqlType t <~> pu PAssign <~> pl
 declLines (v, t) = line (ident v <~> sqlType t <+> semi)
 
 -- One read-back answered: its OUT arrays started empty (an OUT parameter starts NULL), then its rows, in the order its
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+-- query delivers them, each column appended to its array.
+backLines : (pr : Fin ar -> (Sql, SqlPrec)) -> BackOut ev ar -> List Line
+backLines pr (MkBackOut q a cs) =
+  concatMap (\(_, v, _) => line (ident v <~> pu PAssign <~> plain PlainEmptyArray <+> semi)) (forget cs)
+    ++ adviceLine (adviceOf a)
+    ++ line (kw KFor <~> local LocalR <~> kw KIn <~> selectWith pr q <~> kw KLoop)
+    ++ deeper (concatMap (\(c, v, _) => line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> local LocalR <+> pu PDot <+> ident c <+> semi)) (forget cs))
+    ++ line (kws [KEnd, KLoop] <+> semi)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- query delivers them, each column appended to its array. Its query is opened as the cursor `__p`, which plans it, under
 -- its advice alone; the rows are fetched after the advice is cleared, so the loop's own expressions (the fetch's
 -- test, each append) are planned under none (a FOR loop would plan them under the query's).
@@ -1844,6 +2909,13 @@ backLines pr (MkBackOut q a cs) =
          ++ concatMap (\(c, v, _) => line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> local LocalR <+> pu PDot <+> ident c <+> semi)) (forget cs))
     ++ line (kws [KEnd, KLoop] <+> semi)
     ++ line (kw KClose <~> local LocalP <+> semi)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The answer: a write's every read-back's arrays, then the commit mark, then RETURN of the OUT parameters' one row; a
 -- load apply's query, returned as its table.
@@ -1853,13 +2925,40 @@ resultLines pr (ReturnsOut bs) =
     ++ line (ident markOut <~> pu PAssign <~> catalogFn FnPgCurrentXactId <+> parens neutral <+> semi)
     ++ line (kw KReturn <+> semi)
 resultLines pr (ReturnsTable _ q a) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  adviceLine (adviceOf a) ++ line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi) ++ line (kw KReturn <+> semi)
+
+-- Whether a result reads a read-back's rows through the record variable `__r`.
+=======
   advised (adviceOf a) (line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi)) ++ line (kw KReturn <+> semi)
 
 -- Whether a result reads a read-back's rows, by the cursor `__p` into the record variable `__r`.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  advised (adviceOf a) (line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi)) ++ line (kw KReturn <+> semi)
+
+-- Whether a result reads a read-back's rows, by the cursor `__p` into the record variable `__r`.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  advised (adviceOf a) (line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi)) ++ line (kw KReturn <+> semi)
+
+-- Whether a result reads a read-back's rows, by the cursor `__p` into the record variable `__r`.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readsBacks : PlResult ev ar -> Bool
 readsBacks (ReturnsOut (_ :: _)) = True
 readsBacks _ = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+-- One relation parameter's arrays checked: dimensions first (array_position refuses a multidimensional array with its
+-- own error), then each array's cardinality against the first's and its NULLs.
+guardLines : RowsGuard -> List Line
+guardLines (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- One relation parameter's row array checked: one-dimensional first (array_position refuses a multidimensional array
 -- with its own error), then no row NULL nor holding a NULL column (`NOT (__e IS NOT NULL)`: a row value IS NOT NULL
 -- only where every column is).
@@ -1873,15 +2972,44 @@ guardLines (MkRowsGuard x) =
                <~> local LocalE <~> kw KWhere <~> kw KNot <~> parens (local LocalE <~> kws [KIs, KNot, KNull]))
          <~> kw KThen)
     ++ refuse ++ endIf
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     refuse : List Line
     refuse =
       deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlInvalidParameterValue))
                           , assign (kw KMessage) (plain (PlainMessage ArraysNotOneRow)) ]))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+    arrayGuard : SqlIdent -> SqlIdent -> List Line
+    arrayGuard first x =
+      line (kw KIf <~> kw KCoalesce <+> parens (commaSep [kw KArrayNdims <+> parens (ident x), nat 1]) <~> op OpNeq <~> nat 1
+          <~> kw KThen)
+        ++ refuse ++ endIf
+        -- A NULL element is found by unnesting, never by array_position(x, NULL): that NULL takes the element type, and
+        -- an array of a NOT NULL domain refuses it before comparing anything.
+        ++ line (kw KIf <~> cardinality (ident x) <~> op OpNeq <~> cardinality (ident first) <~> op OpOr <~> kw KExists
+             <~> parens (kws [KSelect, KFrom] <~> kw KPgCatalog <+> pu PDot <+> kw KUnnest <+> parens (ident x) <~> kw KAs
+                   <~> local LocalE <+> parens (local LocalV) <~> kw KWhere <~> localDot LocalE LocalV <~> kws [KIs, KNull])
+             <~> kw KThen)
+        ++ refuse ++ endIf
+
+-- A pattern guard's sources, each refused 23514 under its constraint where it restates its options or ARE refuses it.
+eachSource : PatternGuard -> Bool
+eachSource g = case g.shape of { EachSource => True; OneSource => False }
+=======
 -- A pattern guard's sources, each refused 23514 under its constraint where it restates its options or ARE refuses it.
 eachSource : PatternGuard -> Bool
 eachSource g = case g.shape of { EachSource _ => True; OneSource => False }
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+-- A pattern guard's sources, each refused 23514 under its constraint where it restates its options or ARE refuses it.
+eachSource : PatternGuard -> Bool
+eachSource g = case g.shape of { EachSource _ => True; OneSource => False }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A mode's ARE embedded options, as Scalar.Sql's matches sets them before the pattern.
 modeText : MatchMode -> PgText
@@ -1906,9 +3034,20 @@ patternCheck m c x =
 
 patternLines : PatternGuard -> List Line
 patternLines (MkPatternGuard v OneSource m c) = patternCheck m c (ident v)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+patternLines (MkPatternGuard v EachSource m c) =
+  line (kw KForeach <~> local LocalX <~> kws [KIn, KArray] <~> ident v <~> kw KLoop)
+=======
 patternLines (MkPatternGuard v (EachSource col) m c) =
   line (kw KFor <~> local LocalX <~> kw KIn <~> kw KSelect <~> local LocalE <+> pu PDot <+> ident col <~> kw KFrom <~> kw KPgCatalog
         <+> pu PDot <+> kw KUnnest <+> parens (ident v) <~> kw KAs <~> local LocalE <~> kw KLoop)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+patternLines (MkPatternGuard v (EachSource col) m c) =
+  line (kw KFor <~> local LocalX <~> kw KIn <~> kw KSelect <~> local LocalE <+> pu PDot <+> ident col <~> kw KFrom <~> kw KPgCatalog
+        <+> pu PDot <+> kw KUnnest <+> parens (ident v) <~> kw KAs <~> local LocalE <~> kw KLoop)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     ++ deeper (patternCheck m c (local LocalX))
     ++ line (kws [KEnd, KLoop] <+> semi)
 
@@ -1947,7 +3086,19 @@ fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
       ++ line (local LocalLock <~> kw KRecord <+> semi) ++ line (local LocalDiscard <~> kw KBigint <+> semi)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+      ++ (if readsBacks res then line (local LocalR <~> kw KRecord <+> semi) else [])
+=======
       ++ (if readsBacks res then line (local LocalR <~> kw KRecord <+> semi) ++ line (local LocalP <~> pgCatalog KRefcursor <+> semi) else [])
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      ++ (if readsBacks res then line (local LocalR <~> kw KRecord <+> semi) ++ line (local LocalP <~> pgCatalog KRefcursor <+> semi) else [])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      ++ (if readsBacks res then line (local LocalR <~> kw KRecord <+> semi) ++ line (local LocalP <~> pgCatalog KRefcursor <+> semi) else [])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       ++ (if anyStmt isNative ss then line (local LocalConstraint <~> builtin TText <+> semi) else [])
       ++ (if any eachSource pgs then line (local LocalX <~> builtin TText <+> semi) else [])
       ++ (if anyStmt isKeyed ss then line (local LocalTwice <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi) else [])
@@ -2003,6 +3154,28 @@ export
 printRefusing : InternalRaise -> Refusing -> String
 printRefusing r how = render (refusingSql r how)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+||| A stored relation's maintenance body (Ddl.Function's MaintainSource), `BEGIN … EXCEPTION … END`: each statement run
+||| for its effect under its own advice, its parameters the function's own (`$1` …); any error it raises is raised again
+||| under its own SQLSTATE (a serialization failure stays one, so its caller retries) with a fixed message, so no error
+||| of it carries a row its caller could not read.
+export
+maintainSql : List1 (SqlBody p, Advice) -> Sql
+maintainSql stmts =
+  kw KDeclare <+> nl
+    <+> block (line (local LocalDiscard <~> kw KBigint <+> semi))
+    <+> kw KBegin <+> nl
+    <+> block (concatMap (\(b, a) => adviceLine a ++ runLines bare b NoCapture) (forget stmts))
+    <+> kws [KException, KWhen, KOthers, KThen] <+> nl
+    <+> block (line (raise [ assign (kw KErrcode) (kw KSqlstateVar), assign (kw KMessage) (plain (PlainMessage MaintenanceFailed)) ]))
+    <+> kw KEnd
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A stored relation's maintenance body (Ddl.Function's MaintainSource), `DECLARE … BEGIN … EXCEPTION … END`: each
 ||| statement run under its own advice, keeping what its capture keeps (a kernel's RETURNING appended to the captured
 ||| rows' arrays), then each row hook performed over its arrays. The arrays are declared bare and set empty right after
@@ -2032,6 +3205,13 @@ maintainSql (MkMaintainBody own arrays stmts hooks) =
       Right j => (ident (fst (index' arrays j)), PAtom)
     run : (SqlBody (own + length arrays), Advice, Capture) -> List Line
     run (b, a, c) = runLines param a b c
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A law's judge's body (Ddl.Function's JudgeSource), `DECLARE … BEGIN … END`: its violation query under its plan's
 ||| advice, binding the judge's own parameters (`$1` …), its violating keys' texts gathered as a write's check gathers them
@@ -2113,6 +3293,15 @@ cursorSql budget =
       , plain PlainEmptyArray ])
     cells : FixedObj -> Sql
     cells = cellsOf
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- A rank index's bodies (Sql.Rank; Ddl.Function's RankSource)
@@ -2436,3 +3625,10 @@ rankSql sh f =
     body (RankSelect d) = selectBody d
     body (RankApply ins del) = applyBody ins del
     body (RankCount b) = countBody b
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

@@ -6,7 +6,22 @@
 module Grizzle.Json
 
 import Data.List
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 import Data.List.Lazy
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Data.List.Lazy
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Data.List.Lazy
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Data.List.Lazy
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Encoding.Nfc
@@ -33,6 +48,32 @@ maxSafeInteger = 9007199254740991
 -- Writing
 ------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+hexDigit : Int -> Char
+hexDigit n = if n < 10 then chr (n + 48) else chr (n + 87)
+
+||| A code point as `JSON.stringify` writes it inside a string, pushed onto reversed output.
+escapeOnto : Char -> List Char -> List Char
+escapeOnto '"' acc = '"' :: '\\' :: acc
+escapeOnto '\\' acc = '\\' :: '\\' :: acc
+escapeOnto '\b' acc = 'b' :: '\\' :: acc
+escapeOnto '\t' acc = 't' :: '\\' :: acc
+escapeOnto '\n' acc = 'n' :: '\\' :: acc
+escapeOnto '\f' acc = 'f' :: '\\' :: acc
+escapeOnto '\r' acc = 'r' :: '\\' :: acc
+escapeOnto c acc =
+  let n = ord c
+   in if n < 0x20 then hexDigit (n `mod` 16) :: hexDigit (n `div` 16) :: '0' :: '0' :: 'u' :: '\\' :: acc else c :: acc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 hexDigit : Int -> Char
 hexDigit n = if n < 10 then chr (n + 48) else chr (n + 87)
@@ -82,6 +123,16 @@ escapeOnto c acc = case stringifyEscape c of
   AsItself => c :: acc
   ShortEscape l => l :: '\\' :: acc
   UnicodeEscape => let n = ord c in hexDigit (n `mod` 16) :: hexDigit (n `div` 16) :: '0' :: '0' :: 'u' :: '\\' :: acc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A string literal: quoted and escaped.
 export
@@ -147,32 +198,6 @@ mutual
 export
 printJson : Json -> String
 printJson v = fastConcat (reverse (printOnto (canonicalOrder v) []))
-
-mutual
-  -- two values in canonical order compared constructor by constructor, an object's members pairwise in their order
-  alike : Json -> Json -> Bool
-  alike (JObject xs) (JObject ys) = membersAlike xs ys
-  alike (JArray xs) (JArray ys) = elementsAlike xs ys
-  alike (JString a) (JString b) = a == b
-  alike (JInt a) (JInt b) = a == b
-  alike (JBool a) (JBool b) = a == b
-  alike _ _ = False
-
-  membersAlike : Eq k => List (k, Json) -> List (k, Json) -> Bool
-  membersAlike [] [] = True
-  membersAlike ((k, x) :: xs) ((l, y) :: ys) = k == l && alike x y && membersAlike xs ys
-  membersAlike _ _ = False
-
-  elementsAlike : List Json -> List Json -> Bool
-  elementsAlike [] [] = True
-  elementsAlike (x :: xs) (y :: ys) = alike x y && elementsAlike xs ys
-  elementsAlike _ _ = False
-
-||| Two JSON values are one exactly when they are alike in canonical order (canonicalOrder: every object's members
-||| sorted by name), so members built in any order compare equal, constructor by constructor, with nothing printed.
-export
-Eq Json where
-  a == b = alike (canonicalOrder a) (canonicalOrder b)
 
 ||| The canonical text's UTF-8 bytes.
 export
@@ -252,6 +277,17 @@ isDigitChar c = let n = ord c in if n >= 48 then n <= 57 else False
 -- Canonical reading: one pass over the code points, refusing the first byte that is not canonical, at its node
 ------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Why a text is not the canonical text of a value, at a code point: one arm per rule of the canonical form.
 public export
 data JsonSyntax : Type where
@@ -322,20 +358,84 @@ jsonFaultText : JsonFault -> String
 jsonFaultText (IllFormedUtf8 b) = "ill-formed UTF-8 at byte " ++ show b
 jsonFaultText (NotCanonicalAt s cp) = syntaxText s ++ " at code point " ++ show cp
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| What a canonical read found: the value, or the first node that is not canonical (its path, in text order) and why.
 public export
 data CanonicalRead : Type where
   Canonical : Json -> CanonicalRead
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  NotCanonical : Unreadable -> CanonicalRead
+=======
   NotCanonical : JsonPath -> JsonFault -> CanonicalRead
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  NotCanonical : JsonPath -> JsonFault -> CanonicalRead
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  NotCanonical : JsonPath -> JsonFault -> CanonicalRead
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  NotCanonical : JsonPath -> JsonFault -> CanonicalRead
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| What a canonical reader read: a value and the input after it with its offset, or the offending path and why. The
 ||| path is kept reversed while reading (a segment is pushed in O(1)) and turned once, when a refusal is made.
 data Strict : Type -> Type where
   Took : a -> List Char -> Nat -> Strict a
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  Refuse : JsonPath -> String -> Strict a
+
+refuseAt : List JsonSegment -> Nat -> String -> Strict a
+refuseAt revPath off msg = Refuse (reverse revPath) (msg ++ " at code point " ++ show off)
+
+||| How JSON.stringify writes a code point inside a string: as itself, as a two-character escape, or as \u00xx.
+data Escape = AsItself | ShortEscape | UnicodeEscape
+
+stringifyEscape : Char -> Escape
+stringifyEscape '"' = ShortEscape
+stringifyEscape '\\' = ShortEscape
+stringifyEscape '\b' = ShortEscape
+stringifyEscape '\t' = ShortEscape
+stringifyEscape '\n' = ShortEscape
+stringifyEscape '\f' = ShortEscape
+stringifyEscape '\r' = ShortEscape
+stringifyEscape c = if ord c < 0x20 then UnicodeEscape else AsItself
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Refuse : JsonPath -> JsonFault -> Strict a
 
 refuseAt : List JsonSegment -> Nat -> JsonSyntax -> Strict a
 refuseAt revPath off s = Refuse (reverse revPath) (NotCanonicalAt s off)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 lowerHex : Char -> Lookup Int
 lowerHex c = let n = ord c in
@@ -346,14 +446,69 @@ strictString : List JsonSegment -> List Char -> Nat -> Strict String
 strictString revPath input start = go input start []
   where
     go : List Char -> Nat -> List Char -> Strict String
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    go [] off _ = refuseAt revPath off "unterminated string"
+    go ('"' :: rest) off acc =
+      let s = pack (reverse acc) in
+      if isNfc s then Took s rest (S off) else refuseAt revPath start "a string not in Normalization Form C"
+    go ('\\' :: '"' :: rest) off acc = go rest (off + 2) ('"' :: acc)
+    go ('\\' :: '\\' :: rest) off acc = go rest (off + 2) ('\\' :: acc)
+    go ('\\' :: 'b' :: rest) off acc = go rest (off + 2) ('\b' :: acc)
+    go ('\\' :: 't' :: rest) off acc = go rest (off + 2) ('\t' :: acc)
+    go ('\\' :: 'n' :: rest) off acc = go rest (off + 2) ('\n' :: acc)
+    go ('\\' :: 'f' :: rest) off acc = go rest (off + 2) ('\f' :: acc)
+    go ('\\' :: 'r' :: rest) off acc = go rest (off + 2) ('\r' :: acc)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     go [] off _ = refuseAt revPath off UnterminatedString
     go ('"' :: rest) off acc =
       let s = pack (reverse acc) in
       if isNfc s then Took s rest (S off) else refuseAt revPath start StringNotNfc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     go ('\\' :: 'u' :: w :: x :: y :: z :: rest) off acc = case (lowerHex w, lowerHex x, lowerHex y, lowerHex z) of
       (Found a, Found b, Found c, Found d) =>
         let n = ((a * 16 + b) * 16 + c) * 16 + d in
         -- decided on the number: a surrogate is no character, and JSON.stringify writes every other as itself
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+        if n == 0 then refuseAt revPath off "NUL, which no text of PostgreSQL's holds"
+        else if orB (n == 0x22) (n == 0x5C) then refuseAt revPath off "an escape JSON.stringify writes short"
+        else if inRange 0xD800 0xDFFF n then refuseAt revPath off "a \\u escape of a surrogate, which is no character"
+        else if n >= 0x20 then refuseAt revPath off "an escape of a character JSON.stringify writes as itself"
+        else case stringifyEscape (chr n) of
+          UnicodeEscape => go rest (off + 6) (chr n :: acc)
+          _ => refuseAt revPath off "an escape JSON.stringify writes short"
+      _ => refuseAt revPath off "a \\u escape not of four lowercase hexadecimal digits"
+    go ('\\' :: _) off _ = refuseAt revPath off "an escape JSON.stringify does not write"
+    go (c :: rest) off acc = case stringifyEscape c of
+      AsItself => go rest (S off) (c :: acc)
+      _ => refuseAt revPath off "a character JSON.stringify escapes"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         if n == 0 then refuseAt revPath off EscapedNul
         else if orB (n == 0x22) (n == 0x5C) then refuseAt revPath off ShortEscapeWrittenLong
         else if inRange 0xD800 0xDFFF n then refuseAt revPath off EscapedSurrogate
@@ -369,6 +524,16 @@ strictString revPath input start = go input start []
     go (c :: rest) off acc = case stringifyEscape c of
       AsItself => go rest (S off) (c :: acc)
       _ => refuseAt revPath off UnescapedCharacter
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| An integer in canonical form: an optional minus, then 0 or a nonzero digit and at most 15 more, read as it is
 ||| scanned (a 17th digit is refused unread); not -0; within the safe range; no fraction or exponent after it.
@@ -379,28 +544,98 @@ strictInteger revPath input start = case input of
   where
     finish : Bool -> Integer -> List Char -> Nat -> Strict Integer
     finish negative magnitude rest off = case rest of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+      ('.' :: _) => refuseAt revPath off "a fraction (only integers are admitted)"
+      ('e' :: _) => refuseAt revPath off "an exponent (only integers are admitted)"
+      ('E' :: _) => refuseAt revPath off "an exponent (only integers are admitted)"
+      _ =>
+        if andB negative (magnitude == 0) then refuseAt revPath start "-0"
+        else if magnitude > maxSafeInteger then refuseAt revPath start "an integer outside the safe range"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       ('.' :: _) => refuseAt revPath off Fraction
       ('e' :: _) => refuseAt revPath off Exponent
       ('E' :: _) => refuseAt revPath off Exponent
       _ =>
         if andB negative (magnitude == 0) then refuseAt revPath start NegativeZero
         else if magnitude > maxSafeInteger then refuseAt revPath start OutsideSafeRange
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         else Took (if negative then negate magnitude else magnitude) rest off
     more : Bool -> Nat -> Integer -> List Char -> Nat -> Strict Integer
     more negative count magnitude (c :: cs) off =
       if isDigitChar c
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+        then (if count >= 16 then refuseAt revPath start "an integer outside the safe range"
+=======
         then (if count >= 16 then refuseAt revPath start OutsideSafeRange
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+        then (if count >= 16 then refuseAt revPath start OutsideSafeRange
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        then (if count >= 16 then refuseAt revPath start OutsideSafeRange
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        then (if count >= 16 then refuseAt revPath start OutsideSafeRange
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
               else more negative (S count) (magnitude * 10 + cast (ord c - 48)) cs (S off))
         else finish negative magnitude (c :: cs) off
     more negative _ magnitude [] off = finish negative magnitude [] off
     digits : Bool -> List Char -> Nat -> Strict Integer
     digits negative ('0' :: rest) off = case rest of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+      (c :: _) => if isDigitChar c then refuseAt revPath start "a leading zero" else finish negative 0 rest (S off)
+      [] => finish negative 0 rest (S off)
+    digits negative (c :: rest) off =
+      if isDigitChar c then more negative 1 (cast (ord c - 48)) rest (S off)
+      else refuseAt revPath start "not a value of the format"
+    digits _ [] off = refuseAt revPath off "the end of the input where a value is due"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       (c :: _) => if isDigitChar c then refuseAt revPath start LeadingZero else finish negative 0 rest (S off)
       [] => finish negative 0 rest (S off)
     digits negative (c :: rest) off =
       if isDigitChar c then more negative 1 (cast (ord c - 48)) rest (S off)
       else refuseAt revPath start NotAValue
     digits _ [] off = refuseAt revPath off EndWhereValueDue
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Whether a character may continue a bare word (so `true0` or `falsehood` is no boolean).
 wordChar : Char -> Bool
@@ -409,9 +644,33 @@ wordChar c = if isIdentPart c then True else c == '-'
 mutual
   ||| A value with nothing around it. The fuel bounds the calls on any path: every second call consumes a code point.
   strictValue : Nat -> List JsonSegment -> List Char -> Nat -> Strict Json
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  strictValue Z revPath _ off = refuseAt revPath off "nested too deeply"
+  strictValue (S f) revPath input off = case input of
+    [] => refuseAt revPath off "the end of the input where a value is due"
+=======
   strictValue Z revPath _ off = refuseAt revPath off NestedTooDeeply
   strictValue (S f) revPath input off = case input of
     [] => refuseAt revPath off EndWhereValueDue
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  strictValue Z revPath _ off = refuseAt revPath off NestedTooDeeply
+  strictValue (S f) revPath input off = case input of
+    [] => refuseAt revPath off EndWhereValueDue
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  strictValue Z revPath _ off = refuseAt revPath off NestedTooDeeply
+  strictValue (S f) revPath input off = case input of
+    [] => refuseAt revPath off EndWhereValueDue
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  strictValue Z revPath _ off = refuseAt revPath off NestedTooDeeply
+  strictValue (S f) revPath input off = case input of
+    [] => refuseAt revPath off EndWhereValueDue
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     ('{' :: '}' :: rest) => Took (JObject []) rest (off + 2)
     ('{' :: rest) => strictMembers f revPath rest (S off) []
     ('[' :: ']' :: rest) => Took (JArray []) rest (off + 2)
@@ -427,6 +686,26 @@ mutual
     where
       boolean : Bool -> List Char -> Nat -> Strict Json
       boolean b rest o = case rest of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+        (c :: _) => if wordChar c then refuseAt revPath off "not a value of the format" else Took (JBool b) rest o
+        [] => Took (JBool b) rest o
+
+  strictElements : Nat -> List JsonSegment -> List Char -> Nat -> List Json -> Nat -> Strict Json
+  strictElements Z revPath _ off _ _ = refuseAt revPath off "nested too deeply"
+  strictElements (S f) revPath input off acc i = case input of
+    (']' :: _) => refuseAt revPath off "a comma before ] (an element is due)"
+    (c :: _) =>
+      if isJsonWhitespace c then refuseAt revPath off "whitespace (not canonical)"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         (c :: _) => if wordChar c then refuseAt revPath off NotAValue else Took (JBool b) rest o
         [] => Took (JBool b) rest o
 
@@ -436,30 +715,116 @@ mutual
     (']' :: _) => refuseAt revPath off CommaBeforeBracket
     (c :: _) =>
       if isJsonWhitespace c then refuseAt revPath off WhitespaceInArray
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       else case strictValue f (AtIndex i :: revPath) input off of
         Refuse p m => Refuse p m
         Took v (',' :: r) o => strictElements f revPath r (S o) (v :: acc) (S i)
         Took v (']' :: r) o => Took (JArray (reverse (v :: acc))) r (S o)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+        Took _ _ o => refuseAt revPath o "not , or ] after an element (whitespace is not canonical)"
+    [] => refuseAt revPath off "the end of the input inside an array"
+=======
         Took _ _ o => refuseAt revPath o NotCommaOrBracket
     [] => refuseAt revPath off EndInsideArray
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+        Took _ _ o => refuseAt revPath o NotCommaOrBracket
+    [] => refuseAt revPath off EndInsideArray
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        Took _ _ o => refuseAt revPath o NotCommaOrBracket
+    [] => refuseAt revPath off EndInsideArray
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        Took _ _ o => refuseAt revPath o NotCommaOrBracket
+    [] => refuseAt revPath off EndInsideArray
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   ||| Members, each name strictly after the one before it (the head of the members read) in code point order, so
   ||| sorted and distinct; the order is checked before anything after the name.
   strictMembers : Nat -> List JsonSegment -> List Char -> Nat -> List (String, Json) -> Strict Json
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  strictMembers Z revPath _ off _ = refuseAt revPath off "nested too deeply"
+=======
   strictMembers Z revPath _ off _ = refuseAt revPath off NestedTooDeeply
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  strictMembers Z revPath _ off _ = refuseAt revPath off NestedTooDeeply
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  strictMembers Z revPath _ off _ = refuseAt revPath off NestedTooDeeply
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  strictMembers Z revPath _ off _ = refuseAt revPath off NestedTooDeeply
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   strictMembers (S f) revPath ('"' :: input) off acc = case strictString revPath input (S off) of
     Refuse p m => Refuse p m
     Took k rest o =>
       if (case acc of { ((p, _) :: _) => compareNames k p /= GT; [] => False })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+        then refuseAt (AtKey k :: revPath) off "a member out of order or repeated (names ascend by their UTF-8 bytes)"
+=======
         then refuseAt (AtKey k :: revPath) off MemberOutOfOrder
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+        then refuseAt (AtKey k :: revPath) off MemberOutOfOrder
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        then refuseAt (AtKey k :: revPath) off MemberOutOfOrder
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        then refuseAt (AtKey k :: revPath) off MemberOutOfOrder
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         else case rest of
           (':' :: r) => case strictValue f (AtKey k :: revPath) r (S o) of
             Refuse p m => Refuse p m
             Took v (',' :: r2) o2 => strictMembers f revPath r2 (S o2) ((k, v) :: acc)
             Took v ('}' :: r2) o2 => Took (JObject (reverse ((k, v) :: acc))) r2 (S o2)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+            Took _ _ o2 => refuseAt revPath o2 "not , or } after a member (whitespace is not canonical)"
+          _ => refuseAt (AtKey k :: revPath) o "not : after a member name"
+  strictMembers (S f) revPath _ off _ = refuseAt revPath off "not a member name"
+=======
             Took _ _ o2 => refuseAt revPath o2 NotCommaOrBrace
           _ => refuseAt (AtKey k :: revPath) o NotColon
   strictMembers (S f) revPath _ off _ = refuseAt revPath off NotMemberName
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+            Took _ _ o2 => refuseAt revPath o2 NotCommaOrBrace
+          _ => refuseAt (AtKey k :: revPath) o NotColon
+  strictMembers (S f) revPath _ off _ = refuseAt revPath off NotMemberName
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+            Took _ _ o2 => refuseAt revPath o2 NotCommaOrBrace
+          _ => refuseAt (AtKey k :: revPath) o NotColon
+  strictMembers (S f) revPath _ off _ = refuseAt revPath off NotMemberName
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+            Took _ _ o2 => refuseAt revPath o2 NotCommaOrBrace
+          _ => refuseAt (AtKey k :: revPath) o NotColon
+  strictMembers (S f) revPath _ off _ = refuseAt revPath off NotMemberName
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Read the canonical text of one JSON value from UTF-8 bytes, in one pass over its code points: every character
 ||| where canonical JSON has it, member names ascending, strings NFC; refused at the first node that is not, by its
@@ -467,6 +832,24 @@ mutual
 export
 readCanonical : Bytes -> CanonicalRead
 readCanonical bs = case utf8Decode bs of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  Utf8Invalid off => NotCanonical (MkUnreadable NonCanonical [] ("ill-formed UTF-8 at byte " ++ show off))
+  Utf8Text s =>
+    let cs = unpack s in
+    case strictValue (2 * length cs + 2) [] cs 0 of
+      Refuse p m => NotCanonical (MkUnreadable NonCanonical p m)
+      Took v [] _ => Canonical v
+      Took _ _ o => NotCanonical (MkUnreadable NonCanonical [] ("text after the value at code point " ++ show o))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Utf8Invalid off => NotCanonical [] (IllFormedUtf8 off)
   Utf8Text s =>
     let cs = unpack s in
@@ -474,6 +857,16 @@ readCanonical bs = case utf8Decode bs of
       Refuse p f => NotCanonical p f
       Took v [] _ => Canonical v
       Took _ _ o => NotCanonical [] (NotCanonicalAt TextAfterValue o)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------
 -- Reading values of a node
@@ -485,6 +878,17 @@ member : String -> List (String, Json) -> Lookup Json
 member _ [] = Missing
 member k ((k', v) :: ms) = if k == k' then Found v else member k ms
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Comparing canonical texts without printing them
@@ -694,3 +1098,13 @@ ascendTail a b rest prf with (keyOrder a b)
   ascendTail a b rest prf | LT = prf
   ascendTail a b rest Refl | EQ impossible
   ascendTail a b rest Refl | GT impossible
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

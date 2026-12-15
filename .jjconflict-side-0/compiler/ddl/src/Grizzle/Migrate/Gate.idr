@@ -6,6 +6,27 @@
 ||| (`subjectsOf`, read off the change: its table, a foreign key's referenced table, the relations a view, policy or
 ||| SQL body reads, the tables a publication drops; and `stateSubjects`, read off the plan so far: a dropped table's
 ||| foreign keys' referenced tables), the relations new in its transaction (those its transaction created before it),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| and the preconditions its row relies on, each established by the change or the plan before it (`established`, over
+||| the forward pass `Prefix`): a constant missing-value default by the added column's type, a key's index by the
+||| CREATE UNIQUE INDEX CONCURRENTLY the plan ran with no NOT NULL of the table left unvalidated, a dropped column by
+||| the live foreign keys (the previous snapshot's, then the plan's adds and drops); a table the plan renamed, moved,
+||| renamed a column of or dropped a constraint of has no established fact (fail closed).
+|||
+||| A plan passes when no statement takes a traffic-stopping lock on an existing table while touching its rows, no
+||| precondition is missing, a statement that must run outside a transaction block runs `Alone` and only it does, no
+||| transaction keeps a traffic-stopping lock while any of its statements touches rows (so an ADD CHECK NOT VALID and
+||| its VALIDATE never share one), and every constraint added NOT VALID is validated in a later transaction of the plan
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| and the preconditions its row relies on, each established by the change or the plan before it (`holds`, over
 ||| the forward pass `Prefix`): a constant missing-value default by the added column's type, a dropped column by the live
 ||| foreign keys (the previous snapshot's, then the plan's adds and drops); a table the plan renamed, moved,
@@ -15,12 +36,37 @@
 ||| precondition is missing (every change runs in a transaction block: inTransaction), no transaction keeps a
 ||| traffic-stopping lock while any of its statements touches rows (so an ADD CHECK NOT VALID and its VALIDATE never
 ||| share one), and every constraint added NOT VALID is validated in a later transaction of the plan
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| (new writes enforced from the ADD's commit, old rows verified at the VALIDATE's). A lock on the tables holding a
 ||| domain is not checked: the plan does not know them, so it fails closed. `PlanSafe` is made only by `decidePlan`.
 module Grizzle.Migrate.Gate
 
 import Data.List
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 import public Data.List.Quantifiers
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import public Data.List.Quantifiers
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import public Data.List.Quantifiers
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import public Data.List.Quantifiers
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.PgAxiom
@@ -28,22 +74,76 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Name
 import Grizzle.Ddl.Key
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 import Grizzle.Ddl.Role
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Ddl.Role
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Ddl.Role
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Ddl.Role
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Function
 import Grizzle.Ddl.Graph
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Alter
-import Grizzle.Ddl.Law
 import Grizzle.Migrate.Locks
 import Grizzle.Migrate.Kinds
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Grizzle.Migrate.Axioms
+=======
 import public Grizzle.Migrate.Axioms
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import public Grizzle.Migrate.Axioms
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import public Grizzle.Migrate.Axioms
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import public Grizzle.Migrate.Axioms
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
 -- What a change is
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+isSchema : ObjKey -> Bool
+isSchema k = case k.objClass of
+  KeySchema => True
+  _         => False
+
+public export
+isRelation : ObjKey -> Bool
+isRelation k = case k.objClass of
+  KeyTypeRel => True
+  _          => False
+
+public export
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 addKind : NotValidAdd -> DdlOpKind
 addKind (CheckAdd _ _ _)   = AddCheck NotValid
 addKind (ForeignKeyAdd _)  = AddForeignKey NotValid
@@ -55,6 +155,20 @@ validateKind (CheckAdd _ _ _)   = ValidateCheck
 validateKind (ForeignKeyAdd _)  = ValidateForeignKey
 validateKind (NotNullAdd _ _ _) = ValidateNotNull
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A change's row of the lock and rewrite table.
+public export
+opKindOf : DdlChange lockEv -> DdlOpKind
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Undoing a grant: revoking it, or granting back what a revoke from PUBLIC took.
 public export
 undoGrantKind : GrantKey -> DdlOpKind
@@ -99,6 +213,16 @@ dropKind (MkStoredObject _ KPolicy _ _ _ _ _ _ _)        = DropPolicy
 ||| A change's row of the lock and rewrite table.
 public export
 opKindOf : DdlChange ev -> DdlOpKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 opKindOf (Create (DbSchema _) _)        = CreateSchema
 opKindOf (Create (DbRole _) _)          = CreateRole
 opKindOf (Create (DbMembership _) _)    = GrantMembership
@@ -110,6 +234,49 @@ opKindOf (Create (DbIndex _) Refl) impossible
 opKindOf (Create (DbView _) _)          = CreateView
 opKindOf (Create (DbFunction _) _)      = CreateFunction
 opKindOf (Create (DbWriteFunction _) _) = CreateFunction
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+opKindOf (Create (DbGrant _ (GrantUsage _ _)) _) = GrantOnSchema
+opKindOf (Create (DbGrant _ _) _)       = GrantOnTable
+opKindOf (Create (DbRlsEnable _) _)     = EnableRowSecurity
+opKindOf (Create (DbRlsPolicy _) _)     = CreatePolicy
+opKindOf (DropStored s) = case s.kind of
+  KSchema        => DropSchema
+  KRole          => DropRole
+  KMembership    => RevokeMembership
+  KDomain        => DropDomain
+  KComposite     => DropCompositeType
+  KTable         => DropTable
+  KForeignKey    => DropForeignKey
+  KIndex         => DropIndexConcurrently
+  KView          => DropView
+  KFunction      => DropFunction
+  KWriteFunction => DropFunction
+  KGrant         => if any isSchema s.deps then RevokeOnSchema else RevokeOnTable
+  KRlsEnable     => DisableRowSecurity
+  KPolicy        => DropPolicy
+opKindOf (AddNotValid a)               = addKind a
+opKindOf (ValidateConstraint a)        = validateKind a
+opKindOf (DropConstraint _ _)           = DropConstraint
+opKindOf (CreateKeyIndex _ _ _ _)       = CreateIndexConcurrently
+opKindOf (AddKeyUsingIndex _ _ k _)     = case k of
+  PrimaryKeyKind => AddPrimaryKeyUsingIndex
+  UniqueKeyKind  => AddUniqueUsingIndex
+opKindOf (CreateIndexConcurrently _)    = CreateIndexConcurrently
+opKindOf (AddColumn _ _ _ _ _)          = AddColumn MissingValueDefault
+opKindOf (DropDefault _ _)              = DropDefault
+opKindOf (DropColumn _ _)               = DropColumn
+opKindOf (RenameTable _ _)              = RenameTable
+opKindOf (RenameColumn _ _ _)           = RenameColumn
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 opKindOf (Create (DbGrant _ g) _)       = grantKind g
 opKindOf (Create (DbRlsEnable _) _)     = EnableRowSecurity
 opKindOf (Create (DbRlsPolicy _) _)     = CreatePolicy
@@ -125,6 +292,16 @@ opKindOf (DropDefault _ _)              = DropDefault
 opKindOf (DropColumn _ _ _)             = DropColumn
 opKindOf (RenameTable _ _)              = RenameTable
 opKindOf (RenameColumn _ _ _ _ _)         = RenameColumn
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 opKindOf (MoveToSchema _ _)             = SetSchema
 opKindOf (ReplaceView _)                = ReplaceView
 opKindOf (ReplaceFunction _)            = ReplaceFunction
@@ -133,20 +310,83 @@ opKindOf (AlterPolicy _)                = AlterPolicy
 opKindOf (AlterDomainAddNotValid _ _)   = AddDomainCheck NotValid
 opKindOf (AlterDomainValidate _ _)      = ValidateDomainCheck
 opKindOf (AlterDomainDropCheck _ _)     = DropDomainCheck
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+
+||| The relations an object's definition reads (a view's query, a policy's expressions, a SQL body), its own table apart.
+public export
+reads : ObjKey -> DbObject lockEv -> List ObjKey
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 opKindOf (AlterLoginLimit _ _)          = AlterRole
 opKindOf (InstallExtensions _)          = CreateExtension
 opKindOf (CallProgram _ _ _ _ _)        = UpdateRows
-opKindOf (CheckLaw _)                   = SelectRows
 
 ||| The relations an object's definition reads (a view's query, a policy's expressions, a SQL body), its own table apart.
 public export
 reads : ObjKey -> DbObject ev -> List ObjKey
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 reads self o = filter (\k => isRelation k && k /= self) (objDeps o)
 
 public export
 on : QualIdent -> List (LockSubject, ObjKey)
 on t = [(Target, typeRelKey t)]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A foreign key as the plan knows it live: its constraint's key, its table and columns, the table and columns it
+||| references (`AnyColumn` where a stored one does not state them: fail closed).
+public export
+data FkColumns = These (List String) | AnyColumn
+
+public export
+record LiveFk where
+  constructor MkLiveFk
+  key        : ObjKey
+  own        : ObjKey
+  ownCols    : FkColumns
+  target     : ObjKey
+  targetCols : FkColumns
+
+||| A stored foreign key's live form. Its table is its key's own (`qualParts table ++ [name]`); its referenced table the
+||| other relation it depends on, whatever order its dependencies are stored in, itself when it references its own
+||| table; more than one candidate gives one live form each (fail closed).
+public export
+storedFk : StoredObject -> List LiveFk
+storedFk s =
+  let own = MkObjKey KeyTypeRel (take 2 s.key.parts)
+      (cs, ts) = case s.parts of
+                   ForeignKeyParts cs ts => (These cs, These ts)
+                   _                     => (AnyColumn, AnyColumn)
+      targets = case filter (\k => isRelation k && k /= own) s.deps of
+                  [] => [own]
+                  ks => ks in
+  map (\t => MkLiveFk s.key own cs t ts) targets
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A foreign key as the plan knows it live: its constraint's key, its table, the table it references, and its
 ||| columns paired with the referenced ones (every foreign key states at least one pair, stored or added).
 public export
@@ -169,10 +409,44 @@ storedFk (MkStoredObject k KForeignKey deps _ _ (ForeignKeyParts ps) _ _ prf) =
                   ds => ds in
   map (\t => MkLiveFk k own t ps) targets
 storedFk _ = []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 addedFk : ForeignKeyObj -> LiveFk
 addedFk fk =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  MkLiveFk (MkObjKey KeyConstraint (qualParts fk.table ++ [identText fk.name])) (typeRelKey fk.table)
+    (These (map (identText . fst) (refPairs fk.shape))) (typeRelKey fk.target)
+    (These (map (identText . snd) (refPairs fk.shape)))
+
+public export
+hasColumn : String -> FkColumns -> Bool
+hasColumn c (These cs) = any (== c) cs
+hasColumn _ AnyColumn  = True
+
+||| Whether a live foreign key has column `c` of table `t`, on its own side or the side it references.
+public export
+holdsColumn : ObjKey -> String -> LiveFk -> Bool
+holdsColumn t c fk = (fk.own == t && hasColumn c fk.ownCols) || (fk.target == t && hasColumn c fk.targetCols)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   MkLiveFk (ConstraintKey (catalogQual fk.table) (catalogName fk.name)) (typeRelKey fk.table) (typeRelKey fk.target)
     (neMap (\(a, b) => (catalogName a, catalogName b)) (refPairs fk.shape))
 
@@ -181,6 +455,16 @@ public export
 holdsColumn : ObjKey -> CatalogName -> LiveFk -> Bool
 holdsColumn t c fk =
   (fk.own == t && any (\p => fst p == c) (neToList fk.pairs)) || (fk.target == t && any (\p => snd p == c) (neToList fk.pairs))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The tables a NOT VALID constraint's ADD and VALIDATE lock: its table, and a foreign key's referenced table.
 public export
@@ -189,6 +473,20 @@ constraintSubjects (ForeignKeyAdd fk) = [(Target, typeRelKey fk.table), (Referen
 constraintSubjects (CheckAdd t _ _)   = on t
 constraintSubjects (NotNullAdd t _ _) = on t
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| The tables a change's locks fall on, by subject, read off the change.
+public export
+subjectsOf : DdlChange lockEv -> List (LockSubject, ObjKey)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The table a grant or its revoke locks: a table's DELETE or column privilege's; none for CONNECT, USAGE on a schema
 ||| or a revoke from PUBLIC.
 public export
@@ -223,6 +521,16 @@ droppedSubjects (MkStoredObject _ KWriteFunction _ _ _ _ _ _ _)    = []
 ||| The tables a change's locks fall on, by subject, read off the change.
 public export
 subjectsOf : DdlChange ev -> List (LockSubject, ObjKey)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 subjectsOf (Create o@(DbTable t) _)     = on t.name
 subjectsOf (Create (DbForeignKey _) Refl) impossible
 subjectsOf (Create (DbIndex _) Refl) impossible
@@ -232,6 +540,56 @@ subjectsOf (Create o@(DbWriteFunction _) _) = map (\k => (Source, k)) (reads (ob
 subjectsOf (Create o@(DbRlsEnable t) _) = on t
 subjectsOf (Create o@(DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) _) =
   (Target, typeRelKey t) :: map (\k => (Source, k)) (reads (typeRelKey t) o)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+subjectsOf (Create o@(DbGrant _ _) _)   = map (\k => (Target, k)) (filter isRelation (objDeps o))
+subjectsOf (Create _ _)                 = []
+subjectsOf (DropStored s) = case s.kind of
+  KTable      => [(Target, s.key)]
+  KView       => [(Target, s.key)]
+  KIndex      => map (\k => (Target, k)) (filter isRelation s.deps)
+  KForeignKey => concatMap (\fk => [(Target, fk.own), (Referenced, fk.target)]) (storedFk s)
+  KPolicy     => [(Target, MkObjKey KeyTypeRel (take 2 s.key.parts))]
+  KRlsEnable  => [(Target, MkObjKey KeyTypeRel s.key.parts)]
+  KGrant      => map (\k => (Target, k)) (filter isRelation s.deps)
+  _           => []
+subjectsOf (AddNotValid a)              = constraintSubjects a
+subjectsOf (ValidateConstraint a)       = constraintSubjects a
+subjectsOf (DropConstraint t _)         = on t
+subjectsOf (CreateKeyIndex t _ _ _)     = on t
+subjectsOf (AddKeyUsingIndex t _ _ _)   = on t
+subjectsOf (CreateIndexConcurrently i)  = on i.table
+subjectsOf (AddColumn t _ _ _ _)        = on t
+subjectsOf (DropDefault t _)            = on t
+subjectsOf (DropColumn t _)             = on t
+subjectsOf (RenameTable t _)            = on t
+subjectsOf (RenameColumn t _ _)         = on t
+subjectsOf (MoveToSchema t _)           = on t
+subjectsOf (ReplaceView v)              =
+  (Target, typeRelKey v.name) :: map (\k => (Source, k)) (reads (typeRelKey v.name) (DbView {lockEv} v))
+subjectsOf (ReplaceFunction f)          = map (\k => (Source, k)) (reads (fnKey (fnName f)) (DbFunction {lockEv} f))
+subjectsOf (RevokeExecute _ _)          = []
+subjectsOf (AlterPolicy p@(MkRlsPolicyObj _ t _ _ _ _ _)) =
+  (Target, typeRelKey t) :: map (\k => (Source, k)) (reads (typeRelKey t) (DbRlsPolicy {lockEv} p))
+subjectsOf (AlterDomainAddNotValid _ _) = []
+subjectsOf (AlterDomainValidate _ _)    = []
+subjectsOf (AlterDomainDropCheck _ _)   = []
+
+||| The relations a change creates: no other session sees them before its transaction commits.
+public export
+creates : DdlChange lockEv -> List ObjKey
+creates (Create (DbTable t) _) = [typeRelKey t.name]
+creates (Create (DbView v) _)  = [typeRelKey v.name]
+creates _ = []
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 subjectsOf (Create (DbGrant _ g) _)     = grantTables (grantKeyOf g)
 subjectsOf (Create _ _)                 = []
 subjectsOf (DropStored s) = droppedSubjects s
@@ -258,7 +616,6 @@ subjectsOf (AlterDomainDropCheck _ _)   = []
 subjectsOf (AlterLoginLimit _ _)        = []
 subjectsOf (InstallExtensions _)         = []
 subjectsOf (CallProgram _ _ _ ws rs)     = map (\t => (Target, typeRelKey t)) ws ++ map (\t => (Source, typeRelKey t)) rs
-subjectsOf (CheckLaw l)                  = [(Target, typeRelKey l.child), (Source, typeRelKey l.parent)]
 
 ||| Whether a change creates a relation: no other session sees it before its transaction commits.
 public export
@@ -276,11 +633,37 @@ withCreated : DdlChange ev -> List ObjKey -> List ObjKey
 withCreated c created = case newRelation c of
   CreatesRelation k => k :: created
   CreatesNoRelation => created
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The plan so far: a forward pass over its changes
 
 ||| What the plan has done before a change, and what the installation held before the plan: the live foreign keys (the
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| previous snapshot's, then the plan's adds and drops), the key indexes the plan built CONCURRENTLY, the NOT NULLs it
+=======
 ||| previous snapshot's, then the plan's adds and drops), the NOT NULLs it
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| previous snapshot's, then the plan's adds and drops), the NOT NULLs it
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| previous snapshot's, then the plan's adds and drops), the NOT NULLs it
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| previous snapshot's, then the plan's adds and drops), the NOT NULLs it
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| added NOT VALID and has not validated, the tables it renamed, moved, renamed a column of or dropped a constraint
 ||| of (whose earlier facts no longer speak of them: fail closed), and the domains of the previous snapshot and the
 ||| target (a column type naming one has a domain constraint, so its default is no missing value).
@@ -288,22 +671,83 @@ public export
 record Prefix where
   constructor MkPrefix
   liveFks       : List LiveFk
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  keyIndexes    : List (ObjKey, String)
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   notNullsOpen  : List (ObjKey, String)
   reshaped      : List ObjKey
   domains       : List ObjKey
 
 public export
 renamedKey : QualIdent -> SqlIdent -> ObjKey
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+renamedKey t to = MkObjKey KeyTypeRel [identText t.schema, identText to]
+
+public export
+movedKey : QualIdent -> SqlIdent -> ObjKey
+movedKey t s = MkObjKey KeyTypeRel [identText s, identText t.name]
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 renamedKey t to = typeRelKey (MkQualIdent t.schema to)
 
 public export
 movedKey : QualIdent -> SqlIdent -> ObjKey
 movedKey t s = typeRelKey (MkQualIdent s t.name)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 notNullKey : QualIdent -> SqlIdent -> (ObjKey, String)
 notNullKey t n = (typeRelKey t, identText n)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| The plan after a change.
+public export
+advance : Prefix -> DdlChange lockEv -> Prefix
+advance p (AddNotValid (ForeignKeyAdd fk))       = { liveFks $= (addedFk fk ::) } p
+advance p (AddNotValid (NotNullAdd t n _))       = { notNullsOpen $= (notNullKey t n ::) } p
+advance p (ValidateConstraint (NotNullAdd t n _)) = { notNullsOpen $= filter (/= notNullKey t n) } p
+advance p (DropStored s)                         = { liveFks $= filter (\fk => fk.key /= s.key) } p
+advance p (CreateKeyIndex t ix _ _)              = { keyIndexes $= ((typeRelKey t, identText ix) ::) } p
+advance p (RenameTable t to)                     = { reshaped $= (\r => typeRelKey t :: renamedKey t to :: r) } p
+advance p (MoveToSchema t s)                     = { reshaped $= (\r => typeRelKey t :: movedKey t s :: r) } p
+advance p (RenameColumn t _ _)                   = { reshaped $= (typeRelKey t ::) } p
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A live foreign key after its table, or the table it references, is renamed or moved: it is the same constraint on
 ||| the table under its new name, so a later DROP CONSTRAINT of it under that name still names a live foreign key.
 public export
@@ -330,6 +774,16 @@ advance p (MoveToSchema t s)                     =
   { liveFks $= map (relocatedFk t (MkQualIdent s t.name)), reshaped $= (\r => typeRelKey t :: movedKey t s :: r) } p
 advance p (Create (DbDomain d) _)                = { domains $= (typeRelKey d.name ::) } p
 advance p (RenameColumn t _ _ _ _)                 = { reshaped $= (typeRelKey t ::) } p
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 advance p (DropConstraint t _)                   = { reshaped $= (typeRelKey t ::) } p
 advance p _ = p
 
@@ -340,6 +794,35 @@ unreshaped p t = not (any (== typeRelKey t) p.reshaped)
 ||| Whether a type names no domain: every column holds a base type (ruling (a)), a composite or an enum.
 public export
 unconstrained : List ObjKey -> SqlType -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+unconstrained domains ty = not (any (\k => any (== k) domains) (typeRefs ty []))
+
+||| The preconditions a change's row relies on that the change or the plan before it establishes.
+public export
+established : Prefix -> DdlChange lockEv -> List Precondition
+established p (AddColumn _ _ ty _ _) =
+  if unconstrained p.domains ty then [ConstantDefaultOfUnconstrainedType] else []
+established p (AddKeyUsingIndex t _ _ ix) =
+  if unreshaped p t && any (== (typeRelKey t, identText ix)) p.keyIndexes
+       && not (any (\nn => fst nn == typeRelKey t) p.notNullsOpen)
+     then [ValidUniqueIndexOnNotNullColumns] else []
+established p (DropColumn t c) =
+  if unreshaped p t && not (any (holdsColumn (typeRelKey t) (identText c)) p.liveFks) then [NoForeignKeyOnColumn] else []
+established _ _ = []
+
+||| The tables a change's locks fall on that the plan's state names: a dropped table's foreign keys' referenced tables.
+public export
+stateSubjects : Prefix -> DdlChange lockEv -> List (LockSubject, ObjKey)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 unconstrained domains ty = not (any (\k => any (== k) domains) (objectRefs (typeRefs ty [])))
 
 ||| Whether the change, or the plan before it, establishes a precondition its row relies on.
@@ -361,6 +844,16 @@ holds _ _ AddedWithoutNotNull = False
 ||| The tables a change's locks fall on that the plan's state names: a dropped table's foreign keys' referenced tables.
 public export
 stateSubjects : Prefix -> DdlChange ev -> List (LockSubject, ObjKey)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 stateSubjects p (DropStored s) = case s.kind of
   KTable => map (\fk => (Referenced, fk.target)) (filter (\fk => fk.own == s.key) p.liveFks)
   _      => []
@@ -370,7 +863,23 @@ stateSubjects _ _ = []
 
 ||| What a lock falls on.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data SubjectTable = NoTable | CreatedInTransaction ObjKey | ExistingTable ObjKey
+=======
 data SubjectTable = CreatedInTransaction ObjKey | ExistingTable ObjKey
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+data SubjectTable = CreatedInTransaction ObjKey | ExistingTable ObjKey
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data SubjectTable = CreatedInTransaction ObjKey | ExistingTable ObjKey
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+data SubjectTable = CreatedInTransaction ObjKey | ExistingTable ObjKey
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 tablesFor : LockSubject -> List (LockSubject, ObjKey) -> List ObjKey
@@ -379,6 +888,27 @@ tablesFor x ts = map snd (filter (\st => fst st == x) ts)
 public export
 subjectTables : List ObjKey -> List (LockSubject, ObjKey) -> LockSubject -> List SubjectTable
 subjectTables created ts s =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  case tablesFor s ts of
+    [] => [NoTable]
+    us => map (\t => if any (== t) created then CreatedInTransaction t else ExistingTable t) us
+
+public export
+safeOn : SubjectTable -> Effect -> Bool
+safeOn (ExistingTable _) e = case e.cost of
+  CatalogOnly => True
+  _           => online e.mode
+safeOn _ _ = True
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   map (\t => if any (== t) created then CreatedInTransaction t else ExistingTable t) (tablesFor s ts)
 
 ||| A statement keeping a lock that stops traffic on an existing table: the table, the statement's kind, the effect.
@@ -419,6 +949,16 @@ public export
 firstHazards : Hazard -> Hazard -> Hazard
 firstHazards (MkHazard s t) (MkHazard s' t') =
   MkHazard (case s of { NoStop => s'; FirstStop _ => s }) (case t of { NoTouch => t'; FirstTouch _ => t })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| What makes a plan unsafe.
 public export
@@ -431,8 +971,30 @@ data Unsafety : Type where
   DomainHoldersUnknown : DdlOpKind -> Unsafety
   ||| DROP CONSTRAINT names a live foreign key, whose drop locks the referenced table too: it drops by its stored drop.
   DropsForeignKeyAsConstraint : (table : ObjKey) -> Unsafety
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  ||| A statement that must run alone shares a transaction, or one that must run in a transaction runs alone.
+  WrongTxMode          : DdlOpKind -> Unsafety
+  ||| The transaction keeps a lock stopping traffic on an existing table while a statement of it touches rows.
+  StopsTrafficWhileTouchingRows : Unsafety
+=======
   ||| The transaction keeps a lock stopping traffic on an existing table while a statement of it touches rows.
   StopsTrafficWhileTouchingRows : StopEvidence -> TouchEvidence -> Unsafety
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  ||| The transaction keeps a lock stopping traffic on an existing table while a statement of it touches rows.
+  StopsTrafficWhileTouchingRows : StopEvidence -> TouchEvidence -> Unsafety
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| The transaction keeps a lock stopping traffic on an existing table while a statement of it touches rows.
+  StopsTrafficWhileTouchingRows : StopEvidence -> TouchEvidence -> Unsafety
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| The transaction keeps a lock stopping traffic on an existing table while a statement of it touches rows.
+  StopsTrafficWhileTouchingRows : StopEvidence -> TouchEvidence -> Unsafety
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A VALIDATE whose constraint no earlier transaction of the plan added NOT VALID.
   ValidatesUnadded    : DdlOpKind -> Unsafety
   ||| A constraint the plan adds NOT VALID and never validates: a later plan would read it as valid.
@@ -441,6 +1003,131 @@ data Unsafety : Type where
 public export
 requiredSubject : DdlOpKind -> LockSubject -> Bool
 requiredSubject _ Target = True
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+requiredSubject (AddForeignKey _) Referenced = True
+requiredSubject ValidateForeignKey Referenced = True
+requiredSubject DropForeignKey Referenced = True
+requiredSubject _ _ = False
+
+public export
+effectFailures : List ObjKey -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> List Unsafety
+effectFailures created k ts e =
+  case e.subject of
+    TablesUsingDomain => [DomainHoldersUnknown k]
+    s => (if requiredSubject k s && null (tablesFor s ts) then [SubjectNotNamed k s] else [])
+         ++ concatMap (\st => case st of
+                                ExistingTable t => if safeOn st e then [] else [LockStopsTraffic t k e]
+                                _ => []) (subjectTables created ts s)
+
+public export
+allSubjects : Prefix -> DdlChange lockEv -> List (LockSubject, ObjKey)
+allSubjects p c = subjectsOf c ++ stateSubjects p c
+
+public export
+dropsLiveFk : Prefix -> DdlChange lockEv -> List Unsafety
+dropsLiveFk p (DropConstraint t n) =
+  let k = MkObjKey KeyConstraint (qualParts t ++ [identText n]) in
+  if any (\fk => fk.key == k) p.liveFks then [DropsForeignKeyAsConstraint (typeRelKey t)] else []
+dropsLiveFk _ _ = []
+
+public export
+statementFailures : List ObjKey -> Prefix -> DdlChange lockEv -> List Unsafety
+statementFailures created p c =
+  let k = opKindOf c
+      row = axiomOf k
+      held = established p c in
+  concatMap (effectFailures created k (allSubjects p c)) row.effects
+  ++ map (PreconditionNotHeld k) (filter (\pc => not (any (\h => preconditionNumber h == preconditionNumber pc) held)) row.preconditions)
+  ++ dropsLiveFk p c
+
+public export
+stopsTraffic : List ObjKey -> Prefix -> DdlChange lockEv -> Bool
+stopsTraffic created p c =
+  any (\e => any (\st => case st of
+                           ExistingTable _ => not (online e.mode)
+                           _ => False) (subjectTables created (allSubjects p c) e.subject)) (axiomOf (opKindOf c)).effects
+
+public export
+touchesRows : List ObjKey -> Prefix -> DdlChange lockEv -> Bool
+touchesRows created p c =
+  any (\e => any (\st => case (st, e.cost) of
+                           (ExistingTable _, CatalogOnly) => False
+                           (ExistingTable _, _) => True
+                           _ => False) (subjectTables created (allSubjects p c) e.subject)) (axiomOf (opKindOf c)).effects
+
+public export
+mustRunAlone : DdlChange lockEv -> Bool
+mustRunAlone c = case (axiomOf (opKindOf c)).txMode of
+  OutsideTransaction => True
+  InTransaction      => False
+
+-- Transactions and the plan
+
+||| What the runner executes as one: changes in one transaction, or one change alone outside any transaction block.
+public export
+data Transaction : (0 lockEv : DeclPath -> List LockKey -> Type) -> Type where
+  InOne : (changes : NonEmpty (DdlChange lockEv)) -> Transaction lockEv
+  Alone : (change : DdlChange lockEv) -> Transaction lockEv
+
+public export
+changesOf : Transaction lockEv -> List (DdlChange lockEv)
+changesOf (InOne cs) = neToList cs
+changesOf (Alone c) = [c]
+
+||| A transaction's statements, each checked with the relations created before it in the transaction and the plan
+||| before it; the result carries whether any keeps a traffic-stopping lock and whether any touches rows (PostgreSQL
+||| keeps every lock to COMMIT, so the two together fail the whole transaction whatever their order).
+public export
+record Walk where
+  constructor MkWalk
+  failures : List Unsafety
+  stops    : Bool
+  touches  : Bool
+  after    : Prefix
+
+public export
+walk : List ObjKey -> Prefix -> List (DdlChange lockEv) -> Walk
+walk _ p [] = MkWalk [] False False p
+walk created p (c :: rest) =
+  let here = statementFailures created p c
+      w = walk (creates c ++ created) (advance p c) rest in
+  MkWalk (here ++ w.failures) (stopsTraffic created p c || w.stops) (touchesRows created p c || w.touches) w.after
+
+public export
+txModeFailures : Transaction lockEv -> List Unsafety
+txModeFailures (Alone c) = if mustRunAlone c then [] else [WrongTxMode (opKindOf c)]
+txModeFailures (InOne cs) = map (WrongTxMode . opKindOf) (filter mustRunAlone (neToList cs))
+
+public export
+planWalk : Prefix -> List (Transaction lockEv) -> List Unsafety
+planWalk _ [] = []
+planWalk p (t :: ts) =
+  let w = walk [] p (changesOf t) in
+  txModeFailures t ++ w.failures ++ (if w.stops && w.touches then [StopsTrafficWhileTouchingRows] else [])
+  ++ planWalk w.after ts
+
+||| Every lock, precondition and transaction-mode failure of a plan's transactions, in order, given the previous snapshot's
+||| stored foreign keys and the domains of the previous snapshot and the target.
+public export
+planFailures : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction lockEv)
+            -> List Unsafety
+planFailures fks ds = planWalk (MkPrefix (concatMap storedFk fks) [] [] [] ds)
+
+-- Validation state
+
+public export
+addKey : NotValidAdd -> (ObjKey, String)
+addKey a = (typeRelKey (addedTable a), identText (addedName a))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A dropped table references none when it has no foreign key; every other row locking a referenced table names one.
 requiredSubject DropTable Referenced = False
 requiredSubject _ Referenced = True
@@ -594,7 +1281,6 @@ inTransaction (AlterDomainDropCheck _ _) = Refl
 inTransaction (AlterLoginLimit _ _) = Refl
 inTransaction (InstallExtensions _) = Refl
 inTransaction (CallProgram _ _ _ _ _) = Refl
-inTransaction (CheckLaw _) = Refl
 
 ||| Changes in a transaction block, each by inTransaction.
 export
@@ -690,11 +1376,51 @@ validates : DdlChange ev -> List Pending
 validates (ValidateConstraint a) = [PendingOnTable a]
 validates (AlterDomainValidate d n) = [PendingOnDomain d n]
 validates _ = []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The constraints a plan adds NOT VALID validate in a later transaction of the same plan, and every one is validated
 ||| by its end, so new writes are enforced from the ADD's commit, the rows before are verified at the VALIDATE's, and
 ||| no plan leaves an installation holding a constraint a later plan would read as valid.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+validationWalk : (pending : List NotValidAdd) -> List (Transaction lockEv) -> List Unsafety
+validationWalk pending [] = map (LeftNotValid . addKind) pending
+validationWalk pending (t :: ts) =
+  let cs = changesOf t
+      validated = concatMap (\c => case c of { ValidateConstraint a => [a]; _ => [] }) cs
+      added = concatMap (\c => case c of { AddNotValid a => [a]; _ => [] }) cs
+      unadded = filter (\v => not (any (\a => addKey a == addKey v) pending)) validated in
+  map (ValidatesUnadded . validateKind) unadded
+  ++ validationWalk (added ++ filter (\a => not (any (\v => addKey a == addKey v) validated)) pending) ts
+
+public export
+validationFailures : List (Transaction lockEv) -> List Unsafety
+validationFailures = validationWalk []
+
+||| The proof term that a plan passes the gate: no lock, precondition or placement failure given the previous
+||| snapshot's foreign keys and the domains, and every NOT VALID constraint validated in a later transaction of it.
+||| Its constructor is private: `decidePlan` is the one way to make it, under the erased DDL axiom.
+export
+data PlanSafe : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction lockEv)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 validationWalk : (pending : List Pending) -> List (Transaction ev) -> List Unsafety
 validationWalk pending [] = map (LeftNotValid . leftKind) pending
 validationWalk pending (t :: ts) =
@@ -714,12 +1440,38 @@ validationFailures = validationWalk []
 ||| Its constructor is private: `decidePlan` is the one way to make it, under the erased DDL axiom.
 export
 data PlanSafe : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
              -> Type where
   MkPlanSafe : (0 table : Holds AxDdlLockTable) -> (0 safe : planFailures fks ds txs ++ validationFailures txs = [])
             -> PlanSafe fks ds txs
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data PlanDecision : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction lockEv)
+=======
 data PlanDecision : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+data PlanDecision : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data PlanDecision : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+data PlanDecision : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                  -> Type where
   PlanPasses : (0 ev : PlanSafe fks ds txs) -> PlanDecision fks ds txs
   PlanFails  : (because : NonEmpty Unsafety) -> PlanDecision fks ds txs
@@ -727,7 +1479,23 @@ data PlanDecision : (previousForeignKeys : List StoredObject) -> (domains : List
 ||| Decide the gate for a whole plan. O(changes x (effects x tables + live foreign keys + transactions' adds)).
 export
 decidePlan : (0 table : Holds AxDdlLockTable) -> (fks : List StoredObject) -> (ds : List ObjKey)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+          -> (txs : List (Transaction lockEv)) -> PlanDecision fks ds txs
+=======
           -> (txs : List (Transaction ev)) -> PlanDecision fks ds txs
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+          -> (txs : List (Transaction ev)) -> PlanDecision fks ds txs
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+          -> (txs : List (Transaction ev)) -> PlanDecision fks ds txs
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+          -> (txs : List (Transaction ev)) -> PlanDecision fks ds txs
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 decidePlan table fks ds txs with (planFailures fks ds txs ++ validationFailures txs) proof p
   _ | []        = PlanPasses (MkPlanSafe table p)
   _ | (f :: fs) = PlanFails (MkNonEmpty f fs)

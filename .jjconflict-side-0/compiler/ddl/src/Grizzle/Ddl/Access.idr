@@ -60,10 +60,10 @@ rowsCondition cat side (ClaimBound (MkNonEmpty b bs)) = Done (foldl (\acc, x => 
                 (WhereExpr (Holds (EBinOp OpEq (ECol a (catAttribute cat src)) (claimOf x)) ::: [])) [] NoHaving))
              [] NoLimit NoOffset))
 
-user : String -> Outcome IdentName
-user s = case identName s of
-  IsIdentName u => Done u
-  NotIdentName _ => Internal (MkIce InDdlAccess (Unadmitted (AdmittedName WholeInstallation)))
+user : String -> Outcome UserName
+user s = case userName s of
+  IsUserName u => Done u
+  NotUserName _ _ => Internal (MkIce InDdlAccess (Unadmitted (AdmittedName WholeInstallation)))
 
 -- One relation's objects for one principal: each privilege its served programs need, granted to the role that runs
 -- them (a read program's reads to the read role; a write program's reads, inserts, updates and deletes to the writer
@@ -73,9 +73,21 @@ relationObjects : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))
                -> ViewRows (rosterOf (envOf sch)) -> (QualName, Privileges) -> Outcome (List (DbObject ev))
 relationObjects cat principal (readRole, writerRole) rows (rel, pv) =
   let table = catTable cat rel
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+      cols = \ns => traverseO (\n => mapOutcome (catAttribute cat . Authored) (user n)) ns in
+=======
       cols = \ns => Done (map (catAttribute cat) ns) in
-  andThen (user rel.name.userNameText) $ \t =>
-  andThen (user principal.declName.name.userNameText) $ \p =>
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      cols = \ns => Done (map (catAttribute cat) ns) in
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      cols = \ns => Done (map (catAttribute cat) ns) in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+  andThen (user rel.name) $ \t =>
+  andThen (user principal.declName.name) $ \p =>
   let policyName = \op => andThen (user op) (\o => Done (spell (TableConstraint t (PolicyOf p o)))) in
   andThen (rowsCondition cat ReaderClaims rows) $ \readerCond =>
   andThen (rowsCondition cat WriterClaims rows) $ \cond =>
@@ -119,8 +131,22 @@ authorityObjects cat roles views privileges =
       tables = nubTables [] (concatMap tableOf objs) in
   Done (map DbRlsEnable tables ++ usage (explicitUsage objs) objs ++ objs)
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    -- a family's members a principal inserts: its writer's functions advance their owners, each owner's key and
+=======
     -- a family's members a principal inserts (a sequence's, or a hierarchy's, its relation its own members' owner): its
     -- writer's functions advance their owners, each owner's key and
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    -- a family's members a principal inserts (a sequence's, or a hierarchy's, its relation its own members' owner): its
+    -- writer's functions advance their owners, each owner's key and
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    -- a family's members a principal inserts (a sequence's, or a hierarchy's, its relation its own members' owner): its
+    -- writer's functions advance their owners, each owner's key and
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- accumulators read and its accumulators updated, and read the members' keys (the new members), under policies of
     -- their own (`<principal>__append_select__policy`, `<principal>__append__policy`): the accumulators no caller writes.
     -- A policy is the principal's purpose on one table, so each is stated once per table however many families reach
@@ -133,7 +159,19 @@ authorityObjects cat roles views privileges =
      False => Done []
      True => case relationNamed sch rel of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+      Found r => case sequenceOf sch r of
+=======
       Found r => mapOutcome (++ grows r) $ case sequenceOf sch r of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      Found r => mapOutcome (++ grows r) $ case sequenceOf sch r of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      Found r => mapOutcome (++ grows r) $ case sequenceOf sch r of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         Missing => Done []
         Found sq =>
           let oq = declName (envOf sch) sq.owner
@@ -141,6 +179,14 @@ authorityObjects cat roles views privileges =
               okey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch sq.owner))
               mkey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch r)) in
           Done [((oq, catTable cat oq), (rel, catTable cat rel), okey ++ accs, accs, mkey)]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       where
         -- a hierarchy's relation is its own members' owner: an insert advances its parents' count, each parent read by
         -- its key and its count
@@ -151,6 +197,13 @@ authorityObjects cat roles views privileges =
             let count = [catAttribute cat (Authored $ columnName sch q.count)]
                 key = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch r)) in
             [((rel, catTable cat rel), (rel, catTable cat rel), key ++ count, count, key)]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     appendObjects : DeclPath -> RoleRef WriterRole -> List (QualName, Privileges) -> Outcome (List (DbObject ev))
     appendObjects p w pvs =
       andThen (mapOutcome concat (gatherAll familyOf pvs)) $ \fams =>
@@ -159,15 +212,31 @@ authorityObjects cat roles views privileges =
           readTables = nub (concatMap (\(o, m, _, _, _) => [o, m]) fams)
           ownerTables = nub (map (\(o, _, _, _, _) => o) fams)
           yes = ELit (LitBool True) in
-      andThen (user p.declName.name.userNameText) $ \pu =>
+      andThen (user p.declName.name) $ \pu =>
       andThen (user "append_select") $ \sel =>
       andThen (user "append") $ \app =>
-      andThen (gatherAll (\(q, t) => mapOutcome (\tu => DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint tu (PolicyOf pu sel))) t ForSelect WriterRole WriterCommand w (SelectUsing yes))) (user q.name.userNameText)) readTables) $ \selPolicies =>
-      andThen (gatherAll (\(q, t) => mapOutcome (\tu => DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint tu (PolicyOf pu app))) t ForUpdate WriterRole WriterCommand w (UpdateUsingCheck yes yes))) (user q.name.userNameText)) ownerTables) $ \updPolicies =>
+      andThen (gatherAll (\(q, t) => mapOutcome (\tu => DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint tu (PolicyOf pu sel))) t ForSelect WriterRole WriterCommand w (SelectUsing yes))) (user q.name)) readTables) $ \selPolicies =>
+      andThen (gatherAll (\(q, t) => mapOutcome (\tu => DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint tu (PolicyOf pu app))) t ForUpdate WriterRole WriterCommand w (UpdateUsingCheck yes yes))) (user q.name)) ownerTables) $ \updPolicies =>
       Done (map (\(t, c) => DbGrant WriterRole (GrantSelect t c w)) selects
             ++ map (\(t, c) => DbGrant WriterRole (GrantUpdate WriterWrites t c w)) updates
             ++ selPolicies ++ updPolicies)
     -- one relation's objects: its view's rows (a relation a proof admitted is one the principal reaches; one it reaches
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    -- through a body, a release or an import holds no privilege, Access.Privileges standing its base relations for it)
+    oneRelation : DeclPath -> (RoleRef ReadRole, RoleRef WriterRole) -> List (QualName, RelationPolicy (rosterOf (envOf sch)))
+               -> (QualName, Privileges) -> Outcome (List (DbObject ev))
+    oneRelation p rs pols (rel, pv) = case lookupAssoc rel pols of
+      Found rp => case policyRows rp of
+        Found rows => relationObjects cat p rs rows (rel, pv)
+        Missing => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
+      Missing => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- through a body, a release or an import holds no privilege, Access.Privileges standing its base relations for it;
     -- a stored derived relation is read as its table, under the rows Access.Views resolves for it, StoredRows).
     oneRelation : DeclPath -> (RoleRef ReadRole, RoleRef WriterRole) -> List (QualName, RelationPolicy (rosterOf (envOf sch)))
@@ -175,6 +244,13 @@ authorityObjects cat roles views privileges =
     oneRelation p rs pols (rel, pv) = case mapLookup policyRows (lookupAssoc rel pols) of
       Found (Found rows) => relationObjects cat p rs rows (rel, pv)
       _ => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     principalObjects : (DeclPath, List (QualName, (RelationPolicy (rosterOf (envOf sch))))) -> Outcome (List (DbObject ev))
     principalObjects (p, pols) = case rolesOf roles p of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupMember MPrincipal (SubjectDecl p))))

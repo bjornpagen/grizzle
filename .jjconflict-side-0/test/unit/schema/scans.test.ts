@@ -11,9 +11,26 @@ import type * as D from "@bjornpagen/grizzle-schema/desc"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+import { property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
+=======
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { repoRoot } from "#test/support/files.ts"
 
 const cases = ["a query scanning two", "a query scanning none"] as const
@@ -77,9 +94,27 @@ export const aProgramsDeclaredScansAreWrittenByName = property.exhaust(
 				const layer = Option.getOrElse(Arr.head(input.description.schemas), () =>
 					assert.fail("the layer Scanned")
 				)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+				assert.deepEqual(
+					Arr.sort(scansOf(layer), Order.String),
+					Arr.fromIterable(scans),
+=======
 				assertThat(
 					scansOf(layer),
 					setOf(Arr.fromIterable(scans)),
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+				assertThat(
+					scansOf(layer),
+					setOf(Arr.fromIterable(scans)),
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				assertThat(
+					scansOf(layer),
+					setOf(Arr.fromIterable(scans)),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					`${c}: the relations it declares it reads whole`
 				)
 			}),

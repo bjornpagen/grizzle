@@ -18,7 +18,10 @@ import Data.Vect
 import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Types
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 import Grizzle.Desc.Ast
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.TypeSpelling
 import public Grizzle.Roster
 import public Grizzle.Schema.Names
@@ -82,7 +85,7 @@ record FunctionSig (0 r : Roster) where
 public export
 record ClaimFieldEntry (0 r : Roster) where
   constructor MkClaimFieldEntry
-  name : IdentName
+  name : UserName
   type : ScalarTy r
   base : ScalarTy r
   ||| Where it stands among the declaration's arms (every arm's, or some only).
@@ -94,7 +97,7 @@ record ClaimFieldEntry (0 r : Roster) where
 public export
 record ClaimsEntry (0 r : Roster) where
   constructor MkClaimsEntry
-  name : IdentName
+  name : UserName
   fields : NonEmpty (ClaimFieldEntry r)
   ||| A product, or its arms in decode order.
   arms : ClaimsArms
@@ -122,14 +125,16 @@ record RelSig (0 r : Roster) where
 
 ||| The last layer names the installation. Keep its checked spelling so each use takes constant time.
 export
-data LayerRoot : {0 n : Nat} -> Vect n (Named KLayer) -> Type where
-  MkLayerRoot : {0 n : Nat} -> {0 layers : Vect (S n) (Named KLayer)} -> (root : RootName)
-             -> (0 same : root.identNameText = (Data.Vect.last layers).namedName.name.userNameText) -> LayerRoot layers
+data LayerRoot : {0 n : Nat} -> Vect n Named -> Type where
+  MkLayerRoot : {0 n : Nat} -> {0 layers : Vect (S n) Named} -> (root : RootName)
+             -> (0 same : root.userNameText = (Data.Vect.last layers).namedName.name) -> LayerRoot layers
 
 export
-bindRoot : {0 n : Nat} -> (layers : Vect n (Named KLayer)) -> Lookup (LayerRoot layers)
+bindRoot : {0 n : Nat} -> (layers : Vect n Named) -> Lookup (LayerRoot layers)
 bindRoot [] = Missing
-bindRoot (x :: xs) = Found (MkLayerRoot (namedIdent Refl (Data.Vect.last (x :: xs))) Refl)
+bindRoot (x :: xs) with (isUserName (Data.Vect.last (x :: xs)).namedName.name) proof valid
+  bindRoot (x :: xs) | True = Found (MkLayerRoot (MkUserName _ valid) Refl)
+  bindRoot (x :: xs) | False = Missing
 
 export
 boundName : LayerRoot layers -> RootName
@@ -142,7 +147,11 @@ record EnvBase where
   roster : Roster
   names : KindTables roster.counts Named
   top : LayerRoot names.layers
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
   labels : PerVect (\m => Vect m.labelCount Name) roster.enums
+=======
+  labels : PerVect (\m => Vect (S m.labelsLess) String) roster.enums
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   refinements : Vect roster.counts.nRefinements (RefinementSig roster)
   functions : Vect roster.counts.nFunctions (FunctionSig roster)
   claims : Vect roster.counts.nClaims (ClaimsEntry roster)
@@ -235,19 +244,13 @@ declarations e k = toList (map MkDecl (slotsOfKind (rosterOf e) k))
 
 ||| A declaration's identity: its qualified name and where it was written.
 public export
-named : (e : SchemaEnv) -> {k : SlotKind} -> Decl e k -> Named k
+named : (e : SchemaEnv) -> {k : SlotKind} -> Decl e k -> Named
 named e (MkDecl (MkSlot i)) = index i (kindTable e.base.names k)
 
 ||| A declaration's qualified name: the print and refusal boundary only.
 public export
 declName : (e : SchemaEnv) -> {k : SlotKind} -> Decl e k -> QualName
 declName e d = (named e d).namedName
-
-||| An identifier kind's declaration name, as the identifier PostgreSQL holds (a query's or an update program's, of no
-||| byte bound, is none: `held` does not hold for its kind).
-public export
-declIdent : (e : SchemaEnv) -> {k : SlotKind} -> {auto 0 held : identKind k = True} -> Decl e k -> IdentName
-declIdent e d = namedIdent held (named e d)
 
 ||| Where a declaration was written.
 export
@@ -306,8 +309,14 @@ enumOrder e d = enumOrderOf (rosterOf e) d.declSlot
 
 ||| An enumeration's labels, in their declared order.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 enumLabels : (e : SchemaEnv) -> Decl e KEnum -> List Name
 enumLabels e (MkDecl (MkSlot i)) = toList (perAt e.base.labels i)
+=======
+enumLabels : (e : SchemaEnv) -> Decl e KEnum -> NonEmpty String
+enumLabels e (MkDecl (MkSlot i)) = case perAt e.base.labels i of
+  (l :: ls) => MkNonEmpty l (toList ls)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A sum's arms in their declared order, each its tag and its fields' scalar types.
 export

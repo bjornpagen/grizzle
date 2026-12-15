@@ -1,24 +1,85 @@
 ||| A program's access proofs for one principal: a read or page (`ReadsWithin`), a write or load (`ReadsWithin`,
 ||| `ChangesWithin`, `ErrorChannelWithin`), each indexed by the principal, the program's path and the digest of the IR
 ||| it was proved over (the one the lowered program carries). Each proof is bound to what it produced (the
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| report, the plan, the channels): the constructors are this module's alone and only `proveFor` builds one, from the
+||| program itself, so no caller pairs a proof with a plan it did not produce or with another program.
+=======
 ||| report, the plan, the channels): the constructors are this module's alone and only `proveReadFor` and
 ||| `proveWriteFor` build one, from the program itself, so no caller pairs a proof with a plan it did not produce or
 ||| with another program.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| report, the plan, the channels): the constructors are this module's alone and only `proveReadFor` and
+||| `proveWriteFor` build one, from the program itself, so no caller pairs a proof with a plan it did not produce or
+||| with another program.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| report, the plan, the channels): the constructors are this module's alone and only `proveReadFor` and
+||| `proveWriteFor` build one, from the program itself, so no caller pairs a proof with a plan it did not produce or
+||| with another program.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| report, the plan, the channels): the constructors are this module's alone and only `proveReadFor` and
+||| `proveWriteFor` build one, from the program itself, so no caller pairs a proof with a plan it did not produce or
+||| with another program.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 module Grizzle.Access.Program
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 import Grizzle.Scalar.Registry
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Scalar.Registry
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Scalar.Registry
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Scalar.Registry
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Grizzle.Logical.Build
+import Grizzle.Check.Schema
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Schema.Names
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Check.Access
 import Grizzle.Access.Views
 import Grizzle.Access.Terms
@@ -35,7 +96,23 @@ record ProgramRef where
 
 ||| A program's proofs for one principal against one catalogue's views.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data ProgramAccess : (0 views : PolicyViews) -> (principal : DeclPath) -> ProgramRef -> Type where
+=======
 data ProgramAccess : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> ProgramRef -> Type where
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+data ProgramAccess : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> ProgramRef -> Type where
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data ProgramAccess : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> ProgramRef -> Type where
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+data ProgramAccess : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> ProgramRef -> Type where
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ReadAccess : (0 sees : ReadsWithin vs p pa d) -> ReadReport -> ProgramAccess vs p (MkProgramRef pa d)
   WriteAccess : (0 sees : ReadsWithin vs p pa d) -> (0 changes : ChangesWithin vs p pa d) ->
                 (0 errors : ErrorChannelWithin vs p pa d) -> WritePlan -> List (ChannelEntry p) ->
@@ -54,6 +131,35 @@ payloadOf (WriteAccess _ _ _ plan entries) = WritePayload plan entries
 
 ||| The reference a program's proofs are indexed by.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+refOf : LogicalProgram -> ProgramRef
+refOf prog = MkProgramRef (programPath prog) (programDigest prog)
+
+||| Proves one program for one principal against that principal's views, every refusal at the program's node.
+export
+proveFor : CheckedSchema -> CheckedPolicies -> (views : PolicyViews) -> (principal : DeclPath) -> (prog : LogicalProgram) ->
+           Outcome (ProgramAccess views principal (refOf prog))
+proveFor cs cp views principal prog = case viewsOf views principal of
+  NoViews => Internal (MkIce "a principal serving a program has no views")
+  ViewsFound v => decide v prog
+  where
+    site : Site
+    site = MkSite principal (programPath prog) (programAt prog)
+    decide : ViewsFor views principal -> (q : LogicalProgram) -> Outcome (ProgramAccess views principal (refOf q))
+    decide v (ReadLogical ir) = mapOutcome (\(ReadsProved ok r) => ReadAccess ok r) (readsWithin site v ir)
+    decide v (WriteLogical ir) =
+      mapOutcome (\(WritesProved r c plan, ChannelsProved e entries) => WriteAccess r c e plan entries)
+        (both (writesWithin site cs v ir) (errorChannelWithin site cs cp v ir))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 refOf : RosterSpell r -> LogicalProgram r -> ProgramRef
 refOf sp prog = MkProgramRef (programPath prog) (programDigest sp prog)
 
@@ -122,3 +228,13 @@ proveWriteFor cs views principal ir = case viewsOf views principal of
     let site = MkSite principal (programPath (WriteLogical ir)) (programAt (WriteLogical ir)) in
     mapOutcome (\(WritesProved r c plan, ChannelsProved e entries) => MkWriteProof principal r c e plan entries)
       (both (writesWithin site cs v ir) (errorChannelWithin site cs v ir))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

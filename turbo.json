@@ -98,12 +98,18 @@
 			"inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
 		},
 		"//#workspace-gate": {
-			"description": "The toolchain's repository-wide checks (workspace-gate): every tsconfig's Effect plugin block and diagnostics, the Effect-free package's tsconfig and manifest, and the tree's file names, read as JSON and git's file list, never a TypeScript program. Uncached: it reads the whole tree in about a second, which a cache would have to hash.",
+			"description": "The toolchain checks the workspace manifests, TypeScript configurations and file names. compiler/test/negatives.sh checks compile-fail examples and their positive controls across both Idris and TypeScript. These scans read the whole tree and run uncached.",
 			"cache": false
 		},
 		"//#idris": {
-			"description": "The Idris gate (compiler/test/build.sh): every package of compiler/ built and installed in dependency order with every module --total, every test package built; the structural rule (no package cycle) first. A public signature change lands in the same commit as every dependent adapted, which this whole-tree build proves. land-push runs it, so no landing leaves next uncompilable. Its key is the compiler's sources and its scripts; the pinned Idris 2 lives outside the repository (compiler/test/idris2.sh names it).",
-			"inputs": ["compiler/**", "!compiler/**/build/**"],
+			"description": "The Idris gate builds compiler/grizzle.ipkg with --total and checks its tests and tools against the same package. compiler/test/build.sh uses the pinned Idris 2 in compiler/test/idris2.sh.",
+			"inputs": [
+				"compiler/**",
+				"!compiler/**/build/**",
+				"packages/schema/src/desc.ts",
+				"packages/schema/src/shape.ts",
+				"scripts/codemod/physical-names.ts"
+			],
 			"outputs": [],
 			"passThroughEnv": ["HOME"]
 		},

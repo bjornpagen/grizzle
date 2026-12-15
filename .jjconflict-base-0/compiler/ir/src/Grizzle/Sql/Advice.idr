@@ -66,6 +66,14 @@ noAdvice : Advice
 noAdvice = MkAdvice []
 
 ------------------------------------------------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Re-rooting: a statement planned as a subplan of another
 
 -- An outermost advice target re-rooted under plan name `p`. A target under another plan keeps it: PostgreSQL's plan
@@ -110,6 +118,13 @@ wrappedIn _ (MkAdvice []) = MkAdvice []
 wrappedIn w (MkAdvice is) = MkAdvice (map (rerootItem w) is ++ [NoGatherItem (MkAdviceTarget w Outermost)])
 
 ------------------------------------------------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Printing
 
 -- Identifiers print as Sql.Print prints them (bare or double-quoted); pg_plan_advice's scanner reads the same

@@ -144,13 +144,21 @@ export const Plan = den.task("Plan", {
 		snapshot: den.flat(g.str.any),
 		planned: den.tagged({ build: {}, publish: {}, retired: {}, abandoned: {}, superseded: {} })
 	}),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+	commit: den.commitsThrough(headerOf, () => []),
+=======
 	commit: den.commitsThrough(headerOf, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...step
 })
 export const Publish = den.task("Publish", {
 	input: due,
 	output: den.nothing,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+	commit: den.commitsThrough(publishOf, () => []),
+=======
 	commit: den.commitsThrough(publishOf, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...step
 })
 
@@ -167,7 +175,11 @@ export const Globals = den.task("Globals", {
 		silentDays: days,
 		historySteps
 	}),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+	commit: den.commitsThrough(globalsOf, () => []),
+=======
 	commit: den.commitsThrough(globalsOf, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...step
 })
 export const Apps = den.task("Apps", {
@@ -180,13 +192,21 @@ export const Apps = den.task("Apps", {
 		schools,
 		toDay: den.flat(g.float8)
 	}),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+	commit: den.commitsThrough(appsOf, () => []),
+=======
 	commit: den.commitsThrough(appsOf, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...step
 })
 
 const partitionStep = {
 	output: den.payload({ built }),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+	commit: den.commitsThrough(partitionOf, () => []),
+=======
 	commit: den.commitsThrough(partitionOf, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...step
 } as const
 
@@ -317,7 +337,11 @@ export const Students = den.task("Students", {
 	output: den.payload({
 		walked: den.tagged({ Full: { last: g.str.any }, Last: {}, Superseded: {} })
 	}),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+	commit: den.commitsThrough(signalInserts, () => []),
+=======
 	commit: den.commitsThrough(signalInserts, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...step
 })
 export const History = den.task("History", {
@@ -350,7 +374,11 @@ export const Chunk = den.task("Chunk", {
 	output: den.payload({
 		chunked: den.tagged({ Next: { depth: g.float8, from: g.str.any }, Done: {}, Superseded: {} })
 	}),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+	commit: den.commitsThrough(chunkInserts, () => []),
+=======
 	commit: den.commitsThrough(chunkInserts, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...step
 })
 
@@ -491,7 +519,11 @@ export const AnalyticsRefreshRoot = den.root("AnalyticsRefresh", {
 	finish: {
 		reads: [Plan],
 		output: den.nothing,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+		commit: den.commitsThrough(closeInserts, () => []),
+=======
 		commit: den.commitsThrough(closeInserts, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		...finishing
 	},
 	exclusive: () => den.exclusiveBy(g.str.any.of("AnalyticsRefresh"), den.wait),

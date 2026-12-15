@@ -54,7 +54,11 @@ declared n = spellIn (UserSchema rootName) (UserRelation (user n))
 
 ||| The roster: two enumerations, the sum's tags (`Tag`) and a field's (`Colour`), and one sum (`Value`).
 R : Roster
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+R = MkRoster (MkCounts 0 0 2 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 10, MkEnumMeta Unordered 3] [9] [] []
+=======
 R = MkRoster (MkCounts 0 0 2 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 9, MkEnumMeta Unordered 2] [9] [] []
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 tagSlot : Slot R KEnum
 tagSlot = MkSlot FZ
@@ -122,7 +126,11 @@ colourCode "blue" = Found 11
 colourCode _ = Missing
 
 names : SqlNames
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+names = MkSqlNames rootName (\q => declared q.name) (\q, h => if q.name == "Tag" then armCode h else colourCode h) InStatement
+=======
 names = MkSqlNames rootName (\q => declared q.name) (\q, h => if q.name == "Tag" then armCode h else colourCode h)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 image : SumImage R
 image = case map arm arms of

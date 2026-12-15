@@ -55,11 +55,15 @@ printDdl o = neMap render (ddlSql o)
 
 -- The installation's names under root `r`: a named type (a refinement's domain) in its layer's schema, by its name.
 names : RootName -> Codebook -> SqlNames
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 names r book = MkSqlNames r named (enumCodeOf book) InStatement
+=======
+names r book = MkSqlNames r named (enumCodeOf book)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     named : QualName -> QualIdent
-    named q = case (identName q.schema.schemaText, identName q.name.userNameText) of
-      (IsIdentName s, IsIdentName n) => spellIn (UserSchema s) (UserRelation n)
+    named q = case (userName q.schema.schemaText, userName q.name) of
+      (IsUserName s, IsUserName n) => spellIn (UserSchema s) (UserRelation n)
       _ => spellIn (UserSchema r) (UserRelation r)
 
 Ev : Evidence
@@ -73,9 +77,9 @@ grizzleRoles : (s : CheckedSchema) -> Outcome (List GrizzleRole)
 grizzleRoles s = gatherAll one (declarations (envOf s) KPrincipal)
   where
     one : Decl (envOf s) KPrincipal -> Outcome GrizzleRole
-    one p = case identName (declName (envOf s) p).name.userNameText of
-      IsIdentName u => Done (MkGrizzleRole (declPath (envOf s) p) (spell (ReadRole (schemaRoot (envOf s)) u)) (spell (WriterRole (schemaRoot (envOf s)) u)))
-      NotIdentName _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf s) p)))))
+    one p = case userName (declName (envOf s) p).name of
+      IsUserName u => Done (MkGrizzleRole (declPath (envOf s) p) (spell (ReadRole (schemaRoot (envOf s)) u)) (spell (WriterRole (schemaRoot (envOf s)) u)))
+      NotUserName _ _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf s) p)))))
 
 ddl : (0 pg : Pg19Assumed) -> CompileInput -> Outcome (List String)
 ddl pg i =

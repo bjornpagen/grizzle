@@ -64,7 +64,7 @@ export const editor = g.principal("editor", Pqd, [], [], [], [], [], [], [], [])
 export const editor_app = g.loginRole("editor_app", Pqd, [editor], 4, 10_000)
 `
 
-const consumer = `import * as g from "@bjornpagen/grizzle/schema"
+const consumer = (query: string) => `import * as g from "@bjornpagen/grizzle/schema"
 import { itemObjectives } from "./publisher.schema.ts"
 
 export const ItemObjectives = g.import("ItemObjectives", { publication: itemObjectives, definition: g.sameBundle }, (p) => [p.item, p.objective], (o) => [o.item, o.objective])
@@ -75,16 +75,28 @@ export const LearnerObjective = g.derivedRelation("LearnerObjective", (r) => {
 	return r.atom(Answer, { learner, item }).atom(ItemObjectives, { item, objective }).project({ learner, item, objective })
 })
 export const Aqd = g.schema("Aqd", [ItemObjectives, Answer, LearnerObjective], [])
-export const objectivesOf = g
+${query}
+export const analyst = g.principal("analyst", Aqd, [], [objectivesOf], [], [], [], [g.policy(Answer, g.allTuples)], [], [])
+export const analyst_app = g.loginRole("analyst_app", Aqd, [analyst], 4, 10_000)
+`
+
+/** The analyst's query binding the import's key by parameter: the barrier view's own qual. */
+const byParameter = `export const objectivesOf = g
 	.query("objectivesOf", Aqd)
 	.params({ learner: g.int4, item: g.int4 })
 	.rule((r, p) => {
 		const { objective } = r.vars({ x: LearnerObjective }).x
 		return r.atom(LearnerObjective, { learner: p.learner, item: p.item, objective }).project({ objective })
-	})
-export const analyst = g.principal("analyst", Aqd, [], [objectivesOf], [], [], [], [g.policy(Answer, g.allTuples)], [], [])
-export const analyst_app = g.loginRole("analyst_app", Aqd, [analyst], 4, 10_000)
-`
+	})`
+
+/** The analyst's query binding the import's key by the learner's Answer rows: a probe of the barrier view per row. */
+const byJoin = `export const objectivesOf = g
+	.query("objectivesOf", Aqd)
+	.params({ learner: g.int4 })
+	.rule((r, p) => {
+		const { item, objective } = r.vars({ x: LearnerObjective }).x
+		return r.atom(LearnerObjective, { learner: p.learner, item, objective }).project({ item, objective })
+	})`
 
 const grants = `import * as g from "@bjornpagen/grizzle/schema"
 import { analyst } from "./consumer.schema.ts"
@@ -132,7 +144,7 @@ export const aDerivedRelationOverAnImportReadsTheBarrierView = property.exhaust(
 							yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 							yield* fs.writeFileString(`${dir}/grizzle.config.ts`, config)
 							yield* fs.writeFileString(`${dir}/publisher.schema.ts`, publisher)
-							yield* fs.writeFileString(`${dir}/consumer.schema.ts`, consumer)
+							yield* fs.writeFileString(`${dir}/consumer.schema.ts`, consumer(byParameter))
 							yield* fs.writeFileString(`${dir}/grants.schema.ts`, grants)
 							const run = (argv: ReadonlyArray<string>) =>
 								grizzle(checkoutRoot, dir, argv, clone.member, clone.name, asSuperuser)
@@ -205,6 +217,148 @@ export const aDerivedRelationOverAnImportReadsTheBarrierView = property.exhaust(
 				original: "      DerivedRule _ _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))\n",
 				replacement: "      DerivedRule _ _ => notYet env ReadOfImported\n",
 				why: "A derived relation's rule refuses its read of an import (GZ0090), so the bundle no longer generates."
+			}
+		]
+	}
+)
+
+/** A list's first element, or undefined for anything else: EXPLAIN's JSON row is a list of one list of one object. */
+const firstOf = (x: unknown): unknown => {
+	if (!Array.isArray(x)) {
+		return undefined
+	}
+	const xs: ReadonlyArray<unknown> = x
+	return xs[0]
+}
+
+/** Every node of an EXPLAIN (FORMAT JSON) plan, its root first, each as the JSON object PostgreSQL wrote. */
+const nodesOf = (n: unknown): ReadonlyArray<Readonly<Record<string, unknown>>> => {
+	if (typeof n !== "object" || n === null) {
+		return []
+	}
+	const node: Readonly<Record<string, unknown>> = Object.fromEntries(Object.entries(n))
+	const plans = node.Plans
+	return [node, ...(Array.isArray(plans) ? Arr.flatMap(plans, nodesOf) : [])]
+}
+
+/** The scans that reach a relation's rows through an index search, never by reading the relation whole. */
+const indexDriven: ReadonlySet<string> = new Set(["Index Scan", "Index Only Scan", "Bitmap Heap Scan"])
+
+/**
+ * The items the publisher holds, each with two objectives: enough rows that a whole read of the publisher's relation is
+ * visible beside a probe of its key.
+ *
+ * @limitKind provisional
+ * @owner the derived-over-import test (test/pg/cli)
+ * @unit items
+ * @scope one installation of the join-bound case
+ * @guards a probe of the key and a scan of the relation reading the same rows, so the contract could not tell them apart
+ */
+const publishedItems = 2_000
+
+/**
+ * A program binding an import's key by another relation's row reads it through a lateral probe of the barrier view, one
+ * index search of the publisher's key per row of that relation: PostgreSQL keeps the security_barrier view a subquery
+ * and pushes no join qual into it, so the key reaches the publisher's index only as the fence's own qual.
+ */
+export const aJoinBoundImportKeyIsProbedPerRow = property.exhaust(
+	finite((source) => source.draw(element(["Aqd's learner's Answer rows probing Pqd's itemObjectives"]))),
+	{
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		situations: [],
+		check:
+			({ db, checkout }) =>
+			() =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const checkoutRoot = yield* checkout
+						const clone = yield* db
+						const drop = Effect.all([
+							dropRoles(clone.member, clone.name, "Aqd"),
+							dropRoles(clone.member, clone.name, "Pqd")
+						])
+						yield* drop
+						yield* Effect.gen(function* () {
+							const fs = yield* FileSystem.FileSystem
+							const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-import-probe-" })
+							yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
+							yield* fs.writeFileString(`${dir}/grizzle.config.ts`, config)
+							yield* fs.writeFileString(`${dir}/publisher.schema.ts`, publisher)
+							yield* fs.writeFileString(`${dir}/consumer.schema.ts`, consumer(byJoin))
+							yield* fs.writeFileString(`${dir}/grants.schema.ts`, grants)
+							const run = (argv: ReadonlyArray<string>) =>
+								grizzle(checkoutRoot, dir, argv, clone.member, clone.name, asSuperuser)
+							const lines = (r: { readonly lines: ReadonlyArray<string> }) => Arr.join(r.lines, "; ")
+							const generated = yield* run(["generate", "grizzle.config.ts"])
+							assert.equal(generated.status, 0, `a join-bound import key generates: ${lines(generated)}`)
+							const statement = clientStatement(yield* fs.readFileString(`${dir}/consumer.schema.g.js`))
+							const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])
+							assert.equal(drafted.status, 0, `migrate new: ${lines(drafted)}`)
+							const migrated = yield* run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
+							assert.equal(migrated.status, 0, `migrate: ${lines(migrated)}`)
+							const q = (sql: string) => rows(clone.member, clone.name, sql)
+							yield* q(
+								`INSERT INTO "Pqd"."ItemObjective" (item, objective) SELECT i, i * 10 + o FROM generate_series(1, ${String(publishedItems)}) AS i, generate_series(1, 2) AS o`
+							)
+							yield* q(`INSERT INTO "Aqd"."Answer" (learner, item) VALUES (3, 3), (3, 4), (5, 3)`)
+							const [answered, plan] = yield* Effect.acquireUseRelease(
+								Effect.promise(() => {
+									const client = new Pg.Client({
+										host: clone.member.socket,
+										port: clone.member.port,
+										user: bootstrapSuperuser(),
+										database: clone.name
+									})
+									return client.connect().then(() => client)
+								}),
+								(client) =>
+									Effect.promise(async () => {
+										await client.query(`SET ROLE "r__Aqd__analyst"`)
+										const r = await client.query({ text: statement, values: [3], rowMode: "array" })
+										const e = await client.query({
+											text: `EXPLAIN (ANALYZE, FORMAT JSON) ${statement}`,
+											values: [3],
+											rowMode: "array"
+										})
+										const explained: unknown = e.rows[0]
+										return [
+											Arr.map(r.rows, (row: ReadonlyArray<unknown>) => Arr.join(Arr.map(row, String), "|")),
+											explained
+										] as const
+									}),
+								(client) => Effect.promise(() => client.end())
+							)
+							assert.deepEqual(
+								answered,
+								["3|31", "3|32", "4|41", "4|42"],
+								`the analyst reads the objectives of learner 3's answered items: ${statement}`
+							)
+							const root = nodesOf(firstOf(firstOf(plan)))[0]?.Plan
+							const onPublisher = Arr.filter(nodesOf(root), (n) => n["Relation Name"] === "ItemObjective")
+							assert.deepEqual(
+								Arr.map(onPublisher, (n) => [
+									indexDriven.has(String(n["Node Type"])),
+									n["Actual Loops"],
+									Arr.reduce(nodesOf(n), 0, (sum, m) => sum + (typeof m["Index Searches"] === "number" ? m["Index Searches"] : 0))
+								]),
+								[[true, 2, 2]],
+								`one search of the publisher's key per answered item, never a read of its ${String(publishedItems * 2)} rows: ${JSON.stringify(plan)}`
+							)
+						}).pipe(Effect.ensuring(drop))
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "Plan.Enumerate's PerRow fence (PostgreSQL 19 allpaths.c set_subquery_pathlist) and EXPLAIN (ANALYZE, FORMAT JSON)"
+		},
+		box: "a derived relation over a sameBundle import whose key the learner's Answer rows bind, its reading statement explained as the principal",
+		kept: [],
+		kills: [
+			{
+				file: "compiler/plan/src/Grizzle/Plan/Enumerate.idr",
+				original: "partitionFences {r} firstName r0 laid = case probedImports r0 of\n",
+				replacement: "partitionFences {r} firstName r0 laid = case the (List (Fin n)) [] of\n",
+				why: "The import is joined as a plain subquery: PostgreSQL reads the publisher's relation whole and joins it after."
 			}
 		]
 	}

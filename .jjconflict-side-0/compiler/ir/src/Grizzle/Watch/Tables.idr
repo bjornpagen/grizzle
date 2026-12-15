@@ -46,20 +46,47 @@ each _ [] = Done []
 each f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (each f xs))
 
 -- An author's name the catalogue admitted (its declaration's check refuses any other).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 admitted : String -> Outcome IdentName
 admitted t = case identName t of
   IsIdentName u => Done u
   NotIdentName _ => Internal (MkIce InWatchTables (Unadmitted (AdmittedName WholeInstallation)))
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+admitted : String -> Outcome UserName
+admitted t = case userName t of
+  IsUserName u => Done u
+  NotUserName _ _ => Internal (MkIce InWatchTables (Unadmitted (AdmittedName WholeInstallation)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The change table of a relation that carries one, in installation `root`'s internals schema.
 export
 changeTableOf : (s : CheckedSchema) -> RootName -> ChangeRelation s -> Outcome (ChangeTable s)
 changeTableOf s root (MkChangeRelation r cols) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   andThen (admitted (declName (envOf s) r).schema.schemaText) (\layer => let rel = declIdent (envOf s) r in
     mapOutcome (\route => MkChangeTable r (spellIn (InternalsSchema root) (Grizzle.Name.ChangeTable layer rel)) (spell (Fixed XactColumn))
                             (spell (ChangeNotNull layer rel ChangeXactColumn)) route (spell (ChangeTableKey layer rel)))
       (each (\c => Done (MkRouteColumn (spell (UserColumn (columnName s c)))
                                        (spell (ChangeNotNull layer rel (ChangeRouteColumn (columnName s c)))) c)) cols))
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+  andThen (admitted (declName (envOf s) r).schema.schemaText) (\layer => andThen (admitted (declName (envOf s) r).name) (\rel =>
+    mapOutcome (\route => MkChangeTable r (spellIn (InternalsSchema root) (Grizzle.Name.ChangeTable layer rel)) (spell (Fixed XactColumn))
+                            (spell (ChangeNotNull layer rel ChangeXactColumn)) route (spell (ChangeTableKey layer rel)))
+      (each (\c => Done (MkRouteColumn (spell (UserColumn (columnName s c)))
+                                       (spell (ChangeNotNull layer rel (ChangeRouteColumn (columnName s c)))) c)) cols)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The installation's change tables, one per relation that carries one.
 export

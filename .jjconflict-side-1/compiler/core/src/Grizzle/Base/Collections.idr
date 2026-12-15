@@ -72,22 +72,79 @@ rightGrew RightHigh l k v r = rotateLeft l k v r
 rightGrew Even l k v r = Grew (Node RightHigh l k v r)
 rightGrew LeftHigh l k v r = Same (Node Even l k v r)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A double rotation's result after a deletion from its lower side: one lower than before, or as high.
 settle : Inserted (S (S n)) k v -> Deleted (S (S (S n))) k v
 settle (Same t) = Shrunk t
 settle (Grew t) = Kept t
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A node whose left subtree shrank.
 leftShrank : Balance (S x) hr h -> Avl x k v -> k -> v -> Avl hr k v -> Deleted (S h) k v
 leftShrank LeftHigh l k v r = Shrunk (Node Even l k v r)
 leftShrank Even l k v r = Kept (Node RightHigh l k v r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+leftShrank RightHigh l k v r = case rotateLeft l k v r of
+  Same t => Shrunk t
+  Grew t => Kept t
+=======
 leftShrank RightHigh l k v r = settle (rotateLeft l k v r)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+leftShrank RightHigh l k v r = settle (rotateLeft l k v r)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+leftShrank RightHigh l k v r = settle (rotateLeft l k v r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+leftShrank RightHigh l k v r = settle (rotateLeft l k v r)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A node whose right subtree shrank.
 rightShrank : Balance hl (S x) h -> Avl hl k v -> k -> v -> Avl x k v -> Deleted (S h) k v
 rightShrank RightHigh l k v r = Shrunk (Node Even l k v r)
 rightShrank Even l k v r = Kept (Node LeftHigh l k v r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+rightShrank LeftHigh l k v r = case rotateRight l k v r of
+  Same t => Shrunk t
+  Grew t => Kept t
+=======
 rightShrank LeftHigh l k v r = settle (rotateRight l k v r)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+rightShrank LeftHigh l k v r = settle (rotateRight l k v r)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+rightShrank LeftHigh l k v r = settle (rotateRight l k v r)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+rightShrank LeftHigh l k v r = settle (rotateRight l k v r)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A node whose left subtree was deleted from.
 leftDeleted : Balance hl hr h -> Deleted hl k v -> k -> v -> Avl hr k v -> Deleted (S h) k v
@@ -99,6 +156,23 @@ rightDeleted : Balance hl hr h -> Avl hl k v -> k -> v -> Deleted hr k v -> Dele
 rightDeleted b l k v (Kept r) = Kept (Node b l k v r)
 rightDeleted b l k v (Shrunk r) = rightShrank b l k v r
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+avlLookup : Ord k => k -> Avl h k v -> Lookup v
+avlLookup _ Tip = Missing
+avlLookup x (Node _ l k v r) = case compare x k of
+  LT => avlLookup x l
+  GT => avlLookup x r
+  EQ => Found v
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 mutual
   avlLookup : Ord k => k -> Avl h k v -> Lookup v
   avlLookup _ Tip = Missing
@@ -109,12 +183,60 @@ mutual
   lookupAt x LT l _ _ = avlLookup x l
   lookupAt _ EQ _ v _ = Found v
   lookupAt x GT _ _ r = avlLookup x r
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| What an insertion did: added a key, or combined with the value stored under it.
 data Insertion : Nat -> Type -> Type -> Type where
   Added : Inserted h k v -> Insertion h k v
   Combined : Avl h k v -> Insertion h k v
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| Insert, combining with the stored value (new first) when the key is present.
+avlInsert : Ord k => (v -> v -> v) -> k -> v -> Avl h k v -> Insertion h k v
+avlInsert _ x y Tip = Added (Grew (Node Even Tip x y Tip))
+avlInsert f x y (Node b l k v r) = case compare x k of
+  LT => case avlInsert f x y l of
+    Combined l' => Combined (Node b l' k v r)
+    Added (Same l') => Added (Same (Node b l' k v r))
+    Added (Grew l') => Added (leftGrew b l' k v r)
+  GT => case avlInsert f x y r of
+    Combined r' => Combined (Node b l k v r')
+    Added (Same r') => Added (Same (Node b l k v r'))
+    Added (Grew r') => Added (rightGrew b l k v r')
+  EQ => Combined (Node b l k (f y v) r)
+
+||| The least entry of a node, and the node without it.
+avlRemoveMin : Balance hl hr h -> Avl hl k v -> k -> v -> Avl hr k v -> (k, v, Deleted (S h) k v)
+avlRemoveMin Even Tip k v r = (k, v, Shrunk r)
+avlRemoveMin RightHigh Tip k v r = (k, v, Shrunk r)
+avlRemoveMin b (Node bl ll lk lv lr) k v r =
+  let (mk, mv, l') = avlRemoveMin bl ll lk lv lr in (mk, mv, leftDeleted b l' k v r)
+
+||| A node without its own entry: its left subtree when its right is empty, else its right subtree's least entry in
+||| its stead.
+withoutRoot : Balance hl hr h -> Avl hl k v -> Avl hr k v -> Deleted (S h) k v
+withoutRoot LeftHigh l Tip = Shrunk l
+withoutRoot Even l Tip = Shrunk l
+withoutRoot b l (Node br rl rk rv rr) = let (sk, sv, r') = avlRemoveMin br rl rk rv rr in rightDeleted b l sk sv r'
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A node whose left subtree was inserted into.
 intoLeft : Balance hl hr h -> Insertion hl k v -> k -> v -> Avl hr k v -> Insertion (S h) k v
 intoLeft b (Combined l') k v r = Combined (Node b l' k v r)
@@ -164,12 +286,43 @@ withoutRoot : Avl hr k v -> Balance hl hr h -> Avl hl k v -> Deleted (S h) k v
 withoutRoot (Node br rl rk rv rr) b l = rootFromMin b l (avlRemoveMin rl br rk rv rr)
 withoutRoot Tip LeftHigh l = Shrunk l
 withoutRoot Tip Even l = Shrunk l
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| What a deletion did: removed the key, or found it absent.
 data Deletion : Nat -> Type -> Type -> Type where
   Removed : Deleted h k v -> Deletion h k v
   Absent : Deletion h k v
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+avlDelete : Ord k => k -> Avl h k v -> Deletion h k v
+avlDelete _ Tip = Absent
+avlDelete x (Node b l k v r) = case compare x k of
+  LT => case avlDelete x l of
+    Removed l' => Removed (leftDeleted b l' k v r)
+    Absent => Absent
+  GT => case avlDelete x r of
+    Removed r' => Removed (rightDeleted b l k v r')
+    Absent => Absent
+  EQ => Removed (withoutRoot b l r)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A node whose left subtree was deleted from.
 fromLeft : Balance hl hr h -> Deletion hl k v -> k -> v -> Avl hr k v -> Deletion (S h) k v
 fromLeft b (Removed l') k v r = Removed (leftDeleted b l' k v r)
@@ -190,6 +343,16 @@ mutual
   deleteAt x LT b l k v r = fromLeft b (avlDelete x l) k v r
   deleteAt _ EQ b l _ _ r = Removed (withoutRoot r b l)
   deleteAt x GT b l k v r = fromRight b l k v (avlDelete x r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 avlMap : (a -> b) -> Avl h k a -> Avl h k b
 avlMap _ Tip = Tip
@@ -217,6 +380,17 @@ export
 data TotalMap : Type -> Type -> Type where
   MkTotalMap : (size : Nat) -> {0 h : Nat} -> Avl h k v -> TotalMap k v
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A map after an insertion into its tree: one larger when the key was added.
 sizedInsertion : Nat -> Insertion h k v -> TotalMap k v
 sizedInsertion n (Added (Same t')) = MkTotalMap (S n) t'
@@ -229,6 +403,16 @@ sizedDeletion n _ (Removed (Kept t')) = MkTotalMap (minus n 1) t'
 sizedDeletion n _ (Removed (Shrunk t')) = MkTotalMap (minus n 1) t'
 sizedDeletion n t Absent = MkTotalMap n t
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 emptyMap : TotalMap k v
 emptyMap = MkTotalMap 0 Tip
@@ -261,7 +445,26 @@ memberMap k m = isFound (lookupMap k m)
 ||| Insert, combining with the present value (`f new old`) when the key is present.
 export
 insertWithMap : Ord k => (v -> v -> v) -> k -> v -> TotalMap k v -> TotalMap k v
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+insertWithMap f k v (MkTotalMap n t) = case avlInsert f k v t of
+  Added (Same t') => MkTotalMap (S n) t'
+  Added (Grew t') => MkTotalMap (S n) t'
+  Combined t' => MkTotalMap n t'
+=======
 insertWithMap f k v (MkTotalMap n t) = sizedInsertion n (avlInsert f k v t)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+insertWithMap f k v (MkTotalMap n t) = sizedInsertion n (avlInsert f k v t)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+insertWithMap f k v (MkTotalMap n t) = sizedInsertion n (avlInsert f k v t)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+insertWithMap f k v (MkTotalMap n t) = sizedInsertion n (avlInsert f k v t)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Insert, replacing a present value.
 export
@@ -287,7 +490,26 @@ unionInto xs ys = ys ++ missingFrom xs ys
 
 export
 deleteMap : Ord k => k -> TotalMap k v -> TotalMap k v
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+deleteMap k m@(MkTotalMap n t) = case avlDelete k t of
+  Removed (Kept t') => MkTotalMap (minus n 1) t'
+  Removed (Shrunk t') => MkTotalMap (minus n 1) t'
+  Absent => m
+=======
 deleteMap k (MkTotalMap n t) = sizedDeletion n t (avlDelete k t)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+deleteMap k (MkTotalMap n t) = sizedDeletion n t (avlDelete k t)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+deleteMap k (MkTotalMap n t) = sizedDeletion n t (avlDelete k t)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+deleteMap k (MkTotalMap n t) = sizedDeletion n t (avlDelete k t)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 mapValues : (a -> b) -> TotalMap k a -> TotalMap k b
@@ -314,14 +536,57 @@ data MinView : Type -> Type -> Type where
   EmptyMap : MinView k v
   MinEntry : k -> v -> TotalMap k v -> MinView k v
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 minView : Nat -> MinSplit h k v -> MinView k v
 minView n (MkMinSplit mk mv (Kept t)) = MinEntry mk mv (MkTotalMap (minus n 1) t)
 minView n (MkMinSplit mk mv (Shrunk t)) = MinEntry mk mv (MkTotalMap (minus n 1) t)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The least entry and the map without it: O(log n).
 export
 popMinMap : TotalMap k v -> MinView k v
 popMinMap (MkTotalMap _ Tip) = EmptyMap
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+popMinMap (MkTotalMap n (Node b l k v r)) = case avlRemoveMin b l k v r of
+  (mk, mv, Kept t) => MinEntry mk mv (MkTotalMap (minus n 1) t)
+  (mk, mv, Shrunk t) => MinEntry mk mv (MkTotalMap (minus n 1) t)
+
+export
+mapFromList : Ord k => List (k, v) -> TotalMap k v
+mapFromList = go emptyMap
+  where
+    go : TotalMap k v -> List (k, v) -> TotalMap k v
+    go acc [] = acc
+    go acc ((k, v) :: rest) = go (insertMap k v acc) rest
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 popMinMap (MkTotalMap n (Node b l k v r)) = minView n (avlRemoveMin l b k v r)
 
 ||| Every entry of a list inserted into a map, in order: a later value replaces an earlier one.
@@ -332,6 +597,16 @@ insertAllMap acc ((z, w) :: es) = insertAllMap (insertMap z w acc) es
 export
 mapFromList : Ord k => List (k, v) -> TotalMap k v
 mapFromList = insertAllMap emptyMap
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Reduce the entries in ascending key order.
 export
@@ -348,6 +623,17 @@ unionMapWith f left right =
     else reduceMap (\acc, k, v => insertWithMap (\new, old => f new old) k v acc) right left
 
 ------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A map's entries as a sorted list: what proofs over maps reason about
 ------------------------------------------------------------------------------
 
@@ -821,6 +1107,16 @@ export
 toListFromList laws es = insertAllOnto laws emptyMap es AscendNil
 
 ------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Explicit memo state
 ------------------------------------------------------------------------------
 
@@ -894,6 +1190,29 @@ traverseMemo f xs = MkMemo (\s => go s xs [])
 -- Disjoint sets
 ------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A partition of the elements 0 .. size - 1 into classes (union by rank, path compression). Every parent stored
+||| is an element below the size, and every chain ends at a root, so a chain is at most `size` long.
+export
+data DisjointSet : Bits32 -> Type where
+  MkDisjointSet : (parents : TotalMap Bits32 Bits32) -> (ranks : TotalMap Bits32 Bits32) -> DisjointSet size
+
+||| Every element its own class.
+export
+disjointSet : (size : Bits32) -> DisjointSet size
+disjointSet _ = MkDisjointSet emptyMap emptyMap
+
+-- fuel: a parent chain is at most `size` long
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A partition of elements into classes (union by rank, each union's two paths compressed): an element no union named
 ||| is its own class, so every element is one, whatever its value. Every stored parent link was made by a union, and a
 ||| chain follows distinct links, so it is at most `links` long.
@@ -910,6 +1229,16 @@ disjointSet : DisjointSet
 disjointSet = MkDisjointSet emptyMap emptyMap 0
 
 -- fuel: a parent chain is at most `links` long
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 findRoot : Nat -> Bits32 -> TotalMap Bits32 Bits32 -> Bits32
 findRoot Z x _ = x
 findRoot (S f) x ps = case lookupMap x ps of
@@ -922,6 +1251,68 @@ compress (S f) root x ps = case lookupMap x ps of
   Missing => ps
   Found p => if p == root then ps else compress f root p (insertMap x root ps)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| The representative of an element's class, and the set with the element's chain compressed.
+export
+classOf : {size : Bits32} -> Below32 size -> DisjointSet size -> (Below32 size, DisjointSet size)
+classOf (MkBelow32 x prf) (MkDisjointSet ps rs) =
+  let fuel = S (cast size)
+      root = findRoot fuel x ps
+   in case mkBelow32 root size of
+        FitsBelow32 r => (r, MkDisjointSet (compress fuel (value r) x ps) rs)
+        ExceedsBelow32 _ _ => (MkBelow32 x prf, MkDisjointSet ps rs)
+
+||| Merge the classes of two elements; the representative of the merged class.
+export
+unionClasses : {size : Bits32} -> Below32 size -> Below32 size -> DisjointSet size -> (Below32 size, DisjointSet size)
+unionClasses a b ds0 =
+  let (ra, ds1) = classOf a ds0
+      (rb, MkDisjointSet ps rs) = classOf b ds1
+      x = value ra
+      y = value rb
+   in if x == y
+        then (ra, MkDisjointSet ps rs)
+        else
+          let rankX = lookupElim 0 id (lookupMap x rs)
+              rankY = lookupElim 0 id (lookupMap y rs)
+           in if rankX < rankY then (rb, MkDisjointSet (insertMap x y ps) rs)
+              else if rankY < rankX then (ra, MkDisjointSet (insertMap y x ps) rs)
+              else (ra, MkDisjointSet (insertMap y x ps) (insertMap x (rankX + 1) rs))
+
+||| Whether two elements are in one class.
+export
+sameClass : {size : Bits32} -> Below32 size -> Below32 size -> DisjointSet size -> Bool
+sameClass (MkBelow32 a _) (MkBelow32 b _) (MkDisjointSet ps _) =
+  findRoot (S (cast size)) a ps == findRoot (S (cast size)) b ps
+
+||| The classes, each its members ascending (the least first), ordered by least member.
+export
+classes : {size : Bits32} -> DisjointSet size -> List (NonEmpty Bits32)
+classes (MkDisjointSet ps _) =
+  let fuel = S (cast size)
+      byRoot = elements (cast size) 0 emptyMap fuel
+      groups = map (\(_, ne) => neReverse ne) (mapToList byRoot)
+   in map snd (mapToList (mapFromList (map (\g => (neHead g, g)) groups)))
+  where
+    -- each element joins its root's class; members arrive ascending, so each class is kept reversed
+    elements : Nat -> Bits32 -> TotalMap Bits32 (NonEmpty Bits32) -> Nat -> TotalMap Bits32 (NonEmpty Bits32)
+    elements Z _ acc _ = acc
+    elements (S k) x acc fuel =
+      let root = findRoot fuel x ps
+       in elements k (x + 1) (insertWithMap (\_, old => neCons x old) root (singletonNE x) acc) fuel
+      where
+        singletonNE : Bits32 -> NonEmpty Bits32
+        singletonNE e = MkNonEmpty e []
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The representative of an element's class (O(log n) by rank; the paths unions walk are compressed there).
 export
 classRoot : Bits32 -> DisjointSet -> Bits32
@@ -948,6 +1339,16 @@ unionClasses a b (MkDisjointSet ps rs n) =
 export
 sameClass : Bits32 -> Bits32 -> DisjointSet -> Bool
 sameClass a b ds = classRoot a ds == classRoot b ds
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------
 -- Directed graphs

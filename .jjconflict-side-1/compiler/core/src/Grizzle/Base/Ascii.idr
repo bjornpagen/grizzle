@@ -64,8 +64,14 @@ decimalBits8 n =
   if n >= 100 then [decimalDigit (n `div` 100), decimalDigit (n `div` 10), decimalDigit n]
   else if n >= 10 then [decimalDigit (n `div` 10), decimalDigit n]
   else [decimalDigit n]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 
 ||| An ASCII text's characters (opaque, so a law about a spelling names it whole).
 export
 asciiChars : AsciiText -> List Char
 asciiChars = map character
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

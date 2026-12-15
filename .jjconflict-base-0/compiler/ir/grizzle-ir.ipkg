@@ -12,9 +12,28 @@ modules = Grizzle.Name,
           Grizzle.Sql.Ast,
           Grizzle.Sql.Advice,
           Grizzle.Sql.PlPgSql,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+          Grizzle.Scalar.Registry,
+          Grizzle.Scalar.Sql,
+          Grizzle.Sql.Print,
+=======
+=======
+          Grizzle.Sql.Rank,
+          Grizzle.Sql.Scope,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
           Grizzle.Sql.Rank,
           Grizzle.Sql.Scope,
           Grizzle.Sql.Reparam,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+          Grizzle.Sql.Rank,
+          Grizzle.Sql.Scope,
+          Grizzle.Sql.Reparam,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           Grizzle.Scalar.Send,
           Grizzle.Scalar.Image,
           Grizzle.Scalar.Registry,
@@ -24,12 +43,46 @@ modules = Grizzle.Name,
           Grizzle.Scalar.Helpers.Uri,
           Grizzle.Scalar.Helpers.Xsd,
           Grizzle.Sql.Print,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+          Grizzle.CallGate,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
           Grizzle.Sql.RankName,
           Grizzle.CallGate,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+          Grizzle.Sql.RankName,
+          Grizzle.CallGate,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+          Grizzle.Sql.RankName,
+          Grizzle.CallGate,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           Grizzle.Program,
           Grizzle.Emit.Contract,
           Grizzle.Emit.Runtime,
           Grizzle.Emit.TsAst,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+          Grizzle.Logical.Expr,
+          Grizzle.Logical.Rel,
+          Grizzle.Logical.Calls,
+          Grizzle.Logical.Write,
+          Grizzle.Logical.Sql,
+          Grizzle.Logical.Tuple,
+          Grizzle.Logical.Build,
+          Grizzle.Logical.Crud,
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           Grizzle.Logical.Claim,
           Grizzle.Schema.Names,
           Grizzle.Schema.Env,
@@ -47,17 +100,66 @@ modules = Grizzle.Name,
           Grizzle.Logical.Position,
           Grizzle.Logical.Program,
           Grizzle.Logical.Build,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           Grizzle.Ddl.Role,
           Grizzle.Ddl.Function,
           Grizzle.Ddl.Object,
+          Grizzle.Regex.Ir,
           Grizzle.Regex.Automata,
           Grizzle.Regex.Product,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
           Grizzle.Regex.Are,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+          Grizzle.Regex.Are,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+          Grizzle.Regex.Are,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+          Grizzle.Regex.Are,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           Grizzle.Nfc,
           Grizzle.Check.Schema.Verdict,
           Grizzle.Check.Schema.KeySize,
           Grizzle.Check.Schema.Side,
           Grizzle.Check.Schema.Temporal,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+          Grizzle.Check.Schema.Resolved,
+          Grizzle.Check.Schema.Derived,
+          Grizzle.Check.Schema.TupleConstraint,
+          Grizzle.Check.Schema.Keys,
+          Grizzle.Check.Schema.Inclusion,
+          Grizzle.Check.Schema.SetWise,
+          Grizzle.Check.Schema.Refinement,
+          Grizzle.Check.Schema.Computed,
+          Grizzle.Check.Schema.Position,
+          Grizzle.Check.Schema,
+          Grizzle.Check.Program,
+          Grizzle.Check.Access
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           Grizzle.Check.Schema.Predecessor,
           Grizzle.Check.Schema.Resolved,
           Grizzle.Check.Schema.ValueRows,
@@ -76,7 +178,6 @@ modules = Grizzle.Name,
           Grizzle.Check.Codebook,
           Grizzle.Logical.SetWiseCheck,
           Grizzle.Logical.Definitions,
-          Grizzle.Logical.KeyedGroups,
           Grizzle.Logical.DerivedCheck,
           Grizzle.Check.Schema.Stamp,
           Grizzle.Check.Schema,
@@ -100,3 +201,13 @@ modules = Grizzle.Name,
           Grizzle.Check.Projection,
           Grizzle.Check.Published,
           Grizzle.Check.Dependencies
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

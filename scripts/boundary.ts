@@ -5,7 +5,7 @@
  *    fresh temporary directory no ancestor of which holds node_modules: no workspace, no path alias, no source of this
  *    repository and no ancestor's package on its module path. Node's loader must resolve every package the generated
  *    module imports to packed JavaScript inside the consumer.
- * 2. Type-checks the real emitters' module (compiler/lower/test/golden/boundary, printed by grizzle-lower-fixtures from
+ * 2. Type-checks the real emitters' module (compiler/test/lower/golden/boundary, printed by grizzle-lower-fixtures from
  *    Emit.Js and Emit.Dts) against the packed declarations, twice: the TypeScript consumer's `.g.ts` under
  *    isolatedDeclarations, whose declaration emit must be the `.g.d.ts` and whose types stripped must be the `.g.js`,
  *    token for token, so the pair a customer loads is one module; and the JavaScript consumer's `.g.d.ts`, reached as
@@ -13,7 +13,7 @@
  * 3. Runs scripts/boundary/surface.mjs (every surface entry, Emit.Runtime's allMembers, a function of its arity on the
  *    packed runtime's loaded JavaScript) and scripts/boundary/consumer.mjs (each case's codecs: limits, field
  *    positions, invalid text, sums, keys, refusals, claims) under the toolchain's hardened Node flags.
- *    The frozen host interface (compiler/lower/test/golden/host/transport.g.d.ts: pg transport and Effect, what every
+ *    The frozen host interface (compiler/test/lower/golden/host/transport.g.d.ts: pg transport and Effect, what every
  *    generated login module consumes) type-checks there too, against the Effect the app installs.
  * 4. The dependency closure (CUTOVER-3 T2): a second empty project that never held a grizzle package runs consumer.mjs
  *    and both type checks again; they must hold, so a deployed app needs no grizzle package. Red until the erasure
@@ -47,7 +47,7 @@ if (workArg === undefined) {
 }
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const work = resolve(workArg)
-const golden = join(root, "compiler/lower/test/golden/boundary")
+const golden = join(root, "compiler/test/lower/golden/boundary")
 const version = "0.0.0-boundary"
 const report = (line: string): void => {
 	process.stdout.write(`boundary: ${line}\n`)
@@ -212,7 +212,7 @@ copyFileSync(join(golden, "boundary.schema.g.js"), join(consumer, "js/boundary.s
 copyFileSync(join(golden, "boundary.schema.g.d.ts"), join(consumer, "js/boundary.schema.g.d.ts"))
 copyFileSync(join(golden, "surface.json"), join(consumer, "surface.json"))
 copyFileSync(
-	join(root, "compiler/lower/test/golden/host/transport.g.d.ts"),
+	join(root, "compiler/test/lower/golden/host/transport.g.d.ts"),
 	join(consumer, "ts/transport.g.d.ts")
 )
 copyFileSync(join(root, "scripts/boundary/consumer.mjs"), join(consumer, "consumer.mjs"))

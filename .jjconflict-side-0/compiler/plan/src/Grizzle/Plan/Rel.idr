@@ -1,11 +1,46 @@
 ||| planRel: an optimized logical term's join problem and plan. A match region's atoms become the region's relations
 ||| (tables by their planned seeks, relation parameters by `unnest`), its conjuncts local predicates, join edges and
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| constant predicates spelled once by Logical.Sql, its order and limit the region's; then selection. This first slice
+||| plans one match region, optionally ordered and limited; every other form is refused by name.
+=======
 ||| constant predicates spelled once by Logical.Sql, its order and limit the region's; then selection. A union
 ||| plans each rule under the statement's common parameter bindings and orders the result once.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| constant predicates spelled once by Logical.Sql, its order and limit the region's; then selection. A union
+||| plans each rule under the statement's common parameter bindings and orders the result once.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| constant predicates spelled once by Logical.Sql, its order and limit the region's; then selection. A union
+||| plans each rule under the statement's common parameter bindings and orders the result once.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| constant predicates spelled once by Logical.Sql, its order and limit the region's; then selection. A union
+||| plans each rule under the statement's common parameter bindings and orders the result once.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 module Grizzle.Plan.Rel
 
 import Data.List
 import Data.List1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.Name
+import Grizzle.Sql.Ast
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.Fin
 import Data.Vect
 import Decidable.Equality
@@ -17,30 +52,151 @@ import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
 import Grizzle.Sql.Rank
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Sql.Rank
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Sql.Rank
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Sql
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Grizzle.Analysis.Closure
+import Grizzle.Analysis.Cover
+import Grizzle.Analysis.Index
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Logical.Scan
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
 import Grizzle.Analysis.Index
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Analysis.Bounds
 import Grizzle.Plan.Node
 import Grizzle.Plan.Enumerate
 import Grizzle.Plan.Select
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Plan.Project
 import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules.Region
 import Grizzle.Opt.Decorrelate
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+-- planRel: an optimized Rel's plan (first slice: one match region, its order and limit, over tables and relation
+-- parameters; every other form refused by name).
+
+||| What planRel reads besides the term: the program's declaration path; the demands and their planned seeks
+||| (Analysis.Index.planIndexes of the program's demandsOfRel); the atoms' sizes (Analysis.Bounds); the lowering's
+||| renderer for this statement; the spelled name of each index (Ddl's); a relation parameter's column arrays, as the
+||| lowering spells them for `unnest`; and the first occurrence and plan name number free in the statement.
+public export
+record PlanInputs where
+  constructor MkPlanInputs
+  origin : DeclPath
+  demands : List SeekDemand
+  planned : Planned demands
+  sizes : AtomSizes
+  render : SqlRender
+  indexIdent : Index -> QualIdent
+  rowsArrays : String -> Heading -> List1 (SqlExpr NotNull)
+  firstFree : Bits32
+
+||| A planned term: its entry and the next occurrence and plan name number free in the statement.
+public export
+record PlannedRel (h : Heading) where
+  constructor MkPlannedRel
+  entry : PlanEntry h
+  nextFree : Bits32
+
+||| What one atom of a region reads, for this slice.
+public export
+data AtomRead = TableRead QualName Heading | RowsRead String Heading | OtherRead String
+
+export
+atomRead : Atom renv cenv h -> AtomRead
+atomRead (AtomRel (MkRelRef q hd _)) = TableRead q hd
+atomRead (AtomRows p hd) = RowsRead p hd
+atomRead (AtomLet _ _) = OtherRead "a let binding's rows"
+atomRead (AtomValues _ _) = OtherRead "a VALUES list"
+atomRead (AtomCall fn _ _) = OtherRead ("a call of " ++ fn)
+
+export
+atomReads : Atoms renv cenv out -> List AtomRead
+atomReads AtomsNil = []
+atomReads (AtomsSnoc rest a) = atomReads rest ++ [atomRead a]
+
+export
+headingOfRead : AtomRead -> Lookup Heading
+headingOfRead (TableRead _ hd) = Found hd
+headingOfRead (RowsRead _ hd) = Found hd
+=======
+-- planRel: an optimized Rel's plan over tables and relation parameters.
+
+||| Which statement of a read a plan is for: its whole result; or a keyset page's first page, or its page after an
+||| anchor, each asking the page's rows (Logical.Sql's PageRows: the page's size + 1), the latter only the rows past
+||| the anchor (its parts, Logical.Sql's AnchorPart, compared as one row with the page order's columns).
+public export
+data PageStmt = WholeResult | FirstPage | AfterAnchor
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- planRel: an optimized Rel's plan over tables and relation parameters.
 
 ||| A positioned page's anchor: its rank index's Select of the page's direction (Sql.RankName.rankFnName), and the
@@ -63,6 +219,13 @@ record RankAt where
 ||| finds, compared as one row with the page order's columns.
 public export
 data PageStmt = WholeResult | FirstPage | AfterAnchor | AtPosition RankAt
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A page's anchor in a region: none, or on atom `atom` over the order's keys (each a column of it, one direction).
 data Anchor : Type where
@@ -184,14 +347,6 @@ atomReads AtomsNil = []
 atomReads (AtomsSnoc rest a) = atomReads rest ++ [atomRead a]
 atomReads (AtomsBuiltin rest b hd) = atomReads rest ++ [BuiltinRead (atomsCount rest) b]
 
-||| A region's atoms' reads (atomReads), each with the closure's atom for it (Analysis.Closure's atomsAt), walked
-||| together, so every read has its atom.
-export
-atomReadsAt : (atoms : Atoms {r} renv cenv out) -> AtomsAt {r} q at atoms -> List (AtomRead r, AtomAt {r} q at)
-atomReadsAt AtomsNil NoAtomsAt = []
-atomReadsAt (AtomsSnoc rest a) (AtomsAtSnoc t x) = atomReadsAt rest t ++ [(atomRead a, x)]
-atomReadsAt (AtomsBuiltin rest b hd) (AtomsAtBuiltin t x) = atomReadsAt rest t ++ [(BuiltinRead (atomsCount rest) b, x)]
-
 
 ||| A binding region's correlated sets (Check.Program's dependent joins of its row so far over a correlated set), each
 ||| over the rows before it: its correlation row's heading and that row read there (the binding row so far), the
@@ -222,6 +377,16 @@ headingOfRead (ValuesRead hd _) = Found hd
 headingOfRead (BuiltinRead _ b) = Found (builtinHeading (fnOfBuiltin b))
 headingOfRead (LetRead _ hd) = Found hd
 headingOfRead (LateralRead _ _ _ _ rh) = Found rh
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 headingOfRead (OtherRead _) = Missing
 
 export
@@ -251,29 +416,103 @@ traverseE f (x :: xs) = case f x of
 -- The column positions an expression reads as plain columns (`ECol`), by row and column.
 mutual
   export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  argPlainCols : Args ctx ts -> List (Nat, Nat)
+=======
   argPlainCols : Args {r} ctx ts -> List (Nat, Nat)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  argPlainCols : Args {r} ctx ts -> List (Nat, Nat)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  argPlainCols : Args {r} ctx ts -> List (Nat, Nat)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  argPlainCols : Args {r} ctx ts -> List (Nat, Nat)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   argPlainCols ArgNil = []
   argPlainCols (ArgCons x xs) = plainCols x ++ argPlainCols xs
 
   export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  plainCols : Expr ctx tp -> List (Nat, Nat)
+  plainCols (ECol r c) = [(rowPos r, colPos c)]
+  plainCols _ = []
+
+export
+argCount : Args ctx ts -> Nat
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   plainCols : Expr {r} ctx tp -> List (Nat, Nat)
   plainCols (ECol rg c) = [(rowPos rg, colPos c)]
   plainCols _ = []
 
 export
 argCount : Args {r} ctx ts -> Nat
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 argCount ArgNil = 0
 argCount (ArgCons _ xs) = S (argCount xs)
 
 ||| An equality of two plain columns: their (row, column) positions.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+columnEquality : Expr ctx TyBool -> Lookup ((Nat, Nat), (Nat, Nat))
+=======
 columnEquality : Expr {r} ctx TyBool -> Lookup ((Nat, Nat), (Nat, Nat))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+columnEquality : Expr {r} ctx TyBool -> Lookup ((Nat, Nat), (Nat, Nat))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+columnEquality : Expr {r} ctx TyBool -> Lookup ((Nat, Nat), (Nat, Nat))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+columnEquality : Expr {r} ctx TyBool -> Lookup ((Nat, Nat), (Nat, Nat))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 columnEquality (EApply (FnCompare CmpEq _) as) = case (argCount as, argPlainCols as) of
   (2, [a, b]) => Found (a, b)
   _ => Missing
 columnEquality _ = Missing
 
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+isEqualityConjunct : Expr ctx TyBool -> Bool
+isEqualityConjunct (EApply (FnCompare CmpEq _) _) = True
+isEqualityConjunct _ = False
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isEqualityConjunct : Expr {r} ctx TyBool -> Bool
 isEqualityConjunct (EApply (FnCompare CmpEq _) _) = True
 isEqualityConjunct _ = False
@@ -289,6 +528,16 @@ orderComparisonOn row cols c = case comparisonRead c of
     on (ECol rw c) = andB (rowPos rw == row) (elem (toB32 (colPos c)) cols)
     on _ = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The atoms (0-based, rule order) an expression reads, n the region's atom count (atom i is row n - 1 - i).
 export
 atomsReadBy : Nat -> ThinMask -> List Nat
@@ -297,6 +546,59 @@ atomsReadBy n m = filter (\i => maskHas m (minus n (S i))) (natsBelow n)
 ||| The renderer a region's terms are spelled under once its occurrences are bound: row j below n is atom n - 1 - j
 ||| (atom 0 pushed first, as the rule binds them), read through `cols` at its occurrence; the rows past the region's
 ||| are the statement's own.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+renderBound : SqlRender -> Nat -> (Nat -> Bits32) -> (Bits32 -> Nat -> SqlExpr NotNull) -> SqlRender
+renderBound r n occOf cols = MkSqlRender r.catalogue ({ stmtColumn := col } r.statement)
+  where
+    col : Nat -> Nat -> SqlExpr NotNull
+    col j p = if j < n then cols (occOf (minus n (S j))) p else stmtColumn r.statement (minus j n) p
+
+||| A region term as a Spell: the occurrences it reads (exprMask, exactly), each with its columns' names in its
+||| heading's order (`columnsOf` by atom), and its SQL once Plan.Project has bound them in the region applying it.
+termSpell : SqlRender -> Nat -> (Nat -> Bits32) -> (Nat -> List SqlIdent) -> Expr ctx tp -> Spell
+termSpell r n occOf columnsOf e =
+  MkSpell (map (\i => (occOf i, columnsOf i)) (atomsReadBy n (exprMask e))) (\cols => exprSql (renderBound r n occOf cols) e)
+
+||| A planned seek of the program's plan: the first demand of relation `rel` binding exactly `eqs`.
+public export
+record FoundSeek where
+  constructor MkFoundSeek
+  index : Index
+  serving : Serving
+  eqPrefix : Nat
+  0 seekProof : SeekProof index
+
+export
+findSeek : (ds : List SeekDemand) -> Seeks ip ds -> QualName -> List Bits32 -> Lookup FoundSeek
+findSeek [] [] _ _ = Missing
+findSeek (d :: ds) (s :: ss) rel eqs =
+  if andB (d.demandRel == rel) (sortB32 d.eqCols == sortB32 eqs)
+    then Found (MkFoundSeek (seekIndex s) (serving s) (eqPrefix s) (MkSeekProof _ d s Refl))
+    else findSeek ds ss rel eqs
+  where
+    sortB32 : List Bits32 -> List Bits32
+    sortB32 = sort
+
+||| The accesses of table atom `i` (relation `rel`, heading `hd`, occurrence `occ`): the seek bound by the region's
+||| bound classes alone, and each other atom's index nested-loop seek, each one Analysis.Index planned; its shape from
+||| its serving and the atom's own non-equality conjuncts (a residual filter).
+||| The region's atom at position `i`.
+export
+atomAt : Facts q at -> Nat -> Lookup (AtomAt q at)
+atomAt f i = findFirst (\a => atomPosition a == toB32 i) (atomsOf f)
+
+||| The classes of every column of the region's atoms at the given positions.
+classesOfAtoms : Facts q at -> List Nat -> List (ClassAt q at)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 renderBound : {0 ar : Nat} -> (SqlRender r) ar -> Nat -> (Nat -> OccId) -> (OccId -> Nat -> Outcome (SqlExpr ar NotNull)) -> (SqlRender r) ar
 renderBound rg n occOf cols = MkSqlRender rg.catalogue ({ stmtColumn := col } rg.statement)
   where
@@ -318,10 +620,164 @@ atomAt f i = findFirst (\a => atomPosition a == toB32 i) (atomsOf f)
 
 ||| The classes of every column of the region's atoms at the given positions.
 classesOfAtoms : Facts {r} q at -> List Nat -> List (ClassAt q at)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 classesOfAtoms f is = concatMap (\b => case atomAt f b of
                                          Found a => columnClasses f a
                                          Missing => []) is
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+export
+tableAccesses :
+  PlanInputs -> Facts q at -> AtomAt q at -> Nat -> List AtomRead -> Nat -> QualName -> Heading -> Bits32 ->
+  (filtered : Bool) -> List Access
+tableAccesses inp f ai n reads i rel hd occ filtered =
+  concatMap accessFor ((noRels, fixedColumns f [] ai)
+                       :: map (\b => (single b, fixedColumns f (classesOfAtoms f [b]) ai))
+                              (filter (\b => not (b == i)) (natsBelow n)))
+  where
+    colRef : Bits32 -> ColRef
+    colRef c = MkColRef i occ (catAttribute inp.render.catalogue
+                 (case indexList (toNat c) hd.attributes of
+                    Found at => at.attributeName
+                    Missing => ""))
+
+    accessFor : (RelSet, List Bits32) -> List Access
+    accessFor (needs, eqs) =
+      if andB (not (isNone needs)) (isNil eqs) then [] else
+      case findSeek inp.demands inp.planned.seeks rel eqs of
+        Missing => []
+        Found fs =>
+          let shape = case fs.serving of
+                        KeyPrefix => KeySeek
+                        ExactPrefix => if isNil eqs then IndexWalk else (if filtered then FilteredSeek else PrefixSeek)
+              order = map (\c => MkSortKey (colRef c) SortAsc) (drop fs.eqPrefix (neToList fs.index.indexCols))
+           in [MkAccess (IndexScan fs.index (inp.indexIdent fs.index) SortAsc) (SeekPlanned fs.seekProof) shape needs
+                        (seekVisits inp.sizes f ai eqs) order]
+
+||| The SortKeys of an order over a region's output, each key a plain column of the output that the projection takes
+||| from an atom's column; anything else this slice refuses.
+export
+orderKeys : Nat -> List RegionRel -> Proj out fs -> OrderBy (hd :: cenv) -> Either PlanRefusal (List SortKey)
+orderKeys n rels proj ob = traverseE keyOf (ob.firstKey :: ob.laterKeys)
+  where
+    projCol : Nat -> Proj ctx gs -> Lookup (Nat, Nat)
+    projCol _ ProjNil = Missing
+    projCol Z (ProjCons e _) = case plainCols e of
+      [rc] => Found rc
+      _ => Missing
+    projCol (S k) (ProjCons _ rest) = projCol k rest
+
+    keyOf : OrderKey (hd :: cenv) -> Either PlanRefusal SortKey
+    keyOf (MkOrderKey (MkAnyExpr _ e) dir) = case plainCols e of
+      [(Z, k)] => case projCol k proj of
+        Found (row, col) =>
+          let atom = minus n (S row) in
+          case indexList atom rels of
+            Found rr => case indexList col rr.columns of
+              Found (occ, ident) => Right (MkSortKey (MkColRef atom occ ident) (case dir of
+                                                                                Asc => SortAsc
+                                                                                Desc => SortDesc))
+              Missing => Left (FormNotPlanned "an order key past its relation's columns")
+            Missing => Left (FormNotPlanned "an order key over a correlation row")
+        Missing => Left (FormNotPlanned "an order key that is not a projected column")
+      _ => Left (FormNotPlanned "an order key that is not an output column")
+
+||| The select list of a region: each output attribute labelled by its name, its term a Spell.
+selectList : SqlRender -> Nat -> (Nat -> Bits32) -> (Nat -> List SqlIdent) -> Heading -> Proj out fs -> List (SqlIdent, Spell)
+selectList r n occOf columnsOf hd p = go hd.attributes p
+  where
+    go : List Attribute -> Proj out gs -> List (SqlIdent, Spell)
+    go (a :: as) (ProjCons e rest) = (catAttribute r.catalogue a.attributeName, termSpell r n occOf columnsOf e) :: go as rest
+    go _ _ = []
+
+||| Plan one match region: its atoms (tables and relation parameters), its conjuncts as local predicates, join edges
+||| (an equality of two atoms' columns a hashable, mergeable key) and constant predicates, its accesses from the planned
+||| seeks, its row bounds from Analysis.Bounds, then fences and selection.
+planRegionOf :
+  {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} ->
+  PlanInputs -> Facts q at -> (hd : Heading) -> Atoms renv cenv out -> List (Expr out TyBool) -> Proj out (attributes hd) ->
+  SetOrBag -> Lookup (OrderBy (hd :: cenv)) -> RowLimit -> Either PlanRefusal (PlannedRel hd)
+planRegionOf inp facts hd atoms sel proj sob order limit =
+  let reads = atomReads atoms
+      n = length reads
+   in     let occOf = \i => inp.firstFree + toB32 i
+              conjs = concatMap conjuncts sel
+              classified = zip (natsBelow (length conjs)) conjs
+              locals = concatMap (localOf n) classified
+              constants = constantsOf n classified
+           in case traverseE (relOf facts n reads locals conjs occOf) (zip (natsBelow n) reads) of
+                Left why => Left why
+                Right rels =>
+                  let edges = concatMap (edgeOf n rels) classified in
+                  case wantOf rels of
+                    Left why => Left why
+                    Right want =>
+                      let rowsOf = \s, p => boundOf inp.sizes facts (filterMapLookup (atomAt facts) (members s))
+                                               (classesOf (classesOfAtoms facts (members p)))
+                          next = inp.firstFree + toB32 n
+                          columnsOf = \i => case indexList i rels of
+                                                Found rr => map snd rr.columns
+                                                Missing => []
+                          sqlParts = MkRegionSql (map (termSpell inp.render n occOf columnsOf) conjs)
+                                       (selectList inp.render n occOf columnsOf hd proj)
+                       in case sob of
+                            BagHead =>
+                              finishRegion (MkJoinRegion hd rowsOf rels edges locals constants want limit BagRows)
+                                sqlParts next RowsMayRepeat
+                            SetHead =>
+                              case uniqueOutput facts (headTerms facts) of
+                                NotUnique _ => Left (FormNotPlanned "a set head without a key of its output (needs DISTINCT)")
+                                IsUnique u =>
+                                  finishRegion (MkJoinRegion hd rowsOf rels edges locals constants want limit SetRows)
+                                    sqlParts next (RowsAreDistinct (MkDistinctProof _ _ _ _ u))
+  where
+    localOf : Nat -> (Nat, Expr out TyBool) -> List LocalPred
+    localOf n (k, c) = case atomsReadBy n (exprMask c) of
+      [i] => [MkLocalPred k i]
+      _ => []
+
+    constantsOf : Nat -> List (Nat, Expr out TyBool) -> List Nat
+    constantsOf n kcs = map fst (filter (\kc => isNil (atomsReadBy n (exprMask (snd kc)))) kcs)
+
+    wantOf : List RegionRel -> Either PlanRefusal (List SortKey)
+    wantOf rels = case order of
+      Missing => Right []
+      Found ob => orderKeys (length rels) rels proj ob
+
+    colRefAt : List RegionRel -> Nat -> Nat -> Lookup ColRef
+    colRefAt rels atom col = case indexList atom rels of
+      Found rr => case indexList col rr.columns of
+        Found (occ, ident) => Found (MkColRef atom occ ident)
+        Missing => Missing
+      Missing => Missing
+
+    ||| A conjunct over two or more atoms as an inner edge: its last atom on the right, the others on the left; an
+    ||| equality of one left and one right column its hashable and mergeable key (btree equality is both).
+    edgeOf : Nat -> List RegionRel -> (Nat, Expr out TyBool) -> List Edge
+    edgeOf n rels (k, c) = case atomsReadBy n (exprMask c) of
+      (a :: b :: rest) =>
+        let lastAtom = lastOf b rest
+            right = single lastAtom
+            left = without (fromMembers (a :: b :: rest)) right
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- ---------------------------------------------------------------------------------------------------------------
 -- Drafts: the region as the builder states it, its relations by their positions (atoms first, then the existence
 -- tests that join it), fixed once its width is known (`regionAtWidth`): every position becomes its region's Fin there.
@@ -351,12 +807,6 @@ record DraftRel {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 fv 
   columns : List (OccId, SqlIdent)
   accesses : NonEmpty (DraftAccess {r} ip fv source)
 
-||| Where an edge joins: anywhere in its region, or only among the relations of one existence test (its own and its
-||| nested tests'), which PostgreSQL runs once for each row of the relations the test reads beside them. A key of an edge
-||| within a test whose class reaches a relation outside the test is that row's value on both sides, each side's filter, no
-||| join clause, so it is no key there (atWidth).
-data EdgeScope = WholeRegion | WithinTest (List Nat)
-
 record DraftEdge {0 r : Roster} where
   constructor MkDraftEdge
   kind : JoinType
@@ -366,40 +816,11 @@ record DraftEdge {0 r : Roster} where
   keys : List (DraftCol, DraftCol)
   ||| The predicate is exactly the equalities of `keys`.
   keysOnly : Bool
-  scope : EdgeScope
 
-||| How a region member's rows are counted (planRegionOf's rowsIn), one per member, so none is counted as no rows: one
-||| of the closure's atoms through the closure (Analysis.Bounds over the atoms together), a correlated set by its visits
-||| per row of the relations it reads, and a relation an existence test adds (which the closure does not hold) by its own
-||| accesses, each by the relations it needs and the rows it visits.
-public export
-data Counted : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
-  ByClosure : AtomAt {r} q at -> Counted {r} q at
-  ByVisits : CardBound -> Counted {r} q at
-  BySeeks : NonEmpty (List Nat, CardBound) -> Counted {r} q at
-
-||| What a region read is before its relation is drafted: one of the closure's atoms (counted through the closure), or a
-||| correlated set (counted by its relation's visits).
-data MemberRead : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
-  AtomMember : AtomAt {r} q at -> MemberRead {r} q at
-  SetMember : MemberRead {r} q at
-
-||| A drafted read's count: an atom's through the closure; a correlated set's by the visits of its one access.
-countOf : MemberRead {r} q at -> DraftRel {r} ip fv -> Counted {r} q at
-countOf (AtomMember a) _ = ByClosure a
-countOf SetMember d = ByVisits d.accesses.neHead.visits
-
-||| An existence-tested relation's count: its accesses, each by the relations it needs and the rows it visits.
-seeksOf : NonEmpty (DraftAccess {r} ip fv source) -> NonEmpty (List Nat, CardBound)
-seeksOf (MkNonEmpty a as) = MkNonEmpty (a.needs, a.visits) (map (\x => (x.needs, x.visits)) as)
-
-||| A region at its width: its relations, edges, local predicates and wanted order over its `w` relations, and each
-||| relation's member data (`c`: how planRegionOf counts its rows), held beside it by position.
-public export
-record AtWidth {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 fv : Nat) (0 c : Type) (w : Nat) where
+||| A region at its width: its relations, edges, local predicates and wanted order over its `w` relations.
+record AtWidth {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 fv : Nat) (w : Nat) where
   constructor MkAtWidth
   rels : Vect w (RegionRel {r} ip fv w)
-  counted : Vect w c
   edges : List (Edge {r} w)
   locals : List (LocalPred {r} w)
   want : List (SortKey w)
@@ -411,10 +832,10 @@ finBelow (S _) Z = Found FZ
 finBelow (S k) (S i) = mapLookup FS (finBelow k i)
 
 ||| Every position of a draft region as its Fin, refused (an internal error) past the region's relations.
-atWidth : (ds : List (DraftRel {r} ip fv, c)) -> List (DraftEdge {r}) -> List DraftCol -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
-        -> Either PlanRefusal (AtWidth {r} ip fv c (length ds))
-atWidth {r} {fv} ds es fixed ls ks =
-  [| (\rs, es', lcs, wk => MkAtWidth rs (map snd (fromList ds)) es' lcs wk) (traverse (rel . fst) (fromList ds)) allEdges
+atWidth : (ds : List (DraftRel {r} ip fv)) -> List (DraftEdge {r}) -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
+        -> Either PlanRefusal (AtWidth {r} ip fv (length ds))
+atWidth {r} {fv} ds es ls ks =
+  [| MkAtWidth (traverse rel (fromList ds)) allEdges
               (traverseE (\pr => map (MkLocalPred (fst pr)) (at (snd pr))) ls) (traverseE wantKey ks) |]
   where
     at : Nat -> Either PlanRefusal (Fin (length ds))
@@ -439,44 +860,10 @@ atWidth {r} {fv} ds es fixed ls ks =
     side : List1 Nat -> Either PlanRefusal (Side (length ds))
     side (x ::: xs) = [| MkSide (at x) (set xs) |]
 
-    -- a column by its relation and name
-    ident : DraftCol -> (Nat, SqlIdent)
-    ident c = (c.rel, c.col)
-
-    -- the region's key equalities, each a pair of columns
-    equalities : List ((Nat, SqlIdent), (Nat, SqlIdent))
-    equalities = map (\kv => (ident (fst kv), ident (snd kv))) (concatMap (.keys) es)
-
-    -- a key column's class: the columns the region's key equalities reach from it, transitively. Each round that does
-    -- not stop adds a column, and the equalities hold at most twice their number of columns, so that many rounds reach
-    -- every one.
-    classOf : DraftCol -> List (Nat, SqlIdent)
-    classOf x = grow (2 * length equalities) [ident x]
-      where
-        grow : Nat -> List (Nat, SqlIdent) -> List (Nat, SqlIdent)
-        grow Z cl = cl
-        grow (S k) cl =
-          let reached = nub (cl ++ concatMap (\(a, b) => if elem a cl then [b] else if elem b cl then [a] else []) equalities) in
-          if length reached == length cl then cl else grow k reached
-
-    -- whether a class lies where its edge joins: anywhere for an edge of the whole region, among the test's relations
-    -- for an edge within a test
-    inScope : EdgeScope -> List (Nat, SqlIdent) -> Bool
-    inScope WholeRegion _ = True
-    inScope (WithinTest rs) cl = all (\c => elem (fst c) rs) cl
-
-    -- a key pair as a key: none where its class holds a fixed column, or reaches past a test its edge joins within
-    -- (PostgreSQL holds the equality as each side's filter by that value, no join clause)
-    pairOf : EdgeScope -> (DraftCol, DraftCol) -> Either PlanRefusal (List (EquiPair (length ds)))
-    pairOf sc (x, y) =
-      let cl = classOf x in
-      if any (\f => elem (ident f) cl) fixed || not (inScope sc cl) then Right []
-        else [| (\a, b, rs => [MkEquiPair a b rs]) (col x) (col y) (set (nub (map fst cl))) |]
-
     equi : DraftEdge {r} -> Either PlanRefusal (EquiKeys (length ds))
-    equi e = if e.keysOnly
-      then map (\ps => case concat ps of { [] => NoEquiKeys; (p :: more) => HasEquiKeys (p ::: more) }) (traverseE (pairOf e.scope) e.keys)
-      else Right NoEquiKeys
+    equi e = case (e.keysOnly, e.keys) of
+      (True, k :: ks) => map HasEquiKeys (traverse (\kv => [| MkPair (col (fst kv)) (col (snd kv)) |]) (k ::: ks))
+      _ => Right NoEquiKeys
 
     edge e = [| (\l, rg, ks => case e.kind of
                               JoinInner => InnerEdge l rg e.pred ks
@@ -526,6 +913,22 @@ atWidth {r} {fv} ds es fixed ls ks =
           (x :: xs, y :: ys) => CrossEdge (MkSide x (fromMembers xs)) (MkSide y (fromMembers ys)) :: go b bs
           _ => go b bs
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    -- A test's inner side whose atoms no predicate connects (a one-row constant atom detached between them, Opt's
+    -- ConstantRow, leaves its neighbours joined by literals alone): a cross edge between each of its components, so
+    -- the inner side the test's edge stands over is one connected set, crossed inside its EXISTS.
+    innerCrosses : List (Edge {r} (length ds)) -> List (Edge {r} (length ds))
+    innerCrosses found = concatMap (\e => case e of
+                                       SemiEdge _ inner _ _ => within (sideSet inner)
+                                       AntiEdge _ inner _ _ => within (sideSet inner)
+                                       _ => []) found
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- A side of several relations that no predicate inside it connects: a cross edge between each of its components,
     -- so every side an edge stands over is one connected set the enumeration builds. A test's inner side (a one-row
     -- constant atom detached between its atoms, Opt's ConstantRow, leaves its neighbours joined by literals alone) is
@@ -533,23 +936,42 @@ atWidth {r} {fv} ds es fixed ls ks =
     -- g.added(parent) and a relation parameter) is crossed before the probe.
     sideCrosses : List (Edge {r} (length ds)) -> List (Edge {r} (length ds))
     sideCrosses found = concatMap within (nub (filter (\s => setSize s > 1) (concatMap (\e => [e.left, e.right]) found)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       where
         within : RelSet (length ds) -> List (Edge {r} (length ds))
         within s = crossEdges (filter (\c => any (\i => elem i (members s)) c)
                                       (components (filter (\e => subsetOf (union e.left e.right) s) found)))
 
     allEdges : Either PlanRefusal (List (Edge {r} (length ds)))
-    allEdges = case (traverseE edge es, traverseE lateral (zip (natsBelow (length ds)) (map fst ds))) of
+    allEdges = case (traverseE edge es, traverseE lateral (zip (natsBelow (length ds)) ds)) of
       (Right xs, Right ls) => let found = xs ++ concat ls
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+                                  inner = innerCrosses found in Right (found ++ inner ++ crossEdges (components (found ++ inner)))
+=======
                                   inner = sideCrosses found in Right (found ++ inner ++ crossEdges (components (found ++ inner)))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+                                  inner = sideCrosses found in Right (found ++ inner ++ crossEdges (components (found ++ inner)))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                                  inner = sideCrosses found in Right (found ++ inner ++ crossEdges (components (found ++ inner)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       (Left why, _) => Left why
       (_, Left why) => Left why
 
 ||| A draft region of at least one relation (`d`, then `ds`) at its width (`S w`): a region of none is no join problem
 ||| (planRegionOf plans it as one row, Plan.Node's ConstRow).
-regionAtWidth : (DraftRel {r} ip fv, c) -> List (DraftRel {r} ip fv, c) -> List (DraftEdge {r}) -> List DraftCol -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
-              -> Either PlanRefusal (w : Nat ** AtWidth {r} ip fv c (S w))
-regionAtWidth d ds es fixed ls ks = map (\a => (length ds ** a)) (atWidth (d :: ds) es fixed ls ks)
+regionAtWidth : DraftRel {r} ip fv -> List (DraftRel {r} ip fv) -> List (DraftEdge {r}) -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
+              -> Either PlanRefusal (w : Nat ** AtWidth {r} ip fv (S w))
+regionAtWidth d ds es ls ks = map (\a => (length ds ** a)) (atWidth (d :: ds) es ls ks)
 
 -- A walk in its demand's order: restricted where the demand states one (a read reaching its first rows alone).
 walkedInOrder : (d : SeekDemand cs) -> List (Restricted d)
@@ -623,6 +1045,16 @@ tableAccesses {r} {fv} inp region atom visitsOf outerRels atomRel i rel occ filt
                       ExactPrefix => if orB fromAnchor (not (isNil ranged)) then (if plain then RangeSeek else FilteredSeek)
                                      else if isNil d.eqCols then (if isNil anchor then IndexWalk else FilteredSeek)
                                      else (if andB plain (isNil anchor) then PrefixSeek else FilteredSeek)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+            walks : List (DraftAccess {r} ip fv (TableRel {fv} occ rel tbl))
+            walks = map (\rs => MkDraftAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel ident dir shape))
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             -- a probe returning no column its index alone covers reads its entries, never the heap (an existence probe)
             reads = case d.fetch of
                       ReadsColumns _ [] => case indexOnlyCovers s of
@@ -631,6 +1063,13 @@ tableAccesses {r} {fv} inp region atom visitsOf outerRels atomRel i rel occ filt
                       _ => HeapRows
             walks : List (DraftAccess {r} ip fv (TableRel {fv} occ rel tbl))
             walks = map (\rs => MkDraftAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel ident dir shape reads))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                                  needs (visitsOf (map columnAt d.eqCols))
                                  (map (\c => (colRef c, columnDir c)) (drop (eqPrefix s) (neToList (seekIndex s).indexCols))))
                         (restrictionsOf cs inp.scans d)
@@ -822,7 +1261,15 @@ selectList {r} cat n occOf columnsOf hd mctx marks p = go hd.attributes p
 ||| Rows read as column arrays as a region relation: a relation parameter's, spelled under the statement that binds
 ||| them, or a values list's constants, written in the statement; its one access reads them all, `visits` rows.
 arraysRel : CatalogRender r -> OccId -> (h : Heading r) -> RowsOrigin
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+         -> ({0 a : Nat} -> (StatementSpelling r) a -> Outcome (List1 (SqlExpr a NotNull))) -> CardBound -> DraftRel {r} ip fv
+=======
          -> ({0 a : Nat} -> (StatementSpelling r) a -> Outcome (RowsBound a)) -> CardBound -> DraftRel {r} ip fv
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+         -> ({0 a : Nat} -> (StatementSpelling r) a -> Outcome (RowsBound a)) -> CardBound -> DraftRel {r} ip fv
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 arraysRel cat occ h src arraysOf visits =
   MkDraftRel (ArrayRows occ (MkRowsSpell src (\st, al, cs => andThen (arraysOf st) (\arrays => arraysItem cat src h arrays al cs))))
              h (map (\a => (occ, columnIdent a.attributeName)) h.attributes) (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) [])
@@ -984,15 +1431,12 @@ record TestsAdded {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 f
   edges : List (DraftEdge {r})
   constants : List (ConstPred r)
   probes : List (ConstProbe {r} ip fv)
-  ||| The columns of its relations an equality fixes to a constant, a parameter, a claim or an outer row's column: no
-  ||| join clause stands over their classes (EquiPair).
-  fixed : List DraftCol
 
 noTests : TestsAdded {r} ip fv
-noTests = MkTestsAdded [] [] [] [] []
+noTests = MkTestsAdded [] [] [] []
 
 joinAdded : TestsAdded {r} ip fv -> TestsAdded {r} ip fv -> TestsAdded {r} ip fv
-joinAdded a b = MkTestsAdded (a.rels ++ b.rels) (a.edges ++ b.edges) (a.constants ++ b.constants) (a.probes ++ b.probes) (a.fixed ++ b.fixed)
+joinAdded a b = MkTestsAdded (a.rels ++ b.rels) (a.edges ++ b.edges) (a.constants ++ b.constants) (a.probes ++ b.probes)
 
 ||| The numbers a test takes next: its first predicate ordinal, occurrence (from the statement's first free) and region
 ||| relation.
@@ -1053,6 +1497,26 @@ fenceReadBy : Nat -> List (Nat, Fin c) -> Lookup (Fin c)
 fenceReadBy _ [] = Missing
 fenceReadBy a ((b, k) :: rest) = if a == b then Found k else fenceReadBy a rest
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+||| What a test's probe holds of its inner side: a row, or none.
+probedBy : TestKind -> Probed
+probedBy MustExist = ProbeHolds
+probedBy MustNotExist = ProbeAbsent
+
+||| A test over a closed inner side (Lit's LitClosed) at its inner region: its probe of the side's sublink fence.
+closedProbe : (lf : LetFences {r} ip) -> (TestKind, Nat) -> Either PlanRefusal (ConstProbe {r} ip lf.count)
+closedProbe lf (k, g) = case fenceReadBy g lf.testedBy of
+  Found f => Right (ByFence (probedBy k) f)
+  Missing => Left (FormNotPlanned ExistenceOverOtherTerm)
+
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The closed inner side of the test at inner region `reg`, among a term's (PlanInputs.closed).
 closedAt : Nat -> List (Nat, a) -> Lookup a
 closedAt _ [] = Missing
@@ -1184,36 +1648,24 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
       Found c => Done c
       Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
     probedBy : TestKind -> Probed
     probedBy MustExist = ProbeHolds
     probedBy MustNotExist = ProbeAbsent
-
-    -- The columns of the test's own atoms (positions from `own0`) an equality fixes: equal to a constant, a parameter,
-    -- a claim or a column of the statement's outer rows (past the region's). Each own atom's columns are on the stack: one
-    -- missing there is an internal error.
-    fixedOwn : Stack -> Nat -> Expr {r} ctx TyBool -> Either PlanRefusal (List DraftCol)
-    fixedOwn st own0 c = case equalityRead c of
-        EqualityOf a b => [| (++) (fixedSide a b) (fixedSide b a) |]
-        NotAnEquality => Right []
-      where
-        ownCol : Expr {r} ctx t -> List (Nat, Nat)
-        ownCol (ECol rw cl) =
-          let rr = rowPos rw in
-          if rr < st.depth then (let p = minus st.depth (S rr) in if p >= own0 then [(p, colPos cl)] else []) else []
-        ownCol _ = []
-        fixedTerm : Expr {r} ctx t -> Bool
-        fixedTerm (ECol rw _) = rowPos rw >= st.depth
-        fixedTerm (ELit _ _) = True
-        fixedTerm (EParam _ _) = True
-        fixedTerm (EClaim _) = True
-        fixedTerm _ = False
-        fixedSide : Expr {r} ctx t -> Expr {r} ctx t -> Either PlanRefusal (List DraftCol)
-        fixedSide x y =
-          if fixedTerm y
-            then traverseE (\pc => case colRef st (fst pc) (snd pc) of
-                                     Found d => Right d
-                                     Missing => Left (TermBroken (MkIce InPlanRel (Missed (LookupMember MColumn WholeInstallation))))) (ownCol x)
-            else Right []
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    probedBy : TestKind -> Probed
+    probedBy MustExist = ProbeHolds
+    probedBy MustNotExist = ProbeAbsent
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    probedBy : TestKind -> Probed
+    probedBy MustExist = ProbeHolds
+    probedBy MustNotExist = ProbeAbsent
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
     -- An equality of a column of one of the test's atoms (positions from `own0`) and one of the positions `left`: its
     -- (left, own) key pair.
@@ -1248,7 +1700,19 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
                                  else []
                          Missing => []
          in [MkDraftEdge JoinInner (map st.relAt (a ::: init (b ::: rest))) (st.relAt lastAtom ::: [])
-               (MkPredRef k (Condition (termSpell inp.catalogue st.depth st.occAt st.cols c))) keyPairs (not (isNil keyPairs)) WholeRegion]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+               (MkPredRef k (termSpell inp.catalogue st.depth st.occAt st.cols c)) keyPairs (not (isNil keyPairs))]
+=======
+               (MkPredRef k (Condition (termSpell inp.catalogue st.depth st.occAt st.cols c))) keyPairs (not (isNil keyPairs))]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+               (MkPredRef k (Condition (termSpell inp.catalogue st.depth st.occAt st.cols c))) keyPairs (not (isNil keyPairs))]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+               (MkPredRef k (Condition (termSpell inp.catalogue st.depth st.occAt st.cols c))) keyPairs (not (isNil keyPairs))]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       _ => []
 
     mutual
@@ -1275,12 +1739,29 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
           Left why => Left why
           Right sz => case (outer, reads, t.nested, lvl) of
             ([], [MkSomeRead rd], [], TopLevel) => constant sz rd (filtered 0)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+            -- a closed inner side of more than one relation is an arm's LitClosed (closedSide), never a test here
+            ([], _, _, _) => Left (FormNotPlanned ExistenceOverOtherTerm)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             -- a test of several relations, nested tests or a union reading no row of the region: its closed inner side,
             -- planned as its own statement (planRel's closedSides), tested once over its sublink fence
             ([], _, _, TopLevel) => case fenceReadBy t.region lf.testedBy of
               Found f => Right ({ probes := [ByFence (probedBy t.kind) f] } noTests, { occ $= (+ testOccurrences t) } nx)
               Missing => Left (FormNotPlanned ExistenceOverOtherTerm)
             ([], _, _, NestedIn _) => Left (FormNotPlanned ExistenceOverOtherTerm)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             (o :: os, _, _, NestedIn parent) =>
               if all (\p => elem p parent) (o :: os) then nestedIn >>= correlated st' sz reads filtered (o ::: os)
                 else Left (FormNotPlanned ExistenceBeyondOneRegion)
@@ -1288,7 +1769,15 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
         where
           -- an EXISTS (or NOT EXISTS) over rows read as column arrays (a relation parameter's, or a values list's
           -- constants) under the test's own conjuncts, reading none of the region's relations: PostgreSQL runs it once
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+          constRows : (h : Heading r) -> RowsOrigin -> ({0 a : Nat} -> (StatementSpelling r) a -> Outcome (List1 (SqlExpr a NotNull)))
+=======
           constRows : (h : Heading r) -> RowsOrigin -> ({0 a : Nat} -> (StatementSpelling r) a -> Outcome (RowsBound a))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+          constRows : (h : Heading r) -> RowsOrigin -> ({0 a : Nat} -> (StatementSpelling r) a -> Outcome (RowsBound a))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                    -> Either PlanRefusal (TestsAdded {r} ip lf.count, Next)
           constRows h src arraysOf =
             let occ = occOf nx.occ
@@ -1323,11 +1812,31 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
                     Left why => Left why
                     Right [] => Left (SeekNotPlanned nx.occ)
                     Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+                      Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred spell))] } noTests, nx')
+                    -- a declared whole read offers its sequential scan first and its index walk after it: a constant
+                    -- probe (one EXISTS, run once, its order unused) seeks by the walk
+                    Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
+                      Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred spell))] } noTests, nx')
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                       Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred (Condition spell)))] } noTests, nx')
                     -- a declared whole read offers its sequential scan first and its index walk after it: a constant
                     -- probe (one EXISTS, run once, its order unused) seeks by the walk
                     Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
                       Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred (Condition spell)))] } noTests, nx')
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                     Right (MkDraftAccess (WholeScan _) _ _ _ :: _) => Left (SeekNotPlanned nx.occ)
               InnerRows param h => constRows h (OfRows param) (\st0 => st0.stmtParam (rowsKey param) (ParamRows h))
               -- a values list's rows reading none of the region's: its constants, run once alike
@@ -1384,15 +1893,20 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
               Right rels =>
                   let right = nx.rel ::: map (S nx.rel +) (natsBelow (minus nx2.rel (S nx.rel)))
                       edge = MkDraftEdge kind (map st.relAt outer) right
-                               (MkPredRef nx.pred (Condition (termSpell inp.catalogue st'.depth st'.occAt st'.cols (conjoin edgeConj)))) keys keysOnly WholeRegion in
-                  -- its inner edges and its nested tests' edges join within it: within the relations it adds
-                  let within : DraftEdge {r} -> DraftEdge {r}
-                      within e = case e.scope of
-                        WholeRegion => { scope := WithinTest (forget right) } e
-                        WithinTest _ => e in
-                  map (\fixed => (MkTestsAdded (rels ++ inner.rels) (edge :: map within (innerEdges ++ inner.edges)) inner.constants inner.probes
-                                                (concat fixed ++ inner.fixed), nx2))
-                      (traverseE (fixedOwn st' own0) t.conj)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+                               (MkPredRef nx.pred (termSpell inp.catalogue st'.depth st'.occAt st'.cols (conjoin edgeConj))) keys keysOnly in
+=======
+                               (MkPredRef nx.pred (Condition (termSpell inp.catalogue st'.depth st'.occAt st'.cols (conjoin edgeConj)))) keys keysOnly in
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+                               (MkPredRef nx.pred (Condition (termSpell inp.catalogue st'.depth st'.occAt st'.cols (conjoin edgeConj)))) keys keysOnly in
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                               (MkPredRef nx.pred (Condition (termSpell inp.catalogue st'.depth st'.occAt st'.cols (conjoin edgeConj)))) keys keysOnly in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+                  Right (MkTestsAdded (rels ++ inner.rels) (edge :: innerEdges ++ inner.edges) inner.constants inner.probes, nx2)
 
 ||| A region before plan selection. Its next free name labels it when it participates in a union.
 public export
@@ -1450,6 +1964,14 @@ markPrintOf inp base sizes n i occ (MkRawTest _ [h] (InnerLast (InnerTable rel _
           Right _ => Left (SeekNotPlanned i)
 markPrintOf _ _ _ _ _ _ _ = Left (FormNotPlanned ExistenceOverOtherTerm)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| One conjunct of a positioned page's read as its rank index reads it: a scope column bound by equality, or the
 ||| order's leading column bounded from below (FromBound: the rows before the range, those the bound's Count counts) or
 ||| from above (UpToBound: the rows up to the range's end, those the bound's Count counts), each by a term of no column.
@@ -1474,6 +1996,13 @@ rankSelectRow occ fn args width =
          [FromInstalled (Named fn) args al (FnCols cols)] NoWhere [] NoHaving))
        [] NoLimit NoOffset
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Plan one match region: its atoms (tables and relation parameters), its conjuncts as local predicates, join edges
 ||| (an equality of two atoms' columns a hashable, mergeable key) and constant predicates, its accesses from the planned
 ||| seeks, its row bounds from Analysis.Bounds, then fences and selection. A region whose atoms and tests read no
@@ -1482,13 +2011,24 @@ rankSelectRow occ fn args width =
 planRegionOf :
   {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} ->
   PlanInputs {r} ip -> Nat -> Facts q at -> (hd : (Heading r)) -> Atoms renv cenv out0 -> Laterals renv cenv out0 out -> List (Expr out TyBool)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  -> MarkedProj out hd -> SetOrBag -> Want WantedKey -> (RowLimit r) -> List RegionSize -> List (RawTest out) -> List (TestKind, Nat) -> Either PlanRefusal (Prepared ip hd)
+planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests closedTests =
+=======
   -> MarkedProj out hd -> SetOrBag -> Want WantedKey -> (RowLimit r) -> List RegionSize -> List (RawTest out) -> Either PlanRefusal (Prepared ip hd)
 planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests =
-  let -- each read with how its relation's rows are counted: an atom through the closure, a correlated set by the
-      -- visits its relation's one access states
-      memberReads = map (\ra => (fst ra, AtomMember {q} {at} (snd ra))) (atomReadsAt atoms (atomsAt atoms))
-                    ++ map (\rd => (rd, SetMember)) (latReads (length (atomReads atoms)) lats)
-      reads = map fst memberReads
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  -> MarkedProj out hd -> SetOrBag -> Want WantedKey -> (RowLimit r) -> List RegionSize -> List (RawTest out) -> Either PlanRefusal (Prepared ip hd)
+planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests =
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  -> MarkedProj out hd -> SetOrBag -> Want WantedKey -> (RowLimit r) -> List RegionSize -> List (RawTest out) -> Either PlanRefusal (Prepared ip hd)
+planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+  let reads = atomReads atoms ++ latReads (length (atomReads atoms)) lats
       n = length reads
    in     let occOf = \i => MkOccId (inp.firstFree + toB32 i)
               -- the tests' occurrences after the region's, then the marks'
@@ -1501,7 +2041,19 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
               letReaders = concatMap (\ir => case ir of { (i, LetRead pos h) => [(i, pos, h)]; _ => [] }) (zip (natsBelow n) reads)
                            ++ letReadersOf n tests
               -- the closed tests among the region's (each its sublink fence, by its inner region)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+              closedReaders = concatMap (\(_, g) => case closedAt g inp.closed of { Found b => [(g, b)]; Missing => [] }) closedTests
+=======
               closedReaders = concatMap (\t => case closedAt t.region inp.closed of { Found b => [(t.region, b)]; Missing => [] }) tests
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+              closedReaders = concatMap (\t => case closedAt t.region inp.closed of { Found b => [(t.region, b)]; Missing => [] }) tests
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+              closedReaders = concatMap (\t => case closedAt t.region inp.closed of { Found b => [(t.region, b)]; Missing => [] }) tests
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
               -- each correlated set's correlation row: its terms over the rows before it
               lateralReaders = concatMap (\ir => case ir of
                                  (i, LateralRead k _ p reg _) =>
@@ -1509,15 +2061,29 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                                  _ => []) (zip (natsBelow n) reads)
            in case letFences inp next occOf letReaders closedReaders >>= (\lf0 => lateralFences inp next occOf lf0 lateralReaders) of
              Left why => Left why
-             Right lf => case traverseE (\(i, (rd, count)) => map (\dr => (dr, countOf count dr)) (relOf facts lf n reads locals crossing occOf (i, rd)))
-                                         (zip (natsBelow n) memberReads) of
+             Right lf => case traverseE (relOf facts lf n reads locals crossing occOf) (zip (natsBelow n) reads) of
                 Left why => Left why
-                Right counted =>
-                  let rels = map fst counted in
+                Right rels =>
                   let columnsOf = zipWith (\i, rr => (i, map snd rr.columns)) (natsBelow (length rels)) rels
                       spellOf = termSpell inp.catalogue n occOf columnsOf
                       edges = concatMap (edgeOf n rels spellOf) classified
                       constants = constantsOf n spellOf classified
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+                      predLocals = map (\l => (MkPredRef (fst l) (spellOf (fst (snd l))), snd (snd l))) locals in
+                  case wantOf rels of
+                    Left why => Left why
+                    Right want =>
+                       case (addTests inp lf base sizes n occOf columnsOf (length conjs) (length rels) tests, traverseE (closedProbe lf) closedTests) of
+                        (Left why, _) => Left why
+                        (_, Left why) => Left why
+                        (Right (added0, took), Right shut) => let added = { probes $= (++ shut) } added0 in case traverseE (\(j, t) => markPrintOf inp base sizes n (markBase + j) (occOf (markBase + j)) t) (zip (natsBelow (length mp.marks)) mp.marks) >>= (\prints => selectList inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                       predLocals = map (\l => (MkPredRef (fst l) (Condition (spellOf (fst (snd l)))), snd (snd l))) locals in
                   case wantOf rels of
                     Left why => Left why
@@ -1525,55 +2091,46 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                        case addTests inp lf base sizes n occOf columnsOf (length conjs) (length rels) tests of
                         Left why => Left why
                         Right (added, took) => case traverseE (\(j, t) => markPrintOf inp base sizes n (markBase + j) (occOf (markBase + j)) t) (zip (natsBelow (length mp.marks)) mp.marks) >>= (\prints => selectList inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                          Left why => Left why
                          Right (select, marked) =>
                             let sqlParts = MkRegionSql select marked
-                                allMembers = counted ++ map (\dr => (dr, BySeeks (seeksOf dr.accesses))) added.rels
+                                allRels = rels ++ added.rels
                                 allEdges = edges ++ added.edges
                                 allConstants = constants ++ added.constants
                              in case map (predLocals ++) (anchorLocal took.pred occOf columnsOf) of
                               Left why => Left why
-                              Right ls => case allMembers of
+                              Right ls => case allRels of
                                -- a row has no fence: a test over a closed side of several relations (a sublink
                                -- fence) beside a rule of no relation is a form not planned yet
                                [] => map (\ps => MkPrepared (MkArmInput next (RowBody (MkConstRow sqlParts allConstants ps limit))))
                                          (traverseE (\p => case p of { BySeek sp => Right (BySeek sp); ByFence _ _ => Left (FormNotPlanned ExistenceOverOtherTerm) }) added.probes)
-                               (d :: ds) => case boundCols allMembers >>= (\bound => regionAtWidth d ds allEdges (bound ++ added.fixed) ls want) of
+                               (d :: ds) => case regionAtWidth d ds allEdges ls want of
                                 Left why => Left why
                                 Right (_ ** pl) => case sob of
                                   BagHead =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
+                                        finishRegion {q} (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
                                       sqlParts next RowsMayRepeat lf.fences
                                   SetHead =>
                                     -- the region's own head (the closure's) when no test reads it through a binding
                                     case headTermsOf mp of
                                      Missing =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
+                                        finishRegion {q} (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
                                           sqlParts next RowsDeduped lf.fences
                                      Found terms => case uniqueOutput facts terms of
                                       NotUnique _ =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
+                                        finishRegion {q} (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
                                           sqlParts next RowsDeduped lf.fences
                                       IsUnique u =>
-                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit SetRows)
+                                        finishRegion {q} (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit SetRows)
                                           sqlParts next (RowsAreDistinct (MkDistinctProof _ _ _ u)) lf.fences
   where
-    -- the columns of the region's atoms the closure fixes: a constant, a parameter, a claim or an outer row's column
-    -- holds their class (Analysis.Closure's bound classes). Each atom's relation states a column for each of the
-    -- atom's: one it lacks is an internal error.
-    boundCols : List (DraftRel {r} ip fv, Counted {r} q at) -> Either PlanRefusal (List DraftCol)
-    boundCols ms = map concat (traverseE memberFixed (zip (natsBelow (length ms)) ms))
-      where
-        memberFixed : (Nat, (DraftRel {r} ip fv, Counted {r} q at)) -> Either PlanRefusal (List DraftCol)
-        memberFixed (i, (rr, ByClosure a)) =
-          traverseE (\j => case indexList j rr.columns of
-                            Found (occ, ident) => Right (MkDraftCol i occ ident)
-                            Missing => Left (TermBroken (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))))
-                    (map fst (filter (\jc => elem (snd jc) (boundClassesOf facts))
-                                     (zip (natsBelow (length (columnClasses facts a))) (columnClasses facts a))))
-        memberFixed (_, (_, ByVisits _)) = Right []
-        memberFixed (_, (_, BySeeks _)) = Right []
-
     atomCount : Nat
     atomCount = length (atomReads atoms)
 
@@ -1629,48 +2186,15 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
             else Missing
           (_, Found ts) => if maskReadsBelow km (exprMask e) then Found ts else Missing
 
-    -- The rows of the region's relations `s` for one binding of `p`, each counted as its member says (Counted): the
-    -- closure's atoms through the closure, given the classes of `p`'s atoms; each correlated set by its visits; and
-    -- each relation an existence test adds by its own seeks given what `p`, the region's other relations of `s` and the
-    -- tests before it bind: the least visits of an access whose needs those hold, and the stored table's rows (N) where
-    -- none does. Every member of `s` has its count, so none is counted as no rows.
-    rowsIn : {w : Nat} -> Vect w (Counted {r} q at) -> RelSet w -> RelSet w -> CardBound
-    rowsIn counted s p =
-      let ms = map (\i => (finToNat i, index i counted)) (members s)
-          given = map (\i => (finToNat i, index i counted)) (members p)
-          atomsBound = boundOf inp.sizes facts (concatMap closureAtom ms)
-                         (classesOf (concatMap (columnClasses facts) (concatMap closureAtom given)))
-          setsBound = foldl boundProduct (atMost 1) (concatMap visitsOf ms)
-          known = map fst given ++ concatMap untested ms
-       in boundProduct (boundProduct atomsBound setsBound) (testsBound known (concatMap tested ms))
-      where
-        closureAtom : (Nat, Counted {r} q at) -> List (AtomAt {r} q at)
-        closureAtom (_, ByClosure a) = [a]
-        closureAtom (_, ByVisits _) = []
-        closureAtom (_, BySeeks _) = []
-        visitsOf : (Nat, Counted {r} q at) -> List CardBound
-        visitsOf (_, ByVisits v) = [v]
-        visitsOf (_, ByClosure _) = []
-        visitsOf (_, BySeeks _) = []
-        tested : (Nat, Counted {r} q at) -> List (Nat, NonEmpty (List Nat, CardBound))
-        tested (t, BySeeks accs) = [(t, accs)]
-        tested (_, ByClosure _) = []
-        tested (_, ByVisits _) = []
-        untested : (Nat, Counted {r} q at) -> List Nat
-        untested (_, BySeeks _) = []
-        untested (i, ByClosure _) = [i]
-        untested (i, ByVisits _) = [i]
-        wholeTable : CardBound
-        wholeTable = MkCardBound 1 [] exponentOne
-        least : List CardBound -> CardBound
-        least [] = wholeTable
-        least (b :: bs) = foldl (\x, y => if compareBound y x == LT then y else x) b bs
-        testsBound : List Nat -> List (Nat, NonEmpty (List Nat, CardBound)) -> CardBound
-        testsBound _ [] = atMost 1
-        testsBound known ((t, accs) :: ts) =
-          let usable = map snd (filter (\(needs, _) => all (\x => elem x known) needs) (neToList accs))
-           in boundProduct (least usable) (testsBound (t :: known) ts)
-
+    rowsIn : {w : Nat} -> RelSet w -> RelSet w -> CardBound
+    -- the atoms' bound, times each correlated set's rows per row of them
+    rowsIn s p =
+      let atomsBound = boundOf inp.sizes facts (filterMapLookup (atomAt facts) (map finToNat (members s)))
+                         (classesOf (classesOfAtoms facts (map finToNat (members p))))
+          sets = filter (\i => i >= atomCount) (map finToNat (members s)) in
+      case lateralVisits of
+        Right vs => foldl boundProduct atomsBound (filterMapLookup (\i => indexList (minus i atomCount) vs) sets)
+        Left _ => atomsBound
 
     -- A conjunct over one atom: its ordinal, the conjunct and the atom.
     localOf : Nat -> (Nat, Expr {r} out TyBool) -> List (Nat, Expr {r} out TyBool, Nat)
@@ -1679,7 +2203,19 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
       _ => []
 
     constantsOf : Nat -> (Expr {r} out TyBool -> (Spell r)) -> List (Nat, Expr {r} out TyBool) -> List (ConstPred r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    constantsOf n sp kcs = map (\kc => Holding (MkPredRef (fst kc) (sp (snd kc)))) (filter (\kc => isNil (atomsReadBy n (exprMask (snd kc)))) kcs)
+=======
     constantsOf n sp kcs = map (\kc => Holding (MkPredRef (fst kc) (Condition (sp (snd kc))))) (filter (\kc => isNil (atomsReadBy n (exprMask (snd kc)))) kcs)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    constantsOf n sp kcs = map (\kc => Holding (MkPredRef (fst kc) (Condition (sp (snd kc))))) (filter (\kc => isNil (atomsReadBy n (exprMask (snd kc)))) kcs)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    constantsOf n sp kcs = map (\kc => Holding (MkPredRef (fst kc) (Condition (sp (snd kc))))) (filter (\kc => isNil (atomsReadBy n (exprMask (snd kc)))) kcs)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
     colRefAt : List (DraftRel {r} ip fv) -> Nat -> Nat -> Lookup DraftCol
     colRefAt rels atom col = case indexList atom rels of
@@ -1698,6 +2234,21 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
     -- An after-anchor page's anchor: the region's wanted order, every key a column of one atom in one direction (one
     -- row comparison; a page over keys of two atoms or two directions is not planned yet).
     anchor : Either PlanRefusal Anchor
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    anchor = case (inp.page, want) of
+      (AfterAnchor, Wants (ColumnKey a c _ d :: ks)) => case columnsOn a d ks of
+        Found cs => Right (AnchorOn (toNat a) (c ::: cs) d)
+        Missing => Left (FormNotPlanned PageOrderAcrossRelations)
+      (AfterAnchor, Wants (ComputedKey _ _ _ :: _)) => Left (FormNotPlanned PageOrderedByComputed)
+      (AfterAnchor, Wants []) => Left (FormNotPlanned PageOfAtMostOneRow)
+      _ => Right NoAnchor
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     anchor = case inp.page of
       WholeResult => Right NoAnchor
       FirstPage => Right NoAnchor
@@ -1711,6 +2262,13 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
         anchorOf (Wants (ComputedKey _ _ _ :: _)) = Left (FormNotPlanned PageOrderedByComputed)
         anchorOf (Wants []) = Left (FormNotPlanned PageOfAtMostOneRow)
         anchorOf (WantUnplanned _) = Right NoAnchor
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
     -- The direction atom `i`'s scans read their index in: backward where the region wants every key a column of it
     -- and the first descending (its ordered index, which stores each key running against the first descending, read
@@ -1731,6 +2289,14 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
       _ => []
 
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- A positioned page's anchor (AtPosition): the order's columns as one row at or past (ascending; at or before,
     -- descending) the row the rank index's Select finds at the page's position, called with the terms the region binds
     -- its scope's columns to, once, as an InitPlan, so the atom's index seeks from that row. The region is the rank
@@ -1807,6 +2373,13 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
               (Desc, _, [(b, t)]) => mapOutcome (\e => (rk.selectAsc, EBinOp OpSub (EBinOp OpSub (countOf b args e) (ELit (LitInt 1))) pos)) (t.spelling st cols)
               _ => Done (rk.select, pos)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- The anchor as a predicate of its atom (ordinal `ord`, after the region's conjuncts and tests): the order's
     -- columns as one row past the anchor's parts (greater ascending, less descending), each part at its column's type.
     anchorLocal : Nat -> (Nat -> OccId) -> List (Nat, List SqlIdent) -> Either PlanRefusal (List ((PredRef r), Nat))
@@ -1815,6 +2388,31 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
       Right NoAnchor => Right []
       Right (AnchorOn a cs dir) => case (indexList a (atomReads atoms), mapLookup snd (indexList a columnsOf)) of
         (Found (TableRead (MkRelRef rel h _ _)), Found names) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+          let occ = occOf a
+              op = case dir of
+                     Asc => OpGt
+                     Desc => OpLt
+              parts = zip (natsBelow (length (forget cs))) (forget cs)
+              partOf : {0 ar : Nat} -> (StatementSpelling r) ar -> (Nat, Bits32) -> Outcome (SqlExpr ar NotNull)
+              partOf st (j, c) = case indexList (toNat c) h.attributes of
+                Found at => st.stmtParam PageKey (ParamPage (AnchorPart j at.attributeTy))
+                Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn (SubjectRelation rel)))
+              spell = MkSpell [(occ, names)] (\st, cols =>
+                        andThen (gatherAll (\c => cols occ (toNat c)) (forget cs)) (\lhs =>
+                        andThen (gatherAll (partOf st) parts) (\rhs =>
+                        case (lhs, rhs) of
+                          ([l], [rg]) => Done (EBinOp op l rg)
+                          (l :: ls, rg :: rs) => Done (EBinOp op (ERow (l ::: ls)) (ERow (rg ::: rs)))
+                          _ => Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) (SubjectRelation rel))))))
+           in Right [(MkPredRef ord spell, a)]
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           case inp.page of
             AtPosition rk => map (\sp => [(MkPredRef ord sp, a)]) (positionedAnchor occOf columnsOf (occOf a) names cs dir rk)
             _ =>
@@ -1835,6 +2433,13 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                               (l :: ls, rg :: rs) => Done (EBinOp op (ERow (l ::: ls)) (ERow (rg ::: rs)))
                               _ => Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) (SubjectRelation rel))))))
                in Right [(MkPredRef ord (Condition spell), a)]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         _ => Left (TermBroken (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)))
 
     -- The region's wanted order (Analysis.Closure's): each column key its atom's column, each computed key its output
@@ -1864,6 +2469,16 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
         let lastAtom = last (b ::: rest)
             right = lastAtom ::: []
             left = a ::: init (b ::: rest)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             keyPairs = case columnEquality c of
                          Found ((r1, c1), (r2, c2)) =>
                            let a1 = minus n (S r1)
@@ -1875,7 +2490,97 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                                  else []
                          Missing => []
             keyed = not (isNil keyPairs)
-         in [MkDraftEdge JoinInner left right (MkPredRef k (Condition (sp c))) keyPairs keyed WholeRegion]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+         in [MkEdge JoinInner left right (Predicate k) keyPairs keyed keyed keyed]
+      _ => []
+      where
+        lastOf : Nat -> List Nat -> Nat
+        lastOf x [] = x
+        lastOf _ (y :: ys) = lastOf y ys
+
+    relOf : Facts q at -> Nat -> List AtomRead -> List LocalPred -> List (Expr out TyBool) -> (Nat -> Bits32) ->
+            (Nat, AtomRead) -> Either PlanRefusal RegionRel
+    relOf f n reads locals conjs occOf (i, TableRead rel h) =
+      let occ = occOf i
+          own = map (.pred) (filter (\l => l.rel == i) locals)
+          filtered = any (\k => case indexList k conjs of
+                                  Found c => not (isEqualityConjunct c)
+                                  Missing => False) own
+          cols = map (\a => (occ, catAttribute inp.render.catalogue a.attributeName)) h.attributes
+       in case (case atomAt f i of
+                  Found ai => tableAccesses inp f ai n reads i rel h occ filtered
+                  Missing => []) of
+            [] => Left (SeekNotPlanned i)
+            (a :: as) => Right (MkRegionRel (TableRel occ rel (catTable inp.render.catalogue rel)) h cols (MkNonEmpty a as))
+    relOf f n reads locals conjs occOf (i, RowsRead p h) =
+      let occ = occOf i
+          cols = map (\a => (occ, catAttribute inp.render.catalogue a.attributeName)) h.attributes
+          visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
+       in Right (MkRegionRel (ParamArrays occ (inp.rowsArrays p h)) h cols
+                   (MkNonEmpty (MkAccess ValuesScan ValuesOk WholeRows noRels visits []) []))
+    relOf _ _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
+
+    ||| Partition the region into join problems of at most eight relations (Plan.Enumerate.partitionFences, its fences
+    ||| named from `next`), then select its plan; the statement's SQL is bound to the problems' regions only when it is
+    ||| printed (Plan.Project), so a predicate partitioning moved into a fence is spelled there.
+    finishRegion : (region : JoinRegion) -> RegionSql -> Bits32 -> (0 d : RowsDistinct region.rowsKind) ->
+                   Either PlanRefusal (PlannedRel region.output)
+    finishRegion region sqlParts next d =
+      case partitionFences next region of
+        FenceRefused why => Left (FenceUnbuilt why)
+        Fenced p kind out =>
+          case selectPlan p sqlParts (replace {p = RowsDistinct} (sym kind) d) of
+            Left why => Left why
+            Right e => Right (MkPlannedRel (replace {p = PlanEntry} out e) (next + toB32 (length p.fences)))
+
+||| The plan of a term whose one region's facts are `facts`: one match region, optionally ordered and limited. Every
+||| other form (aggregation, recursion, let bindings, dependent joins, unions) is refused by name until the second
+||| slice.
+planShape :
+  {0 q, sub : SomeRel} -> {0 at : RegionAt q sub} -> PlanInputs -> Facts q at -> Rel renv cenv h ->
+  Either PlanRefusal (PlannedRel h)
+planShape inp facts (Join hd atoms sel proj sob _) = planRegionOf inp facts hd atoms sel proj sob Missing AllRows
+planShape inp facts (OrderLimit ExactOrder (Join hd atoms sel proj sob _) ob lim _) =
+  case lim of
+    Unlimited => planRegionOf inp facts hd atoms sel proj sob (Found ob) AllRows
+    LimitTo e => case spelled (exprSql inp.render e) of
+      Left why => Left why
+      Right x => planRegionOf inp facts hd atoms sel proj sob (Found ob) (FirstRows x)
+planShape _ _ (OrderLimit NearestFirst _ _ _ _) = Left (FormNotPlanned "a nearest-first order")
+planShape _ _ (OrderLimit _ _ _ _ _) = Left (FormNotPlanned "an order over a term other than one match region")
+planShape _ _ (GroupBy _ _ _ _) = Left (FormNotPlanned "an aggregation")
+planShape _ _ (FacetUnion _ _ _ _) = Left (FormNotPlanned "a union")
+planShape _ _ (Fix _ _ _) = Left (FormNotPlanned "a recursive rule")
+planShape _ _ (Let _ _ _) = Left (FormNotPlanned "a let binding")
+planShape _ _ (DJoin _ _ _ _ _) = Left (FormNotPlanned "a dependent join")
+
+||| The plan of an optimized term, its statement's aliases and plan names numbered from `firstFree`: its regions
+||| (Analysis.Closure.decompose, every token indexed by the term), this slice planning a term of one region.
+export
+planRel : PlanInputs -> Rel renv cenv h -> Either PlanRefusal (PlannedRel h)
+planRel inp q =
+  case decompose q of
+    Refused rs => Left (TermRefused rs)
+    Internal ice => Left (TermBroken ice)
+    Done rs => case rs.regions of
+      [e] => case e.closure of
+        EmptyRegion _ => Left RegionUnclosed
+        Consistent facts => planShape inp facts q
+      _ => Left (FormNotPlanned "a term of more than one region")
+=======
+         in [MkDraftEdge JoinInner left right (MkPredRef k (sp c)) keyPairs keyed]
+=======
+         in [MkDraftEdge JoinInner left right (MkPredRef k (Condition (sp c))) keyPairs keyed]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+         in [MkDraftEdge JoinInner left right (MkPredRef k (Condition (sp c))) keyPairs keyed]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+         in [MkDraftEdge JoinInner left right (MkPredRef k (Condition (sp c))) keyPairs keyed]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       _ => []
 
     relOf : Facts {r} q at -> (lf : LetFences {r} ip) -> Nat -> List (AtomRead r) -> List (Nat, Expr {r} out TyBool, Nat) -> List (Expr {r} out TyBool, List Nat) -> (Nat -> OccId) ->
@@ -1888,6 +2593,50 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
               fixed = (case atomAt f i of
                         Found ai => fixedColumns f [] ai
                         Missing => [])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+              cols = map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes
+              draft : ImportRead rel -> Either PlanRefusal (DraftRel {r} ip fv)
+              draft rd = Right (MkDraftRel (ImportView occ rel t.view rd) h cols (MkNonEmpty (MkDraftAccess ViewScan [] visits []) []))
+              -- each other atom whose row binds what `bound` needs of the import, with the columns it fixes: a probe of
+              -- the barrier view per row of that atom, which Plan.Enumerate lays as a lateral fence of the import alone
+              -- (PostgreSQL pushes no join qual into the security_barrier view's subquery, allpaths.c set_subquery_pathlist)
+              byAtoms : (List Bits32 -> Bool) -> List (Nat, List Bits32)
+              byAtoms bound = case atomAt f i of
+                Found ai => filter (\(_, cs) => bound cs)
+                              (map (\o => (toNat (atomPosition o), fixedColumns f (columnClasses f o) ai)) (filter (/= ai) (atomsOf f)))
+                Missing => []
+              probed : ImportRead rel -> List (Nat, List Bits32) -> Either PlanRefusal (DraftRel {r} ip fv)
+              probed rd ((b, cs) :: more) =
+                let perProbe = \fx => case atomAt f i of
+                                        Found ai => seekVisits inp.sizes f ai fx
+                                        Missing => visits
+                    acc = \(x, fx) => MkDraftAccess ViewScan [x] (perProbe fx) [] in
+                Right (MkDraftRel (ImportView occ rel t.view rd) h cols (MkNonEmpty (acc (b, cs)) (map acc more)))
+              probed _ [] = Left (SeekNotPlanned i) in
+          -- a read binding a prefix of the import's key seeks the publisher's key index: by its own bound columns, or per
+          -- row of an atom binding it (a lateral probe); any other scans the relation whole, written only under the
+          -- program's declared scan of it (Analysis.Index refused every undeclared one already)
+          case t.plan of
+            SeeksKey ix keyCols => case keyCols of
+              c :: _ => if elem c fixed then draft (KeyedImport ix) else case byAtoms (elem c) of
+                bs@(_ :: _) => probed (KeyedImport ix) bs
+                [] => case scanDecision inp.scans rel of
+                  Declared declared => draft (WholeImport declared)
+                  Undeclared => Left (SeekNotPlanned i)
+              [] => case scanDecision inp.scans rel of
+                Declared declared => draft (WholeImport declared)
+                Undeclared => Left (SeekNotPlanned i)
+            -- a derived publication bound at a prefix of its key is read as its publisher planned the longest prefix
+            -- bound (alone, or per row of the atom binding the longest one); one bound at none is read whole, as its
+            -- publisher planned that
+            SeeksDerived wholeAdvice prefixes => case last' (filter (\p => all (\c => elem c fixed) p.columns) prefixes) of
+              Just p => draft (KeyedDerivedImport p.advice)
+              Nothing => case last' (filter (\p => not (isNil (byAtoms (\cs => all (\c => elem c cs) p.columns)))) prefixes) of
+                Just p => probed (KeyedDerivedImport p.advice) (byAtoms (\cs => all (\c => elem c cs) p.columns))
+                Nothing => case scanDecision inp.scans rel of
+                  Declared declared => draft (DerivedImport wholeAdvice declared)
+                  Undeclared => Left (SeekNotPlanned i)
+=======
               draft : ImportRead rel -> Either PlanRefusal (DraftRel {r} ip fv)
               draft rd = Right (MkDraftRel (ImportView occ rel t.view rd) h (map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes)
                          (MkNonEmpty (MkDraftAccess ViewScan [] visits []) [])) in
@@ -1904,6 +2653,7 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
               Nothing => case scanDecision inp.scans rel of
                 Declared declared => draft (DerivedImport whole declared)
                 Undeclared => Left (SeekNotPlanned i)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         Missing =>
           -- a non-equality conjunct of this atom alone, or of it and another atom (a join predicate filtering its rows
           -- after the read), that is no comparison of a column the seek ranges over
@@ -1999,29 +2749,90 @@ innerAtoms (AtomsSnoc rest (AtomValues h rows)) =
 innerAtoms (AtomsSnoc _ _) = Left (FormNotPlanned ExistenceOverOtherTerm)
 innerAtoms (AtomsBuiltin _ _ _) = Left (FormNotPlanned ExistenceOverOtherTerm)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+||| One fact an arm states of the binding's row: a predicate of it, a test over it, or a test over a closed inner side
+||| (closedSide) at its region, planned as a statement of its own (planRel's closedSides) and read by its sublink fence.
+data Lit : {0 r : Roster} -> List (Heading r) -> (Heading r) -> Type where
+  LitHolds : Expr {r} (b :: cenv) TyBool -> Lit {r} cenv b
+  LitTest : RawTest {r} (b :: cenv) -> Lit {r} cenv b
+  LitClosed : TestKind -> (region : Nat) -> Lit {r} cenv b
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| One fact an arm states of the binding's row: a predicate of it, or a test over it.
 data Lit : {0 r : Roster} -> List (Heading r) -> (Heading r) -> Type where
   LitHolds : Expr {r} (b :: cenv) TyBool -> Lit {r} cenv b
   LitTest : RawTest {r} (b :: cenv) -> Lit {r} cenv b
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 negLit : Lit {r} cenv b -> Lit {r} cenv b
 negLit (LitHolds p) = LitHolds (exprNot p)
 negLit (LitTest t) = LitTest (negated t)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+negLit (LitClosed k g) = LitClosed (negateTest k) g
+
+isHolds : Lit {r} cenv b -> Bool
+isHolds (LitHolds _) = True
+isHolds _ = False
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 isHolds : Lit {r} cenv b -> Bool
 isHolds (LitHolds _) = True
 isHolds (LitTest _) = False
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| One step of the binding's chain: a test every kept row passes, a predicate of the binding's row, or a disjunction
 ||| of conjunctions (a semijoin over a union whose arms do not all reduce to predicates): the rows one of them holds of.
 data Step : {0 r : Roster} -> List (Heading r) -> (Heading r) -> Type where
   Passes : RawTest {r} (b :: cenv) -> Step {r} cenv b
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  PassesClosed : TestKind -> (region : Nat) -> Step {r} cenv b
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Holds : Expr {r} (b :: cenv) TyBool -> Step {r} cenv b
   OneOf : List1 (List1 (Lit {r} cenv b)) -> Step {r} cenv b
 
 litStep : Lit {r} cenv b -> Step {r} cenv b
 litStep (LitHolds p) = Holds p
 litStep (LitTest t) = Passes t
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+litStep (LitClosed k g) = PassesClosed k g
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A conjunction of predicates alone, as one predicate.
 holdsOnly : List1 (Lit {r} cenv b) -> Lookup (Expr {r} (b :: cenv) TyBool)
@@ -2030,7 +2841,19 @@ holdsOnly {r} c = mapLookup conjoin (go (forget c))
     go : List (Lit {r} cenv b) -> Lookup (List (Expr {r} (b :: cenv) TyBool))
     go [] = Found []
     go (LitHolds p :: ls) = mapLookup (p ::) (go ls)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    go (_ :: _) = Missing
+=======
     go (LitTest _ :: _) = Missing
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    go (LitTest _ :: _) = Missing
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    go (LitTest _ :: _) = Missing
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A test over the arms `c :: cs` (one arm for a test over one inner side): a semijoin holds where one arm's conjunction
 ||| does (one arm, its facts each a step; the arms of predicates alone one predicate, their disjunction, first); an
@@ -2068,6 +2891,17 @@ throughSteps s (st :: sts) = case (st, throughSteps s sts) of
   (_, Left why) => Left why
   (Holds p, Right (ps, ts)) => Right (substExpr s p :: ps, ts)
   (Passes t, Right (ps, ts)) => Right (ps, substTest s t :: ts)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  -- a closed side's sublink fence is the statement's, never inside an inner side's
+  (PassesClosed _ _, Right _) => Left (FormNotPlanned ExistenceOverOtherTerm)
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   (OneOf _, Right _) => Left (FormNotPlanned NestedDisjunctionOfTests)
 
 ||| A binding under its tests as an inner side: its atoms, its conjuncts and the predicates its steps and its reader
@@ -2119,7 +2953,20 @@ mutual
 
   chainBelow : TestKind -> Nat -> Rel {r} renv (b :: cenv) l -> Rel {r} renv (l :: b :: cenv) rg -> Either PlanRefusal (Lookup (List (Lit {r} cenv b)))
   chainBelow k reg l inner = case chainLits reg l of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    -- a closed inner side (a bound query's union by the reader's parameters): one closed test, its own statement
+    Right (Found lits) => if closedBelow inner then Right (Found (lits ++ [LitClosed k (reg + regionCount l)])) else case innerSide k (reg + regionCount l) inner of
+=======
     Right (Found lits) => case innerSide k (reg + regionCount l) inner of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    Right (Found lits) => case innerSide k (reg + regionCount l) inner of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    Right (Found lits) => case innerSide k (reg + regionCount l) inner of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Left why => Left why
       -- the chain's one row has no column, so its inner side reads only the binding's row
       Right t => case strengthenTest (Thinned (Drop ThinId)) t of
@@ -2131,13 +2978,60 @@ mutual
           (MustNotExist, Right (_, _ :: _)) => Left (FormNotPlanned NestedDisjunctionOfTests)
     other => other
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  ||| Whether a test's inner side is closed and planned as a statement of its own: it reads no row of the binding (`b`),
+  ||| and it is more than one relation alone (that is a constant probe over its key seek, testAt's `constant`) and no
+  ||| union (each arm is a test of its own, stepsOf).
+  closedSide : Rel {r} renv (b :: cenv) h -> Bool
+  closedSide rg = case strengthenRel (Thinned (Drop ThinId)) rg of
+    StrongRel _ => ownStatement rg
+    _ => False
+
+  ||| Whether a closed arm chain's inner side (over the chain's row of no column, `l`, and the binding's, `b`) reads
+  ||| neither row and is planned as a statement of its own (ownStatement).
+  closedBelow : Rel {r} renv (l :: b :: cenv) h -> Bool
+  closedBelow rg = case strengthenRel (Thinned (Drop (Drop ThinId))) rg of
+    StrongRel _ => ownStatement rg
+    _ => False
+
+  ||| Whether a closed inner side is a statement of its own: a union (one statement, its arms' UNION), or a match region
+  ||| of more than one relation or nesting tests; one relation alone is a constant probe over its key seek (testAt's
+  ||| `constant`).
+  ownStatement : Rel {r} renv ctx h -> Bool
+  ownStatement (FacetUnion _ _ _ _) = True
+  ownStatement rg = case innerSide MustExist 0 rg of
+    Right t => case (innerReads t.atoms, t.nested) of
+      ([_], []) => False
+      _ => True
+    Left _ => False
+
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A union arm's conjunction: a chain's (Missing: the arm itself as one inner side, the facts that it holds a row).
   armConj : Nat -> Rel {r} renv (b :: cenv) rg -> Either PlanRefusal (List1 (Lit {r} cenv b))
   armConj reg rg = case chainLits reg rg of
     Left why => Left why
     Right (Found (x :: xs)) => Right (x ::: xs)
     Right (Found []) => Right (LitHolds (conjoin []) ::: [])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+    Right Missing => if closedSide rg then Right (LitClosed MustExist reg ::: []) else case innerSide MustExist reg rg of
+=======
     Right Missing => case innerSide MustExist reg rg of
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    Right Missing => case innerSide MustExist reg rg of
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    Right Missing => case innerSide MustExist reg rg of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Left why => Left why
       Right t => testLits t
 
@@ -2148,6 +3042,22 @@ mutual
 
   -- A test's steps: over a union, its arms'; over any other inner side, that side's.
   stepsOf : TestKind -> Nat -> Rel {r} renv (b :: cenv) rg -> Either PlanRefusal (List (Step {r} cenv b))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  stepsOf k reg rg = if closedSide rg then Right (armSteps k ((LitClosed MustExist reg ::: []) ::: [])) else case rg of
+    FacetUnion a c rest _ =>
+      case (armConj reg a, armConj (reg + regionCount a) c, armConjs (reg + regionCount a + regionCount c) rest) of
+        (Right x, Right y, Right zs) => Right (armSteps k (x ::: y :: zs))
+        (Left why, _, _) => Left why
+        (_, Left why, _) => Left why
+        (_, _, Left why) => Left why
+    _ => map (\c => armSteps k (c ::: [])) (armConj reg rg)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   stepsOf k reg (FacetUnion a c rest _) =
     case (armConj reg a, armConj (reg + regionCount a) c, armConjs (reg + regionCount a + regionCount c) rest) of
       (Right x, Right y, Right zs) => Right (armSteps k (x ::: y :: zs))
@@ -2155,6 +3065,13 @@ mutual
       (_, Left why, _) => Left why
       (_, _, Left why) => Left why
   stepsOf k reg rg = map (\c => armSteps k (c ::: [])) (armConj reg rg)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   -- The binding region at region `start` under its chain of existence tests, innermost (first applied) first, and the
   -- region after those it holds.
@@ -2182,6 +3099,24 @@ record ArmSteps {0 r : Roster} (cenv : List (Heading r)) (b : (Heading r)) where
   constructor MkArmSteps
   preds : List (Expr {r} (b :: cenv) TyBool)
   tests : List (RawTest {r} (b :: cenv))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  closedTests : List (TestKind, Nat)
+
+joinArms : ArmSteps {r} cenv b -> ArmSteps {r} cenv b -> ArmSteps {r} cenv b
+joinArms a d = MkArmSteps (a.preds ++ d.preds) (a.tests ++ d.tests) (a.closedTests ++ d.closedTests)
+
+conjSteps : List (Lit {r} cenv b) -> ArmSteps {r} cenv b
+conjSteps = foldl (\a, l => joinArms a (case l of
+                                          LitHolds p => MkArmSteps [p] [] []
+                                          LitTest t => MkArmSteps [] [t] []
+                                          LitClosed k g => MkArmSteps [] [] [(k, g)])) (MkArmSteps [] [] [])
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 joinArms : ArmSteps {r} cenv b -> ArmSteps {r} cenv b -> ArmSteps {r} cenv b
 joinArms a d = MkArmSteps (a.preds ++ d.preds) (a.tests ++ d.tests)
@@ -2190,6 +3125,13 @@ conjSteps : List (Lit {r} cenv b) -> ArmSteps {r} cenv b
 conjSteps = foldl (\a, l => joinArms a (case l of
                                           LitHolds p => MkArmSteps [p] []
                                           LitTest t => MkArmSteps [] [t])) (MkArmSteps [] [])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 bind1 : List1 a -> (a -> List1 c) -> List1 c
 bind1 (x ::: xs) f = case f x of
@@ -2209,7 +3151,19 @@ negConj {r} (l ::: ls) = go [] l ls
 ||| A disjunction of conjunctions C1 .. Ck as disjoint arms (C-OPT): C1; ¬C1 ∧ C2; ...; each negation in its disjoint
 ||| pieces (negConj), so each row of the binding is in at most one arm, and in exactly one where the disjunction holds.
 disjointArms : List1 (List1 (Lit {r} cenv b)) -> List1 (ArmSteps {r} cenv b)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+disjointArms {r} (c ::: cs) = go (MkArmSteps [] [] [] ::: []) c cs
+=======
 disjointArms {r} (c ::: cs) = go (MkArmSteps [] [] ::: []) c cs
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+disjointArms {r} (c ::: cs) = go (MkArmSteps [] [] ::: []) c cs
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+disjointArms {r} (c ::: cs) = go (MkArmSteps [] [] ::: []) c cs
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     go : List1 (ArmSteps {r} cenv b) -> List1 (Lit {r} cenv b) -> List (List1 (Lit {r} cenv b)) -> List1 (ArmSteps {r} cenv b)
     go nots x [] = map (\n => joinArms n (conjSteps (forget x))) nots
@@ -2219,11 +3173,32 @@ disjointArms {r} (c ::: cs) = go (MkArmSteps [] [] ::: []) c cs
 ||| A binding's arms: every step but a disjunction adds to every arm; a disjunction splits each arm into its disjoint
 ||| arms, so one arm stands for a chain of no disjunction.
 expand : List (Step {r} cenv b) -> List1 (ArmSteps {r} cenv b)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+expand {r} = foldl step (MkArmSteps [] [] [] ::: [])
+  where
+    step : List1 (ArmSteps {r} cenv b) -> Step {r} cenv b -> List1 (ArmSteps {r} cenv b)
+    step as (Passes t) = map (\a => joinArms a (MkArmSteps [] [t] [])) as
+    step as (PassesClosed k g) = map (\a => joinArms a (MkArmSteps [] [] [(k, g)])) as
+    step as (Holds p) = map (\a => joinArms a (MkArmSteps [p] [] [])) as
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 expand {r} = foldl step (MkArmSteps [] [] ::: [])
   where
     step : List1 (ArmSteps {r} cenv b) -> Step {r} cenv b -> List1 (ArmSteps {r} cenv b)
     step as (Passes t) = map (\a => joinArms a (MkArmSteps [] [t])) as
     step as (Holds p) = map (\a => joinArms a (MkArmSteps [p] [])) as
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     step as (OneOf cs) = bind1 as (\a => map (joinArms a) (disjointArms cs))
 
 
@@ -2389,7 +3364,19 @@ planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit =
     region : Atoms {r} renv cenv out0 -> Laterals renv cenv out0 out -> List (Expr {r} out TyBool) -> Subst {r} (b :: cenv) out -> MarkedProj {r} out hd -> PlanInputs {r} ip
           -> ArmSteps {r} cenv b -> Want WantedKey -> (RowLimit r) -> Either PlanRefusal (Prepared {r} ip hd)
     region atoms lats sel s marked i a w l =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+      planRegionOf i base facts hd atoms lats (sel ++ map (substExpr s) (selB ++ a.preds)) marked sob w l sizes (map (substTest s) a.tests) a.closedTests
+=======
       planRegionOf i base facts hd atoms lats (sel ++ map (substExpr s) (selB ++ a.preds)) marked sob w l sizes (map (substTest s) a.tests)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+      planRegionOf i base facts hd atoms lats (sel ++ map (substExpr s) (selB ++ a.preds)) marked sob w l sizes (map (substTest s) a.tests)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      planRegionOf i base facts hd atoms lats (sel ++ map (substExpr s) (selB ++ a.preds)) marked sob w l sizes (map (substTest s) a.tests)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
     -- Each arm planned alone, its occurrences and plan name after the arm before it: unordered under a union of no
     -- limit (the union is sorted once); under a limited union, in the read's order and cut to its limit (an ordered
@@ -2449,7 +3436,19 @@ planChain inp base facts sizes chain want limit = case headingOfRel chain of
 planOrdered :
   {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} -> PlanInputs {r} ip -> Nat -> Facts {r} q at -> List RegionSize -> Rel {r} renv cenv h ->
   Want WantedKey -> (RowLimit r) -> Either PlanRefusal (Shape {r} ip h)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob o l [] [] [])
+=======
 planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob o l [] [])
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob o l [] [])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob o l [] [])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 planOrdered inp base facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) o l =
   planTested inp base facts vs bound hd selB projB sob o l
 planOrdered inp base facts vs q@(DJoin DSemi _ _ SemiOut _) o l = planChain inp base facts vs q o l
@@ -2468,14 +3467,37 @@ pageLimit : PageStmt -> (RowLimit r)
 pageLimit WholeResult = AllRows
 pageLimit FirstPage = FirstRows (MkSpell [] (\st, _ => st.stmtParam PageKey (ParamPage PageRows)))
 pageLimit AfterAnchor = FirstRows (MkSpell [] (\st, _ => st.stmtParam PageKey (ParamPage PageRows)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
 pageLimit (AtPosition _) = FirstRows (MkSpell [] (\st, _ => st.stmtParam PageKey (ParamPage PageRows)))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+pageLimit (AtPosition _) = FirstRows (MkSpell [] (\st, _ => st.stmtParam PageKey (ParamPage PageRows)))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+pageLimit (AtPosition _) = FirstRows (MkSpell [] (\st, _ => st.stmtParam PageKey (ParamPage PageRows)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| One arm or standalone rule, its rows wanted in `want` (Analysis.Closure's wanted order of its first region, the one
 ||| its demands asked an index for). The binding region and its tests share a base probe offset.
 planShape :
   {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} -> PlanInputs {r} ip -> Nat -> Facts {r} q at -> List RegionSize -> Want WantedKey ->
   Rel renv cenv h -> Either PlanRefusal (Shape {r} ip h)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+planShape inp base facts _ want (Join hd atoms sel proj sob _) = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob want AllRows [] [] [])
+=======
 planShape inp base facts _ want (Join hd atoms sel proj sob _) = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob want AllRows [] [])
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+planShape inp base facts _ want (Join hd atoms sel proj sob _) = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob want AllRows [] [])
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+planShape inp base facts _ want (Join hd atoms sel proj sob _) = map OneRegion (planRegionOf inp base facts hd atoms NoLaterals sel (plainProj proj) sob want AllRows [] [])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 planShape inp base facts vs want (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) =
   planTested inp base facts vs bound hd selB projB sob want AllRows
 planShape inp base facts vs want q@(DJoin DSemi _ _ SemiOut _) = planChain inp base facts vs q want AllRows
@@ -2520,6 +3542,14 @@ prepareRegionIn inp base whole q =
                                (\i => mapLookup (seekVisits inp.sizes f) (atomAt f i)))
       EmptyRegion _ => Left RegionUnclosed
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| How a union arm reads a let. Inlined: its bound a binding under its chain of tests (a match region of a bag, or a
 ||| semijoin, antijoin or mark over one) read by a body of that binding alone, planned as the binding's regions
 ||| (planTested). Fenced: any other let, its bound a statement of its own planned before the arm and read by the arm's
@@ -2554,11 +3584,42 @@ armInputs inp a = { lets := a.lets, regionBase := a.base, closed := a.sides } in
 armOrdered : OrderSpec {r} cenv h -> UnionArm {r} ip cenv h -> UnionArm {r} ip cenv h
 armOrdered spec (MkUnionArm ls b ss t) = MkUnionArm ls b ss (mkOrderLimit t spec)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 prepareRegion : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (Shape {r} ip h, Nat)
 prepareRegion inp base q = prepareRegionIn inp base q q
 
 -- The statement's probes have region numbers; SQL aliases have occurrence numbers.
 -- Each arm consumes all its regions and reserves one plan name beyond its occurrences and fences.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+moreArms : PlanInputs {r} ip -> Nat -> List (Rel {r} renv cenv h, List (Nat, LetBody {r} ip)) -> Either PlanRefusal (List (ArmInput {r} ip h), Bits32)
+moreArms inp _ [] = Right ([], inp.firstFree)
+moreArms inp base ((q, sides) :: qs) = do
+  (rg, next) <- prepareRegion ({ closed := sides } inp) base q
+  (arms, free) <- moreArms ({ firstFree := freeAfter rg } inp) next qs
+  Right (forget (shapeArms rg) ++ arms, free)
+
+||| A union of rules: each arm planned as its own statement (beside its closed test sides, closedSides), the union
+||| ordered by the output labels its keys name and limited by `limit`.
+planUnion : PlanInputs {r} ip -> List1 (Rel {r} renv cenv h, List (Nat, LetBody {r} ip)) -> List (OrderKey (h :: cenv)) -> RowLimit r
+         -> Either PlanRefusal (PlannedRel ip h)
+planUnion inp ((a, sides) ::: rest) keys limit = case headingOfRel a of
+  MkHeadingOf hd => do
+    order <- traverseE (unionOrder hd) keys
+    (first, next) <- prepareRegion ({ closed := sides } inp) inp.regionBase a
+    (others, free) <- moreArms ({ firstFree := freeAfter first } inp) next rest
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 moreArms : PlanInputs {r} ip -> List (UnionArm {r} ip cenv h) -> Either PlanRefusal (List (ArmInput {r} ip h), Bits32)
 moreArms inp [] = Right ([], inp.firstFree)
 moreArms inp (a :: as) = do
@@ -2575,6 +3636,13 @@ planUnion inp (a ::: rest) keys limit = case headingOfRel a.term of
     order <- traverseE (unionOrder hd) keys
     (first, _) <- prepareRegion (armInputs inp a) a.base a.term
     (others, free) <- moreArms ({ firstFree := freeAfter first } inp) rest
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     entry <- selectArms hd (case shapeArms first of { x ::: xs => x ::: (xs ++ others) }) order limit RuleSet
     Right (MkPlannedRel entry free)
 
@@ -2739,6 +3807,14 @@ underLet : PlanInputs {r} ip -> Rel {r} renv cenv l -> PlannedRel {r} ip l -> Pl
 underLet inp bound set = case headingOfRel bound of
   MkHeadingOf l => { firstFree := set.nextFree, lets $= (MkLetBody {bodyHeading = l} set.entry ::), regionBase $= (+ regionCount bound) } inp
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Whether a test's inner side is closed and planned as a statement of its own: it reads no row of the binding (`b`),
 ||| and it is more than one relation alone (that is a constant probe over its key seek, testAt's `constant`) and no
 ||| union (each arm is a test of its own, stepsOf).
@@ -2749,6 +3825,13 @@ closedSide rg = case (strengthenRel (Thinned (Drop ThinId)) rg, innerSide MustEx
     ([_], []) => False
     _ => True
   _ => False
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 mutual
   ||| A binding's closed test sides (closedSide), each planned as its own statement where it is a subterm, by its test's
@@ -2771,11 +3854,64 @@ mutual
   sideUnder inp free start l rg = case chainSides inp free start l of
     Left why => Left why
     Right (sides, next, free') =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+      if closedSide rg then closedStatement inp free' sides next rg
+        else case rg of
+          -- a union over the binding (a disjunction's arms): each arm chain's closed sides
+          FacetUnion a c rest _ => case armChain inp free' next a of
+            Left why => Left why
+            Right (sa, _, f1) => case armChain inp f1 (next + regionCount a) c of
+              Left why => Left why
+              Right (sc, _, f2) => map (\(sr, _, f3) => (sides ++ sa ++ sc ++ sr, next + regionCount rg, f3))
+                                       (armChains inp f2 (next + regionCount a + regionCount c) rest)
+          _ => Right (sides, next + regionCount rg, free')
+
+  ||| A closed side planned as a statement of its own at inner region `next`, after the sides before it.
+  closedStatement : PlanInputs {r} ip -> Bits32 -> List (Nat, LetBody {r} ip) -> Nat -> Rel {r} renv ctx h
+                 -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
+  closedStatement inp free sides next rg = case headingOfRel rg of
+    MkHeadingOf hh => map (\pr => (sides ++ [(next, MkLetBody {bodyHeading = hh} pr.entry)], next + regionCount rg, pr.nextFree))
+                          (planRel ({ firstFree := free, regionBase := inp.regionBase + next, closed := [] } inp) rg)
+
+  ||| A union's arms' closed sides, each arm's regions after the arms' before it: an arm a chain of tests over a row of no
+  ||| column (Check's chainArm), each test's inner side reading neither that row nor the binding's planned alone
+  ||| (closedBelow, chainBelow's numbering).
+  armChains : PlanInputs {r} ip -> Bits32 -> Nat -> List (Rel {r} renv (b :: cenv) h) -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
+  armChains _ free start [] = Right ([], start, free)
+  armChains inp free start (q :: qs) = case armChain inp free start q of
+    Left why => Left why
+    Right (sides, _, free') => map (\(more, next, free'') => (sides ++ more, next, free'')) (armChains inp free' (start + regionCount q) qs)
+
+  armChain : PlanInputs {r} ip -> Bits32 -> Nat -> Rel {r} renv (b :: cenv) h -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
+  armChain inp free start (DJoin DSemi l inner SemiOut _) = armBelow inp free start l inner
+  armChain inp free start (DJoin DAnti l inner AntiOut _) = armBelow inp free start l inner
+  armChain _ free start q = Right ([], start + regionCount q, free)
+
+  armBelow : PlanInputs {r} ip -> Bits32 -> Nat -> Rel {r} renv (b :: cenv) l -> Rel {r} renv (l :: b :: cenv) h
+          -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
+  armBelow inp free start l inner = case armChain inp free start l of
+    Left why => Left why
+    Right (sides, next, free') =>
+      if closedBelow inner then closedStatement inp free' sides next inner else Right (sides, next + regionCount inner, free')
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       if closedSide rg
         then case headingOfRel rg of
           MkHeadingOf hh => map (\pr => (sides ++ [(next, MkLetBody {bodyHeading = hh} pr.entry)], next + regionCount rg, pr.nextFree))
                                 (planRel ({ firstFree := free', regionBase := inp.regionBase + next, closed := [] } inp) rg)
         else Right (sides, next + regionCount rg, free')
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   ||| A term's closed test sides: its binding's (a tested let's bound, or a bare chain), under its order; none for any
   ||| other term.
@@ -2787,6 +3923,32 @@ mutual
   closedSides inp q@(DJoin DAnti _ _ AntiOut _) = map (\(sides, _, free) => (sides, free)) (chainSides inp inp.firstFree 0 q)
   closedSides inp _ = Right ([], inp.firstFree)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  ||| Each of a union's later arms beside its closed test sides, its regions after the arms' before it (`base`).
+  armSides : PlanInputs {r} ip -> Nat -> List (Rel {r} renv cenv h)
+          -> Either PlanRefusal (List (Rel {r} renv cenv h, List (Nat, LetBody {r} ip)), Bits32)
+  armSides inp _ [] = Right ([], inp.firstFree)
+  armSides inp base (q :: qs) = case closedSides ({ regionBase := base } inp) q of
+    Left why => Left why
+    Right (sides, free) => map (\(more, free') => ((q, sides) :: more, free')) (armSides ({ firstFree := free } inp) (base + regionCount q) qs)
+
+  ||| A union's arms, each beside its closed test sides, all planned before the arms, and the inputs after them.
+  unionSides : PlanInputs {r} ip -> Rel {r} renv cenv h -> Rel {r} renv cenv h -> List (Rel {r} renv cenv h)
+            -> Either PlanRefusal (PlanInputs {r} ip, List1 (Rel {r} renv cenv h, List (Nat, LetBody {r} ip)))
+  unionSides inp a b rest = case closedSides inp a of
+    Left why => Left why
+    Right (sa, f1) => case closedSides ({ firstFree := f1, regionBase := inp.regionBase + regionCount a } inp) b of
+      Left why => Left why
+      Right (sb, f2) => case armSides ({ firstFree := f2 } inp) (inp.regionBase + regionCount a + regionCount b) rest of
+        Left why => Left why
+        Right (more, f3) => Right ({ firstFree := f3, closed := [] } inp, (a, sa) ::: (b, sb) :: more)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A union arm whose regions start at `base`: each fenced let (letForm) its bound planned as its own statement before
   ||| the arm (its regions from `base`), the arm then its body (its regions after the bound's); then its closed test sides
   ||| (closedSides). Every call is on a subterm of the arm, the bound or the body.
@@ -2821,6 +3983,13 @@ mutual
       Right (ab, f2) => case armSides ({ firstFree := f2 } inp) (inp.regionBase + regionCount a + regionCount b) rest of
         Left why => Left why
         Right (more, f3) => Right ({ firstFree := f3, closed := [] } inp, aa ::: ab :: more)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   ||| A term planned as its regions, its closed test sides planned first, their numbers before the region's.
   closedThen : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
@@ -2844,7 +4013,19 @@ planRel inp (OrderLimit (FacetUnion a b rest _) (ExactOrder ob Unlimited) _) = d
 -- them under its own order and limit
 planRel inp (OrderLimit (FacetUnion a b rest _) spec@(ExactOrder ob (LimitTo e)) _) = do
   (inp', arms) <- unionSides inp a b rest
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  planUnion inp' (map (\(x, sides) => (mkOrderLimit x spec, sides)) arms) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e))
+=======
   planUnion inp' (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  planUnion inp' (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  planUnion inp' (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 planRel inp q@(GroupBy hd input g _) = do
   items <- groupItems (attributes hd) g
   planGrouped inp hd q input items [] AllRows
@@ -2897,3 +4078,13 @@ planRegions inp q = do
     OneRegion (MkPrepared (MkArmInput next (RowBody row))) => Right (MkPlannedRel (MkPlanEntry (OneRow row)) next.planNumber)
     Split arms order lim rk => case headingOfRel q of
       MkHeadingOf hd => map (\e => MkPlannedRel e (freeAfter sh)) (selectArms hd arms order lim rk)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

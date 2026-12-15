@@ -77,8 +77,14 @@ public export
 data Subject : Type where
   SubjectDecl : DeclPath -> Subject
   SubjectRelation : QualName -> Subject
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   ||| What a rule reads or builds (a relation, or a part of the rule).
   SubjectRule : RuleSubject -> Subject
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A node of the description, by its path.
   SubjectNode : JsonPath -> Subject
   ||| The installation as a whole.
@@ -168,6 +174,8 @@ data IceShape : Type where
   ShapeExistsWithoutRegion : IceShape
   ShapeSplitRead : IceShape
   ShapeNoStatement : IceShape
+  ||| An installed generation's migration target stating no committed lock plan.
+  ShapeUncommittedTarget : IceShape
   ShapeNestedRead : IceShape
   ShapeRecursionOutside : IceShape
   ShapeRefusalOutside : IceShape
@@ -296,10 +304,6 @@ public export
 data IceContract : Type where
   ||| No planned index serves a demand.
   IndexMissesDemand : IceContract
-  ||| A planned index no planned statement seeks: every write pays to maintain it.
-  IndexUnused : IceContract
-  ||| A seek a statement needs was pruned from the index plan as unused: the usage walk missed a statement.
-  SeekPruned : IceContract
   ||| A demand reads what no dependency holds.
   DemandUnheld : IceContract
   ||| The admission and the access proofs disagree.
@@ -312,8 +316,21 @@ data IceContract : Type where
   DefinitionReadTwice : IceContract
   ||| A derived relation read before its storage was decided.
   StorageUndecided : IceContract
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
   ||| A stored relation admitted to a principal whose grants of what its definition reads are not every row.
   StoredBeyondGrants : IceContract
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| A stored relation admitted to a principal whose grants of what its definition reads are not every row.
+  StoredBeyondGrants : IceContract
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| A stored relation admitted to a principal whose grants of what its definition reads are not every row.
+  StoredBeyondGrants : IceContract
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| Keys gave a key its own index, but the catalogue holds no UNIQUE of it.
   KeyIndexUnique : IceContract
   ||| One constraint raised under two SQLSTATEs, identities or keys.
@@ -325,37 +342,6 @@ data IceEmpty : Type where
   EmptyOf : IceMember -> IceEmpty
   ||| A refusal decided with no refusal in it.
   NoRefusal : IceEmpty
-
-||| What a join region's relation reads, as the planner held it: a table, rows given (a relation parameter's, a values
-||| list's, a delta's), an earlier fence of its statement, a set-returning builtin's rows, or an imported relation.
-public export
-data RegionSource : Type where
-  SourceTable : (occurrence : Integer) -> QualName -> RegionSource
-  SourceRows : (occurrence : Integer) -> RegionSource
-  SourceFence : Nat -> RegionSource
-  SourceBuiltin : (occurrence : Integer) -> RegionSource
-  SourceImport : (occurrence : Integer) -> QualName -> RegionSource
-
-||| One relation of a join region: its position there, what it reads (with its occurrence), and each of its planned accesses'
-||| needs (the positions of the relations whose columns bind that access).
-public export
-record RegionMember where
-  constructor MkRegionMember
-  position : Nat
-  source : RegionSource
-  needs : List (List Nat)
-
-||| The join an edge of a join region makes.
-public export
-data EdgeJoin = EdgeInner | EdgeSemi | EdgeAnti
-
-||| One edge of a join region: its join and its two sides, as relation positions.
-public export
-record RegionEdge where
-  constructor MkRegionEdge
-  join : EdgeJoin
-  left : List Nat
-  right : List Nat
 
 ||| An impossible case: what failed, about what.
 public export
@@ -382,9 +368,6 @@ data Fault : Type where
   FuelRanOut : IceFuel -> Fault
   ||| Two producers of one fact disagreeing.
   Disagreed : IceContract -> Subject -> Fault
-  ||| A join region no join plan completes: every candidate leaves an access without the row that binds it. The
-  ||| region, as its relations and edges, is the diagnosis.
-  NoJoinPlan : List RegionMember -> List RegionEdge -> Subject -> Fault
 
 ||| An internal compiler error: the pass that met it, and what failed.
 public export
@@ -451,7 +434,13 @@ passDoc InTestDriver = "a test driver"
 subjectDoc : Subject -> Doc
 subjectDoc (SubjectDecl p) = declDoc p
 subjectDoc (SubjectRelation q) = "relation " <+> Quote (QQual q)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 subjectDoc (SubjectRule q) = "relation " <+> Quote (QSubject q)
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 subjectDoc (SubjectNode p) = "the node " <+> NodePath p
 subjectDoc WholeInstallation = "the installation"
 
@@ -521,6 +510,7 @@ shapeDoc ShapeBag = "a bag of another shape"
 shapeDoc ShapeExistsWithoutRegion = "an existence test without its region"
 shapeDoc ShapeSplitRead = "a split read's column"
 shapeDoc ShapeNoStatement = "a statement that is no query and no data-changing statement"
+shapeDoc ShapeUncommittedTarget = "a migration target over an installed generation stating no committed lock plan"
 shapeDoc ShapeNestedRead = "a nested or paged relation where a flat one is read"
 shapeDoc ShapeRecursionOutside = "a recursion's own rows outside its recursive relation"
 shapeDoc ShapeRefusalOutside = "a refusal outside the node that refused"
@@ -603,15 +593,24 @@ fuelDoc (FuelCycle (MkNonEmpty s ss)) = "a cycle the checker admitted, through "
 
 contractDoc : IceContract -> Doc
 contractDoc IndexMissesDemand = "no planned index serves a demand"
-contractDoc IndexUnused = "a planned index no planned statement seeks"
-contractDoc SeekPruned = "a seek a statement needs was pruned from the index plan as unused"
 contractDoc DemandUnheld = "a demand reads what no dependency holds"
 contractDoc AdmissionAccess = "the admission and the access proofs disagree"
 contractDoc PrincipalViewless = "a principal serving a program has no views"
 contractDoc GroupKeyNotLeading = "a lock group's key does not lead the primary key"
 contractDoc DefinitionReadTwice = "a definition read twice disagreed"
 contractDoc StorageUndecided = "a derived relation read before its storage was decided"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
 contractDoc StoredBeyondGrants = "a stored relation admitted to a principal whose grants of what it reads are not every row"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+contractDoc StoredBeyondGrants = "a stored relation admitted to a principal whose grants of what it reads are not every row"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+contractDoc StoredBeyondGrants = "a stored relation admitted to a principal whose grants of what it reads are not every row"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 contractDoc KeyIndexUnique = "a key given its own index has no UNIQUE in the catalogue"
 contractDoc RefusalSpecsDisagree = "one constraint is raised under two SQLSTATEs, identities or keys"
 
@@ -631,28 +630,6 @@ faultDoc (Mistyping m) = mistypedDoc m
 faultDoc (Rejected v s) = verdictDoc v <+> ", in " <+> subjectDoc s
 faultDoc (FuelRanOut f) = "the pass ran out of " <+> fuelDoc f
 faultDoc (Disagreed c s) = contractDoc c <+> ", over " <+> subjectDoc s
-faultDoc (NoJoinPlan ms es s) =
-  "no join plan binds every relation of a region in " <+> subjectDoc s <+> ": relations "
-    <+> joinDocs "; " (map memberDoc' ms) <+> "; edges " <+> joinDocs "; " (map edgeDoc es)
-  where
-    positions : List Nat -> Doc
-    positions ps = "{" <+> joinDocs ", " (map (Numeral . natToInteger) ps) <+> "}"
-    occ : Integer -> Doc
-    occ o = " occurrence " <+> Numeral o
-    sourceDoc : RegionSource -> Doc
-    sourceDoc (SourceTable o q) = Quote (QQual q) <+> occ o
-    sourceDoc (SourceRows o) = "given rows" <+> occ o
-    sourceDoc (SourceFence f) = "fence " <+> Numeral (natToInteger f)
-    sourceDoc (SourceBuiltin o) = "a builtin's rows" <+> occ o
-    sourceDoc (SourceImport o q) = "import " <+> Quote (QQual q) <+> occ o
-    memberDoc' : RegionMember -> Doc
-    memberDoc' m = Numeral (natToInteger m.position) <+> " " <+> sourceDoc m.source <+> " needing " <+> joinDocs " or " (map positions m.needs)
-    joinWord : EdgeJoin -> Doc
-    joinWord EdgeInner = "inner"
-    joinWord EdgeSemi = "semi"
-    joinWord EdgeAnti = "anti"
-    edgeDoc : RegionEdge -> Doc
-    edgeDoc e = joinWord e.join <+> " " <+> positions e.left <+> " to " <+> positions e.right
 
 ||| An internal compiler error's message: the pass, then what failed.
 export

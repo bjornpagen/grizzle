@@ -1,3 +1,22 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A tuple constraint over a derived relation. Owner N-CONSTR. (A tuple constraint over a base relation is a table
+||| CHECK Check.Schema admits itself.)
+|||
+||| Contract with Check.Schema: `checkDerivedTuple` is called for every tuple constraint whose relation is derived,
+||| `at` the rule's `relation` node (`rule` is the rule's own node); an Accepted DerivedTuple is stored in the checked
+||| schema (Check.Schema.derivedTuples, by the constraint's path).
+module Grizzle.Check.Schema.TupleConstraint
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Tuple constraints and the row-local predicate. Owner N-CONSTR.
 |||
 ||| A row-local predicate reads one row of one relation, literals and built-in functions of them, so PostgreSQL decides
@@ -14,18 +33,53 @@
 module Grizzle.Check.Schema.TupleConstraint
 
 import Data.List
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+
+%default total
+
+||| An admitted tuple constraint over a derived relation: the relation and the predicate each of its tuples holds.
+public export
+record DerivedTuple where
+  constructor MkDerivedTuple
+  relation : QualName
+  predicate : ExprDesc
+
+export
+checkDerivedTuple : (constraint : DeclPath) -> (relation : QualName) -> RelationDesc -> (rule : JsonPath)
+                 -> (at : JsonPath) -> ExprDesc -> Verdict DerivedTuple
+checkDerivedTuple _ _ _ _ at _ = declinedAt at (NotImplemented "a tuple constraint over a derived relation")
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Check.Schema.DerivedKey
 
 %default total
 
 -- An attribute the predicate reads: one its row holds.
 rowAttribute : QualName -> List String -> JsonPath -> Name -> List Refusal
-rowAttribute rel hd p a = if elem a.text hd then [] else [refuseAt (p ++ [AtKey "attribute"]) (UnknownAttribute (OfDecl rel) a.text NoNearest)]
+rowAttribute rel hd p a = if elem a.text hd then [] else [refuseAt (p ++ [AtKey "attribute"]) (UnknownAttribute rel a.text NoNearest)]
 
 ||| The declarations a term names, by kind and name, each qualified by the layer that declares it.
 public export
@@ -431,3 +485,13 @@ checkDerivedTuple named rels c rel hd body rule p =
     [] => if bodyProves rels p body then Accepted ProvedByBody
             else if constantBody rels body then declinedAt rule (TupleRefutedByBody c.declName rel)
             else Accepted ProbedAtCommit
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

@@ -1,6 +1,6 @@
 /**
  * The engine's protocol, the one statement of it: the contract between the `grizzle` command line (packages/cli) and
- * `grizzle-compile` (compiler/compile), formats `grizzle.engine.request` and `grizzle.engine.answer`, version 2.
+ * `grizzle-compile` (compiler/src/Main.idr), formats `grizzle.engine.request` and `grizzle.engine.answer`, version 2.
  *
  * The engine is a pure function from requests to answers. It takes no argument, reads one request per line on its
  * standard input and writes exactly one answer line per request on its standard output, in order, flushed, and exits
@@ -1044,7 +1044,7 @@ export const readV1Snapshot = (text: string): Read<V1Snapshot> => {
 }
 
 /**
- * A crossing's v1 source (compiler/ddl Migrate.Crossing): the v1 snapshot's format (which declared source it is), its
+ * A crossing's v1 source (Grizzle.Migrate.Crossing): the v1 snapshot's format (which declared source it is), its
  * relations with the catalogue's columns, its rosters, and the author's renames of v1 layers to Next ones.
  */
 export interface CrossSource extends Pick<V1Snapshot, "format" | "layers" | "rosters"> {

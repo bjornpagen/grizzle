@@ -1,12 +1,140 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| The one message text of every refusal and internal compiler error, shared by the engine and the Idris API. A
+||| message names the declaration, the attribute and the fix; the code and the location are the caller's to print.
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The one message of every refusal, shared by the engine and the Idris API: `refusalDoc` builds it as a typed
 ||| document (Grizzle.Doc), which is rendered to text once, where the message leaves the engine. A message names the
 ||| declaration, the attribute and the fix; the code and the location are the caller's to print. Each fault sum has its
 ||| own builder, and how a piece prints is its token's: a name quoted, an author's rejected text shown.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 module Grizzle.Refusal.Format
 
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Grizzle.Refusal
+
+%default total
+
+public export
+quoted : String -> String
+quoted s = "`" ++ s ++ "`"
+
+public export
+qual : QualName -> String
+qual (MkQualName (MkSchemaName s) n) = quoted (s ++ "." ++ n)
+
+||| The texts with a separator between each two (pure, so it reduces while Idris type-checks).
+public export
+joinWith : String -> List String -> String
+joinWith _ [] = ""
+joinWith sep (x :: xs) = x ++ rest xs
+  where
+    rest : List String -> String
+    rest [] = ""
+    rest (y :: ys) = sep ++ y ++ rest ys
+
+public export
+quotedList : List String -> String
+quotedList xs = joinWith ", " (map quoted xs)
+
+public export
+quotedNames : NonEmpty String -> String
+quotedNames ne = quotedList (neToList ne)
+
+public export
+hexDigit : Int -> Char
+hexDigit n = if n < 10 then chr (n + 48) else chr (n + 87)
+
+public export
+hex4 : Int -> List Char
+hex4 n = [hexDigit ((n `div` 4096) `mod` 16), hexDigit ((n `div` 256) `mod` 16), hexDigit ((n `div` 16) `mod` 16), hexDigit (n `mod` 16)]
+
+||| An author's text as a message shows it: quoted, ASCII, every character that is not printable ASCII (a control
+||| character, NUL, a combining mark, any non-ASCII code point) written as \uXXXX (\u{XXXXXX} past U+FFFF), and
+||| `"` and `\` escaped. So a message stays one line of ASCII, and a text that is not NFC shows what it holds.
+public export
+shown : String -> String
+shown t = pack ('"' :: escape (unpack t))
+  where
+    escape : List Char -> List Char
+    escape [] = ['"']
+    escape (c :: cs) =
+      let n = ord c
+       in if c == '"' then '\\' :: '"' :: escape cs
+          else if c == '\\' then '\\' :: '\\' :: escape cs
+          else if n < 0x20 then '\\' :: 'u' :: hex4 n ++ escape cs
+          else if n < 0x7F then c :: escape cs
+          else if n <= 0xFFFF then '\\' :: 'u' :: hex4 n ++ escape cs
+          else '\\' :: 'u' :: '{' :: hexDigit (n `div` 1048576) :: hexDigit ((n `div` 65536) `mod` 16) :: hex4 (n `mod` 65536) ++ '}' :: escape cs
+
+public export
+resourceText : ResourceKind -> String
+resourceText IdentifierBytes = "bytes of an identifier"
+resourceText TableColumns = "columns of a table"
+resourceText ResultColumns = "columns of a result row"
+resourceText FunctionArguments = "arguments of a function"
+resourceText StatementParameters = "parameters of a statement"
+resourceText IndexEntryBytes = "bytes of an index entry"
+resourceText RegexCompileSpace = "states of a compiled pattern"
+resourceText LocksPerTransaction = "locks in one transaction"
+resourceText WireBytes = "bytes on the wire"
+resourceText HeldBytes = "bytes held in memory"
+resourceText ArrayElements = "elements of an array"
+
+public export
+preconditionText : PartialPrecondition -> String
+preconditionText NonZero = "the operand is not zero"
+preconditionText NonNegative = "the operand is at least zero"
+preconditionText Positive = "the operand is above zero"
+preconditionText Finite = "the operand is finite"
+preconditionText (Within lo hi) = "the operand is within " ++ lo ++ " and " ++ hi
+preconditionText (LexicalForm t) = "the text is of the lexical form of " ++ scalarTyKey t
+
+public export
+aggregateKindText : AggregateKind -> String
+aggregateKindText AggregateCount = "count"
+aggregateKindText AggregateSum = "sum"
+aggregateKindText AggregateMean = "mean"
+aggregateKindText AggregateMin = "min"
+aggregateKindText AggregateMax = "max"
+
+public export
+nearest : Nearest -> String
+nearest (NearestName n) = "; did you mean " ++ quoted n ++ "?"
+nearest NoNearest = ""
+
+public export
+writeWord : WriteOp -> String
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.UserName
 import Grizzle.TypeSpelling
 import Grizzle.Refusal
@@ -66,10 +194,271 @@ nearest NoNearest = Blank
 
 public export
 writeWord : WriteOp -> Doc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 writeWord WriteInsert = "insert"
 writeWord WriteUpdate = "update"
 writeWord WriteDelete = "delete"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+decl : DeclPath -> String
+decl (MkDeclPath k n) = declKindWord k ++ " " ++ qual n
+
+public export
+conditions : NonEmpty String -> String
+conditions (MkNonEmpty c []) = "the condition " ++ c
+conditions ne = "the conditions " ++ joinWith " and " (neToList ne)
+
+public export
+widen : String
+widen = "; widen a policy of the role, or narrow the program"
+
+||| What a pattern construct's refusal says.
+public export
+patternReasonText : PatternReason -> String
+patternReasonText UnmatchedClose = "unmatched ')'"
+patternReasonText UnterminatedGroup = "unterminated group"
+patternReasonText UnterminatedClass = "unterminated character class"
+patternReasonText NothingToRepeat = "nothing to repeat"
+patternReasonText IncompleteQuantifier = "incomplete quantifier; write a literal { as \\{"
+patternReasonText LoneBracket = "a lone ] or } is a syntax error under flag u; write \\] or \\}"
+patternReasonText QuantifierOutOfOrder = "numbers out of order in the quantifier"
+patternReasonText TrailingBackslash = "\\ at end of pattern"
+patternReasonText InvalidEscape = "invalid escape under flag u (only syntax characters and / are escaped as themselves, and - inside a class)"
+patternReasonText InvalidUnicodeEscape = "invalid Unicode escape"
+patternReasonText InvalidHexEscape = "invalid hexadecimal escape (\\x takes exactly two hex digits)"
+patternReasonText InvalidControlEscape = "invalid control escape (\\c takes an ASCII letter)"
+patternReasonText InvalidGroup = "invalid group"
+patternReasonText ClassRangeOutOfOrder = "range out of order in character class"
+patternReasonText ClassRangeOfSet = "a class escape cannot bound a range"
+patternReasonText Lookahead = "lookahead assertions are outside grizzle's pattern grammar"
+patternReasonText Lookbehind = "lookbehind assertions are outside grizzle's pattern grammar"
+patternReasonText NamedGroup = "named groups are outside grizzle's pattern grammar; write (...) or (?:...)"
+patternReasonText InlineModifiers = "inline modifiers are outside grizzle's pattern grammar"
+patternReasonText LazyQuantifier = "lazy quantifiers are outside grizzle's pattern grammar; a match test means the same with the greedy one"
+patternReasonText Backreference = "backreferences are outside grizzle's pattern grammar (no regular language)"
+patternReasonText NamedBackreference = "named backreferences are outside grizzle's pattern grammar"
+patternReasonText PropertyEscape = "Unicode property escapes are outside grizzle's pattern grammar; write the class's ranges"
+patternReasonText WhitespaceClass = "\\s and \\S are outside grizzle's pattern grammar; write the class, e.g. [ \\t\\n]"
+patternReasonText WordBoundary = "word-boundary assertions are outside grizzle's pattern grammar"
+patternReasonText NulCharacter = "NUL is no admitted text, so a pattern may not spell it"
+patternReasonText LoneSurrogate = "a lone surrogate is no admitted text, so a pattern may not spell it"
+patternReasonText FlagOutsideGrammar = "the flag is outside grizzle's pattern grammar: `i` would need case-insensitive matching on both sides, `m` makes ^ and $ line anchors, `v` changes the class syntax"
+patternReasonText UnicodeFlagMissing = "a pattern needs the flag u"
+
+public export
+accessText : AccessReason -> String
+accessText (ReadOutsideView r (MissingAttributes cols) branch) =
+  "reads " ++ qual r ++ " outside every view: the nearest policy branch (" ++ show branch ++ ") does not show " ++ quotedNames cols ++ widen
+accessText (ReadOutsideView r (MissingConditions conds) branch) =
+  "reads " ++ qual r ++ " outside every view: for the nearest policy branch (" ++ show branch ++ ") the read lacks " ++ conditions conds ++ widen
+accessText (ReadOutsideView r (MissingAttributesAndConditions cols conds) branch) =
+  "reads " ++ qual r ++ " outside every view: the nearest policy branch (" ++ show branch ++ ") does not show " ++ quotedNames cols
+    ++ ", and the read lacks " ++ conditions conds ++ widen
+accessText (NoReadPolicy r) = "reads " ++ qual r ++ ", which no policy of the role lets it read; declare one"
+accessText (NoWritePolicy r op) = writeWord op ++ "s " ++ qual r ++ ", which no policy of the role lets it " ++ writeWord op ++ "; declare one"
+accessText (ImageOutside r InsertedRow conds) = "inserts rows into " ++ qual r ++ " the policy does not admit: they lack " ++ conditions conds ++ widen
+accessText (ImageOutside r DeletedRow conds) = "deletes rows of " ++ qual r ++ " the policy does not let it see: they lack " ++ conditions conds ++ widen
+accessText (ImageOutside r (UpdatedRow OldImage) conds) = "updates rows of " ++ qual r ++ " the policy does not let it see before the change: they lack " ++ conditions conds ++ widen
+accessText (ImageOutside r (UpdatedRow NewImage) conds) = "updates rows of " ++ qual r ++ " into a state the policy does not admit: it lacks " ++ conditions conds ++ widen
+accessText (AttributesOutside r InsertAttributes cols) = "inserts the attributes " ++ quotedNames cols ++ " of " ++ qual r ++ ", which the policy does not cover" ++ widen
+accessText (AttributesOutside r UpdateAttributes cols) = "updates the attributes " ++ quotedNames cols ++ " of " ++ qual r ++ ", which the policy does not cover" ++ widen
+accessText (CascadeOutside p c conds) = "cascades from " ++ qual p ++ " into rows of " ++ qual c ++ " the role may not write: they lack " ++ conditions conds ++ widen
+accessText (ExistenceChannel con r) =
+  "would learn whether hidden rows of " ++ qual r ++ " exist when " ++ decl con
+    ++ " refuses it; key the relation by a claim-bound attribute, by an explicit SHA-256 digest over a claim, or declare the disclosure"
+accessText (ConflictSelectUnsafe con SelectDisclosed) = "reads the conflicting row of " ++ decl con ++ ", which the role may not see; declare the disclosure, or key by a claim-bound attribute"
+accessText (ConflictSelectUnsafe con SelectOutsideLockGroup) = "reads the conflicting row of " ++ decl con ++ " outside its lock group; put the relations in one lock group"
+accessText (AppToolWrites tool) =
+  "writes, and " ++ decl tool ++ " lets its apps call it, but its apps may call only reads; declare apps `readsAndWrites`, or drop the tool from the apps"
+accessText (UndeclaredRelease r) = "reads " ++ qual r ++ ", whose rows the role's views of its inputs do not determine; declare the release"
+accessText (UnguardedRelease r) = "could probe hidden rows through the release of " ++ qual r ++ ", whose inputs it writes; make the release interactive, or drop the role's writes of its inputs"
+
+public export
+flowText : FlowRefusal -> String
+flowText (BadName what name) = what ++ " " ++ quoted name ++ " is not a name den lowers (letters and digits, at most 63 bytes)"
+flowText (Twice what name) = what ++ " " ++ quoted name ++ " is declared twice"
+flowText NoRoot = "no root starts it: a graph begins only at a root"
+flowText (UnknownKind site kind) = site ++ " names " ++ quoted kind ++ ", which the flow does not declare"
+flowText (SpawnsRoot site root) = site ++ " spawns the root " ++ quoted root ++ ": only a trigger starts a root"
+flowText (StartsItself g) = "the group " ++ quoted g ++ " starts itself through its start"
+flowText (DeadEdge e) = "the edge " ++ quoted e ++ " spawns nothing"
+flowText (EdgeSpawnsOther e k) = "the edge " ++ quoted e ++ " spawns " ++ quoted k ++ ", not the kind it leads to"
+flowText (Unowned k) = quoted k ++ " has no owning group: no start spawns it and no edge spawns it"
+flowText (FinishReadsAlien g k) = "the finish of " ++ quoted g ++ " reads " ++ quoted k ++ ", which " ++ quoted g ++ " never holds"
+flowText (UnknownUse k u) = quoted k ++ " uses " ++ quoted u ++ ", no resource or pause handle of the flow"
+flowText (NoSeats p) = "the resource " ++ quoted p ++ " has no seat"
+flowText (BadWindow r) = "the window of " ++ quoted r ++ " is empty, passes a day, or holds no census tick"
+flowText (BadCron r f) = "the schedule of " ++ quoted r ++ " is out of range at " ++ f
+flowText (ScheduleNotDerived r) = "the scheduled root " ++ quoted r ++ " derives its input from no schedule key (at, member)"
+flowText (BadDue t) = "the due of " ++ quoted t ++ " is no timestamp field of its input, or passes den's longest delay"
+flowText (BadProjection site what) = site ++ ": " ++ what
+flowText (BadArm site f) = site ++ " spawns by the arms of " ++ quoted f ++ ", no such tagged output field or tag"
+flowText (BadAwait t rel) = quoted t ++ " awaits " ++ quoted rel ++ " by a key no flat input field binds once"
+flowText (StemsMeet a b) = "the flows " ++ quoted a ++ " and " ++ quoted b ++ " would name one relation alike"
+flowText (BadPrecondition r g) = "the precondition of " ++ quoted r ++ " names " ++ quoted g ++ ", no other flow or a cycle"
+
+public export
+rowForeign : RowForeign -> String
+rowForeign ReadsParameter = "a parameter"
+rowForeign ReadsClaim = "a claim"
+rowForeign ReadsTransactionTime = "the transaction time"
+rowForeign ReadsRuleTerm = "a rule's term"
+rowForeign ReadsForeignContext = "a term of another context (a refinement's value or a flow's)"
+rowForeign (CallsFunction f) = "the declared function " ++ quoted f
+rowForeign (ReadsRelation r) = "the rows of " ++ quoted r
+rowForeign (CallsStable f) = "the stable function " ++ quoted f
+
+||| A refusal's message, without its location: what Idris's macros report at their call.
+public export
+formatRefusalKind : RefusalKind -> String
+formatRefusalKind (NotImplemented construct) = "this engine does not implement " ++ construct ++ " yet"
+formatRefusalKind (NothingGiven what) = "nothing is given for " ++ what ++ "; it needs at least one"
+formatRefusalKind (InvalidLiteral what (IntegerOutsideSafeRange v)) =
+  "the " ++ what ++ " " ++ show v ++ " is outside the safe integer range -(2^53 - 1) to 2^53 - 1; write it as an exact value"
+formatRefusalKind (InvalidLiteral what (NotADecimal t)) =
+  "the " ++ what ++ " " ++ show t ++ " is no decimal: write an optional minus, digits, and an optional point and digits"
+formatRefusalKind (InclusionDependencyArity from to) =
+  "the sides of this inclusion dependency name " ++ show from ++ " and " ++ show to ++ " attributes; they need one arity"
+formatRefusalKind (UnknownDeclaration k n near) = "no " ++ declKindWord k ++ " is named " ++ quoted n ++ nearest near
+formatRefusalKind (IdentifierCollision ident a b) =
+  decl a ++ " and " ++ decl b ++ " both convert to the PostgreSQL identifier " ++ quoted ident ++ "; rename one"
+formatRefusalKind (ResourceBound kind subject actual limit _) =
+  subject ++ " takes " ++ show actual ++ " " ++ resourceText kind ++ ", past the bound of " ++ show limit ++ "; split it or shrink it"
+formatRefusalKind (PartialOperation op pre) =
+  quoted op ++ " is defined only where " ++ preconditionText pre ++ ", which nothing here proves; guard the operand, or give it a type that holds it"
+formatRefusalKind (UnstatedKey r order) =
+  "the order " ++ (if null order then "(none)" else "(" ++ quotedList order ++ ")") ++ " over " ++ qual r
+    ++ " names no key of it, so rows it ties come back in no stated order; end the order with a key's attributes"
+formatRefusalKind (MissingDiscriminant DiscriminantUnbound) =
+  "the union's arms have different headings and no attribute is bound to a literal in every head; bind one, a literal per arm"
+formatRefusalKind (MissingDiscriminant (DiscriminantAlike as)) =
+  "the union's arms have different headings and their literal attributes (" ++ quotedNames as ++ ") take one literal in two arms; give each arm its own"
+formatRefusalKind (AggregateOverProjection agg src key) =
+  "a " ++ aggregateKindText agg ++ " reads each fact it matches once, by its key, and this match of " ++ qual src
+    ++ " binds none of its keys: bind (" ++ quotedNames key ++ ") in the match, or aggregate a query of the distinct values"
+formatRefusalKind (NameTooLong n) =
+  quoted n ++ " is " ++ show (utf8Length n) ++ " bytes; PostgreSQL keeps at most 63 bytes of a name, so shorten it"
+formatRefusalKind (ReservedName n EngineIdentifier) = quoted n ++ " is spelt like a name the engine makes; rename the declaration"
+formatRefusalKind (ReservedName n GeneratedProgram) = quoted n ++ " is the name of a program generated from a policy; rename the declaration"
+formatRefusalKind (ReservedName n SystemColumn) = quoted n ++ " is a PostgreSQL system column's name, which no attribute may take; rename the attribute"
+formatRefusalKind (DeclaredTwice k n first) =
+  declKindWord k ++ " " ++ qual n ++ " is declared twice: first in schema layer " ++ quoted (schemaText first) ++ "; rename one"
+formatRefusalKind (UnknownBaseLayer b) = "extends schema layer " ++ quoted b ++ ", which the description does not hold; declare it, or drop it from the bases"
+formatRefusalKind (UnreachableLayer l) =
+  "the installation lists the schema layer " ++ quoted l ++ ", which its root does not reach through its bases; drop it, or make a base of it"
+formatRefusalKind (LayerCycle cyc) =
+  "schema layers extend each other in a cycle: " ++ joinWith " -> " (map (\l => quoted (schemaText l)) (neToList cyc)) ++ "; drop one base of the cycle"
+formatRefusalKind (UnknownAttribute r a near) = qual r ++ " has no attribute " ++ quoted a ++ nearest near
+formatRefusalKind (DuplicateAttribute r a) = qual r ++ " names the attribute " ++ quoted a ++ " twice; drop the second"
+formatRefusalKind (AttributeNotCallerWritten r a) =
+  "the attribute " ++ quoted a ++ " of " ++ qual r ++ " is not the caller's to give: the engine fills it; drop it from the write"
+formatRefusalKind (AttributeNotUpdatable r a) =
+  "the attribute " ++ quoted a ++ " of " ++ qual r ++ " cannot be updated: it is part of the key or not the caller's; drop it from the update"
+formatRefusalKind (RelationNotMutable r) =
+  qual r ++ " is not mutable, so its rows cannot be updated or deleted; declare it mutable, or write new rows"
+formatRefusalKind (TypeMismatch expected found) =
+  "expected a value of type " ++ quoted (scalarTyKey expected) ++ ", found " ++ quoted (scalarTyKey found)
+formatRefusalKind (LiteralOutsideRefinement r lit) = "the literal " ++ shown lit ++ " is not a value of " ++ qual r
+formatRefusalKind (LiteralNotNfc lit) =
+  "the literal " ++ shown lit ++ " is not in Unicode Normalization Form C; write it normalized (grizzle never normalizes)"
+formatRefusalKind (PatternRefused pat (MkPatternFault off construct reason)) =
+  shown construct ++ " at code point " ++ show off ++ " of the pattern " ++ shown pat ++ ": " ++ patternReasonText reason
+formatRefusalKind (NumericTypmodOutOfRange p s) =
+  "numeric(" ++ show p ++ ", " ++ show s ++ ") is not a PostgreSQL type: precision is 1 to 1000 and scale -1000 to 1000"
+formatRefusalKind (VectorDimensionsOutOfRange d) = "vector(" ++ show d ++ ") is not a type: dimensions are 1 to 16000"
+formatRefusalKind (KeyTooWide r a bytes limit _) =
+  "a key entry of " ++ qual r ++ " can take " ++ show bytes ++ " bytes, past the btree limit of " ++ show limit
+    ++ " because of " ++ quoted a ++ "; bound its bytes, or key by an explicit SHA-256 digest of it"
+formatRefusalKind (UnboundedKeyText r a) =
+  "the key of " ++ qual r ++ " holds the text " ++ quoted a ++ ", which has no byte bound; give it one, or key by an explicit SHA-256 digest of it"
+formatRefusalKind (KeyRepeatsAttribute r a) = "the key of " ++ qual r ++ " names " ++ quoted a ++ " twice; drop the second"
+formatRefusalKind (KeyTooManyAttributes r n limit _) =
+  "the key of " ++ qual r ++ " has " ++ show n ++ " attributes; an index holds at most " ++ show limit ++ ", so key by fewer"
+formatRefusalKind (UndigestedText r a) =
+  "a read binds the text " ++ quoted a ++ " of " ++ qual r ++ " by equality, but it has no byte bound, " ++ qual r
+    ++ " declares no digest of it and the read binds no key; declare a SHA-256 digest field beside it and read by it"
+formatRefusalKind (KeyOverFloat r a) =
+  quoted a ++ " of " ++ qual r ++ " is a float, whose = holds -0 equal to 0, so it cannot be a key; key by a numeric or an integer"
+formatRefusalKind (InclusionDependencyUnindexed from to) =
+  "the inclusion dependency from " ++ qual from ++ " to " ++ qual to ++ " names attributes no key of " ++ qual to ++ " covers; declare that key"
+formatRefusalKind (InclusionDependencyTypes from to a) =
+  "the inclusion dependency from " ++ qual from ++ " to " ++ qual to ++ " pairs " ++ quoted a ++ " with an attribute of another type; give both one type"
+formatRefusalKind (ConstraintCheckScans c program rels) =
+  decl program ++ " would check " ++ qual c ++ " by reading " ++ joinWith ", " (map qual (neToList rels))
+    ++ " at no attribute of its changed rows; give them an index from the changed rows, or store the relation the check reads"
+formatRefusalKind (ConstraintCheckNotIncremental c program) =
+  decl program ++ " cannot check " ++ qual c ++ " incrementally: its violation query has no delta in this program; restate the constraint"
+formatRefusalKind (TupleNotRowLocal c reads) =
+  "the tuple constraint " ++ qual c ++ " reads " ++ rowForeign reads
+    ++ ", which its row does not hold; a tuple constraint is an immutable predicate over its own row's attributes"
+formatRefusalKind (KeyOutsideLockGroup r g) =
+  "the key of " ++ qual r ++ " does not lead with the key of its lock group " ++ quoted g ++ "; lead the key with the lock group's key"
+formatRefusalKind (NotStratified cyc) =
+  "these relations depend on each other through negation, so no stratification exists: " ++ joinWith " -> " (map qual (neToList cyc))
+    ++ "; break the cycle through the antijoin"
+formatRefusalKind (NotExactlyOne q) =
+  qual q ++ " is declared to yield exactly one row, which the engine cannot prove; declare it to yield many, or key the read"
+formatRefusalKind (EmptyGroup q) =
+  qual q ++ " aggregates a group the engine cannot prove non-empty"
+formatRefusalKind (TwoMembersOneKey r) = "two members of this write write " ++ qual r ++ " by its key; make them one"
+formatRefusalKind (NotRobust ws) =
+  "these writes are not robust against READ COMMITTED (a dangerous cycle in their summary graph): " ++ joinWith ", " (map qual (neToList ws))
+    ++ "; put their relations in one lock group"
+formatRefusalKind (AccessRefused role program reason) = decl program ++ " of " ++ decl role ++ " " ++ accessText reason
+formatRefusalKind (ClaimNotDeclared c claim) = "the claims " ++ quoted c ++ " hold no claim " ++ quoted claim ++ "; declare it in " ++ quoted c
+formatRefusalKind (EndpointPathTwice p) = "two endpoints are at the path " ++ quoted p ++ "; give each its own path"
+formatRefusalKind (EndpointProgramOutsidePrincipal e pr p) =
+  decl e ++ " calls " ++ decl p ++ ", which its principal " ++ decl pr ++ " does not name; name it in the principal's reads or updates, or call another"
+formatRefusalKind (EndpointPrincipalNotInLogin e pr l) =
+  decl e ++ " answers for " ++ decl pr ++ ", which its login role " ++ decl l ++ " does not hold; grant the principal to the login, or use one it holds"
+formatRefusalKind (FlowRefused flow r) = "the flow " ++ quoted flow ++ ": " ++ flowText r
+formatRefusalKind (DropNotAuthorized r WholeRelation) =
+  "the next snapshot loses " ++ qual r ++ "; name it with --drop to drop it"
+formatRefusalKind (DropNotAuthorized r (Attribute a)) =
+  "the next snapshot loses the attribute " ++ quoted a ++ " of " ++ qual r ++ "; name it with --drop to drop it"
+formatRefusalKind (RenameUnused from to) = "--rename " ++ from ++ "=" ++ to ++ " names no rename of this migration; drop the flag"
+formatRefusalKind (DropUnused n) = "--drop " ++ n ++ " names nothing this migration drops; drop the flag"
+formatRefusalKind (FillUnused c) = "--fill " ++ c ++ " names no attribute this migration adds; drop the flag"
+formatRefusalKind (AttributeNeedsFill r a) =
+  "the attribute " ++ quoted a ++ " added to " ++ qual r ++ " needs a value for the rows it holds: give it a constant, a computed value, or --fill"
+formatRefusalKind (AuthorizationNameTwice m n) = quoted n ++ " is given twice among the " ++ m ++ "; give it once"
+formatRefusalKind (AuthorizationConflict n) = quoted n ++ " is both renamed and dropped or filled; give it one of them"
+formatRefusalKind (RenameToItself n) = "--rename renames " ++ quoted n ++ " to itself; drop it"
+formatRefusalKind (AuthorizationMalformed d) = "this authorization is malformed: " ++ d
+formatRefusalKind (FillNotScalar c) = "--fill " ++ c ++ " gives an object or an array; a fill is one string, integer or boolean"
+formatRefusalKind (RenameAcrossClasses from to) = "--rename " ++ from ++ "=" ++ to ++ " renames across classes (a relation and an attribute); rename within one class"
+formatRefusalKind (ChangeNotOnline r a change) =
+  "changing " ++ quoted a ++ " of " ++ qual r ++ " (" ++ change ++ ") rewrites the table under ACCESS EXCLUSIVE; add a new attribute and fill it instead"
+
+||| A refusal's message.
+public export
+formatRefusal : Refusal -> String
+formatRefusal r = formatRefusalKind (kind r)
+
+||| An internal compiler error's message.
+public export
+formatIce : Ice -> String
+formatIce (MkIce m) = "internal compiler error: " ++ m
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A policy's conditions, as the access check prints them.
 public export
 conditions : NonEmpty String -> Doc
@@ -173,7 +562,19 @@ accessDoc (ConflictSelectUnsafe con SelectOutsideLockGroup) = "reads the conflic
 accessDoc (AppToolWrites tool) =
   "writes, and " <+> declDoc tool <+> " lets its apps call it, but its apps may call only reads; declare apps " <+> quoted "readsAndWrites" <+> ", or drop the tool from the apps"
 accessDoc (ParameterOfScope ref param) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  "takes the parameter " <+> quoted param <+> ", which reaches " <+> qual ref <+> ", a refinement its principal is scoped by; take the value from the claim (directly, or joined through the scope's mapping), never from the caller"
+=======
   "takes the parameter " <+> quoted param.text <+> ", which reaches " <+> qual ref <+> ", a refinement its principal is scoped by; take the value from the claim (directly, or joined through the scope's mapping), never from the caller"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  "takes the parameter " <+> quoted param.text <+> ", which reaches " <+> qual ref <+> ", a refinement its principal is scoped by; take the value from the claim (directly, or joined through the scope's mapping), never from the caller"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  "takes the parameter " <+> quoted param.text <+> ", which reaches " <+> qual ref <+> ", a refinement its principal is scoped by; take the value from the claim (directly, or joined through the scope's mapping), never from the caller"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A payload attribute's role, as a message names it.
 roleDoc : PayloadRole -> Doc
@@ -283,6 +684,14 @@ boundQueryDoc (RowsOfAnotherHeading p) = "has its relation parameter " <+> named
 boundQueryDoc (ArgumentOfAnotherType p) = "has its parameter " <+> named p <+> " bound to a term of another type"
 boundQueryDoc (ArgumentReadsItsAtom p) = "has its parameter " <+> named p <+> " bound to a term reading the atom that binds it (any atom of its rule, where the query aggregates, orders or takes), or a parent's attribute"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A positioned page's refusal, after "this positioned page".
 public export
 positionedDoc : PositionedFault -> Doc
@@ -291,6 +700,13 @@ positionedDoc PositionedJoin = "reads two relations or more; page a stored relat
 positionedDoc PositionedOverComputed = "reads a derived relation that is not stored, so no table holds its rows for a rank index to count"
 positionedDoc PositionedOrderOffRelation = "is ordered by other than one direction of its relation's columns"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 keyedUseDoc : KeyedUse -> Doc
 keyedUseDoc Awaited = " awaits "
 keyedUseDoc FoundedOn = " is founded on "
@@ -555,6 +971,14 @@ familyDoc f (FoldStartNotIdentity a) =
   "the accumulator " <+> quoted a.text <+> " of the fold " <+> qual f <+> " does not start at its monoid's identity on its type"
 familyDoc f FoldRunningOverCounted =
   "the fold " <+> qual f <+> " names a running (before, after) pair over a counted family, whose members have no order to run in; name its value alone"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 familyDoc f (DenseSequenceMiswritten a) =
   "the dense sequence " <+> qual f <+> " numbers by " <+> quoted a.text
     <+> ", which is neither a natural nor a refinement over natural its caller writes: a dense sequence its caller writes holds each number above 0 with its predecessor, the number less one"
@@ -567,6 +991,13 @@ familyDoc f HierarchyNotKeyedByRoot =
   "the hierarchy " <+> qual f <+> "'s relation is not keyed by its root's attributes and one more, the start each row is numbered by: a root at start 0, every other row after its parent"
 familyDoc f HierarchySlotsMiswritten =
   "the hierarchy " <+> qual f <+> "'s slots are not its: its start, parent and position naturals its caller writes, its count a natural written as accumulated from 0"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Which literal is invalid, as its message names it.
 public export
@@ -683,8 +1114,21 @@ unimplementedDoc SnapshotBodyOfImport = "a snapshot body reading an imported rel
 unimplementedDoc OwnRowsOutsideRecursion = "the relation's own rows outside a recursive body"
 unimplementedDoc (ScalarFunctionAsRows fn) = "the scalar function " <+> Quote (QName fn.text) <+> " read as rows"
 unimplementedDoc DenseSequenceOverDerivedOrImported = "a dense sequence over a derived or imported relation"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
 unimplementedDoc HierarchyOverOtherThanInsertOnly = "a hierarchy over a mutable, derived or imported relation"
 unimplementedDoc HierarchyPositionWritten = "a hierarchy owning its positions"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+unimplementedDoc HierarchyOverOtherThanInsertOnly = "a hierarchy over a mutable, derived or imported relation"
+unimplementedDoc HierarchyPositionWritten = "a hierarchy owning its positions"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+unimplementedDoc HierarchyOverOtherThanInsertOnly = "a hierarchy over a mutable, derived or imported relation"
+unimplementedDoc HierarchyPositionWritten = "a hierarchy owning its positions"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 unimplementedDoc DenialConstraintDeclared = "denial constraint"
 unimplementedDoc ConstraintOtherThanKeyOrInclusion = "a constraint other than a key or an inclusion dependency"
 unimplementedDoc SetWiseOverlapTerm = "an overlap term of a set-wise inclusion"
@@ -707,6 +1151,16 @@ unimplementedDoc KeyOverNestedRefinement = "a key over a refinement type over a 
 unimplementedDoc KeyOverVector = "a key over a vector"
 unimplementedDoc KeyOverUnboundedBytea = "a key over a bytea of no byte bound"
 unimplementedDoc KeyOverSearchDocument = "a key over a text search document"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+unimplementedDoc KeyOverSum = "a key over a sum type"
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 unimplementedDoc KeyOverSet = "a key over a set"
 unimplementedDoc KeyOverUnfixedRange = "a key over a range of no fixed-width endpoint"
 unimplementedDoc InferredHeadOverBody = "a head attribute whose type is inferred over a body other than rules (a recursive rule, values, a nested relation), or over an atom of a let's, a call's, a sum arm's or an added relation's rows: state its type"
@@ -787,7 +1241,19 @@ unimplementedDoc PlanChildBelowTop = "planning a nested child that reads its par
 unimplementedDoc PlanChildReadsAncestor = "planning a nested child that reads a row above its parent"
 unimplementedDoc PlanPagedRead = "planning a paged read"
 unimplementedDoc PlanBidirectionalPage = "planning a bidirectional page"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+unimplementedDoc PlanPositionedPage = "planning a positioned page"
+=======
 unimplementedDoc PositionedPageOverWrites = "a positioned page over a base relation a write program changes (its rank index kept by the write function)"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+unimplementedDoc PositionedPageOverWrites = "a positioned page over a base relation a write program changes (its rank index kept by the write function)"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+unimplementedDoc PositionedPageOverWrites = "a positioned page over a base relation a write program changes (its rank index kept by the write function)"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 unimplementedDoc PageOfAtMostOneRow = "a page of a read of at most one row"
 unimplementedDoc PageOrderOfNoColumn = "a page whose order is no column of its relations"
 unimplementedDoc PageOrderAcrossRelations = "a page whose order spans two relations, two directions or a computed column"
@@ -813,8 +1279,22 @@ unimplementedDoc SplitReadBeyondSemijoin = "a split read other than a single par
 unimplementedDoc GuardWithoutSourceLock = "a guard without its source lock before the first read"
 unimplementedDoc ProbeSelectedDerivedSide = "planning a commit-time probe of a set-wise check whose derived side is selected"
 unimplementedDoc ProbeUnfusedDerivedArrivals = "planning a commit-time probe of a derived relation whose arrivals no one match region holds"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a derived parent whose definition is no union of arms each one table's rows"
+=======
 unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a derived parent an arm of whose definition, bound by an arrival, has an order and limit, a recursion, a lateral join or an aggregation not over one match region"
 unimplementedDoc (ProbeGroupKeyUnbound q cs) = "planning a commit-time probe of " <+> qual q <+> " through an aggregation its probe binds by only part of its group key: no pair binds " <+> quotedNames (neMap attrNameText cs)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a derived parent an arm of whose definition, bound by an arrival, has an order and limit, a recursion, a lateral join or an aggregation not over one match region"
+unimplementedDoc (ProbeGroupKeyUnbound q cs) = "planning a commit-time probe of " <+> qual q <+> " through an aggregation its probe binds by only part of its group key: no pair binds " <+> quotedNames (neMap attrNameText cs)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+unimplementedDoc ProbeJoinedDerivedParent = "planning a commit-time probe of a derived parent an arm of whose definition, bound by an arrival, has an order and limit, a recursion, a lateral join or an aggregation not over one match region"
+unimplementedDoc (ProbeGroupKeyUnbound q cs) = "planning a commit-time probe of " <+> qual q <+> " through an aggregation its probe binds by only part of its group key: no pair binds " <+> quotedNames (neMap attrNameText cs)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 unimplementedDoc ProbeDerivedRowsOtherwise = "planning a probe of the rows a write removes from a derived parent, or adds to a derived child otherwise than by an insert"
 unimplementedDoc ProbeDerivedGainsOtherwise = "planning a probe of the rows a derived relation gains otherwise than by an insert"
 unimplementedDoc ProbeDerivedKeyArm = "planning a commit-time probe of a derived relation's key over an arm no one match region holds"
@@ -827,8 +1307,6 @@ unimplementedDoc FoldOverDerivedOrImported = "a fold over a derived or imported 
 unimplementedDoc FoldRunningPairAppended = "a fold's running (before, after) pair on an appended member"
 unimplementedDoc SequenceDrawingPositions = "a sequence drawing its positions"
 unimplementedDoc PutIntoSequenceMembers = "a put into a sequence's members"
-unimplementedDoc PutBesideUniqueIndex = "a put into a relation holding a unique index beside its primary key"
-unimplementedDoc UpdateBesideUniqueIndex = "an update setting a column of a unique index beside its relation's key"
 unimplementedDoc RemovingSequenceMember = "a removal of a sequence's member"
 unimplementedDoc ChangingValuedFoldMember = "a removal or an update of a member whose value a fold reads"
 unimplementedDoc GuardedChangeFromStoredRows = "a guarded change written from stored rows"
@@ -858,6 +1336,16 @@ unimplementedDoc (LoginPrincipalServesNothing l p) = "the login " <+> Quote (QNa
 unimplementedDoc (ClaimOfNonScalarType k cs f) = "a claim of " <+> nonScalarDoc k <+> " type (" <+> Quote (QName (cs ++ "." ++ f)) <+> ")"
 unimplementedDoc (CopiedNonScalar k c) = "a COPY of the " <+> nonScalarDoc k <+> " column " <+> Quote (QName c)
 unimplementedDoc FirstWriterWinsReadBack = "a first-writer-wins insert's read-back"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+unimplementedDoc FoundingKeyUnbound = "a write-once group's member written at a key no parameter, claim or input field gives"
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 unimplementedDoc ArrayColumnReadBack = "a read-back column of an array type"
 unimplementedDoc WriteOverParameterLimit = "a write of more than 100 parameters"
 unimplementedDoc LoadServedByRoute = "a load served by an HTTP route"
@@ -910,6 +1398,17 @@ unimplementedDoc (StatementOutsideTransaction (OpLeavesNotValid k)) =
 unimplementedDoc (DenSeatFieldUnheld r n) =
   "den root " <+> Quote (QName r.text) <+> "'s exclusive seat over " <+> Quote (QName n.text)
     <+> ", a field its request does not hold (a derived root's seat reads its key fields)"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+unimplementedDoc (DenIdleAtAdmission r) =
+  "den root " <+> Quote (QName r.text) <+> "'s idle precondition at admission"
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 unimplementedDoc (DenRetryOnce k) =
   "den kind " <+> Quote (QName k.text) <+> "'s retry once while it fails with a value or finishes an exclusive root (its once end would owe a typed failure or a seat's release)"
 unimplementedDoc (DenWaitsOnce k) =
@@ -933,8 +1432,11 @@ unimplementedDoc (DenSequenceBinding k f) =
     <+> " bound by other than a whole sequence of its spawning site, or a sequence bound to a field that is not one"
 unimplementedDoc (DenInputTaggedField k f) =
   "den kind " <+> Quote (QName k.text) <+> "'s input tagged field " <+> Quote (QName f.text)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 unimplementedDoc (DenCommitThroughLoad k u) =
   "den kind " <+> Quote (QName k.text) <+> "'s commit through the load " <+> Quote (QName u.text)
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 unimplementedDoc (DenCommitStrata k u) =
   "den kind " <+> Quote (QName k.text) <+> "'s commit through " <+> Quote (QName u.text) <+> ", a program of strata or lets"
 unimplementedDoc (DenCommitChangeReadsNoParameter k u r q) =
@@ -1206,7 +1708,19 @@ refusalDoc (BranchesMayOverlap r i j) =
     <+> " may write one key in one call: give one a semijoin and the other an antijoin of one source under one binding, each over parameters, claims or literals"
 refusalDoc (ExpectedConflictRefused c ExpectedTwice) = "the expected conflict " <+> qual c <+> " is named twice; name it once"
 refusalDoc (ExpectedConflictRefused c NoConflict) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+  "the expected conflict " <+> qual c <+> " is no key or inclusion, so no write meets it as a conflict; expect a key or an inclusion"
+=======
   "the expected conflict " <+> qual c <+> " is no unique key: a write answers only a key's unique violation as an arm, rolled back whole; expect a key, or let this constraint refuse"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  "the expected conflict " <+> qual c <+> " is no unique key: a write answers only a key's unique violation as an arm, rolled back whole; expect a key, or let this constraint refuse"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  "the expected conflict " <+> qual c <+> " is no unique key: a write answers only a key's unique violation as an arm, rolled back whole; expect a key, or let this constraint refuse"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 refusalDoc (ExpectedConflictRefused c NoChangeMeets) =
   "no change of this program writes where " <+> qual c <+> " can be met; drop its expected entry"
 refusalDoc (ExpectedConflictRefused c (ArmOverlaps arm other j)) =
@@ -1269,7 +1783,18 @@ refusalDoc (MutableUnderWriteOnceGroup r g) =
   qual r <+> " is mutable under the write-once lock group " <+> qual g <+> ", whose first insert of a key is its only one; declare it insert-only"
 refusalDoc (ErasureRefused f) = erasureDoc f
 refusalDoc (BoundQueryRefused q f) = "the bound query " <+> named q <+> " " <+> boundQueryDoc f
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
 refusalDoc (PositionedUnbounded f) = "this positioned page " <+> positionedDoc f <+> ": a position is read in O(log n + k) only from a rank index of one stored relation's rows within its equalities"
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+refusalDoc (PositionedUnbounded f) = "this positioned page " <+> positionedDoc f <+> ": a position is read in O(log n + k) only from a rank index of one stored relation's rows within its equalities"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+refusalDoc (PositionedUnbounded f) = "this positioned page " <+> positionedDoc f <+> ": a position is read in O(log n + k) only from a rank index of one stored relation's rows within its equalities"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 refusalDoc (PsqlReadClaimBound p r c field) =
   declDoc p <+> " reads " <+> qual r <+> " bound to the claim " <+> quoted (c.name ++ "." ++ userNameText field)
     <+> ", and a psql login holds no verified claim, so no psql entry reads it; give the psql login a principal that reads whole relations"
@@ -1359,3 +1884,13 @@ refusalDoc (RenameAcrossRelations r a s b _) =
 public export
 refusalMessage : Refusal -> Doc
 refusalMessage r = refusalDoc (kind r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

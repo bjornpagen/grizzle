@@ -7,8 +7,22 @@
  * The census is a ratchet while the refactor lanes cut the sites: each module holds exactly the String-typed positions
  * and raw-Nat id aliases its bounds state. A count that rises fails, so no site can be added anywhere; a count that
  * falls fails too until its bound is lowered in the same commit, so every cut is recorded where it lands. A bound naming
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+ * no module of the compiler fails, so the table never outlives the modules it holds.
+=======
  * no module of the compiler fails, so the table never outlives the modules it holds. A failure names, beside its own
  * module's sites, every module whose census differs from its bounds, so one run shows the whole burn-down.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+ * no module of the compiler fails, so the table never outlives the modules it holds. A failure names, beside its own
+ * module's sites, every module whose census differs from its bounds, so one run shows the whole burn-down.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ * no module of the compiler fails, so the table never outlives the modules it holds. A failure names, beside its own
+ * module's sites, every module whose census differs from its bounds, so one run shows the whole burn-down.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  *
  * Oracle: the specification, the census, read over each module's code as Idris's lexer reads it.
  */
@@ -18,7 +32,18 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { boundedModules } from "#test/unit/dev/string-bound.dictionary.ts"
 import {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
 	boundedModulesItems,
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+	boundedModulesItems,
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	boundedModulesItems,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	compilerModulesItems,
 	moduleText,
 	natIdAliasBounds,
@@ -31,6 +56,47 @@ import {
 /** A site, by its module, its line and its code. */
 const showSite = (site: Site): string => `${site.file}:${site.line}: ${site.code}`
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+/** The census of one measure over one module: its sites, exactly its bound. */
+const holdsItsBound =
+	(
+		what: string,
+		bounds: ReadonlyMap<string, number>,
+		sitesIn: (file: string, text: string) => ReadonlyArray<Site>
+	) =>
+	(checkout: string, file: string) =>
+		Effect.gen(function* () {
+			const bound = bounds.get(file) ?? 0
+			assert.ok(
+				Arr.contains(compilerModulesItems, file),
+				`${file} has a bound of ${bound} ${what}, but is no module of the compiler: its entry goes`
+			)
+			const text = yield* moduleText(checkout, file)
+			const sites = sitesIn(file, text)
+			assert.ok(
+				sites.length <= bound,
+				`${file} holds ${sites.length} ${what}, past its bound of ${bound}:\n${Arr.join(Arr.map(sites, showSite), "\n")}`
+			)
+			assert.ok(
+				sites.length >= bound,
+				`${file} holds ${sites.length} ${what}, under its bound of ${bound}: lower its bound to ${sites.length} in this commit`
+			)
+		})
+
+const stringPositions = holdsItsBound(
+	"String-typed positions",
+	stringPositionBounds,
+	stringPositionsIn
+)
+
+const natIdAliases = holdsItsBound("raw-Nat id aliases", natIdAliasBounds, natIdAliasesIn)
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** One measure: what it counts, each module's bound, and its census of a module's text. */
 interface Measure {
 	readonly what: string
@@ -101,6 +167,13 @@ const holdsItsBound = ({ what, bounds, sitesIn }: Measure, checkout: string, fil
 			`${file} holds ${sites.length} ${what}, under its bound of ${bound}: lower its bound to ${sites.length} in this commit\n${every}`
 		)
 	})
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export const everyCompilerModuleHoldsExactlyItsStringBound = property.exhaust(boundedModules, {
 	box: "every Idris module of the compiler's packages, and every module a bound names, each read whole",
@@ -109,9 +182,26 @@ export const everyCompilerModuleHoldsExactlyItsStringBound = property.exhaust(bo
 	check: (resources) => (file) =>
 		Effect.gen(function* () {
 			const checkout = yield* resources.checkout
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+			yield* stringPositions(checkout, file)
+			yield* natIdAliases(checkout, file)
+=======
 			for (const m of measures) {
 				yield* holdsItsBound(m, checkout, file)
 			}
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			for (const m of measures) {
+				yield* holdsItsBound(m, checkout, file)
+			}
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			for (const m of measures) {
+				yield* holdsItsBound(m, checkout, file)
+			}
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		}),
 	oracle: {
 		kind: "specification",

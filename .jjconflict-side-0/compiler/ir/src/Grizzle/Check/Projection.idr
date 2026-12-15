@@ -19,6 +19,14 @@ data Difference
   = MissingColumn String
   | ChangedType String TypeSpelling TypeSpelling
   | ChangedKeys
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+  | OtherPublication
+  | WrongRecipient
+
+-- Resolve each key by name in its own heading. Inserting a column before a key changes ordinals, never the key.
+refKeyNames : PublishedRef -> Lookup (List (List String))
+refKeyNames (MkPublishedRef _ h ks) =
+=======
   | ChangedDefinition
   | WrongRecipient
 
@@ -26,6 +34,7 @@ data Difference
 export
 keyNames : PublishedRelation -> Lookup (List (List String))
 keyNames (Publish _ _ _ (MkPublishedRef _ h ks)) =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   collect names (neToList ks)
   where
     collect : (a -> Lookup b) -> List a -> Lookup (List b)
@@ -75,20 +84,77 @@ keys (Found req) (Found ks) = case All.all (\k => isElem k ks) req of
   No _ => Differs ChangedKeys
 keys _ _ = Differs ChangedKeys
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+||| An offer's keys resolved by name in its heading.
+export
+keyNames : PublishedRelation -> Lookup (List (List String))
+keyNames (Publish _ _ _ ref) = refKeyNames ref
+
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 relationOf : PublishedRelation -> QualName
 relationOf (Publish _ _ _ ref) = ref.refName
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+||| The publication a read names.
+export
+readRelation : PublishedRead -> QualName
+readRelation (ReadOf _ _ ref) = ref.refName
+
+headingOf : PublishedRelation -> List PublishedColumn
+headingOf (Publish _ _ _ ref) = ref.refColumns
+
+readHeading : PublishedRead -> List PublishedColumn
+readHeading (ReadOf _ _ ref) = ref.refColumns
+
+readKeyNames : PublishedRead -> Lookup (List (List String))
+readKeyNames (ReadOf _ _ ref) = refKeyNames ref
+=======
 headingOf : PublishedRelation -> List PublishedColumn
 headingOf (Publish _ _ _ ref) = ref.refColumns
 
 definitionOf : PublishedRelation -> Digest
 definitionOf (Publish _ _ d _) = d
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 publishedTo : PublishedRelation -> (RootName, UserName)
 publishedTo (Publish r p _ _) = (r, p)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+||| The consumer root and principal a read is made for.
+public export
+readBy : PublishedRead -> (RootName, UserName)
+readBy (ReadOf r p _) = (r, p)
+
+||| A read is served by an offer: the offer is made to the read's consumer principal, under the publication the read names,
+||| and it holds every column the read reads at its exact domain, in its order, and every key the read binds. The offer's
+||| definition digest is no part of it: whatever else the publication changes, a read it still serves is the same read.
+export
+data Projection : PublishedRead -> PublishedRelation -> Type where
+  Projects : (0 recipient : readBy req = publishedTo pub) ->
+             (0 name : readRelation req = relationOf pub) ->
+             (0 attrs : Columns (readHeading req) (headingOf pub)) ->
+             (0 unique : Keys (readKeyNames req) (keyNames pub)) -> Projection req pub
+
+export
+project : (req : PublishedRead) -> (pub : PublishedRelation) -> Match Difference (Projection req pub)
+project req pub = case decEq (readBy req) (publishedTo pub) of
+  No _ => Differs WrongRecipient
+  Yes grant => case decEq (readRelation req) (relationOf pub) of
+    No _ => Differs OtherPublication
+    Yes n => case columns (readHeading req) (headingOf pub) of
+      Differs e => Differs e
+      Fits attrs => case keys (readKeyNames req) (keyNames pub) of
+        Differs e => Differs e
+        Fits ks => Fits (Projects grant n attrs ks)
+
+||| Two reads are one read: the same consumer principal, publication, columns at their pins, and keys.
+export
+Eq PublishedRead where
+  ReadOf r a (MkPublishedRef q h ks) == ReadOf s b (MkPublishedRef p i ls) = r == s && a == b && q == p && h == i && ks == ls
+=======
 export
 data Projection : PublishedRelation -> PublishedRelation -> Type where
   Projects : (0 recipient : publishedTo req = publishedTo pub) ->
@@ -110,3 +176,4 @@ project req pub = case decEq (publishedTo req) (publishedTo pub) of
         Fits attrs => case keys (keyNames req) (keyNames pub) of
           Differs e => Differs e
           Fits ks => Fits (Projects grant n d attrs ks)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

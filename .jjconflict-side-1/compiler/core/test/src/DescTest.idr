@@ -15,8 +15,26 @@
 module DescTest
 
 import Data.List
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 import Data.Fin
 import Data.Vect
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Data.Fin
+import Data.Vect
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Data.Fin
+import Data.Vect
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Data.Fin
+import Data.Vect
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.String
 import System
 import System.File
@@ -28,8 +46,26 @@ import Grizzle.Base.Bytes
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
 import Grizzle.Desc.Decode
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 import Grizzle.Desc.Located
 import Grizzle.Encoding.Sha256
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+import Grizzle.Desc.Located
+import Grizzle.Encoding.Sha256
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+import Grizzle.Desc.Located
+import Grizzle.Encoding.Sha256
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Desc.Located
+import Grizzle.Encoding.Sha256
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -49,16 +85,52 @@ mapNE f (MkNonEmpty x xs) = MkNonEmpty (f x) (map f xs)
 
 rType : TypeDesc -> TypeDesc
 rType (TypeText ps b) = TypeText (reverse ps) b
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 rType (TypePattern fs) = TypePattern (reverse fs)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+rType (TypePattern fs) = TypePattern (reverse fs)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+rType (TypePattern fs) = TypePattern (reverse fs)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+rType (TypePattern fs) = TypePattern (reverse fs)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 rType (TypeRange e) = TypeRange (rType e)
 rType (TypeEnum n (SubsetSome vs)) = TypeEnum n (SubsetSome (revNE vs))
 rType t = t
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A claims shape with each arm's attribute set reversed (the arms a sequence, kept).
 rShape : ClaimsShapeDesc -> ClaimsShapeDesc
 rShape ClaimsProduct = ClaimsProduct
 rShape (ClaimsSum xs) = ClaimsSum (mapNE (\a => MkClaimArm a.name (revNE a.attributes)) xs)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 rAttr : AttributeDesc -> AttributeDesc
 rAttr a = MkAttribute a.name (rType a.type)
 
@@ -109,7 +181,23 @@ mutual
   rArms (a :: as) = rArm a :: rArms as
 
   rSource : SourceDesc -> SourceDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  rSource (SourceQuery n bs) = SourceQuery n (reverse (rArgs bs))
+=======
   rSource (SourceQuery n bs rs) = SourceQuery n (reverse (rArgs bs)) (reverse rs)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  rSource (SourceQuery n bs rs) = SourceQuery n (reverse (rArgs bs)) (reverse rs)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  rSource (SourceQuery n bs rs) = SourceQuery n (reverse (rArgs bs)) (reverse rs)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  rSource (SourceQuery n bs rs) = SourceQuery n (reverse (rArgs bs)) (reverse rs)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   rSource (SourceCall f as) = SourceCall f (reverse (rArgs as))
   rSource s = s
 
@@ -130,6 +218,18 @@ rRule r =
 
 rRel : RelationExprDesc -> RelationExprDesc
 rRel (RelRules rs) = RelRules (revNE (mapNE rRule rs))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+rRel (RelValues h ts) = RelValues (revNE (mapNE rAttr h)) (reverse (map (\t => reverse (map rValue t)) ts))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 rRel (RelValues h ok ts) = let h' = revNE (mapNE rAttr h) in case relValues h' (reverse (rows h' ts)) of
     IsValues r => r
     -- a heading given in reverse is sorted back by relValues: a refusal leaves the tuples out, so the texts differ
@@ -140,6 +240,16 @@ rRel (RelValues h ok ts) = let h' = revNE (mapNE rAttr h) in case relValues h' (
     rows h' (t :: rest) = case exactVect (neLength h') (reverse (map rValue (vectList t))) of
       Found v => v :: rows h' rest
       Missing => rows h' rest
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 rRel (RelRecursive h b i) = RelRecursive (revNE (mapNE rAttr h)) (revNE (mapNE rRule b)) (revNE (mapNE rRule i))
 rRel (RelNest i n c ch) = RelNest (rRel i) n c (rRel ch)
 rRel (RelOrder i by) = RelOrder (rRel i) by
@@ -153,6 +263,19 @@ rParam p = MkParam p.name (pt p.type)
     pt : ParamTypeDesc -> ParamTypeDesc
     pt (ParamScalar t) = ParamScalar (rType t)
     pt (ParamRelation h) = ParamRelation (revNE (mapNE rAttr h))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    pt ParamPattern = ParamPattern
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 rSide : SideDesc -> SideDesc
 rSide s = MkSide s.relation s.terms (reverse (rExprs s.whereConjuncts))
@@ -165,6 +288,23 @@ rConstraint c = MkConstraint c.name c.disclosure (rule c.rule)
     rule (RuleInclusion f t) = RuleInclusion (rSide f) (rSide t)
     rule (RuleTuple r p) = RuleTuple r (rExpr p)
     rule (RuleDenial v) = RuleDenial (rRel v)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    rule (RuleSequence m s) = RuleSequence (rSide m) s
+    rule (RuleHierarchy m s r) = RuleHierarchy (rSide m) s r
+    rule r = r
+
+rRelation : RelationDesc -> RelationDesc
+rRelation r = MkRelation r.name r.key (def r.definition)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     rule (RuleSequence m s w) = RuleSequence (rSide m) s w
     rule (RuleHierarchy m s r w) = RuleHierarchy (rSide m) s r w
     rule (RuleFold f m s e) = RuleFold f m (rSide s) (rSide e)
@@ -173,31 +313,119 @@ rConstraint c = MkConstraint c.name c.disclosure (rule c.rule)
 
 rRelation : RelationDesc -> RelationDesc
 rRelation r = MkRelation r.name (def r.definition)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     writing : WritingDesc -> WritingDesc
     writing (WritingComputed e) = WritingComputed (rExpr e)
     writing w = w
     def : DefinitionDesc -> DefinitionDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    def (DefinitionBase m as) = DefinitionBase m (revNE (mapNE (\a => MkBaseAttribute a.name (rType a.type) (writing a.writing)) as))
+    def (DefinitionDerived h b) = DefinitionDerived (revNE (mapNE rAttr h)) (rRel b)
+=======
     def (DefinitionBase k m as) = DefinitionBase k m (revNE (mapNE (\a => MkBaseAttribute a.name (rType a.type) (writing a.writing)) as))
     def (DefinitionDerived k h b g) = DefinitionDerived k (revNE (mapNE rAttr h)) (rRel b) (reverse g)
     def (DefinitionImported k s h) = DefinitionImported k s (revNE (mapNE rAttr h))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    def (DefinitionBase k m as) = DefinitionBase k m (revNE (mapNE (\a => MkBaseAttribute a.name (rType a.type) (writing a.writing)) as))
+    def (DefinitionDerived k h b g) = DefinitionDerived k (revNE (mapNE rAttr h)) (rRel b) (reverse g)
+    def (DefinitionImported k s h) = DefinitionImported k s (revNE (mapNE rAttr h))
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    def (DefinitionBase k m as) = DefinitionBase k m (revNE (mapNE (\a => MkBaseAttribute a.name (rType a.type) (writing a.writing)) as))
+    def (DefinitionDerived k h b g) = DefinitionDerived k (revNE (mapNE rAttr h)) (rRel b) (reverse g)
+    def (DefinitionImported k s h) = DefinitionImported k s (revNE (mapNE rAttr h))
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    def (DefinitionBase k m as) = DefinitionBase k m (revNE (mapNE (\a => MkBaseAttribute a.name (rType a.type) (writing a.writing)) as))
+    def (DefinitionDerived k h b g) = DefinitionDerived k (revNE (mapNE rAttr h)) (rRel b) (reverse g)
+    def (DefinitionImported k s h) = DefinitionImported k s (revNE (mapNE rAttr h))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 rTuples : PolicyTuplesDesc -> PolicyTuplesDesc
 rTuples (PolicyWhere p) = PolicyWhere (rExpr p)
 rTuples t = t
 
 rPolicy : PolicyDesc -> PolicyDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+rPolicy p = MkPolicy p.principal p.relation (rule p.rule)
+  where
+    rule : PolicyRuleDesc -> PolicyRuleDesc
+    rule (RuleRead as u) = RuleRead (revNE as) (rTuples u)
+    rule (RuleInsert c) = RuleInsert (rTuples c)
+    rule (RuleUpdate as u c) = RuleUpdate (revNE as) (rTuples u) (rTuples c)
+    rule (RuleDelete u) = RuleDelete (rTuples u)
+
+rUpdate : UpdateProgramDesc -> UpdateProgramDesc
+rUpdate u =
+  MkUpdateProgram u.name u.mode (reverse (map rParam u.params)) (revNE (mapNE change u.changes))
+                  (reverse (map (\r => MkReadBack r.name (rRel r.body)) u.reads)) (reverse u.expected)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 rPolicy p = MkPolicy p.principal p.relation (rTuples p.rows)
 
 rUpdate : UpdateProgramDesc -> UpdateProgramDesc
 rUpdate u =
   MkUpdateProgram u.name u.mode (reverse (map rParam u.params)) (mapNE stratum u.strata)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+                  (reverse (map (\r => MkReadBack r.name (rRel r.body)) u.reads)) (reverse u.expected) (reverse u.gates) (reverse u.scans)
+                  (map (\a => MkOutcomeArm a.arm (rRel a.body)) u.outcome)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
                   (reverse (map (\r => MkReadBack r.name (rRel r.body)) u.reads)) (reverse u.expected) (reverse u.gates)
                   (map (\a => MkOutcomeArm a.arm (rRel a.body)) u.outcome)
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+                  (reverse (map (\r => MkReadBack r.name (rRel r.body)) u.reads)) (reverse u.expected) (reverse u.gates)
+                  (map (\a => MkOutcomeArm a.arm (rRel a.body)) u.outcome)
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                  (reverse (map (\r => MkReadBack r.name (rRel r.body)) u.reads)) (reverse u.expected) (reverse u.gates)
+                  (map (\a => MkOutcomeArm a.arm (rRel a.body)) u.outcome)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     tuples : TuplesDesc -> TuplesDesc
     tuples (TuplesExpr b) = TuplesExpr (rRel b)
     tuples t = t
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    change : ChangeDesc -> ChangeDesc
+    change c = MkChange c.op c.relation (tuples c.tuples) (reverse (rExprs c.guards))
+
+rEndpoint : EndpointDesc -> EndpointDesc
+rEndpoint (EndpointMcp n t l p d a ts rs) = EndpointMcp n t l p d a (revNE ts) (reverse (map res rs))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     branch : BranchDesc -> BranchDesc
     branch b = MkBranchDesc (tuples b.tuples) (reverse (rExprs b.guards))
     change : ChangeDesc -> ChangeDesc
@@ -207,6 +435,16 @@ rUpdate u =
 
 rEndpoint : EndpointDesc -> EndpointDesc
 rEndpoint (EndpointMcp n t d a ts qs rs) = EndpointMcp n t d a (revNE ts) (reverse qs) (reverse (map res rs))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     res : McpResourceDesc -> McpResourceDesc
     res (ResourceApp n' h c b) = ResourceApp n' h (MkCsp (reverse c.connect) (reverse c.resource) (reverse c.frame) (reverse c.baseUri)) b
@@ -252,8 +490,27 @@ rFlow f =
          (reverse f.pauseHandles)
   where
     task : TaskDesc -> TaskDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    task t = MkTask t.name (rPayload t.input) (rPayload t.output) t.error (reverse t.reads) (reverse t.awaits) t.uses
+=======
     task t = MkTask t.name (rPayload t.input) (rPayload t.output) t.error (reverse (map (\r => { rows $= reverse } r) t.reads))
                     (reverse t.awaits) (reverse t.founded) t.uses
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    task t = MkTask t.name (rPayload t.input) (rPayload t.output) t.error (reverse (map (\r => { rows $= reverse } r) t.reads))
+                    (reverse t.awaits) (reverse t.founded) t.uses
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    task t = MkTask t.name (rPayload t.input) (rPayload t.output) t.error (reverse (map (\r => { rows $= reverse } r) t.reads))
+                    (reverse t.awaits) (reverse t.founded) t.uses
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    task t = MkTask t.name (rPayload t.input) (rPayload t.output) t.error (reverse (map (\r => { rows $= reverse } r) t.reads))
+                    (reverse t.awaits) (reverse t.founded) t.uses
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                     t.retry t.waits t.due t.commit
     grp : TaskGroupDesc -> TaskGroupDesc
     grp g = MkTaskGroup g.name (rPayload g.input) (rSpawns g.start) (rFinish g.finish)
@@ -263,6 +520,29 @@ rFlow f =
 
 rSchema : SchemaDesc -> SchemaDesc
 rSchema s =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  MkSchema s.name (reverse s.bases)
+    (reverse (map (\r => MkRefinement r.name (rType r.base) (rCheck r.check)) s.refinements))
+    (reverse (map enum s.enumerations))
+    (reverse (map (\x => MkSumType x.name (mapNE (\a => MkSumArm a.tag (reverse (map rAttr a.attributes)) (rCheck a.check)) x.arms)) s.sums))
+    (reverse (map rRelation s.relations)) (reverse (map rConstraint s.constraints)) (reverse s.lockGroups)
+    (reverse s.functions) (reverse (map (\c => MkClaims c.name (revNE (mapNE rAttr c.attributes)) c.source) s.claims))
+    (reverse (map rPolicy s.policies))
+    (reverse (map (\q => MkQuery q.name q.cardinality (reverse (map rParam q.params)) (rRel q.body)) s.queries))
+    (reverse (map rUpdate s.updatePrograms))
+    (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads)) s.principals))
+    (reverse (map (\l => MkLoginRole l.name (revNE l.principals) l.connections l.slaMillis) s.loginRoles))
+    (reverse (map rEndpoint s.endpoints)) (reverse (map rFlow s.flows))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   MkSchema s.name (nameSet (reverse s.bases.names))
     (reverse (map (\r => MkRefinement r.name (rType r.base) (rCheck r.check)) s.refinements))
     (reverse (map enum s.enumerations))
@@ -278,12 +558,42 @@ rSchema s =
     (reverse (map (\l => MkPsqlLogin l.name (revNE l.principals) l.connections) s.psqlLogins))
     (reverse (map (\p => MkPublication p.name p.relation (revNE p.attributes) (revNE p.recipients)) s.publications))
     (reverse (map rEndpoint s.endpoints)) (reverse (map rFlow s.flows)) (reverse s.watches)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     enum : EnumerationDesc -> EnumerationDesc
     enum e = case e.values of
       ValuesUnordered vs => MkEnumeration e.name (ValuesUnordered (revNE vs))
       v => e
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| The compile input with every set reversed (and `schemas`, whose order the writer computes).
+permuted : CompileInput -> CompileInput
+permuted i =
+  MkCompileInput (MkSemanticDesc i.description.root (revNE (mapNE rSchema i.description.schemas)))
+                 (MkSpanTable (reverse i.spans.files) (map flipFile i.spans.spans)) (MkEmitMap (reverse i.emit.exports))
+  where
+    ||| A span's file index into the reversed files.
+    flipFile : NodeSpan -> NodeSpan
+    flipFile n = MkNodeSpan n.node (minus (minus (length i.spans.files) 1) n.file) n.line n.column n.lineFromOne n.columnFromOne
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The compile input with every set of the description and the emit map reversed, its layers given in reverse to
 ||| stackLayers (which stacks them in their one order). The span table, in its one order already, is carried to the
 ||| description stacked again (spansWithin: written alike, so every node it names is there).
@@ -293,6 +603,16 @@ permuted i = case stackLayers (revNE (mapNE rSchema (layerList i.description))) 
     Found t => Found (MkCompileInput d t (MkEmitMap (reverse i.emit.exports)))
     Missing => Missing
   Left _ => Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The checks
@@ -363,6 +683,25 @@ roundTrip file text digest t =
       let t1 = check (file ++ ": writes back byte-identical") (encodeInput i == text) t
           t2 = check (file ++ ": its digest is the TypeScript writer's") (descDigestHex i.description == digest) t1
           p = permuted i
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+          t3 = check (file ++ ": every set reversed writes the same text" ++ firstDiff (encodeInput p) text) (encodeInput p == text) t2
+          t4 = check (file ++ ": every set reversed has the same digest")
+                     (descDigestHex p.description == descDigestHex i.description) t3
+          bare = MkCompileInput i.description (MkSpanTable [] []) (MkEmitMap [])
+          t5 = check (file ++ ": the sidecars are never hashed")
+                     (andB (descDigestHex bare.description == descDigestHex i.description)
+                           (encodeDesc bare.description == encodeDesc i.description)) t4
+          spanned = map (\s => s.node) i.spans.spans
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           t3 = check (file ++ ": every set reversed writes the same text" ++ lookupElim "" (\q => firstDiff (encodeInput q) text) p)
                      (lookupElim False (\q => encodeInput q == text) p) t2
           t4 = check (file ++ ": every set reversed has the same digest")
@@ -372,6 +711,16 @@ roundTrip file text digest t =
                      (andB (descDigestHex bare.description == descDigestHex i.description)
                            (encodeDesc bare.description == encodeDesc i.description)) t4
           spanned = map (\s => s.node.value) i.spans.spans
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           t6 = check (file ++ ": every span names a node nodeIndex reaches") (all (< objectCount (encodeDescJson i.description)) spanned) t5
       in t6
 
@@ -391,6 +740,28 @@ refusals file text t =
       t8 = c "a span past the last node" NonCanonical (replaceFirst "\"node\":" "\"node\":9999999" text) t7
       t9 = c "a decomposed (non-NFC) string" NonCanonical (replaceFirst "\"name\":\"" "\"name\":\"e\x0301" text) t8
       t10 = c "a missing member" NonCanonical (replaceFirst "\"root\":" "\"rout\":" text) t9
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+      swapped = case readCanonical (bytesFromUtf8 text) of
+        Canonical j => printJson (swapExports j)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+        NotCanonical _ => text
+      d = decodeText swapped
+      t11 = if swapped == text then t10 else check (file ++ ": a set out of order or holding a duplicate is refused at its first element " ++ describe d)
+                  (andB (refusedWith NonCanonical d) (refusedAt [AtKey "emit", AtKey "exports", AtIndex 0] d)) t10
+  in t11
+
+=======
+        NotCanonical _ _ => text
+      d = decodeText swapped
+      t11 = if swapped == text then t10 else check (file ++ ": a set out of order or holding a duplicate is refused at its first element not after the one before it " ++ describe d)
+                  (andB (refusedWith NonCanonical d) (refusedAt [AtKey "emit", AtKey "exports", AtIndex 1] d)) t10
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       -- an update program states no scan: a write never reads a relation whole (a `scans` member, where a query's and a
       -- snapshot body's stand, is a member it does not have)
       t10b = c "a scans member on an update program" NonCanonical (replaceFirst "\"strata\":" "\"scans\":[],\"strata\":" text) t10
@@ -400,6 +771,13 @@ refusals file text t =
       d = decodeText swapped
       t11 = if swapped == text then t10b else check (file ++ ": a set out of order or holding a duplicate is refused at its first element not after the one before it " ++ describe d)
                   (andB (refusedWith NonCanonical d) (refusedAt [AtKey "emit", AtKey "exports", AtIndex 1] d)) t10b
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   in t11
 
 
@@ -425,6 +803,16 @@ sourceLocations t = case readCanonical (bytesFromUtf8 "{\"a\":[{},[{\"b\":[]},fa
     in check "a missing path has no node and does not shift other answers"
              (sourceNodes src (e :: bad ++ [d]) == Found 4 :: map (const Missing) bad ++ [Found 3]) t2
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The wire's example names nodes 1, 2 and 7 by their spans.
 preorder : String -> Tally -> Tally
 preorder text t = case decodeText text of
@@ -432,6 +820,23 @@ preorder text t = case decodeText text of
   Decoded i =>
     let d = i.description
         layer = [AtKey "schemas", AtIndex 0]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+        paths = [[], layer, layer ++ [AtKey "refinements", AtIndex 0], layer ++ [AtKey "relations", AtIndex 0], [AtKey "nope"]]
+    in check "doc example: nodeIndexes name the writer's spanned nodes"
+             (nodeIndexes d paths == [Found 0, Found 1, Found 2, Found 7, Missing])
+             (check "doc example: nodeIndex agrees" (nodeIndex d (layer ++ [AtKey "relations", AtIndex 0]) == Found 7) t)
+
+------------------------------------------------------------------------------------------------------------------------
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         paths = [[], layer, layer ++ [AtKey "refinements", AtIndex 0], layer ++ [AtKey "relations", AtIndex 0],
                  [AtKey "nope"], [AtKey "schemas"], layer ++ [AtKey "name"]]
     in check "doc example: nodeIndexes name the writer's spanned nodes"
@@ -557,6 +962,16 @@ placesOf file text t = case decodeText text of
   NotDecoded _ => check (file ++ ": reads for its places") False t
 
 ------------------------------------------------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Every arm: a compile input holding every constructor of Desc.Ast at least once
 ------------------------------------------------------------------------------------------------------------------------
 
@@ -613,6 +1028,18 @@ types =
   [ TypeNumeric PrecisionAny, TypeNumeric PrecisionIntegral, TypeNumeric (PrecisionFixed (si 12) (si (-2))), text, TypeText [] BytesUnbounded
   , TypeRange (TypeScalar ScalarTimestamp), TypeVector (si 3), TypeBytea BytesUnbounded ContentOpaque, TypeBytea (BytesAtMost (si 16)) ContentUtf8, TypeSearch SearchSimple, TypeSearch SearchEnglish
   , TypeRefinement (nm "R"), TypeSum (nm "S"), TypeEnum (nm "E") SubsetEvery, TypeEnum (nm "E") (SubsetSome (ne (nm "b") [nm "a"]))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  , TypeSet (nm "E") ]
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   , TypeSet (nm "E"), TypePattern [], TypePattern [MatchDotAll], TypePattern [MatchCaseless, MatchDotAll] ]
 
 -- A constant relation's heading is held in its one order by construction: one built out of it is unwritable, and
@@ -635,6 +1062,16 @@ constants t =
         (case relValues (ne (attr "a\"" text) [attr "a#" text]) [] of
            IsValues (RelValues h _ _) => map (\a => a.name.text) (neToList h) == ["a#", "a\""]
            _ => False) twice
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 heading : Prelude.NonEmpty AttributeDesc
 heading = ne (attr "z" text) (zipWith (\i, t => attr ("a" ++ show i) t) [the Nat 0 .. 40] types)
@@ -653,7 +1090,23 @@ arg n e = MkArgument (nm n) e
 ||| Every expression arm, every compute function and comparison among them.
 exprs : List ExprDesc
 exprs =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  [ ExprAttribute 1 (nm "a"), ExprOuter (nm "o"), ExprParam (nm "p"), ExprClaim (nm "C") (nm "sub"), ExprValue
+=======
   [ ExprAttribute (safeNat 1) (nm "a"), ExprOuter (nm "o"), ExprParam (nm "p"), ExprClaim (nm "C") (nm "sub"), ExprValue
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  [ ExprAttribute (safeNat 1) (nm "a"), ExprOuter (nm "o"), ExprParam (nm "p"), ExprClaim (nm "C") (nm "sub"), ExprValue
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  [ ExprAttribute (safeNat 1) (nm "a"), ExprOuter (nm "o"), ExprParam (nm "p"), ExprClaim (nm "C") (nm "sub"), ExprValue
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  [ ExprAttribute (safeNat 1) (nm "a"), ExprOuter (nm "o"), ExprParam (nm "p"), ExprClaim (nm "C") (nm "sub"), ExprValue
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   , ExprField (nm "f"), ExprRow (nm "r"), ExprInput (nm "i"), ExprOutput (nm "o"), ExprElement
   , ExprElementAttribute (nm "e"), ExprTransactionTime ] ++
   map lit values ++
@@ -664,8 +1117,28 @@ exprs =
   , ExprBetween ExprValue (int "1") (int "9")
   , ExprIn ExprValue (ne (ValueBoolean True) [ValueBoolean False]), ExprCast (TypeScalar ScalarInt8) ExprValue
   , ExprSemijoin (SourceRelation (nm "T")) [MkBinding (nm "k") ExprValue, MkBinding (nm "j") (ExprParam (nm "p"))]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  , ExprAntijoin (SourceQuery (nm "Q") [arg "x" ExprValue]) []
+  , ExprSemijoin (SourceRelationParam (nm "rows")) [], ExprAntijoin SourceSelf []
+=======
   , ExprAntijoin (SourceQuery (nm "Q") [arg "x" ExprValue] [MkRowsArgument (nm "rows") (RelRules (ne (MkRule [MkAtom (SourceRelationParam (nm "given")) []] [] (ne (MkProjected (nm "a") (HeadTerm ExprValue)) [])) []))]) []
   , ExprSemijoin (SourceRelationParam (nm "rows")) [], ExprAntijoin SourceSelf [], ExprSemijoin (SourceLet (nm "rows__1")) [], ExprSemijoin (SourceAdded (nm "B")) []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  , ExprAntijoin (SourceQuery (nm "Q") [arg "x" ExprValue] [MkRowsArgument (nm "rows") (RelRules (ne (MkRule [MkAtom (SourceRelationParam (nm "given")) []] [] (ne (MkProjected (nm "a") (HeadTerm ExprValue)) [])) []))]) []
+  , ExprSemijoin (SourceRelationParam (nm "rows")) [], ExprAntijoin SourceSelf [], ExprSemijoin (SourceLet (nm "rows__1")) [], ExprSemijoin (SourceAdded (nm "B")) []
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  , ExprAntijoin (SourceQuery (nm "Q") [arg "x" ExprValue] [MkRowsArgument (nm "rows") (RelRules (ne (MkRule [MkAtom (SourceRelationParam (nm "given")) []] [] (ne (MkProjected (nm "a") (HeadTerm ExprValue)) [])) []))]) []
+  , ExprSemijoin (SourceRelationParam (nm "rows")) [], ExprAntijoin SourceSelf [], ExprSemijoin (SourceLet (nm "rows__1")) [], ExprSemijoin (SourceAdded (nm "B")) []
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  , ExprAntijoin (SourceQuery (nm "Q") [arg "x" ExprValue] [MkRowsArgument (nm "rows") (RelRules (ne (MkRule [MkAtom (SourceRelationParam (nm "given")) []] [] (ne (MkProjected (nm "a") (HeadTerm ExprValue)) [])) []))]) []
+  , ExprSemijoin (SourceRelationParam (nm "rows")) [], ExprAntijoin SourceSelf [], ExprSemijoin (SourceLet (nm "rows__1")) [], ExprSemijoin (SourceAdded (nm "B")) []
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   , ExprSemijoin (SourceCall (nm "fn") [arg "b" ExprValue, arg "a" ExprValue]) []
   , ExprCall (nm "fn") [arg "x" ExprValue], ExprConstantAt (nm "K") (nm "v") (ne ExprValue [ExprField (nm "k")])
   , ExprConstantHas (nm "K") (ne ExprValue []), ExprSumTag ExprValue, ExprSumAttribute ExprValue (nm "t") (nm "a")
@@ -677,6 +1150,22 @@ pred = ExprAnd (ne ExprValue (drop 1 exprs))
 
 ||| A tuple of the heading's arity, its values taken from `values` from the k-th on.
 row : Nat -> List ValueDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+row k = take (length (neToList heading)) (drop k (concat (replicate 10 values)))
+
+rule : RuleDesc
+rule =
+  MkRule [MkAtom (SourceRelation (nm "T")) [MkBinding (nm "k") ExprValue], MkAtom SourceSelf []] (drop 3 exprs)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 row k = take (length (neToList heading)) (drop k (concat (Data.List.replicate 10 values)))
 
 ||| Rows of `heading`, each as long as it.
@@ -706,6 +1195,16 @@ builtinAtoms =
 rule : RuleDesc
 rule =
   MkRule ([MkAtom (SourceRelation (nm "T")) [MkBinding (nm "k") ExprValue], MkAtom SourceSelf [], MkAtom (SourceRequest (nm "R3")) [], MkAtom (SourceRequestSequence (nm "R3") (nm "items")) []] ++ builtinAtoms) (drop 3 exprs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
          (ne (MkProjected (nm "c") HeadCount)
              [ MkProjected (nm "t") (HeadTerm ExprValue)
              , MkProjected (nm "s") (HeadAggregate AggregateSum ExprValue), MkProjected (nm "m") (HeadAggregate AggregateMean ExprValue)
@@ -717,6 +1216,17 @@ rules = ne rule [MkRule [] [] (ne (MkProjected (nm "c") HeadCount) [])]
 by : Prelude.NonEmpty OrderingDesc
 by = ne (MkOrdering (nm "b") Descending) [MkOrdering (nm "a") Ascending]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The heading's constant relation, built from the heading out of its one order (`z` first): relValues sorts it and moves
 ||| each tuple's values with it; a refusal builds another body, so the digests differ.
 constant : RelationExprDesc
@@ -724,6 +1234,16 @@ constant = case relValues heading (rowsAt [0, 1, 3]) of
   IsValues r => r
   ValuesNameTwice _ => RelRules rules
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 body : RelationExprDesc
 body =
   RelPage
@@ -731,7 +1251,23 @@ body =
       (RelTake
         (RelOrder
           (RelNest (RelRules rules) (nm "kids") Many
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+            (RelNest (RelValues heading [row 0, row 1, row 3]) (nm "one") One
+=======
             (RelNest constant (nm "one") One
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+            (RelNest constant (nm "one") One
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+            (RelNest constant (nm "one") One
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+            (RelNest constant (nm "one") One
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
               (RelRecursive heading rules rules)))
           by)
         (CountLiteral (si 10)))
@@ -749,6 +1285,36 @@ slots = MkSlots (nm "O") (nm "n")
 
 constraints : List ConstraintDesc
 constraints =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  zipWith (\i, r => MkConstraint (nm ("c" ++ show i)) (if i == 0 then Disclosed else Hidden) r) [the Nat 0 .. 10]
+    [ RuleKey side, RuleInclusion side side, RuleTuple (nm "T") pred, RuleDenial body, RuleFirstWriterWinsKey (nm "T")
+    , RuleDenseSequence (nm "T") (nm "n"), RuleSequence side slots, RuleHierarchy side slots (ne (nm "b") [nm "a"]) ]
+
+relations : List RelationDesc
+relations =
+  [ MkRelation (nm "B") (ne (nm "z") [nm "a"])
+      (DefinitionBase (WriteMutable (nm "G"))
+        (ne (MkBaseAttribute (nm "a") text WritingCaller)
+            [ MkBaseAttribute (nm "b") (TypeScalar ScalarTimestamp) WritingTransactionTime
+            , MkBaseAttribute (nm "c") (TypeScalar ScalarInt4) (WritingComputed pred)
+            , MkBaseAttribute (nm "d") (TypeScalar ScalarInt4) (WritingPosition PositionUnordered)
+            , MkBaseAttribute (nm "e") (TypeScalar ScalarInt4) (WritingPosition (PositionBy (nm "a"))) ]))
+  , MkRelation (nm "I") (ne (nm "a") []) (DefinitionBase WriteInsertOnly (ne (MkBaseAttribute (nm "a") text WritingCaller) []))
+  , MkRelation (nm "D") (ne (nm "a") []) (DefinitionDerived heading body) ]
+
+params : List ParamDesc
+params =
+  [ MkParam (nm "p") (ParamScalar text), MkParam (nm "rows") (ParamRelation heading), MkParam (nm "pat") ParamPattern ]
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   zipWith (\i, r => MkConstraint (nm ("c" ++ show i)) (if i == 0 then Disclosed else Hidden) r) [the Nat 0 .. 14]
     [ RuleKey side, RuleInclusion side side, RuleTuple (nm "T") pred, RuleDenial body, RuleFirstWriterWinsKey (nm "T")
     , RuleDenseSequence (nm "T") (nm "n") SequenceCaller, RuleSequence side slots (SequencePosition PositionUnordered)
@@ -775,6 +1341,16 @@ relations =
 params : List ParamDesc
 params =
   [ MkParam (nm "p") (ParamScalar text), MkParam (nm "rows") (ParamRelation heading), MkParam (nm "pat") (ParamScalar (TypePattern [MatchCaseless, MatchDotAll])) ]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 payload : PayloadDesc
 payload =
@@ -796,11 +1372,38 @@ finish = MkFinish [nm "T"] payload ErrorNever [nm "r"] AgainOnce AgainUntilSettl
 flow : FlowDesc
 flow =
   MkFlow (nm "F") (nm "P")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    [ MkTask (nm "T") payload payload (ErrorPayload payload) [MkFlowRead (nm "r") (nm "Q") [arg "x" (ExprInput (nm "x"))]]
+             [MkAwait (nm "B") (ne (MkBinding (nm "a") (ExprInput (nm "a"))) [])] [nm "seat", nm "pause"] AgainUntilSettled AgainOnce
+             DueSpawned (CommitThrough (nm "U") [MkClockEntry (nm "at") ResolutionMillis, MkClockEntry (nm "bt") ResolutionMicros])
+    , MkTask (nm "T2") payload payload ErrorNever [] [] [] AgainOnce AgainOnce (DueAfter (si 5)) CommitNothing
+    , MkTask (nm "T3") payload payload ErrorNever [] [] [] AgainOnce AgainOnce (DueAt (nm "f")) CommitNothing ]
+    [MkTaskGroup (nm "G") payload spawns finish]
+    [ MkRoot (nm "R") (TriggerSchedule (MkCron CronEvery (CronAt (ne (si 3) [si 1])) CronEvery CronEvery CronEvery) (ne (nm "m") []))
+             RootGiven payload spawns finish Shared WindowAlways PreconditionNone
+    , MkRoot (nm "R2") TriggerOperator (RootDerived (ne (MkFlowAttribute (nm "k") (FlowTypeOf text)) []) (nm "Q")) payload [] finish
+             (Exclusive (ExprInput (nm "k")) ContendedSkip) (WindowUtcHours (si 1) (si 5)) (PreconditionIdle (ne (nm "F") []))
+    , MkRoot (nm "R3") TriggerApp RootGiven payload [] finish (Exclusive ExprValue ContendedWait) WindowAlways PreconditionNone ]
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     [ MkTask (nm "T") payload payload (ErrorPayload payload) [MkFlowRead (nm "r") (nm "Q") [arg "x" (ExprInput (nm "x"))]
                 [MkFlowRows (nm "p") (nm "s") (ne (arg "a" ExprElement) [arg "b" (ExprElementAttribute (nm "y"))]), MkFlowRows (nm "p2") (nm "s") (ne (arg "c" ExprElement) [])]]
              [MkKeyedRow (nm "B") (ne (MkBinding (nm "a") (ExprInput (nm "a"))) [])]
              [MkKeyedRow (nm "C") (ne (MkBinding (nm "a") (ExprInput (nm "a"))) [MkBinding (nm "b") (ExprInput (nm "b"))])] [nm "seat", nm "pause"] AgainUntilSettled AgainOnce
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
              DueSpawned (CommitThrough (nm "U") [MkClockEntry (nm "at") ResolutionMillis, MkClockEntry (nm "bt") ResolutionMicros])
+=======
+             DueSpawned (CommitThrough (nm "U") [MkClockEntry (nm "at") ResolutionMillis, MkClockEntry (nm "bt") ResolutionMicros]
+                [MkConflict (nm "twice") ConflictDone, MkConflict (nm "stale") ConflictFailed])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     , MkTask (nm "T2") payload payload ErrorNever [] [] [] [] AgainOnce AgainOnce (DueAfter (si 5)) CommitNothing
     , MkTask (nm "T3") payload payload ErrorNever [] [] [] [] AgainOnce AgainOnce (DueAt (nm "f")) CommitNothing ]
     [MkTaskGroup (nm "G") payload spawns finish]
@@ -809,6 +1412,16 @@ flow =
     , MkRoot (nm "R2") TriggerCommanded (RootDerived (ne (MkFlowAttribute (nm "k") (FlowTypeOf text)) []) (nm "Q")) payload [] finish
              (Exclusive (ExprInput (nm "k")) ContendedSkip) (WindowUtcHours (si 1) (si 5)) (PreconditionIdle (ne (nm "F") []))
     , MkRoot (nm "R3") TriggerCommanded RootGiven payload [] finish (Exclusive ExprValue ContendedWait) WindowAlways PreconditionNone ]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     [MkEdge (nm "e") (nm "T") (nm "G") spawns]
     [MkFlowResource (nm "seat") (si 2)] [nm "pause"]
 
@@ -817,6 +1430,44 @@ csp = MkCsp ["https://b", "https://a"] [] ["https://f"] ["https://u"]
 
 schema : String -> List String -> SchemaDesc
 schema n bases =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  MkSchema (nm n) (map nm bases)
+    [MkRefinement (nm "R") text (CheckPredicate pred), MkRefinement (nm "R0") text CheckNone]
+    [MkEnumeration (nm "E") (ValuesOrdered (ne (nm "b") [nm "a"])), MkEnumeration (nm "E2") (ValuesUnordered (ne (nm "b") [nm "a"]))]
+    [MkSumType (nm "S") (ne (MkSumArm (nm "y") [attr "b" text, attr "a" text] (CheckPredicate pred)) [MkSumArm (nm "x") [] CheckNone])]
+    relations constraints
+    [MkLockGroup (nm "G") heading FirstInsertWriteOnce LockingKeyed, MkLockGroup (nm "G2") heading FirstInsertAny LockingBulk]
+    [ MkFn (nm "fn") (neToList heading) (ReturnsScalar text) LanguageSql VolatilityImmutable "select 1"
+    , MkFn (nm "fn2") [] (ReturnsRelation heading (pos 7)) LanguagePlpgsql VolatilityStable "begin end"
+    , MkFn (nm "fn3") [] (ReturnsScalar text) LanguageSql VolatilityVolatile "select 1" ]
+    [ MkClaims (nm "C") heading (SourceToken AtPayload), MkClaims (nm "C2") heading (SourceToken (AtClaim (nm "org")))
+    , MkClaims (nm "C3") heading SourceAttested ]
+    [ MkPolicy (nm "P") (nm "B") (RuleRead (ne (nm "b") [nm "a"]) PolicyAll)
+    , MkPolicy (nm "P") (nm "B") (RuleInsert (PolicyWhere pred))
+    , MkPolicy (nm "P") (nm "B") (RuleUpdate (ne (nm "a") []) PolicyAll (PolicyWhere ExprValue))
+    , MkPolicy (nm "P") (nm "B") (RuleDelete PolicyAll) ]
+    (zipWith (\i, b => MkQuery (nm ("Q" ++ show i)) (if i == 0 then One else Many) params b) [the Nat 0 .. 3] bodies)
+    [ MkUpdateProgram (nm "U") ModeCall params
+        (ne (MkChange ChangeInsert (nm "B") (TuplesParam (nm "rows")) [ExprRow (nm "a")])
+            [ MkChange ChangePut (nm "B") (TuplesExpr body) [], MkChange ChangeUpdate (nm "B") (TuplesParam (nm "rows")) []
+            , MkChange ChangeDelete (nm "B") (TuplesParam (nm "rows")) [] ])
+        [MkReadBack (nm "back") body] [MkExpected (nm "c1") (nm "taken"), MkExpected (nm "c0") (nm "missing")]
+    , MkUpdateProgram (nm "L") ModeLoad [] (ne (MkChange ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] ]
+    [ MkPrincipal (nm "P") [nm "C", nm "C0"] [nm "Q0", nm "B"] [nm "U"]
+                  [MkRelease (nm "D") ReleaseGuarded, MkRelease (nm "D2") ReleaseInteractive] [nm "I"]
+    , MkPrincipal (nm "A") [] [] [] [] [] ]
+    [MkLoginRole (nm "web") (ne (nm "P") [nm "A"]) (si 20) (si 5000)]
+    [ EndpointMcp (nm "m") "M" (nm "web") (nm "P") "an endpoint" AppsReads
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   MkSchema (nm n) (nameSet (map nm bases))
     [MkRefinement (nm "R") text (CheckPredicate pred), MkRefinement (nm "R0") text CheckNone]
     [MkEnumeration (nm "E") (ValuesOrdered (ne (nm "b") [nm "a"])), MkEnumeration (nm "E2") (ValuesUnordered (ne (nm "b") [nm "a"]))]
@@ -840,7 +1491,19 @@ schema n bases =
                    , MkChange ChangeDelete (TargetRequestSequence (nm "R3") (nm "items")) (ne (MkBranchDesc (TuplesParam (nm "rows")) []) []) ]))
             [MkStratumDesc [] (ne (oneBranch ChangeInsert (nm "B") (TuplesLet (nm "rows__2")) []) [])])
         [MkReadBack (nm "back") body] [MkExpected (nm "c1") (nm "taken"), MkExpected (nm "c0") (nm "missing")]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+        [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))] [nm "B"]
+=======
         [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))]
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))]
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         [MkOutcomeArm (nm "bound") body, MkOutcomeArm (nm "unknown") body]
     , oneStratumProgram (nm "L") ModeLoad [] (ne (oneBranch ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] [] ]
     [ MkPrincipal (nm "P") [nm "C", nm "C0"] [nm "Q0", nm "B"] [nm "U"]
@@ -852,11 +1515,43 @@ schema n bases =
     [ MkPublication (nm "pubB") (nm "B") (ne (nm "b") [nm "a"])
         (ne (MkRecipient (nm "Metis") (nm "reader")) [MkRecipient (nm "Analytics") (nm "analyst")]) ]
     [ EndpointMcp (nm "m") "M" "an endpoint" AppsReads
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         (ne (MkTool (nm "Q0") "q0" ConfirmNone UiNone)
            [ MkTool (nm "Q1") "q1" ConfirmNone (UiApp (nm "view") VisibleApp), MkTool (nm "Q2") "q2" ConfirmNone (UiViewless VisibleBoth)
            , MkTool (nm "U") "u" (ConfirmElicit "sure?" [ FieldText (nm "why") "Why" "a reason", FieldBoolean (nm "ok") "OK" ""
                                                         , FieldChoice (nm "k") "Kind" "" (ne (MkConfirmOption "b" "B") [MkConfirmOption "a" "A"]) ])
                (UiViewless VisibleModel) ])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+        [ResourceText (nm "doc") "hi", ResourceApp (nm "view") "<p>" csp BorderPrefers, ResourceApp (nm "v2") "<p>" csp BorderNone]
+    , EndpointMcp (nm "m2") "" (nm "web") (nm "P") "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (ConfirmElicit "" []) UiNone) []) []
+    , EndpointHttp (nm "h") (nm "web") (nm "P") (ne (MkRoute MethodPost "/u" (nm "U")) [MkRoute MethodGet "/q" (nm "Q0")]) ]
+    [flow]
+
+||| Two layers, the base after its extension in the list (the writer orders them), every arm in each.
+sink : CompileInput
+sink =
+  MkCompileInput (MkSemanticDesc (nm "Top") (ne (schema "Top" ["Base"]) [schema "Base" []]))
+    (MkSpanTable (paths ["src/b.ts", "../x/a.ts"]) [MkNodeSpan 0 1 1 1 Refl Refl, MkNodeSpan 3 0 9 2 Refl Refl])
+    (MkEmitMap (concatMap exports (paths ["src/a.ts"])))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         [MkSqlTool (nm "audit") (pos 40000) (nm "U"), MkSqlTool (nm "ops") (pos 1) (nm "U")]
         [ResourceText (nm "doc") "hi", ResourceApp (nm "view") "<p>" csp BorderPrefers, ResourceApp (nm "v2") "<p>" csp BorderNone]
     , EndpointMcp (nm "m2") "" "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (ConfirmElicit "" []) UiNone) []) [] []
@@ -880,6 +1575,16 @@ sink : Lookup CompileInput
 sink = case stackLayers (ne (schema "Top" ["Base"]) [schema "Base" []]) of
   Right d => Found (MkCompileInput d (sinkSpans (descNodes d)) (MkEmitMap (concatMap exports (paths ["src/a.ts"]))))
   Left _ => Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     ex : String -> (k : DeclKind) -> (0 _ : isExportKind k = True) -> ProjectPath -> Export
     ex n k p m = MkExport k p (nm n) m (nm ("X" ++ n))
@@ -893,6 +1598,24 @@ sink = case stackLayers (ne (schema "Top" ["Base"]) [schema "Base" []]) of
 ||| Every arm writes, reads back as itself, writes the same text with every set reversed, and is a text the
 ||| TypeScript reader reads as itself (main writes the sink's text where its caller asks, for that check).
 sinkRoundTrip : Tally -> Tally
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+sinkRoundTrip t =
+  let text = encodeInput sink
+      t1 = check ("every arm reads back as itself: " ++ describe (decodeText text)) (readsAs text) t
+      t2 = check "every arm, every set reversed, writes the same text" (encodeInput (permuted sink) == text) t1
+      t3 = check "the sink's checked literals are all in it"
+                 (andB (length sink.emit.exports == 14) (andB (length sink.spans.files == 2) (length values == 7))) t2
+  in t3
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 sinkRoundTrip t = case sink of
   Missing => check "the sink's layers stack" False t
   Found s =>
@@ -912,6 +1635,16 @@ sinkRoundTrip t = case sink of
         t6 = check "a separator of two characters is refused" (twoChars /= text && refusedWith NonCanonical (decodeText twoChars)) t5
         t7 = check "the empty separator is refused" (noChar /= text && refusedWith NonCanonical (decodeText noChar)) t6
     in check "login settings round-trip above 32 bits" (wide /= text && readsAs wide) t7
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     readsAs : String -> Bool
     readsAs s = case decodeText s of
@@ -941,6 +1674,24 @@ main = do
         (_ :: d :: _) => d
         _ => "desc-corpus"
   corpus <- readCorpus dir
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  let t0 = MkTally 0 []
+      t1 = foldl (\t, (n, text, digest) => refusals n text (roundTrip n text digest t)) t0 corpus
+      t2 = sinkRoundTrip (case filter (\(n, _, _) => isPrefixOf "doc-example" n) corpus of
+        ((_, text, _) :: _) => preorder text t1
+        [] => check "the corpus holds the wire's example" False t1)
+  case args of
+    (_ :: _ :: out :: _) => ignore (writeFile out (encodeInput sink))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let t0 = constants (sourceLocations (MkTally 0 []))
       t1 = foldl (\t, (n, text, digest) => placesOf n text (refusals n text (roundTrip n text digest t))) t0 corpus
       t1s = case sink of { Found s => placesOf "every arm, read back" (encodeInput s) t1; Missing => check "the sink stacks" False t1 }
@@ -949,6 +1700,16 @@ main = do
         [] => check "the corpus holds the wire's example" False t1s)
   case args of
     (_ :: _ :: out :: _) => ignore (writeFile out (lookupElim "" encodeInput sink))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     _ => pure ()
   traverse_ (\f => putStrLn ("FAIL " ++ f)) (reverse t2.failed)
   putStrLn (show t2.passed ++ " passed, " ++ show (length t2.failed) ++ " failed, " ++ show (length corpus) ++ " corpus inputs")

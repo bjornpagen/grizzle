@@ -28,6 +28,8 @@ import Grizzle.Schema.Names
 
 %default total
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 rootName : IdentName
 rootName = case identName "helpers" of
   IsIdentName u => u
@@ -40,10 +42,37 @@ kindName = case identName "Kind" of
 
 ||| Every named type is the one enumeration's domain over its codes, `helpers.Kind`.
 names : SqlNames
-names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation kindName)) (\_, _ => Missing) InStatement
+names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation kindName)) (\_, _ => Missing)
 
 kind : QualName
 kind = MkQualName (MkSchemaName "helpers") (userNameLit "Kind")
+=======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+rootName : UserName
+rootName = case userName "helpers" of
+  IsUserName u => u
+  NotUserName _ _ => assert_total (idris_crash "helpers is a user name")
+
+kindName : UserName
+kindName = case userName "Kind" of
+  IsUserName u => u
+  NotUserName _ _ => assert_total (idris_crash "Kind is a user name")
+
+||| Every named type is the one enumeration's domain over its codes, `helpers.Kind`.
+names : SqlNames
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation kindName)) (\_, _ => Missing) InStatement
+
+kind : QualName
+kind = MkQualName (MkSchemaName "helpers") "Kind"
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation kindName)) (\_, _ => Missing)
+
+kind : QualName
+kind = MkQualName (MkSchemaName "helpers") "Kind"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The probes' roster: one enumeration, `helpers.Kind`, unordered.
 R : Roster

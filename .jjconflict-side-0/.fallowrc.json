@@ -2,8 +2,26 @@
 	"$schema": "./node_modules/fallow/schema.json",
 	"entry": [
 		"scripts/gen/unicode/main.ts",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 		// Writes every fixture a writer writes (pnpm gen:fixtures).
 		"test/unit/write-fixtures.ts",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+		// Writes every fixture a writer writes (pnpm gen:fixtures).
+		"test/unit/write-fixtures.ts",
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+		// Writes every fixture a writer writes (pnpm gen:fixtures).
+		"test/unit/write-fixtures.ts",
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		// Writes every fixture a writer writes (pnpm gen:fixtures).
+		"test/unit/write-fixtures.ts",
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		"packages/pg/src/foreign-postmasters.ts",
 		"scripts/dev/toolchain-imports.ts",
 		"scripts/dev/pack-engine.ts",
@@ -17,17 +35,49 @@
 		"test/unit/cli/fixtures/project/*.ts",
 		// A consumer fixture's configuration, which the command line's tests load by path.
 		"test/fixtures/consumers/*/grizzle.config.ts",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		// Gate one's QTI project, which the command line's tests load by path.
 		"test/fixtures/next-gate/grizzle.config.ts",
 		"test/fixtures/next-gate/qti/*.schema.ts",
 		// The bound-query PostgreSQL test's project (test/pg/cli/bound-query.test.ts).
 		"test/fixtures/bound-query/grizzle.config.ts",
 		"test/fixtures/bound-query/qti/*.schema.ts",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		"oxlint.ast.config.ts",
 		"test.config.ts",
 		// The cluster configuration, which the testing library's toolchain-pg reads by its path.
 		"pg.config.ts",
 		"test/**/*.test.ts",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		// The scalar catalogue's compile-fail register, which the typecheck alone runs.
 		"test/unit/schema/catalogue.types.ts",
 		// The read forms' compile-fail register (nearest, page, bound queries, recursive rules), which the typecheck alone runs.
@@ -40,11 +90,38 @@
 		// The runtime's login keys' compile-fail register (a program on another login's sessions), which the typecheck alone runs.
 		"test/unit/run/login.types.ts",
 		"packages/den-model/test/**/*.test.ts",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		"packages/edge/test/**/*.test.ts",
 		// A generated module is an app's entry: the hand-written one the runtime's tests and the stub engine read.
 		"packages/run/test/fixtures/web.schema.g.js",
 		// The real emitters' module of the boundary's cases, which scripts/boundary.ts type-checks and runs as a consumer.
 		"compiler/lower/test/golden/boundary/boundary.schema.g.js",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+		"compiler/lower/test/golden/boundary/boundary.schema.g.ts",
+		"scripts/pack.ts",
+		"scripts/boundary.ts"
+	],
+	// The fixed specifiers the command line's resolve hooks map to the project's configuration and schema modules.
+	"ignoreDependencies": ["grizzle:config", "grizzle:schemas"],
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		// Every golden generated module's TypeScript form (the boundary's and each QTI case's): a generated module is an
 		// app's entry.
 		"compiler/lower/test/golden/*/*.schema.g.ts",
@@ -59,6 +136,16 @@
 	],
 	// The fixed specifiers the command line's resolve hooks map to the project's configuration and schema modules.
 	"ignoreDependencies": ["grizzle:admin", "grizzle:config", "grizzle:schemas"],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	"ignorePatterns": [
 		// The toolchain, another repository's, which its own gate checks.
 		"vendor/**",
@@ -78,7 +165,22 @@
 		"zones": [
 			{ "name": "grizzle-text", "patterns": ["packages/text/**"] },
 			{ "name": "grizzle-pg", "patterns": ["packages/pg/**"] },
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 			{ "name": "den-model", "patterns": ["packages/den-model/**"] },
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			{ "name": "den-model", "patterns": ["packages/den-model/**"] },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			{ "name": "den-model", "patterns": ["packages/den-model/**"] },
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			{ "name": "den-model", "patterns": ["packages/den-model/**"] },
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			{ "name": "run", "patterns": ["packages/run/**"] },
 			{ "name": "schema", "patterns": ["packages/schema/**"] },
 			{ "name": "oracle", "patterns": ["packages/oracle/**"] },
@@ -89,7 +191,22 @@
 		"rules": [
 			{ "from": "grizzle-text", "allow": [] },
 			{ "from": "grizzle-pg", "allow": [] },
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
 			{ "from": "den-model", "allow": [] },
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+			{ "from": "den-model", "allow": [] },
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+			{ "from": "den-model", "allow": [] },
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			{ "from": "den-model", "allow": [] },
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			{ "from": "run", "allow": ["grizzle-text"] },
 			{ "from": "schema", "allow": ["grizzle-text"] },
 			// The oracle runs each side's grizzle as a child process of the side's own tree, reads JSON through grizzle-text,

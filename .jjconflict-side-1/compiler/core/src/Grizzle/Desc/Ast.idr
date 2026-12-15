@@ -1,5 +1,21 @@
 ||| The schema description (`SemanticDesc`) and its compile input, node for node as packages/schema's desc.ts states them
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| (format `grizzle.desc`, version 3). Every node of the document is one type here, named `<node>Desc`; a record keeps
+=======
 ||| (format `grizzle.desc`, version 7). Every node of the document is one type here, named `<node>Desc`; a record keeps
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| (format `grizzle.desc`, version 7). Every node of the document is one type here, named `<node>Desc`; a record keeps
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| (format `grizzle.desc`, version 7). Every node of the document is one type here, named `<node>Desc`; a record keeps
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| (format `grizzle.desc`, version 7). Every node of the document is one type here, named `<node>Desc`; a record keeps
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| the document's member names (`modulePath`, `exportName` and `whereConjuncts` stand for `module`, `export` and
 ||| `where`, which Idris reserves), and a sum has one constructor per `kind`, its members in the document's order.
 |||
@@ -11,6 +27,22 @@
 module Grizzle.Desc.Ast
 
 import Data.List
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Grizzle.Base.Prelude
+import Grizzle.Types
+
+%default total
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.Fin
 import Data.Vect
 import Grizzle.Base.Prelude
@@ -42,6 +74,16 @@ exactVect (S k) (x :: xs) = consFound x (exactVect k xs)
 exactVect Z (_ :: _) = Missing
 exactVect (S _) [] = Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ------------------------------------------------------------------------------------------------------------------------
 -- Refined leaves
 ------------------------------------------------------------------------------------------------------------------------
@@ -63,7 +105,23 @@ data NameCheck : Type where
   IsName : Name -> NameCheck
   EmptyName : NameCheck
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+export
+=======
 public export
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+public export
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+public export
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+public export
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 mkName : String -> NameCheck
 mkName s with (checkBool (isNameText s))
   mkName s | IsTrue prf = IsName (MkName s prf)
@@ -73,6 +131,17 @@ export
 Eq Name where
   a == b = a.text == b.text
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A name's key: its text as a JSON string literal, quoted and escaped (Grizzle.Json.keyOf). A set of named nodes
 ||| whose keys ascend is written in its one order (Grizzle.Json.keyedAscending), and no two of its names are one.
 public export
@@ -119,6 +188,16 @@ nameSet ns = case sortAll (\a, b => keyOrder (nameKey a) (nameKey b)) ns of
   [] => noNames
   (x :: rest) => let r = chainFrom x rest in MkNameSet (x :: r.fst) r.snd
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The largest integer of the format, 2^53 - 1.
 public export
 safeMax : Integer
@@ -140,7 +219,23 @@ data SafeIntCheck : Type where
   IsSafeInt : SafeInt -> SafeIntCheck
   OutOfRange : SafeIntCheck
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+export
+=======
 public export
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+public export
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+public export
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+public export
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 mkSafeInt : Integer -> SafeIntCheck
 mkSafeInt n with (checkBool (isSafeInteger n))
   mkSafeInt n | IsTrue prf = IsSafeInt (MkSafeInt n prf)
@@ -166,12 +261,39 @@ data PositiveIntCheck : Type where
   IsPositiveInt : PositiveInt -> PositiveIntCheck
   NotPositiveInt : PositiveIntCheck
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+export
+=======
 public export
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+public export
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+public export
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+public export
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 mkPositiveInt : Integer -> PositiveIntCheck
 mkPositiveInt n with (checkBool (isPositiveSafe n))
   mkPositiveInt n | IsTrue prf = IsPositiveInt (MkPositiveInt n prf)
   mkPositiveInt n | IsFalse _ = NotPositiveInt
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 isSafeNat : Nat -> Bool
 isSafeNat n = natToInteger n <= safeMax
@@ -204,6 +326,16 @@ public export
 safeNat : (n : Nat) -> {auto 0 ok : isSafeNat n = True} -> SafeNat
 safeNat n = MkSafeNat n ok
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isDigit' : Char -> Bool
 isDigit' c = andB ('0' <= c) (c <= '9')
 
@@ -258,6 +390,45 @@ export
 Eq DecimalText where
   a == b = a.text == b.text
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| The `/`-separated segments of a path's characters. Each round drops at least one character (the `/`), so fuel of
+||| the text's length always suffices; the fuel only states that bound to the totality checker.
+segmentsFuel : Nat -> List Char -> List (List Char)
+segmentsFuel Z cs = [cs]
+segmentsFuel (S k) cs = case break (== '/') cs of
+  (seg, []) => [seg]
+  (seg, _ :: rest) => seg :: segmentsFuel k rest
+
+leadingParents : List (List Char) -> Bool
+leadingParents [] = True
+leadingParents (['.', '.'] :: rest) = leadingParents rest
+leadingParents rest = plainSegments rest
+  where
+    plainSegments : List (List Char) -> Bool
+    plainSegments [] = True
+    plainSegments ([] :: _) = False
+    plainSegments (['.'] :: _) = False
+    plainSegments (['.', '.'] :: _) = False
+    plainSegments (_ :: more) = plainSegments more
+
+||| A path from the directory of `grizzle.config.ts`: `/`-separated non-empty segments, no `.` segment, `..` segments
+||| only first, and at least one segment that is neither.
+public export
+isProjectPath : String -> Bool
+isProjectPath s =
+  let cs = unpack s
+      segs = segmentsFuel (length cs) cs
+  in andB (leadingParents segs) (not (all (\seg => seg == ['.', '.']) segs))
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Where a path's reading stands: among its leading `..` segments, or past its first plain segment.
 public export
 data PathPhase = Leading | Past
@@ -286,6 +457,16 @@ pathChars p _ (_ :: cs) = pathChars p Plain cs
 public export
 isProjectPath : String -> Bool
 isProjectPath s = pathChars Leading Fresh (unpack s)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 record ProjectPath where
@@ -297,6 +478,17 @@ export
 Eq ProjectPath where
   a == b = a.text == b.text
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Paths in their texts' order.
 export
 Ord ProjectPath where
@@ -304,6 +496,16 @@ Ord ProjectPath where
 
 
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.2 Types
 ------------------------------------------------------------------------------------------------------------------------
@@ -320,6 +522,33 @@ scalarKinds =
   [ ScalarBool, ScalarInt2, ScalarInt4, ScalarInt8, ScalarNatural, ScalarFloat4, ScalarFloat8, ScalarMoney
   , ScalarDate, ScalarTimestamp, ScalarUuid, ScalarSha256, ScalarInet, ScalarCidr ]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+scalarKindText : ScalarKind -> String
+scalarKindText ScalarBool = "bool"
+scalarKindText ScalarInt2 = "int2"
+scalarKindText ScalarInt4 = "int4"
+scalarKindText ScalarInt8 = "int8"
+scalarKindText ScalarNatural = "natural"
+scalarKindText ScalarFloat4 = "float4"
+scalarKindText ScalarFloat8 = "float8"
+scalarKindText ScalarMoney = "money"
+scalarKindText ScalarDate = "date"
+scalarKindText ScalarTimestamp = "timestamp"
+scalarKindText ScalarUuid = "uuid"
+scalarKindText ScalarSha256 = "sha256"
+scalarKindText ScalarInet = "inet"
+scalarKindText ScalarCidr = "cidr"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A scalar kind's position among them.
 scalarKindOrdinal : ScalarKind -> Nat
 scalarKindOrdinal ScalarBool = 0
@@ -340,16 +569,61 @@ scalarKindOrdinal ScalarCidr = 13
 export
 Eq ScalarKind where
   a == b = scalarKindOrdinal a == scalarKindOrdinal b
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A numeric's precision: none (every numeric value), integral (integers of any size), or a typmod as the author
 ||| states it (checked by the checker).
 public export
 data NumericPrecisionDesc = PrecisionAny | PrecisionIntegral | PrecisionFixed SafeInt SafeInt
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+data ByteBoundDesc = BytesUnbounded | BytesAtMost SafeInt
+
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| What a bytea holds: any bytes, or a valid UTF-8 encoding (refused otherwise, never normalized).
 public export
 data ByteContent = ContentOpaque | ContentUtf8
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A text search configuration is Grizzle.Types' `SearchConfig`.
+public export
+searchConfigText : SearchConfig -> String
+searchConfigText SearchSimple = "simple"
+searchConfigText SearchEnglish = "english"
+
+public export
+data EnumSubsetDesc = SubsetEvery | SubsetSome (NonEmpty Name)
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 data EnumSubsetDesc = SubsetEvery | SubsetSome (NonEmpty Name)
 
@@ -365,6 +639,16 @@ Eq MatchFlag where
   MatchDotAll == MatchDotAll = True
   _ == _ = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A regular expression's flag (arkregex's and ECMAScript's).
 ||| A pattern's flags: `u` always (it fixes the escape grammar and reads code points), and `s` or not (whether `.`
 ||| matches a line terminator). The one choice is the one field, so no other flag and no missing `u` is expressible.
@@ -385,6 +669,32 @@ record PatternDesc where
   source : String
   flags : PatternFlags
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+data TypeDesc : Type where
+  TypeScalar : ScalarKind -> TypeDesc
+  TypeNumeric : (precision : NumericPrecisionDesc) -> TypeDesc
+  ||| `patterns` a set.
+  TypeText : (patterns : List PatternDesc) -> (bytes : ByteBoundDesc) -> TypeDesc
+  TypeRange : (endpoint : TypeDesc) -> TypeDesc
+  TypeVector : (dimensions : SafeInt) -> TypeDesc
+  ||| At most `bytes` bytes, stored exactly as given.
+  TypeBytea : (bytes : ByteBoundDesc) -> (content : ByteContent) -> TypeDesc
+  TypeSearch : (configuration : SearchConfig) -> TypeDesc
+  TypeRefinement : (name : Name) -> TypeDesc
+  TypeSum : (name : Name) -> TypeDesc
+  TypeEnum : (name : Name) -> (only : EnumSubsetDesc) -> TypeDesc
+  TypeSet : (enumeration : Name) -> TypeDesc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 mutual
   ||| A text's or a bytea's byte bound: none, at most a count, or the bytes a B-tree entry leaves it beside `fields`
   ||| (keyTextBytes): PostgreSQL's limit on one entry less its header and the fields at their widest, each at its worst
@@ -416,6 +726,16 @@ mutual
     ||| The type the engine infers from the term it heads: a derived relation's computed head attribute only (its body's
     ||| projected term, typed by the one term typer), refused anywhere else.
     TypeInferred : TypeDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 record AttributeDesc where
@@ -423,6 +743,17 @@ record AttributeDesc where
   name : Name
   type : TypeDesc
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| An attribute's key: its name's (nameKey). A heading is ordered by these keys, which is its attributes' canonical
 ||| order (Grizzle.Json.namedCompare).
 public export
@@ -434,6 +765,16 @@ public export
 attributeKeys : List AttributeDesc -> List (List Char)
 attributeKeys = map attributeKey
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.5 Expressions
 ------------------------------------------------------------------------------------------------------------------------
@@ -446,6 +787,28 @@ data ValueDesc : Type where
   ValueBoolean : (boolean : Bool) -> ValueDesc
   ValueTyped : (type : TypeDesc) -> (text : String) -> ValueDesc
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+data CompareOp = CompareEq | CompareNe | CompareLt | CompareLe | CompareGt | CompareGe
+
+public export
+compareOpText : CompareOp -> String
+compareOpText CompareEq = "eq"
+compareOpText CompareNe = "ne"
+compareOpText CompareLt = "lt"
+compareOpText CompareLe = "le"
+compareOpText CompareGt = "gt"
+compareOpText CompareGe = "ge"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A literal as the text that names its enumeration value: an enumeration-typed literal (a member's value,
 ||| `Kind.value.item`) as its handle's untyped text, which fits the enumeration by that handle; any other literal as
 ||| itself. A reader that pins an attribute to a handle reads the text this leaves.
@@ -456,6 +819,16 @@ untypedHandle v = v
 
 public export
 data CompareOp = CompareEq | CompareNe | CompareLt | CompareLe | CompareGt | CompareGe
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 compareOps : List CompareOp
@@ -472,8 +845,27 @@ data ComputeFn
   | FnCosineDistance | FnTextDocument | FnWebsearchMatches | FnPlainMatches | FnWebsearchRank | FnPlainRank
   | FnWebsearchRankCd | FnPlainRankCd | FnUnion | FnIntersection | FnDifference | FnCardinality | FnSubset | FnDisjoint
   | FnSingleton | FnNetWithin | FnNetStrictlyWithin | FnNetContains | FnNetStrictlyContains | FnNetOverlaps | FnWall
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  | FnEpochDay | FnDateOfEpochDay | FnPointIn | FnAllen | FnPlusMillis | FnUtcHour | FnFramedSha256 | FnShard
+=======
   | FnEpoch Resolution | FnEpochDay | FnDateOfEpochDay | FnPointIn | FnAllen | FnPlusMillis | FnUtcHour
   | FnFramedSha256 | FnShard | FnSumDigest | FnHmacSha256
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  | FnEpoch Resolution | FnEpochDay | FnDateOfEpochDay | FnPointIn | FnAllen | FnPlusMillis | FnUtcHour
+  | FnFramedSha256 | FnShard | FnSumDigest | FnHmacSha256
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  | FnEpoch Resolution | FnEpochDay | FnDateOfEpochDay | FnPointIn | FnAllen | FnPlusMillis | FnUtcHour
+  | FnFramedSha256 | FnShard | FnSumDigest | FnHmacSha256
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  | FnEpoch Resolution | FnEpochDay | FnDateOfEpochDay | FnPointIn | FnAllen | FnPlusMillis | FnUtcHour
+  | FnFramedSha256 | FnShard | FnSumDigest | FnHmacSha256
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 computeFns : List ComputeFn
@@ -486,6 +878,98 @@ computeFns =
   , FnCosineDistance, FnTextDocument, FnWebsearchMatches, FnPlainMatches, FnWebsearchRank, FnPlainRank
   , FnWebsearchRankCd, FnPlainRankCd, FnUnion, FnIntersection, FnDifference, FnCardinality, FnSubset, FnDisjoint
   , FnSingleton, FnNetWithin, FnNetStrictlyWithin, FnNetContains, FnNetStrictlyContains, FnNetOverlaps, FnWall
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  , FnEpochDay, FnDateOfEpochDay, FnPointIn, FnAllen, FnPlusMillis, FnUtcHour, FnFramedSha256, FnShard ]
+
+public export
+computeFnText : ComputeFn -> String
+computeFnText FnAdd = "add"
+computeFnText FnSub = "sub"
+computeFnText FnMul = "mul"
+computeFnText FnDiv = "div"
+computeFnText FnMod = "mod"
+computeFnText FnNeg = "neg"
+computeFnText FnQuot = "quot"
+computeFnText FnAbs = "abs"
+computeFnText FnSign = "sign"
+computeFnText FnRound = "round"
+computeFnText FnTrunc = "trunc"
+computeFnText FnCeil = "ceil"
+computeFnText FnFloor = "floor"
+computeFnText FnGcd = "gcd"
+computeFnText FnLcm = "lcm"
+computeFnText FnPower = "power"
+computeFnText FnSqrt = "sqrt"
+computeFnText FnLeast = "least"
+computeFnText FnGreatest = "greatest"
+computeFnText FnWidthBucket = "widthBucket"
+computeFnText FnMinScale = "minScale"
+computeFnText FnLower = "lower"
+computeFnText FnUpper = "upper"
+computeFnText FnWidth = "width"
+computeFnText FnCharLength = "charLength"
+computeFnText FnOctetLength = "octetLength"
+computeFnText FnUtf16Length = "utf16Length"
+computeFnText FnConcat = "concat"
+computeFnText FnStartsWith = "startsWith"
+computeFnText FnEndsWith = "endsWith"
+computeFnText FnContains = "contains"
+computeFnText FnMatches = "matches"
+computeFnText FnTranslate = "translate"
+computeFnText FnLowerAscii = "lowerAscii"
+computeFnText FnLowercase = "lowercase"
+computeFnText FnCollapse = "collapse"
+computeFnText FnResolveReference = "resolveReference"
+computeFnText FnCutBefore = "cutBefore"
+computeFnText FnCutFrom = "cutFrom"
+computeFnText FnTrim = "trim"
+computeFnText FnReplace = "replace"
+computeFnText FnIsXsdPattern = "isXsdPattern"
+computeFnText FnParseFloat8 = "parseFloat8"
+computeFnText FnParseNumeric = "parseNumeric"
+computeFnText FnSha256 = "sha256"
+computeFnText FnUtf8Text = "utf8Text"
+computeFnText FnFromBase64 = "fromBase64"
+computeFnText FnFloatBits = "floatBits"
+computeFnText FnCosineDistance = "cosineDistance"
+computeFnText FnTextDocument = "textDocument"
+computeFnText FnWebsearchMatches = "websearchMatches"
+computeFnText FnPlainMatches = "plainMatches"
+computeFnText FnWebsearchRank = "websearchRank"
+computeFnText FnPlainRank = "plainRank"
+computeFnText FnWebsearchRankCd = "websearchRankCd"
+computeFnText FnPlainRankCd = "plainRankCd"
+computeFnText FnUnion = "union"
+computeFnText FnIntersection = "intersection"
+computeFnText FnDifference = "difference"
+computeFnText FnCardinality = "cardinality"
+computeFnText FnSubset = "subset"
+computeFnText FnDisjoint = "disjoint"
+computeFnText FnSingleton = "singleton"
+computeFnText FnNetWithin = "netWithin"
+computeFnText FnNetStrictlyWithin = "netStrictlyWithin"
+computeFnText FnNetContains = "netContains"
+computeFnText FnNetStrictlyContains = "netStrictlyContains"
+computeFnText FnNetOverlaps = "netOverlaps"
+computeFnText FnWall = "wall"
+computeFnText FnEpochDay = "epochDay"
+computeFnText FnDateOfEpochDay = "dateOfEpochDay"
+computeFnText FnPointIn = "pointIn"
+computeFnText FnAllen = "allen"
+computeFnText FnPlusMillis = "plusMillis"
+computeFnText FnUtcHour = "utcHour"
+computeFnText FnFramedSha256 = "framedSha256"
+computeFnText FnShard = "shard"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   , FnEpoch ResolutionMicros, FnEpoch ResolutionMillis, FnEpochDay, FnDateOfEpochDay, FnPointIn, FnAllen
   , FnPlusMillis, FnUtcHour, FnFramedSha256, FnShard, FnSumDigest, FnHmacSha256 ]
 
@@ -506,12 +990,38 @@ data PageForm = PageKeyset | PageBidirectional | PagePositioned
 
 public export
 data AggregateFn = AggregateSum | AggregateMean | AggregateMin | AggregateMax
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 mutual
   ||| A term or predicate. Leaves name what a context binds.
   public export
   data ExprDesc : Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    ExprAttribute : (atom : Nat) -> (attribute : Name) -> ExprDesc
+=======
     ExprAttribute : (atom : SafeNat) -> (attribute : Name) -> ExprDesc
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+    ExprAttribute : (atom : SafeNat) -> (attribute : Name) -> ExprDesc
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+    ExprAttribute : (atom : SafeNat) -> (attribute : Name) -> ExprDesc
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    ExprAttribute : (atom : SafeNat) -> (attribute : Name) -> ExprDesc
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     ExprOuter : (attribute : Name) -> ExprDesc
     ExprParam : (name : Name) -> ExprDesc
     ExprClaim : (claims : Name) -> (attribute : Name) -> ExprDesc
@@ -575,6 +1085,23 @@ mutual
   public export
   data SourceDesc : Type where
     SourceRelation : (name : Name) -> SourceDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+    ||| `bind` a set.
+    SourceQuery : (name : Name) -> (bind : List ArgumentDesc) -> SourceDesc
+    SourceRelationParam : (name : Name) -> SourceDesc
+    SourceSelf : SourceDesc
+    ||| `args` a set.
+    SourceCall : (function : Name) -> (args : List ArgumentDesc) -> SourceDesc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     ||| A query read as an atom: `bind` (a set) binds its scalar parameters to terms of the reading rule, `rows` (a set)
     ||| each of its relation parameters to a relation parameter of the program reading it.
     SourceQuery : (name : Name) -> (bind : List ArgumentDesc) -> (rows : List RowsArgumentDesc) -> SourceDesc
@@ -672,6 +1199,16 @@ mutual
     RelNearest : (input : RelationExprDesc) -> (by : Name) -> (count : CountDesc) -> RelationExprDesc
     ||| `by` a sequence.
     RelPage : (input : RelationExprDesc) -> (by : NonEmpty OrderingDesc) -> (form : PageForm) -> RelationExprDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 data CheckDesc = CheckNone | CheckPredicate ExprDesc
@@ -712,16 +1249,136 @@ public export
 record SumTypeDesc where
   constructor MkSumType
   name : Name
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  ||| The order of its tags: a sequence.
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| The enumeration its tags are: each of its values is the tag of exactly one arm, and the sum's order is its
   ||| order (v1's g.variant(name, tagEnum, arms)).
   tags : Name
   ||| A set, one arm per value of `tags`.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   arms : NonEmpty SumArmDesc
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.6 Queries: relation expressions
 ------------------------------------------------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+data AggregateFn = AggregateSum | AggregateMean | AggregateMin | AggregateMax
+
+public export
+aggregateFnText : AggregateFn -> String
+aggregateFnText AggregateSum = "sum"
+aggregateFnText AggregateMean = "mean"
+aggregateFnText AggregateMin = "min"
+aggregateFnText AggregateMax = "max"
+
+public export
+data HeadDesc : Type where
+  HeadTerm : (value : ExprDesc) -> HeadDesc
+  HeadCount : HeadDesc
+  HeadAggregate : (fn : AggregateFn) -> (arg : ExprDesc) -> HeadDesc
+
+public export
+record ProjectedDesc where
+  constructor MkProjected
+  name : Name
+  head : HeadDesc
+
+public export
+record AtomDesc where
+  constructor MkAtom
+  source : SourceDesc
+  ||| A set.
+  bindings : List BindingDesc
+
+||| A Datalog rule: its atoms (a sequence; `attribute` leaves index it), its selection's conjuncts (a set), and its
+||| projection (a set).
+public export
+record RuleDesc where
+  constructor MkRule
+  atoms : List AtomDesc
+  selection : List ExprDesc
+  projection : NonEmpty ProjectedDesc
+
+public export
+data Direction = Ascending | Descending
+
+public export
+directionText : Direction -> String
+directionText Ascending = "asc"
+directionText Descending = "desc"
+
+public export
+record OrderingDesc where
+  constructor MkOrdering
+  attribute : Name
+  direction : Direction
+
+public export
+data CountDesc = CountLiteral SafeInt | CountParam Name
+
+public export
+data PageForm = PageKeyset | PageBidirectional | PagePositioned
+
+public export
+pageFormText : PageForm -> String
+pageFormText PageKeyset = "keyset"
+pageFormText PageBidirectional = "bidirectional"
+pageFormText PagePositioned = "positioned"
+
+public export
+cardinalityText : Cardinality -> String
+cardinalityText Many = "many"
+cardinalityText One = "one"
+
+public export
+data RelationExprDesc : Type where
+  ||| The union of its rules: a set.
+  RelRules : (arms : NonEmpty RuleDesc) -> RelationExprDesc
+  ||| `heading` a set; `tuples` a set of sequences, each a value per heading attribute in the heading's canonical order.
+  RelValues : (heading : NonEmpty AttributeDesc) -> (tuples : List (List ValueDesc)) -> RelationExprDesc
+  ||| The least fixpoint; `heading`, `base` and `inductive` sets.
+  RelRecursive : (heading : NonEmpty AttributeDesc) -> (base : NonEmpty RuleDesc) -> (inductive : NonEmpty RuleDesc)
+              -> RelationExprDesc
+  ||| A nested relation.
+  RelNest : (input : RelationExprDesc) -> (name : Name) -> (cardinality : Cardinality) -> (child : RelationExprDesc)
+         -> RelationExprDesc
+  ||| `by` a sequence.
+  RelOrder : (input : RelationExprDesc) -> (by : NonEmpty OrderingDesc) -> RelationExprDesc
+  RelTake : (input : RelationExprDesc) -> (count : CountDesc) -> RelationExprDesc
+  RelNearest : (input : RelationExprDesc) -> (by : Name) -> (count : CountDesc) -> RelationExprDesc
+  ||| `by` a sequence.
+  RelPage : (input : RelationExprDesc) -> (by : NonEmpty OrderingDesc) -> (form : PageForm) -> RelationExprDesc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A list as a Vect of its length.
 public export
 listVect : (xs : List a) -> (0 len : length xs = n) -> Vect n a
@@ -812,12 +1469,35 @@ relValues : (heading : NonEmpty AttributeDesc) -> List (Vect (neLength heading) 
 relValues (MkNonEmpty a as) ts = case checkBool (keysAscend (attributeKeys (a :: as))) of
   IsTrue ok => IsValues (RelValues (MkNonEmpty a as) ok ts)
   IsFalse _ => resorted (headingVect (MkNonEmpty a as)) ts
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 data ParamTypeDesc : Type where
   ParamScalar : (type : TypeDesc) -> ParamTypeDesc
   ||| `heading` a set.
   ParamRelation : (heading : NonEmpty AttributeDesc) -> ParamTypeDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  ParamPattern : ParamTypeDesc
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 record ParamDesc where
@@ -825,6 +1505,17 @@ record ParamDesc where
   name : Name
   type : ParamTypeDesc
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| What a call itself guarantees exists, the premise a read's proof of at least one row rests on: nothing (every
 ||| parameter is the caller's, so no row is known to exist), or a row of `relation` the call holds, read by the
 ||| query's atom 0 at its key, which the query's parameters bind (a den task's read runs inside the transaction holding
@@ -834,6 +1525,16 @@ data PremiseDesc : Type where
   PremiseNone : PremiseDesc
   PremiseHeld : (relation : Name) -> PremiseDesc
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record QueryDesc where
   constructor MkQuery
@@ -842,6 +1543,17 @@ record QueryDesc where
   ||| A set.
   params : List ParamDesc
   body : RelationExprDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A set of predicates every call must meet before the read runs, else the call is refused (NotPermitted), never
   ||| answered fewer rows: each reads the caller's claims and literals alone (none: every caller its principals grant).
   gates : List ExprDesc
@@ -874,11 +1586,41 @@ record SnapshotDesc where
   params : List ParamDesc
   ||| A set, by name.
   bodies : NonEmpty SnapshotBodyDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.3 Relations
 ------------------------------------------------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+data WriteModeDesc : Type where
+  WriteInsertOnly : WriteModeDesc
+  ||| Mutable within the lock group, whose key the relation's key leads with.
+  WriteMutable : (lockGroup : Name) -> WriteModeDesc
+
+public export
+data PositionOrderDesc = PositionUnordered | PositionBy Name
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Whose clock an insert-only relation's stamps read: its own rows' (each a child of its key's prefix), or a lock
 ||| group's, whose key its key leads with (QTI's DocumentChange under TimebackKey). A relation's clock identity is its own
 ||| fact, apart from whether its rows change: a mutable relation's clock is its lock group's.
@@ -906,10 +1648,33 @@ data SequenceWritingDesc : Type where
   SequenceCaller : SequenceWritingDesc
   SequencePosition : (order : PositionOrderDesc) -> SequenceWritingDesc
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 data WritingDesc : Type where
   WritingCaller : WritingDesc
   WritingTransactionTime : WritingDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  WritingComputed : (expr : ExprDesc) -> WritingDesc
+  WritingPosition : (order : PositionOrderDesc) -> WritingDesc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A stamp: the call's time on the column's clock (microseconds since the Unix epoch on the database's clock,
   ||| one past the clock's head at the row's key), at every write that leaves it out (Check.Schema.Stamp decides
   ||| its clock and source).
@@ -921,6 +1686,16 @@ data WritingDesc : Type where
   ||| by the program that appends the fold's members, never by its caller. `start` is the value it holds over no
   ||| member, the fold's monoid's identity on its type, which the checker requires it to be.
   WritingAccumulated : (start : ValueDesc) -> WritingDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 record BaseAttributeDesc where
@@ -929,6 +1704,23 @@ record BaseAttributeDesc where
   type : TypeDesc
   writing : WritingDesc
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+data DefinitionDesc : Type where
+  ||| `attributes` a set.
+  DefinitionBase : (writeMode : WriteModeDesc) -> (attributes : NonEmpty BaseAttributeDesc) -> DefinitionDesc
+  ||| `heading` a set.
+  DefinitionDerived : (heading : NonEmpty AttributeDesc) -> (body : RelationExprDesc) -> DefinitionDesc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The definition an import binds: the one its publisher's publication resolves to in this build (the publisher is
 ||| an installation of the same request, so the importer and publisher bootstrap together and the bound digest is
 ||| recorded in the import's contract and the publisher's publications file), or a digest the author pinned (a later
@@ -973,11 +1765,36 @@ data DefinitionDesc : Type where
   ||| exact type, its key (a sequence) one of the publication's.
   DefinitionImported : (key : NonEmpty Name) -> (source : ImportSourceDesc) -> (heading : NonEmpty AttributeDesc)
                     -> DefinitionDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 record RelationDesc where
   constructor MkRelation
   name : Name
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  ||| A sequence.
+  key : NonEmpty Name
+  definition : DefinitionDesc
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   definition : DefinitionDesc
 
 ||| A relation's key, a sequence: a base or imported relation's own, a derived relation's declared one, and an inferred
@@ -991,15 +1808,48 @@ definedKey r = case r.definition of
   DefinitionDerived DerivedKeyInferred hd _ _ => neMap (.name) hd
   DefinitionImported k _ _ => k
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.4 Constraints, lock groups, functions
 ------------------------------------------------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+data TermDesc = TermAttribute Name | TermOverlap Name
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A side's term: an attribute; a range attribute read for overlap (a temporal key or dependency); or a natural
 ||| attribute's predecessor, its value less one, defined only above zero, so a tuple whose attribute is 0 is no tuple
 ||| of the side.
 public export
 data TermDesc = TermAttribute Name | TermOverlap Name | TermPred Name
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 record SideDesc where
@@ -1016,11 +1866,32 @@ record SlotsDesc where
   owner : Name
   count : Name
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The closed monoids a fold combines by: count adds one per member and reads no step value, sum adds the step value,
 ||| max keeps the greater. count and sum are groups (a step has an inverse), max is a monoid only.
 public export
 data MonoidDesc = MonoidCount | MonoidSum | MonoidMax
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 data ConstraintRuleDesc : Type where
   RuleKey : (side : SideDesc) -> ConstraintRuleDesc
@@ -1031,6 +1902,21 @@ data ConstraintRuleDesc : Type where
   ||| A denial constraint: its violations are empty.
   RuleDenial : (violations : RelationExprDesc) -> ConstraintRuleDesc
   RuleFirstWriterWinsKey : (relation : Name) -> ConstraintRuleDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  RuleDenseSequence : (relation : Name) -> (attribute : Name) -> ConstraintRuleDesc
+  RuleSequence : (member : SideDesc) -> (slots : SlotsDesc) -> ConstraintRuleDesc
+  ||| `root` a sequence.
+  RuleHierarchy : (member : SideDesc) -> (slots : SlotsDesc) -> (root : NonEmpty Name) -> ConstraintRuleDesc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   RuleDenseSequence : (relation : Name) -> (attribute : Name) -> (writing : SequenceWritingDesc) -> ConstraintRuleDesc
   RuleSequence : (member : SideDesc) -> (slots : SlotsDesc) -> (writing : SequenceWritingDesc) -> ConstraintRuleDesc
   ||| `root` a sequence.
@@ -1047,6 +1933,16 @@ data ConstraintRuleDesc : Type where
   ||| accumulated from 0. A fold over it combines its members in any order: its monoid commutes, and it names no
   ||| running pair.
   RuleCounted : (member : SideDesc) -> (slots : SlotsDesc) -> ConstraintRuleDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Whether a write the constraint refuses may disclose that a tuple its caller cannot read exists: `Disclosed` is the
 ||| author's declaration; `Hidden` the engine proves of every write.
@@ -1054,6 +1950,23 @@ public export
 data Disclosure = Hidden | Disclosed
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+disclosureText : Disclosure -> String
+disclosureText Hidden = "hidden"
+disclosureText Disclosed = "disclosed"
+
+public export
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 record ConstraintDesc where
   constructor MkConstraint
   name : Name
@@ -1063,6 +1976,29 @@ record ConstraintDesc where
 public export
 data FirstInsert = FirstInsertWriteOnce | FirstInsertAny
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+firstInsertText : FirstInsert -> String
+firstInsertText FirstInsertWriteOnce = "writeOnce"
+firstInsertText FirstInsertAny = "any"
+
+public export
+data Locking = LockingKeyed | LockingBulk
+
+public export
+lockingText : Locking -> String
+lockingText LockingKeyed = "keyed"
+lockingText LockingBulk = "bulk"
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| How a lock group's writers lock it: one lock per key they write (`keyed`), or, for a `bulk` group, one lock per value
 ||| of its grain `by` (a non-empty set of the group key's attribute names) that a batch writer takes exclusively in place
 ||| of its rows' keys, while a writer of single keys takes its grain's lock shared beside its key's own.
@@ -1079,6 +2015,16 @@ public export
 data RetentionDesc : Type where
   RetentionKept : RetentionDesc
   RetentionErasable : (identity : Name) -> (by : Name) -> RetentionDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 record LockGroupDesc where
@@ -1088,7 +2034,22 @@ record LockGroupDesc where
   key : NonEmpty AttributeDesc
   firstInsert : FirstInsert
   locking : Locking
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
   retention : RetentionDesc
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  retention : RetentionDesc
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  retention : RetentionDesc
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  retention : RetentionDesc
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 data FnReturnsDesc : Type where
@@ -1100,9 +2061,44 @@ public export
 data Language = LanguageSql | LanguagePlpgsql
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+languageText : Language -> String
+languageText LanguageSql = "sql"
+languageText LanguagePlpgsql = "plpgsql"
+
+public export
 data Volatility = VolatilityImmutable | VolatilityStable | VolatilityVolatile
 
 public export
+volatilityText : Volatility -> String
+volatilityText VolatilityImmutable = "immutable"
+volatilityText VolatilityStable = "stable"
+volatilityText VolatilityVolatile = "volatile"
+
+public export
+=======
+data Volatility = VolatilityImmutable | VolatilityStable | VolatilityVolatile
+
+public export
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+data Volatility = VolatilityImmutable | VolatilityStable | VolatilityVolatile
+
+public export
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+data Volatility = VolatilityImmutable | VolatilityStable | VolatilityVolatile
+
+public export
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+data Volatility = VolatilityImmutable | VolatilityStable | VolatilityVolatile
+
+public export
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 record FnDesc where
   constructor MkFn
   name : Name
@@ -1121,6 +2117,26 @@ public export
 data ChangeOp = ChangeInsert | ChangePut | ChangeUpdate | ChangeDelete
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+changeOpText : ChangeOp -> String
+changeOpText ChangeInsert = "insert"
+changeOpText ChangePut = "put"
+changeOpText ChangeUpdate = "update"
+changeOpText ChangeDelete = "delete"
+
+public export
+data TuplesDesc = TuplesParam Name | TuplesExpr RelationExprDesc
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data TuplesDesc = TuplesParam Name | TuplesLet Name | TuplesExpr RelationExprDesc
 
 ||| One branch of a change: its tuples and its guards over each of them.
@@ -1142,10 +2158,35 @@ data ChangeTarget : Type where
 
 ||| One change of a stratum: one statement of `op` on `target` over the union of its branches' tuples, each branch
 ||| guarded by its own guards.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record ChangeDesc where
   constructor MkChange
   op : ChangeOp
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  relation : Name
+  tuples : TuplesDesc
+  ||| A set.
+  guards : List ExprDesc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   target : ChangeTarget
   ||| A set.
   branches : NonEmpty BranchDesc
@@ -1175,6 +2216,16 @@ record StratumDesc where
 public export
 oneStratum : NonEmpty ChangeDesc -> NonEmpty StratumDesc
 oneStratum cs = MkNonEmpty (MkStratumDesc [] cs) []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 record ReadBackDesc where
@@ -1185,6 +2236,23 @@ record ReadBackDesc where
 public export
 data ProgramMode = ModeCall | ModeLoad
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+programModeText : ProgramMode -> String
+programModeText ModeCall = "call"
+programModeText ModeLoad = "load"
+
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A key or inclusion constraint the program's changes may raise, answered as the named success arm beside the
 ||| call's refusals (every other constraint it can raise stays a refusal).
 public export
@@ -1193,6 +2261,17 @@ record ExpectedDesc where
   constraint : Name
   arm : Name
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| One arm of an update program's outcome: its name, and its body, read in the call's final state, of at most one tuple.
 public export
 record OutcomeArmDesc where
@@ -1200,6 +2279,16 @@ record OutcomeArmDesc where
   arm : Name
   body : RelationExprDesc
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record UpdateProgramDesc where
   constructor MkUpdateProgram
@@ -1207,24 +2296,87 @@ record UpdateProgramDesc where
   mode : ProgramMode
   ||| A set.
   params : List ParamDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  ||| A set.
+  changes : NonEmpty ChangeDesc
+=======
   ||| A sequence, run in order.
   strata : NonEmpty StratumDesc
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  ||| A sequence, run in order.
+  strata : NonEmpty StratumDesc
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| A sequence, run in order.
+  strata : NonEmpty StratumDesc
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| A sequence, run in order.
+  strata : NonEmpty StratumDesc
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A set.
   reads : List ReadBackDesc
   ||| A set (no two of one arm or one constraint: the checker's).
   expected : List ExpectedDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
   ||| A set of predicates every call must meet before any statement runs, else the call is refused (NotPermitted):
   ||| each reads the caller's claims and literals alone (none: every caller its principals grant may call).
   gates : List ExprDesc
+  ||| A set: the relations the program reads whole (QueryDesc.scans), in any of its terms or its laws.
+  scans : List Name
+=======
+  ||| A set of predicates every call must meet before any statement runs, else the call is refused (NotPermitted):
+  ||| each reads the caller's claims and literals alone (none: every caller its principals grant may call).
+  gates : List ExprDesc
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| A set of predicates every call must meet before any statement runs, else the call is refused (NotPermitted):
+  ||| each reads the caller's claims and literals alone (none: every caller its principals grant may call).
+  gates : List ExprDesc
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| A set of predicates every call must meet before any statement runs, else the call is refused (NotPermitted):
+  ||| each reads the caller's claims and literals alone (none: every caller its principals grant may call).
+  gates : List ExprDesc
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A sequence: the call's outcome, the first arm whose body yields a tuple in the call's final state, the last arm's
   ||| body total; none for a program whose result is its commit and read-backs alone.
   outcome : List OutcomeArmDesc
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+||| An update program of one stratum of `changes`, no let and no declared scan.
+public export
+oneStratumProgram : Name -> ProgramMode -> List ParamDesc -> NonEmpty ChangeDesc -> List ReadBackDesc -> List ExpectedDesc
+                    -> List ExprDesc -> UpdateProgramDesc
+oneStratumProgram n m ps cs rs es gs = MkUpdateProgram n m ps (oneStratum cs) rs es gs [] []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| An update program of one stratum of `changes`, no let.
 public export
 oneStratumProgram : Name -> ProgramMode -> List ParamDesc -> NonEmpty ChangeDesc -> List ReadBackDesc -> List ExpectedDesc
                     -> List ExprDesc -> UpdateProgramDesc
 oneStratumProgram n m ps cs rs es gs = MkUpdateProgram n m ps (oneStratum cs) rs es gs []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.8 Access
@@ -1236,6 +2388,17 @@ data TokenAtDesc = AtPayload | AtClaim Name
 public export
 data ClaimsSourceDesc = SourceToken TokenAtDesc | SourceAttested
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| One arm of a claims sum: its name and the attributes it carries (a set, each one of the declaration's).
 public export
 record ClaimArmDesc where
@@ -1248,31 +2411,118 @@ record ClaimArmDesc where
 public export
 data ClaimsShapeDesc = ClaimsProduct | ClaimsSum (NonEmpty ClaimArmDesc)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record ClaimsDesc where
   constructor MkClaims
   name : Name
   ||| A set.
   attributes : NonEmpty AttributeDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
   shape : ClaimsShapeDesc
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  shape : ClaimsShapeDesc
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  shape : ClaimsShapeDesc
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  shape : ClaimsShapeDesc
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   source : ClaimsSourceDesc
 
 ||| The tuples a policy admits: every one, or those meeting a predicate (leaves: `field`, `claim`; joins by semijoins).
 public export
 data PolicyTuplesDesc = PolicyAll | PolicyWhere ExprDesc
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| A policy's operation and its tuples: those it may read (`using`), insert (`check`), update (from `using`, into
+||| `check`, changing `attributes`, a set), or delete (`using`).
+public export
+data PolicyRuleDesc : Type where
+  ||| `attributes` (a set) are those it sees.
+  RuleRead : (attributes : NonEmpty Name) -> (usingTuples : PolicyTuplesDesc) -> PolicyRuleDesc
+  RuleInsert : (checkTuples : PolicyTuplesDesc) -> PolicyRuleDesc
+  RuleUpdate : (attributes : NonEmpty Name) -> (usingTuples : PolicyTuplesDesc) -> (checkTuples : PolicyTuplesDesc) -> PolicyRuleDesc
+  RuleDelete : (usingTuples : PolicyTuplesDesc) -> PolicyRuleDesc
+
+||| A policy: an authorization view of one relation for one principal.
+=======
 ||| A policy: the rows of one relation one principal reaches. It states rows alone: which operations and attributes the
 ||| principal's roles hold on them is derived from the programs its logins serve.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+||| A policy: the rows of one relation one principal reaches. It states rows alone: which operations and attributes the
+||| principal's roles hold on them is derived from the programs its logins serve.
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| A policy: the rows of one relation one principal reaches. It states rows alone: which operations and attributes the
+||| principal's roles hold on them is derived from the programs its logins serve.
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| A policy: the rows of one relation one principal reaches. It states rows alone: which operations and attributes the
+||| principal's roles hold on them is derived from the programs its logins serve.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record PolicyDesc where
   constructor MkPolicy
   principal : Name
   relation : Name
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  rule : PolicyRuleDesc
+=======
   rows : PolicyTuplesDesc
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  rows : PolicyTuplesDesc
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  rows : PolicyTuplesDesc
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  rows : PolicyTuplesDesc
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 data ReleaseKind = ReleaseGuarded | ReleaseInteractive
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+releaseKindText : ReleaseKind -> String
+releaseKindText ReleaseGuarded = "guarded"
+releaseKindText ReleaseInteractive = "interactive"
+
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A derived relation a principal may read beyond its policies' views.
 public export
 record ReleaseDesc where
@@ -1280,6 +2530,17 @@ record ReleaseDesc where
   relation : Name
   kind : ReleaseKind
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A scope rule of a principal: every base relation with an attribute of the refinement `refinement` is reached only in
 ||| its rows whose every such attribute equals the claim `claims.attribute` (or the value a mapping relation gives
 ||| for it). The refinement is nominal: the rule keys on the declared type, never on an attribute's name.
@@ -1296,6 +2557,16 @@ record ScopeDesc where
   attribute : Name
   through : ScopeThroughDesc
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record PrincipalDesc where
   constructor MkPrincipal
@@ -1310,6 +2581,17 @@ record PrincipalDesc where
   releases : List ReleaseDesc
   ||| The relations its policies read outside its own read policies (a set).
   hiddenReads : List Name
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| The root kinds whose request it may write, each by name (a set): den resolves each to the one flow of its layer
   ||| declaring that root and grants the principal that root's request program and relation.
   requests : List Name
@@ -1318,6 +2600,16 @@ record PrincipalDesc where
   ||| The layers it opens (a set): a relation of one its programs touch, no scope rule or policy of it covering, is
   ||| reached at every tuple.
   opens : List Name
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 record LoginRoleDesc where
@@ -1325,6 +2617,19 @@ record LoginRoleDesc where
   name : Name
   ||| A set.
   principals : NonEmpty Name
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  connections : SafeInt
+  slaMillis : SafeInt
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   connections : PositiveInt
   slaMillis : PositiveInt
 
@@ -1364,6 +2669,16 @@ record WatchDesc where
   name : Name
   query : Name
   freshnessMillis : SafeInt
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.9 Endpoints
@@ -1373,6 +2688,24 @@ public export
 data Visibility = VisibleModel | VisibleApp | VisibleBoth
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+visibilityText : Visibility -> String
+visibilityText VisibleModel = "model"
+visibilityText VisibleApp = "app"
+visibilityText VisibleBoth = "both"
+
+public export
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data ToolUiDesc : Type where
   UiNone : ToolUiDesc
   UiApp : (resource : Name) -> (visibility : Visibility) -> ToolUiDesc
@@ -1422,6 +2755,23 @@ public export
 data Border = BorderPrefers | BorderNone
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+borderText : Border -> String
+borderText BorderPrefers = "prefers"
+borderText BorderNone = "none"
+
+public export
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data McpResourceDesc : Type where
   ResourceText : (name : Name) -> (text : String) -> McpResourceDesc
   ||| An MCP App view (SEP-1865).
@@ -1432,6 +2782,29 @@ public export
 data Apps = AppsReads | AppsReadsAndWrites
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+appsText : Apps -> String
+appsText AppsReads = "reads"
+appsText AppsReadsAndWrites = "readsAndWrites"
+
+public export
+data Method = MethodGet | MethodPost
+
+public export
+methodText : Method -> String
+methodText MethodGet = "GET"
+methodText MethodPost = "POST"
+
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data Method = MethodGet | MethodPost
 
 ||| A segment of a route's path: a literal text (a non-empty name; describing refuses one holding `/`), or a scalar
@@ -1444,10 +2817,39 @@ data PathSegmentDesc : Type where
 ||| An HTTP route: its method, its path (its segments in order), and the program it calls. A GET binds every parameter
 ||| of its program by its path, each a segment exactly once; a POST binds by its path the parameters it names and the
 ||| rest by its body.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record RouteDesc where
   constructor MkRoute
   method : Method
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  path : String
+  program : Name
+
+public export
+data EndpointDesc : Type where
+  ||| `tools` and `resources` sets.
+  EndpointMcp : (name : Name) -> (title : String) -> (loginRole : Name) -> (principal : Name) -> (description : String) -> (apps : Apps)
+             -> (tools : NonEmpty ToolDesc) -> (resources : List McpResourceDesc) -> EndpointDesc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A sequence.
   path : NonEmpty PathSegmentDesc
   program : Name
@@ -1472,6 +2874,16 @@ data EndpointDesc : Type where
   ||| principal serves its program, the call's claims choosing one (Check.Access).
   EndpointMcp : (name : Name) -> (title : String) -> (description : String) -> (apps : Apps)
              -> (tools : NonEmpty ToolDesc) -> (sqlTools : List SqlToolDesc) -> (resources : List McpResourceDesc) -> EndpointDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| `routes` a set.
   EndpointHttp : (name : Name) -> (loginRole : Name) -> (principal : Name) -> (routes : NonEmpty RouteDesc)
               -> EndpointDesc
@@ -1532,17 +2944,67 @@ data DueDesc : Type where
   DueAt : (attribute : Name) -> DueDesc
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+data Resolution = ResolutionMillis | ResolutionMicros
+
+public export
+resolutionText : Resolution -> String
+resolutionText ResolutionMillis = "millis"
+resolutionText ResolutionMicros = "micros"
+
+public export
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 record ClockEntryDesc where
   constructor MkClockEntry
   param : Name
   resolution : Resolution
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 public export
 data CommitDesc : Type where
   CommitNothing : CommitDesc
   ||| An update program of the writer; `clock` a set.
   CommitThrough : (updateProgram : Name) -> (clock : List ClockEntryDesc) -> CommitDesc
 
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| The end of a kind a commit's met expected conflict maps to: the kind's done end (den's own, written in its next
+||| transaction, without the app's rows), or its typed fail end, the handler naming the failure.
+public export
+data ConflictEnd = ConflictDone | ConflictFailed
+
+||| One expected conflict of a commit's update program (its arm, by name) and the end it maps to.
+public export
+record ConflictDesc where
+  constructor MkConflict
+  arm : Name
+  end : ConflictEnd
+
+public export
+data CommitDesc : Type where
+  CommitNothing : CommitDesc
+  ||| An update program of the writer; `clock` a set; `conflicts` a set, each arm of the program's expected conflicts
+  ||| once.
+  CommitThrough : (updateProgram : Name) -> (clock : List ClockEntryDesc) -> (conflicts : List ConflictDesc) -> CommitDesc
+
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A relation parameter of a task read's query bound to the rows of a sequence attribute of the task's input: one row per
 ||| element, each attribute of the parameter's heading by a term of `tuple` (leaves: `element`, `elementAttribute`, `input`,
 ||| literals, catalogue calls).
@@ -1554,6 +3016,16 @@ record FlowRowsDesc where
   ||| A set: one argument per attribute of the parameter's heading.
   tuple : NonEmpty ArgumentDesc
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record FlowReadDesc where
   constructor MkFlowRead
@@ -1561,6 +3033,21 @@ record FlowReadDesc where
   query : Name
   ||| A set (leaves: `input`).
   bind : List ArgumentDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+
+public export
+record AwaitDesc where
+  constructor MkAwait
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A set: each relation parameter of `query` bound once.
   rows : List FlowRowsDesc
 
@@ -1568,6 +3055,16 @@ record FlowReadDesc where
 public export
 record KeyedRowDesc where
   constructor MkKeyedRow
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   relation : Name
   ||| A set: each key attribute of `relation` by an input flat attribute.
   key : NonEmpty BindingDesc
@@ -1588,9 +3085,31 @@ record TaskDesc where
   ||| A set.
   reads : List FlowReadDesc
   ||| A set.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  awaits : List AwaitDesc
+=======
   awaits : List KeyedRowDesc
   ||| A set: the rows its input is included in (an inclusion constraint of the input relation each).
   founded : List KeyedRowDesc
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  awaits : List KeyedRowDesc
+  ||| A set: the rows its input is included in (an inclusion constraint of the input relation each).
+  founded : List KeyedRowDesc
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  awaits : List KeyedRowDesc
+  ||| A set: the rows its input is included in (an inclusion constraint of the input relation each).
+  founded : List KeyedRowDesc
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  awaits : List KeyedRowDesc
+  ||| A set: the rows its input is included in (an inclusion constraint of the input relation each).
+  founded : List KeyedRowDesc
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| Resources and pause handles in the order the task takes them: a sequence.
   uses : List Name
   retry : AgainDesc
@@ -1614,6 +3133,23 @@ record FinishDesc where
 public export
 data SpawnOf = OfInput | OfOutput
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+public export
+spawnOfText : SpawnOf -> String
+spawnOfText OfInput = "input"
+spawnOfText OfOutput = "output"
+
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 mutual
   public export
   data SpawnDesc : Type where
@@ -1655,9 +3191,32 @@ public export
 data TriggerDesc : Type where
   ||| `members` a set.
   TriggerSchedule : (cron : CronDesc) -> (members : NonEmpty Name) -> TriggerDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  TriggerOperator : TriggerDesc
+  TriggerApp : TriggerDesc
+=======
   ||| Requested by a write of its request relation: through den's request program, or an app program writing the
   ||| relation, its principals those holding such a program.
   TriggerCommanded : TriggerDesc
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  ||| Requested by a write of its request relation: through den's request program, or an app program writing the
+  ||| relation, its principals those holding such a program.
+  TriggerCommanded : TriggerDesc
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ||| Requested by a write of its request relation: through den's request program, or an app program writing the
+  ||| relation, its principals those holding such a program.
+  TriggerCommanded : TriggerDesc
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| Requested by a write of its request relation: through den's request program, or an app program writing the
+  ||| relation, its principals those holding such a program.
+  TriggerCommanded : TriggerDesc
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 data RootSourceDesc : Type where
@@ -1669,6 +3228,23 @@ public export
 data Contended = ContendedSkip | ContendedWait
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+contendedText : Contended -> String
+contendedText ContendedSkip = "skip"
+contendedText ContendedWait = "wait"
+
+public export
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data ExclusiveDesc : Type where
   Shared : ExclusiveDesc
   Exclusive : (key : ExprDesc) -> (contended : Contended) -> ExclusiveDesc
@@ -1730,7 +3306,23 @@ public export
 record SchemaDesc where
   constructor MkSchema
   name : Name
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  bases : List Name
+=======
   bases : NameSet
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+  bases : NameSet
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  bases : NameSet
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  bases : NameSet
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   refinements : List RefinementDesc
   enumerations : List EnumerationDesc
   sums : List SumTypeDesc
@@ -1741,6 +3333,29 @@ record SchemaDesc where
   claims : List ClaimsDesc
   policies : List PolicyDesc
   queries : List QueryDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+  updatePrograms : List UpdateProgramDesc
+  principals : List PrincipalDesc
+  loginRoles : List LoginRoleDesc
+  endpoints : List EndpointDesc
+  flows : List FlowDesc
+
+||| The schema description: the root layer's name and every layer it reaches, each after its bases, the root last.
+public export
+record SemanticDesc where
+  constructor MkSemanticDesc
+  root : Name
+  schemas : NonEmpty SchemaDesc
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   snapshots : List SnapshotDesc
   updatePrograms : List UpdateProgramDesc
   principals : List PrincipalDesc
@@ -2017,6 +3632,16 @@ stackLayers (MkNonEmpty s ss) = case repeatedName 0 [] (s :: ss) of
     Right (i, first, bs) => case stackFrom (length ss) (deleteAt i (fromList (s :: ss))) (Lin :< MkStackedLayer first bs) of
       Left f => Left f
       Right (n ** st) => restacked (itemsOf st)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 1. The compile input and its sidecars (never hashed)
@@ -2028,7 +3653,23 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+formatVersion = 3
+=======
+formatVersion = 42
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
 formatVersion = 43
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+formatVersion = 43
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+formatVersion = 44
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.
@@ -2050,10 +3691,38 @@ isExportKind DeclPrincipal = True
 isExportKind DeclLoginRole = True
 isExportKind DeclEndpoint = True
 isExportKind DeclFlow = True
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+
+||| The kinds the emit map names, in desc.ts's order.
+public export
+exportKinds : List DeclKind
+exportKinds =
+  [ DeclSchema, DeclRefinement, DeclEnumeration, DeclSum, DeclRelation, DeclLockGroup, DeclFunction, DeclClaims
+  , DeclQuery, DeclUpdateProgram, DeclPrincipal, DeclLoginRole, DeclEndpoint, DeclFlow ]
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isExportKind DeclPsqlLogin = False
 isExportKind DeclWatch = False
 isExportKind DeclPublication = False
 isExportKind DeclSnapshot = True
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A kind's wire text.
 public export
@@ -2074,10 +3743,31 @@ declKindText DeclPrincipal = "principal"
 declKindText DeclLoginRole = "loginRole"
 declKindText DeclEndpoint = "endpoint"
 declKindText DeclFlow = "flow"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 declKindText DeclPsqlLogin = "psqlLogin"
 declKindText DeclWatch = "watch"
 declKindText DeclPublication = "publication"
 declKindText DeclSnapshot = "snapshot"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Which schema module exports a declaration, and by which identifier.
 public export
@@ -2097,6 +3787,44 @@ record EmitMap where
   ||| A set.
   exports : List Export
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| Where one node was built: its preorder index in the description, its file's index in `files`,
+||| and a 1-based line and column.
+public export
+record NodeSpan where
+  constructor MkNodeSpan
+  node : Nat
+  file : Nat
+  line : Nat
+  column : Nat
+  0 lineFromOne : (1 <= line) = True
+  0 columnFromOne : (1 <= column) = True
+
+public export
+record SpanTable where
+  constructor MkSpanTable
+  ||| A set.
+  files : List ProjectPath
+  ||| A sequence, ascending by `node`, each node once.
+  spans : List NodeSpan
+
+||| One installation's compile input: the description, alone hashed, and its two sidecars.
+public export
+record CompileInput where
+  constructor MkCompileInput
+  description : SemanticDesc
+  spans : SpanTable
+  emit : EmitMap
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Where one node was built, in a description of `nodes` nodes and a span table of `files` files: the node's preorder
 ||| index, below `nodes`, its file's, below `files`, and a 1-based line and column. Each index is a count of the format
 ||| (a SafeNat), so every span written is read: an index the writer writes is never outside the reader's safe range.
@@ -2177,3 +3905,13 @@ spansWithin (MkSpanTable files spans _ _) = case respan spans of
       (Found x, Found xs) => Found (x :: xs)
       _ => Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

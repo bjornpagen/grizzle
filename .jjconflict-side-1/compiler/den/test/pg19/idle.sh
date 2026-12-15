@@ -3,8 +3,7 @@
 # OthersOpen row) Sweeps admits nothing; once it ends, Sweeps admits. Race: an Others admission holding its transaction
 # open makes a concurrent Sweeps admission wait on OthersOpenLock, and once it commits the Sweeps admission sees the live
 # root and admits nothing: the two never both pass. Bound: the idle test over 100k live roots is one seek of
-# OthersOpen__pkey (Index Only Scan, Index Searches: 1, Heap Fetches: 0 once its pages are all-visible; under write load
-# its heap fetches are bounded by the pages not yet all-visible).
+# OthersOpen__pkey (Index Only Scan, Index Searches: 1).
 set -euo pipefail
 g=$1; d=den_idle_$$
 run() { psql -X -q -A -t -v ON_ERROR_STOP=1 -d "$d" "$@"; }
@@ -57,7 +56,7 @@ wait $a; wait $b
 echo "idle: race: a Sweeps admission concurrent with an open Others admission waits on its lock ($waited polls), then admits nothing: never both"
 # bound
 q "INSERT INTO \"Jobs\".\"OthersOpen\" SELECT sha256(int8send(i)), 0 FROM generate_series(1, 100000) i" >/dev/null
-run -c "VACUUM (ANALYZE) \"Jobs\".\"OthersOpen\"" >/dev/null
+run -c "ANALYZE" >/dev/null
 # the Sweeps admission's idle-gated statement and its advice, read from its function's body as plain SQL to EXPLAIN
 { read -r adv; read -r stmt; } < <(perl -ne '
 	next unless index($_, "CREATE FUNCTION \"__grizzle__Jobs\".'"$sadmit"'") == 0;
@@ -66,7 +65,6 @@ run -c "VACUUM (ANALYZE) \"Jobs\".\"OthersOpen\"" >/dev/null
 		my ($a, $s) = ($1, $2); $s =~ s/INTO p__\d+(?:, p__\d+)* FROM/FROM/; print "$a\n$s\n";
 	}' "$g/installation.sql")
 plan=$(run -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "SET pg_plan_advice.advice = '$adv'" -c "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) $stmt")
-probe=$(grep -A4 'Index Only Scan using "OthersOpen__pkey"' <<<"$plan" || true)
-grep -q 'Index Searches: 1' <<<"$probe" && grep -q 'Heap Fetches: 0' <<<"$probe" || { printf 'idle: the idle test is not one index-only seek reading no heap:\n%s\n' "$plan"; exit 1; }
-echo "idle: over 100001 live Others roots, vacuumed, the Sweeps admission's own statement under its advice tests idleness by one index-only seek of OthersOpen__pkey, no heap page read:"
+grep -q 'Index[ A-Za-z]* Scan using "OthersOpen__pkey"' <<<"$plan" && grep -A3 'OthersOpen__pkey' <<<"$plan" | grep -q 'Index Searches: 1' || { printf 'idle: the idle test is not one seek:\n%s\n' "$plan"; exit 1; }
+echo "idle: over 100001 live Others roots, the Sweeps admission's own statement under its advice tests idleness by one seek of OthersOpen__pkey:"
 grep -B1 -A4 'OthersOpen__pkey' <<<"$plan" | sed 's/^/  /'

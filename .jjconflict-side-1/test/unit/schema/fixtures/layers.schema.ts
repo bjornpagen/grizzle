@@ -1,5 +1,47 @@
 /** A schema of three layers, a fixture of the description tests: identifiers, the callers' claims, and items over both. */
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import * as g from "@bjornpagen/grizzle-schema"
+import { regex } from "arkregex"
+
+export const Ids = g.schema("Ids")
+export const Auth = g.layer("Auth", Ids)
+export const Shop = g.layer("Shop", Ids, Auth)
+
+export const BuyerId = Ids.refinement("BuyerId", g.str.matching(regex("^u_[0-9a-z]{1,32}$", "u")))
+export const BuyerSession = Auth.claims("BuyerSession", { sub: BuyerId }, g.claimsFrom.token)
+
+/** An order, keyed by its id, read by its buyer: the layer reads its bases' refinement and claims. */
+export const Order = Shop.relation("Order", { id: g.int8, buyer: BuyerId }, ["id"])
+/** A receipt whose digest the schema states: a computed attribute of an engine-typed expression (compute, field). */
+export const Receipt = Shop.relation(
+	"Receipt",
+	{
+		id: g.int8,
+		buyer: BuyerId,
+		digest: g.computed(g.sha256, (row) =>
+			g.compute("framedSha256", row.field("id"), row.field("buyer"))
+		),
+		echo: g.computed(g.int8, (row) => row.field("id"))
+	},
+	["id"]
+)
+export const myOrders = Shop.query("myOrders", (q) => {
+	const o = q.atomOn(Order, (m) => m.on("buyer", q.claim(BuyerSession, "sub")))
+	return { id: o.id }
+})
+export const Buyer = Shop.principal("buyer", [BuyerSession], [myOrders], [], [], [])
+export const buyerReadsOrders = Shop.readPolicy(Buyer, Order, ["id", "buyer"], g.allTuples)
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import * as g from "@bjornpagen/grizzle/schema"
 
 const BuyerId = g.refinement("BuyerId", g.str.matching(g.regex("^u_[0-9a-z]{1,32}$")))
@@ -76,3 +118,13 @@ export const buyer = g.principal(
 	[],
 	[]
 )
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

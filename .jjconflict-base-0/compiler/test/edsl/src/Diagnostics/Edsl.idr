@@ -1,7 +1,31 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+||| The Idris API's diagnostics corpus: every refusal its macros raise while a module is type-checked, each a `failing`
+||| block holding the exact message `Grizzle.Refusal.Format` writes. The module type-checks exactly when every block
+||| fails with its message, so a changed text or a refusal that no longer fires fails the check.
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The Idris API's diagnostics corpus: the refusals its macros raise while a module is type-checked and the programs
 ||| its types refuse, each a `failing` block holding the message it must fail with, beside the accepted program it
 ||| differs from. compiler/test/edsl/counterparts.sh builds this module on every gate, so a block that no longer fails, or
 ||| fails with another message, fails the gate; compiler/test/negatives.sh holds each block's naming and its bug tag.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 module Diagnostics.Edsl
 
 import Language.Reflection
@@ -10,6 +34,21 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+import Grizzle.Regex.Ir
+import Grizzle.Regex.Automata
+import Grizzle.Edsl.Macro
+import Grizzle.Edsl.Regex
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Edsl.Macro
 import Grizzle.Edsl.Regex
 import Grizzle.Edsl.Type
@@ -17,15 +56,93 @@ import Grizzle.Edsl.Expr
 import Grizzle.Edsl.Schema
 import Grizzle.Edsl.Rule
 import Grizzle.Edsl.Query
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
-%hide Language.Reflection.TT.UserName
 %default total
 
 public export
-qti : (s : String) -> {auto 0 named : followsNameRule (nameRule s) = True} -> QualName
-qti s = MkQualName (MkSchemaName "Qti") (MkUserName s named)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+ItemH : Heading
+ItemH = MkHeading (MkQualName (MkSchemaName "Qti") "Item")
+  [ MkAttribute "id" (TyRefinement (MkQualName (MkSchemaName "Qti") "ItemId"))
+  , MkAttribute "stamped" TyTimestamp
+  , MkAttribute "title" TyText ] Refl
+
+-- The accepted forms, beside their refusals.
+
+title : ColToken ItemH "title" TyText
+title = resolveCol ItemH "title"
+
+key : ColSet ItemH ["id", "title"]
+key = cols ItemH "id" ["title"]
+
+failing "`Qti.Item` has no attribute `titel`; did you mean `title`?"
+  misspelt : ColToken ItemH "titel" TyText
+  misspelt = resolveCol ItemH "titel"
+
+failing "`Qti.Item` has no attribute `zzzzz`"
+  unknown : ColToken ItemH "zzzzz" TyText
+  unknown = resolveCol ItemH "zzzzz"
+
+failing "Mismatch between: TyText and TyInt4"
+  wrongType : ColToken ItemH "title" TyInt4
+  wrongType = resolveCol ItemH "title"
+
+failing "`Qti.Item` names the attribute `id` twice; drop the second"
+  repeated : ColSet ItemH ["id", "id"]
+  repeated = cols ItemH "id" ["id"]
+
+-- Refinement literals
+
+public export
+itemPattern : Pattern
+itemPattern = regexLit noFlags "^i_[0-9a-z]{1,32}$"
+
+public export
+ItemId : RegexRefinement
+ItemId = MkRegexRefinement (MkQualName (MkSchemaName "Qti") "ItemId") (MkNonEmpty itemPattern []) (AtMostBytes 34)
+
+item42 : RefinedText ItemId
+item42 = refinementLit ItemId "i_42"
+
+failing "is not a value of `Qti.ItemId`"
+  outsidePattern : RefinedText ItemId
+  outsidePattern = refinementLit ItemId "x_42"
+
+failing "is not a value of `Qti.ItemId`"
+  tooLong : RefinedText ItemId
+  tooLong = refinementLit ItemId "i_0123456789abcdefghijklmnopqrstuv"
+
+failing "is not in Unicode Normalization Form C"
+  decomposed : RefinedText ItemId
+  decomposed = refinementLit ItemId "i_e\x301"
+
+failing
+  forged : RefinedText ItemId
+  forged = MkRefinedText "x_42" Refl
+=======
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+qti : String -> QualName
+qti = MkQualName (MkSchemaName "Qti")
 
 public export
 ItemId : Refinement (qti "ItemId") EText
@@ -122,3 +239,13 @@ failing "Mismatch between: sc (implicitly bound at EmptyFC) and sc (implicitly b
           atom Item (\r => [col r "id" .= v y "id"])
           project ["id" ~> v x "id"])
     project ["id" ~> v x "id"])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+<<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+>>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+>>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

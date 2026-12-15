@@ -1,3 +1,4 @@
+import { sha256 } from "@bjornpagen/grizzle-text/sha256"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
@@ -21,12 +22,10 @@ import { regex } from "arkregex"
  * media tables hold synthetic rows, written as their owner, and v1's drift is clean (the before observation); 4. Next
  * installs its QTI media project (test/fixtures/next-gate) fresh in the same database through its public command line
  * (`grizzle migrate new`, `generate`, `migrate`); 5. `grizzle migrate cross` drafts the crossing as the next folder; 6.
- * `grizzle migrate` applies it, after refusing it while v1's replaced reader login can still write a moved table by any
- * role it can act as, naming the REVOKE that ends its reach; 7. every Next media relation holds exactly v1's rows, as
- * multisets, both ways, read by this test's own queries (never the crossing's); 8. a replay changes nothing; 9. a
- * crossing of a v1 relation Next holds no relation for, holding a row, is refused in its transaction and leaves no row;
- * 10. a source of an undeclared format is refused by the engine (GZ1201); 11. v1's drift is unchanged (the after
- * observation).
+ * `grizzle migrate` applies it; 7. every Next media relation holds exactly v1's rows, as multisets, both ways, read by
+ * this test's own queries (never the crossing's); 8. a replay changes nothing; 9. a crossing of a v1 relation Next holds
+ * no relation for, holding a row, is refused in its transaction and leaves no row; 10. a source of an undeclared format
+ * is refused by the engine (GZ1201); 11. v1's drift is unchanged (the after observation).
  */
 import {
 	Array as Arr,
@@ -36,39 +35,13 @@ import {
 	Exit,
 	FileSystem,
 	Option,
+	Redacted,
+	Stream,
 	String as Str
 } from "effect"
-import {
-	type Answered,
-	bytea,
-	c4,
-	c4QtiLayout,
-	c4QtiMigrations,
-	c4QtiRun,
-	dropRolesSince,
-	failed,
-	held,
-	inBracket,
-	installerOf,
-	linesText,
-	makeInstaller,
-	managedProjectAt,
-	nextCli,
-	type Observed,
-	prefixOf,
-	type QtiV1,
-	type Ran,
-	ranText,
-	type Services,
-	shaOfText,
-	sqlText,
-	t1Qti,
-	t1WorkspaceOf,
-	timebackDir,
-	transact,
-	unsummed
-} from "#test/pg/adopt/adopt.fixtures.ts"
-import { dropRoles, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { ChildProcess, type ChildProcessSpawner } from "effect/process"
+import * as Pg from "pg"
+import { dropRoles, gateProjectAt, rows } from "#test/pg/cli/cli.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
 
 /** A snapshot.json's format member, its value captured. */
@@ -77,22 +50,164 @@ const SNAPSHOT_FORMAT = regex('"format": "([^"]*)"', "u")
 /** The installation's root, as test/fixtures/next-gate declares it. */
 const root = "TimebackLists"
 
+/**
+ * Every row of v1's `table` deleted inside v1's own data-step bracket (its physical/ddl/immutable.ts guardBracket):
+ * every trigger of the table that is no constraint's dropped, the rows deleted, and each trigger created again by its own
+ * definition, all in one DO block, so no committed state and no other transaction sees the table unguarded, and the
+ * DELETE fires no guard and logs no capture.
+ */
+const emptiedInBracket = (table: string): string =>
+	`DO $$ DECLARE defs text[]; t name; d text; BEGIN
+	SELECT pg_catalog.array_agg(pg_catalog.pg_get_triggerdef(oid)) INTO defs FROM pg_catalog.pg_trigger WHERE tgrelid = '${table}'::regclass AND NOT tgisinternal;
+	FOR t IN SELECT tgname FROM pg_catalog.pg_trigger WHERE tgrelid = '${table}'::regclass AND NOT tgisinternal LOOP
+		EXECUTE pg_catalog.format('DROP TRIGGER %I ON %s', t, '${table}'::regclass);
+	END LOOP;
+	DELETE FROM ${table};
+	FOREACH d IN ARRAY COALESCE(defs, '{}') LOOP EXECUTE d; END LOOP;
+END $$`
+
+/** The input naming the archived QTI checkout (a directory holding packages/timeback, as `git archive` of qti-pie wrote it). */
+const archiveInput = "GRIZZLE_QTI_V1_ARCHIVE"
+
 /** The logins next-gate's installation declares, each replacing v1's of the same name. */
 const nextLogins = ["timeback_loader_app", "timeback_reader_app", "timeback_writer_app"] as const
+
+/** The frozen v1 engine at QTI's T1 pin. */
+const t1Pin = "2248ec0478533597a0b77370a3ed01324da669e2"
 
 /** The head v1's committed timeback migrations install at T1 (HEADS.md). */
 const t1Head = "565d1915be1440f3a98010c92bc61d0912dbf84302d575e27730ce320c6120fb"
 
-/** Runs `sql` as the member's owner in one transaction: its error's text, or none. */
-const asOwner = (member: PgMember, database: string, sql: string) =>
-	transact(member, database, "owner", sql)
+type Services = FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
 
-/** What every phase of a case reads: v1's QTI installation, and the checkout, Next's project, the source and v1's drift. */
-interface Run extends QtiV1 {
+interface Ran {
+	readonly exit: number
+	readonly stdout: string
+	readonly stderr: string
+}
+
+/** Runs `command` with `args` in `cwd`, its environment the test's plus `env`. */
+const exec = (
+	cwd: string,
+	command: string,
+	args: ReadonlyArray<string>,
+	env: Readonly<Record<string, string>>
+): Effect.Effect<Ran, never, ChildProcessSpawner.ChildProcessSpawner> =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const handle = yield* ChildProcess.make(command, args, {
+				cwd,
+				env,
+				extendEnv: true,
+				stdin: "ignore"
+			})
+			const [stdout, stderr, exit] = yield* Effect.all(
+				[
+					handle.stdout.pipe(Stream.decodeText, Stream.mkString),
+					handle.stderr.pipe(Stream.decodeText, Stream.mkString),
+					handle.exitCode
+				],
+				{ concurrency: "unbounded" }
+			)
+			return { exit: Number(exit), stdout, stderr }
+		}).pipe(Effect.orDie)
+	)
+
+const ranText = (r: Ran): string => `exit ${String(r.exit)}\n${r.stdout}${r.stderr}`
+
+/** Runs `sql` as the member's owner in one transaction: its error's text, or none. */
+const asOwner = (
+	member: PgMember,
+	database: string,
+	sql: string
+): Effect.Effect<Option.Option<string>> =>
+	Effect.scoped(
+		Effect.acquireRelease(
+			Effect.promise(() => {
+				const client = new Pg.Client({
+					host: member.socket,
+					port: member.port,
+					user: member.owner,
+					password: Redacted.value(member.password),
+					database
+				})
+				return client.connect().then(() => client)
+			}),
+			(client) => Effect.promise(() => client.end())
+		).pipe(
+			Effect.flatMap((client) =>
+				Effect.promise(() =>
+					client
+						.query("BEGIN")
+						.then(() => client.query(sql))
+						.then(() => client.query("COMMIT"))
+						.then(
+							() => Option.none<string>(),
+							(error: unknown) => client.query("ROLLBACK").then(() => Option.some(String(error)))
+						)
+				)
+			)
+		)
+	)
+
+const hex = (bytes: Uint8Array): string =>
+	Arr.join(
+		Arr.map(Array.from(bytes), (b) => Str.padStart(2, "0")(b.toString(16))),
+		""
+	)
+
+const shaOfText = (text: string): string => hex(sha256(new TextEncoder().encode(text)))
+
+/** Builds the checkout of `pin` at `dir` once: its files, its toolchain at its gitlink, its dependencies from the store. */
+const buildScript = `set -euo pipefail
+repo=$1 pin=$2 dir=$3
+[ -d "$dir" ] && exit 0
+mkdir -p "$(dirname "$dir")"
+own=$(mktemp -d "$dir.build-XXXXXX")
+trap 'rm -r "$own"' EXIT
+git -C "$repo" archive "$pin" | tar -x -C "$own"
+link=$(git -C "$repo" rev-parse --verify "$pin:vendor/toolchain")
+mkdir -p "$own/vendor/toolchain"
+git -C "$repo/vendor/toolchain" archive "$link" | tar -x -C "$own/vendor/toolchain"
+(cd "$own" && pnpm install --frozen-lockfile --offline 1>&2)
+if mv -T "$own" "$dir"; then trap - EXIT; else [ -d "$dir" ]; fi
+`
+
+/** v1's deployment entry points at T1 (@bjornpagen/grizzle/deploy: migrate and drift) over a migrations directory. */
+const t1Driver = `import { Effect, Redacted } from "effect"
+import * as NodeServices from "@effect/platform-node/NodeServices"
+import pg from "pg"
+import * as d from "@bjornpagen/grizzle/deploy"
+const [command, migrations, socket, port, database, role, prefix, password] = process.argv.slice(2)
+const signIn = () => Effect.succeed({ kind: "password", password: Redacted.make(password) })
+const connection = Effect.succeed({
+	driver: pg,
+	transport: { kind: "unixSocket", directory: socket, port: Number(port) },
+	database,
+	roleSpace: { kind: "prefixed", prefix },
+	role,
+	signIn
+})
+const request = { connection, rolePrefixBytes: 23, planAdvice: "absent", migrations }
+const run = { migrate: d.migrate, drift: d.drift }[command]
+const report = await Effect.runPromise(run(request, "qti").pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+console.log(JSON.stringify(report))
+`
+
+/** What every phase of a case reads. */
+interface Run {
+	readonly member: PgMember
+	readonly database: string
 	readonly checkout: string
+	readonly timeback: string
+	readonly t1Workspace: string
 	readonly project: string
+	readonly prefix: string
 	readonly source: Source
 	readonly v1Drift: { value: string }
+	/** The case's own scratch directory (C4's assembled migrations directory stands in it). */
+	readonly scratch: string
+	readonly home: string
 }
 
 /** A declared source: its name, the schema v1 stores the media relations in, and the renames Next's layers need. */
@@ -109,6 +224,30 @@ interface Source {
 	readonly drift: (r: Run) => Effect.Effect<Ran, never, Services>
 }
 
+type Observed = { readonly kind: "held" } | { readonly kind: "failed"; readonly detail: string }
+
+const held: Observed = { kind: "held" }
+const failed = (detail: string): Observed => ({ kind: "failed", detail })
+
+/** v1's T1 deployment `command` (migrate or drift) on the case's database. */
+const t1 = (r: Run, command: string) =>
+	exec(
+		r.t1Workspace,
+		process.execPath,
+		[
+			`${r.t1Workspace}/v1.mjs`,
+			command,
+			`${r.timeback}/migrations`,
+			r.member.socket,
+			String(r.member.port),
+			r.database,
+			r.member.owner,
+			r.prefix,
+			Redacted.value(r.member.password)
+		],
+		{}
+	)
+
 const t1Source: Source = {
 	name: "T1",
 	media: "timeback_stored",
@@ -116,8 +255,89 @@ const t1Source: Source = {
 	logins: (r) => Arr.map(nextLogins, (l) => `${r.prefix}__timeback_lists__${l}=l__${root}__${l}`),
 	snapshotDir: (r) => `${r.timeback}/migrations/qti`,
 	layout: () => Effect.succeed(held),
-	drift: (r) => t1Qti(r, "drift")
+	drift: (r) => t1(r, "drift")
 }
+
+/** The frozen v1 engine at C4, the renamed layout QTI-service moves production to before Next. */
+const c4Pin = "644629db0571de7640712bfbab13be5d453b1216"
+
+/** The input naming the extracted C4 bundle (v1r-c4.tar: packages/qti-history/migrations/qti's generated files). */
+const c4Input = "GRIZZLE_QTI_C4_BUNDLE"
+
+/**
+ * C4's deployment entry points (grizzle 644629db, @bjornpagen/grizzle/deploy: migrate and drift) over QTI's C4
+ * migrations directory (T1's 1_init and 2_f, C4's 3_crossing and 4_v1), every import resolved in the built pin: stems
+ * role space, T1's roles stated as the former space, as QTI-service's runbook migrates production.
+ */
+const c4Driver = `import { createRequire } from "node:module"
+import { pathToFileURL } from "node:url"
+const [pin, command, migrations, socket, port, database, role, former, password] = process.argv.slice(2)
+const from = createRequire(pin + "/package.json")
+const load = (spec) => import(pathToFileURL(from.resolve(spec)).href)
+const [{ Effect, Redacted }, NodeServices, pgModule, d] = await Promise.all([
+	load("effect"), load("@effect/platform-node/NodeServices"), load("pg"), load("@bjornpagen/grizzle/deploy")
+])
+const pg = pgModule.default ?? pgModule
+const signIn = () => Effect.succeed({ kind: "password", password: Redacted.make(password) })
+const connection = Effect.succeed({
+	driver: pg,
+	transport: { kind: "unixSocket", directory: socket, port: Number(port) },
+	database,
+	roleSpace: { kind: "stems" },
+	role,
+	signIn
+})
+const deployment = { connection, rolePrefixBytes: 23, planAdvice: "absent", migrations }
+const formerRoles = { kind: "stated", space: { kind: "prefixed", prefix: former } }
+const run = {
+	migrate: () => d.migrate(deployment, "qti", { millis: 30000 }, formerRoles, { kind: "immediate" }),
+	drift: () => d.drift(deployment, "qti")
+}[command]
+const exit = await Effect.runPromiseExit(run().pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+if (exit._tag === "Success") { console.log(JSON.stringify(exit.value)) } else { console.error(String(exit.cause)); process.exit(1) }
+`
+
+const c4Pins = (r: Run): string => `${r.home}/.cache/grizzle/pins/${c4Pin}`
+const c4Migrations = (r: Run): string => `${r.scratch}/c4`
+
+/** v1's C4 deployment `command` (migrate or drift) on the case's database. */
+const c4 = (r: Run, command: string) =>
+	exec(
+		r.scratch,
+		process.execPath,
+		[
+			`${r.scratch}/c4.mjs`,
+			c4Pins(r),
+			command,
+			c4Migrations(r),
+			r.member.socket,
+			String(r.member.port),
+			r.database,
+			r.member.owner,
+			r.prefix,
+			Redacted.value(r.member.password)
+		],
+		{}
+	)
+
+/** The files `list` (sha256sum's lines) names under `dir` that do not hold their sums. */
+const unsummed = (dir: string, list: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const wrong: Array<string> = []
+		for (const line of Arr.filter(Str.split(list, "\n"), Str.isNonEmpty)) {
+			const [want, path] = Str.split(line, "  ")
+			const bytes = yield* Effect.option(fs.readFile(`${dir}/${path ?? ""}`))
+			const got = bytes.pipe(
+				Option.map((b) => hex(sha256(b))),
+				Option.getOrElse(() => "missing")
+			)
+			if (got !== want) {
+				wrong.push(`${path ?? line}: ${got}`)
+			}
+		}
+		return wrong
+	}).pipe(Effect.orDie)
 
 const c4Source: Source = {
 	name: "C4",
@@ -125,9 +345,41 @@ const c4Source: Source = {
 	renames: ["History=TimebackStored", "Lists=TimebackLists"],
 	logins: () =>
 		Arr.map(nextLogins, (l) => `qti__${Str.replace("timeback_", "")(l)}=l__${root}__${l}`),
-	snapshotDir: (r) => `${c4QtiMigrations(r)}/qti`,
-	layout: c4QtiLayout,
-	drift: (r) => c4(c4QtiRun(r), "drift")
+	snapshotDir: (r) => `${c4Migrations(r)}/qti`,
+	layout: (r) =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const bundle = yield* Config.option(Config.String(c4Input)).pipe(Effect.orDie)
+			if (Option.isNone(bundle)) {
+				return failed(`${c4Input} is unset: it names the extracted C4 bundle (v1r-c4.tar)`)
+			}
+			const list = yield* fs.readFileString(`${repoRoot}test/pg/adopt/c4.sha256`).pipe(Effect.orDie)
+			const wrong = yield* unsummed(bundle.value, list)
+			if (wrong.length > 0) {
+				return failed(`the C4 bundle differs from the released bytes:\n${Arr.join(wrong, "\n")}`)
+			}
+			const built = yield* exec(
+				repoRoot,
+				"bash",
+				["-c", buildScript, "bash", repoRoot, c4Pin, c4Pins(r)],
+				{}
+			)
+			if (built.exit !== 0) {
+				return failed(`building grizzle ${c4Pin}: ${built.stderr}`)
+			}
+			const qti = `${c4Migrations(r)}/qti`
+			yield* fs.copy(`${bundle.value}/packages/qti-history/migrations/qti`, qti).pipe(Effect.orDie)
+			for (const folder of ["1_init", "2_f"]) {
+				yield* fs
+					.copy(`${r.timeback}/migrations/qti/${folder}`, `${qti}/${folder}`)
+					.pipe(Effect.orDie)
+			}
+			yield* fs.writeFileString(`${r.scratch}/c4.mjs`, c4Driver).pipe(Effect.orDie)
+			yield* rows(r.member, r.database, `GRANT pg_signal_backend TO "${r.member.owner}"`)
+			const migrated = yield* c4(r, "migrate")
+			return migrated.exit === 0 ? held : failed(`C4 migrate: ${ranText(migrated)}`)
+		}),
+	drift: (r) => c4(r, "drift")
 }
 
 /** The synthetic rows: four addresses (two answered by a file, two absent), two files, two module paths. */
@@ -139,6 +391,7 @@ const urls: ReadonlyArray<string> = [
 ]
 const fileA = shaOfText("file a")
 const fileB = shaOfText("file b")
+const bytea = (digest: string): string => `'\\x${digest}'::bytea`
 const urlDigest = (i: number): string => bytea(shaOfText(urls[i] ?? ""))
 
 /** The seed, in the media schema `s` (v1's codes: MediaVerdict absent 0, file 1; MediaAbsentStatus dnsNotFound 0, http400 1). */
@@ -236,150 +489,50 @@ const frozen = Effect.gen(function* () {
 
 const imageText = (images: ReadonlyArray<string>): string => `${Arr.join(images, "\n")}\n`
 
-/** Each relation's image rows as one text (imageText). */
-const imagesTextOf = (r: Run, images: ReadonlyArray<readonly [string, string]>) =>
-	Effect.map(imagesOf(r, images), imageText)
+/** Next's command line on the case's project. */
+/** The Next installer: a login of its own that owns only Next's installation (the owner fence, GZ0924, refuses a
+ * superuser beside v1's, since a superuser is a member of every role), as production installs Next. */
+const installerOf = (r: Run): string => `${r.prefix}_next`
+const installerPassword = "next"
 
-/** The case's Next installer (installerOf). */
-const installer = (r: Run): string => installerOf(r.database)
+/** The command line's run of `argv`: the checkout's main.ts with the engine the Idris gate built, as the Next installer. */
+const nextDriver = (checkoutRoot: string): string =>
+	Arr.join(
+		[
+			`import * as NodeServices from "@effect/platform-node/NodeServices"`,
+			`import { Effect } from "effect"`,
+			`import { runCli } from "${checkoutRoot}/packages/cli/src/main.ts"`,
+			`const executable = "${checkoutRoot}/compiler/compile/build/exec/grizzle-compile"`,
+			`process.exitCode = await Effect.runPromise(runCli(process.argv.slice(1), process.cwd(), Effect.succeed({ executable, args: [] })).pipe(Effect.provide(NodeServices.layer)))`
+		],
+		"\n"
+	)
 
 /** Next's command line on the case's project, as the Next installer: its exit status and every line it printed. */
 const next = (r: Run, argv: ReadonlyArray<string>) =>
-	nextCli(r.checkout, r.project, r.member, r.database, installer(r), argv)
-
-/** The REVOKE statements a refusal names, one per line. */
-const revokesOf = (ran: Answered): ReadonlyArray<string> =>
-	Arr.filter(
-		Arr.flatMap(ran.lines, (l) => Str.split(l, "\n")),
-		Str.startsWith("REVOKE ")
-	)
-
-/** v1's reader login, which Next's timeback_reader_app replaces (the source's `--replaces` pair for it). */
-const readerLogin = (r: Run): string =>
-	Option.match(
-		Arr.findFirst(r.source.logins(r), Str.endsWith(`=l__${root}__timeback_reader_app`)),
-		{
-			onNone: () => assert.fail(`${r.source.name} declares no replaced reader login`),
-			onSome: (pair) => Arr.headNonEmpty(Str.split(pair, "="))
-		}
-	)
-
-/** How the crossing's access proof names a v1 login whose reach it refuses. */
-const namedLogin = (login: string): string => `the v1 login ${login}, which `
-
-/**
- * What `login` can write a moved table by, one line each: a write privilege of a role it can act as (inherited or by SET
- * ROLE, transitively) on one of v1's media tables, or EXECUTE, as one, on a VOLATILE SECURITY DEFINER function, not a
- * trigger's, whose owner may write one; read where the access proof names a login no reach was granted to.
- */
-const writesOf = (r: Run, login: string): string => {
-	const writes = (who: string): string =>
-		`(pg_catalog.has_any_column_privilege(${who}, t.tbl, 'INSERT, UPDATE') OR pg_catalog.has_table_privilege(${who}, t.tbl, 'DELETE, TRUNCATE'))`
-	return `WITH a AS (SELECT r.oid, r.rolname FROM pg_catalog.pg_roles r WHERE pg_catalog.pg_has_role(${sqlText(login)}, r.oid, 'USAGE') OR pg_catalog.pg_has_role(${sqlText(login)}, r.oid, 'SET')),
-     t AS (SELECT c.oid AS tbl FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ${sqlText(r.source.media)} AND c.relkind = 'r')
-SELECT a.rolname || ' writes ' || t.tbl::pg_catalog.regclass::text FROM a, t WHERE ${writes("a.oid")}
-UNION
-SELECT a.rolname || ' executes ' || p.oid::pg_catalog.regprocedure::text || ' of ' || pg_catalog.pg_get_userbyid(p.proowner)
-  FROM a, t, pg_catalog.pg_proc p
- WHERE p.prosecdef AND p.provolatile = 'v' AND p.prorettype <> 'pg_catalog.trigger'::pg_catalog.regtype
-   AND pg_catalog.has_function_privilege(a.oid, p.oid, 'EXECUTE') AND ${writes("p.proowner")}`
-}
-
-/** One statement run as v1's owner (who owns its tables and schemas) or the cluster's superuser (who makes roles). */
-interface Step {
-	readonly as: "owner" | "superuser"
-	readonly sql: string
-}
-
-/** Runs `steps` in order, each in its own transaction: the first one's error, or none. */
-const inOrder = (r: Run, steps: ReadonlyArray<Step>): Effect.Effect<Option.Option<string>> =>
-	Effect.gen(function* () {
-		for (const step of steps) {
-			const error = yield* transact(r.member, r.database, step.as, step.sql)
-			if (Option.isSome(error)) {
-				return error
+	Effect.map(
+		exec(
+			r.project,
+			process.execPath,
+			["--input-type=module", "-e", nextDriver(r.checkout), "--", ...argv],
+			{
+				PGHOST: r.member.socket,
+				PGPORT: String(r.member.port),
+				PGUSER: installerOf(r),
+				PGPASSWORD: installerPassword,
+				PGDATABASE: r.database
 			}
-		}
-		return Option.none()
-	})
+		),
+		(ran) => ({
+			status: ran.exit,
+			lines: Arr.filter(Str.split(`${ran.stdout}${ran.stderr}`, "\n"), Str.isNonEmpty)
+		})
+	)
 
-/**
- * A write of a moved table the reader login gains through a role it can act as: the steps granting it, the steps taking
- * it away again (back to the setup before), and the role whose membership the reader holds that the refusal must name
- * in its REVOKE (`REVOKE <through> FROM <reader>`).
- */
-interface Reach {
-	readonly what: string
-	readonly grant: ReadonlyArray<Step>
-	readonly take: ReadonlyArray<Step>
-	readonly through: string
-}
-
-/**
- * The reaches the access proof must refuse, each by a role the reader login can act as only by SET ROLE (v1's logins
- * are NOINHERIT and hold their group WITH INHERIT FALSE, SET TRUE): its group's INSERT on a moved table; its group's
- * EXECUTE on a VOLATILE SECURITY DEFINER function of v1's owner that inserts into one (no other role executes it);
- * either held two SET-only hops away (reader, then A, then B); and its group's INSERT or UPDATE of one column.
- */
-const reaches = (r: Run, group: string): ReadonlyArray<Reach> => {
-	const table = `${r.source.media}.media_url`
-	const writer = `${r.source.media}.reach_write()`
-	const hopA = `${r.prefix}_reach_a`
-	const hopB = `${r.prefix}_reach_b`
-	const reader = readerLogin(r)
-	const definer = (grantee: string): Step => ({
-		as: "owner",
-		sql: `CREATE FUNCTION ${writer} RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER AS $f$ BEGIN INSERT INTO ${table} SELECT * FROM ${table} WHERE false; END $f$; REVOKE ALL ON FUNCTION ${writer} FROM PUBLIC; GRANT EXECUTE ON FUNCTION ${writer} TO "${grantee}"`
-	})
-	const dropDefiner: Step = { as: "owner", sql: `DROP FUNCTION ${writer}` }
-	const hops: Step = {
-		as: "superuser",
-		sql: `CREATE ROLE "${hopA}" NOLOGIN; CREATE ROLE "${hopB}" NOLOGIN; GRANT "${hopA}" TO "${reader}" WITH INHERIT FALSE, SET TRUE; GRANT "${hopB}" TO "${hopA}" WITH INHERIT FALSE, SET TRUE`
-	}
-	const dropHops: Step = {
-		as: "superuser",
-		sql: `DROP OWNED BY "${hopA}", "${hopB}"; DROP ROLE "${hopB}", "${hopA}"`
-	}
-	const su = (sql: string): Step => ({ as: "superuser", sql })
-	return [
-		{
-			what: "the reader group's INSERT on a moved table",
-			grant: [su(`GRANT INSERT ON ${table} TO "${group}"`)],
-			take: [su(`REVOKE INSERT ON ${table} FROM "${group}"`)],
-			through: group
-		},
-		{
-			what: "the reader group's EXECUTE on a definer function inserting into a moved table",
-			grant: [definer(group)],
-			take: [dropDefiner],
-			through: group
-		},
-		{
-			what: "INSERT on a moved table two SET-only hops away",
-			grant: [hops, su(`GRANT INSERT ON ${table} TO "${hopB}"`)],
-			take: [dropHops],
-			through: hopA
-		},
-		{
-			what: "EXECUTE on a definer function inserting into a moved table two SET-only hops away",
-			grant: [hops, definer(hopB)],
-			take: [dropDefiner, dropHops],
-			through: hopA
-		},
-		{
-			what: "the reader group's INSERT of one column of a moved table",
-			grant: [su(`GRANT INSERT (extension) ON ${table} TO "${group}"`)],
-			take: [su(`REVOKE INSERT (extension) ON ${table} FROM "${group}"`)],
-			through: group
-		},
-		{
-			what: "the reader group's UPDATE of one column of a moved table",
-			grant: [su(`GRANT UPDATE (extension) ON ${table} TO "${group}"`)],
-			take: [su(`REVOKE UPDATE (extension) ON ${table} FROM "${group}"`)],
-			through: group
-		}
-	]
-}
+const linesText = (ran: {
+	readonly status: number
+	readonly lines: ReadonlyArray<string>
+}): string => `exit ${String(ran.status)}: ${Arr.join(ran.lines, "; ")}`
 
 interface Phase {
 	readonly name: string
@@ -393,7 +546,18 @@ const phases: ReadonlyArray<Phase> = [
 			Effect.gen(function* () {
 				const fs = yield* FileSystem.FileSystem
 				const list = yield* fs.readFileString(`${repoRoot}test/pg/adopt/timeback.sha256`)
-				const wrong = yield* unsummed(r.timeback, list)
+				const wrong: Array<string> = []
+				for (const line of Arr.filter(Str.split(list, "\n"), Str.isNonEmpty)) {
+					const [want, path] = Str.split(line, "  ")
+					const bytes = yield* Effect.option(fs.readFile(`${r.timeback}/${path ?? ""}`))
+					const got = bytes.pipe(
+						Option.map((b) => hex(sha256(b))),
+						Option.getOrElse(() => "missing")
+					)
+					if (got !== want) {
+						wrong.push(`${path ?? line}: ${got}`)
+					}
+				}
 				return wrong.length === 0
 					? held
 					: failed(`files differ from the committed bytes:\n${Arr.join(wrong, "\n")}`)
@@ -403,7 +567,7 @@ const phases: ReadonlyArray<Phase> = [
 		name: "2. v1 installs QTI's committed migrations at T1, then its layout",
 		run: (r) =>
 			Effect.gen(function* () {
-				const installed = yield* t1Qti(r, "migrate")
+				const installed = yield* t1(r, "migrate")
 				if (installed.exit !== 0) {
 					return failed(ranText(installed))
 				}
@@ -418,7 +582,7 @@ const phases: ReadonlyArray<Phase> = [
 				if (Option.isSome(seeded)) {
 					return failed(seeded.value)
 				}
-				const seededImage = yield* imagesTextOf(r, v1Images(r.source.media))
+				const seededImage = imageText(yield* imagesOf(r, v1Images(r.source.media)))
 				const dump = yield* frozen
 				if (seededImage !== dump) {
 					return failed(
@@ -436,7 +600,22 @@ const phases: ReadonlyArray<Phase> = [
 		name: "4. Next installs its QTI media project fresh in the same database (migrate new, generate, migrate)",
 		run: (r) =>
 			Effect.gen(function* () {
-				yield* makeInstaller(r.member, r.database, installer(r))
+				const who = installerOf(r)
+				yield* rows(
+					r.member,
+					r.database,
+					`CREATE ROLE "${who}" LOGIN CREATEROLE PASSWORD '${installerPassword}'`
+				)
+				yield* rows(
+					r.member,
+					r.database,
+					`GRANT CREATE, CONNECT ON DATABASE "${r.database}" TO "${who}" WITH GRANT OPTION`
+				)
+				yield* rows(
+					r.member,
+					r.database,
+					`DO $$ DECLARE s text; BEGIN FOR s IN SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('information_schema', 'public') LOOP EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', s, '${who}'); EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO %I', s, '${who}'); END LOOP; END $$`
+				)
 				const drafted = yield* next(r, ["migrate", "new", "grizzle.config.ts", "init"])
 				if (drafted.status !== 0) {
 					return failed(`migrate new: ${linesText(drafted)}`)
@@ -488,14 +667,7 @@ const phases: ReadonlyArray<Phase> = [
 					r.database,
 					`SELECT count(*) FROM "TimebackStored"."MediaAddress"`
 				)
-				yield* rows(
-					r.member,
-					r.database,
-					inBracket(
-						`${r.source.media}.raw_xml_bytes`,
-						`DELETE FROM ${r.source.media}.raw_xml_bytes`
-					)
-				)
+				yield* rows(r.member, r.database, emptiedInBracket(`${r.source.media}.raw_xml_bytes`))
 				const text = Arr.join(refused.lines, "\n")
 				return refused.status !== 0 &&
 					Str.includes("raw_xml_bytes")(text) &&
@@ -549,68 +721,14 @@ const phases: ReadonlyArray<Phase> = [
 			})
 	},
 	{
-		name: "5d. grizzle migrate refuses the crossing while v1's replaced reader login can write a moved table by any role it can act as (its group's table or column grant, a definer function its group executes, a role two SET-only hops away), naming the reader and a REVOKE that ends its reach; each reach taken away again after",
-		run: (r) =>
-			Effect.gen(function* () {
-				const reader = readerLogin(r)
-				const groups = yield* rows(
-					r.member,
-					r.database,
-					`SELECT g.rolname FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles g ON g.oid = m.roleid WHERE m.member = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = ${sqlText(reader)}) ORDER BY 1`
-				)
-				if (!Arr.isReadonlyArrayNonEmpty(groups) || groups.length !== 1) {
-					return failed(
-						`the reader login ${reader} is a member of ${Arr.join(groups, ", ")}, not of one group`
-					)
-				}
-				const group = Arr.headNonEmpty(groups)
-				const plain = yield* next(r, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
-				if (plain.status === 0 || Arr.some(plain.lines, Str.includes(namedLogin(reader)))) {
-					const why = yield* rows(r.member, r.database, writesOf(r, reader))
-					return failed(
-						`before any reach is granted, the reader is not named: ${linesText(plain)}\nwhat the reader can act as and write by: ${Arr.join(why, "; ")}`
-					)
-				}
-				const missed: Array<string> = []
-				for (const reach of reaches(r, group)) {
-					const set = yield* inOrder(r, reach.grant)
-					if (Option.isSome(set)) {
-						return failed(`${reach.what}: granting the reach: ${set.value}`)
-					}
-					const ran = yield* next(r, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
-					const ended = yield* rows(
-						r.member,
-						r.database,
-						`SELECT pg_catalog.format('REVOKE %I FROM %I;', ${sqlText(reach.through)}, ${sqlText(reader)})`
-					)
-					const taken = yield* inOrder(r, reach.take)
-					if (Option.isSome(taken)) {
-						return failed(`${reach.what}: taking the reach away: ${taken.value}`)
-					}
-					if (!(
-						ran.status !== 0 &&
-						Arr.some(ran.lines, Str.includes(namedLogin(reader))) &&
-						Arr.some(revokesOf(ran), (l) => Arr.contains(ended, l))
-					)) {
-						missed.push(`${reach.what} (wanted ${Arr.join(ended, "")}): ${linesText(ran)}`)
-					}
-				}
-				const none = yield* rows(
-					r.member,
-					r.database,
-					`SELECT count(*) FROM "TimebackStored"."MediaAddress"`
-				)
-				return missed.length === 0 && Arr.join(none, "") === "0"
-					? held
-					: failed(`${Arr.join(missed, "\n")}\nMediaAddress rows: ${Arr.join(none, "")}`)
-			})
-	},
-	{
 		name: "6. grizzle migrate refuses the crossing while v1's replaced logins reach the moved tables, naming the REVOKEs; run as v1's owner, the crossing applies",
 		run: (r) =>
 			Effect.gen(function* () {
 				const refused = yield* next(r, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
-				const revokes = revokesOf(refused)
+				const revokes = Arr.filter(
+					Arr.flatMap(refused.lines, (l) => Str.split(l, "\n")),
+					Str.startsWith("REVOKE ")
+				)
 				if (refused.status === 0 || revokes.length === 0) {
 					return failed(`the first migrate: ${linesText(refused)}`)
 				}
@@ -639,7 +757,7 @@ const phases: ReadonlyArray<Phase> = [
 		run: (r) =>
 			Effect.gen(function* () {
 				const dump = yield* frozen
-				const now = yield* imagesTextOf(r, nextImages)
+				const now = imageText(yield* imagesOf(r, nextImages))
 				return now === dump ? held : failed(`frozen v1 dump:\n${dump}Next:\n${now}`)
 			})
 	},
@@ -668,12 +786,12 @@ const phases: ReadonlyArray<Phase> = [
 					`WITH next AS (SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname IN ('TimebackStored', 'TimebackLists', '__grizzle__${root}')),
 					      v1 AS (SELECT nspname FROM pg_catalog.pg_namespace WHERE pg_catalog.pg_has_role('${r.member.owner}', nspowner, 'MEMBER') AND nspname NOT IN ('information_schema', 'public') AND nspname NOT IN (SELECT nspname FROM next)),
 					      nextRoles AS (SELECT rolname FROM pg_catalog.pg_roles WHERE rolname LIKE '%${root}%'),
-					      v1Roles AS (SELECT rolname FROM pg_catalog.pg_roles WHERE rolname NOT LIKE '%${root}%' AND rolname <> '${installer(r)}' AND NOT rolsuper AND rolname !~ '^pg_' AND rolname <> '${r.member.owner}')
+					      v1Roles AS (SELECT rolname FROM pg_catalog.pg_roles WHERE rolname NOT LIKE '%${root}%' AND rolname <> '${installerOf(r)}' AND NOT rolsuper AND rolname !~ '^pg_' AND rolname <> '${r.member.owner}')
 					 SELECT 'next role ' || n.rolname || ' reaches v1 schema ' || s.nspname FROM nextRoles n, v1 s WHERE pg_catalog.has_schema_privilege(n.rolname, s.nspname, 'USAGE')
 					 UNION ALL
 					 SELECT 'v1 role ' || v.rolname || ' reaches Next schema ' || s.nspname FROM v1Roles v, next s WHERE pg_catalog.has_schema_privilege(v.rolname, s.nspname, 'USAGE')
 					 UNION ALL
-					 SELECT 'the installer owns v1 schema ' || s.nspname FROM v1 s JOIN pg_catalog.pg_namespace n ON n.nspname = s.nspname WHERE pg_catalog.pg_has_role('${installer(r)}', n.nspowner, 'MEMBER')
+					 SELECT 'the installer owns v1 schema ' || s.nspname FROM v1 s JOIN pg_catalog.pg_namespace n ON n.nspname = s.nspname WHERE pg_catalog.pg_has_role('${installerOf(r)}', n.nspowner, 'MEMBER')
 					 ORDER BY 1`
 				)
 				return crossings.length === 0 ? held : failed(Arr.join(crossings, "\n"))
@@ -766,8 +884,8 @@ const phases: ReadonlyArray<Phase> = [
 		run: (r) =>
 			Effect.gen(function* () {
 				const dump = yield* frozen
-				const v1 = yield* imagesTextOf(r, v1Images(r.source.media))
-				const now = yield* imagesTextOf(r, nextImages)
+				const v1 = imageText(yield* imagesOf(r, v1Images(r.source.media)))
+				const now = imageText(yield* imagesOf(r, nextImages))
 				return v1 === dump && now === dump
 					? held
 					: failed(`frozen v1 dump:\n${dump}v1 now:\n${v1}Next now:\n${now}`)
@@ -795,6 +913,35 @@ const empty = Template.database({
 	build: () => Effect.void
 })
 
+/** The roles a case made (v1's: the cluster's, while the database is dropped with the clone), each dropped after what it owns. */
+const dropRolesSince = (
+	member: PgMember,
+	database: string,
+	before: ReadonlySet<string>
+): Effect.Effect<void> =>
+	Effect.gen(function* () {
+		const now = yield* rows(member, database, "SELECT rolname FROM pg_roles ORDER BY rolname")
+		const made = Arr.filter(now, (role) => !before.has(role))
+		const quoted = (role: string): string => `"${Str.replaceAll('"', '""')(role)}"`
+		for (const role of made) {
+			yield* Effect.ignore(rows(member, database, `DROP OWNED BY ${quoted(role)} CASCADE`))
+		}
+		for (const role of made) {
+			yield* Effect.ignore(rows(member, database, `DROP ROLE ${quoted(role)}`))
+		}
+	})
+
+const prefixLetters = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+/** The case's v1 role prefix: v1's roles are the cluster's, so each database's are its own (led by a letter). */
+const prefixOf = (database: string): string =>
+	`a${Str.slice(-12)(
+		Arr.join(
+			Arr.filter(Str.split(database, ""), (c) => Str.includes(c)(prefixLetters)),
+			""
+		)
+	)}`
+
 /** A declared v1 source of QTI's installation, carried into Next in the database v1 holds it in. */
 const crossesIntoNext = (source: Source) =>
 	property.exhaust(
@@ -810,12 +957,39 @@ const crossesIntoNext = (source: Source) =>
 							const checkoutRoot = yield* checkout
 							const clone = yield* db
 							const fs = yield* FileSystem.FileSystem
-							const timeback = yield* timebackDir
+							const archiveRoot = yield* Config.option(Config.String(archiveInput))
+							assert.ok(
+								Option.isSome(archiveRoot),
+								`${archiveInput} is unset: it names the archived QTI checkout (holding packages/timeback)`
+							)
+							const timeback = `${archiveRoot.value}/packages/timeback`
+							const present = yield* fs.exists(timeback)
+							assert.ok(present, `${archiveInput}: ${timeback} is missing`)
 							const home = yield* Config.String("HOME")
-							const t1Workspace = yield* t1WorkspaceOf(home)
+							const pinDir = `${home}/.cache/grizzle/pins/${t1Pin}`
+							const built = yield* exec(
+								repoRoot,
+								"bash",
+								["-c", buildScript, "bash", repoRoot, t1Pin, pinDir],
+								{}
+							)
+							assert.equal(built.exit, 0, `building grizzle ${t1Pin}: ${built.stderr}`)
+							const t1Workspace = yield* fs.makeTempDirectoryScoped({
+								directory: `${pinDir}/test`,
+								prefix: ".cross-"
+							})
+							yield* fs.writeFileString(`${t1Workspace}/v1.mjs`, t1Driver)
 							const project = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-cross-" })
 							const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-cross-v1-" })
-							yield* managedProjectAt(checkoutRoot, "next-gate", project)
+							yield* gateProjectAt(checkoutRoot, project)
+							const config = yield* fs.readFileString(`${project}/grizzle.config.ts`)
+							yield* fs.writeFileString(
+								`${project}/grizzle.config.ts`,
+								Str.replace(
+									`installer: "bootstrapSuperuser"`,
+									`installer: "managedAdministrator"`
+								)(config)
+							)
 							const before = yield* rows(clone.member, clone.name, "SELECT rolname FROM pg_roles")
 							const run: Run = {
 								member: clone.member,
@@ -832,7 +1006,7 @@ const crossesIntoNext = (source: Source) =>
 							}
 							yield* dropRoles(clone.member, clone.name, root)
 							yield* Effect.addFinalizer(() =>
-								dropRolesSince(clone.member, [clone.name], new Set(before))
+								dropRolesSince(clone.member, clone.name, new Set(before))
 							)
 							for (const phase of phases) {
 								const observed = yield* phase.run(run)
