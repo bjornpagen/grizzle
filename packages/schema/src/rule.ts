@@ -87,13 +87,15 @@ export type Vars<H extends Heading, A extends string> = {
 }
 
 /**
- * A source, or a source's heading, typed `any` (a value whose type was lost) is no source: `never`, so nothing reaches
- * an atom or a rule's variables untyped. Every source read states it of its argument.
+ * A source typed `any` (a value whose type was lost) is no source: `never`, so nothing reaches an atom or a rule's
+ * variables untyped. Every source read states it of its argument. It reads the source's members, not its heading, so a
+ * source of a heading a factory takes as a type parameter (`g.Relation<MN, H, M>`) is known: a heading typed `any`
+ * comes only from a cast or an annotation, escapes the surface states none of.
  */
-type Known<S> = 0 extends 1 & S ? never : 0 extends 1 & HeadingOf<S> ? never : unknown
+type Known<S> = string extends keyof S ? never : unknown
 
 /** A source's heading. */
-type HeadingOf<S> = S extends Source<string, infer H, string> ? H : never
+type HeadingOf<S extends Source<string, Heading, string>> = S["heading"]
 
 /** The variables a source's own terms read (a bound query's arguments). */
 type ReadsOf<S> = S extends Source<string, Heading, infer V> ? V : never
@@ -101,10 +103,8 @@ type ReadsOf<S> = S extends Source<string, Heading, infer V> ? V : never
 /** Each source of a `vars` record, each one no `any`. */
 type TypedSources<M> = { readonly [A in keyof M]: Known<M[A]> }
 
-type VarsOf<M> = {
-	readonly [A in keyof M & string]: M[A] extends Source<string, infer H, string>
-		? Vars<H, A>
-		: never
+type VarsOf<M extends Readonly<Record<string, Source<string, Heading, string>>>> = {
+	readonly [A in keyof M & string]: Vars<M[A]["heading"], A>
 }
 
 /** A host value of a column's type, where its type has literals (value.ts Literals). */

@@ -29,9 +29,27 @@ const sittings = g
 		return r.atom(Sitting, { stage, child }).select(g.eq(child, p.learner)).project({ stage })
 	})
 
+/** A second served query of `learner`, at sittings' type or another. */
+const childrenOf = (name: string, learner: typeof g.int8 | typeof g.int4) =>
+	g
+		.query(name, Delivery)
+		.params({ learner })
+		.rule((r, p) => {
+			const { stage, child } = r.vars({ s: Sitting }).s
+			return r
+				.atom(Sitting, { stage, child })
+				.select(g.eq(child, p.learner))
+				.project({ stage, child })
+		})
+
+const children = childrenOf("children", g.int8)
+const childrenWide = childrenOf("childrenWide", g.int4)
+
 const cases = [
 	"a query over, its own parameters apart",
-	"a query over, a parameter named twice",
+	"a query over, its own parameter named as the served one's at another type",
+	"a query over two served queries of one parameter",
+	"a query over two served queries of one name at two types",
 	"a transition over",
 	"a nested read over",
 	"a full identity bind",
@@ -43,16 +61,31 @@ type Case = (typeof cases)[number]
 const readerOf = (c: Case): unknown => {
 	switch (c) {
 		case "a query over, its own parameters apart":
-		case "a query over, a parameter named twice":
+		case "a query over, its own parameter named as the served one's at another type":
 			return g
 				.query("reader", Delivery)
 				.over(
 					[sittings],
-					c === "a query over, its own parameters apart" ? { floor: g.int8 } : { learner: g.int8 }
+					c === "a query over, its own parameters apart" ? { floor: g.int8 } : { learner: g.int4 }
 				)
 				.rule((r, _p, [rows]) => {
 					const { stage } = r.vars({ s: rows }).s
 					return r.atom(rows, { stage }).project({ stage })
+				})
+		case "a query over two served queries of one parameter":
+		case "a query over two served queries of one name at two types":
+			return g
+				.query("reader", Delivery)
+				.over(
+					[
+						sittings,
+						c === "a query over two served queries of one parameter" ? children : childrenWide
+					],
+					{}
+				)
+				.rule((r, _p, [rows, childRows]) => {
+					const { stage } = r.vars({ s: rows }).s
+					return r.atom(rows, { stage }).atom(childRows, { stage }).project({ stage })
 				})
 		case "a transition over":
 			return g.updateProgram(
@@ -144,14 +177,39 @@ export const servedQueriesAreReadOneWay = property.exhaust(
 				const described = descOf(repoRoot, [
 					{ module: "over.schema.ts", export: "Delivery", value: Delivery },
 					{ module: "over.schema.ts", export: "sittings", value: sittings },
+					{ module: "over.schema.ts", export: "children", value: children },
+					{ module: "over.schema.ts", export: "childrenWide", value: childrenWide },
 					{ module: "over.schema.ts", export: "reader", value: readerOf(c) }
 				])
 				switch (c) {
-					case "a query over, a parameter named twice":
+					case "a query over, its own parameter named as the served one's at another type":
 						return assert.ok(
-							refusedWith(described, "parameter learner is query sittings's and the reader's"),
+							refusedWith(
+								described,
+								"parameter learner is query sittings's and the reader's at two types"
+							),
 							"a parameter two declare is refused, naming both"
 						)
+					case "a query over two served queries of one name at two types":
+						return assert.ok(
+							refusedWith(
+								described,
+								"parameter learner is query sittings's and query childrenWide's at two types"
+							),
+							"a name two served queries declare at two types is refused, naming both"
+						)
+					case "a query over two served queries of one parameter": {
+						const reader = readerIn(described)
+						assert.ok(
+							reader !== undefined,
+							"the reader over two served queries of one parameter is described"
+						)
+						return assert.deepEqual(
+							Arr.map(reader.params, (p) => p.name),
+							["learner"],
+							"one parameter, both bound at it"
+						)
+					}
 					case "a full identity bind":
 						return assert.ok(
 							refusedWith(described, "read it with .over([sittings], own)"),
@@ -205,9 +263,15 @@ export const servedQueriesAreReadOneWay = property.exhaust(
 		kills: [
 			{
 				file: "packages/schema/src/program.ts",
-				original: "\t\treturn first < i\n",
-				replacement: "\t\treturn false\n",
-				why: "A parameter two declare is merged into one, the served query's read at the reader's own."
+				original: "return first < i && key !== firstKey",
+				replacement: "return first < i",
+				why: "A parameter two served queries declare at one type is refused: qti-pie's readers have no legal form."
+			},
+			{
+				file: "packages/schema/src/program.ts",
+				original: "return first < i && key !== firstKey",
+				replacement: "return false",
+				why: "A parameter declared at two types is merged into one, the served query's read at the reader's own."
 			},
 			{
 				file: "packages/schema/src/program.ts",

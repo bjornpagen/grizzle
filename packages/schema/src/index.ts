@@ -275,9 +275,11 @@ export type {
 	Refusal,
 	Row,
 	TransactionClock,
+	Ty,
 	Valued,
 	Within
 } from "#schema/value.ts"
+export type { Var, Vars } from "#schema/rule.ts"
 
 /** A primitive type's tag. */
 export type Prim<K extends string> = readonly ["prim", K]

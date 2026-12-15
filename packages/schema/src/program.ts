@@ -278,6 +278,29 @@ interface OverOf<P, Own extends ParamSpecs, Rows> {
 	readonly rows: Rows
 }
 
+/** A lowering of a parameter's type alone: its references by name, nothing else a type reads. */
+const typeLower: Lower = {
+	ref: (decl) => `${decl.decl.kind} ${decl.decl.name}`,
+	foreign: () => ({ root: "", layer: "" }),
+	recipients: () => [{ installation: "", principal: "" }],
+	spanned: (node) => node,
+	rows: (name) => ({ kind: "param", name }),
+	fresh: (base) => base
+}
+
+/**
+ * A parameter's declaration as its description writes it (its type, a relation parameter's heading): two of one key
+ * are one parameter's, wherever two declare one name (a reader over served queries, transitions composed).
+ */
+const specKey = (spec: ParamSpec): string =>
+	"relationParam" in spec
+		? JSON.stringify(
+				Object.entries(spec.relationParam)
+					.map(([a, t]) => [a, t.type(typeLower)] as const)
+					.toSorted(([a], [b]) => compareCodePoints(a, b))
+			)
+		: JSON.stringify(spec.type(typeLower))
+
 /**
  * The one binding of served queries at their reader's parameters (a query's `.over`, a transition's): the reader's
  * parameters each served query's and its own (a name two declare refused GZ0103 at `at`, naming both), and each
@@ -298,16 +321,19 @@ const overOf = <
 		...served.map((q): readonly [string, ParamSpecs] => [`query ${q.name}`, q.params]),
 		["the reader", own] as const
 	]
-	const names = declared.flatMap(([who, ps]) => Object.keys(ps).map((n) => [n, who] as const))
-	const twice = names.flatMap(([n, who], i) => {
+	const names = declared.flatMap(([who, ps]) =>
+		Object.entries(ps).map(([n, spec]) => [n, who, specKey(spec)] as const)
+	)
+	// A name two declare at one type is one parameter, bound once; at two types it is refused, naming both.
+	const twice = names.flatMap(([n, who, key], i) => {
 		const first = names.findIndex(([m]) => m === n)
-		const [, before] = names[first] ?? [n, who]
-		return first < i
+		const [, before, firstKey] = names[first] ?? [n, who, key]
+		return first < i && key !== firstKey
 			? [
 					{
 						code: "GZ0103",
 						span: at,
-						message: `${site}'s parameter ${n} is ${before}'s and ${who}'s: name each once`
+						message: `${site}'s parameter ${n} is ${before}'s and ${who}'s at two types: declare it at one`
 					}
 				]
 			: []
@@ -1214,16 +1240,6 @@ type Compatible<Ts extends ReadonlyArray<AnyTransition>> = [Conflicts<Ts>] exten
 	: { readonly "a parameter of two types": Conflicts<Ts> }
 
 type Transitions = readonly [AnyTransition, AnyTransition, ...ReadonlyArray<AnyTransition>]
-
-/** The tag of a parameter's spec, compared when two transitions name one parameter. */
-const specKey = (spec: ParamSpec): string =>
-	JSON.stringify(
-		"relationParam" in spec
-			? Object.entries(spec.relationParam)
-					.map(([a, t]) => [a, t.ty])
-					.toSorted(([a], [b]) => (String(a) < String(b) ? -1 : 1))
-			: spec.ty
-	)
 
 /** The parameters of transitions composed, one record, a name of two specs refused. */
 const mergedParams = (
