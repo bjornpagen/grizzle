@@ -568,17 +568,6 @@ public export
 leaseLostChannel : Name
 leaseLostChannel = MkName "leaseLost" Refl
 
-||| The word of a flow's lock group of its roots' graphs, `<stem>RootLock`: keyed by the root, written once a key (a
-||| retired root's graph never recurs). Each flow declares its own beside its relations, so flows in layers that stand
-||| on none of each other's never declare one name twice.
-rootLockWord : String
-rootLockWord = "RootLock"
-
-||| The word of a flow's lock group of its live roots, `<stem>OpenLock`, keyed by the flow: an idle precondition naming
-||| the flow tests its Open there, and the flow's admissions and root finishes write it there.
-openLockWord : String
-openLockWord = "OpenLock"
-
 ||| PostgreSQL's longest identifier, NAMEDATALEN - 1 bytes.
 nameBytes : Nat
 nameBytes = 63
@@ -641,7 +630,7 @@ programNames at s = mintAll (\p => mint at s (programWord p)) denPrograms `andTh
 export
 mintNames : (at : JsonPath) -> (stem : Name) -> Outcome FlowNames
 mintNames at s =
-  both (both (relationNames at s) (enumerationNames at s)) (both (both (constraintNames at s) (programNames at s)) (both (mint at s rootLockWord) (mint at s openLockWord)))
+  both (both (relationNames at s) (enumerationNames at s)) (both (both (constraintNames at s) (programNames at s)) (both (mint at s "RootLock") (mint at s "OpenLock")))
   `andThen` \((r, e), ((c, p), (l, o))) => Done (MkFlowNames r e c p l o)
 
 export
@@ -756,6 +745,7 @@ data ComposedName : (0 s : FlowSigs) -> Type where
   FieldValues : ComposedName s -> (field : Name) -> ComposedName s
 
 ||| A camelCase field name with its first letter upper-cased, so it composes into a PascalCase name.
+export
 capitalised : Name -> String
 capitalised n = case unpack n.text of
   [] => ""

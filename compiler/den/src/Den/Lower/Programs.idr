@@ -367,13 +367,9 @@ armLeaf param _ (FromArmAttribute n) = ExprParam (param n)
 ||| (`current` and `expiresAt`: `currentExpiresAt`), so two tagged fields whose arms share an attribute's name give the
 ||| end two parameters, never one name twice.
 armParamName : Name -> Name -> Lookup Name
-armParamName fld a = case mkName (fld.text ++ upperFirst (unpack a.text)) of
+armParamName fld a = case mkName (fld.text ++ capitalised a) of
     IsName n => Found n
     EmptyName => Missing
-  where
-    upperFirst : List Char -> String
-    upperFirst [] = ""
-    upperFirst (c :: cs) = pack (toUpper c :: cs)
 
 ||| An end's arm attributes, each with its tagged field and its parameter.
 ArmParam : Type
