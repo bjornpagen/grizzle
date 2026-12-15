@@ -107,6 +107,7 @@ cases =
   , MkCase "fixtures/strata.desc" "golden/strata/" "strata"
   , MkCase "fixtures/load.desc" "golden/load/" "load"
   , MkCase "fixtures/self-joined-test.desc" "golden/self-joined-test/" "web"
+  , MkCase "fixtures/nested-antijoin-grouped.desc" "golden/nested-antijoin-grouped/" "checks"
   , MkCase "fixtures/load-sets.desc" "golden/load-sets/" "sets"
   , MkCase "fixtures/derived-query.desc" "golden/derived-query/" "shop"
   , MkCase "fixtures/owned-setwise.desc" "golden/owned-setwise/" "owned"

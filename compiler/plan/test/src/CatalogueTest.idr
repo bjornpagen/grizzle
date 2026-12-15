@@ -1223,6 +1223,34 @@ selfJoinedChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "tagge
       ("Tag", _) => ["taggedItems: Tag is not one prefix seek of its key under each Item"]
       _ => []
 
+-- The nested-antijoin case (qti-pie's Checks, its reader pullRefusedCounts alone, imported from its description): each
+-- done pull's tests counted by check where the test's run did not pass, `Ran ▷ passedRuns`, passedRuns itself
+-- `Ran ▷ Refusal`. The aggregation's input is that bare antijoin chain, no reader over it, so it is the tested binding
+-- read by the identity reader (planChain), the one path a chain bound by a let takes; the nested antijoin is a NOT EXISTS
+-- inside the NOT EXISTS. The bound: under each run, one key probe of Ran (check, digest) and one prefix seek of
+-- Refusal's key; only Pull, the declared scan, is read whole. Left-deep: PullTest sought by (store, source) under each
+-- Pull, never inside a composite PostgreSQL would read unparameterized (Plan.Node paramsReachable).
+nestedAntiChecks : Planned -> List String
+nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullRefusedCounts") rs of
+  [rg] => (if isInfixOf "WHERE NOT EXISTS (SELECT 1 FROM \"Checks\".\"Ran\" AS g__4 WHERE NOT EXISTS (SELECT 1 FROM \"Checks\".\"Refusal\" AS g__5 WHERE g__5.\"check\" = g__4.\"check\" AND g__5.\"digest\" = g__4.\"digest\") AND (g__4.\"check\" = g__3.\"check\" AND g__4.\"digest\" = g__2.\"digest\"))" rg.sql
+             then [] else ["pullRefusedCounts does not nest Refusal's NOT EXISTS inside Ran's: " ++ rg.sql])
+          ++ (if isInfixOf " GROUP BY " rg.sql then [] else ["pullRefusedCounts does not group: " ++ rg.sql])
+          ++ concatMap (\it => if elem it rg.items then [] else ["pullRefusedCounts: its advice lacks " ++ it ++ ": " ++ rg.advice])
+               [ "JOIN_ORDER(g__0@q__7 g__2@q__7 g__3@q__7 (g__4@q__7 g__5@q__7) g__1@q__7)"
+               , "INDEX_SCAN(g__2@q__7 \"Checks\".\"PullTest__pkey\")", "INDEX_SCAN(g__3@q__7 \"Checks\".\"Ran__pkey\")"
+               , "INDEX_SCAN(g__4@q__7 \"Checks\".\"Ran__pkey\")", "INDEX_SCAN(g__5@q__7 \"Checks\".\"Refusal__pkey\")"
+               , "INDEX_SCAN(g__1@q__7 \"Checks\".\"PullDone__pkey\")" ]
+          ++ concatMap (\p => concatMap scanned p.scans) rg.plan
+  _ => ["pullRefusedCounts is not planned once: " ++ show (map (.name) rs)]
+  where
+    scanned : ScanFacts -> List String
+    scanned s = case (s.relation, s.shape == Missing, s.bound) of
+      ("", _, _) => []
+      ("Pull", _, _) => []
+      (rel, True, _) => ["pullRefusedCounts reads " ++ rel ++ " by a whole scan"]
+      (rel, False, False) => ["pullRefusedCounts seeks " ++ rel ++ " bound by no row"]
+      _ => []
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : (0 pg : Pg19Assumed) -> String -> (Planned -> List String) -> IO (List String)
@@ -1719,6 +1747,8 @@ catalogueFailures = do
   pu <- (fixtureFailures pg) "fixtures/program-union.desc" programUnionChecks
   -- an existence test whose inner side is itself a tested query: a nested test, its let the let's fence
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/self-joined-test.desc" selfJoinedChecks)
+  -- an aggregation over a bare antijoin chain whose inner side is itself an antijoin (qti-pie's pullRefusedCounts)
+  lt <- map (lt ++) ((fixtureFailures pg) "fixtures/nested-antijoin-grouped.desc" nestedAntiChecks)
   cd <- (refusedExactly pg) "fixtures/cardinality.desc"
           [ "`Cardinality.callerClaim` claims exactly one row but its parameters are the caller's"
           , "`Cardinality.rootOnly` claims exactly one row but its parameters do not bind the key of `Cardinality.CardInput`"

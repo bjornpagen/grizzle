@@ -26,7 +26,7 @@ mkdir -p "$scratch"
 controls=(engine-absent engine-main-broken test-import-missing library-import-missing test-fails test-package-deleted
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
-	merge-unordered output-column-erased nested-let-test-refused utf8-surrogate utf8-overlong utf8-beyond-max)
+	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached utf8-surrogate utf8-overlong utf8-beyond-max)
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -149,6 +149,21 @@ mutate_mixed-delta-dropped() {
 mutate_nested-let-test-refused() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" '/^innerAtoms (AtomsSnoc rest (AtomLet h ix)) =$/,+1d' 'innerAtoms (AtomsSnoc _ _) = Left (FormNotPlanned ExistenceOverOtherTerm)'
 	! grep -qF 'innerAtoms (AtomsSnoc rest (AtomLet h ix))' "$1/compiler/plan/src/Grizzle/Plan/Rel.idr"
+}
+
+# Refuse a bare chain of existence tests: planShape reads `B ▷ T` with no reader over it as a dependent join again, so an
+# aggregation over an antijoin chain (plan-test's nested-antijoin-grouped.desc, qti-pie's pullRefusedCounts) is refused
+# DependentJoinPlanned.
+mutate_bare-chain-refused() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" '/^planShape inp base facts vs want q@(DJoin DAnti _ _ AntiOut _) = planChain/d' 'planShape inp base facts vs want q@(DJoin DSemi _ _ SemiOut _) = planChain'
+	! grep -qF 'planShape inp base facts vs want q@(DJoin DAnti' "$1/compiler/plan/src/Grizzle/Plan/Rel.idr"
+}
+
+# Reach every outer row from any join: paramsReachable admits a composite PostgreSQL reads unparameterized, so
+# pullRefusedCounts (nested-antijoin-grouped.desc) goes bushy, PullTest inside a composite whose (store, source) seek
+# PostgreSQL never parameterizes (it walks PullTest whole under every PullDone row).
+mutate_composite-params-reached() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Node.idr" 's/^paramsReachable rg s p =$/paramsReachable rg s p = True\nparamsReachableUnused : JoinRegion {r} ip fv n -> (s : RelSet n) -> (p : RelSet n) -> Bool\nparamsReachableUnused rg s p =/' 'paramsReachable rg s p = True'
 }
 
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered

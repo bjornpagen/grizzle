@@ -1675,6 +1675,16 @@ unionOrder hd (MkOrderKey e dir) = case plainCols e of
     Missing => Left (FormNotPlanned UnionOrderKeyPastOutput)
   _ => Left (FormNotPlanned UnionOrderKeyNotOutput)
 
+||| A chain of existence tests no reader reads (`B ⋉ T ..` as a term itself, an aggregation's input or an arm): the
+||| tested binding read by the identity reader, its own head, so a bare chain and one bound by a let take one path
+||| (tested, stepsOf, innerSide).
+planChain :
+  {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} ->
+  (PlanInputs {r} ip) -> Nat -> Facts {r} q at -> List RegionSize -> Rel {r} renv cenv h -> Want WantedKey -> (RowLimit r)
+  -> Either PlanRefusal (Shape {r} ip h)
+planChain inp base facts sizes chain want limit = case headingOfRel chain of
+  MkHeadingOf hd => planTested inp base facts sizes chain hd [] (identityProj {ctx = cenv} hd) BagHead want limit
+
 -- An ordered (and limited) term: one match region, or a rule with existence tests.
 planOrdered :
   {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} -> PlanInputs {r} ip -> Nat -> Facts {r} q at -> List RegionSize -> Rel {r} renv cenv h ->
@@ -1682,6 +1692,8 @@ planOrdered :
 planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = map OneRegion (planRegionOf inp base facts hd atoms sel proj sob o l [] [])
 planOrdered inp base facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) o l =
   planTested inp base facts vs bound hd selB projB sob o l
+planOrdered inp base facts vs q@(DJoin DSemi _ _ SemiOut _) o l = planChain inp base facts vs q o l
+planOrdered inp base facts vs q@(DJoin DAnti _ _ AntiOut _) o l = planChain inp base facts vs q o l
 planOrdered _ _ _ _ _ _ _ = Left (FormNotPlanned OrderBeyondOneRegion)
 
 -- A split ordered by the order its term is wanted in, as its output labels; one region orders itself.
@@ -1716,6 +1728,8 @@ planShape :
 planShape inp base facts _ want (Join hd atoms sel proj sob _) = map OneRegion (planRegionOf inp base facts hd atoms sel proj sob want AllRows [] [])
 planShape inp base facts vs want (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) =
   planTested inp base facts vs bound hd selB projB sob want AllRows
+planShape inp base facts vs want q@(DJoin DSemi _ _ SemiOut _) = planChain inp base facts vs q want AllRows
+planShape inp base facts vs want q@(DJoin DAnti _ _ AntiOut _) = planChain inp base facts vs q want AllRows
 planShape inp base facts vs want (OrderLimit rg (ExactOrder ob lim) _) =
   case lim of
     Unlimited => planOrdered inp base facts vs rg want (pageLimit inp.page) >>= orderedBy rg ob
