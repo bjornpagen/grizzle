@@ -970,7 +970,10 @@ schema n bases =
                                                         , FieldChoice (nm "k") (wording "Kind") (wording "one kind") (ne (MkConfirmOption (pgText "b") (wording "B")) [MkConfirmOption (pgText "a") (wording "A")]) ])
                (UiViewless VisibleModel) ])
         [MkSqlTool (nm "audit") (pos 40000) (nm "U"), MkSqlTool (nm "ops") (pos 1) (nm "U")]
+<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/test/core/src/DescTest.idr
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/test/core/src/DescTest.idr
+=======
+>>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/core/test/src/DescTest.idr
         ([ResourceText (nm "doc") "hi"] ++ concatMap (\d => [ResourceApp (nm "view") d csp BorderPrefers, ResourceApp (nm "v2") d csp BorderNone]) (documentsOf bundle))
     , EndpointMcp (nm "m2") "" "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (ConfirmElicit "" []) UiNone) []) [] []
 =======

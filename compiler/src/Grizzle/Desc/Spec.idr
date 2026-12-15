@@ -3102,27 +3102,37 @@ cspObj =
     (\[b, c, f, r] => MkCsp c r f b) (\(MkCsp c r f b) => [b, c, f, r]) (\[_, _, _, _] => Refl) (\(MkCsp _ _ _ _) => Refl) Refl
 
 public export
+<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/src/Grizzle/Desc/Spec.idr
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/src/Grizzle/Desc/Spec.idr
+=======
+>>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/core/src/Grizzle/Desc/Spec.idr
 resourceArms : Arms Outer McpResourceDesc [[Name, String], [Border, CspDesc, Document, Name]]
 resourceArms =
   ACons (arm "text" (kind $ member "name" nameS $ member "text" textS none) (\[n, t] => ResourceText n t))
   $ ALast (arm "app" (member "border" (word borderWords) $ member "csp" (obj cspObj) $ memberDoc "html" ["The HTML document as its build wrote it: its bytes in their one padded base64 spelling (RFC 4648 section 4),", "well-formed UTF-8, with no normalization asked; the edge serves exactly these bytes."] (SLeaf LDocument) $ kind $
+<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/src/Grizzle/Desc/Spec.idr
 =======
 resourceArms : Arms Outer McpResourceDesc [[Name, PgText], [Border, CspDesc, String, Name]]
 resourceArms =
   ACons (arm "text" (kind $ member "name" nameS $ member "text" pgTextS none) (\[n, t] => ResourceText n t))
   $ ALast (arm "app" (member "border" (word borderWords) $ member "csp" (obj cspObj) $ member "html" textS $ kind $
 >>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/core/src/Grizzle/Desc/Spec.idr
+=======
+>>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/core/src/Grizzle/Desc/Spec.idr
                       member "name" nameS none)
             (\[b, c, h, n] => ResourceApp n h c b))
 
 public export
+<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/src/Grizzle/Desc/Spec.idr
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/src/Grizzle/Desc/Spec.idr
+=======
+>>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/core/src/Grizzle/Desc/Spec.idr
 resourceFrom : McpResourceDesc -> Choice [[Name, String], [Border, CspDesc, Document, Name]]
 resourceFrom (ResourceText n t) = Here [n, t]
 resourceFrom (ResourceApp n h c b) = There (Here [b, c, h, n])
 
 0 resourceInj : (c : Choice [[Name, String], [Border, CspDesc, Document, Name]]) -> resourceFrom (injectArms resourceArms c) = c
+<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/src/Grizzle/Desc/Spec.idr
 =======
 resourceFrom : McpResourceDesc -> Choice [[Name, PgText], [Border, CspDesc, String, Name]]
 resourceFrom (ResourceText n t) = Here [n, t]
@@ -3130,6 +3140,8 @@ resourceFrom (ResourceApp n h c b) = There (Here [b, c, h, n])
 
 0 resourceInj : (c : Choice [[Name, PgText], [Border, CspDesc, String, Name]]) -> resourceFrom (injectArms resourceArms c) = c
 >>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/core/src/Grizzle/Desc/Spec.idr
+=======
+>>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/core/src/Grizzle/Desc/Spec.idr
 resourceInj (Here [_, _]) = Refl
 resourceInj (There (Here [_, _, _, _])) = Refl
 

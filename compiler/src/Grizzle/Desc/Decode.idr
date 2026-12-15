@@ -65,6 +65,7 @@ refinedText DecimalDigits = "a decimal's digits"
 refinedText ProjectPathText = "a path from the project root"
 refinedText DigestHexText = "a digest's 64 lowercase hexadecimal digits"
 refinedText SeparatorText = "one Unicode scalar value but U+0000"
+<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/src/Grizzle/Desc/Decode.idr
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/src/Grizzle/Desc/Decode.idr
 refinedText DocumentBase64 = "a document's bytes in their one padded base64 spelling"
 refinedText DocumentUtf8 = "a document of well-formed UTF-8 bytes"
@@ -72,6 +73,10 @@ refinedText DocumentUtf8 = "a document of well-formed UTF-8 bytes"
 refinedText NulFreeText = "a text without U+0000"
 refinedText WordingText = "wording: a text, not empty, without U+0000"
 >>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/core/src/Grizzle/Desc/Decode.idr
+=======
+refinedText DocumentBase64 = "a document's bytes in their one padded base64 spelling"
+refinedText DocumentUtf8 = "a document of well-formed UTF-8 bytes"
+>>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/core/src/Grizzle/Desc/Decode.idr
 
 wireMessage : WireFault -> String
 wireMessage NotObject = "is not an object"

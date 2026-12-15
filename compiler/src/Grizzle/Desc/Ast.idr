@@ -1505,11 +1505,14 @@ data McpResourceDesc : Type where
   ResourceText : (name : Name) -> (text : String) -> McpResourceDesc
   ||| An MCP App view (SEP-1865): its HTML document as bytes.
   ResourceApp : (name : Name) -> (html : Document) -> (csp : CspDesc) -> (border : Border) -> McpResourceDesc
+<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/src/Grizzle/Desc/Ast.idr
 =======
   ResourceText : (name : Name) -> (text : PgText) -> McpResourceDesc
   ||| An MCP App view (SEP-1865).
   ResourceApp : (name : Name) -> (html : String) -> (csp : CspDesc) -> (border : Border) -> McpResourceDesc
 >>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/core/src/Grizzle/Desc/Ast.idr
+=======
+>>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/core/src/Grizzle/Desc/Ast.idr
 
 ||| What an MCP endpoint's apps may call: programs that read, or programs that read and update too.
 public export
@@ -2112,6 +2115,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
+<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/src/Grizzle/Desc/Ast.idr
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/src/Grizzle/Desc/Ast.idr
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:compiler/src/Grizzle/Desc/Ast.idr
 <<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
@@ -2125,6 +2129,9 @@ formatVersion = 44
 =======
 formatVersion = 44
 >>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/core/src/Grizzle/Desc/Ast.idr
+=======
+formatVersion = 44
+>>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/core/src/Grizzle/Desc/Ast.idr
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

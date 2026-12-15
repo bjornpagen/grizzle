@@ -135,13 +135,17 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/compile/src/Grizzle/Compile/Pipeline.idr", 7],
 	["compiler/compile/src/Main.idr", 3],
 	["compiler/core/src/Grizzle/Base/Bytes.idr", 6],
+<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1
+=======
+>>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60
 	["compiler/core/src/Grizzle/Desc/Ast.idr", 33],
 	["compiler/core/src/Grizzle/Desc/Canonical.idr", 21],
 	["compiler/core/src/Grizzle/Desc/Decode.idr", 14],
 	["compiler/core/src/Grizzle/Desc/Encode.idr", 9],
 	["compiler/core/src/Grizzle/Desc/History.idr", 1],
 	["compiler/core/src/Grizzle/Desc/Spec.idr", 26],
+<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4
 =======
 	["compiler/core/src/Grizzle/Desc/Ast.idr", 24],
 	["compiler/core/src/Grizzle/Desc/Canonical.idr", 33],
@@ -151,6 +155,8 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/core/src/Grizzle/Desc/Separator.idr", 2],
 	["compiler/core/src/Grizzle/Desc/Spec.idr", 11],
 >>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101
+=======
+>>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60
 	["compiler/core/src/Grizzle/Desc/Wire/Read.idr", 15],
 	["compiler/core/src/Grizzle/Desc/Wire/Spec.idr", 22],
 	["compiler/core/src/Grizzle/Desc/Wire/Write.idr", 2],

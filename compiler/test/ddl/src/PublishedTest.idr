@@ -71,11 +71,15 @@ publisher recipients =
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
   ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
   ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
+<<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/test/ddl/src/PublishedTest.idr
 <<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
   ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
 =======
   ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
 >>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
+=======
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/ddl/test/src/PublishedTest.idr
 
 -- The e2e fixture, rooted at `root`, importing Zone(id int4) keyed by id from Qti's Qti.items.
 consumer : String -> String -> String
