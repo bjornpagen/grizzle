@@ -913,6 +913,9 @@ data Unimplemented : Type where
   ProbeUnfusedDerivedArrivals : Unimplemented
   ||| A derived parent whose definition, bound by an arrival, is no union of arms each one relation's rows.
   ProbeJoinedDerivedParent : Unimplemented
+  ||| A derived parent an aggregating arm of whose definition the probe binds by only part of its group key, naming the
+  ||| group key columns no pair binds: the probe would read every group of the bound part, not one keyed group.
+  ProbeGroupKeyUnbound : (relation : QualName) -> (unbound : NonEmpty AttrName) -> Unimplemented
   ProbeDerivedRowsOtherwise : Unimplemented
   ||| A tuple constraint over a derived relation whose rows a write makes arrive otherwise than by an insert into a
   ||| relation its definition reads positively: an update, a deletion under an antijoin, a change below an aggregation.
@@ -949,6 +952,9 @@ data Unimplemented : Type where
   ExistenceOverSetHead : Unimplemented
   ExistenceOverOtherTerm : Unimplemented
   ExistenceBeyondOneRegion : Unimplemented
+  ||| An existence test over an aggregation that binds its group keys by the outer row's columns: a group per outer row,
+  ||| which a grouped lateral fence (one keyed group read per outer row) is to read (Logical.KeyedGroups).
+  ExistenceOverOuterKeyedGroups : Unimplemented
   LetBindingPlanned : Unimplemented
   LetBindingRows : Unimplemented
   CallRead : (function : String) -> Unimplemented

@@ -315,6 +315,18 @@ data Atoms : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type wh
   ||| rows below them (`mid`), so it reads only atoms written before it, never itself or a later one.
   AtomsBuiltin : Atoms renv cenv mid -> Builtin mid f -> (0 heading : builtinHeading f = h) -> Atoms renv cenv (h :: mid)
 
+||| The thinning of a region's correlation context into its row context: every atom row dropped.
+export
+atomsThin : Atoms {r} renv cenv out -> Thin cenv out
+atomsThin AtomsNil = ThinId
+atomsThin (AtomsSnoc rest _) = Drop (atomsThin rest)
+atomsThin (AtomsBuiltin rest _ _) = Drop (atomsThin rest)
+
+||| A term over a region's output row, read over the region's row context: the output row replaced by the head.
+export
+throughHead : Atoms {r} renv cenv out -> Proj out (attributes l) -> Subst (l :: cenv) out
+throughHead atoms p = SubstRow p (SubstThin (atomsThin atoms))
+
 export
 atomsCount : Atoms renv cenv out -> Nat
 atomsCount AtomsNil = Z
