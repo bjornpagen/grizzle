@@ -370,6 +370,7 @@ parameters (fx : Fixture)
       SemiEdge l rg p k => SemiEdge (side l) (side rg) p (keys k)
       AntiEdge l rg p k => AntiEdge (side l) (side rg) p (keys k)
       LateralEdge l rg => LateralEdge (side l) (side rg)
+      CrossEdge l rg => CrossEdge (side l) (side rg)
     where
       at : Fin n -> Fin n
       at i = case indexList (finToNat i) perm of
