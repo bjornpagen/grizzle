@@ -323,6 +323,22 @@ export const valued = <T extends Ty>(
 	refusals
 })
 
+/** A value's PostgreSQL input text: what a typed literal of another type over the same value states. */
+export const valueText = (value: D.Value): string => {
+	switch (value.kind) {
+		case "text":
+			return value.text
+		case "integer":
+			return value.integer
+		case "decimal":
+			return value.decimal
+		case "boolean":
+			return value.boolean ? "true" : "false"
+		case "typed":
+			return value.text
+	}
+}
+
 /**
  * A type's literals: `of(value)` is the literal of `value`, of the type's own tag `T`, whose TypeScript type `V` is the
  * type's literal type (a pattern's text type, arkregex's inference of it, for a text matching a pattern), so tsc

@@ -65,6 +65,7 @@ import {
 	typeLocus,
 	type Valued,
 	valued,
+	valueText,
 	withinOf,
 	type WithinOf,
 	writingOf
@@ -254,11 +255,14 @@ const refinementOf = <const N extends string, B extends Ty, V, W extends object>
 		refusals: [],
 		ty,
 		type: (l) => ({ kind: "refinement", name: l.ref(ref) }),
+		// A literal of the refinement is typed by the refinement itself, never by its base, wherever it stands (a cond's
+		// arm beside a cast to the refinement, a head constant), so it cannot decay to its base's type.
 		of: (value) => {
 			const inner = base.of(value)
+			const type = (l: Lower): D.Type => ({ kind: "refinement", name: l.ref(ref) })
 			return valued(
-				{ ty, type: (l) => ({ kind: "refinement", name: l.ref(ref) }) },
-				inner.value,
+				{ ty, type },
+				(l) => ({ kind: "typed", type: type(l), text: valueText(inner.value(l)) }),
 				inner.refusals
 			)
 		}
