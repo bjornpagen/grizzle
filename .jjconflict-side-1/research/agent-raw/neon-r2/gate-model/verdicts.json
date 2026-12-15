@@ -1,0 +1,132 @@
+{
+	"slice": "gate-model",
+	"status": "partial",
+	"usd": 1.7,
+	"findings": [
+		{
+			"n": 1,
+			"title": "Fragmented tree discovery leaves untracked, nested and vendored files uninspected",
+			"location": "workspace/core-lint.ts :: configurationsOf",
+			"verdict": "PROVED",
+			"evidence": "Narrow, 1.2 only. 1.1 is false: shared/git.ts::listedUnder runs git ls-files --cached --others --exclude-standard, so untracked files are listed. 1.3 is false: banned-packages covers the edges the repository states itself, and the lockfile importers already include the vendored members. 1.2 holds: configurationsOf adds only a depth-1 fs.readDirectory of each vendored package root, so a nested oxlint config there is never judged; oxlint 1.94 loads nested configs by default. No consumer holds one today. Same at 436562a4 and fd48e43.",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/devtools/src/workspace/core-lint.ts",
+				"vendor/toolchain/packages/devtools/src/shared/git.ts",
+				"vendor/toolchain/packages/devtools/src/workspace-gate.ts"
+			],
+			"fix": "List each vendored tree's files from its own git list (as filesNamedUnder does per submodule) and filter that one list through lintConfigurationOf, deleting the depth-1 readDirectory supplement."
+		},
+		{
+			"n": 2,
+			"title": "core-lint ignores ignorePatterns and catch-all overrides; test-system and dead-paths bypass the resolved multi-config view",
+			"location": "workspace-gate.ts :: checkRepository; workspace/core-lint.ts :: coreFaults",
+			"verdict": "PROVED",
+			"evidence": "2.2 holds: checkRepository passes only the root oxlint.config.ts default export (repositoryLint) to testSystemFindings (MODULE_RULE_NAMES override check, test-system.ts:734) and to deadPathFindings, although core-lint resolves every configuration, so a package's or a variant's configuration is never seen by those two checks. 2.1 holds: coreFaults reads top.resolved only and Resolution drops ignorePatterns. Probe: a **/*.ts override turning an error rule off lints with exit 0 while the printed top reads deny. Per-file overrides of core rules are the sanctioned exception channel, so bounding their breadth is the owner's decision: (a) literal paths only, (b) refuse catch-all globs, (c) keep today's top-only law. 2.3 is false: statedConfiguration also sets STATED at the top only, and override plugins add to the top's. 2.4 is false: oxlint unions an extended config's jsPlugins (probe).",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/devtools/src/workspace-gate.ts",
+				"vendor/toolchain/packages/devtools/src/workspace/core-lint.ts",
+				"vendor/toolchain/packages/devtools/src/workspace/test-system.ts",
+				"vendor/toolchain/packages/devtools/src/workspace/dead-paths.ts",
+				"vendor/toolchain/packages/devtools/src/shared/config.ts"
+			],
+			"fix": "Make core-lint's per-configuration resolutions the gate's one lint view, feeding every configuration's resolved overrides to test-system's override check and to dead-paths, and delete the gate's root-only repositoryLint reading."
+		},
+		{
+			"n": 3,
+			"title": "Uninspected tsconfigs, unchecked root-variant blocks and stripped plugin overrides let Effect diagnostics be silently disabled",
+			"location": "workspace/tsconfigs.ts :: Tsconfig, heldFindings, loadedTsconfigs",
+			"verdict": "PROVED",
+			"evidence": "Tsconfig decodes only plugins[].name and diagnosticSeverity. The plugin's overrides, diagnostics and ignoreEffect*InTscExitCode (in @effect/tsgo 0.73.2 schema.json) are read by no check. grizzle's root tsconfig uses 8 plugin overrides and sets the exit-code flags false, and nothing holds either, so a **/*.ts override with a diagnostic off, or ignoreEffectErrorsInTscExitCode true, passes. heldFindings returns [] for root-variant, so a root -p variant with no plugin passes. loadedTsconfigs places tsconfigs only at the root and package roots and reads no scripts' -p. No consumer reaches 3.2 or 3.3 today. The standardFindings-over-extended sub-claim is false. Extends round 1 tc-gate1-r3 #3 (ceee135).",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/devtools/src/workspace/tsconfigs.ts",
+				"vendor/toolchain/packages/devtools/src/workspace/dead-paths.ts",
+				"vendor/toolchain/packages/devtools/src/workspace-gate.ts"
+			],
+			"fix": "Decode the whole plugin block: pin the exit-code flags and diagnostics to the standard, require each plugin override include to be a literal path that dead-paths checks, derive root-base versus project roles from the extends graph (deleting the root-variant [] arm), and discover every tsconfig*.json at any depth."
+		},
+		{
+			"n": 4,
+			"title": "Zero-file, uninvoked and solution-style projects pass typechecking",
+			"location": "tool-typecheck.ts :: DIRECTORY_PROJECT; workspace/root-files.ts :: rootFileFindings; workspace/tsconfigs.ts :: Tsconfig, bareFinding",
+			"verdict": "PROVED",
+			"evidence": "Probe: tsrs -p of a files:[] solution config exits 0 having checked nothing, and verdictOf says passed. Probe: with no -p in a directory lacking a tsconfig, tsrs walks up to the parent's project, verdict 'tsconfig.json'. Tsconfig decodes no files/exclude/references, root-files counts include alone (an exclude hides files), and nothing ties package .ts files or variants to a script's -p. 4.3 (reading references' declarations) is grizzle's documented turbo-ordered design, not a hole (TS6305 probe; turbo.json typecheck description), and the concurrent-emit race reaches no consumer.",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/devtools/src/tool-typecheck.ts",
+				"vendor/toolchain/packages/devtools/src/workspace/tsconfigs.ts",
+				"vendor/toolchain/packages/devtools/src/workspace/root-files.ts",
+				"vendor/toolchain/packages/devtools/src/workspace-gate.ts"
+			],
+			"fix": "Decode include, exclude, files and references and refuse an own .ts file that no typecheck script's -p project roots (replacing root-files' include-only test) and a project rooting no file; toolchain-typecheck requires at least one -p, deleting DIRECTORY_PROJECT."
+		},
+		{
+			"n": 5,
+			"title": "Unparsed exception paths and self-exemptable rules let toolchain.config.ts blind the gate",
+			"location": "workspace-gate.ts :: isAt, withoutDots; workspace/rules.ts :: EXEMPTABLE_WORKSPACE_RULES; workspace/dead-paths.ts :: exceptionNames",
+			"verdict": "PROVED",
+			"evidence": "isAt turns './' into a prefix of every file. dead-paths refuses './', but dead-paths is exemptable, and its finding's file is toolchain.config.ts, so {rule:'dead-paths',files:['toolchain.config.ts']} excuses that refusal and './' then excuses a rule repository-wide. deadPathFindings checks only existence, so a stale exception stays and excuses future findings. Case folding is a minor issue. Round 1 tc-gate1.3 #6 left branded paths out on the premise that dead-paths refuses bad paths; that premise fails because dead-paths is exemptable.",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/devtools/src/workspace-gate.ts",
+				"vendor/toolchain/packages/devtools/src/workspace/rules.ts",
+				"vendor/toolchain/packages/devtools/src/workspace/dead-paths.ts"
+			],
+			"fix": "Make dead-paths mandatory, judge each exception entry by use (an entry that excused no finding is a dead-paths finding, replacing exceptionNames' existence test), and match paths exactly, refusing '.', '..', a leading '/' and empty segments, which deletes withoutDots and the case folding."
+		},
+		{
+			"n": 6,
+			"title": "Nested test.config.ts, empty-runner bypass and narrow scanning let tests go unexecuted",
+			"location": "workspace/test-system.ts :: RULES['no-orphan-test-modules'], READ_KINDS, vitestMarksOf",
+			"verdict": "DISPROVED",
+			"evidence": "The empty-runner arm (runners.size === 0 ? []) at 436562a4 is fixed on toolchain main fd48e43, not yet pinned by grizzle. The nested-runner claim is false: testing runner/load.ts::runnersAt has toolchain-test run run the package's runner and every nested one. vite.<variant>.config via --config is refused on main. TURBO_CONCURRENCY does not narrow runner workers. Residual minor on main: vitestMarksOf reads only export default, and .github/workflows go unscanned; no consumer reaches either.",
+			"disposition": "Drop",
+			"files": ["vendor/toolchain/packages/devtools/src/workspace/test-system.ts"]
+		},
+		{
+			"n": 7,
+			"title": "Split turbo contract: CPU-share vars dropped, turbo.jsonc/package configs skipped, toolchain-turbo bypassed",
+			"location": "workspace-gate.ts :: checkRepository; turbo.ts :: OWNED_FLAGS",
+			"verdict": "PROVED",
+			"evidence": "7.1 is false: a turbo 2.11.13 strict-mode probe passes TURBO_CONCURRENCY and TURBO_TOOLCHAIN_CPU_ALLOWANCE to the task and strips NODE_COMPILE_CACHE. 7.2 holds: turbo runs from turbo.jsonc (probe), while the gate checks only turbo.json and reads the repository as having no turbo, so root-tasks and pass-through report nothing. A package turbo.json cannot drop globalPassThroughEnv. 7.3 holds: turbo run offers --root-turbo-json, and OWNED_FLAGS owns only --concurrency and --cwd. --env-mode loose only adds variables. Extends round 1 tc-gate2.4 #6 (efabb68).",
+			"disposition": "Land",
+			"files": [
+				"vendor/toolchain/packages/devtools/src/turbo.ts",
+				"vendor/toolchain/packages/devtools/src/workspace-gate.ts",
+				"vendor/toolchain/packages/devtools/src/workspace/root-tasks.ts",
+				"vendor/toolchain/packages/devtools/src/workspace/pass-through.ts"
+			],
+			"fix": "Refuse turbo.jsonc in the gate so turbo.json is the one config turbo reads at the root, and add --root-turbo-json to toolchain-turbo's OWNED_FLAGS."
+		},
+		{
+			"n": 8,
+			"title": "Exact-string CLI parsing in tool-typecheck lets =-form, case-variant and no-check flags bypass REFUSED and project splitting",
+			"location": "tool-typecheck.ts :: REFUSED, PROJECT_FLAGS, invocationOf, main",
+			"verdict": "PROVED",
+			"evidence": "Probes with tsrs 7.1.0-beta.tsrs3: the =-forms are refused by tsrs (TS5023/TS5025, exit 1), so that sub-claim fails loudly. But tsrs reads options case-insensitively: --Build enters build mode, and --Project and -P select a project, bypassing REFUSED and PROJECT_FLAGS (two --Project runs check only the last, verdict 'tsconfig.json'). --noCheck exits 0 over a type error, and --listFilesOnly, --version and --help exit 0, all printed as passed.",
+			"disposition": "Land",
+			"files": ["vendor/toolchain/packages/devtools/src/tool-typecheck.ts"],
+			"fix": "Parse argv into a closed Invocation: projects only by -p, plus a closed case-insensitive set of check-preserving flags (today --noEmit), refusing every other argument, which deletes REFUSED and the open shared passthrough."
+		},
+		{
+			"n": 9,
+			"title": "installedRoster takes the roster from oxlint-presets rather than schema.json, resolved from devtools",
+			"location": "workspace/tsconfigs.ts :: installedRoster, standardFindings",
+			"verdict": "DISPROVED",
+			"evidence": "At @effect/tsgo 0.73.2 the only schema key missing from the presets is preferSchemaOverJson, marked 'Deprecated: use globalJsonInEffect and globalJson instead' (default off), so the presets are the live roster. The resolution matches tsgo-components.ts::resolvedManifest, and in grizzle both node_modules/@effect/tsgo links reach the same store path. An unknown rejected.diagnostics key fails closed with two contradicting findings: message quality, not a pass. Round 1 tc-gate1.2 #1 (ceee135) settled exact names.",
+			"disposition": "Drop",
+			"files": ["vendor/toolchain/packages/devtools/src/workspace/tsconfigs.ts"]
+		},
+		{
+			"n": 10,
+			"title": "Unchecked root extends chain, uncanonicalized symlinks, directory-only fixture oracle",
+			"location": "workspace/tsconfigs.ts :: pluginBlockOf, extendedFile, workspaceFixtureMismatches",
+			"verdict": "DISPROVED",
+			"evidence": "A root tsconfig with plugins extending a missing file makes tsrs exit 2 with TS5083, which fails closed. A symlinked base read twice affects no identity comparison (only rootTsconfig.file, reached by a relative path). The fixture oracle ignores the rule (true by reading), but tsconfigs.test.ts holds every rule at exact per-directory counts with kills, so it is a deletion candidate, not a gate hole.",
+			"disposition": "Drop",
+			"files": ["vendor/toolchain/packages/devtools/src/workspace/tsconfigs.ts"]
+		}
+	]
+}

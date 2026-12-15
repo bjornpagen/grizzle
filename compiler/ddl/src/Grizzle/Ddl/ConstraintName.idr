@@ -154,3 +154,14 @@ constraintRefIdent s (PrimaryKeyOf q) = case relationNamed s q of
 constraintRefIdent s (ConstraintDecl q) = case constraintNamed s q of
   Found d => constraintIdent s d
   Missing => Internal (MkIce InDdlConstraintName (Missed (LookupDecl (MkDeclPath DeclConstraint q))))
+
+||| A unique index's name, the name a write that meets it is refused under (23505): its primary key's, a UNIQUE's by its
+||| first source, a constraint's partial index by its declaration (`<T>__<decl>__key`).
+export
+uniqueIndexIdent : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UniqueIndex s r -> Outcome SqlIdent
+uniqueIndexIdent s r ix = case ix.origin of
+  UniquePrimary => primaryKeyOf s r
+  UniqueDeclared _ u => uniqueOf s r u
+  UniqueImplied u => uniqueOf s r u
+  UniqueSelected d => declaredKeyIdent s r d
+

@@ -297,6 +297,7 @@ stmtText names (ChangeStmt _ access st checks) =
 stmtText _ (AppendRun _ st) = "append " ++ printBody st.sql
 stmtText _ (AppendCheck _ _ st) = "append check " ++ printBody st.sql
 stmtText _ (MaintainCall rel st) = "maintain " ++ rel.name ++ " " ++ printBody st.sql
+stmtText _ (UniqueCheck _ pr) = "unique check " ++ printBody pr.probe.sql
 -- A commit-time probe as text: its violation, its SQL and its occurrences.
 probeText : List IndexFacts -> PlannedProbe {r} p ar -> String
 probeText names pr =
@@ -478,7 +479,7 @@ writeChecks ws = case ws of
             && isInfixOf " ORDER BY " st then []
          else [rel ++ ": not a key-ordered INSERT from its parameter's rows: " ++ st])
       ++ (if isSuffixOf (" checks " ++ nChecks) st then [] else [rel ++ ": its native checks are not " ++ nChecks ++ ": " ++ st])
-      ++ (if isInfixOf " ON CONFLICT (" st && isInfixOf ") DO NOTHING" st then [] else [rel ++ ": not ON CONFLICT DO NOTHING: " ++ st])
+      ++ (if isInfixOf " ON CONFLICT DO NOTHING " st then [] else [rel ++ ": not ON CONFLICT DO NOTHING, every unique index skipped: " ++ st])
       ++ (if nChecks == "0" || isInfixOf " fk-probe SELECT " st && isInfixOf "WHERE NOT EXISTS (SELECT 1 FROM " st then []
           else [rel ++ ": its foreign key has no probe of the submitted keys no parent holds: " ++ st])
 
@@ -1774,7 +1775,7 @@ clockedChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "addR
 clockedKeyChecks : Planned -> List String
 clockedKeyChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "addReviews" w) ws of
   [(_, [ins])] =>
-    (if isInfixOf "ORDER BY g__0.\"sku\", g__0.\"author\" OFFSET 0) AS q__2 ON CONFLICT (\"sku\", \"author\", \"atMillis\") DO NOTHING" ins then []
+    (if isInfixOf "ORDER BY g__0.\"sku\", g__0.\"author\" OFFSET 0) AS q__2 ON CONFLICT DO NOTHING" ins then []
         else ["addReviews' batch is not ordered by its caller key alone: " ++ ins])
     ++ (if isInfixOf "g__1.\"atMillis\" = pg_catalog.floor(pg_catalog.timestamptz_send(x__2)::int8 * 0.001)::int8 + 946684800000 AND (" ins then []
         else ["addReviews' replay probe does not seek the transaction's own reading: " ++ ins])

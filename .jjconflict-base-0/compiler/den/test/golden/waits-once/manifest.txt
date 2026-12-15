@@ -1,0 +1,27 @@
+flow MediaGrant writer grantWriter
+  claim MediaGrantClaimAttempt
+  spend MediaGrantSpendAttempt
+  requeue MediaGrantRequeueAttempt
+  lapse MediaGrantLapseAttempt
+  admit MediaGrantAdmitRoots
+  finishGroups MediaGrantFinishGroups
+  schedule Window MediaGrantRequestWindow cron 1 1 4294967294 8190 16 members alphatest
+  kind Hand
+    due MediaGrantDueHand
+    expired MediaGrantExpiredHand
+    done current.Written next.Written MediaGrantCommitHandWrittenWritten
+    done current.Written next.Held MediaGrantCommitHandWrittenHeld
+    done current.Written next.Conflict MediaGrantCommitHandWrittenConflict
+    done current.Held next.Written MediaGrantCommitHandHeldWritten
+    done current.Held next.Held MediaGrantCommitHandHeldHeld
+    done current.Held next.Conflict MediaGrantCommitHandHeldConflict
+    done current.Conflict next.Written MediaGrantCommitHandConflictWritten
+    done current.Conflict next.Held MediaGrantCommitHandConflictHeld
+    done current.Conflict next.Conflict MediaGrantCommitHandConflictConflict
+    failed bare MediaGrantFailAttempt
+  kind WindowFinish
+    due MediaGrantDueWindowFinish
+    expired MediaGrantExpiredWindowFinish
+    done MediaGrantCommitWindowFinish
+    failed bare MediaGrantFailAttempt
+  standing Window MediaGrantStandingWindow roots MediaGrantRootsWindow

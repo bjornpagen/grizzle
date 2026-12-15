@@ -1,0 +1,10 @@
+package grizzle-ddl-migrate
+
+-- Migrate.Draft's checks and driver: `idris2 --build grizzle-ddl-migrate.ipkg && build/exec/grizzle-ddl-migrate` (run
+-- here, in compiler/ddl/test) runs the checks; migrate/pg19.sh drafts and applies its folders on PostgreSQL 19.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl
+opts = "--total"
+sourcedir = "src"
+main = MigrateDraft
+executable = grizzle-ddl-migrate
+modules = MigrateDraft
