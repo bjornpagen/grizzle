@@ -331,11 +331,16 @@ namespace Bytea
   utf8 : Nat -> FieldType EBytea
   utf8 n = FBytea (AtMostBytes n) ContentUtf8
 
-||| The description's patterns: each pattern's source and flags.
+||| The description's patterns: each pattern's source, read as the description's reader reads it (under either flag),
+||| and its flags; a source the reader refuses is refused here, at the type's declaration.
 export
-patternDescs : List Pattern -> List PatternDesc
-patternDescs [] = []
-patternDescs (p :: ps) = Grizzle.Desc.Ast.MkPattern (source p) (flags p) :: patternDescs ps
+patternDescs : DeclPath -> List Pattern -> Outcome (List PatternDesc)
+patternDescs at = gatherAll one
+  where
+    one : Pattern -> Outcome PatternDesc
+    one p = case checkBool (isSourceText (source p)) of
+      IsTrue ok => Done (Grizzle.Desc.Ast.MkPattern (MkPatternSource (source p) ok) (flags p))
+      IsFalse no => refuseAt at (PatternRefused (source p) (sourceFault (source p) no))
 
 export
 boundDesc : DeclPath -> MaxBytes -> Outcome ByteBoundDesc
@@ -377,8 +382,13 @@ typeDesc _ FCidr = Done (TypeScalar ScalarCidr)
 typeDesc _ FNumeric = Done (TypeNumeric PrecisionAny)
 typeDesc _ FIntegral = Done (TypeNumeric PrecisionIntegral)
 typeDesc _ (FNumericFixed p s) = lift2 (\dp, ds => TypeNumeric (PrecisionFixed dp ds)) (safeBits32 p) (safeInt32 s)
+<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/src/Grizzle/Edsl/Type.idr
 typeDesc at (FText ps bytes) = mapOutcome (TypeText (patternDescs ps)) (boundDesc at bytes)
 typeDesc _ (FRange e) = Done (TypeRange AnyExtent (endpointDesc e))
+=======
+typeDesc at (FText ps bytes) = lift2 TypeText (patternDescs at ps) (boundDesc at bytes)
+typeDesc _ (FRange e) = Done (TypeRange (endpointDesc e))
+>>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/edsl/src/Grizzle/Edsl/Type.idr
 typeDesc _ (FVector d) = mapOutcome TypeVector (safeBits32 d)
 typeDesc _ (FSearch c) = Done (TypeSearch c)
 typeDesc at (FRefinement r) = mapOutcome TypeRefinement (declNameOf at (refinementDecl r))

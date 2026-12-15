@@ -100,7 +100,10 @@ export const moduleText = (checkout: string, file: string) => fileText(joinPath(
  * refactor lanes cut to zero, the core (Types, Desc, Logical, Check, Plan, Sql, Scalar) first. A bound only ever goes
  * down, and a landing that cuts sites lowers its module's bound in the same commit; a module absent holds none, and at
  * zero its entry goes. A module renamed takes its entry with it. A bound may stand as a floor where the lead rules the
- * module a printer of text: Lower/Prepared's 3, the psql proof script's lines from Stmt's own text (15 Dec).
+ * module a printer of text or its text checked: Lower/Prepared's 3, the psql proof script's lines from Stmt's own text;
+ * Desc/Wire/Spec's 22, its literal-checked constructors and doc lines; Desc/Separator's 2, one separator's text (a
+ * Char would need a pack/unpack axiom); Desc/Canonical's 33, Grizzle.Json's String member keys until a typed JsonKey
+ * lands (its own lane) (15 Dec).
  *
  * Refusal.idr's bound rose with Unimplemented (R7 UNIMPL): its arms name what the sites still hold only as String,
  * boundary names awaiting SCHEMA-ENV's indices: an attribute (KeyOverFloat: KeySize; ComputedTypeInDerived: Edsl.Rule),
@@ -132,14 +135,24 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/compile/src/Grizzle/Compile/Pipeline.idr", 7],
 	["compiler/compile/src/Main.idr", 3],
 	["compiler/core/src/Grizzle/Base/Bytes.idr", 6],
+<<<<<<< 54e92009e35794fd20c088d53537146b011776c1
 	["compiler/core/src/Grizzle/Desc/Ast.idr", 33],
 	["compiler/core/src/Grizzle/Desc/Canonical.idr", 21],
 	["compiler/core/src/Grizzle/Desc/Decode.idr", 14],
 	["compiler/core/src/Grizzle/Desc/Encode.idr", 9],
 	["compiler/core/src/Grizzle/Desc/History.idr", 1],
 	["compiler/core/src/Grizzle/Desc/Spec.idr", 26],
+=======
+	["compiler/core/src/Grizzle/Desc/Ast.idr", 24],
+	["compiler/core/src/Grizzle/Desc/Canonical.idr", 33],
+	["compiler/core/src/Grizzle/Desc/Decode.idr", 14],
+	["compiler/core/src/Grizzle/Desc/Encode.idr", 9],
+	["compiler/core/src/Grizzle/Desc/History.idr", 1],
+	["compiler/core/src/Grizzle/Desc/Separator.idr", 2],
+	["compiler/core/src/Grizzle/Desc/Spec.idr", 11],
+>>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101
 	["compiler/core/src/Grizzle/Desc/Wire/Read.idr", 15],
-	["compiler/core/src/Grizzle/Desc/Wire/Spec.idr", 17],
+	["compiler/core/src/Grizzle/Desc/Wire/Spec.idr", 22],
 	["compiler/core/src/Grizzle/Desc/Wire/Write.idr", 2],
 	["compiler/core/src/Grizzle/Doc.idr", 7],
 	["compiler/core/src/Grizzle/Doc/Prose.idr", 1],
@@ -149,8 +162,11 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/core/src/Grizzle/Encoding/UnicodeTables.idr", 6],
 	["compiler/core/src/Grizzle/Json.idr", 28],
 	["compiler/core/src/Grizzle/PgAxiom.idr", 29],
+	["compiler/core/src/Grizzle/PgText.idr", 3],
 	["compiler/core/src/Grizzle/Refusal.idr", 92],
 	["compiler/core/src/Grizzle/Refusal/Format.idr", 4],
+	["compiler/core/src/Grizzle/Regex/Ir.idr", 1],
+	["compiler/core/src/Grizzle/Regex/Source.idr", 1],
 	["compiler/core/src/Grizzle/TypeSpelling.idr", 8],
 	["compiler/core/src/Grizzle/Types/Base.idr", 14],
 	["compiler/core/src/Grizzle/UserName.idr", 7],
@@ -177,14 +193,14 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/den/src/Den/Flow.idr", 1],
 	["compiler/den/src/Den/Lower/Names.idr", 12],
 	["compiler/den/src/Den/Lower/Payload.idr", 1],
-	["compiler/edsl/src/Grizzle/Edsl/Access.idr", 15],
+	["compiler/edsl/src/Grizzle/Edsl/Access.idr", 14],
 	["compiler/edsl/src/Grizzle/Edsl/Expr.idr", 6],
 	["compiler/edsl/src/Grizzle/Edsl/Install.idr", 31],
 	["compiler/edsl/src/Grizzle/Edsl/Macro.idr", 19],
 	["compiler/edsl/src/Grizzle/Edsl/Query.idr", 2],
 	["compiler/edsl/src/Grizzle/Edsl/Regex.idr", 10],
 	["compiler/edsl/src/Grizzle/Edsl/Rule.idr", 7],
-	["compiler/edsl/src/Grizzle/Edsl/Schema.idr", 12],
+	["compiler/edsl/src/Grizzle/Edsl/Schema.idr", 11],
 	["compiler/edsl/src/Grizzle/Edsl/Type.idr", 7],
 	["compiler/edsl/src/Grizzle/Edsl/Write.idr", 5],
 	["compiler/ir/src/Grizzle/Check/Catalogue.idr", 72],
@@ -220,7 +236,6 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/ir/src/Grizzle/Program.idr", 16],
 	["compiler/ir/src/Grizzle/Regex/Are.idr", 2],
 	["compiler/ir/src/Grizzle/Regex/Automata.idr", 1],
-	["compiler/ir/src/Grizzle/Regex/Ir.idr", 1],
 	["compiler/ir/src/Grizzle/Scalar/Registry.idr", 16],
 	["compiler/ir/src/Grizzle/Scalar/Helpers.idr", 1],
 	["compiler/ir/src/Grizzle/Scalar/Helpers/Uri.idr", 1],
@@ -228,7 +243,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/ir/src/Grizzle/Scalar/Sql.idr", 4],
 	["compiler/ir/src/Grizzle/Schema/Env.idr", 7],
 	["compiler/ir/src/Grizzle/Sql/Advice.idr", 20],
-	["compiler/ir/src/Grizzle/Sql/Ast.idr", 8],
+	["compiler/ir/src/Grizzle/Sql/Ast.idr", 5],
 	["compiler/ir/src/Grizzle/Sql/PlPgSql.idr", 1],
 	["compiler/ir/src/Grizzle/Sql/Print.idr", 14],
 	["compiler/ir/src/Grizzle/Watch/Hub.idr", 3],

@@ -38,6 +38,7 @@ desc =
     ++ "],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Metis\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ relation "Item" [("id", int8), ("sku", boundedText), ("title", unboundedText)] "id" ++ ","
     ++ relation "Tag" [("item", int8), ("tid", int8)] "tid"
+<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/test/analysis/src/IndexTest.idr
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:compiler/test/analysis/src/IndexTest.idr
 <<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
@@ -47,6 +48,9 @@ desc =
 =======
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
 >>>>>>> c0223d261ac628ae8e1bbf6855b0aa3fdcf5f789:compiler/analysis/test/src/IndexTest.idr
+=======
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/analysis/test/src/IndexTest.idr
   where
     int8 : String
     int8 = "{\"kind\":\"int8\"}"

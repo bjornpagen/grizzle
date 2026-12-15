@@ -71,6 +71,7 @@ publisher recipients =
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
   ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
   ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
+<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:.jjconflict-side-0/compiler/ddl/test/src/PublishedTest.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:.jjconflict-side-0/compiler/ddl/test/src/PublishedTest.idr
   ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
@@ -80,6 +81,9 @@ publisher recipients =
 =======
   ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/ddl/test/src/PublishedTest.idr
 
 -- The e2e fixture, rooted at `root`, importing Zone(id int4) keyed by id from Qti's Qti.items.
 consumer : String -> String -> String

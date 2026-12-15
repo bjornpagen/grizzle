@@ -25,6 +25,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Encoding.UnicodeTables
         , Grizzle.Json
         , Grizzle.PgAxiom
+<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:.jjconflict-side-0/compiler/core/grizzle-core.ipkg
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         , Grizzle.Refusal
@@ -36,6 +37,11 @@ modules = Grizzle.Base.Ascii
 =======
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+        , Grizzle.PgText
+        , Grizzle.Regex.Source
+        , Grizzle.Regex.Ir
+>>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/core/grizzle-core.ipkg
         , Grizzle.LockTable
         , Grizzle.Doc
         , Grizzle.Doc.Prose

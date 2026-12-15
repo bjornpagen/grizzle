@@ -78,8 +78,8 @@ relations =
   , relation typed key (field key text) [field kind enumA]
   , relation child key (field key text) [field pid text, field kind enumK, field flag boolT] ]
 
-eqText : Name -> Name -> ExprDesc
-eqText f v = ExprCompare CompareEq (ExprField f) (ExprLiteral (ValueText v.text))
+eqText : Name -> (v : String) -> {auto 0 ok : hasNul v = False} -> ExprDesc
+eqText f v = ExprCompare CompareEq (ExprField f) (ExprLiteral (ValueText (pgText v)))
 
 isTrue : Name -> ExprDesc
 isTrue f = ExprCompare CompareEq (ExprField f) (ExprLiteral (ValueBoolean True))
@@ -288,7 +288,7 @@ sideChecks = do
   s1 <- check "an unselected inclusion onto the parent's key is a native key (immediate)"
           ((nativeImmediate pg) [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])] == [True])
   s2 <- check "a child selection is admitted: its inclusion is SetWise's to decide, never refused for its selection"
-          (let ks = (refusals pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] in
+          (let ks = (refusals pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind "a"]) (side parent [key] [])] in
            not (any notImplemented ks) && not (any notRowLocal ks))
   s3 <- check "a parent selection is admitted: its inclusion is SetWise's to decide, never refused for its selection"
           (let ks = (refusals pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag])] in
@@ -303,17 +303,17 @@ sideChecks = do
           (isNil ((refusals pg) [keyOver (side child [pid] [isTrue flag])])
            && any notRowLocal ((refusals pg) [keyOver (side child [pid] [ExprCompare CompareEq (ExprField kind) (ExprParam a)])]))
   s7 <- check "a selection reads its attributes, each once"
-          (case selectionOf [eqText kind a, isTrue flag, eqText kind b] of
+          (case selectionOf [eqText kind "a", isTrue flag, eqText kind "b"] of
              Accepted s => selectionReads s == ["kind", "flag"]
              Declined _ => False)
   s8 <- check "kind = 'a' pins kind to a, either way round, by field or row, inside a conjunction"
-          (pinned [eqText kind a] == Found "a"
-           && pinned [ExprCompare CompareEq (ExprLiteral (ValueText "a")) (ExprRow kind)] == Found "a"
-           && pinned [ExprAnd (MkNonEmpty (isTrue flag) [eqText kind a])] == Found "a")
+          (pinned [eqText kind "a"] == Found "a"
+           && pinned [ExprCompare CompareEq (ExprLiteral (ValueText (pgText "a"))) (ExprRow kind)] == Found "a"
+           && pinned [ExprAnd (MkNonEmpty (isTrue flag) [eqText kind "a"])] == Found "a")
   s9 <- check "negative controls: an ordering, another attribute, a disjunction pin nothing"
-          (pinned [ExprCompare CompareGt (ExprField kind) (ExprLiteral (ValueText "a"))] == Missing
+          (pinned [ExprCompare CompareGt (ExprField kind) (ExprLiteral (ValueText (pgText "a")))] == Missing
            && pinned [isTrue flag] == Missing
-           && pinned [ExprOr (MkNonEmpty (eqText kind a) [eqText kind b])] == Missing)
+           && pinned [ExprOr (MkNonEmpty (eqText kind "a") [eqText kind "b"])] == Missing)
   s10 <- check "a selection reading a claim or the transaction time is refused as not row-local"
           (case (selectionOf [ExprCompare CompareEq (ExprField kind) (ExprClaim a b)],
                  selectionOf [ExprCompare CompareEq (ExprField kind) ExprTransactionTime]) of
@@ -337,8 +337,12 @@ sideChecks = do
              Done (c ** _) => isNil (waitsFor (inclusionOrderOf c))
              _ => False)
   s14 <- check "a set-wise inclusion's sides are typed once, by its path: the child's selection, every parent row"
+<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
           (case (logicalOf pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] of
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+          (case (logicalOf pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind "a"]) (side parent [key] [])] of
+>>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/ir/test/src/SideRun.idr
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ChildWhere")) of
 =======
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ChildWhere")) SoleLaw of
@@ -356,8 +360,12 @@ sideChecks = do
                _ => False
              _ => False)
   s16 <- check "a parent selection of two conjuncts is typed over the parent's heading, its child every row"
+<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:.jjconflict-side-0/compiler/ir/test/src/SideRun.idr
           (case (logicalOf pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag, eqText kind a])] of
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
+=======
+          (case (logicalOf pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag, eqText kind "a"])] of
+>>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/ir/test/src/SideRun.idr
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) of
 =======
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) SoleLaw of

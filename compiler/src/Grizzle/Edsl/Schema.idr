@@ -469,7 +469,7 @@ record Fn (0 q : QualName) (0 args : RelHeading) (0 r : FnShape) where
 
 fnOf :
   {q : QualName} -> {argsH : RelHeading} -> TypeSpecs (headingAttributes argsH) -> FnTyped r ->
-  (DeclPath -> Outcome FnReturnsDesc) -> List TypeDecl -> Language -> Volatility -> String -> Fn q argsH r
+  (DeclPath -> Outcome FnReturnsDesc) -> List TypeDecl -> Language -> Volatility -> PgText -> Fn q argsH r
 fnOf argTypes typedR returns retTypes lang vol body =
   let at = pathOf DeclFunction q
       n = nameOf at BearsFunction (name q)
@@ -483,20 +483,21 @@ fnOf argTypes typedR returns retTypes lang vol body =
 public export
 fn :
   {q : QualName} -> (argsH : RelHeading) -> TypeSpecs (headingAttributes argsH) -> FieldType t ->
-  Language -> Volatility -> (body : String) -> Fn q argsH (OneOf t)
+  Language -> Volatility -> (body : String) -> {auto 0 bodyOk : hasNul body = False} -> Fn q argsH (OneOf t)
 fn argsH args ret lang vol body =
-  fnOf args (ScalarResult ret) (\at => mapOutcome ReturnsScalar (typeDesc at ret)) (typeDecls ret) lang vol body
+  fnOf args (ScalarResult ret) (\at => mapOutcome ReturnsScalar (typeDesc at ret)) (typeDecls ret) lang vol (pgText body)
 
 ||| `relationFn TrigramsArgsH [Str.bytes 2000] TrigramH [Str.bytes 12] 1998 sql immutable "..."`: a
 ||| function returning tuples of `h`, at most `rows` (at least 1) per call (`g.relationFn`).
 public export
 relationFn :
   {q : QualName} -> (argsH : RelHeading) -> TypeSpecs (headingAttributes argsH) -> (h : RelHeading) ->
-  TypeSpecs (headingAttributes h) -> (rows : Nat) -> Language -> Volatility -> (body : String) -> Fn q argsH (TuplesOf h)
+  TypeSpecs (headingAttributes h) -> (rows : Nat) -> Language -> Volatility -> (body : String) -> {auto 0 bodyOk : hasNul body = False}
+  -> Fn q argsH (TuplesOf h)
 relationFn argsH args h ret rows lang vol body =
   fnOf args (TuplesResult ret)
     (\at => lift2 ReturnsRelation (headingDescs at FunctionTuples ret) (positive at))
-    (specsTypes ret) lang vol body
+    (specsTypes ret) lang vol (pgText body)
   where
     positive : DeclPath -> Outcome PositiveInt
     positive at = case mkPositiveInt (natToInteger rows) of

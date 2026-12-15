@@ -20,6 +20,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Located
 import Grizzle.Encoding.Sha256
 import public Grizzle.Ice
+import public Grizzle.Regex.Source
 
 %default total
 
@@ -101,48 +102,6 @@ data AuthMalformed : Type where
   FillOfRelation : MigrationTarget ClassRelation -> AuthMalformed
   ||| A fill whose text holds NUL, which no text attribute stores.
   FillHoldsNul : MigrationTarget ClassAttribute -> AuthMalformed
-
-||| Why a pattern is refused: ECMAScript (flag u) itself refuses it, or it is valid ECMAScript outside the regular
-||| subset PostgreSQL's ARE shares.
-public export
-data PatternReason : Type where
-  UnmatchedClose : PatternReason
-  UnterminatedGroup : PatternReason
-  UnterminatedClass : PatternReason
-  NothingToRepeat : PatternReason
-  IncompleteQuantifier : PatternReason
-  LoneBracket : PatternReason
-  QuantifierOutOfOrder : PatternReason
-  TrailingBackslash : PatternReason
-  InvalidEscape : PatternReason
-  InvalidUnicodeEscape : PatternReason
-  InvalidHexEscape : PatternReason
-  InvalidControlEscape : PatternReason
-  InvalidGroup : PatternReason
-  ClassRangeOutOfOrder : PatternReason
-  ClassRangeOfSet : PatternReason
-  Lookahead : PatternReason
-  Lookbehind : PatternReason
-  NamedGroup : PatternReason
-  InlineModifiers : PatternReason
-  LazyQuantifier : PatternReason
-  Backreference : PatternReason
-  NamedBackreference : PatternReason
-  PropertyEscape : PatternReason
-  WhitespaceClass : PatternReason
-  WordBoundary : PatternReason
-  NulCharacter : PatternReason
-  LoneSurrogate : PatternReason
-
-||| Where and why a pattern is refused: the construct as the author wrote it, by its first code point's offset and
-||| its length in code points (Refusal.Format quotes it from the pattern's own source, so it is never respelled), and
-||| the reason.
-public export
-record PatternFault where
-  constructor MkPatternFault
-  offset : Nat
-  span : Nat
-  reason : PatternReason
 
 ||| Which row image of an update a policy's condition reads.
 public export
@@ -437,7 +396,6 @@ data McpFault : Type where
   ConfirmFieldUnknown : (tool : Name) -> (field : Name) -> McpFault
   ConfirmOfRead : (tool : Name) -> McpFault
   ResourceTwice : (resource : Name) -> McpFault
-  MessageEmpty : (tool : Name) -> McpFault
   ResourceUnnamed : (resource : Name) -> McpFault
   ||| No login holds a principal serving the tool's program, so the door can run it on none.
   ToolUnserved : (tool : Name) -> McpFault

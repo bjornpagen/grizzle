@@ -12,6 +12,7 @@ import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.Name
+import public Grizzle.PgText
 
 %default total
 
@@ -273,24 +274,6 @@ data Assignable : Setting -> Type where
 ------------------------------------------------------------------------------------------------------------------------
 -- Literals: constants of the statement's own shape (a setting's name, a CHECK's pattern, the verifier's typed
 -- arguments). A caller's value is always a parameter.
-
-||| Whether a text holds U+0000, which no PostgreSQL text can.
-public export
-hasNul : String -> Bool
-hasNul s = elem '\0' (unpack s)
-
-||| A text PostgreSQL can hold: no U+0000 (a text column, a literal, a setting's value). Minted by `pgText` for a constant
-||| (its proof by evaluation) or by `textLit`/`typedLit` for a run-time text, which refuse U+0000.
-public export
-record PgText where
-  constructor MkPgText
-  raw : String
-  0 noNul : hasNul raw = False
-
-||| A constant's text, its U+0000-freedom proved by evaluation.
-public export
-pgText : (s : String) -> {auto 0 ok : hasNul s = False} -> PgText
-pgText s = MkPgText s ok
 
 public export
 data SqlLit : Type where

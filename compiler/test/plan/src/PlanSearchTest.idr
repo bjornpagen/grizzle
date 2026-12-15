@@ -69,6 +69,7 @@ desc : String
 desc =
   "{\"description\":{\"root\":\"S\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"S\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ joinBy "," (map relation (sort (map show (natsBelow tableCount))))
+<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/test/plan/src/PlanSearchTest.idr
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:compiler/test/plan/src/PlanSearchTest.idr
 <<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
@@ -78,6 +79,9 @@ desc =
 =======
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
 >>>>>>> c0223d261ac628ae8e1bbf6855b0aa3fdcf5f789:compiler/plan/test/src/PlanSearchTest.idr
+=======
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/plan/test/src/PlanSearchTest.idr
   where
     relation : String -> String
     relation i =

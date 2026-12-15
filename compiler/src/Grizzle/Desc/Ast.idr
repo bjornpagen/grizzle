@@ -21,6 +21,9 @@ import Grizzle.Base.Bytes
 import Grizzle.Json
 import Grizzle.Desc.Wire.Order
 import public Grizzle.Desc.Separator
+import public Grizzle.Regex.Source
+import public Grizzle.PgText
+import Grizzle.Regex.Ir
 
 %default total
 
@@ -373,25 +376,58 @@ Eq MatchFlag where
   MatchDotAll == MatchDotAll = True
   _ == _ = False
 
-||| A regular expression's flag (arkregex's and ECMAScript's).
-||| A pattern's flags: `u` always (it fixes the escape grammar and reads code points), and `s` or not (whether `.`
-||| matches a line terminator). The one choice is the one field, so no other flag and no missing `u` is expressible.
-public export
-record PatternFlags where
-  constructor MkPatternFlags
-  s : Bool
+-- Whether a parse read a pattern.
+isParsed : RegexParse -> Bool
+isParsed (ParsedRegex _) = True
+isParsed (RefusedPattern _) = False
 
-||| The flags' wire texts, in their canonical order.
+||| Whether a text is a pattern's source: grizzle's grammar (Grizzle.Regex.Ir) reads it under either flag. (A flag
+||| changes only the set `.` stands for, never what parses; both are read, so no stage proves it.)
+export
+isSourceText : String -> Bool
+isSourceText s = andB (isParsed (parseRegex (MkPatternFlags False) s)) (isParsed (parseRegex (MkPatternFlags True) s))
+
+||| A pattern's source: a text grizzle's grammar reads under either flag, so every stage after the reader has its
+||| regex (`regexOf`), never a refusal.
 public export
-patternFlagTexts : PatternFlags -> List String
-patternFlagTexts f = if f.s then ["s", "u"] else ["u"]
+record PatternSource where
+  constructor MkPatternSource
+  text : String
+  0 valid : isSourceText text = True
+
+notParsed : (0 _ : True = False) -> a
+notParsed Refl impossible
+
+||| The first construct a text that is no pattern's source holds, under the flag that refuses it.
+export
+sourceFault : (s : String) -> (0 _ : isSourceText s = False) -> PatternFault
+sourceFault s no = faultOf (parseRegex (MkPatternFlags False) s) (parseRegex (MkPatternFlags True) s) no
+  where
+    faultOf : (a, b : RegexParse) -> (0 _ : andB (isParsed a) (isParsed b) = False) -> PatternFault
+    faultOf (RefusedPattern f) _ _ = f
+    faultOf (ParsedRegex _) (RefusedPattern f) _ = f
+    faultOf (ParsedRegex _) (ParsedRegex _) no' = notParsed no'
+
+parsedRegex : (r : RegexParse) -> (0 _ : isParsed r = True) -> Regex
+parsedRegex (ParsedRegex x) _ = x
+parsedRegex (RefusedPattern _) ok = notParsed (sym ok)
+
+export
+Eq PatternSource where
+  a == b = a.text == b.text
 
 ||| An arkregex pattern: its source and its flags (a set).
 public export
 record PatternDesc where
   constructor MkPattern
-  source : String
+  source : PatternSource
   flags : PatternFlags
+
+||| A pattern's regex: its source read under its flags, which the source proves reads.
+export
+regexOf : PatternDesc -> Regex
+regexOf (MkPattern (MkPatternSource t ok) (MkPatternFlags False)) = parsedRegex (parseRegex (MkPatternFlags False) t) (andBLeft ok)
+regexOf (MkPattern (MkPatternSource t ok) (MkPatternFlags True)) = parsedRegex (parseRegex (MkPatternFlags True) t) (andBRight ok)
 
 mutual
   ||| A text's or a bytea's byte bound: none, at most a count, or the bytes a B-tree entry leaves it beside `fields`
@@ -449,19 +485,20 @@ attributeKeys = map attributeKey
 
 public export
 data ValueDesc : Type where
-  ValueText : (text : String) -> ValueDesc
+  ValueText : (text : PgText) -> ValueDesc
   ValueInteger : (integer : IntegerText) -> ValueDesc
   ValueDecimal : (decimal : DecimalText) -> ValueDesc
   ValueBoolean : (boolean : Bool) -> ValueDesc
   ValueTyped : (type : TypeDesc) -> (text : String) -> ValueDesc
 
-||| A literal as the text that names its enumeration value: an enumeration-typed literal (a member's value,
-||| `Kind.value.item`) as its handle's untyped text, which fits the enumeration by that handle; any other literal as
-||| itself. A reader that pins an attribute to a handle reads the text this leaves.
+||| The text a literal names an enumeration value by: an enumeration-typed literal's (a member's value,
+||| `Kind.value.item`) handle, or a text literal's text, which fits the enumeration by that handle; none for any other
+||| literal. A reader that pins an attribute to a handle reads it.
 public export
-untypedHandle : ValueDesc -> ValueDesc
-untypedHandle (ValueTyped (TypeEnum _ _) v) = ValueText v
-untypedHandle v = v
+handleText : ValueDesc -> Lookup String
+handleText (ValueTyped (TypeEnum _ _) v) = Found v
+handleText (ValueText t) = Found t.raw
+handleText _ = Missing
 
 public export
 data CompareOp = CompareEq | CompareNe | CompareLt | CompareLe | CompareGt | CompareGe
@@ -1120,7 +1157,7 @@ record FnDesc where
   returns : FnReturnsDesc
   language : Language
   volatility : Volatility
-  body : String
+  body : PgText
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.7 Update programs
@@ -1387,20 +1424,42 @@ data ToolUiDesc : Type where
   UiApp : (resource : Name) -> (visibility : Visibility) -> ToolUiDesc
   UiViewless : (visibility : Visibility) -> ToolUiDesc
 
+||| Whether a text is wording a person reads: not empty, and no U+0000.
+public export
+isWording : String -> Bool
+isWording s = andB (s /= "") (not (hasNul s))
+
+||| Wording a person reads (a tool's title, a confirmation's message, a field's title and description, an MCP
+||| endpoint's title and description): never empty, and a text PostgreSQL and every JSON reader can hold.
+public export
+record Wording where
+  constructor MkWording
+  text : String
+  0 valid : isWording text = True
+
+||| Wording written as a literal: its check reduces at compile time.
+public export
+wording : (s : String) -> {auto 0 ok : isWording s = True} -> Wording
+wording s = MkWording s ok
+
+export
+Eq Wording where
+  a == b = a.text == b.text
+
 ||| One option of a choice: its value and the title a person sees.
 public export
 record ConfirmOptionDesc where
   constructor MkConfirmOption
-  value : String
-  title : String
+  value : PgText
+  title : Wording
 
 ||| A field a person fills to confirm a call (every one required).
 public export
 data ConfirmFieldDesc : Type where
-  FieldBoolean : (name : Name) -> (title : String) -> (description : String) -> ConfirmFieldDesc
-  FieldText : (name : Name) -> (title : String) -> (description : String) -> ConfirmFieldDesc
+  FieldBoolean : (name : Name) -> (title : Wording) -> (description : Wording) -> ConfirmFieldDesc
+  FieldText : (name : Name) -> (title : Wording) -> (description : Wording) -> ConfirmFieldDesc
   ||| `options` a sequence.
-  FieldChoice : (name : Name) -> (title : String) -> (description : String) -> (options : NonEmpty ConfirmOptionDesc)
+  FieldChoice : (name : Name) -> (title : Wording) -> (description : Wording) -> (options : NonEmpty ConfirmOptionDesc)
              -> ConfirmFieldDesc
 
 ||| Whether a person confirms each call of a write's tool over MCP's form elicitation: no, or by a form stating
@@ -1408,13 +1467,13 @@ data ConfirmFieldDesc : Type where
 public export
 data ConfirmDesc : Type where
   ConfirmNone : ConfirmDesc
-  ConfirmElicit : (message : String) -> (fields : List ConfirmFieldDesc) -> ConfirmDesc
+  ConfirmElicit : (message : Wording) -> (fields : List ConfirmFieldDesc) -> ConfirmDesc
 
 public export
 record ToolDesc where
   constructor MkTool
   program : Name
-  title : String
+  title : Wording
   confirm : ConfirmDesc
   ui : ToolUiDesc
 
@@ -1442,9 +1501,15 @@ record Document where
 
 public export
 data McpResourceDesc : Type where
+<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/src/Grizzle/Desc/Ast.idr
   ResourceText : (name : Name) -> (text : String) -> McpResourceDesc
   ||| An MCP App view (SEP-1865): its HTML document as bytes.
   ResourceApp : (name : Name) -> (html : Document) -> (csp : CspDesc) -> (border : Border) -> McpResourceDesc
+=======
+  ResourceText : (name : Name) -> (text : PgText) -> McpResourceDesc
+  ||| An MCP App view (SEP-1865).
+  ResourceApp : (name : Name) -> (html : String) -> (csp : CspDesc) -> (border : Border) -> McpResourceDesc
+>>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/core/src/Grizzle/Desc/Ast.idr
 
 ||| What an MCP endpoint's apps may call: programs that read, or programs that read and update too.
 public export
@@ -1489,7 +1554,7 @@ public export
 data EndpointDesc : Type where
   ||| `tools`, `sqlTools` and `resources` sets. A door names no login of its own: each tool runs on every login whose
   ||| principal serves its program, the call's claims choosing one (Check.Access).
-  EndpointMcp : (name : Name) -> (title : String) -> (description : String) -> (apps : Apps)
+  EndpointMcp : (name : Name) -> (title : Wording) -> (description : Wording) -> (apps : Apps)
              -> (tools : NonEmpty ToolDesc) -> (sqlTools : List SqlToolDesc) -> (resources : List McpResourceDesc) -> EndpointDesc
   ||| `routes` a set.
   EndpointHttp : (name : Name) -> (loginRole : Name) -> (principal : Name) -> (routes : NonEmpty RouteDesc)
@@ -2047,6 +2112,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
+<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/src/Grizzle/Desc/Ast.idr
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:compiler/src/Grizzle/Desc/Ast.idr
 <<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
 formatVersion = 43
@@ -2056,6 +2122,9 @@ formatVersion = 44
 =======
 formatVersion = 44
 >>>>>>> c0223d261ac628ae8e1bbf6855b0aa3fdcf5f789:compiler/core/src/Grizzle/Desc/Ast.idr
+=======
+formatVersion = 44
+>>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/core/src/Grizzle/Desc/Ast.idr
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

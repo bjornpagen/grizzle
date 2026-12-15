@@ -295,11 +295,15 @@ OuterArms OWatch = watchObj.arms
 OuterArms OToolUi = [[], [Name, Visibility], [Visibility]]
 OuterArms OConfirmOption = confirmOptionObj.arms
 OuterArms OConfirmField = ConfirmFieldArms
-OuterArms OConfirm = [[], [List ConfirmFieldDesc, String]]
+OuterArms OConfirm = [[], [List ConfirmFieldDesc, Wording]]
 OuterArms OTool = toolObj.arms
 OuterArms OSqlTool = sqlToolObj.arms
 OuterArms OCsp = cspObj.arms
+<<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/src/Grizzle/Desc/Located/Tables.idr
 OuterArms OMcpResource = [[Name, String], [Border, CspDesc, Document, Name]]
+=======
+OuterArms OMcpResource = [[Name, PgText], [Border, CspDesc, String, Name]]
+>>>>>>> 11c448151cafbcaf08ee0862f5bf6e790b593101:compiler/core/src/Grizzle/Desc/Located/Tables.idr
 OuterArms OPathSegment = [[Name], [Name]]
 OuterArms ORoute = routeObj.arms
 OuterArms OEndpoint = endpointObj.arms

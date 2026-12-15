@@ -251,7 +251,7 @@ derivedChecks = do
                          derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver other) []))] (yIs True))
   t7 <- check "a tuple constraint whose `or` holds a refused term is refused at a node of the description, never at a path naming none (B23)"
           (let d = describeWith [] [MkConstraint (MkName "BaseOr" Refl) Hidden
-                     (RuleTuple base (ExprOr (MkNonEmpty (ExprCompare CompareEq (ExprField x) (ExprLiteral (ValueText "timeback"))) [yIs True])))] in
+                     (RuleTuple base (ExprOr (MkNonEmpty (ExprCompare CompareEq (ExprField x) (ExprLiteral (ValueText (pgText "timeback")))) [yIs True])))] in
            case (checkSchema pg) (inputOf d) of
              Refused rs => all (\q => case q.at of
                                        InDescription p => case nodeIndex d p of { Found _ => True; Missing => False }

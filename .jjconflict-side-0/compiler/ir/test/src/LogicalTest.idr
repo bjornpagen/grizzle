@@ -703,8 +703,8 @@ inProgram atom x =
     Refused rs => joinBy " " (map refusalCode (neToList rs))
     Internal e => "internal: " ++ renderDoc (iceDoc e)
 
-lit : String -> ExprDesc
-lit = ExprLiteral . ValueText
+lit : (s : String) -> {auto 0 ok : hasNul s = False} -> ExprDesc
+lit s = ExprLiteral (ValueText (pgText s))
 
 -- constantAt yields the attribute of its key's tuple only where the key is proved held (a literal key a tuple holds,
 -- or the key attributes of an atom over the constant itself), refused GZ0235 otherwise; constantHas needs no proof.
