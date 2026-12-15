@@ -661,11 +661,6 @@ mutual
     ERow : (fields : List1 (SqlExpr p NotNull)) -> SqlExpr p NotNull
     ||| `ARRAY(query)`: the empty array on no rows, never NULL.
     EArraySubquery : SelectStmt p -> SqlExpr p NotNull
-    ||| `EXISTS (query)` as a value: a mark (Logical.Rel's DMark), whether its query holds a row for the row it stands in,
-    ||| never NULL. It stands only in a select list's term (Plan.Rel's mark sublinks), where PostgreSQL plans it as the
-    ||| SubPlan exists_<n>, run once per row and advised by Plan.Project; its query is fenced (OFFSET 0), so PostgreSQL
-    ||| plans no hashed alternative. An EXISTS in a WHERE is a Conjunct (ExistsIn), pulled up into a join.
-    EMark : SelectStmt p -> SqlExpr p NotNull
     ||| `x = ANY (array)`
     EEqAny : SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull
     EInList : SqlExpr p NotNull -> List1 (SqlExpr p NotNull) -> SqlExpr p NotNull
@@ -679,9 +674,26 @@ mutual
     ||| prints only through `ECoalesce`.
     ERunningBefore : RunningAgg p -> (partition : List (SqlExpr p NotNull)) -> (order : List1 (OrderItem p)) -> SqlExpr p Nullable
 
+  ||| A select list's term: an expression, or one stating a mark (Logical.Rel's DMark), `EXISTS (query)` as a value,
+  ||| whether its query holds a row for the row the term stands in, never NULL, under negation, conjunction, disjunction
+  ||| and a CASE's parts. PostgreSQL plans each as the SubPlan exists_<n>, run once per row and advised by
+  ||| Plan.Project; its query is fenced (OFFSET 0), so no hashed alternative is planned. A mark is a select list's alone
+  ||| (SelectTerm): no SqlExpr holds one, so no WHERE, ON, ORDER BY or GROUP BY can (an EXISTS in a WHERE is a
+  ||| Conjunct, ExistsIn, pulled up into a join).
+  public export
+  data ItemExpr : (p : Nat) -> Type where
+    ItemPlain : SqlExpr p NotNull -> ItemExpr p
+    ItemMark : SelectStmt p -> ItemExpr p
+    ItemNot : ItemExpr p -> ItemExpr p
+    ItemAnd : ItemExpr p -> ItemExpr p -> ItemExpr p
+    ItemOr : ItemExpr p -> ItemExpr p -> ItemExpr p
+    ItemCase : (whens : List1 (ItemExpr p, ItemExpr p)) -> (elseItem : ItemExpr p) -> ItemExpr p
+
   public export
   data SelectItem : (p : Nat) -> Type where
     SelectExpr : SqlExpr p NotNull -> ItemLabel -> SelectItem p
+    ||| A term a mark may stand in (ItemExpr), labelled.
+    SelectTerm : ItemExpr p -> ItemLabel -> SelectItem p
     SelectStar : SelectItem p
 
   ||| Joins. LEFT, RIGHT and FULL have no constructor.
@@ -926,7 +938,6 @@ mutual
   wExpr (EArray _ es) = wExprs es
   wExpr (ERow (f ::: fs)) = join (widths 0 (S (length fs))) (join (wExpr f) (wExprs fs))
   wExpr (EArraySubquery q) = wSelect q
-  wExpr (EMark q) = wSelect q
   wExpr (EEqAny a b) = join (wExpr a) (wExpr b)
   wExpr (EInList a (b ::: bs)) = join (wExpr a) (join (wExpr b) (wExprs bs))
   wExpr (EBetween a b c) = join (wExpr a) (join (wExpr b) (wExpr c))
@@ -976,8 +987,23 @@ mutual
   wConjs (c :: cs) = join (wConj c) (wConjs cs)
 
   public export
+  wItemExpr : ItemExpr p -> Walk
+  wItemExpr (ItemPlain e) = wExpr e
+  wItemExpr (ItemMark q) = wSelect q
+  wItemExpr (ItemNot x) = wItemExpr x
+  wItemExpr (ItemAnd a b) = join (wItemExpr a) (wItemExpr b)
+  wItemExpr (ItemOr a b) = join (wItemExpr a) (wItemExpr b)
+  wItemExpr (ItemCase ((c, v) ::: ws) e) = join (join (wItemExpr c) (wItemExpr v)) (join (wItemWhens ws) (wItemExpr e))
+
+  public export
+  wItemWhens : List (ItemExpr p, ItemExpr p) -> Walk
+  wItemWhens [] = none
+  wItemWhens ((c, v) :: rest) = join (join (wItemExpr c) (wItemExpr v)) (wItemWhens rest)
+
+  public export
   wItem : SelectItem p -> Walk
   wItem (SelectExpr e _) = wExpr e
+  wItem (SelectTerm i _) = wItemExpr i
   wItem SelectStar = none
 
   public export

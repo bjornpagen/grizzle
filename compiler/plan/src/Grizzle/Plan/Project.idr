@@ -43,7 +43,9 @@ import Grizzle.Desc.Separator
 ||| key, which over no input has no value (Check.Program refuses it). `ParentRowsBelowTop`: a nested read child's
 ||| statement whose top region reads no parent rows (they sit under a union or a fence, which expose no
 ||| ordinal), or a grouping of no key under parent rows: a form the planner does not plan yet. `StatementFenceLateral`:
-||| a lateral read of a fence whose body is a statement, which is laid only as a materialized CTE.
+||| a lateral read of a fence whose body is a statement, which is laid only as a materialized CTE. `ShapeOverMarks`: a shape
+||| that reads the select items' terms (GROUP BY or ORDER BY them) asked of a select list printing a mark, whose EXISTS
+||| stands in the select list alone (Sql.Ast's ItemExpr).
 public export
 data ProjectionFault
   = ColumnNotExposed OccId
@@ -57,6 +59,7 @@ data ProjectionFault
   | AggregateOfNoGroup
   | ParentRowsBelowTop
   | StatementFenceLateral
+  | ShapeOverMarks
 
 ||| What a statement's SELECT answers of its select items beyond the plan's rows: the rows as planned; one row per item
 ||| tuple more than one row holds (`GROUP BY` every item `HAVING count(*) > 1`: a replace probe's keys submitted twice);
@@ -370,15 +373,12 @@ occurrenceColumn {r} (MkEnclosing {fv} {width} rg :: outer) o c =
       Left why => Left why
       Right cols => if any (\x => fst x == o) cols then Right (Found k) else holderOf ks
 
-||| A (Spell r) bound in `regions` (the region applying it first, then those enclosing it): every named column of every
-||| occurrence it reads bound by name first, a column no region exposes refused (ColumnNotExposed), so its column
-||| function answers each read occurrence at each of its heading's positions. It answers nothing else: `reads` is every
-||| occurrence its term reads with all its columns (Plan.Rel.termSpell, by exprMask), so the term asks for no other.
-spellIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> (Spell r) -> Out (SqlExpr ar NotNull)
-spellIn st regions sp =
-  case traverseOut (\oc => map (\cs => (fst oc, cs)) (traverseOut (occurrenceColumn regions (fst oc)) (snd oc))) sp.reads of
+-- The one binding of a spelling's occurrences (spellIn, itemSpellIn).
+spellAt : {0 ar : Nat} -> List (Enclosing {r} ip) -> List (OccId, List SqlIdent) -> ((OccId -> Nat -> Outcome (SqlExpr ar NotNull)) -> Outcome t) -> Out t
+spellAt regions reads spelled =
+  case traverseOut (\oc => map (\cs => (fst oc, cs)) (traverseOut (occurrenceColumn regions (fst oc)) (snd oc))) reads of
     Left why => Left why
-    Right bound => case sp.spelling st (cols bound) of
+    Right bound => case spelled (cols bound) of
       Done e => Right e
       Refused rs => Left (TermRefused rs)
       Internal ice => Left (TermInternal ice)
@@ -390,6 +390,17 @@ spellIn st regions sp =
         Found e => Done e
         Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
       Missing => Internal (MkIce InPlanRel (Missed (LookupMember MAtom WholeInstallation)))
+
+||| A (Spell r) bound in `regions` (the region applying it first, then those enclosing it): every named column of every
+||| occurrence it reads bound by name first, a column no region exposes refused (ColumnNotExposed), so its column
+||| function answers each read occurrence at each of its heading's positions. It answers nothing else: `reads` is every
+||| occurrence its term reads with all its columns (Plan.Rel.termSpell, by exprMask), so the term asks for no other.
+spellIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> (Spell r) -> Out (SqlExpr ar NotNull)
+spellIn st regions sp = spellAt regions sp.reads (sp.spelling st)
+
+||| A select item's term (an ItemSpell) bound in `regions` as spellIn binds a term.
+itemSpellIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> ItemSpell r -> Out (ItemExpr ar)
+itemSpellIn st regions sp = spellAt regions sp.reads (sp.spelling st)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- SQL.
@@ -539,6 +550,11 @@ mutual
       (_, Left why, _) => Left why
       (_, _, Left why) => Left why
 
+-- A select item's term as an expression where it prints no mark: a shape reading the items' terms reads it again.
+plainItem : {0 ar : Nat} -> ItemExpr ar -> Out (SqlExpr ar NotNull)
+plainItem (ItemPlain e) = Right e
+plainItem _ = Left ShapeOverMarks
+
 -- The grouping, its condition and the order the caller's shape states over a statement's items' terms.
 shapedOver : {0 ar : Nat} -> SelectShape ar -> List1 (SqlExpr ar NotNull) -> List (OrderItem ar)
           -> Out (List (SqlExpr ar NotNull), HavingClause ar, List (OrderItem ar))
@@ -547,6 +563,22 @@ shapedOver DuplicateItems items order = Right (forget items, HavingExpr (EBinOp 
 shapedOver (OrderedByItems by) items order = map (\es => ([], NoHaving, order ++ map (\e => MkOrderItem e SortAsc) (forget es))) (by items)
 shapedOver UnderParents _ _ = Left ParentRowsBelowTop
 
+-- A select item: a term printing no mark as an expression (SelectExpr, the form every reader of a statement's items
+-- reads), one printing a mark as its ItemExpr (SelectTerm).
+selectItemOf : {0 ar : Nat} -> ItemExpr ar -> ItemLabel -> SelectItem ar
+selectItemOf (ItemPlain e) l = SelectExpr e l
+selectItemOf i l = SelectTerm i l
+
+-- The grouping, its condition and the order the caller's shape states over a statement's items (read again only
+-- where the shape reads them).
+itemsShaped : {0 ar : Nat} -> SelectShape ar -> List1 (ItemExpr ar) -> List (OrderItem ar)
+           -> Out (List (SqlExpr ar NotNull), HavingClause ar, List (OrderItem ar))
+itemsShaped AsPlanned _ order = Right ([], NoHaving, order)
+itemsShaped shape (i ::: is) order = case (plainItem i, traverseOut plainItem is) of
+  (Right e, Right es) => shapedOver shape (e ::: es) order
+  (Left why, _) => Left why
+  (_, Left why) => Left why
+
 ||| A statement reading no relation (ConstRow): its select list over no FROM, its constant conjuncts and probes as its
 ||| WHERE, its limit, and the shape its caller states over its items.
 oneRowStatement : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> ConstRow {r} ip
@@ -554,13 +586,13 @@ oneRowStatement : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 ar : Nat} 
                -> Out (SelectStmt ar)
 oneRowStatement {r} st shape row offset =
   case ( constantConjuncts {ip = ip} st [] row.rowConstants row.rowProbes
-       , traverseOut (\lc => map (\e => (e, fst lc)) (spellIn {ip = ip} st [] (snd lc))) row.rowSql.select
+       , traverseOut (\lc => map (\e => (e, fst lc)) (itemSpellIn {ip = ip} st [] (snd lc))) row.rowSql.select
        , limitOf row.rowLimit ) of
     (Right ws, Right (t :: ts), Right limit) =>
       map (\(gb, hv, order) => MkSelectStmt []
-            (BodySingle (MkSelectCore SelectAll (map (\(e, l) => SelectExpr e (Labelled l)) (t ::: ts)) [] (whereOf ws) gb hv))
+            (BodySingle (MkSelectCore SelectAll (map (\(e, l) => selectItemOf e (Labelled l)) (t ::: ts)) [] (whereOf ws) gb hv))
             order limit offset)
-        (shapedOver shape (map fst (t ::: ts)) [])
+        (itemsShaped shape (map fst (t ::: ts)) [])
     (Right _, Right [], _) => Left NoOutputColumns
     (Left why, _, _) => Left why
     (_, Left why, _) => Left why
@@ -622,15 +654,15 @@ mutual
              , traverseOut (\k => map (\x => MkOrderItem x k.dir) (sortExpr top.region k.term)) top.region.want
              , limitOf (MkEnclosing top.region) top.region.limit ) of
           (Right ctes, Right (item, ws), Right order, Right limit) =>
-            case traverseOut (\lc => map (\e => (e, fst lc)) (spellIn st [MkEnclosing top.region] (snd lc))) sql.select of
+            case traverseOut (\lc => map (\e => (e, fst lc)) (itemSpellIn st [MkEnclosing top.region] (snd lc))) sql.select of
               Left why => Left why
               Right [] => Left NoOutputColumns
               Right (t :: ts) => andThen (numbered shape top.region (t ::: ts) order) (\(items, order0, shape0) =>
                            map (\(gb, hv, order') => MkSelectStmt ctes
-                             (BodySingle (MkSelectCore (distinctOf top.region.rowsKind) (map (\(e, l) => SelectExpr e (Labelled l)) items)
+                             (BodySingle (MkSelectCore (distinctOf top.region.rowsKind) (map (\(e, l) => selectItemOf e (Labelled l)) items)
                                 [item] (whereOf ws) gb hv))
                              order' limit offset)
-                           (shapedOver shape0 (map fst items) order0))
+                           (itemsShaped shape0 (map fst items) order0))
           (Left why, _, _, _) => Left why
           (_, Left why, _, _) => Left why
           (_, _, Left why, _) => Left why
@@ -638,11 +670,11 @@ mutual
     where
       -- A child statement's items led by its parent-row number and its order by it first (the top region's parent-rows
       -- occurrence's; none there is a form not planned yet), then shaped as planned; any other shape's items as they are.
-      numbered : {w : Nat} -> SelectShape ar -> JoinRegion ip fv w -> List1 (SqlExpr ar NotNull, SqlIdent) -> List (OrderItem ar)
-              -> Out (List1 (SqlExpr ar NotNull, SqlIdent), List (OrderItem ar), SelectShape ar)
+      numbered : {w : Nat} -> SelectShape ar -> JoinRegion ip fv w -> List1 (ItemExpr ar, SqlIdent) -> List (OrderItem ar)
+              -> Out (List1 (ItemExpr ar, SqlIdent), List (OrderItem ar), SelectShape ar)
       numbered UnderParents rg items order = case parentOccurrence (toList rg.rels) of
         Found o => let n = ECol (aliasIdent o) nestOrdinal in
-                   Right ((n, nestOrdinal) ::: forget items, MkOrderItem n SortAsc :: order, AsPlanned)
+                   Right ((ItemPlain n, nestOrdinal) ::: forget items, MkOrderItem n SortAsc :: order, AsPlanned)
         Missing => Left ParentRowsBelowTop
       numbered sh _ items order = Right (items, order, sh)
 
@@ -700,6 +732,7 @@ mutual
 
       itemTerm : SelectItem ar -> Out (SqlExpr ar NotNull)
       itemTerm (SelectExpr e _) = Right e
+      itemTerm (SelectTerm i _) = plainItem i
       itemTerm SelectStar = Left NoOutputColumns
 
       termAt : List (Out (SqlExpr ar NotNull)) -> Nat -> Out (SqlExpr ar NotNull)

@@ -481,7 +481,6 @@ mutual
   exprRefs (EArray t es)                acc = typeRefs t (exprsRefs es acc)
   exprRefs (ERow (e ::: es))            acc = exprRefs e (exprsRefs es acc)
   exprRefs (EArraySubquery q)           acc = selectRefs q acc
-  exprRefs (EMark q)                    acc = selectRefs q acc
   exprRefs (EEqAny a b)                 acc = exprRefs a (exprRefs b acc)
   exprRefs (EInList a (b ::: bs))       acc = exprRefs a (exprRefs b (exprsRefs bs acc))
   exprRefs (EBetween a b c)             acc = exprRefs a (exprRefs b (exprRefs c acc))
@@ -556,8 +555,21 @@ mutual
   coreRefs (MkSelectCore _ (i ::: is) from w gs (HavingExpr h)) acc =
     itemRefs i (itemsRefs is (fromsRefs from (whereRefs w (exprsRefs gs (exprRefs h acc)))))
 
+  itemExprRefs : ItemExpr ar -> Acc
+  itemExprRefs (ItemPlain e) acc = exprRefs e acc
+  itemExprRefs (ItemMark q) acc = selectRefs q acc
+  itemExprRefs (ItemNot x) acc = itemExprRefs x acc
+  itemExprRefs (ItemAnd a b) acc = itemExprRefs a (itemExprRefs b acc)
+  itemExprRefs (ItemOr a b) acc = itemExprRefs a (itemExprRefs b acc)
+  itemExprRefs (ItemCase ((c, v) ::: ws) e) acc = itemExprRefs c (itemExprRefs v (itemWhensRefs ws (itemExprRefs e acc)))
+
+  itemWhensRefs : List (ItemExpr ar, ItemExpr ar) -> Acc
+  itemWhensRefs [] acc = acc
+  itemWhensRefs ((c, v) :: rest) acc = itemExprRefs c (itemExprRefs v (itemWhensRefs rest acc))
+
   itemRefs : SelectItem ar -> Acc
   itemRefs (SelectExpr e _) acc = exprRefs e acc
+  itemRefs (SelectTerm i _) acc = itemExprRefs i acc
   itemRefs SelectStar       acc = acc
 
   itemsRefs : List (SelectItem ar) -> Acc

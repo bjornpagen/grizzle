@@ -351,6 +351,19 @@ record Spell (0 r : Roster) where
   reads : List (OccId, List SqlIdent)
   spelling : {0 a : Nat} -> (StatementSpelling r) a -> (OccId -> Nat -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
 
+||| A select item's term, as a (Spell r) is a term: the occurrences it reads and its spelling once they are bound, spelled
+||| as Sql.Ast's ItemExpr, so a mark (EXISTS as a value) is printed in a select list and nowhere else.
+public export
+record ItemSpell (0 r : Roster) where
+  constructor MkItemSpell
+  reads : List (OccId, List SqlIdent)
+  spelling : {0 a : Nat} -> (StatementSpelling r) a -> (OccId -> Nat -> Outcome (SqlExpr a NotNull)) -> Outcome (ItemExpr a)
+
+||| A term's spelling as a select item that prints no mark.
+public export
+itemOf : Spell r -> ItemSpell r
+itemOf sp = MkItemSpell sp.reads (\st, cols => mapOutcome ItemPlain (sp.spelling st cols))
+
 ||| A set-returning builtin's call as its FROM item reads it (Logical.Rel's Builtin), each argument a term of its region
 ||| (a (Spell r), bound where Plan.Project prints the item, so it reads its providers' columns there).
 public export
@@ -1093,7 +1106,7 @@ record MarkSql where
 public export
 record RegionSql (0 r : Roster) where
   constructor MkRegionSql
-  select : List (SqlIdent, (Spell r))
+  select : List (SqlIdent, ItemSpell r)
   marks : List MarkSql
 
 ||| Why a join plan is not a lowering of its region (Plan.Select's validatePlan reports these; any one is an internal

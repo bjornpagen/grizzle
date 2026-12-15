@@ -554,28 +554,75 @@ record MarkPrint {0 r : Roster} (out : List (Heading r)) where
   index : QualIdent
   conj : List (Expr {r} (own :: out) TyBool)
 
-mutual
-  ||| The marks a term prints, in the order it prints them (each read of mark j, of the `k` mark rows above the
-  ||| region's, its row j): a mark stands as a predicate, under negation, conjunction, disjunction and a conditional's
-  ||| parts, each printed in its order once (Logical.Sql.exprSql); a mark read inside any other term is not planned.
-  markOrder : Nat -> Expr {r} ctx tp -> Either PlanRefusal (List Nat)
-  markOrder k (ECol rw _) = Right (if rowPos rw < k then [rowPos rw] else [])
-  markOrder k (EAnd x y ys) = [| markOrder k x ++ [| markOrder k y ++ markOrders k ys |] |]
-  markOrder k (EOr x y ys) = [| markOrder k x ++ [| markOrder k y ++ markOrders k ys |] |]
-  markOrder k (ENot x) = markOrder k x
-  markOrder k (ECond c a b) = [| markOrder k c ++ [| markOrder k a ++ markOrder k b |] |]
-  markOrder k e = if maskReadsBelow k (exprMask e) then Left (FormNotPlanned ExistenceOverOtherTerm) else Right []
+||| A head term over the marks' rows (`k` of them above the region's, mark j row j) as its select item prints it: a term
+||| reading no mark as itself; a mark; negation, conjunction, disjunction and a conditional over them, as Sql.Ast's
+||| ItemExpr holds them (a mark's EXISTS stands in a select item alone). A mark read inside any other term is not
+||| planned. The marks an item prints are its tree's, in the order it prints them (treeMarks), so the advice numbers
+||| exactly what the select list prints.
+data MarkTree : List (Heading r) -> Type where
+  TreePlain : Expr {r} ctx tp -> MarkTree {r} ctx
+  TreeMark : Nat -> MarkTree {r} ctx
+  TreeNot : MarkTree {r} ctx -> MarkTree ctx
+  TreeAnd : MarkTree {r} ctx -> MarkTree ctx -> MarkTree ctx
+  TreeOr : MarkTree {r} ctx -> MarkTree ctx -> MarkTree ctx
+  TreeCase : MarkTree {r} ctx -> MarkTree ctx -> MarkTree ctx -> MarkTree ctx
 
-  markOrders : Nat -> List (Expr {r} ctx TyBool) -> Either PlanRefusal (List Nat)
-  markOrders _ [] = Right []
-  markOrders k (z :: zs) = [| markOrder k z ++ markOrders k zs |]
+-- A connective's operands joined left to right, as Logical.Sql's joinWith prints them.
+connective : (MarkTree {r} ctx -> MarkTree ctx -> MarkTree ctx) -> Either PlanRefusal (MarkTree {r} ctx) -> Either PlanRefusal (MarkTree ctx)
+          -> Either PlanRefusal (List (MarkTree ctx)) -> Either PlanRefusal (MarkTree ctx)
+connective f (Right x) (Right y) (Right zs) = Right (foldl f (f x y) zs)
+connective _ (Left why) _ _ = Left why
+connective _ _ (Left why) _ = Left why
+connective _ _ _ (Left why) = Left why
+
+mutual
+  markTree : Nat -> Expr {r} ctx tp -> Either PlanRefusal (MarkTree {r} ctx)
+  markTree k e = if maskReadsBelow k (exprMask e) then marked k e else Right (TreePlain e)
+
+  marked : Nat -> Expr {r} ctx tp -> Either PlanRefusal (MarkTree {r} ctx)
+  marked _ (ECol rw _) = Right (TreeMark (rowPos rw))
+  marked k (ENot x) = map TreeNot (markTree k x)
+  marked k (EAnd x y ys) = connective TreeAnd (markTree k x) (markTree k y) (markTrees k ys)
+  marked k (EOr x y ys) = connective TreeOr (markTree k x) (markTree k y) (markTrees k ys)
+  marked k (ECond c a b) = case (markTree k c, markTree k a, markTree k b) of
+    (Right c', Right a', Right b') => Right (TreeCase c' a' b')
+    (Left why, _, _) => Left why
+    (_, Left why, _) => Left why
+    (_, _, Left why) => Left why
+  marked _ _ = Left (FormNotPlanned ExistenceOverOtherTerm)
+
+  markTrees : Nat -> List (Expr {r} ctx TyBool) -> Either PlanRefusal (List (MarkTree {r} ctx))
+  markTrees _ [] = Right []
+  markTrees k (z :: zs) = case (markTree k z, markTrees k zs) of
+    (Right t, Right ts) => Right (t :: ts)
+    (Left why, _) => Left why
+    (_, Left why) => Left why
+
+||| The marks an item prints, in the order it prints them.
+treeMarks : MarkTree {r} ctx -> List Nat
+treeMarks (TreePlain _) = []
+treeMarks (TreeMark j) = [j]
+treeMarks (TreeNot x) = treeMarks x
+treeMarks (TreeAnd a b) = treeMarks a ++ treeMarks b
+treeMarks (TreeOr a b) = treeMarks a ++ treeMarks b
+treeMarks (TreeCase c a b) = treeMarks c ++ treeMarks a ++ treeMarks b
+
+||| An item's tree spelled: a term reading no mark by `plain`, mark j by `mark j`.
+treeSql : {0 ar : Nat} -> (SqlRender r) ar -> (Nat -> Outcome (SelectStmt ar)) -> MarkTree {r} ctx -> Outcome (ItemExpr ar)
+treeSql rg _ (TreePlain e) = mapOutcome ItemPlain (exprSql rg e)
+treeSql _ mark (TreeMark j) = mapOutcome ItemMark (mark j)
+treeSql rg mark (TreeNot x) = mapOutcome ItemNot (treeSql rg mark x)
+treeSql rg mark (TreeAnd a b) = mapOutcome (\(x, y) => ItemAnd x y) (both (treeSql rg mark a) (treeSql rg mark b))
+treeSql rg mark (TreeOr a b) = mapOutcome (\(x, y) => ItemOr x y) (both (treeSql rg mark a) (treeSql rg mark b))
+treeSql rg mark (TreeCase c a b) =
+  mapOutcome (\(x, (y, z)) => ItemCase ((x, y) ::: []) z) (both (treeSql rg mark c) (both (treeSql rg mark a) (treeSql rg mark b)))
 
 ||| The select list of a region of `n` atoms, its head over the region's rows and its marks' (`mctx`, mark j row j):
-||| each output attribute labelled by its name (columnIdent), its term a (Spell r) reading the occurrences it and the
+||| each output attribute labelled by its name (columnIdent), its term an ItemSpell reading the occurrences it and the
 ||| marks it prints read; each mark printed where the term reads it as `EXISTS (SELECT 1 FROM t AS g_o WHERE conj
-||| OFFSET 0)` (Sql.Ast's EMark), and the marks the list prints, in its order.
+||| OFFSET 0)` (Sql.Ast's ItemMark), and the marks the list prints, in its order.
 selectList : (CatalogRender r) -> Nat -> (Nat -> OccId) -> List (Nat, List SqlIdent) -> (Heading r) -> (mctx : List (Heading r))
-          -> List (MarkPrint {r} out) -> Proj {r} (mctx ++ out) fs -> Either PlanRefusal (List (SqlIdent, (Spell r)), List MarkSql)
+          -> List (MarkPrint {r} out) -> Proj {r} (mctx ++ out) fs -> Either PlanRefusal (List (SqlIdent, ItemSpell r), List MarkSql)
 selectList {r} cat n occOf columnsOf hd mctx marks p = go hd.attributes p
   where
     k : Nat
@@ -593,42 +640,45 @@ selectList {r} cat n occOf columnsOf hd mctx marks p = go hd.attributes p
       Found m => readsAt (S n) (exprMask (conjoin m.conj))
       Missing => []
 
-    -- the term's columns: a mark row its EXISTS, a region row its occurrence's column, any other row the statement's
+    -- a term's columns: a region row its occurrence's column, a row past them the statement's (a plain term reads no
+    -- mark's row: its tree took every read of one)
     rendered : {0 ar : Nat} -> (StatementSpelling r) ar -> (OccId -> Nat -> Outcome (SqlExpr ar NotNull)) -> (SqlRender r) ar
     rendered st cols = MkSqlRender cat ({ stmtColumn := col } st)
       where
-        markSql : MarkPrint {r} out -> Outcome (SqlExpr ar NotNull)
-        markSql m =
-          let own = \i, q => if i == Z
-                               then (case indexList q m.names of
-                                       Found c => Done (ECol (aliasIdent m.occurrence) c)
-                                       Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation)))
-                               else if minus i 1 < n then cols (occOf (minus n (S (minus i 1)))) q
-                               else stmtColumn st (minus (minus i 1) n) q
-              r' = MkSqlRender cat ({ stmtColumn := own } st) in
-          mapOutcome (\ws => EMark (MkSelectStmt []
-                         (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
-                            [FromTable (Named m.table) (aliasIdent m.occurrence)]
-                            (case ws of { [] => NoWhere; (w :: rest) => WhereExpr (map Holds (w ::: rest)) }) [] NoHaving))
-                         [] NoLimit OffsetFence))
-            (gatherAll (exprSql r') m.conj)
         col : Nat -> Nat -> Outcome (SqlExpr ar NotNull)
-        col j q = if j < k then (case markAt j of
-                                   Found m => markSql m
-                                   Missing => Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)))
+        col j q = if j < k then Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation))
                   else if minus j k < n then cols (occOf (minus n (S (minus j k)))) q
                   else stmtColumn st (minus (minus j k) n) q
 
-    itemOf : Expr {r} (mctx ++ out) tp -> Either PlanRefusal (Spell r, List MarkSql)
-    itemOf e = case markOrder k e of
-      Left why => Left why
-      Right order =>
-        let reads = nubBy (\x, y => fst x == fst y) (readsAt (k + n) (exprMask e) ++ concatMap markReads order)
-            printed = concatMap (\j => case markAt j of { Found m => [MkMarkSql m.occurrence m.index]; Missing => [] }) order in
-        Right (MkSpell reads (\st, cols => exprSql (rendered st cols) e), printed)
+    -- mark j's query: its one relation under its occurrence, its conjuncts over that row (row 0) and the region's
+    markStmt : {0 ar : Nat} -> (StatementSpelling r) ar -> (OccId -> Nat -> Outcome (SqlExpr ar NotNull)) -> Nat -> Outcome (SelectStmt ar)
+    markStmt st cols j = case markAt j of
+      Missing => Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation))
+      Found m =>
+        let own = \i, q => if i == Z
+                             then (case indexList q m.names of
+                                     Found c => Done (ECol (aliasIdent m.occurrence) c)
+                                     Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation)))
+                             else if minus i 1 < n then cols (occOf (minus n (S (minus i 1)))) q
+                             else stmtColumn st (minus (minus i 1) n) q in
+        mapOutcome (\ws => MkSelectStmt []
+                       (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+                          [FromTable (Named m.table) (aliasIdent m.occurrence)]
+                          (case ws of { [] => NoWhere; (w :: rest) => WhereExpr (map Holds (w ::: rest)) }) [] NoHaving))
+                       [] NoLimit OffsetFence)
+          (gatherAll (exprSql (MkSqlRender cat ({ stmtColumn := own } st))) m.conj)
 
-    go : List (Attribute r) -> Proj {r} (mctx ++ out) gs -> Either PlanRefusal (List (SqlIdent, (Spell r)), List MarkSql)
-    go (a :: as) (ProjCons e rest) = case (itemOf e, go as rest) of
+    itemOf' : Expr {r} (mctx ++ out) tp -> Either PlanRefusal (ItemSpell r, List MarkSql)
+    itemOf' e = case markTree k e of
+      Left why => Left why
+      Right tree =>
+        let order = treeMarks tree
+            reads = nubBy (\x, y => fst x == fst y) (readsAt (k + n) (exprMask e) ++ concatMap markReads order)
+            printed = concatMap (\j => case markAt j of { Found m => [MkMarkSql m.occurrence m.index]; Missing => [] }) order in
+        Right (MkItemSpell reads (\st, cols => treeSql (rendered st cols) (markStmt st cols) tree), printed)
+
+    go : List (Attribute r) -> Proj {r} (mctx ++ out) gs -> Either PlanRefusal (List (SqlIdent, ItemSpell r), List MarkSql)
+    go (a :: as) (ProjCons e rest) = case (itemOf' e, go as rest) of
       (Right (sp, ms), Right (items, more)) => Right ((columnIdent a.attributeName, sp) :: items, ms ++ more)
       (Left why, _) => Left why
       (_, Left why) => Left why

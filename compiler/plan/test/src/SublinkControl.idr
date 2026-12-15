@@ -20,3 +20,14 @@ existsAnded x q = WhereExpr (Holds x ::: [ExistsIn q])
 failing "Mismatch between: Conjunct p and SqlExpr p NotNull."
   existsUnderOr : SqlExpr p NotNull -> SelectStmt p -> WhereClause p
   existsUnderOr x q = WhereExpr (Holds (EBinOp OpOr x (ExistsIn q)) ::: [])
+
+||| A select item stating a mark under an OR: the one place an EXISTS stands as a value (Sql.Ast's ItemExpr), which
+||| PostgreSQL plans as the SubPlan exists_<n> its advice names.
+public export
+markedItem : SqlExpr p NotNull -> SelectStmt p -> SelectItem p
+markedItem x q = SelectTerm (ItemOr (ItemPlain x) (ItemMark q)) DerivedLabel
+
+-- bug B10 (control markedItem): a mark's EXISTS written under an OR in a WHERE, a SubPlan per outer row outside the select list its advice numbers
+failing "Mismatch between: ItemExpr p and SqlExpr p NotNull."
+  markUnderOr : SqlExpr p NotNull -> SelectStmt p -> WhereClause p
+  markUnderOr x q = WhereExpr (Holds (EBinOp OpOr x (ItemMark q)) ::: [])

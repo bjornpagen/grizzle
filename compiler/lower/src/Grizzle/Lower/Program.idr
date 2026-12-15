@@ -749,6 +749,7 @@ probeKeys _ (MkStmt (BodySelect q@(MkSelectStmt _ (BodySingle (MkSelectCore _ (i
   where
     label : SelectItem ar -> Outcome SqlIdent
     label (SelectExpr _ (Labelled n)) = Done n
+    label (SelectTerm _ (Labelled n)) = Done n
     label _ = ice (Unproduced ShapeNotProjecting WholeInstallation)
 probeKeys _ _ = ice (Unproduced ShapeNotOneBlock WholeInstallation)
 
@@ -802,6 +803,7 @@ keyedLabels at st = case st.sql of
     firstCore (BodyUnion _ c _) = c
     label : SelectItem ar -> Outcome SqlIdent
     label (SelectExpr _ (Labelled n)) = Done n
+    label (SelectTerm _ (Labelled n)) = Done n
     label _ = ice (Missed (LookupMember MColumn (SubjectNode at)))
 
 -- An update or delete by key: its statement run once, its unheld and doubled keys refused under its key constraint.

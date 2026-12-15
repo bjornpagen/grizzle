@@ -1148,7 +1148,6 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
       (castTo (kw KArray <+> pu PLBracket <+> commaSep (fst (expr e) :: args es) <+> pu PRBracket) (TyArray t), PCast)
     expr (ERow (f ::: fs)) = (kw KRow <+> parens (commaSep (fst (expr f) :: args fs)), PAtom)
     expr (EArraySubquery q) = (kw KArray <+> parens (selectWith q), PAtom)
-    expr (EMark q) = (kw KExists <~> parens (selectWith q), PAtom)
     expr (EEqAny a b) = (at PBetween a <~> op OpEq <~> kw KAny <~> parens (fst (expr b)), PCmp)
     expr (EInList a (b ::: bs)) = (at POp a <~> kw KIn <~> parens (commaSep (fst (expr b) :: args bs)), PBetween)
     expr (EBetween a lo hi) = (at POp a <~> kw KBetween <~> at POp lo <~> kw KAnd <~> at POp hi, PBetween)
@@ -1220,9 +1219,26 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     args1 : List1 (SqlExpr p NotNull) -> List Sql
     args1 (e ::: es) = exprSql e :: args es
 
+    -- A select list's term (Sql.Ast's ItemExpr), its connectives printed as `expr` prints them, a mark as `EXISTS (q)`.
+    itemExpr : ItemExpr p -> (Sql, SqlPrec)
+    itemExpr (ItemPlain e) = expr e
+    itemExpr (ItemMark q) = (kw KExists <~> parens (selectWith q), PAtom)
+    itemExpr (ItemNot x) = (kw KNot <~> parenBelow PNot (itemExpr x), PNot)
+    itemExpr (ItemAnd a b) = (parenBelow (leftNeed OpAnd) (itemExpr a) <~> opSym OpAnd <~> parenBelow (tighter (opPrec OpAnd)) (itemExpr b), opPrec OpAnd)
+    itemExpr (ItemOr a b) = (parenBelow (leftNeed OpOr) (itemExpr a) <~> opSym OpOr <~> parenBelow (tighter (opPrec OpOr)) (itemExpr b), opPrec OpOr)
+    itemExpr (ItemCase ((c, v) ::: ws) e) =
+      (kws [KCase, KWhen] <~> fst (itemExpr c) <~> kw KThen <~> fst (itemExpr v) <+> itemWhens ws <~> kw KElse <~> fst (itemExpr e)
+        <~> kw KEnd, PAtom)
+
+    itemWhens : List (ItemExpr p, ItemExpr p) -> Sql
+    itemWhens [] = neutral
+    itemWhens ((c, v) :: rest) = sp <+> kw KWhen <~> fst (itemExpr c) <~> kw KThen <~> fst (itemExpr v) <+> itemWhens rest
+
     item : SelectItem p -> Sql
     item (SelectExpr e (Labelled l)) = exprSql e <~> kw KAs <~> ident l
     item (SelectExpr e DerivedLabel) = exprSql e
+    item (SelectTerm i (Labelled l)) = fst (itemExpr i) <~> kw KAs <~> ident l
+    item (SelectTerm i DerivedLabel) = fst (itemExpr i)
     item SelectStar = pu PStar
 
     items1 : List1 (SelectItem p) -> List Sql
