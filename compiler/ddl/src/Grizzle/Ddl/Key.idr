@@ -533,6 +533,8 @@ mutual
   ctesRefs : List (Cte ar) -> Acc
   ctesRefs []                    acc = acc
   ctesRefs (MkCte _ _ _ b :: cs) acc = sqlBodyRefs b (ctesRefs cs acc)
+  ctesRefs (MkLockCte _ (i ::: is) fr wh (MkOrderItem oe _ ::: os) _ _ :: cs) acc =
+    itemRefs i (itemsRefs is (fromsRefs fr (whereRefs wh (exprRefs oe (ordersRefs os (ctesRefs cs acc))))))
 
   export
   sqlBodyRefs : SqlBody ar -> Acc

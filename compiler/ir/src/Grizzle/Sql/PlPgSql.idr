@@ -161,7 +161,7 @@ record NativeRefusal (0 ev : Evidence) (ar : Nat) where
   probe : SelectStmt ar
   advice : Advised ev (BodySelect probe)
 
-||| A WITH entry that only reads: a SELECT (which takes no row lock: no SELECT can).
+||| A WITH entry that only reads and locks nothing: a SELECT (no SELECT takes a row lock), never a lock entry (MkLockCte).
 public export
 plainCte : Cte p -> Bool
 plainCte (MkCte _ _ _ (BodySelect (MkSelectStmt [] _ _ _ _))) = True

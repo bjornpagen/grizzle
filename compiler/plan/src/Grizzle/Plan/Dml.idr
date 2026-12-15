@@ -49,6 +49,16 @@ record OwnerEnd where
   column : SqlIdent
   advance : Advance
 
+||| What a locking probe answers (DmlLockingProbe): each planned row itself, by its key columns `key` (an arriving child
+||| row no locked parent holds); or the rows of `child` at a planned value no locked parent holds, sought by `childIndex`
+||| (the index its paired columns lead) at `pairs` (each value column of q_s with the child column it lands on), by
+||| their key columns `key`, each once.
+public export
+data ProbeAnswers : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Type where
+  ArrivingRows : (key : List1 SqlIdent) -> ProbeAnswers ip
+  ChildrenAt : (child : QualIdent) -> (childIndex : Index s) -> (childIndexIdent : QualIdent) -> (0 member : Elem childIndex ip.indexes)
+            -> (pairs : List1 (SqlIdent, SqlIdent)) -> (key : List1 SqlIdent) -> ProbeAnswers ip
+
 ||| The data-changing statement a planned query feeds. An INSERT reads the planned query directly (pg_plan_advice has no
 ||| item for ModifyTable, so its target is not planned). An UPDATE's or DELETE's source is the planned query as a fenced
 ||| subquery `(... OFFSET 0) AS q_<sourceName>`, joined to the target `g_<targetOccurrence>` on the target's key by a
@@ -94,6 +104,22 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
   ||| the arrays' k-th elements are one key), the function called once over them (the empty arrays where none):
   |||   WITH q_s AS MATERIALIZED (<reached keys>) SELECT fn(coalesce(array_agg(r.k1 ORDER BY r.k1, …), '{}'), …) FROM q_s AS r
   DmlMaintainCall : (fn : ObjRef) -> (callOccurrence : OccId) -> (keys : List1 (SqlIdent, SqlType)) -> DmlShape ip ar
+  ||| A commit-time probe of a set-wise inclusion whose parent may lose rows (Plan.Catalogue's planProbe of a
+  ||| LockingProbe): its planned rows q_s (the arriving child rows, or the parent values a write removed), the parent
+  ||| rows holding their paired values locked in the parent's key order by a lock entry (Sql.Ast's MkLockCte, `share`
+  ||| the inclusion's ParentLock), and the rows violating the inclusion against the locked rows alone, so the rows the
+  ||| answer rests on are the rows it locked, current, in one statement (no committed row between a lock and a probe):
+  |||   WITH q_s AS MATERIALIZED (<rows>),
+  |||        q_l AS MATERIALIZED (SELECT g.<p>… FROM (SELECT DISTINCT r'.<v> AS <v>… FROM q_s AS r') AS q_d, <parent> AS g
+  |||                             WHERE g.<p> = q_d.<v> … ORDER BY g.<parent key>… FOR KEY SHARE OF g)
+  |||   SELECT … <answers> … WHERE NOT EXISTS (SELECT 1 FROM q_l AS l WHERE l.<p> = r.<v> …)
+  ||| `pairs` pairs each value column of q_s with the parent column it lands on; the parent is sought by `pairIndex`, the
+  ||| index its paired columns lead (Check.Schema.SetWise's IndexDemand), one seek a distinct value.
+  DmlLockingProbe :
+    (parent : QualIdent) -> (parentOccurrence : OccId) -> (pairIndex : Index s) -> (pairIndexIdent : QualIdent) ->
+    (0 member : Elem pairIndex ip.indexes) -> (pairs : List1 (SqlIdent, SqlIdent)) -> (parentKey : List1 SqlIdent) ->
+    (share : SharedRowLock) -> (answers : ProbeAnswers ip) -> DmlShape ip ar
+
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Data-changing statements.
@@ -379,6 +405,75 @@ projectDml st (DmlAppendCheck owner occ _ keyIdent _ group position count) e =
           rT = MkAdviceTarget rg Outermost in
       [ JoinOrder (OrderRel dT ::: [OrderRel rT, OrderRel gT]), JoinMethodItem NestedLoopPlainTag (InnerRel gT)
       , IndexScanItem gT keyIdent, NoGatherItem dT, NoGatherItem gT, NoGatherItem rT ]
+-- A locking probe (DmlLockingProbe): the planned rows q_s, the parent rows at their distinct values q_d locked in the
+-- parent's key order (q_l, sought by the pair index, q_d driving a plain nested loop), and the answers against q_l by a
+-- hash anti join, a child's rows sought by its pair index. Names: the parent's alias its occurrence, q_s, q_l and q_d the
+-- plan names after it, then q_s's outer scan, its scan in q_d, q_l's scan and the child's alias.
+projectDml st (DmlLockingProbe parent occ _ pairIdent _ pairs parentKey share answers) e =
+  case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
+    (Right src, Right srcAdvice) =>
+      DmlProjected (BodySelect (MkSelectStmt [MkCte qs [] CteMaterialized (BodySelect src), locked] (BodySingle (answering answers)) [] NoLimit NoOffset))
+                   (MkAdvice (srcAdvice ++ lockAdvice ++ answerAdvice answers)) FromItsPlan
+    (Left why, _) => DmlFailed why
+    (_, Left why) => DmlFailed why
+  where
+    g : SqlIdent
+    g = aliasIdent occ
+    qs : SqlIdent
+    qs = fenceIdent (MkPlanName (occ.occNumber + 1))
+    ql : SqlIdent
+    ql = fenceIdent (MkPlanName (occ.occNumber + 2))
+    qd : SqlIdent
+    qd = fenceIdent (MkPlanName (occ.occNumber + 3))
+    r : SqlIdent
+    r = aliasIdent (MkOccId (occ.occNumber + 4))
+    r' : SqlIdent
+    r' = aliasIdent (MkOccId (occ.occNumber + 5))
+    l : SqlIdent
+    l = aliasIdent (MkOccId (occ.occNumber + 6))
+    c : SqlIdent
+    c = aliasIdent (MkOccId (occ.occNumber + 7))
+    conjAll1 : List1 (SqlExpr ar NotNull) -> SqlExpr ar NotNull
+    conjAll1 (x ::: xs) = foldl (EBinOp OpAnd) x xs
+    -- each planned row's distinct values
+    values : SelectStmt ar
+    values = MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll (map (\(v, _) => SelectExpr (ECol r' v) (Labelled v)) pairs)
+                                            [FromCte qs r'] NoWhere [] NoHaving))
+               [] NoLimit NoOffset
+    -- the parent rows at those values, locked in key order, answering their paired columns
+    locked : Cte ar
+    locked = MkLockCte ql (map (\(_, p) => SelectExpr (ECol g p) (Labelled p)) pairs) [FromSubquery NonLateral values qd, FromTable (Named parent) g]
+               (whereHolds (conjAll1 (map (\(v, p) => EBinOp OpEq (ECol g p) (ECol qd v)) pairs)))
+               (map (\k => MkOrderItem (ECol g k) SortAsc) parentKey) share g
+    -- no locked parent row holds the planned row r's values
+    unheld : Conjunct ar
+    unheld = NotExistsIn (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+                            [FromCte ql l] (whereHolds (conjAll1 (map (\(v, p) => EBinOp OpEq (ECol l p) (ECol r v)) pairs))) [] NoHaving))
+                          [] NoLimit NoOffset)
+    answering : ProbeAnswers ip -> SelectCore ar
+    answering (ArrivingRows key) =
+      MkSelectCore SelectAll (map (\k => SelectExpr (ECol r k) (Labelled k)) key) [FromCte qs r] (WhereExpr (unheld ::: [])) [] NoHaving
+    answering (ChildrenAt child _ _ _ cpairs key) =
+      MkSelectCore SelectDistinctAll (map (\k => SelectExpr (ECol c k) (Labelled k)) key) [FromCte qs r, FromTable (Named child) c]
+        (WhereExpr (Holds (conjAll1 (map (\(v, k) => EBinOp OpEq (ECol c k) (ECol r v)) cpairs)) ::: [unheld])) [] NoHaving
+    lockAdvice : List AdviceItem
+    lockAdvice =
+      let dT = MkAdviceTarget qd (Subplan ql)
+          gT = MkAdviceTarget g (Subplan ql) in
+      [ JoinOrder (OrderRel dT ::: [OrderRel gT]), JoinMethodItem NestedLoopPlainTag (InnerRel gT)
+      , IndexScanItem gT pairIdent, NoGatherItem dT, NoGatherItem gT ]
+    answerAdvice : ProbeAnswers ip -> List AdviceItem
+    answerAdvice (ArrivingRows _) =
+      let rT = MkAdviceTarget r Outermost
+          lT = MkAdviceTarget l Outermost in
+      [ JoinOrder (OrderRel rT ::: [OrderRel lT]), JoinMethodItem HashJoinTag (InnerRel lT), NoGatherItem rT, NoGatherItem lT ]
+    answerAdvice (ChildrenAt _ _ childIdent _ _ _) =
+      let rT = MkAdviceTarget r Outermost
+          lT = MkAdviceTarget l Outermost
+          cT = MkAdviceTarget c Outermost in
+      [ JoinOrder (OrderRel rT ::: [OrderRel lT, OrderRel cT]), JoinMethodItem HashJoinTag (InnerRel lT)
+      , JoinMethodItem NestedLoopPlainTag (InnerRel cT), IndexScanItem cT childIdent
+      , NoGatherItem rT, NoGatherItem lT, NoGatherItem cT ]
 projectDml st (DmlMaintainCall fn occ keys) e =
   case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
     (Right src, Right srcAdvice) =>

@@ -117,6 +117,7 @@ cases =
   , MkCase "fixtures/bool-conjuncts.desc" "golden/bool-conjuncts/" "shop"
   , MkCase "fixtures/inferred-heads.desc" "golden/inferred-heads/" "shop"
   , MkCase "fixtures/counts.desc" "golden/counts/" "pulls"
+  , MkCase "fixtures/mutable-cycle.desc" "golden/mutable-cycle/" "shop"
   , MkCase "fixtures/stored-derived.desc" "golden/stored-derived/" "shop"
   , MkCase "fixtures/stored-fill.desc" "golden/stored-fill/" "shop"
   , MkCase "fixtures/greatest.desc" "golden/greatest/" "shop"

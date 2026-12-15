@@ -57,7 +57,9 @@ const goldenCases: ReadonlyArray<string> = [
 	"gapless/docs",
 	"den-due/jobs",
 	"counts/pulls",
-	"greatest/shop"
+	"greatest/shop",
+	"mutable-cycle/shop",
+	"load-sets/sets"
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
@@ -81,7 +83,10 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: gapless versions: a family in one call, an append onto its predecessor and 64 versions at once are accepted",
 	"pg19-qti: den's Due seeks Requeue, Claim, Result, Root and Resumption by their keys, scanning no table and sorting nothing whole",
 	"pg19-qti: stated-equals-stored counts: a close at its pull's count and a subject with its stated runs are accepted",
-	"pg19-qti: nextVersion adds one version above the greatest, read through a bound ordered take"
+	"pg19-qti: nextVersion adds one version above the greatest, read through a bound ordered take",
+	"pg19-qti: locking probes over a mutable parent: a review and its product's delete serialize on the product's row in either order",
+	"pg19-qti: a close and a racing page serialize on the pull's row in either order, the later refused 23514 doneHeld",
+	"pg19-qti: a cycle of inclusions between insert-only relations is judged at commit"
 ]
 
 /** pg19-qti.sh passes on a member of the test cluster: every golden it reads holds on PostgreSQL 19. */
@@ -168,6 +173,12 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 				original: "g__1.__xact <> pg_catalog.pg_current_xact_id()",
 				replacement: "g__1.__xact = pg_catalog.pg_current_xact_id()",
 				why: "A founding check that refuses its own founder refuses every write to a write-once group."
+			},
+			{
+				file: "compiler/lower/test/golden/mutable-cycle/shop.ddl.sql",
+				original: '"Shop"."Review" AS g__8 WHERE g__8."sku" = g__5."sku"',
+				replacement: '"Shop"."Review" AS g__8 WHERE g__8."sku" <> g__5."sku"',
+				why: "A product's delete whose leavers' probe misses the reviews at the values it removes commits under a review that waited on it, leaving the review an orphan."
 			}
 		]
 	}

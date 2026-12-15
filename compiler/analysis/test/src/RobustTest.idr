@@ -254,6 +254,47 @@ inclusionOpen = MkCatalogue
      (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) (cols [0, 1])])
               (KeyedInclusion 0 1))]
 
+||| The constraint's key binds the access at parameter `p` (a lock per key value).
+atKeyOf : String -> String -> Access -> Access
+atKeyOf c p a = { binds $= (MkGroupBinding (ConstraintKey (con c)) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam p :& KNil)) ::) } a
+
+-- A keyed inclusion child -> parent checked set-wise at commit.
+keyedInclusionFacts : String -> String -> String -> ConstraintFacts
+keyedInclusionFacts c child parent =
+  MkConstraintFacts (con c)
+    (SetWise (MkNonEmpty (MkAtom (rel child) PositiveAtom key) [MkAtom (rel parent) (NegativeAtom AtMostOneMatch) key])
+             (KeyedInclusion 0 1))
+
+||| A cycle of inclusions whose both sides are mutable (lane MUTABLE-CYCLE; metis's Person ⊆ PersonAccommodations ⊆
+||| Person), as Analysis.Catalogue states its writes: `addBoth` inserts a row of each side, then its probes lock each
+||| side's parent rows FOR KEY SHARE in key order (Plan.Catalogue's locking probe); `dropBoth` deletes both, then each
+||| leavers' probe reads the children of the values it removed and locks the parent rows left at them; `addChild` inserts
+||| an insert-only child of `a` and locks its parent. Every access of a check's cross terms binds the check's key at the
+||| values it touches, and each access of `a` or `b` their lock group `sku` there. The row locks hold every check
+||| (RowLockEPQ, FOR KEY SHARE), the plan takes keyed locks alone, never a relation's, and every one is needed.
+mutableCycle : Catalogue
+mutableCycle = MkCatalogue
+  [ writer "addBoth" (stmt (atKeyOf "aInB" "k" (inGroup "sku" "k" (acc "a" (Ins KeyOrder KeySlotOnly)))) [])
+      [ stmt (atKeyOf "bInA" "k" (inGroup "sku" "k" (acc "b" (Ins KeyOrder KeySlotOnly)))) []
+      , stmt (atKeyOf "aInB" "k" (inGroup "sku" "k" (checkRead "aInB" ParentProbe (acc "b" (KeyLock KeyOrder ForKeyShare key))))) []
+      , stmt (atKeyOf "bInA" "k" (inGroup "sku" "k" (checkRead "bInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key))))) [] ]
+  , writer "dropBoth" (stmt (atKeyOf "aInB" "k" (inGroup "sku" "k" (acc "b" (KeyDel KeyOrder)))) [])
+      [ stmt (atKeyOf "bInA" "k" (atKeyOf "cInA" "k" (inGroup "sku" "k" (acc "a" (KeyDel KeyOrder))))) []
+      , stmt (leaver "aInB" (checkRead "aInB" ViolationRead (acc "a" (PredSel key noAttrs))))
+          [leaver "aInB" (checkRead "aInB" ParentProbe (acc "b" (KeyLock KeyOrder ForKeyShare key)))]
+      , stmt (leaver "bInA" (checkRead "bInA" ViolationRead (acc "b" (PredSel key noAttrs))))
+          [leaver "bInA" (checkRead "bInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key)))]
+      , stmt (leaver "cInA" (checkRead "cInA" ViolationRead (acc "c" (PredSel key noAttrs))))
+          [leaver "cInA" (checkRead "cInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key)))] ]
+  , writer "addChild" (stmt (atKeyOf "cInA" "k" (acc "c" (Ins KeyOrder KeySlotOnly))) [])
+      [stmt (atKeyOf "cInA" "k" (inGroup "sku" "k" (checkRead "cInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key))))) []]
+  ]
+  [keyedInclusionFacts "aInB" "a" "b", keyedInclusionFacts "bInA" "b" "a", keyedInclusionFacts "cInA" "c" "a"]
+  where
+    -- a leavers' probe's access: the check's key at the removed values, and the group `sku` there
+    leaver : String -> Access -> Access
+    leaver c a = atKeyOf c "k" (inGroup "sku" "k" a)
+
 ||| An invariant-confluent constraint's check read still orders schedules: P1 inserts a parent then sets a flag;
 ||| P2 reads the flag, then inserts a child whose check reads the parent. P2 -rw(flag)-> P1 -wr(parent)-> P2 is not
 ||| serializable under READ COMMITTED although no interleaving breaks the constraint, so the plan takes locks.
@@ -344,10 +385,6 @@ readOnlyAnomaly = MkCatalogue
   , writer "w2" (stmt (acc "a" (KeyUpd OneRow NonKeyColumns noAttrs v)) []) []
   , reader "r" (MkReadAccess (rel "a") (KeyRead v)) [MkReadAccess (rel "b") (KeyRead v)]
   ] []
-
-||| The constraint's key binds the access at parameter `p` (a lock per key value).
-atKeyOf : String -> String -> Access -> Access
-atKeyOf c p a = { binds $= (MkGroupBinding (ConstraintKey (con c)) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam p :& KNil)) ::) } a
 
 fact : Attrs
 fact = cols [0]
@@ -621,6 +658,11 @@ cases =
        (planOf (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "kindCount")) SharedLock] emptyMap)) emptyMap)
   ++ expectProbe "inclusion" inclusion "fk" "for key share"
   ++ expectProbe "inclusion into open parents" inclusionOpen "fk" "for share"
+  ++ expectEnforcement "mutable cycle" mutableCycle "cInA" "row lock"
+  ++ expectProbe "mutable cycle" mutableCycle "cInA" "for key share"
+  ++ expectPlan "mutable cycle" mutableCycle
+       [(0, "group sku[1]"), (1, "group cInA[1]"), (1, "group sku[1]"), (2, "group cInA[1]"), (2, "group sku[1]")]
+  ++ expectUnlockedRefused "mutable cycle" mutableCycle
   ++ expectEnforcement "confluent read orders" confluentReadOrders "fk" "confluent"
   ++ expectUnlockedRefused "confluent read orders" confluentReadOrders
   ++ expectEnforcement "inclusion, insert only" inclusionInsertOnly "fk" "confluent"

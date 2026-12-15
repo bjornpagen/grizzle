@@ -600,7 +600,8 @@ allColumns atom = go (cast atom.arity) 0
 sortedBits : List Bits32 -> List Bits32
 sortedBits cs = mapKeys (mapFromList (map (\c => (c, ())) cs))
 
--- A relation's columns at heading positions; a position past its heading is the producer's bug.
+||| A relation's columns at heading positions; a position past its heading is the producer's bug.
+export
 columnsAt : (s : CheckedSchema) -> (rg : Decl (envOf s) KRelation) -> List Bits32 -> Outcome (List (Column s rg))
 columnsAt s rg cs = let held = neToList (columns s rg) in gatherAll (at held) cs
   where

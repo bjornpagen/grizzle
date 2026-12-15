@@ -512,6 +512,11 @@ data TxIsolation = ReadCommitted
 public export
 data DoSelectLock = DoSelectNoLock | DoSelectKeyShare
 
+||| The row lock a lock CTE takes on each row it returns: FOR KEY SHARE or FOR SHARE, a share mode, so a lock CTE never
+||| moves a row and two of them never wait on each other.
+public export
+data SharedRowLock = KeyShareRows | ShareRows
+
 ||| One-argument aggregates (`AggAvg` PostgreSQL's avg). Each answers NULL on no rows, so an aggregate is `EAggNullable`
 ||| and prints only through `ECoalesce`, or `EAggOfGroup` over a group GROUP BY formed.
 public export
@@ -753,6 +758,14 @@ mutual
   public export
   data Cte : (p : Nat) -> Type where
     MkCte : (name : SqlIdent) -> (cols : List SqlIdent) -> (mat : CteMat) -> (body : SqlBody p) -> Cte p
+    ||| `name AS MATERIALIZED (SELECT items FROM from WHERE … ORDER BY order FOR KEY SHARE|FOR SHARE OF locked)`: the
+    ||| rows of the table under the alias `locked` the query picks, each locked in `order` as the CTE returns it, every
+    ||| one current when returned (READ COMMITTED rechecks a row a concurrent write changed, EvalPlanQual, and skips one
+    ||| it deleted). The one row-locking read grizzle writes, and only as a WITH entry: a SelectStmt takes no row lock,
+    ||| so a statement reading locked rows reads them through this entry, by name. No DISTINCT, grouping or set
+    ||| operation stands beside the lock, which PostgreSQL refuses.
+    MkLockCte : (name : SqlIdent) -> (items : List1 (SelectItem p)) -> (from : List (FromItem p)) -> (whereClause : WhereClause p)
+             -> (order : List1 (OrderItem p)) -> (share : SharedRowLock) -> (locked : SqlIdent) -> Cte p
 
   public export
   data SelectCore : (p : Nat) -> Type where
@@ -1078,6 +1091,8 @@ mutual
   wCtes : List (Cte p) -> Walk
   wCtes [] = none
   wCtes (MkCte _ cols _ b :: cs) = join (widths 0 (length cols)) (join (wBody b) (wCtes cs))
+  wCtes (MkLockCte _ (i ::: is) fr wh (MkOrderItem oe _ ::: os) _ _ :: cs) =
+    join (widths 0 (S (length is))) (join (wItem i) (join (wItems is) (join (wFroms fr) (join (wWhere wh) (join (wExpr oe) (join (wOrder os) (wCtes cs)))))))
 
   public export
   wBody : SqlBody p -> Walk

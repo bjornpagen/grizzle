@@ -75,6 +75,7 @@ import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Schema.Names
 import Grizzle.Logical.SetWiseCheck
+import Grizzle.Check.Schema.SetWise
 import Grizzle.Logical.Definitions
 import Grizzle.Logical.DerivedCheck
 import Grizzle.Desc.Ast
@@ -1469,20 +1470,6 @@ tupleFailures cs rg row = case decEq (heading (envOf cs) rg) th of
 -- but a computed one, in the target's order), each read through the input region's head
 -- (Opt.Rules.Region.throughHead), so the planned query yields exactly the INSERT's columns and the database computes
 -- the rest.
-||| The parent rows a set-wise check whose parent's paired accumulator an append moves (Check.Schema.SetWise.ProbeAdvances)
-||| locks before its probe reads them: the arrivals' parent keys (`keys`, a row of the child's group columns each), each
-||| parent row locked as an append locks its owners (DmlLockOwners: a keyed no-op update of `count`, FOR NO KEY UPDATE
-||| held to commit). An append racing the probe takes the same row lock, so it waits for the prober and its own probe of
-||| the advanced owner's children sees the prober's rows, or the prober waits for it and reads its committed count.
-record ParentLockReady {0 r : Roster} (0 s : CheckedSchema) where
-  constructor MkParentLockReady
-  owner : QualName
-  ||| Each child column paired with a column of the parent's primary key, with it.
-  group : List1 (UserName, UserName)
-  ||| A column of the parent outside its key, the no-op update sets to itself.
-  count : UserName
-  keys : ProbeTerm {r} s
-
 record InsertReady {0 r : Roster} (0 s : CheckedSchema) where
   constructor MkInsertReady
   change : Nat
@@ -1508,9 +1495,6 @@ record InsertReady {0 r : Roster} (0 s : CheckedSchema) where
   arity : (InsertArity r)
   ||| The family its member relation appends to, if any: its owners locked, checked and advanced before the insert.
   append : (AppendReady {r} s)
-  ||| The parent rows each set-wise check out of the relation whose parent an append moves (ProbeAdvances) locks before
-  ||| its probe reads them: the arrivals' parent keys.
-  parentLocks : List (ParentLockReady {r} s)
 
 ||| What a keyed change does to the stored rows of its submitted keys: sets some of their caller-written columns, or
 ||| deletes them.
@@ -1579,8 +1563,7 @@ insertReady deps sc cs at path i fact c = case (c.op, c.guards, c.input) of
         let given = map (\(a, e) => (SuppliedComputed a, e)) row.differs in
         andThen (gatherAll (inputCheck atoms sel through row (neToList key)) (given ++ rules)) $ \ccs =>
         andThen (appendOf rg atoms sel through row arrivals) $ \ap =>
-        andThen (gatherAll (parentLockOf atoms sel through row) (inclusionsOut cs rg)) $ \locks =>
-        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact (filter (not . checkedBy ap) fks) cf ccs arity ap (concat locks))
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact (filter (not . checkedBy ap) fks) cf ccs arity ap)
           (conflictOf row.callerGiven arrivals (neToList key))
   (_, _ :: _, _) => refuseAt at (NotImplemented WriteUnplannedGuards)
   (_, [], _) => refuseAt at (NotImplemented WriteBeyondOneRegion)
@@ -1592,46 +1575,6 @@ insertReady deps sc cs at path i fact c = case (c.op, c.guards, c.input) of
       (CheckPositions _, ConstraintDecl q) => q == fa.sequence
       _ => False
     checkedBy NoAppend _ = False
-    -- the parent rows a set-wise check out of the relation locks before its probe, where an append moves its parent's
-    -- paired accumulator (ProbeAdvances): the arrivals' columns paired by value with the parent's primary key, read from
-    -- the change's own region (as an append reads its groups), and a paired column of the parent outside its key
-    parentLockOf : Atoms {r = rosterOf (envOf cs)} [] [] out -> List (Expr {r = rosterOf (envOf cs)} out TyBool) -> Subst {r = rosterOf (envOf cs)} [c.inputHeading] out
-                -> InsertRow {r = rosterOf (envOf cs)} c.inputHeading c.targetHeading -> CheckedInclusion cs
-                -> Outcome (List (ParentLockReady {r = rosterOf (envOf cs)} cs))
-    parentLockOf _ _ _ _ (NativeInclusion _) = Done []
-    parentLockOf atoms sel through row (SetWise {parent} sw) = case sw.probes of
-      ProbeAdvances _ _ =>
-        let keyCols = map (columnName cs) (neToList (primaryKey cs parent))
-            keyTexts = map userNameText keyCols
-            group = everyFound (\k => case pairedWithKey (neToList sw.columns) k of
-                                        Found pa => mapLookup (\cu => (cu, k)) (named pa.childAttribute)
-                                        Missing => Missing) keyCols
-            outside = findFirst (\pa => not (elem pa.parentAttribute keyTexts)) (neToList sw.columns)
-        in case (group, outside) of
-             (Found (g :: gs), Found o) => case (everyFound positionOf (map fst (g :: gs)), named o.parentAttribute) of
-               (Found gpos, Found ou) =>
-                 andThen (lockKeys (mapLookup (\(kh ** keyProj) => (kh ** mkJoin kh atoms sel (substProj through (substProj (SubstRow row.full (SubstThin (Drop ThinId))) keyProj)) BagHead)) (keyHeadOf c.targetHeading gpos))) $ \keys =>
-                 Done [MkParentLockReady sw.parent (g ::: gs) ou keys]
-               _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
-             -- a parent row no child column locates by its key: no lock can be taken before the probe
-             _ => refuseAt at (NotImplemented PlanLockingProbe)
-      _ => Done []
-      where
-        named : String -> Lookup UserName
-        named n = case userName n of
-          IsUserName u => Found u
-          NotUserName _ _ => Missing
-        positionOf : UserName -> Lookup Nat
-        positionOf n = indexWhere (\a => isAuthored n a.attributeName) (attributes c.targetHeading)
-        lockKeys : Lookup (kh ** Rel {r = rosterOf (envOf cs)} [] [] kh) -> Outcome (ProbeTerm {r = rosterOf (envOf cs)} cs)
-        lockKeys (Found (kh ** t)) = mapOutcome (MkProbeTerm kh t) (demandsOfRel cs deps sc path at t)
-        lockKeys Missing = Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
-        byValue : PairedAttributes -> Bool
-        byValue pa = case (pa.childRead, pa.parentRead) of
-          (AsValue, AsValue) => True
-          _ => False
-        pairedWithKey : List PairedAttributes -> UserName -> Lookup PairedAttributes
-        pairedWithKey pas k = findFirst (\pa => andB (pa.parentAttribute == userNameText k) (byValue pa)) pas
     -- the family its member relation appends to: none, or its sequence's owner, group, position and ends (the count
     -- first, then each fold's), with the arrivals' groups (whose owners it locks) and its new members (the arrivals the
     -- relation does not hold by its key), each made ready. A drawn position, a fold's running pair and a put into the
@@ -1922,10 +1865,38 @@ changeReady deps sc cs at path i fact c = case c.op of
 insertsOf : List (ChangeReady {r} cs) -> List (InsertReady {r} cs)
 insertsOf = concatMap (\cr => case cr of { InsertChange ir => [ir]; KeyedChange _ => [] })
 
--- A commit-time probe made ready: the inclusion dependency it checks (its constraint and child relation) and its term, the
--- arrivals no parent row holds: `let a = (arrivals ▷ σ_pairs parent) in π_key a`, the arrivals the insert of the
--- child's rows reads (Plan.Rel plans the antijoin's inner side by its own planned seek of the parent), each counterexample
--- named by the child's primary key (the rows a refusal names); its demands read off that term.
+||| What a locking probe answers (LocksParents): the planned rows themselves, by their key positions (arriving child rows
+||| no locked parent holds); or the rows of `child` at a planned value no locked parent holds, sought by `childSeek` (its
+||| paired columns' seek), `pairs` each planned row's position with the child position it lands on.
+public export
+data LockedAnswers : (0 s : CheckedSchema) -> Type where
+  ArrivalsAnswer : (key : NonEmpty Nat) -> LockedAnswers s
+  ChildrenAnswer : (child : Decl (envOf s) KRelation) -> (childSeek : SeekDemand s) -> (pairs : NonEmpty (Nat, Nat)) -> LockedAnswers s
+
+||| How a commit-time probe reads the parent its answer rests on: plainly (its rows only arrive, or are a definition's),
+||| its term the violation query; or, where the parent may lose rows, locking the parent rows at the planned rows' values
+||| (`pairs`: each planned row's position with the parent position it lands on) in the parent's key order under `share`,
+||| sought by `parentSeek` (its paired columns' seek), its answers read against the locked rows alone (Plan.Dml's
+||| DmlLockingProbe, one statement): the parent row an answer rests on is one it holds a lock on, so no concurrent write
+||| moves it away before the prober ends (Check.Schema.SetWise, ParentLock).
+public export
+data ProbeRead : (0 s : CheckedSchema) -> Type where
+  ReadsPlainly : ProbeRead s
+  LocksParents : (parent : Decl (envOf s) KRelation) -> (parentSeek : SeekDemand s) -> (pairs : NonEmpty (Nat, Nat)) -> (share : ParentLock)
+              -> (answers : LockedAnswers s) -> ProbeRead s
+
+||| A locking probe's own demands: its parent's seek, then its children's.
+readDemands : ProbeRead s -> List (SeekDemand s)
+readDemands ReadsPlainly = []
+readDemands (LocksParents _ parentSeek _ _ (ArrivalsAnswer _)) = [parentSeek]
+readDemands (LocksParents _ parentSeek _ _ (ChildrenAnswer _ childSeek _)) = [parentSeek, childSeek]
+
+-- A commit-time probe made ready: the inclusion dependency it checks (its constraint and child relation), its term and
+-- the demands its plan reads off that term, and how it reads the parent its answer rests on (`reads`). A plain probe's
+-- term is the arrivals no parent row holds: `let a = (arrivals ▷ σ_pairs parent) in π_key a`, the arrivals the insert of
+-- the child's rows reads (Plan.Rel plans the antijoin's inner side by its own planned seek of the parent), each
+-- counterexample named by the child's primary key (the rows a refusal names). A locking probe's term is the rows its lock
+-- and its answers read (LocksParents).
 record ProbeReady {0 r : Roster} (0 s : CheckedSchema) where
   constructor MkProbeReady
   inclusion : ConstraintRef
@@ -1933,6 +1904,11 @@ record ProbeReady {0 r : Roster} (0 s : CheckedSchema) where
   head : (Heading r)
   term : Rel {r} [] [] head
   demands : List (SeekDemand s)
+  reads : ProbeRead s
+
+||| A probe's demands, in the order its plan splits them: its term's, then its lock's.
+probeReadyDemands : ProbeReady {r} s -> List (SeekDemand s)
+probeReadyDemands p = p.demands ++ readDemands p.reads
 
 -- A write's commit-time probe made ready, or its refusal: this slice plans the probe a set-wise check's arriving child
 -- rows need (SeekParentOfArrivals), the parent read plainly, neither side selected, its arrivals one insert's rows.
@@ -2049,7 +2025,7 @@ tupleArrivals deps ls w irs c =
      case keyHeadOf (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (neToList key) of
        Found (kh ** proj) =>
          gatherAll (\a => let term = probeOn a (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (MkLetIx 0 Refl))) [rejects] proj BagHead) in
-                          mapOutcome (MkProbeReady ref q kh term) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term))
+                          mapOutcome (\ds => MkProbeReady ref q kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term))
                    (concat arrivals)
        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation q)))
 
@@ -2190,7 +2166,7 @@ keyArrivals deps ls w irs c =
      gatherAll (\(a, b) => case (testedOf a, testedOf b) of
                   (Found ta, Found tb) => case pairProbe (heading (envOf (schemaOf ls)) (keyCheckRelation c)) keyCols others ta tb of
                     Found (kh ** term) =>
-                      mapOutcome (MkProbeReady (PrimaryKeyOf q) q kh term) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term)
+                      mapOutcome (\ds => MkProbeReady (PrimaryKeyOf q) q kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term)
                     Missing => refuseAt w.at (NotImplemented ProbeDerivedKeyArm)
                   _ => refuseAt w.at (NotImplemented ProbeDerivedKeyArm))
                [(a, b) | a <- concat arrivals, b <- armsOf body]
@@ -2217,7 +2193,7 @@ definedArrivals deps ls w irs k =
          andThen (gatherAll (arrivalsOf d child ch) (filter (\ir => readPositively ir.target) irs)) $ \arrivals =>
          gatherAll (\a => case missingFromAll ch a tests (neToList key) of
                             Found (kh ** term) =>
-                              mapOutcome (MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child kh term) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term)
+                              mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term)
                             Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
                    (concat arrivals)
        -- a selection the probe would test on a definition's rows
@@ -2279,7 +2255,7 @@ plainArrivals deps ls w irs k = mapOutcome (\p => [p]) $
           case probeTermOn NoParentHolds ir.head arrivals (heading (envOf (schemaOf ls)) (checkParent k)) (relRef (schemaOf ls) (checkParent k))
                            (eqs ++ map underArrival parentSel) (neToList key) of
             Found (kh ** term) =>
-              mapOutcome (MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh term) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term)
+              mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term)
             Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
     [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MWrite (SubjectRelation (declName (envOf (schemaOf ls)) (checkChild k))))))
     _ => refuseAt w.at (NotImplemented PlanProbeOverSeveralInserts)
@@ -2342,29 +2318,124 @@ advancedChildren deps ls w irs k =
                            (conds ++ map underArrival childRows) (identityProj {ctx = [ir.head]} ch) BagHead in
               case probeTermOn NoParentHolds ch (probeOn ir.arrivals body) ph parentRef (eqs ++ map underArrival parentSel) childKey of
                 Found (kh ** term) =>
-                  mapOutcome (MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh term)
+                  mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh term ds ReadsPlainly)
                     (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term)
                 Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
             _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
         -- each insert into a member relation of a family the parent owns, with the family's group positions
         (concatMap (\ir => map (\(_, gp) => (ir, gp)) (filter (\(m, _) => m == ir.target) (familiesOwnedBy (schemaOf ls) (checkParent k)))) irs)
 
-probeReady : Dependencies -> (ls : LogicalSet) ->  (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> CommitProbe (schemaOf ls)
+-- A relation's primary key's heading positions (its first key).
+primaryKeyOf : (s : CheckedSchema) -> Decl (envOf s) KRelation -> NonEmpty Nat
+primaryKeyOf s r = let MkNonEmpty pk _ = keyPositions s r in pk
+
+-- Positions ascending: a heading's columns in its own order, the order a refusal names a key's columns in.
+ascending : NonEmpty Nat -> NonEmpty Nat
+ascending (MkNonEmpty x xs) = case sort (x :: xs) of
+  (y :: ys) => MkNonEmpty y ys
+  [] => MkNonEmpty x xs
+
+-- A locking probe's parts its two kinds share (Check.Schema.SetWise's ProbeBothWays: the parent may lose rows): the
+-- check's pairs, each side read as its value, and the parent's seek by its paired columns. A selected side or a pair
+-- read as a predecessor has no locking probe yet, refused (PlanLockingProbe), never guessed; nor has a pair list naming
+-- a column twice on either side (each paired column is one label of the lock's rows).
+lockingPairs : (s : CheckedSchema) -> JsonPath -> DeclPath -> SetWiseCheck s -> Outcome (NonEmpty ProbePair, SeekDemand s)
+lockingPairs s at path k =
+  let pairs = probePairs k
+      parentAts = map (.parentAt) (neToList pairs)
+      childAts = map (.childAt) (neToList pairs) in
+  if not (andB (all plain (neToList pairs)) (andB (isNil (sideReads (checkChildRows k))) (andB (isNil (sideReads (checkParentRows k)))
+            (andB (length (nub parentAts) == length parentAts) (length (nub childAts) == length childAts)))))
+    then refuseAt at (NotImplemented PlanLockingProbe)
+    else mapOutcome (\eqs => (pairs, MkSeekDemand (checkParent k) eqs NoRange [] TargetRow path at))
+           (columnsAt s (checkParent k) (map cast parentAts))
+  where
+    plain : ProbePair -> Bool
+    plain (MkProbePair _ AsValue _ AsValue) = True
+    plain _ = False
+
+-- The arrivals' probe of a check whose parent may lose rows, made ready: the rows one insert makes arrive in its child
+-- (its relation's heading), the parent rows at their paired values locked, each arrival no locked parent row holds
+-- answered by the child's key (Plan.Dml's DmlLockingProbe). An insert into the child by several changes is refused.
+lockedArrivals : Dependencies -> (ls : LogicalSet) -> WriteIR (rosterOf (envOf (schemaOf ls))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
+              -> SetWiseCheck (schemaOf ls) -> ParentLock -> Outcome (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
+lockedArrivals deps ls w irs k lock =
+  let child = declName (envOf (schemaOf ls)) (checkChild k) in
+  andThen (lockingPairs (schemaOf ls) w.at w.path k) $ \(pairs, parentSeek) =>
+  case filter (\ir => ir.target == child) irs of
+    [ir] =>
+      mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child ir.head ir.arrivals ds
+                           (LocksParents (checkParent k) parentSeek (neMap (\p => (p.childAt, p.parentAt)) pairs) lock
+                              (ArrivalsAnswer (ascending (primaryKeyOf (schemaOf ls) (checkChild k))))))
+        (demandsOfRel (schemaOf ls) deps w.scans w.path w.at ir.arrivals)
+    [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MWrite (SubjectRelation child))))
+    _ => refuseAt w.at (NotImplemented PlanLockingProbe)
+
+-- The leavers' probe of a check whose parent may lose rows, made ready: the parent values one delete of the write removes
+-- (its input's columns, each paired parent column one of them by name), the parent rows still at those values locked,
+-- and each child row at a value no locked parent row holds answered by the child's key, the child sought by its paired
+-- columns. A write moving parent rows otherwise (an update or a put of the parent, a delete under guards, a paired
+-- column its input does not hold, several deletes of the parent) is refused (PlanChildrenProbe).
+lockedLeavers : Dependencies -> (ls : LogicalSet) -> WriteIR (rosterOf (envOf (schemaOf ls))) -> List (Change (rosterOf (envOf (schemaOf ls))) []) -> SetWiseCheck (schemaOf ls) -> ParentLock
+             -> Outcome (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
+lockedLeavers deps ls w closed k lock =
+  let parent = declName (envOf (schemaOf ls)) (checkParent k)
+      parentHeading = heading (envOf (schemaOf ls)) (checkParent k)
+      touching = filter (\c => relRefName c.target == parent) closed in
+  andThen (lockingPairs (schemaOf ls) w.at w.path k) $ \(pairs, parentSeek) =>
+  case filter (\c => not (inserting c.op)) touching of
+    [c] => case (removing c.op, c.guards) of
+      (True, []) =>
+        case (everyFound (\p => mapLookup (\i => (i, p.parentAt)) (inputAt c.inputHeading parentHeading p.parentAt)) (neToList pairs),
+              everyFound (\p => mapLookup (\i => (i, p.childAt)) (inputAt c.inputHeading parentHeading p.parentAt)) (neToList pairs)) of
+          (Found (v :: vs), Found (cp :: cps)) =>
+            andThen (columnsAt (schemaOf ls) (checkChild k) (map (cast . (.childAt)) (neToList pairs))) $ \childEqs =>
+            mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) c.inputHeading c.input ds
+                                 (LocksParents (checkParent k) parentSeek (MkNonEmpty v vs) lock
+                                    (ChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childEqs NoRange [] TargetRow w.path w.at)
+                                       (MkNonEmpty cp cps))))
+              (demandsOfRel (schemaOf ls) deps w.scans w.path w.at c.input)
+          _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
+      _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
+    _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
+  where
+    inserting : Grizzle.Logical.Write.ChangeOp -> Bool
+    inserting (InsertOp _) = True
+    inserting _ = False
+    removing : Grizzle.Logical.Write.ChangeOp -> Bool
+    removing DeleteOp = True
+    removing DeleteUnderOp = True
+    removing _ = False
+    -- the position in the input of the parent's column at `pos`, by its name
+    inputAt : Heading r -> Heading r -> Nat -> Lookup Nat
+    inputAt ih ph pos = case indexList pos (attributes ph) of
+      Found a => findIndexOf (\b => b.attributeName == a.attributeName) (attributes ih)
+      Missing => Missing
+      where
+        findIndexOf : (Attribute r -> Bool) -> List (Attribute r) -> Lookup Nat
+        findIndexOf _ [] = Missing
+        findIndexOf f (x :: xs) = if f x then Found 0 else mapLookup S (findIndexOf f xs)
+
+probeReady : Dependencies -> (ls : LogicalSet) ->  (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
+          -> (closed : List (Change (rosterOf (envOf (schemaOf ls))) [])) -> CommitProbe (schemaOf ls)
           -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
-probeReady deps ls w irs (MkCommitProbe k SeekParentOfArrivals) = case checkObligation k of
+probeReady deps ls w irs _ (MkCommitProbe k SeekParentOfArrivals) = case checkObligation k of
   ProbeThroughDefinitions => definedArrivals deps ls w irs k
   ProbeArrivals => plainArrivals deps ls w irs k
-  ProbeAdvances => plainArrivals deps ls w irs k
-  ProbeBothWays _ => refuseAt w.at (NotImplemented PlanLockingProbe)
-probeReady deps ls w irs (MkCommitProbe k SeekChildrenOfLeavers) = case checkObligation k of
+  -- the parent row an arrival rests on locked FOR SHARE, which blocks the update of every append advancing its
+  -- accumulator (FOR NO KEY UPDATE, or FOR UPDATE), so a racing append and the arrival see each other's rows
+  ProbeAdvances => mapOutcome (\p => [p]) (lockedArrivals deps ls w irs k ShareLock)
+  ProbeBothWays lock => mapOutcome (\p => [p]) (lockedArrivals deps ls w irs k lock)
+probeReady deps ls w irs closed (MkCommitProbe k SeekChildrenOfLeavers) = case checkObligation k of
   ProbeThroughDefinitions =>
     refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
   ProbeAdvances => advancedChildren deps ls w irs k
-  _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
-probeReady deps ls w irs (DerivedTupleProbe c RowsArrive _) = tupleArrivals deps ls w irs c
-probeReady _ _ w _ (DerivedTupleProbe _ RowsGainedOtherwise _) = refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-probeReady deps ls w irs (DerivedKeyProbe c RowsArrive _) = keyArrivals deps ls w irs c
-probeReady _ _ w _ (DerivedKeyProbe _ RowsGainedOtherwise _) = refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+  ProbeBothWays lock => mapOutcome (\p => [p]) (lockedLeavers deps ls w closed k lock)
+  ProbeArrivals => refuseAt w.at (NotImplemented PlanChildrenProbe)
+probeReady deps ls w irs _ (DerivedTupleProbe c RowsArrive _) = tupleArrivals deps ls w irs c
+probeReady _ _ w _ _ (DerivedTupleProbe _ RowsGainedOtherwise _) = refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+probeReady deps ls w irs _ (DerivedKeyProbe c RowsArrive _) = keyArrivals deps ls w irs c
+probeReady _ _ w _ _ (DerivedKeyProbe _ RowsGainedOtherwise _) = refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Stored derived relations: each write's maintenance (Analysis.Storage's StoragePlan)
@@ -2958,7 +3029,7 @@ writeReady deps ls inst cat checks pw =
           andThen (gatherAll (\(i, (f, c)) => changeReady deps w.scans (schemaOf ls) w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
           andThen (callsReady deps ls (storagePlanOf ls) w irs) $ \calls =>
-          andThen (mapOutcome concat (gatherAll (probeReady deps ls w (insertsOf irs)) (commitProbesOf (definitionsOf ls) checks (foundedBy (schemaOf ls) w) w))) $ \prs =>
+          andThen (mapOutcome concat (gatherAll (probeReady deps ls w (insertsOf irs) (map (closeChange w.letEnv ns) (writeChanges w))) (commitProbesOf (definitionsOf ls) checks (foundedBy (schemaOf ls) w) w))) $ \prs =>
           andThen (gatherAll (readBackReady deps (schemaOf ls) (atStatement inst (AfterCall (writtenBy w))) w ns) w.readBacks) $ \rbs =>
           mapOutcome (MkWriteReady pw admission ordered irs calls prs rbs)
             (gatherAll (armReady deps (schemaOf ls) (atStatement inst (AfterCall (writtenBy w))) w) (indexed (answerArms w.outcome)))
@@ -2999,15 +3070,10 @@ conflictDemands KeyAlone ws = ws
 conflictDemands (ReplayProbe p) ws = p.demands ++ ws
 conflictDemands (ReplaceProbe _ p) ws = p.demands ++ ws
 
--- Each parent lock's demands, in order.
-lockDemands : List (ParentLockReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
-lockDemands [] ws = ws
-lockDemands (l :: ls) ws = l.keys.demands ++ lockDemands ls ws
-
 -- An insert's demands, in the order its plan splits them: its query's, each foreign key probe's, its conflict probe's, its
--- input checks', its append's, its parent locks'.
+-- input checks', its append's.
 oneInsertDemands : (InsertReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
-oneInsertDemands ir ws = ir.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append (lockDemands ir.parentLocks ws))))
+oneInsertDemands ir ws = ir.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append ws)))
 
 oneChangeDemands : (ChangeReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 oneChangeDemands (InsertChange ir) ws = oneInsertDemands ir ws
@@ -3019,7 +3085,7 @@ insertDemands (ir :: irs) ws = oneChangeDemands ir (insertDemands irs ws)
 
 probeDemands : List (ProbeReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 probeDemands [] ws = ws
-probeDemands (p :: ps) ws = p.demands ++ probeDemands ps ws
+probeDemands (p :: ps) ws = probeReadyDemands p ++ probeDemands ps ws
 
 splitDemands : List (SplitReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 splitDemands [] ws = ws
@@ -3171,29 +3237,6 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
       (MonoidMax, StepValued v) => AdvanceMax (catAttribute sp.catalogue (Authored v)) e.identity
       (_, StepValued v) => AdvanceSum (catAttribute sp.catalogue (Authored v)))
 
--- Each parent lock of an insert planned, in order: the arrivals' parent keys read by their own plan, each parent row
--- locked by its key index as an append locks its owners (DmlLockOwners), before the insert and its probes.
-planParentLocks : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
-               -> (change : Nat) -> (ls : List (ParentLockReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (lockDemands ls ws)
-               -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
-planParentLocks _ _ _ _ _ _ [] ss = Done ([], ss)
-planParentLocks names sp sz w params change (l :: ls) ss =
-  let (kSeeks, rest) = splitSeeks {xs = l.keys.demands} ss
-      statement = paramSpelling sp WriterClaims params
-      col = catAttribute sp.catalogue . Authored
-      group = map (\(m, o) => (col m, col o)) l.group in
-  case keyIndexIn cs l.owner ixp.indexes of
-    Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation l.owner))))
-    Found (ix ** member) =>
-      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path w.scans l.keys.demands kSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0) l.keys.term)) $ \kp =>
-      andThen (occurrencesOf ixp kp.entry) $ \occs =>
-      andThen (case projectDml statement (DmlLockOwners (catTable sp.catalogue l.owner) (MkOccId kp.nextFree) ix (nameAt names ix member) member group (col l.count)) kp.entry of
-                 DmlProjected s a adv => Done (MkStmt s a adv occs [])
-                 DmlFailed (TermRefused rs) => Refused rs
-                 DmlFailed (TermInternal ice) => Internal ice
-                 DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))) $ \lock =>
-      mapOutcome (\(sts, left) => (AppendRun change lock :: sts, left)) (planParentLocks names sp sz w params change ls rest)
-
 planInsert : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (ir : (InsertReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (oneInsertDemands ir ws)
           -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
@@ -3208,8 +3251,7 @@ planInsert names sp sz w params ir ss =
   andThen (planForeignKeys names sp sz w params ir.foreignKeys afterQuery) $ \(checks, afterKeys) =>
   andThen (planConflict names sp sz w params ir.target ir.conflict afterKeys) $ \(conflict, afterConflict) =>
   andThen (planInputChecks names sp sz w params ir.target ir.inputChecks afterConflict) $ \(inputChecks, afterChecks) =>
-  andThen (planAppend names sp sz w params ir.change Appending ir.append afterChecks) $ \(appends, afterAppend) =>
-  andThen (planParentLocks names sp sz w params ir.change ir.parentLocks afterAppend) $ \(locks, rest) =>
+  andThen (planAppend names sp sz w params ir.change Appending ir.append afterChecks) $ \(appends, rest) =>
   andThen (keyIdents ir.head ir.keyColumns) $ \keys =>
   let onKey = case conflict of
         ReplaceByKey attrs _ => ReplaceConflict keys attrs
@@ -3219,7 +3261,7 @@ planInsert names sp sz w params ir ss =
     DmlFailed (TermInternal ice) => Internal ice
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     DmlProjected stmt advice adv =>
-      Done (locks ++ appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks)
+      Done (appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks)
                          (MkStmt stmt advice adv occs ir.fact.binds) checks], rest)
   where
     -- the rows it adds, returned where a read-back reads them (`added R`: the write binds AddedColumn parameters of
@@ -3326,23 +3368,100 @@ planInserts names sp sz w params (KeyedChange kr :: irs) ss =
   andThen (planKeyed names sp sz w params kr ss) $ \(st, rest) =>
   mapOutcome (\(sts, left) => (st ++ sts, left)) (planInserts names sp sz w params irs rest)
 
--- One commit-time probe planned against the installation's index plan with its own seeks: its statement the
--- arrivals no parent holds (SELECT, the antijoin a NOT EXISTS over the parent's planned seek), binding the write's
--- parameters as its insert does; its facts the plan's occurrences (the parent's seek unlocked: a plain probe), and
--- the violation a returned row is a counterexample of.
+-- The spelled column at a position of a heading; a position past it is the planner's error at the write.
+spelledAt : CatalogRender r -> DeclPath -> Heading r -> Nat -> Outcome SqlIdent
+spelledAt cr path h i = case indexList i (attributes h) of
+  Found a => Done (catAttribute cr a.attributeName)
+  Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
+
+-- Each element's answer, the first refusal or internal error of any: a nonempty list's are nonempty.
+gather1 : (a -> Outcome b) -> NonEmpty a -> Outcome (List1 b)
+gather1 f (MkNonEmpty x xs) = andThen (f x) (\y => mapOutcome (y :::) (gatherAll f xs))
+
+-- A seek's shape as its occurrence states it: a key's index inside the equality, one row; else a prefix.
+seekShapeOf : PlannedSeek {s} plan d -> SeekShape
+seekShapeOf sk = case serving sk of
+  KeyPrefix => KeySeek
+  ExactPrefix => PrefixSeek
+
+-- The share-mode row lock of a parent lock, and the occurrence lock it is.
+rowShareOf : ParentLock -> SharedRowLock
+rowShareOf KeyShareLock = KeyShareRows
+rowShareOf ShareLock = ShareRows
+
+lockModeOf : ParentLock -> LockMode
+lockModeOf KeyShareLock = KeyShare
+lockModeOf ShareLock = Share
+
+-- The locking probe's statement: its rows planned (q_s), the parent sought by the planned pair seek `psk` and locked in
+-- its key order, answering what `answers` states at the parent's occurrence.
+lockingStmt : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
+           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (p : (ProbeReady {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.demands
+           -> (parent : Decl (envOf cs) KRelation) -> NonEmpty (Nat, Nat) -> ParentLock -> {d : SeekDemand cs} -> PlannedSeek ixp d
+           -> (OccId -> Outcome (ProbeAnswers ixp, List ((Occurrence {r = rosterOf (envOf cs)}) ixp)))
+           -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
+lockingStmt names sp sz w params p mine parent pairs share psk answers =
+  let statement = paramSpelling sp WriterClaims params
+      inputs = MkPlanInputs (Val cs) w.path w.scans p.demands mine (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0
+      ph = heading (envOf cs) parent
+      parentName = declName (envOf cs) parent
+      table = catTable sp.catalogue parentName
+      pname = nameAt names (seekIndex psk) (seekMember psk) in
+  andThen (planned w.at (planRel inputs p.term)) $ \pr =>
+  andThen (occurrencesOf ixp pr.entry) $ \occs =>
+  andThen (gather1 (\(v, q) => andThen (spelledAt sp.catalogue w.path p.head v) (\vi => mapOutcome (\qi => (vi, qi)) (spelledAt sp.catalogue w.path ph q))) pairs) $ \pairIdents =>
+  andThen (gather1 (spelledAt sp.catalogue w.path ph) (primaryKeyOf cs parent)) $ \parentKey =>
+  let occ = MkOccId pr.nextFree in
+  andThen (answers occ) $ \(ans, answerOccs) =>
+  case projectDml statement (DmlLockingProbe table occ (seekIndex psk) pname (seekMember psk) pairIdents parentKey (rowShareOf share) ans) pr.entry of
+    DmlProjected st advice adv =>
+      Done (MkStmt st advice adv (occs ++ MkOccurrence occ (OwnRelation parentName table) (IndexSeek (seekIndex psk) (seekMember psk) pname (seekShapeOf psk)) (lockModeOf share) [] :: answerOccs) [])
+    DmlFailed (TermRefused rs) => Refused rs
+    DmlFailed (TermInternal ice) => Internal ice
+    DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
+
+-- A probe's statement by how it reads its parent: plainly, its term's plan; locking, its rows' plan (q_s) under the lock
+-- of the parent rows at their values (Plan.Dml's DmlLockingProbe), the parent sought by its pair seek and locked in its
+-- key order, a child's rows by theirs. The statement's facts: its rows' plan's occurrences, the parent's (locked in the
+-- check's mode) and the child's.
+planLocked : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
+          -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (p : (ProbeReady {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.demands
+          -> (rd : ProbeRead cs) -> Seeks ixp (readDemands rd) -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
+planLocked names sp sz w params p mine ReadsPlainly _ =
+  planProbeStmt names sp sz w params AsPlanned (MkProbeTerm p.head p.term p.demands) mine
+planLocked names sp sz w params p mine (LocksParents parent _ pairs share (ArrivalsAnswer key)) (psk :: _) =
+  andThen (gather1 (spelledAt sp.catalogue w.path p.head) key) $ \keyIdents =>
+  lockingStmt names sp sz w params p mine parent pairs share psk (\_ => Done (ArrivingRows keyIdents, []))
+planLocked names sp sz w params p mine (LocksParents parent _ pairs share (ChildrenAnswer child _ cpairs)) (psk :: csk :: _) =
+  let ch = heading (envOf cs) child
+      childName = declName (envOf cs) child
+      cname = nameAt names (seekIndex csk) (seekMember csk) in
+  andThen (gather1 (\(v, c) => andThen (spelledAt sp.catalogue w.path p.head v) (\vi => mapOutcome (\ci => (vi, ci)) (spelledAt sp.catalogue w.path ch c))) cpairs) $ \cpairIdents =>
+  andThen (gather1 (spelledAt sp.catalogue w.path ch) (ascending (primaryKeyOf cs child))) $ \keyIdents =>
+  lockingStmt names sp sz w params p mine parent pairs share psk (\occ =>
+    Done (ChildrenAt (catTable sp.catalogue childName) (seekIndex csk) cname (seekMember csk) cpairIdents keyIdents,
+          [MkOccurrence (MkOccId (occ.occNumber + 7)) (OwnRelation childName (catTable sp.catalogue childName))
+             (IndexSeek (seekIndex csk) (seekMember csk) cname (seekShapeOf csk)) Unlocked []]))
+
+-- One commit-time probe planned against the installation's index plan with its own seeks: a plain probe's statement the
+-- arrivals no parent holds (SELECT, the antijoin a NOT EXISTS over the parent's planned seek), its facts the plan's
+-- occurrences (the parent's seek unlocked); a locking probe's its rows' plan under the lock of the parent rows they
+-- rest on (planLocked); each binding the write's parameters as its insert does, with the violation a returned row is a
+-- counterexample of.
 planProbe : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
-         -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (p : (ProbeReady {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.demands -> Outcome (PlannedProbe {r = rosterOf (envOf cs)} ixp (length params))
-planProbe names sp sz w params p seeks =
-  andThen (sp.constraintIdent p.inclusion) $ \name =>
-  mapOutcome (MkPlannedProbe (MkViolation (ViolatesConstraint p.inclusion) name p.child))
-    (planProbeStmt names sp sz w params AsPlanned (MkProbeTerm p.head p.term p.demands) seeks)
+         -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (p : (ProbeReady {r = rosterOf (envOf cs)} cs)) -> Seeks ixp (probeReadyDemands p) -> Outcome (PlannedProbe {r = rosterOf (envOf cs)} ixp (length params))
+planProbe names sp sz w params (MkProbeReady inc child hd tm ds rd) seeks =
+  let (mine, locks) = splitSeeks {xs = ds} seeks in
+  andThen (sp.constraintIdent inc) $ \name =>
+  mapOutcome (MkPlannedProbe (MkViolation (ViolatesConstraint inc) name child))
+    (planLocked names sp sz w params (MkProbeReady inc child hd tm ds rd) mine rd locks)
 
 planProbes : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (ps : List (ProbeReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
           -> Seeks ixp (probeDemands ps ws) -> Outcome (List (PlannedProbe {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
 planProbes _ _ _ _ _ [] ss = Done ([], ss)
 planProbes names sp sz w params (p :: ps) ss =
-  let (mine, rest) = splitSeeks {xs = p.demands} ss in
+  let (mine, rest) = splitSeeks {xs = probeReadyDemands p} ss in
   andThen (planProbe names sp sz w params p mine) $ \st =>
   mapOutcome (\(sts, left) => (st :: sts, left)) (planProbes names sp sz w params ps rest)
 

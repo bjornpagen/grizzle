@@ -170,7 +170,9 @@ rowLockFit _ _ _ Denial _ = NeedsLockGroup
 rowLockFit ps c atoms (KeyedInclusion child parent) ts =
   if all id [not (child == parent), all childParent ts, all keyedProbe (concatMap programAccesses ps)]
     then case indexList parent atoms of
-      Found atom => RowLockFits (probeMode atom)
+      Found atom =>
+        let need = probeMode atom in
+        if all (\m => strongEnough m need) stated then RowLockFits (strongest need stated) else NeedsLockGroup
       Missing => NeedsLockGroup
     else NeedsLockGroup
   where
@@ -178,12 +180,31 @@ rowLockFit ps c atoms (KeyedInclusion child parent) ts =
     childParent t =
       orB (andB (t.leftAtom == child) (t.rightAtom == parent)) (andB (t.leftAtom == parent) (t.rightAtom == child))
 
-    -- a probe only a key lookup makes locks one row; a predicate probe needs the lock group
+    -- a probe only a key lookup makes locks one row, whether the catalogue states it a plain read (the decision
+    -- promotes it) or a locking read already (Plan.Catalogue's locking probe of a parent that may lose rows); a
+    -- predicate probe needs the lock group
     keyedProbe : Access -> Bool
     keyedProbe a = case (a.origin, a.op) of
       (CheckAccess d ParentProbe, KeySel _) => True
+      (CheckAccess d ParentProbe, KeyLock _ _ _) => True
       (CheckAccess d ParentProbe, _) => not (d == c)
       _ => True
+
+    -- the modes the catalogue states this constraint's probes lock in (a locking probe's, chosen at the check)
+    stated : List LockingRead
+    stated = concatMap (\a => case (a.origin, a.op) of
+                               (CheckAccess d ParentProbe, KeyLock _ m _) => if d == c then [m] else []
+                               _ => []) (concatMap programAccesses ps)
+
+    -- a stated mode serves where it blocks every write the needed mode blocks: FOR SHARE all of them
+    strongEnough : LockingRead -> LockingRead -> Bool
+    strongEnough ForShare _ = True
+    strongEnough ForKeyShare ForKeyShare = True
+    strongEnough ForKeyShare ForShare = False
+
+    -- the mode the probe takes: the stronger of what the cross terms need and what the catalogue states
+    strongest : LockingRead -> List LockingRead -> LockingRead
+    strongest need ms = if any (\m => case m of { ForShare => True; ForKeyShare => False }) (need :: ms) then ForShare else ForKeyShare
 
     keyShareLetsThrough : AccessOp -> Bool
     keyShareLetsThrough (KeyUpd _ NonKeyColumns _ _) = True

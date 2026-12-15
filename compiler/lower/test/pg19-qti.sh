@@ -18,7 +18,7 @@ hex() { printf '\\x'; printf "$1%.0s" $(seq 64); }
 dbs=()
 roles=()
 cleanup() {
-	for d in "${dbs[@]}"; do psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $d"; done
+	for d in "${dbs[@]}"; do psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $d WITH (FORCE)"; done
 	for r in "${roles[@]}"; do psql -X -q -d postgres -c "DROP ROLE IF EXISTS \"$r\""; done
 }
 trap cleanup EXIT
@@ -611,6 +611,185 @@ if required "$g/pulls.ddl.sql"; then
 		|| { printf 'pg19-qti: the late run does not seek Subject by its key:\n%s\n' "$out" >&2; exit 1; }
 	echo "pg19-qti: stated-equals-stored counts: a close at its pull's count and a subject with its stated runs are accepted; a miscounted close, a page after its close and a run after its subject are refused whole, each probe a keyed seek"
 fi
+# Two served writes racing in two sessions (lane MUTABLE-CYCLE): `hold` calls a write in session X and holds its
+# transaction open; `against` calls another write in session Y to its commit, under a 10 s lock_timeout, while X holds;
+# `release` commits X. Y's output is in $race/Y, X's in $race/X, and $race/waited holds the wait event Y waited on,
+# where it waited (pg_stat_activity), read while X held.
+race_principal=()
+race_db=
+race_hold() { # race_hold <PREPARE line> <args>
+	local name
+	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
+	race=$(mktemp -d)
+	coproc X { psql -X -q -A -t -d "$race_db" -v VERBOSITY=verbose >"$race/X" 2>&1; }
+	printf '%s\n' "BEGIN;" "${race_principal[@]}" "$1" "EXECUTE $name($2);" "SELECT 'X holds';" >&"${X[1]}"
+	for _ in $(seq 100); do grep -q "X holds" "$race/X" && return 0; sleep 0.1; done
+	echo '\q' >&"${X[1]}"; wait
+	printf 'pg19-qti: session X did not reach its end:\n%s\n' "$(cat "$race/X")" >&2; exit 1
+}
+race_against() { # race_against <PREPARE line> <args>
+	local name
+	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
+	( printf '%s\n' "SET lock_timeout = '10s';" "BEGIN;" "${race_principal[@]}" "$1" "EXECUTE $name($2);" "COMMIT;" "SELECT 'Y committed';" \
+		| psql -X -q -A -t -d "$race_db" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose >"$race/Y" 2>&1 || true ) &
+	race_y=$!
+	: >"$race/waited"
+	for _ in $(seq 50); do
+		psql -X -q -A -t -d postgres -c "SELECT wait_event_type || ' ' || wait_event FROM pg_stat_activity WHERE datname = '$race_db' AND wait_event_type = 'Lock'" >"$race/waited"
+		[ -s "$race/waited" ] && break
+		grep -q "Y committed\|ERROR" "$race/Y" && break
+		sleep 0.1
+	done
+}
+race_release() {
+	echo "COMMIT;" >&"${X[1]}"; echo '\q' >&"${X[1]}"
+	wait "$race_y"; wait
+}
+race_waited() { # race_waited <what>: Y waited on a lock X held
+	[ -s "$race/waited" ] || { printf 'pg19-qti: %s did not wait on the held write:\n%s\n' "$1" "$(cat "$race/Y")" >&2; exit 1; }
+}
+race_clean() { # race_clean <what>: neither session failed, no deadlock was detected, and Y committed
+	if grep -q "ERROR" "$race/X" "$race/Y" || ! grep -q "Y committed" "$race/Y"; then
+		printf 'pg19-qti: %s failed:\nX:\n%s\nY:\n%s\n' "$1" "$(cat "$race/X")" "$(cat "$race/Y")" >&2; exit 1
+	fi
+}
+race_refused() { # race_refused <what> <constraint> <detail>: Y was refused 23514 under the law, X committed, never a deadlock
+	if grep -q "ERROR" "$race/X" || grep -q "40P01\|55P03" "$race/Y" || ! grep -q "ERROR:  23514:" "$race/Y" \
+		|| ! grep -q "CONSTRAINT NAME:  $2\$" "$race/Y" || ! grep -qF "DETAIL:  $3" "$race/Y"; then
+		printf 'pg19-qti: %s was not refused 23514 %s with DETAIL %s:\nX:\n%s\nY:\n%s\n' "$1" "$2" "$3" "$(cat "$race/X")" "$(cat "$race/Y")" >&2
+		exit 1
+	fi
+}
+# Locking commit-time probes (lane MUTABLE-CYCLE; fixture mutable-cycle.desc): Product and Stock are mutable (lock group
+# ShopSku, keyed by sku), Product[sku] ⊆ Stock[sku] ⊆ Product[sku] a cycle of inclusions whose both sides lose rows, and
+# Review[sku] ⊆ Product[sku] an insert-only child of a mutable parent. Each arrival's probe locks the parent rows its
+# answer rests on (FOR KEY SHARE, in the parent's key order) and answers against the locked rows alone, one statement; a
+# delete's leavers' probe locks the parent rows still at the values it removed and seeks their children by the child's
+# paired columns. Through served writes alone, in two sessions: a review racing its product's delete, in either order,
+# waits on the other's row lock and the later is refused 23514 under the law's name; two writers over the cycle's rows
+# in opposite key orders wait (never a deadlock) and both commit; no law is broken at the end.
+g="$here/golden/mutable-cycle"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install mutable_cycle "$g/shop.ddl.sql"
+	race_db=$d
+	race_principal=("LOAD 'pg_plan_advice';" 'SET ROLE "l__Shop__till";' 'SET ROLE "r__Shop__clerk";' "SET grizzle_r.claims = '{}';")
+	cycle_prep() { grep "PREPARE $(jq -r ".$1[0]" "$g/shop.programs.json")[ (]" "$g/shop.statements.sql"; }
+	addProducts=$(cycle_prep addProducts); addReviews=$(cycle_prep addReviews); dropProducts=$(cycle_prep dropProducts)
+	cycle_call() { # cycle_call <PREPARE line> <args>: one call to its commit, each nested statement's plan logged
+		local name
+		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+			-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+			-c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' -c "SET grizzle_r.claims = '{}'" -c "$1" -c "EXECUTE $name($2)" 2>&1
+	}
+	out=$(cycle_call "$addProducts" "'{\"Tea\",\"Jam\"}', '{\"s1\",\"s2\"}', '{\"n\",\"n\"}', '{\"s1\",\"s2\"}'")
+	if grep -q "ERROR\|Seq Scan" <<<"$out" || ! grep -q "LockRows" <<<"$out"; then
+		printf 'pg19-qti: products with their stock were not accepted by locking, keyed probes:\n%s\n' "$out" >&2; exit 1
+	fi
+	# each lock entry's rows are a keyed seek of the parent (its pair index under LockRows), never a scan or a range: the
+	# Stock arrivals lock Product's rows by Product__pkey, the Product arrivals lock Stock's by Stock__pkey
+	for parent in Product Stock; do
+		grep -A12 "LockRows" <<<"$out" | grep -q "Index Scan using \"\{0,1\}${parent}__pkey\"\{0,1\} on \"\{0,1\}$parent\"\{0,1\} " \
+			|| { printf 'pg19-qti: no lock entry seeks %s by its key under LockRows:\n%s\n' "$parent" "$out" >&2; exit 1; }
+	done
+	out=$(cycle_call "$addProducts" "'{\"Cake\"}', '{\"s9\"}', '{}', '{}'" || true)
+	grep -q "ERROR:  23514:" <<<"$out" && grep -q "CONSTRAINT NAME:  productStocked$" <<<"$out" \
+		|| { printf 'pg19-qti: a product with no stock was not refused productStocked:\n%s\n' "$out" >&2; exit 1; }
+	# a review racing its product's delete, the delete first: the review's probe waits on the deleted row, then answers
+	race_hold "$dropProducts" "'{\"s1\"}'"
+	race_against "$addReviews" "'{\"ann\"}', '{\"good\"}', '{\"Tea\"}', '{\"s1\"}'"
+	race_waited "a review of a product being deleted"
+	race_release
+	race_refused "a review of a product deleted first" reviewOfProduct '{"(ann,s1)"}'
+	rm -r "$race"
+	# the review first: the delete waits on the review's lock of its product, then its leavers' probe sees the review
+	race_hold "$addReviews" "'{\"bob\"}', '{\"fine\"}', '{\"Jam\"}', '{\"s2\"}'"
+	race_against "$dropProducts" "'{\"s2\"}'"
+	race_waited "a delete of a product being reviewed"
+	race_release
+	race_refused "a delete of a product reviewed first" reviewOfProduct '{"(bob,s2)"}'
+	rm -r "$race"
+	# two writers over the cycle in opposite key orders: they wait, never deadlock, and both commit
+	race_hold "$addProducts" "'{\"Bun\",\"Pie\"}', '{\"s5\",\"s6\"}', '{\"n\",\"n\"}', '{\"s5\",\"s6\"}'"
+	race_against "$dropProducts" "'{\"s6\",\"s5\"}'"
+	race_waited "a delete over the cycle in the opposite key order"
+	race_release
+	race_clean "two writers over the cycle in opposite key orders"
+	rm -r "$race"
+	[ "$(run "$d" -c "SELECT string_agg(sku, ' ' ORDER BY sku) FROM \"Shop\".\"Product\"")" = "s2" ] \
+		&& [ "$(run "$d" -c "SELECT string_agg(sku, ' ' ORDER BY sku) FROM \"Shop\".\"Stock\"")" = "s2" ] \
+		|| { echo "pg19-qti: the cycle's writers did not leave exactly s2" >&2; exit 1; }
+	broken=$(run "$d" -c "SELECT (SELECT count(*) FROM \"Shop\".\"Review\" AS c WHERE NOT EXISTS (SELECT 1 FROM \"Shop\".\"Product\" AS p WHERE p.sku = c.sku))
+		+ (SELECT count(*) FROM \"Shop\".\"Product\" AS c WHERE NOT EXISTS (SELECT 1 FROM \"Shop\".\"Stock\" AS p WHERE p.sku = c.sku))
+		+ (SELECT count(*) FROM \"Shop\".\"Stock\" AS c WHERE NOT EXISTS (SELECT 1 FROM \"Shop\".\"Product\" AS p WHERE p.sku = c.sku))")
+	[ "$broken" = 0 ] || { printf 'pg19-qti: %s row(s) break the cycle'"'"'s laws\n' "$broken" >&2; exit 1; }
+	echo "pg19-qti: locking probes over a mutable parent: a review and its product's delete serialize on the product's row in either order, the later refused 23514 reviewOfProduct; writers over the cycle in opposite key orders wait, never deadlock; 0 rows break a law"
+fi
+# A close racing a page append (lane MUTABLE-CYCLE, the lead's order; fixture counts.desc): a close's arrival probe
+# locks its pull FOR SHARE, which blocks the append's keyed update of the pull's count, so in either order one sees the
+# other: the close after the page is refused doneHeld (its locked pull's count moved past it), and a page after the close
+# is refused doneHeld (its probe of the advanced pull's children sees the close). Never a closed pull with an uncounted
+# page.
+g="$here/golden/counts"
+if required "$g/pulls.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install counts_race "$g/pulls.ddl.sql"
+	race_db=$d
+	race_principal=("LOAD 'pg_plan_advice';" 'SET ROLE "l__Pulls__loader_app";' 'SET ROLE "r__Pulls__loader";' "SET grizzle_r.claims = '{}';")
+	counts_prep() { grep "PREPARE $(jq -r ".$1[0]" "$g/pulls.programs.json")[ (]" "$g/pulls.statements.sql"; }
+	open=$(counts_prep openPulls); tests=$(counts_prep addTests); close=$(counts_prep closePulls)
+	run "$d" -c 'SET ROLE "l__Pulls__loader_app"' -c 'SET ROLE "r__Pulls__loader"' -c "SET grizzle_r.claims = '{}'" -c "$open" \
+		-c "EXECUTE $(jq -r '.openPulls[0]' "$g/pulls.programs.json")('{1,2}', '{\"s\",\"s\"}')" >/dev/null
+	# the page first: the close at the count before it waits on the pull's row, then its locked pull holds 1, not 0
+	race_hold "$tests" "'{1}', '{\"s\"}', '{\"a\"}'"
+	race_against "$close" "'{1}', '{\"s\"}', '{0}'"
+	race_waited "a close racing a held page"
+	race_release
+	race_refused "a close at the count before a racing page" doneHeld '{"(1,s)"}'
+	rm -r "$race"
+	# the close first: the page waits on the close's lock of its pull, then its probe of the pull's children sees it
+	race_hold "$close" "'{2}', '{\"s\"}', '{0}'"
+	race_against "$tests" "'{2}', '{\"s\"}', '{\"b\"}'"
+	race_waited "a page racing a held close"
+	race_release
+	race_refused "a page after a racing close" doneHeld '{"(2,s)"}'
+	rm -r "$race"
+	uncounted=$(run "$d" -c "SELECT count(*) FROM \"Pulls\".\"PullDone\" AS c JOIN \"Pulls\".\"Pull\" AS p ON p.store = c.store AND p.source = c.source
+		WHERE c.tests <> p.tests OR p.tests <> (SELECT count(*) FROM \"Pulls\".\"PullTest\" AS t WHERE t.store = c.store AND t.source = c.source)")
+	[ "$uncounted" = 0 ] || { printf 'pg19-qti: %s closed pull(s) with an uncounted page\n' "$uncounted" >&2; exit 1; }
+	echo "pg19-qti: a close and a racing page serialize on the pull's row in either order, the later refused 23514 doneHeld; no closed pull holds an uncounted page"
+fi
+# A two-way inclusion between insert-only relations (fixture load-sets.desc: Person[id] ⊆ Card[person] ⊆ Person[id]) lies on
+# a cycle of inclusions, so neither is an immediate FOREIGN KEY, which would refuse a new pair's first row before its
+# other exists: both are judged at commit (Check.Catalogue's enforcementAt). One call founds a pair; a person with no
+# card and a card with no person are each refused 23514 under the law's name, the row's key in DETAIL, leaving no row.
+g="$here/golden/load-sets"
+if required "$g/sets.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install sets_cycle "$g/sets.ddl.sql"
+	if grep '^ALTER TABLE "Sets"\.' "$g/sets.ddl.sql" | grep -q "FOREIGN KEY"; then
+		echo "pg19-qti: load-sets' cycle of inclusions holds an immediate FOREIGN KEY" >&2; exit 1
+	fi
+	sname=$(jq -r '.addSets[0]' "$g/sets.programs.json")
+	sets=$(grep "PREPARE $sname[ (]" "$g/sets.statements.sql")
+	sets_call() { # sets_call <args>: one addSets call to its commit
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Sets__till"' \
+			-c 'SET ROLE "r__Sets__clerk"' -c "SET grizzle_r.claims = '{}'" -c "$sets" -c "EXECUTE $sname($1)" 2>&1
+	}
+	out=$(sets_call "'{}', '{\"c1\"}', '{\"ann\"}', '{}', '{}', '{}', '{\"ann\"}', '{}', '{}'")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: one call founding a person and her card was refused:\n%s\n' "$out" >&2; exit 1; }
+	out=$(sets_call "'{}', '{}', '{}', '{}', '{}', '{}', '{\"bob\"}', '{}', '{}'" || true)
+	grep -q "ERROR:  23514:" <<<"$out" && grep -q "CONSTRAINT NAME:  personCarded$" <<<"$out" && grep -qF 'DETAIL:  {(bob)}' <<<"$out" \
+		|| { printf 'pg19-qti: a person with no card was not refused 23514 personCarded {(bob)}:\n%s\n' "$out" >&2; exit 1; }
+	out=$(sets_call "'{}', '{\"c2\"}', '{\"cy\"}', '{}', '{}', '{}', '{}', '{}', '{}'" || true)
+	grep -q "ERROR:  23514:" <<<"$out" && grep -q "CONSTRAINT NAME:  cardPerson$" <<<"$out" && grep -qF 'DETAIL:  {(cy)}' <<<"$out" \
+		|| { printf 'pg19-qti: a card with no person was not refused 23514 cardPerson {(cy)}:\n%s\n' "$out" >&2; exit 1; }
+	[ "$(run "$d" -c "SELECT string_agg(id, ' ' ORDER BY id) FROM \"Sets\".\"Person\"")" = "ann" ] \
+		&& [ "$(run "$d" -c "SELECT string_agg(person, ' ' ORDER BY person) FROM \"Sets\".\"Card\"")" = "ann" ] \
+		|| { echo "pg19-qti: the refused calls left rows behind" >&2; exit 1; }
+	echo "pg19-qti: a cycle of inclusions between insert-only relations is judged at commit: one call founds a person and her card, a person with no card and a card with no person are refused whole"
+fi
 # A derived relation read and probed through its definition (lane N-DERIVED2; fixture derived-probes.desc). reviewers
 # reads the derived Reviewer: its statement reads Review (no Reviewer table exists) and answers the body's rows.
 # reviewerNotAnon, a tuple constraint over Reviewer its body does not prove, and ReviewedName's key (sku) over Review,
@@ -1106,6 +1285,7 @@ fi
 # nothing; advanced(a) reads a|8 and greatest(a) 7, each seeking Version__pkey (advanced through its fence).
 g="$here/golden/greatest"
 if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
 	install greatest "$g/shop.ddl.sql"
 	run "$d" -c "INSERT INTO \"Shop\".\"Version\" (\"identifier\", \"number\") VALUES ('a', 0), ('a', 5), ('b', 2)"
 	# its statements in program order: advanced, greatest, then nextVersion's call

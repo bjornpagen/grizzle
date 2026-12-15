@@ -41,7 +41,7 @@ data Kw
   | KEnd | KErrcode | KException | KExclusive | KExcluded | KExecute | KExists | KExplain | KFalse | KFilter | KFor
   | KFormat | KFound | KFrom | KGet | KGreatest | KGroup | KHaving | KIf | KIn | KInsert | KInto | KIs | KIsolation
   | KJoin | KJson | KKey | KLateral | KLeast | KLevel | KLimit | KLocal | KLock | KLoop | KMaterialized | KMessage
-  | KMode | KNew | KNfc | KNormalized | KNot | KNothing | KNowait | KNull | KOff | KOffset | KOld | KOn | KOnly
+  | KMode | KNew | KNfc | KNormalized | KNot | KNothing | KNowait | KNull | KOf | KOff | KOffset | KOld | KOn | KOnly
   | KOperator | KOrder | KOrdinality | KPerform | KPgCatalog | KPgSnapshotXip | KPgLargeobjectMetadata | KLomowner
   | KPgGetUserbyid | KRolsuper | KRolcreaterole | KPlanAdvice | KPrepare | KGenerateSeries
   | KQuery | KRaise | KRead
@@ -233,6 +233,7 @@ kwText KNot = "NOT"
 kwText KNothing = "NOTHING"
 kwText KNowait = "NOWAIT"
 kwText KNull = "NULL"
+kwText KOf = "OF"
 kwText KOff = "OFF"
 kwText KOffset = "OFFSET"
 kwText KOld = "OLD"
@@ -1412,6 +1413,14 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
 
     cte : Cte p -> Sql
     cte (MkCte n cs m b) = ident n <+> colAliases cs <~> kw KAs <~> mat m <+> parens (bodyWith b)
+    cte (MkLockCte n is fr wh (o ::: os) sh a) =
+      ident n <~> kw KAs <~> mat CteMaterialized
+        <+> parens (kw KSelect <~> commaSep (items1 is) <+> fromSql KFrom fr <+> whereSql wh
+                      <+> sp <+> kws [KOrder, KBy] <~> commaSep (orderItem o :: orderItems os) <+> sp <+> share sh <~> kw KOf <~> ident a)
+      where
+        share : SharedRowLock -> Sql
+        share KeyShareRows = kws [KFor, KKey, KShare]
+        share ShareRows = kws [KFor, KShare]
 
     ctes : List (Cte p) -> List Sql
     ctes [] = []
