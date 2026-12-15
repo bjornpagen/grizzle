@@ -1,6 +1,6 @@
 /**
  * The cross-installation check on the engine's real path (compiler/compile Pipeline: every installation checked once,
- * then checkedAll's Check.Published.checkBundle): grizzle-compile, as the Idris gate builds it in the checkout, answers
+ * then checkedStage's Check.Published.checkBundle): grizzle-compile, as the Idris gate builds it in the checkout, answers
  * whole requests of two installations, QTI publishing Qti.items (Item's id and title) to Web's visitor and the e2e
  * fixture (compiler/core/test/desc-corpus/e2e-v1-0.desc) importing it as Zone, pinned to its definition.
  *
@@ -11,6 +11,8 @@
  * - plan reports a missing publisher before declining to decide a live migration.
  * - an unrecognised recipient and a non-key import name the defective consumer.
  * - a consumer pinned to another definition than the publisher's is refused GZ1110 at Web;
+ * - a request of two installations, one refused at its own check and the other at planning, answers both refusals in
+ *   one run (a refusal of one installation hides no other's) and generates nothing;
  * - the two written by the TypeScript API from one schema module are refused GZ1015 at Web, the second to export it
  *   (a generated module is one installation's), never an internal error;
  * - migrateNew of both (QTI serving one login, as every migrated installation does) is one coordinated migration
@@ -18,7 +20,7 @@
  *   creates its source view, Web's takes its offer on it and creates its barrier view; and the same bundle again, from
  *   the snapshots it answered, changes neither.
  *
- * Oracle: the specification, Pipeline's checkedAll and coordinatedOf.
+ * Oracle: the specification, Pipeline's checkedStage, throughAll and coordinatedOf.
  */
 
 import {
@@ -168,7 +170,8 @@ const cases = [
 	"migrate both",
 	"written by the TypeScript API",
 	"an unoffered principal",
-	"one schema module"
+	"one schema module",
+	"every refusal of every installation"
 ] as const
 type BundleCase = (typeof cases)[number]
 
@@ -341,6 +344,69 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								refusedAt(a),
 								["GZ1102 Web"],
 								"a principal Qti does not offer items to reads no import of it"
+							)
+							break
+						}
+						case "every refusal of every installation": {
+							const qti = withLayer(publisherText, (layer) => ({
+								...layer,
+								principals: [
+									{
+										claims: [],
+										hiddenReads: [],
+										name: "editor",
+										opens: [],
+										reads: ["nowhere"],
+										releases: [],
+										requests: [],
+										scopes: [],
+										updates: []
+									}
+								]
+							}))
+							const web = withLayer(e2e, (layer) => ({
+								...layer,
+								queries: [
+									{
+										body: {
+											arms: [
+												{
+													atoms: [{ bindings: [], source: { kind: "relation", name: "Tag" } }],
+													projection: [
+														{
+															head: {
+																kind: "term",
+																value: { atom: 0, attribute: "tag", kind: "attribute" }
+															},
+															name: "tag"
+														}
+													],
+													selection: []
+												}
+											],
+											kind: "rules"
+										},
+										cardinality: "many",
+										gates: [],
+										name: "allTags",
+										params: [],
+										premise: { kind: "none" },
+										scans: []
+									},
+									...layer.queries
+								],
+								principals: Arr.map(layer.principals, (p) => ({
+									...p,
+									reads: ["allTags", ...p.reads]
+								}))
+							}))
+							const a = yield* ask(
+								requestLine({ kind: "generate", installations: [installed(qti), installed(web)] })
+							)
+							assert.deepEqual(
+								refusedAt(a),
+								["GZ0105 Qti", "GZ0307 Web"],
+								"a check's refusal of one installation hides no planning refusal of another"
 							)
 							break
 						}
@@ -655,7 +721,10 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 					}
 					c.note(which)
 				}),
-		oracle: { kind: "specification", name: "Pipeline's checkedAll and coordinatedOf" },
+		oracle: {
+			kind: "specification",
+			name: "Pipeline's checkedStage, throughAll and coordinatedOf"
+		},
 		box: "QTI publishing Qti.items to Web's visitor and the e2e fixture importing it, through the built engine",
 		kept: [],
 		kills: []
