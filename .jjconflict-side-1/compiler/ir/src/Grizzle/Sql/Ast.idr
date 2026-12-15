@@ -1,6 +1,7 @@
 module Grizzle.Sql.Ast
 
 import Data.List
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -11,6 +12,8 @@ import Grizzle.Base.Prelude
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.List.Elem
 import Data.List1
 import Data.Fin
@@ -18,6 +21,7 @@ import Data.Vect
 import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Base.Ascii
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -25,6 +29,8 @@ import Grizzle.Base.Ascii
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.PgAxiom
@@ -34,6 +40,7 @@ import Grizzle.Name
 
 -- The NULL-free SQL grizzle emits, as data; Grizzle.Sql.Print alone turns it into text. What PostgreSQL offers that
 -- grizzle must never ask of it has no constructor: no outer join, no NULL literal, no IS [NOT] NULL or IS DISTINCT
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -47,6 +54,9 @@ import Grizzle.Name
 =======
 -- FROM, no CASE without ELSE, no grouping sets, no array subscript, no row lock, no INTERSECT or
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+-- FROM, no CASE without ELSE, no grouping sets, no array subscript, no row lock, no INTERSECT or
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- EXCEPT, and no isolation but READ COMMITTED. Identifiers are Grizzle.Name's SqlIdent, minted only by its
 -- speller. A `Nullable` expression (an ungrouped aggregate, a scalar
 -- subquery, a missing-ok setting) prints only through `ECoalesce` with a `NotNull` fallback.
@@ -58,6 +68,7 @@ import Grizzle.Name
 public export
 data BuiltinType
   = TBool | TInt2 | TInt4 | TInt8 | TFloat4 | TFloat8 | TNumeric | TMoney | TText | TBytea | TUuid | TDate | TTime
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -71,6 +82,9 @@ data BuiltinType
 =======
   | TTimestamp | TTimestamptz | TInterval | TJson | TJsonb | TXml | TTsvector | TTsquery | TInet | TCidr | TOid | TXid8
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  | TTimestamp | TTimestamptz | TInterval | TJson | TJsonb | TXml | TTsvector | TTsquery | TInet | TCidr | TOid | TXid8
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   | TTid | TPgSnapshot | TPgLsn | TInt4Range | TInt8Range | TNumRange | TDateRange | TTsRange | TTstzRange
   | TInt4Multirange | TInt8Multirange | TNumMultirange | TDateMultirange | TTsMultirange | TTstzMultirange | TRegconfig
 
@@ -92,6 +106,7 @@ builtinTypeName TTime = "time"
 builtinTypeName TTimestamp = "timestamp"
 builtinTypeName TTimestamptz = "timestamptz"
 builtinTypeName TInterval = "interval"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -104,6 +119,9 @@ builtinTypeName TJson = "json"
 =======
 builtinTypeName TJson = "json"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+builtinTypeName TJson = "json"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 builtinTypeName TJsonb = "jsonb"
 builtinTypeName TXml = "xml"
 builtinTypeName TTsvector = "tsvector"
@@ -139,6 +157,7 @@ data SqlType : Type where
   TyNamed : QualIdent -> SqlType
   TyArray : SqlType -> SqlType
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -147,6 +166,8 @@ data SqlType : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| An extension grizzle installs in the database's one extensions schema (Name.ExtensionsSchema): btree_gist, whose GiST
 ||| operator classes hold a WITHOUT OVERLAPS key's non-range equality columns (every installation's), and pgvector,
 ||| whose `vector` type a vector column or parameter is.
@@ -269,6 +290,7 @@ everyStateListed SqlNoDataFound = There (There (There (There (There (There (Ther
 0 fourteenStates : length Grizzle.Sql.Ast.allSqlStates = 14
 fourteenStates = Refl
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -276,6 +298,8 @@ fourteenStates = Refl
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ------------------------------------------------------------------------------------------------------------------------
 -- Settings: the closed list of configuration parameters grizzle sets or reads. No isolation setting can be assigned,
 -- so SERIALIZABLE and REPEATABLE READ cannot be written anywhere.
@@ -284,6 +308,7 @@ public export
 data Setting
   = SetRole | StatementTimeout | LockTimeout | ClaimsRead | ClaimsWrite | PlanAdvice
   | AlwaysStoreAdviceDetails | FeedbackWarnings | SearchPath | RowSecurity | PlanCacheMode
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -294,10 +319,13 @@ data Setting
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   | ServerVersionNum | MaxLocksPerTransaction | MaxConnections | AutovacuumWorkerSlots | MaxWorkerProcesses
   | MaxWalSenders | MaxPreparedTransactions | Jit | Geqo | GeqoThreshold | JoinCollapseLimit | FromCollapseLimit | StashName
   | TransactionIsolation | TimeZone | DateStyle | IntervalStyle | ExtraFloatDigits | DefaultTransactionReadOnly
   | TransactionReadOnly | LoadPasses
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -305,6 +333,8 @@ data Setting
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 settingName : Setting -> String
@@ -320,6 +350,7 @@ settingName SearchPath = "search_path"
 settingName RowSecurity = "row_security"
 settingName PlanCacheMode = "plan_cache_mode"
 settingName ServerVersionNum = "server_version_num"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -328,12 +359,15 @@ settingName ServerVersionNum = "server_version_num"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 settingName MaxLocksPerTransaction = "max_locks_per_transaction"
 settingName MaxConnections = "max_connections"
 settingName AutovacuumWorkerSlots = "autovacuum_worker_slots"
 settingName MaxWorkerProcesses = "max_worker_processes"
 settingName MaxWalSenders = "max_wal_senders"
 settingName MaxPreparedTransactions = "max_prepared_transactions"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -341,6 +375,8 @@ settingName MaxPreparedTransactions = "max_prepared_transactions"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 settingName Jit = "jit"
 settingName Geqo = "geqo"
 settingName GeqoThreshold = "geqo_threshold"
@@ -352,6 +388,7 @@ settingName TimeZone = "TimeZone"
 settingName DateStyle = "DateStyle"
 settingName IntervalStyle = "IntervalStyle"
 settingName ExtraFloatDigits = "extra_float_digits"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -360,10 +397,13 @@ settingName ExtraFloatDigits = "extra_float_digits"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 settingName DefaultTransactionReadOnly = "default_transaction_read_only"
 settingName TransactionReadOnly = "transaction_read_only"
 -- a load's pass count, set by its apply function for its transaction (Lower.LoadApply)
 settingName LoadPasses = "grizzle_l.passes"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -371,6 +411,8 @@ settingName LoadPasses = "grizzle_l.passes"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The settings a statement may assign (`set_config(…, true)`, `SET LOCAL`). The rest are read only.
 public export
@@ -382,6 +424,7 @@ data Assignable : Setting -> Type where
   AssignClaimsWrite : Assignable ClaimsWrite
   AssignPlanAdvice : Assignable PlanAdvice
   AssignAlwaysStoreAdviceDetails : Assignable AlwaysStoreAdviceDetails
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -394,6 +437,9 @@ data Assignable : Setting -> Type where
 =======
   AssignLoadPasses : Assignable LoadPasses
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  AssignLoadPasses : Assignable LoadPasses
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Literals: constants of the statement's own shape (a setting's name, a CHECK's pattern, the verifier's typed
@@ -404,6 +450,7 @@ public export
 hasNul : String -> Bool
 hasNul s = elem '\0' (unpack s)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -412,6 +459,8 @@ hasNul s = elem '\0' (unpack s)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A text PostgreSQL can hold: no U+0000 (a text column, a literal, a setting's value). Minted by `pgText` for a constant
 ||| (its proof by evaluation) or by `textLit`/`typedLit` for a run-time text, which refuse U+0000.
 public export
@@ -425,6 +474,7 @@ public export
 pgText : (s : String) -> {auto 0 ok : hasNul s = False} -> PgText
 pgText s = MkPgText s ok
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -432,12 +482,15 @@ pgText s = MkPgText s ok
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 data SqlLit : Type where
   LitBool : Bool -> SqlLit
   LitInt : Integer -> SqlLit
   -- an exact decimal: its sign, its digits as one natural number, and how many of them follow the point
   LitNumeric : (negative : Bool) -> (unscaled : Nat) -> (scale : Nat) -> SqlLit
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -450,12 +503,15 @@ data SqlLit : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   LitText : PgText -> SqlLit
   -- a text the compiler prints of printable ASCII alone (a pattern's ARE): no U+0000 by its type
   LitAscii : AsciiText -> SqlLit
   LitBytes : Bytes -> SqlLit
   -- PostgreSQL's input text of a type: 'text'::type
   LitTyped : SqlType -> PgText -> SqlLit
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -463,6 +519,8 @@ data SqlLit : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   -- the empty array of a type: '{}'::type[]
   LitEmptyArray : SqlType -> SqlLit
 
@@ -473,6 +531,7 @@ data TextLit = IsTextLit SqlLit | TextHasNul
 export
 textLit : String -> TextLit
 textLit s with (hasNul s) proof p
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -486,12 +545,16 @@ textLit s with (hasNul s) proof p
 =======
   _ | False = IsTextLit (LitText (MkPgText s p))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  _ | False = IsTextLit (LitText (MkPgText s p))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   _ | True = TextHasNul
 
 ||| A typed literal of a run-time input text, or the U+0000 that refuses it.
 export
 typedLit : SqlType -> String -> TextLit
 typedLit t s with (hasNul s) proof p
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -505,6 +568,9 @@ typedLit t s with (hasNul s) proof p
 =======
   _ | False = IsTextLit (LitTyped t (MkPgText s p))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  _ | False = IsTextLit (LitTyped t (MkPgText s p))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   _ | True = TextHasNul
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -546,6 +612,7 @@ data CatalogFn
   | FnTranslate | FnReplace | FnBtrim | FnSubstr | FnSha256 | FnConvertFrom | FnDecode | FnEncode
   | FnFloat8Send | FnToTsvector | FnWebsearchToTsquery | FnPlainToTsquery | FnTsRank | FnTsRankCd | FnCardinality
   | FnArrayToString | FnLowerBound | FnUpperBound | FnRangeMerge | FnIsNormalized
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -558,11 +625,14 @@ data CatalogFn
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   | FnPgSnapshotXmin | FnPgVisibleInSnapshot | FnPgCurrentSnapshot | FnPgSnapshotXmax | FnNow | FnRight
   | FnConvertTo | FnDiv | FnBoolSend | FnInt2Send | FnInt4Send | FnInt8Send | FnFloat4Send
   | FnNumericSend | FnTrimScale | FnTextSend | FnUuidSend | FnDateSend | FnTimeSend | FnTimestampSend
   | FnTimestamptzSend | FnCurrentDatabase | FnHasDatabasePrivilege | FnJsonbExtractPathText
   | FnRecordImageNe | FnNumNulls | FnReverse | FnStringToArray | FnRegexpReplace | FnInt8Xor | FnDatePart | FnTimezone
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   | FnRegexpCount | FnInt4And
@@ -573,6 +643,9 @@ data CatalogFn
 =======
   | FnRegexpCount | FnInt4And | FnIsEmpty | FnLowerInf | FnUpperInf | FnIsFinite
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  | FnRegexpCount | FnInt4And | FnIsEmpty | FnLowerInf | FnUpperInf | FnIsFinite
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 catalogFnName : CatalogFn -> String
@@ -625,6 +698,7 @@ catalogFnName FnRangeMerge = "range_merge"
 catalogFnName FnIsNormalized = "is_normalized"
 catalogFnName FnPgSnapshotXmin = "pg_snapshot_xmin"
 catalogFnName FnPgVisibleInSnapshot = "pg_visible_in_snapshot"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -640,6 +714,10 @@ catalogFnName FnPgSnapshotXmax = "pg_snapshot_xmax"
 catalogFnName FnPgCurrentSnapshot = "pg_current_snapshot"
 catalogFnName FnPgSnapshotXmax = "pg_snapshot_xmax"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+catalogFnName FnPgCurrentSnapshot = "pg_current_snapshot"
+catalogFnName FnPgSnapshotXmax = "pg_snapshot_xmax"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 catalogFnName FnNow = "now"
 catalogFnName FnRight = "right"
 catalogFnName FnConvertTo = "convert_to"
@@ -657,6 +735,7 @@ catalogFnName FnDateSend = "date_send"
 catalogFnName FnTimeSend = "time_send"
 catalogFnName FnTimestampSend = "timestamp_send"
 catalogFnName FnTimestamptzSend = "timestamptz_send"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -665,6 +744,8 @@ catalogFnName FnTimestamptzSend = "timestamptz_send"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 catalogFnName FnCurrentDatabase = "current_database"
 catalogFnName FnHasDatabasePrivilege = "has_database_privilege"
 catalogFnName FnJsonbExtractPathText = "jsonb_extract_path_text"
@@ -678,19 +759,25 @@ catalogFnName FnDatePart = "date_part"
 catalogFnName FnTimezone = "timezone"
 catalogFnName FnRegexpCount = "regexp_count"
 catalogFnName FnInt4And = "int4and"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 catalogFnName FnIsEmpty = "isempty"
 catalogFnName FnLowerInf = "lower_inf"
 catalogFnName FnUpperInf = "upper_inf"
 catalogFnName FnIsFinite = "isfinite"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| An object a statement names: the checked schema's, spelled (`Named`), or the installation's own, an object of its
 ||| root's internals schema (`Internals`). A statement over the internals alone names no `Named` object, by its form.
@@ -702,6 +789,7 @@ public export
 objIdent : ObjRef -> QualIdent
 objIdent (Named q) = q
 objIdent (Internals r o) = spellIn (InternalsSchema r) o
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -709,12 +797,15 @@ objIdent (Internals r o) = spellIn (InternalsSchema r) o
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A function a statement calls: a pg_catalog one (bare; pg_catalog is searched first) or an installed one, qualified
 ||| (grizzle's own functions, each NOT NULL on NOT NULL arguments by its definition).
 public export
 data FnRef : Type where
   Catalog : CatalogFn -> FnRef
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -732,6 +823,8 @@ data RowFn : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Installed : ObjRef -> FnRef
 
 ||| Whether a FROM subquery may read the FROM items before it (`LATERAL`). A FROM function always may (PostgreSQL reads a
@@ -766,6 +859,7 @@ srfsArityList ((f, _) :: fs) = srfArity f + srfsArityList fs
 public export
 srfsArity : List1 (SrfFn, SqlIdent) -> Nat
 srfsArity (c ::: cs) = srfsArityList (c :: cs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -773,6 +867,8 @@ srfsArity (c ::: cs) = srfsArityList (c :: cs)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The transaction's isolation: READ COMMITTED, the only one grizzle runs (architecture 1.5).
 public export
 data TxIsolation = ReadCommitted
@@ -781,6 +877,7 @@ data TxIsolation = ReadCommitted
 public export
 data DoSelectLock = DoSelectNoLock | DoSelectKeyShare
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -793,6 +890,8 @@ data AggOp = AggSum | AggMin | AggMax | AggBoolAnd | AggBoolOr | AggArray
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The row lock a lock CTE takes on each row it returns: FOR KEY SHARE or FOR SHARE, a share mode, so a lock CTE never
 ||| moves a row and two of them never wait on each other.
 public export
@@ -806,6 +905,7 @@ data AggOp = AggSum | AggAvg | AggMin | AggMax | AggBoolAnd | AggBoolOr | AggArr
 ||| Whether an aggregate reads every input value or each distinct one once (`agg(DISTINCT x)`).
 public export
 data AggQuantifier = AggAll | AggDistinct
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -813,11 +913,14 @@ data AggQuantifier = AggAll | AggDistinct
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| CTE materialization: the planner fence of an ordered lock set or a key-bound sub-problem.
 public export
 data CteMat = CteDefault | CteMaterialized
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -831,6 +934,8 @@ data RowLockClause = NoRowLock | RowLockKeyShare | RowLockShare | RowLockNoKeyUp
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A select item's label: its own, or the one PostgreSQL derives from the expression (a column's or a function's name).
 public export
 data ItemLabel = Labelled SqlIdent | DerivedLabel
@@ -840,6 +945,7 @@ public export
 data ReturningAliases = DefaultReturningAliases | CustomReturningAliases SqlIdent SqlIdent
 
 ------------------------------------------------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -931,6 +1037,8 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Clause choices that hold no expression
 
 ||| OFFSET: none, or the fence `OFFSET 0` that keeps a subquery from being pulled up.
@@ -969,20 +1077,26 @@ data ExplainAdvice = ExplainPlain | ExplainWithAdvice
 -- Expressions, queries and data-changing statements, indexed by `p`: how many positional parameters (`$1` … `$p`) the
 -- statement holding them binds. A parameter is a `Fin p`, so `$0` and a `$n` past the statement's own parameters
 -- cannot be written, and a statement with none (a PL/pgSQL statement, a CHECK, DDL) is at `p = 0`, where no `$n` exists.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Which side of a row a positioned page's rows stand on, in its order: at or after it ascending, at or before it
 ||| descending.
 public export
 data RowSide = AtOrAfter | AtOrBefore
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A subquery shares its statement's parameters.
 
 mutual
@@ -994,20 +1108,26 @@ mutual
     Holds : SqlExpr p NotNull -> Conjunct p
     ExistsIn : SelectStmt p -> Conjunct p
     NotExistsIn : SelectStmt p -> Conjunct p
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     ||| The rows whose order columns stand at or after (AtOrAfter), or at or before (AtOrBefore), the one row a subquery
     ||| finds, as one row comparison: `ROW(a, …) >= (SELECT …)`. It holds for no row where the subquery finds none (a
     ||| positioned page past its scope's last row reads nothing), so it is a conjunct of a WHERE, never a value. Plan.Rel's
     ||| positioned anchor: PostgreSQL runs the subquery once as an InitPlan and seeks its index from the row.
     AtOrPast : RowSide -> (columns : List1 (SqlExpr p NotNull)) -> SelectStmt p -> Conjunct p
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   ||| A WHERE: its conjuncts, AND-ed.
   public export
@@ -1126,6 +1246,7 @@ mutual
   data JoinKind : (p : Nat) -> Type where
     InnerJoin : SqlExpr p NotNull -> JoinKind p
     CrossJoin : JoinKind p
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1133,10 +1254,13 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   ||| A FROM item. Every table reference carries a grizzle alias unique in its statement, so each advice target is
   ||| exact.
   public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1184,6 +1308,8 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   data FromItem : (p : Nat) -> Type where
     FromTable : (table : ObjRef) -> (alias : SqlIdent) -> FromItem p
     FromCte : (cte : SqlIdent) -> (alias : SqlIdent) -> FromItem p
@@ -1268,6 +1394,7 @@ mutual
   data ReturningClause : (p : Nat) -> Type where
     NoReturning : ReturningClause p
     ReturningItems : ReturningAliases -> List1 (SelectItem p) -> ReturningClause p
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1275,10 +1402,13 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   ||| An INSERT's or DELETE's RETURNING: the rows written or removed (no OLD of an insert, no NEW of a delete, which
   ||| would be NULL).
   public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1360,6 +1490,8 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   data RowsReturning : (p : Nat) -> Type where
     NoRowsReturned : RowsReturning p
     ReturningRows : List1 (SelectItem p) -> RowsReturning p
@@ -1368,19 +1500,25 @@ mutual
   data OnConflict : (p : Nat) -> Type where
     NoConflict : OnConflict p
     ConflictNothing : ConflictTarget -> OnConflict p
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     ||| ON CONFLICT DO NOTHING with no arbiter named: any unique violation skips the row. Naming none reads no column
     ||| (an inference's columns need SELECT, PostgreSQL 19 parse_clause.c), so a role holding INSERT alone may skip:
     ||| a change table's appends (Watch.Append), whose one unique constraint is its key.
     ConflictSkip : OnConflict p
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     ConflictUpdate : ConflictTarget -> List1 (SetAssign p) -> WhereClause p -> OnConflict p
     ConflictDoSelect : ConflictTarget -> DoSelectLock -> OnConflict p
 
@@ -1434,6 +1572,7 @@ data SqlStmt : (p : Nat) -> Type where
   StmtDeallocate : (name : SqlIdent) -> SqlStmt 0
   ||| LOCK TABLE q, ... IN mode MODE [NOWAIT]: a migration's upfront locks.
   StmtLockTable : List1 QualIdent -> TableLockMode -> LockWait -> SqlStmt 0
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1441,6 +1580,8 @@ data SqlStmt : (p : Nat) -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- PostgreSQL 19's statement limits (AxStmtLimits), decided before a statement is printed
@@ -1448,6 +1589,7 @@ data SqlStmt : (p : Nat) -> Type where
 ||| Which limit a statement passed.
 public export
 data LimitViolation : Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1469,10 +1611,16 @@ data LimitViolation : Type where
   TooManyFnArgs : (found : Nat) -> (limit : Nat) -> (0 past : LtNat limit found) -> LimitViolation
   TooManyColumns : (found : Nat) -> (limit : Nat) -> (0 past : LtNat limit found) -> LimitViolation
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  TooManyParams : (found : Nat) -> (limit : Nat) -> (0 past : LtNat limit found) -> LimitViolation
+  TooManyFnArgs : (found : Nat) -> (limit : Nat) -> (0 past : LtNat limit found) -> LimitViolation
+  TooManyColumns : (found : Nat) -> (limit : Nat) -> (0 past : LtNat limit found) -> LimitViolation
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A statement within PostgreSQL 19's hard limits: its parameters fit Bind (65,535), every call takes at most 100
 ||| arguments (FUNC_MAX_ARGS), every row and select list at most 1,664 columns.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1509,6 +1657,8 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data WithinLimits : SqlStmt p -> Type where
   MkWithinLimits : (0 s : SqlStmt p) -> WithinLimits s
 
@@ -1562,6 +1712,7 @@ mutual
   wExpr : SqlExpr p n -> Walk
   wExpr (ELit _) = none
   wExpr (EParam _) = none
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1569,10 +1720,13 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   wExpr (ECol _ _) = none
   wExpr (EUnqualCol _) = none
   wExpr (EVar _) = none
   wExpr EDomainValue = none
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1594,6 +1748,8 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   wExpr ESessionUser = none
   wExpr (EExcluded _) = none
   wExpr (EFieldAccess e _) = wExpr e
@@ -1608,6 +1764,7 @@ mutual
   wExpr EAggCountStar = none
   wExpr (EAggNullable c) = wAgg c
   wExpr (EAggOfGroup c) = wAgg c
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1615,11 +1772,14 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   wExpr (ECoalesce a b) = join (wExpr a) (wExpr b)
   wExpr (ECase ((c, v) ::: ws) e) = join (join (wExpr c) (wExpr v)) (join (wPairs ws) (wExpr e))
   wExpr (ECaseSimple x ((c, v) ::: ws) e) =
     join (wExpr x) (join (join (wExpr c) (wExpr v)) (join (wPairs ws) (wExpr e)))
   wExpr (EArray _ es) = wExprs es
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1639,10 +1799,15 @@ mutual
   wExpr (ERow (f ::: fs)) = join (widths 0 (S (length fs))) (join (wExpr f) (wExprs fs))
   wExpr (EArraySubquery q) = wSelect q
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  wExpr (ERow (f ::: fs)) = join (widths 0 (S (length fs))) (join (wExpr f) (wExprs fs))
+  wExpr (EArraySubquery q) = wSelect q
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   wExpr (EEqAny a b) = join (wExpr a) (wExpr b)
   wExpr (EInList a (b ::: bs)) = join (wExpr a) (join (wExpr b) (wExprs bs))
   wExpr (EBetween a b c) = join (wExpr a) (join (wExpr b) (wExpr c))
   wExpr (EIsNfc e) = wExpr e
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1733,6 +1898,8 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   wExpr (ERunning a ps (MkOrderItem e _ ::: os)) = join (wRunning a) (join (wExprs ps) (join (wExpr e) (wOrder os)))
   wExpr (ERunningBefore a ps (MkOrderItem e _ ::: os)) = join (wRunning a) (join (wExprs ps) (join (wExpr e) (wOrder os)))
 
@@ -1771,6 +1938,7 @@ mutual
   wConj (Holds e) = wExpr e
   wConj (ExistsIn q) = wSelect q
   wConj (NotExistsIn q) = wSelect q
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -1779,6 +1947,9 @@ mutual
 =======
   wConj (AtOrPast _ (c ::: cs) q) = join (wExpr c) (join (wExprs cs) (wSelect q))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  wConj (AtOrPast _ (c ::: cs) q) = join (wExpr c) (join (wExprs cs) (wSelect q))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   public export
   wConjs : List (Conjunct p) -> Walk
@@ -1882,6 +2053,7 @@ mutual
 
   public export
   wBody : SqlBody p -> Walk
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1889,11 +2061,14 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   wBody (BodySelect q) = wSelect q
   wBody (BodyInsert q) = wInsert q
   wBody (BodyUpdate q) = wUpdate q
   wBody (BodyDelete q) = wDelete q
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1917,6 +2092,8 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   public export
   wSelect : SelectStmt p -> Walk
   wSelect (MkSelectStmt cs b os l _) = join (wCtes cs) (join (wSelectBody b) (join (wOrder os) (wLimit l)))
@@ -1937,6 +2114,7 @@ mutual
 
   public export
   wConflict : OnConflict p -> Walk
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1979,16 +2157,21 @@ wStmt : SqlStmt -> Widths
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   wConflict (ConflictUpdate t ss wh) = join (wTarget t) (join (wSets1 ss) (wWhere wh))
   wConflict NoConflict = none
   wConflict (ConflictNothing t) = wTarget t
   wConflict ConflictSkip = none
   wConflict (ConflictDoSelect t _) = wTarget t
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   public export
   wTarget : ConflictTarget -> Walk
   wTarget (ConflictCols cs) = widths 0 (listLength1 cs)
@@ -2025,6 +2208,7 @@ wStmt : SqlStmt -> Widths
 
 public export
 wStmt : SqlStmt p -> Walk
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -2032,10 +2216,13 @@ wStmt : SqlStmt p -> Walk
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 wStmt (StmtSelect q) = wSelect q
 wStmt (StmtInsert q) = wInsert q
 wStmt (StmtUpdate q) = wUpdate q
 wStmt (StmtDelete q) = wDelete q
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -2075,6 +2262,8 @@ checkWithinLimits s =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 wStmt (StmtCopyFromStdin _ cols) = widths 0 (listLength1 cols)
 wStmt (StmtPrepare _ _ b) = wBody b
 wStmt (StmtExplainExecute _ _ _) = none
@@ -2135,6 +2324,7 @@ checkWithinLimits s =
       No _ => case decEq (maxCols < columns w) True of
         Yes past => LimitsExceeded (TooManyColumns (columns w) maxCols past)
         No _ => LimitsOk (MkWithinLimits s)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -2142,3 +2332,5 @@ checkWithinLimits s =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

@@ -86,6 +86,7 @@ termColumn rel hd p (k, t) =
   case t of
     TermAttribute a => case positionIn hd a.text of
       Found (i, ty) => Accepted (ReadsItself (MkSideColumn a.text i ty))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       Missing => declinedAt at (UnknownAttribute (OfDecl rel) a.text NoNearest)
     TermPred a => case positionIn hd a.text of
@@ -93,12 +94,17 @@ termColumn rel hd p (k, t) =
       Found _ => declinedAt at (PredecessorNotNatural rel a.text)
       Missing => declinedAt at (UnknownAttribute (OfDecl rel) a.text NoNearest)
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Missing => declinedAt at (UnknownAttribute rel a.text NoNearest)
     TermPred a => case positionIn hd a.text of
       Found (i, TypeScalar ScalarNatural) => Accepted (ReadsPredecessor a.text i)
       Found _ => declinedAt at (PredecessorNotNatural rel a.text)
       Missing => declinedAt at (UnknownAttribute rel a.text NoNearest)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     TermOverlap _ => declinedAt at (NotImplemented OverlapBesidePredecessor)
 
 indexedNe : NonEmpty a -> NonEmpty (Nat, a)

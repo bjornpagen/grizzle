@@ -13,6 +13,7 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { allowanceKeys, treeFiles, verbs } from "#test/unit/dev/retired-names.dictionary.ts"
 import {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -25,6 +26,9 @@ import {
 =======
 	allowanceKeysItems,
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	allowanceKeysItems,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	retiredUsesOf,
 	staleAllowanceOf,
 	tableRetires,
@@ -53,6 +57,7 @@ import {
 const scanBudgetMillis = 2_000
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -63,10 +68,13 @@ const scanBudgetMillis = 2_000
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * No file of the tree spells a retired term outside the allowances. Every file is a case; a failing batch names its
  * file and, beside it, every hit of the whole tree, scanned again then, so a run that stops at its first failing batch
  * still reports every batch's hits (the runner may cut the box into several batches, and the 15 Dec census of 13,977
  * hits stayed hidden behind the first one's 72).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -74,6 +82,8 @@ const scanBudgetMillis = 2_000
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  */
 export const noFileSpellsARetiredTerm = property.exhaustBatched(treeFiles, {
 	box: "every file of the tree the law reads: the packages, the tests, the docs, the scripts, the compiler and the root's documents and configurations",
@@ -87,6 +97,7 @@ export const noFileSpellsARetiredTerm = property.exhaustBatched(treeFiles, {
 			Effect.gen(function* () {
 				const tree = yield* checkout
 				const uses = yield* Effect.forEach(files, ([file]) => retiredUsesOf(tree, file))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -97,11 +108,14 @@ export const noFileSpellsARetiredTerm = property.exhaustBatched(treeFiles, {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				const failing = Arr.some(uses, Arr.isReadonlyArrayNonEmpty)
 				const census = failing
 					? Arr.flatten(yield* Effect.forEach(treeFilesItems, (file) => retiredUsesOf(tree, file)))
 					: []
 				const report = `the tree's every retired term, ${census.length} in all, every batch's and not this batch's alone:\n${Arr.join(census, "\n")}`
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -109,6 +123,8 @@ export const noFileSpellsARetiredTerm = property.exhaustBatched(treeFiles, {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				return Arr.map(uses, (own) =>
 					Effect.sync(() => {
 						assert.deepEqual(own, [], report)
@@ -126,6 +142,7 @@ export const noFileSpellsARetiredTerm = property.exhaustBatched(treeFiles, {
 			file: "packages/text/src/codepoints.ts",
 			original: "/** Whether the set holds the code point: a binary search over its intervals. */",
 			replacement:
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -143,10 +160,15 @@ export const noFileSpellsARetiredTerm = property.exhaustBatched(treeFiles, {
 				"/** Whether the set holds the code point, its upkeep none: a binary search over its intervals. */",
 			why: "A comment names incremental maintenance by the retired word upkeep, where the semantic layer says delta rule."
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				"/** Whether the set holds the code point, its upkeep none: a binary search over its intervals. */",
+			why: "A comment names incremental maintenance by the retired word upkeep, where the semantic layer says delta rule."
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		}
 	]
 })
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -163,6 +185,10 @@ export const noFileSpellsARetiredTerm = property.exhaustBatched(treeFiles, {
 /** Every allowance admits a use its file still holds: a phrase of a retired term, which its file spells. A failure
  * reports every stale allowance of the table, not the first alone. */
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+/** Every allowance admits a use its file still holds: a phrase of a retired term, which its file spells. A failure
+ * reports every stale allowance of the table, not the first alone. */
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export const everyAllowanceAdmitsAUseItsFileStillHolds = property.exhaust(allowanceKeys, {
 	box: "every allowance of an ordinary use of a retired word, by its file and phrase",
 	needs: { checkout: Checkout.dir },
@@ -171,6 +197,7 @@ export const everyAllowanceAdmitsAUseItsFileStillHolds = property.exhaust(allowa
 		Effect.gen(function* () {
 			const checkout = yield* resources.checkout
 			const stale = yield* staleAllowanceOf(checkout, key)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -180,6 +207,8 @@ export const everyAllowanceAdmitsAUseItsFileStillHolds = property.exhaust(allowa
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			const census = Arr.isReadonlyArrayNonEmpty(stale)
 				? Arr.flatten(
 						yield* Effect.forEach(allowanceKeysItems, (k) => staleAllowanceOf(checkout, k))
@@ -190,6 +219,7 @@ export const everyAllowanceAdmitsAUseItsFileStillHolds = property.exhaust(allowa
 				[],
 				`every stale allowance, ${census.length} in all, not this one alone:\n${Arr.join(census, "\n")}`
 			)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -197,6 +227,8 @@ export const everyAllowanceAdmitsAUseItsFileStillHolds = property.exhaust(allowa
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		}),
 	oracle: {
 		kind: "specification",
@@ -206,6 +238,7 @@ export const everyAllowanceAdmitsAUseItsFileStillHolds = property.exhaust(allowa
 	kept: [],
 	kills: [
 		{
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -220,14 +253,19 @@ export const everyAllowanceAdmitsAUseItsFileStillHolds = property.exhaust(allowa
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			file: "scripts/land-push.sh",
 			original: '\t\t\tif [ "$(git -C "$top/$p" rev-parse --show-toplevel)" != "$top/$p" ]; then\n',
 			replacement:
 				'\t\t\tif [ "$(git -C "$top/$p" rev-parse --absolute-git-dir)" != "$top/$p" ]; then\n',
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			why: "The file drops the one use an allowance names, leaving the allowance admitting nothing."
 		}
 	]

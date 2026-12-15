@@ -30,12 +30,15 @@ encodeLeaf LProjectPath p = JString p.text
 encodeLeaf LDigest d = JString (digestHex d)
 encodeLeaf LPatternFlags f = JArray (map JString (patternFlagTexts f))
 encodeLeaf LSeparator s = JString s.text
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 encodeLeaf LPgText t = JString t.raw
 encodeLeaf LWording w = JString w.text
 encodeLeaf LPatternSource p = JString p.text
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 encodeLeaf LNameSet s = JArray (map (\n => JString n.text) s.names)
 
 ||| A set's elements, ascending by their canonical texts, an element equal to an earlier one dropped: as they are when

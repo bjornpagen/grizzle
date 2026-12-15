@@ -6,6 +6,7 @@
 |||   A write's read-backs are reads over the state after it, and its counts are not returned (CountUnused), so
 |||   nothing else of a write is seen.
 ||| - `ChangesWithin`: what the caller may change. Every change has its operation's grant: an insert's new rows lie in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -27,6 +28,8 @@ import Grizzle.Types
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 |||   the Insert view (every binding pinned to its claim by the input or a guard); a keyed change (a put, an update, a
 |||   delete) reaches the stored row its key names, so its old image holds the pins of the key's attributes
 |||   (Access.Terms.keyPins) and lies in the grant's rows when they hold every binding, and its new image holds the
@@ -45,6 +48,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Scalar.Registry
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -52,10 +56,13 @@ import Grizzle.Scalar.Registry
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -66,6 +73,8 @@ import Grizzle.Check.Schema
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
@@ -73,6 +82,7 @@ import Grizzle.Schema.Env
 import Grizzle.Schema.Names
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Schema.SetWise
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -80,6 +90,8 @@ import Grizzle.Check.Schema.SetWise
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Access.Views
 import Grizzle.Access.Terms
 
@@ -88,6 +100,7 @@ import Grizzle.Access.Terms
 ||| What a proof touches (the confinement of a program).
 public export
 data Touch : Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   TouchRead : QualName -> (cols : List String) -> Touch
@@ -101,18 +114,24 @@ data Touch : Type where
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   TouchRead : QualName -> (cols : List AttrName) -> Touch
   ||| An insert of rows of the relation: every attribute of its heading (its statement names the row whole).
   TouchInsert : QualName -> (cols : List AttrName) -> Touch
   TouchUpdate : QualName -> (cols : List AttrName) -> Touch
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   TouchDelete : QualName -> Touch
 
 ||| The caller sees only what its Read views determine. Constructed here alone.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -126,10 +145,14 @@ data ReadsWithin : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (pat
 =======
 data ReadsWithin : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+data ReadsWithin : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   MkReadsWithin : ReadsWithin vs pr pa d
 
 ||| Every change the program makes is within its operation's grant. Constructed here alone.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -143,6 +166,9 @@ data ChangesWithin : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (p
 =======
 data ChangesWithin : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+data ChangesWithin : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   MkChangesWithin : ChangesWithin vs pr pa d
 
 ||| What a proved read reports: the claim-bound relations it reads and what it touches.
@@ -152,6 +178,7 @@ record ReadReport where
   claimBoundReads : List QualName
   readTouches : List Touch
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -169,6 +196,10 @@ record ReadReport where
 ||| What Lower.Write states and the policy review lists, per write: the changes' touches (every old image is proved in
 ||| its grant's rows by its key's pins, so no old image needs a filter and no update hands a row out of view).
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| What Lower.Write states and the policy review lists, per write: the changes' touches (every old image is proved in
+||| its grant's rows by its key's pins, so no old image needs a filter and no update hands a row out of view).
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record WritePlan where
   constructor MkWritePlan
@@ -176,6 +207,7 @@ record WritePlan where
   changeTouches : List Touch
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -189,11 +221,14 @@ data WritesDecision : (0 views : PolicyViews) -> (principal : DeclPath) -> (path
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data ReadsDecision : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
   ReadsProved : (0 ok : ReadsWithin vs p pa d) -> ReadReport -> ReadsDecision vs p pa d
 
 public export
 data WritesDecision : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (path : DeclPath) -> (0 irDigest : Digest) -> Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -201,6 +236,8 @@ data WritesDecision : (0 views : (PolicyViews r)) -> (principal : DeclPath) -> (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   WritesProved : (0 sees : ReadsWithin vs p pa d) -> (0 changes : ChangesWithin vs p pa d) -> WritePlan ->
                  WritesDecision vs p pa d
 
@@ -212,6 +249,7 @@ reportOf r = MkReadReport r.claimBound (touchesOf r)
 
 ||| Proves what a read program's caller sees.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -233,10 +271,16 @@ readsWithin : (sp : RosterSpell r) -> RefinementEq r -> Site -> ViewsFor {r} vie
               Outcome (ReadsDecision views principal (programPath (ReadLogical ir)) (programDigest sp (ReadLogical ir)))
 readsWithin _ eq s v ir = mapOutcome (\r => ReadsProved MkReadsWithin (reportOf r)) (readingOf s eq v (programTerms (ReadLogical ir)))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+readsWithin : (sp : RosterSpell r) -> RefinementEq r -> Site -> ViewsFor {r} views principal -> (ir : ReadIR r) ->
+              Outcome (ReadsDecision views principal (programPath (ReadLogical ir)) (programDigest sp (ReadLogical ir)))
+readsWithin _ eq s v ir = mapOutcome (\r => ReadsProved MkReadsWithin (reportOf r)) (readingOf s eq v (programTerms (ReadLogical ir)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Changes
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -330,6 +374,8 @@ writesWithin s cs v ir =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The stored rows a keyed change reaches read in full (the row its key reaches, every attribute): a Read grant whose
 ||| rows hold them, each binding of a claim-bound grant pinned by `reached` (the pins every reached row holds,
 ||| Access.Terms.keyPins), so whether a row stands at the key, and what it holds, is a fact of the view.
@@ -358,11 +404,14 @@ readsColumns s v rel = case readGrant v rel of
   -- a write runs as its writer role, which reads no barrier view: an import is read by programs alone
   ReadThroughImport => refuse s (NoReadPolicy rel)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A set-wise check's attribute of relation `q`, which Check.Schema.SetWise holds by its author's text: the attribute it
 -- names (admission resolved each against the relation, so a text no author's name spells is an internal error).
 authoredOf : QualName -> String -> Outcome AttrName
@@ -370,6 +419,7 @@ authoredOf q t = case userName t of
   IsUserName u => Done (Authored u)
   NotUserName _ _ => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclRelation q)))))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 ||| The touch a set-wise check's locking probe makes of its parent (Plan.Catalogue's locking probe, where the parent may
@@ -423,6 +473,8 @@ insertReads s cs v r heading =
   let reads = (declName (envOf cs) r, heading) :: parents in
   mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads ++ concat locks))
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| What an insert's statements read beside the rows it writes (Plan.Catalogue): its relation whole (ON CONFLICT on its
 ||| key, and the replay probe comparing the stored row of a submitted key), and each parent's columns a probe of an
 ||| inclusion out of it reads (a native foreign key's paired columns; a set-wise check's, with the parent's
@@ -433,7 +485,10 @@ insertReads s cs v r heading =
   andThen (gatherAll parentReads (inclusionsOut cs r)) $ \parents =>
   let reads = (declName (envOf cs) r, heading) :: parents in
   mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     (allOf (map (\(q, _) => readsColumns s v q) reads))
   where
     sideReads : QualName -> SideFilter -> Outcome (List AttrName)
@@ -444,6 +499,7 @@ insertReads s cs v r heading =
     parentReads (SetWise sw) =
       andThen (gatherAll (authoredOf sw.parent . (.parentAttribute)) (neToList sw.columns)) $ \paired =>
       mapOutcome (\sel => (sw.parent, nub (paired ++ sel))) (sideReads sw.parent sw.parentRows)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 
@@ -451,17 +507,23 @@ insertReads s cs v r heading =
 ||| lock it (Plan.Catalogue's leavers' probe): the child's paired and key columns, its rows at the values the delete
 ||| removes, and the parent's rows still at them, locked (lockTouches); the child a relation the principal reads.
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| What a delete's commit-time probes read and lock beside its own relation, for each set-wise check into it whose probes
 ||| lock it (Plan.Catalogue's leavers' probe): the child's paired and key columns, its rows at the values the delete
 ||| removes; the child a relation the principal reads. The parent rows the probe locks it locks in the law's judge,
 ||| never as the writer.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 leaverTouches : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Decl (envOf cs) KRelation -> Outcome (List Touch)
 leaverTouches s cs v r = mapOutcome concat (gatherAll one (inclusionsIn cs r))
   where
     one : CheckedInclusion cs -> Outcome (List Touch)
     one (NativeInclusion _) = Done []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     one i@(SetWise sw) = case sw.probes of
       ProbeBothWays _ _ _ => case relationNamed cs sw.child of
@@ -477,13 +539,18 @@ leaverTouches s cs v r = mapOutcome concat (gatherAll one (inclusionsIn cs r))
           mapOutcome (const (TouchRead sw.child (nub (paired ++ keyCols)) :: locks)) (readsColumns s v sw.child)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     one (SetWise sw) = case sw.probes of
       ProbeBothWays _ _ _ => case relationNamed cs sw.child of
         Found c =>
           let keyCols = map (\col => Authored (columnName cs col)) (neToList (primaryKey cs c)) in
           andThen (gatherAll (authoredOf sw.child . (.childAttribute)) (neToList sw.columns)) $ \paired =>
           mapOutcome (const [TouchRead sw.child (nub (paired ++ keyCols))]) (readsColumns s v sw.child)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         Missing => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation sw.child))))
       _ => Done []
 
@@ -553,6 +620,7 @@ changeWithin s cs v c = case relationNamed cs rel of
   Missing => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
   Found r => mapOutcome fst (both (bySite r (siteOf c)) (allOf [assignmentCalls (refinementEqOf (rosterOf (envOf cs))) s (assignment c), noCascade s cs r]))
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     heading : List String
@@ -565,6 +633,10 @@ changeWithin s cs v c = case relationNamed cs rel of
     heading : List AttrName
     heading = map attributeName (attributes (targetHeading c))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    heading : List AttrName
+    heading = map attributeName (attributes (targetHeading c))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     rel : QualName
     rel = relRefName (target c)
     bySite : Decl (envOf cs) KRelation -> WriteSite -> Outcome (List Touch)
@@ -576,6 +648,7 @@ changeWithin s cs v c = case relationNamed cs rel of
     -- a put inserts its new row where its key holds none and replaces the stored row where one does: the new row in the
     -- view, the replacement an update of that row, which is read whole (ON CONFLICT DO UPDATE and its replay); an update
     -- and a delete read their relation whole too (each locates its rows by the key), so each reads every attribute
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     bySite _ (PutSite _ _ set0) = let set = map attrNameText set0 in mapOutcome (const [TouchInsert rel heading, TouchUpdate rel set, TouchRead rel heading])
@@ -591,6 +664,11 @@ changeWithin s cs v c = case relationNamed cs rel of
       (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
     bySite _ (UpdateSite _ set _) = mapOutcome (const [TouchUpdate rel set, TouchRead rel heading])
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    bySite _ (PutSite _ _ set) = mapOutcome (const [TouchInsert rel heading, TouchUpdate rel set, TouchRead rel heading])
+      (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
+    bySite _ (UpdateSite _ set _) = mapOutcome (const [TouchUpdate rel set, TouchRead rel heading])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       (allOf [updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
     bySite r (DeleteSite _ _) = mapOutcome (\(_, leavers) => [TouchDelete rel, TouchRead rel heading] ++ leavers)
       (both (allOf [deleteWithin s v rel (keyPins c), readsWhole s v rel (keyPins c)]) (leaverTouches s cs v r))
@@ -602,6 +680,7 @@ writesWithin : Site -> (cs : CheckedSchema) -> {0 views : PolicyViews (rosterOf 
 writesWithin s cs v ir =
   mapOutcome (\(r, ts) => WritesProved MkReadsWithin MkChangesWithin (MkWritePlan (reportOf r) (concat ts)))
     (both (readingOf s (refinementEqOf (rosterOf (envOf cs))) v (programTerms (WriteLogical ir))) (gatherAll (changeWithin s cs v) (writeChanges ir)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -609,3 +688,5 @@ writesWithin s cs v ir =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

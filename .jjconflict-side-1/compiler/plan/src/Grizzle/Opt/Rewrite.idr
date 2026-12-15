@@ -17,6 +17,7 @@
 ||| - no NULL: the IR holds none, so every predicate is two-valued (printed under `AxBuiltinNullity`);
 ||| - calls observable: a declared set-returning call (`AtomCall`), and a let-bound relation read by `AtomLet`, may raise,
 |||   so no rule drops, adds or repeats one's evaluation: each rule that discards a subterm, or evaluates one where the
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -33,11 +34,16 @@
 |||   original did not, holds the erased proof that it is total (`relGrade`, `RaiseSafe`, a contractum's obligation by
 |||   its rule), and declines otherwise.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+|||   original did not, holds the erased proof that it is total (`relGrade`, `RaiseSafe`, a contractum's obligation by
+|||   its rule), and declines otherwise.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 |||
 ||| Expression equality: the optimizer compares scalar terms only by `Logical.Expr.exprEq`, the one equality.
 module Grizzle.Opt.Rewrite
 
 import Grizzle.Base.Prelude
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -50,6 +56,8 @@ import Grizzle.Logical.Rel
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.List.Elem
 import Grizzle.PgAxiom
 import Grizzle.Types
@@ -59,6 +67,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Analysis.Closure
 import Grizzle.Opt.Inclusion
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -66,10 +75,13 @@ import Grizzle.Opt.Inclusion
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
 --------------------------------------------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -135,6 +147,8 @@ ruleTag : RuleId -> Bits32
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Passes and their rules
 
@@ -156,6 +170,7 @@ data PassId : Type where
 ||| obligation type live here, so the certificate type and the coverage report never depend on a rule body.
 public export
 data RuleOf : PassId -> Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| A region's selection without its conjuncts that are the literal true.
@@ -167,6 +182,10 @@ data RuleOf : PassId -> Type where
   ||| A region's selection without its conjuncts that hold in every row: the literal true, a column or a literal equated
   ||| with itself.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| A region's selection without its conjuncts that hold in every row: the literal true, a column or a literal equated
+  ||| with itself.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   SelectTrue             : RuleOf Simplify
   ||| A region one of whose conjuncts is the literal false is the empty relation of its heading.
   SelectFalse            : RuleOf Simplify
@@ -208,19 +227,25 @@ data RuleOf : PassId -> Type where
   ||| holding at the statement carries every column of L the read reads, and R's correlation with L is the
   ||| inclusion's on a key of L, R holding at most one row per L row (`Opt.Inclusion`: join elimination by inclusion).
   SemijoinByInclusion    : RuleOf Existence
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A semijoin or antijoin whose right side is itself a test of a one-atom region holding, for every left row, exactly
   ||| the left row's own row (a residual-free correlation over a key the left region holds: `OwnRow`) is a test of the
   ||| inner test's right side read at that row, the kinds composed (L ▷ (r ▷ T) = L ⋉ T').
   OwnRowTest             : RuleOf Existence
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A dependent join whose right side reads nothing of the left row is an uncorrelated join of the two.
   DecorrelateIndependent : RuleOf Decorrelation
   ||| A dependent join over a left side with no proved cap whose right side is a region is that region with the left
@@ -239,6 +264,7 @@ passRules : (p : PassId) -> List (RuleOf p)
 passRules Simplify =
   [ SelectFalse, EmptyRegion, EmptyInput, EmptyDependentJoin, EmptyArm, EmptyBinding, SelectTrue, SelectDuplicate
   , ConstantRow, LetDead, RegionFusion, OrderOfOneRow ]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 passRules Existence     = [SemijoinOverArms, SemijoinOneRow, SemijoinGate, SemijoinByInclusion]
@@ -248,6 +274,9 @@ passRules Existence     = [SemijoinOverArms, SemijoinOneRow, SemijoinGate, Semij
 =======
 passRules Existence     = [SemijoinOverArms, SemijoinOneRow, SemijoinGate, SemijoinByInclusion, OwnRowTest]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+passRules Existence     = [SemijoinOverArms, SemijoinOneRow, SemijoinGate, SemijoinByInclusion, OwnRowTest]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 passRules Decorrelation = [DecorrelateIndependent, DecorrelateLateral]
 passRules Keys          = [SelfJoinCollapse, KeyedAggregation]
 
@@ -271,6 +300,7 @@ ruleScheduled SemijoinOverArms       = Here
 ruleScheduled SemijoinOneRow         = There Here
 ruleScheduled SemijoinGate           = There (There Here)
 ruleScheduled SemijoinByInclusion    = There (There (There Here))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -279,6 +309,9 @@ ruleScheduled OwnRowTest             = There (There (There (There Here)))
 =======
 ruleScheduled OwnRowTest             = There (There (There (There Here)))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ruleScheduled OwnRowTest             = There (There (There (There Here)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ruleScheduled DecorrelateIndependent = Here
 ruleScheduled DecorrelateLateral     = There Here
 ruleScheduled SelfJoinCollapse       = Here
@@ -292,6 +325,7 @@ data RuleId : Type where
 ||| The rule's stable tag (coverage reports and logs sort by it).
 public export
 ruleTag : RuleOf p -> Bits32
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -299,6 +333,8 @@ ruleTag : RuleOf p -> Bits32
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ruleTag SelectTrue             = 0
 ruleTag SelectFalse            = 1
 ruleTag SelectDuplicate        = 2
@@ -316,6 +352,7 @@ ruleTag SemijoinOneRow         = 13
 ruleTag SemijoinOverArms       = 14
 ruleTag SemijoinGate           = 15
 ruleTag DecorrelateIndependent = 16
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -357,14 +394,19 @@ ruleTag SemijoinByInclusion    = 19
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ruleTag DecorrelateLateral     = 17
 ruleTag OrderOfOneRow          = 18
 ruleTag SemijoinByInclusion    = 19
 ruleTag OwnRowTest             = 20
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The rule a tag names, at compile time only (erased: nothing decodes a tag at run time). It exists to prove
 ||| `ruleTag` injective, so a tag reused by a new rule fails `ruleTagRoundtrip`'s clause for it.
@@ -388,6 +430,7 @@ tagRule 15 = MkRuleId SemijoinGate
 tagRule 16 = MkRuleId DecorrelateIndependent
 tagRule 17 = MkRuleId DecorrelateLateral
 tagRule 18 = MkRuleId OrderOfOneRow
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 tagRule _  = MkRuleId SemijoinByInclusion
@@ -399,6 +442,10 @@ tagRule _  = MkRuleId OwnRowTest
 tagRule 19 = MkRuleId SemijoinByInclusion
 tagRule _  = MkRuleId OwnRowTest
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+tagRule 19 = MkRuleId SemijoinByInclusion
+tagRule _  = MkRuleId OwnRowTest
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 0 ruleTagRoundtrip : (rl : RuleOf p) -> tagRule (ruleTag rl) = MkRuleId rl
 ruleTagRoundtrip SelectTrue             = Refl
@@ -421,6 +468,7 @@ ruleTagRoundtrip DecorrelateIndependent = Refl
 ruleTagRoundtrip DecorrelateLateral     = Refl
 ruleTagRoundtrip OrderOfOneRow          = Refl
 ruleTagRoundtrip SemijoinByInclusion    = Refl
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -429,6 +477,9 @@ ruleTagRoundtrip OwnRowTest             = Refl
 =======
 ruleTagRoundtrip OwnRowTest             = Refl
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ruleTagRoundtrip OwnRowTest             = Refl
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Two rules of one tag are one rule, so `Eq` and `Ord` by tag never merge two rules.
 export
@@ -447,6 +498,7 @@ Eq RuleId where
 export
 Ord RuleId where
   compare a b = compare (ruleIdTag a) (ruleIdTag b)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -454,6 +506,8 @@ Ord RuleId where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 --------------------------------------------------------------------------------------------------------------------
 -- Axiom footprints
@@ -461,6 +515,7 @@ Ord RuleId where
 ||| The PostgreSQL facts a rule's equivalence rests on beyond the IR's assumptions (the header): `AxUniqueKey` where a
 ||| rule reads a key as one row (two atoms of one key are one row, an aggregation grouped by a key has one row per
 ||| group, a set-headed right side whose head determines a key has one row per binding); `AxBuiltinNullity` where an
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -490,6 +545,8 @@ ruleAxioms DecorrelateLateral     = [AxUniqueKey]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| existence test becomes a predicate printed under NOT and OR; for join elimination by inclusion, `AxForeignKey` (an
 ||| inclusion checked at each statement) and, for one checked at commit, that a statement reads committed rows and its
 ||| transaction's earlier writes (`AxRcSingleStmtSnapshot`, `AxEarlierWritesVisible`) and that a probe's parent lock
@@ -516,6 +573,7 @@ ruleAxioms (MkRuleId DecorrelateIndependent) = []
 ruleAxioms (MkRuleId DecorrelateLateral)     = [AxUniqueKey]
 ruleAxioms (MkRuleId OrderOfOneRow)          = [AxUniqueKey]
 ruleAxioms (MkRuleId SemijoinByInclusion)    = [AxUniqueKey, AxForeignKey, AxRcSingleStmtSnapshot, AxEarlierWritesVisible, AxLocksHeldToCommit]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -524,6 +582,9 @@ ruleAxioms (MkRuleId OwnRowTest)             = [AxUniqueKey]
 =======
 ruleAxioms (MkRuleId OwnRowTest)             = [AxUniqueKey]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ruleAxioms (MkRuleId OwnRowTest)             = [AxUniqueKey]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 --------------------------------------------------------------------------------------------------------------------
 -- What may raise
@@ -727,11 +788,14 @@ data LeftFate : Rel {r} renv cenv l -> Type where
 ||| constructor names the one subterm its rule touches, so a contractum dropping a subterm that may raise is no term
 ||| (OptTest's dropRaisingBad); a rule that touches no such evaluation (a literal true, a duplicate conjunct, a constant
 ||| row, one of two reads of one row) says so by its own constructor, which no other rule can take.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The evidence that a test's one-atom region over relation X is, for every left row, exactly one row: the left
 ||| row's own row of X. Its selection is the correlation alone (no residual condition on the atom's row), every column
 ||| of the atom equated with a term of the left row (`row`, the atom's row as those terms), and the region fused into
@@ -743,29 +807,38 @@ data OwnRow : {0 r : Roster} -> (0 lc : List (Heading r)) -> (0 rh : Heading r) 
   MkOwnRow : {0 q : SomeRel r} -> {0 at : RegionAt {r} q q} -> {0 x, y : AtomAt {r} q at}
           -> (row : Proj {r} lc (attributes rh)) -> (0 same : SameRow {r} q at x y) -> OwnRow {r} lc rh
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 data RaiseSafe : {0 p : PassId} -> RuleOf p -> Rel {r} renv cenv h -> Rel renv cenv h -> Type where
   ||| The whole redex is total: nothing it evaluates may raise.
   RedexTotal       : (0 isTot : relGrade q = Total) -> RaiseSafe {r} rl q q'
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   DropsLiteralTrue : RaiseSafe {r} SelectTrue q q'
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A conjunct dropped holds in every row (Opt.Rules.Simplify.holdsAlways): the literal true, or a literal or a column
   ||| equated with itself, the column one of an atom grizzle never stores or binds a NULL in (no column is nullable, a
   ||| rows parameter refuses a NULL element, no outer join exists, and an aggregation without a grouping admits count
   ||| alone), since `x = x` over a NULL is NULL, which a filter reads as false. Evaluating it raises nothing.
   DropsAlwaysTrue  : RaiseSafe {r} SelectTrue q q'
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   DropsDuplicate   : RaiseSafe {r} SelectDuplicate q q'
   ReadsConstantRow : RaiseSafe {r} ConstantRow q q'
   CollapsesOneRow  : RaiseSafe {r} SelfJoinCollapse q q'
@@ -798,6 +871,7 @@ data RaiseSafe : {0 p : PassId} -> RuleOf p -> Rel {r} renv cenv h -> Rel renv c
                        -> (0 ev : Eliminates incs (Let bound body m))
                        -> (0 boundTot : relGrade {r} bound = Total) -> (0 bodyTot : regionTermsGrade body = Total)
                        -> RaiseSafe {r} SemijoinByInclusion (Let bound body m) (eliminated ev)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -810,6 +884,11 @@ data RaiseSafe : {0 p : PassId} -> RuleOf p -> Rel {r} renv cenv h -> Rel renv c
   OwnRowRegionTotal : {0 lc : List (Heading r)} -> {0 rh, ih : Heading r} -> {0 renv' : List (Heading r)} -> {0 inner : Rel {r} renv' lc ih}
                    -> (0 ev : OwnRow {r} lc rh) -> (0 tot : relGrade {r} inner = Total) -> RaiseSafe {r} OwnRowTest q q'
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| OwnRowTest: the inner region is the left row's own row (`OwnRow`) and total (the contractum no longer evaluates it).
+  OwnRowRegionTotal : {0 lc : List (Heading r)} -> {0 rh, ih : Heading r} -> {0 renv' : List (Heading r)} -> {0 inner : Rel {r} renv' lc ih}
+                   -> (0 ev : OwnRow {r} lc rh) -> (0 tot : relGrade {r} inner = Total) -> RaiseSafe {r} OwnRowTest q q'
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The empty relation of a heading: a region over one constant atom of no row, with the identity head (a bag
 ||| head: no row to remove).
@@ -953,6 +1032,7 @@ data LinksKept : Rel {r} renv cenv h -> Rel renv cenv h -> Type where
   EntailedLinks : (0 entailed : linksEntailed (headDigests q) (headDigests q') = True) -> LinksKept {r} q q'
   EmptiedLinks  : {0 renv, cenv : List (Heading r)} -> {0 hd : (Heading r)} -> {0 q : Rel {r} renv cenv hd}
                -> LinksKept q (emptyOf {renv} {cenv} hd)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -960,10 +1040,13 @@ data LinksKept : Rel {r} renv cenv h -> Rel renv cenv h -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 --------------------------------------------------------------------------------------------------------------------
 -- What a rule body finds
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -985,6 +1068,8 @@ contractumInjective Refl = Refl
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A rule body's answer at a term: no redex here; the contractum, which the body computed, with the proofs (erased)
 ||| of its rule's obligation at the redex and of its rows kept; or a state the builder's normal form excludes, an
 ||| internal compiler error, never a rule that silently does not apply.
@@ -1022,6 +1107,7 @@ entailing : {q : Rel {r} renv cenv h} -> (q' : Rel renv cenv h) -> (0 safe : Rai
 entailing q' safe rows with (keysEntailed (formKeys q) (formKeys q')) proof kept
   _ | True  = linked q' safe rows (EntailedKeys kept)
   _ | False = Inconsistent (MkIce InOptPasses (Rejected KeysLost WholeInstallation))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1029,3 +1115,5 @@ entailing q' safe rows with (keysEntailed (formKeys q) (formKeys q')) proof kept
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

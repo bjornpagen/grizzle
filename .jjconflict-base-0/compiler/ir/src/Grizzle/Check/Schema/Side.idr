@@ -1,5 +1,6 @@
 ||| A constraint side's selection (the side's `where`): which rows of its relation the side names. Owner N-CONSTR.
 |||
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -8,6 +9,8 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A side without `where` names every row; one with `where` names the rows where every conjunct holds, each conjunct a
 ||| row-local predicate over the side's relation (Check.Schema.TupleConstraint's rowPredicate), so a row is in the side
 ||| or not by that row alone.
@@ -17,6 +20,7 @@
 ||| a key over a selection holds only where its selection does, so it is no functional dependency of the whole relation
 ||| (Keys must state that condition; Logical.Build's keysByRelation takes only keys of every row).
 |||
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -24,12 +28,15 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Contract with Check.Schema: `checkSelection` is called for every side whose `where` holds a conjunct, after its
 ||| relation resolved and before its terms are read; an Accepted Selection rides on the side (SelectedRows) into the
 ||| constraint that holds it, and a side carrying one is never a native FOREIGN KEY side (Check.Schema routes it to
 ||| SetWise). Declined: the constraint is refused with exactly these refusals and its terms are not read.
 module Grizzle.Check.Schema.Side
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -42,11 +49,15 @@ import Data.List
 =======
 import Data.List
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Data.List
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -68,6 +79,8 @@ checkSelection _ _ at _ = declinedAt at (NotImplemented "a constraint side's sel
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Check.Schema.TupleConstraint
 
 %default total
@@ -142,6 +155,7 @@ mutual
 export
 pinnedText : Selection -> String -> Lookup String
 pinnedText s a = firstFound (\p => pinnedBy a (rowTerm p)) (neToList s.conjuncts)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -149,3 +163,5 @@ pinnedText s a = firstFound (\p => pinnedBy a (rowTerm p)) (neToList s.conjuncts
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

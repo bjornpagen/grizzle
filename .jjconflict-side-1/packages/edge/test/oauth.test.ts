@@ -52,6 +52,7 @@ type Challenge = { readonly kind: "exactly"; readonly value: string } | { readon
 /** A request to the fixture's Worker and its answer. */
 interface RequestCase {
 	readonly name: string
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -65,6 +66,9 @@ interface RequestCase {
 =======
 	readonly request: Parameters<typeof workerAnswer>[1]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	readonly request: Parameters<typeof workerAnswer>[1]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	readonly status: number
 	readonly challenge: Challenge
 	readonly body: (text: string) => boolean
@@ -334,6 +338,7 @@ export const anMcpEndpointIsAnOAuthProtectedResource = property.exhaust(
 		situations: [],
 		check: () => (value) =>
 			Effect.gen(function* () {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -347,6 +352,9 @@ export const anMcpEndpointIsAnOAuthProtectedResource = property.exhaust(
 =======
 				const answer = yield* workerAnswer(resources, value.request)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				const answer = yield* workerAnswer(resources, value.request)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				assert.equal(answer.status, value.status, `${value.name}: the status`)
 				const header = answer.headers.get("www-authenticate")
 				assert.equal(
@@ -439,6 +447,7 @@ export const anMcpEndpointIsAnOAuthProtectedResource = property.exhaust(
 	}
 )
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -447,6 +456,8 @@ export const anMcpEndpointIsAnOAuthProtectedResource = property.exhaust(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * Blueprint's MCP door as metis declares it and alphatest's staff sign-in reaches it, byte for byte: the door at /m/mcp
  * of alphatest.alpha.school, its grants issued by Clerk's instance at clerk.alphatest.alpha.school, each holding
@@ -522,6 +533,7 @@ export const blueprintsDoorAnswersItsDeclaredPaths = property.exhaust(
 	}
 )
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -529,6 +541,8 @@ export const blueprintsDoorAnswersItsDeclaredPaths = property.exhaust(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A declared resource and its authorization server, and the metadata path it names, or its refusal. */
 interface DeclarationCase {
 	readonly name: string

@@ -101,6 +101,10 @@ data Outer
   | OAgain
   | ODue
   | OClockEntry
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+=======
+  | OConflict
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   | OCommit
   | OFlowRows
   | OFlowRead
@@ -207,6 +211,10 @@ OuterTy OErrorPayload = ErrorPayloadDesc
 OuterTy OAgain = AgainDesc
 OuterTy ODue = DueDesc
 OuterTy OClockEntry = ClockEntryDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+=======
+OuterTy OConflict = ConflictDesc
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 OuterTy OCommit = CommitDesc
 OuterTy OFlowRows = FlowRowsDesc
 OuterTy OFlowRead = FlowReadDesc
@@ -313,6 +321,10 @@ OuterArms OErrorPayload = errorPayloadObj.arms
 OuterArms OAgain = againObj.arms
 OuterArms ODue = [[], [SafeInt], [Name]]
 OuterArms OClockEntry = clockEntryObj.arms
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+=======
+OuterArms OConflict = conflictObj.arms
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 OuterArms OCommit = commitObj.arms
 OuterArms OFlowRows = flowRowsObj.arms
 OuterArms OFlowRead = flowReadObj.arms
@@ -419,6 +431,10 @@ outerShape OErrorPayload = errorPayloadObj.shape
 outerShape OAgain = againObj.shape
 outerShape ODue = Sum dueArms
 outerShape OClockEntry = clockEntryObj.shape
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+=======
+outerShape OConflict = conflictObj.shape
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 outerShape OCommit = commitObj.shape
 outerShape OFlowRows = flowRowsObj.shape
 outerShape OFlowRead = flowReadObj.shape
@@ -791,6 +807,7 @@ outerSteps OExpected FZ FZ = \[a, c] => expectedArm {e = MkExpected c a}
 outerSteps OExpected FZ (FS FZ) = \[a, c] => expectedConstraint {e = MkExpected c a}
 outerSteps OOutcomeArm FZ FZ = \[n, b] => outcomeArmName {a = MkOutcomeArm n b}
 outerSteps OOutcomeArm FZ (FS FZ) = \[n, b] => outcomeArmBody {a = MkOutcomeArm n b}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 outerSteps OUpdateProgram FZ FZ = \[e, g, m, n, o, p, r, sc, c] => updateProgramExpected {u = MkUpdateProgram n m p c r e g sc o}
@@ -805,6 +822,8 @@ outerSteps OUpdateProgram FZ (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))) = \[e, g
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 outerSteps OUpdateProgram FZ FZ = \[e, g, m, n, o, p, r, c] => updateProgramExpected {u = MkUpdateProgram n m p c r e g o}
 outerSteps OUpdateProgram FZ (FS FZ) = \[e, g, m, n, o, p, r, c] => updateProgramGates {u = MkUpdateProgram n m p c r e g o}
 outerSteps OUpdateProgram FZ (FS (FS FZ)) = \[e, g, m, n, o, p, r, c] => updateProgramMode {u = MkUpdateProgram n m p c r e g o}
@@ -813,10 +832,13 @@ outerSteps OUpdateProgram FZ (FS (FS (FS (FS FZ)))) = \[e, g, m, n, o, p, r, c] 
 outerSteps OUpdateProgram FZ (FS (FS (FS (FS (FS FZ))))) = \[e, g, m, n, o, p, r, c] => updateProgramParams {u = MkUpdateProgram n m p c r e g o}
 outerSteps OUpdateProgram FZ (FS (FS (FS (FS (FS (FS FZ)))))) = \[e, g, m, n, o, p, r, c] => updateProgramReads {u = MkUpdateProgram n m p c r e g o}
 outerSteps OUpdateProgram FZ (FS (FS (FS (FS (FS (FS (FS FZ))))))) = \[e, g, m, n, o, p, r, c] => updateProgramStrata {u = MkUpdateProgram n m p c r e g o}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 outerSteps OTokenAt (FS FZ) FZ = \[c] => tokenAtClaim {c}
 outerSteps OClaimsSource FZ FZ = \[a] => sourceTokenAt {a}
 outerSteps OClaimArm FZ FZ = \[as, n] => claimArmAttributes {a = MkClaimArm n as}
@@ -934,8 +956,16 @@ outerSteps ODue (FS FZ) FZ = \[m] => dueAfterMillis {m}
 outerSteps ODue (FS (FS FZ)) FZ = \[a] => dueAtAttribute {a}
 outerSteps OClockEntry FZ FZ = \[p, r] => clockEntryParam {c = MkClockEntry p r}
 outerSteps OClockEntry FZ (FS FZ) = \[p, r] => clockEntryResolution {c = MkClockEntry p r}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 outerSteps OCommit (FS FZ) FZ = \[c, u] => commitThroughClock {c} {u}
 outerSteps OCommit (FS FZ) (FS FZ) = \[c, u] => commitThroughUpdateProgram {c} {u}
+=======
+outerSteps OConflict FZ FZ = \[a, e] => conflictArm {c = MkConflict a e}
+outerSteps OConflict FZ (FS FZ) = \[a, e] => conflictEnd {c = MkConflict a e}
+outerSteps OCommit (FS FZ) FZ = \[c, cf, u] => commitThroughClock {c} {cf} {u}
+outerSteps OCommit (FS FZ) (FS FZ) = \[c, cf, u] => commitThroughConflicts {c} {cf} {u}
+outerSteps OCommit (FS FZ) (FS (FS FZ)) = \[c, cf, u] => commitThroughUpdateProgram {c} {cf} {u}
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 outerSteps OFlowRows FZ FZ = \[p, s, t] => flowRowsParam {r = MkFlowRows p s t}
 outerSteps OFlowRows FZ (FS FZ) = \[p, s, t] => flowRowsSequence {r = MkFlowRows p s t}
 outerSteps OFlowRows FZ (FS (FS FZ)) = \[p, s, t] => flowRowsTuple {r = MkFlowRows p s t}
@@ -1152,6 +1182,7 @@ outerReach OStratum = ((OChange ** Refl), ((OLet ** Refl), ()))
 outerReach OReadBack = ((), ((), ()))
 outerReach OExpected = ((), ((), ()))
 outerReach OOutcomeArm = ((), ((), ()))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 outerReach OUpdateProgram = ((OExpected ** Refl), ((), ((), ((), ((OOutcomeArm ** Refl), ((OParam ** Refl), ((OReadBack ** Refl), ((), ((OStratum ** Refl), ())))))))))
@@ -1161,6 +1192,9 @@ outerReach OUpdateProgram = ((OExpected ** Refl), ((), ((), ((), ((OOutcomeArm *
 =======
 outerReach OUpdateProgram = ((OExpected ** Refl), ((), ((), ((), ((OOutcomeArm ** Refl), ((OParam ** Refl), ((OReadBack ** Refl), ((OStratum ** Refl), ()))))))))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+outerReach OUpdateProgram = ((OExpected ** Refl), ((), ((), ((), ((OOutcomeArm ** Refl), ((OParam ** Refl), ((OReadBack ** Refl), ((OStratum ** Refl), ()))))))))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 outerReach OTokenAt = ((), ((), ()))
 outerReach OClaimsSource = (((OTokenAt ** Refl), ()), ())
 outerReach OClaimArm = ((), ((), ()))
@@ -1198,7 +1232,12 @@ outerReach OErrorPayload = ((), ((OPayload ** Refl), ()))
 outerReach OAgain = ((), ())
 outerReach ODue = ((), (((), ()), ((), ())))
 outerReach OClockEntry = ((), ((), ()))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 outerReach OCommit = ((), ((OClockEntry ** Refl), ((), ())))
+=======
+outerReach OConflict = ((), ((), ()))
+outerReach OCommit = ((), ((OClockEntry ** Refl), ((OConflict ** Refl), ((), ()))))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 outerReach OFlowRows = ((), ((), ((), ())))
 outerReach OFlowRead = ((), ((), ((), ((OFlowRows ** Refl), ()))))
 outerReach OKeyedRow = ((), ((), ()))

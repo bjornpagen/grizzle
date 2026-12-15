@@ -1,3 +1,4 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -9,10 +10,13 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The Idris counterpart of the TypeScript fixture test/unit/schema/fixtures/qti.schema.ts, declaration for
 ||| declaration in the same vocabulary. Its description text must be byte-identical to the TypeScript writer's (the
 ||| counterparts test). TrigramCount (a count and a computed shard in a derived relation's head) waits for the
 ||| description to state a derived relation's inferred heading, on both sides.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -20,6 +24,8 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 module Counterpart.Qti
 
 import Language.Reflection
@@ -28,6 +34,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -39,11 +46,14 @@ import Grizzle.Regex.Automata
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Edsl.Macro
 import Grizzle.Edsl.Regex
 import Grizzle.Edsl.Type
 import Grizzle.Edsl.Expr
 import Grizzle.Edsl.Schema
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -56,6 +66,9 @@ import Grizzle.Edsl.Rule
 =======
 import Grizzle.Edsl.Rule
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Edsl.Rule
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Edsl.Query
 import Grizzle.Edsl.Constraint
 import Grizzle.Edsl.Write
@@ -74,6 +87,7 @@ public export
 qti : String -> QualName
 qti = MkQualName QtiName
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -123,6 +137,8 @@ StandardId = textRefinement StandardIdR Qti
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Refinement types
 
 public export
@@ -136,6 +152,7 @@ ItemId = refinement (Str.matching (regex "^i_[0-9a-z]{1,32}$"))
 public export
 StandardId : Refinement (qti "StandardId") EText
 StandardId = refinement (Str.matching (regex "^[A-Z0-9.]{1,64}$"))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -143,10 +160,13 @@ StandardId = refinement (Str.matching (regex "^[A-Z0-9.]{1,64}$"))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Relations
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -313,6 +333,8 @@ StaffH = MkHeading (qti "Staff") [MkAttribute "role" TyText] Refl
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 FeaturedH : RelHeading
 FeaturedH = MkRelHeading (qti "Featured") [MkAttr "standard" (ERefinement (qti "StandardId"))] Refl
 
@@ -405,6 +427,7 @@ Session = claims SessionH [refined UserId] fromToken
 public export
 StaffH : RelHeading
 StaffH = MkRelHeading (qti "Staff") [MkAttr "role" EText] Refl
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -412,10 +435,13 @@ StaffH = MkRelHeading (qti "Staff") [MkAttr "role" EText] Refl
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The server's attested staff role, beside the token's subject: a request with no attestation holds no Staff tuple.
 export
 Staff : Claims QtiName StaffH
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -437,6 +463,8 @@ authorReadsAlignments = readPolicy Qti Author Alignment (cols AlignmentH "item" 
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 Staff = claims StaffH [Str.bytes 32] attested
 
 export
@@ -486,6 +514,7 @@ author = principal Qti [Session, Staff] [itemsByStandard] [align] [] []
 export
 authorReadsItems : Policy QtiName
 authorReadsItems = policy author Item allTuples
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -493,10 +522,13 @@ authorReadsItems = policy author Item allTuples
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 authorAligns : Policy QtiName
 authorAligns =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -543,6 +575,8 @@ installation =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   policy author Alignment
     (tuplesWhere (\t => semijoin Item (\i => [col i "id" .= field t "item", col i "author" .= claim Session (\c => col c "sub")])))
 
@@ -570,6 +604,7 @@ installation : Installation
 installation =
   MkInstallation Qti
     [itemsByStandard, align, author, authorReadsItems, authorAligns, Web, QtiMcp]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -577,3 +612,5 @@ installation =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

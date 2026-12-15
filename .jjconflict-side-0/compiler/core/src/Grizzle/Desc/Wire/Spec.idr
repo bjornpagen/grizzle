@@ -181,6 +181,7 @@ data Leaf : Type -> Type where
   LProjectPath : Leaf ProjectPath
   ||| A SHA-256 digest: its 64 lowercase hexadecimal digits.
   LDigest : Leaf Digest
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| A built document (Ast Document): its bytes in their one padded base64 spelling (RFC 4648 section 4), well-formed
@@ -190,6 +191,8 @@ data Leaf : Type -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A pattern's flags: exactly `["u"]` or `["s","u"]`.
   LPatternFlags : Leaf PatternFlags
   ||| A split's separator: one Unicode scalar value but U+0000.

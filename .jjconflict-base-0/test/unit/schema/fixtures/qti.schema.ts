@@ -1,3 +1,4 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -60,6 +61,8 @@ export const trigrams = Qti.relationFn(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** An example schema, in the TypeScript API: a fixture of the description tests, and the TypeScript counterpart of the
  * Idris API's compiler/test/edsl/src/Counterpart/Qti.idr (test/unit/edsl/counterparts.test.ts). */
 
@@ -97,6 +100,7 @@ const Prompt = g.relation(
 	(r) => [r.id]
 )
 const trigrams = g.relationFn(
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -104,10 +108,13 @@ const trigrams = g.relationFn(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	"trigrams",
 	{ text: g.str.bytes(2000) },
 	{ trigram: g.str.bytes(12) },
 	1998,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -187,6 +194,8 @@ export const QtiMcp = Qti.mcp(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	g.sql,
 	g.immutable,
 	"select distinct unnest(show_trgm(text))"
@@ -271,6 +280,7 @@ export const QtiMcp = g.mcp(
 	"QTI items",
 	"Find QTI items by standard and align your own items.",
 	g.appsReadAndWrite,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -278,12 +288,15 @@ export const QtiMcp = g.mcp(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	[
 		g.tool(itemsByStandard, "Items by standard", g.unconfirmed, g.noView),
 		g.tool(
 			align,
 			"Align an item",
 			g.elicit("Align this item to the standard?", [
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -302,10 +315,13 @@ export const QtiMcp = g.mcp(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				g.choiceField("reason", "Reason", "Why the item is aligned", [
 					{ value: "teaches", title: "It teaches the standard" },
 					{ value: "assesses", title: "It assesses the standard" }
 				])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -313,10 +329,13 @@ export const QtiMcp = g.mcp(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			]),
 			g.noView
 		)
 	],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -329,5 +348,8 @@ export const QtiMcp = g.mcp(
 =======
 	[],
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	[],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	[]
 )

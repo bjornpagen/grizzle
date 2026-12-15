@@ -26,6 +26,7 @@ import Grizzle.Schema.Names
 
 %default total
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 rootName : IdentName
 rootName = case identName "frames" of
@@ -44,6 +45,8 @@ names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation k
 kind : QualName
 kind = MkQualName (MkSchemaName "frames") (userNameLit "Kind")
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 rootName : UserName
 rootName = case userName "frames" of
   IsUserName u => u
@@ -56,11 +59,18 @@ kindName = case userName "Kind" of
 
 ||| Every named type is the one enumeration's domain over its codes, `frames.Kind`.
 names : SqlNames
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation kindName)) (\_, _ => Missing) InStatement
 
 kind : QualName
 kind = MkQualName (MkSchemaName "frames") "Kind"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation kindName)) (\_, _ => Missing)
+
+kind : QualName
+kind = MkQualName (MkSchemaName "frames") "Kind"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The probes' roster: one enumeration, `frames.Kind`, unordered.
 R : Roster

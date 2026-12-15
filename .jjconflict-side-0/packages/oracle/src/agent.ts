@@ -117,6 +117,7 @@ server.listen(0, "127.0.0.1", () => {
  * serving two logins exports two) served through the candidate's own edge test entry (`@bjornpagen/grizzle-edge/oracle`'s
  * serveOracle, by its path in the candidate's grizzle, `grizzle`, with no MCP settings), each call's claims its
  * `x-oracle-claims` header, each login's pools the runtime's NodeDb over the database its arguments name (`<socket>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -130,6 +131,9 @@ server.listen(0, "127.0.0.1", () => {
 =======
  * <port> <database>`), each session its login's own role over the socket, by peer, each call under a deadline well past any call of a local database. It prints `listening
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ * <port> <database>`), each session its login's own role over the socket, by peer, each call under a deadline well past any call of a local database. It prints `listening
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * <login> <http> <mcp>` for each login, then `ready`, and serves until it is stopped; a module that exports no
  * endpoints fails the host before it listens. It is a test host: nothing in it is any deployment's.
  */
@@ -144,6 +148,7 @@ export const candidateHostText = (grizzle: string, modules: ReadonlyArray<string
 	)
 	return `${Arr.join(generated, "\n")}
 import { kept, serveOracle } from ${literal(`${grizzle}/packages/edge/src/oracle.ts`)}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -157,11 +162,14 @@ const connection = { host: socket, port: Number(port), database, user }
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { NodeDb } from ${literal(`${grizzle}/packages/run/src/index.ts`)}
 import { Effect } from "effect"
 
 const [socket, port, database] = process.argv.slice(2)
 const reach = { tag: "Socket", directory: socket, port: Number(port), database }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -169,6 +177,8 @@ const reach = { tag: "Socket", directory: socket, port: Number(port), database }
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const logins = [${names}].flatMap((module, index) => {
 	const served = Object.entries(module).filter(([name]) => name.endsWith("Endpoints")).map(([, value]) => value)
 	if (served.length === 0) throw new Error("oracle host: module " + index + " exports no <login>Endpoints")
@@ -176,6 +186,7 @@ const logins = [${names}].flatMap((module, index) => {
 })
 const program = Effect.gen(function* () {
 	for (const endpoints of logins) {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -197,6 +208,10 @@ const program = Effect.gen(function* () {
 		const pools = kept(NodeDb.layer({ login: endpoints.login, reach, credential: { tag: "Peer" }, host: { tag: "LongLived" }, deploymentId: "oracle" }))
 		const served = yield* serveOracle([endpoints], pools, [], {}, 0)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		const pools = kept(NodeDb.layer({ login: endpoints.login, reach, credential: { tag: "Peer" }, host: { tag: "LongLived" }, deploymentId: "oracle" }))
+		const served = yield* serveOracle([endpoints], pools, [], {}, 0)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		process.stdout.write("listening " + endpoints.login.name + " " + served.http + " " + served.mcp + "\\n")
 	}
 	process.stdout.write("ready\\n")

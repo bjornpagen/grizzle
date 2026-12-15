@@ -152,6 +152,7 @@ CREATE TYPE "__grizzle__Sets".t__2d346pwlsdgjqofjexdds3kaxubqiglxrjmipzuulj3hv33
 CREATE TYPE "__grizzle__Sets".t__63zwmwe2ihgsb5wxr5vfgsuvfn6dc3fupquenq6pqyphz4j6taqq AS ("name" text, "part" text);
 GRANT "Sets__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Sets" TO "Sets__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-base-0/compiler/lower/test/golden/load-sets/sets.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -168,18 +169,24 @@ ALTER FUNCTION "__grizzle__Sets".j__kip4r4qly3etxil4gcnqw6bs7enfu5avt3tbjavwgsic
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Sets".j__hn5ppo7whwz4in6tiztrr3zzqod7b7njvb3lhjhqbxpjdh2yqn3a(p__2 "__grizzle__Sets".t__2arkcxbieopysx45halcdrmrts6bkxf5tztbwove4z5oqwkxs2ba[]) RETURNS text[] LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[];\nBEGIN\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Sets"."Person__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."person")::text ORDER BY ROW(__v."person")::text), ''{}'') INTO __keys FROM (SELECT g__0."person" AS "person" FROM unnest($1) AS g__0("number", "person") WHERE NOT EXISTS (SELECT 1 FROM "Sets"."Person" AS g__1 WHERE g__1."id" = g__0."person") OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tRETURN __keys;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Sets".j__hn5ppo7whwz4in6tiztrr3zzqod7b7njvb3lhjhqbxpjdh2yqn3a("__grizzle__Sets".t__2arkcxbieopysx45halcdrmrts6bkxf5tztbwove4z5oqwkxs2ba[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Sets".j__hn5ppo7whwz4in6tiztrr3zzqod7b7njvb3lhjhqbxpjdh2yqn3a("__grizzle__Sets".t__2arkcxbieopysx45halcdrmrts6bkxf5tztbwove4z5oqwkxs2ba[]) TO "w__Sets__clerk";
 ALTER FUNCTION "__grizzle__Sets".j__hn5ppo7whwz4in6tiztrr3zzqod7b7njvb3lhjhqbxpjdh2yqn3a("__grizzle__Sets".t__2arkcxbieopysx45halcdrmrts6bkxf5tztbwove4z5oqwkxs2ba[]) OWNER TO "Sets__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/load-sets/sets.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Sets" FROM "Sets__internals";
 REVOKE "Sets__internals" FROM CURRENT_USER;
 GRANT "Sets__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Sets" TO "Sets__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-base-0/compiler/lower/test/golden/load-sets/sets.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -196,18 +203,24 @@ ALTER FUNCTION "__grizzle__Sets".j__nugkcam6j3yfwy74pmtdp35atx4bbxryspwf6ggzfq67
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Sets".j__hodibr2xqkssl2efkiimkknjvw75gi26uspbdfjcidzpwe5uakuq(p__4 "__grizzle__Sets".t__2d346pwlsdgjqofjexdds3kaxubqiglxrjmipzuulj3hv33uodpq[]) RETURNS text[] LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[];\nBEGIN\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Sets"."Card__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."id")::text ORDER BY ROW(__v."id")::text), ''{}'') INTO __keys FROM (SELECT g__0."id" AS "id" FROM unnest($1) AS g__0("id") WHERE NOT EXISTS (SELECT 1 FROM "Sets"."Card" AS g__1 WHERE g__1."person" = g__0."id") OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tRETURN __keys;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Sets".j__hodibr2xqkssl2efkiimkknjvw75gi26uspbdfjcidzpwe5uakuq("__grizzle__Sets".t__2d346pwlsdgjqofjexdds3kaxubqiglxrjmipzuulj3hv33uodpq[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Sets".j__hodibr2xqkssl2efkiimkknjvw75gi26uspbdfjcidzpwe5uakuq("__grizzle__Sets".t__2d346pwlsdgjqofjexdds3kaxubqiglxrjmipzuulj3hv33uodpq[]) TO "w__Sets__clerk";
 ALTER FUNCTION "__grizzle__Sets".j__hodibr2xqkssl2efkiimkknjvw75gi26uspbdfjcidzpwe5uakuq("__grizzle__Sets".t__2d346pwlsdgjqofjexdds3kaxubqiglxrjmipzuulj3hv33uodpq[]) OWNER TO "Sets__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/load-sets/sets.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Sets" FROM "Sets__internals";
 REVOKE "Sets__internals" FROM CURRENT_USER;
 GRANT "Sets__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Sets" TO "Sets__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-base-0/compiler/lower/test/golden/load-sets/sets.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -224,18 +237,24 @@ ALTER FUNCTION "__grizzle__Sets".j__vkf2xjr4h4fbplll737vzwpnic3b3onq5acmkk3hxs56
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Sets".j__nyh5mlgl3nnaiqhwbyakaqolsuu5asnxlii32od2fwu3tnheir7a(p__1 "__grizzle__Sets".t__lirc53bcm5shq2vatfvyu2kwbi3r7hlut56cxg3uob6fqaiknxba[]) RETURNS text[] LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[];\nBEGIN\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Sets"."Part__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."part")::text ORDER BY ROW(__v."part")::text), ''{}'') INTO __keys FROM (SELECT g__0."part" AS "part" FROM unnest($1) AS g__0("part") WHERE NOT EXISTS (SELECT 1 FROM "Sets"."Part" AS g__1 WHERE g__1."kind" = E''x''::text AND g__1."id" = g__0."part") OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tRETURN __keys;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Sets".j__nyh5mlgl3nnaiqhwbyakaqolsuu5asnxlii32od2fwu3tnheir7a("__grizzle__Sets".t__lirc53bcm5shq2vatfvyu2kwbi3r7hlut56cxg3uob6fqaiknxba[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Sets".j__nyh5mlgl3nnaiqhwbyakaqolsuu5asnxlii32od2fwu3tnheir7a("__grizzle__Sets".t__lirc53bcm5shq2vatfvyu2kwbi3r7hlut56cxg3uob6fqaiknxba[]) TO "w__Sets__clerk";
 ALTER FUNCTION "__grizzle__Sets".j__nyh5mlgl3nnaiqhwbyakaqolsuu5asnxlii32od2fwu3tnheir7a("__grizzle__Sets".t__lirc53bcm5shq2vatfvyu2kwbi3r7hlut56cxg3uob6fqaiknxba[]) OWNER TO "Sets__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/load-sets/sets.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Sets" FROM "Sets__internals";
 REVOKE "Sets__internals" FROM CURRENT_USER;
 GRANT "Sets__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Sets" TO "Sets__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-base-0/compiler/lower/test/golden/load-sets/sets.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -252,18 +271,24 @@ ALTER FUNCTION "__grizzle__Sets".j__osid4xqdj5oe45n7ipuh2dhoxsgzatbwvc4a3yyviu3x
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Sets".j__kp7suplza6jdbei5oxxnc5gre6q2wwraljzssovmkbmq5hj3qtlq(p__5 "__grizzle__Sets".t__63zwmwe2ihgsb5wxr5vfgsuvfn6dc3fupquenq6pqyphz4j6taqq[]) RETURNS text[] LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[];\nBEGIN\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Sets"."Part__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."name", __v."part")::text ORDER BY ROW(__v."name", __v."part")::text), ''{}'') INTO __keys FROM (SELECT g__0."name" AS "name", g__0."part" AS "part" FROM unnest($1) AS g__0("name", "part") WHERE NOT EXISTS (SELECT 1 FROM "Sets"."Part" AS g__1 WHERE g__1."id" = g__0."part" AND g__1."kind" = E''x''::text) OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tRETURN __keys;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Sets".j__kp7suplza6jdbei5oxxnc5gre6q2wwraljzssovmkbmq5hj3qtlq("__grizzle__Sets".t__63zwmwe2ihgsb5wxr5vfgsuvfn6dc3fupquenq6pqyphz4j6taqq[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Sets".j__kp7suplza6jdbei5oxxnc5gre6q2wwraljzssovmkbmq5hj3qtlq("__grizzle__Sets".t__63zwmwe2ihgsb5wxr5vfgsuvfn6dc3fupquenq6pqyphz4j6taqq[]) TO "w__Sets__clerk";
 ALTER FUNCTION "__grizzle__Sets".j__kp7suplza6jdbei5oxxnc5gre6q2wwraljzssovmkbmq5hj3qtlq("__grizzle__Sets".t__63zwmwe2ihgsb5wxr5vfgsuvfn6dc3fupquenq6pqyphz4j6taqq[]) OWNER TO "Sets__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/load-sets/sets.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Sets" FROM "Sets__internals";
 REVOKE "Sets__internals" FROM CURRENT_USER;
 GRANT "Sets__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Sets" TO "Sets__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-base-0/compiler/lower/test/golden/load-sets/sets.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -280,14 +305,19 @@ ALTER FUNCTION "__grizzle__Sets".j__stdeisgw6lzpydevya7div5pnesofhkvs3axsnyo4vx3
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Sets".j__dtpw4hh5ptdfkbjqy5go6n76tsj62rc7wcmzerwfrls4doiiieta(p__3 "__grizzle__Sets".t__5rdwmrpokolfrpghqfsildl4zewsxxpd7zfygtdancvbetx7b4la[]) RETURNS text[] LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[];\nBEGIN\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Sets"."Part__kind__name__idx") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."name")::text ORDER BY ROW(__v."name")::text), ''{}'') INTO __keys FROM (SELECT g__0."name" AS "name" FROM unnest($1) AS g__0("id", "kind", "name") JOIN "Sets"."Part" AS g__1 ON g__0."name" = g__1."name" AND NOT g__0."id" = g__1."id" WHERE g__0."kind" = E''x''::text AND g__1."kind" = E''x''::text OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tRETURN __keys;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Sets".j__dtpw4hh5ptdfkbjqy5go6n76tsj62rc7wcmzerwfrls4doiiieta("__grizzle__Sets".t__5rdwmrpokolfrpghqfsildl4zewsxxpd7zfygtdancvbetx7b4la[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Sets".j__dtpw4hh5ptdfkbjqy5go6n76tsj62rc7wcmzerwfrls4doiiieta("__grizzle__Sets".t__5rdwmrpokolfrpghqfsildl4zewsxxpd7zfygtdancvbetx7b4la[]) TO "w__Sets__clerk";
 ALTER FUNCTION "__grizzle__Sets".j__dtpw4hh5ptdfkbjqy5go6n76tsj62rc7wcmzerwfrls4doiiieta("__grizzle__Sets".t__5rdwmrpokolfrpghqfsildl4zewsxxpd7zfygtdancvbetx7b4la[]) OWNER TO "Sets__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/load-sets/sets.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Sets" FROM "Sets__internals";
 REVOKE "Sets__internals" FROM CURRENT_USER;
 GRANT USAGE ON SCHEMA "Sets" TO "Sets__internals";
@@ -304,6 +334,7 @@ GRANT USAGE ON SCHEMA "__grizzle__Sets" TO "w__Sets__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Sets" TO "r__Sets__clerk";
 GRANT "w__Sets__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Sets" TO "w__Sets__clerk";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-base-0/compiler/lower/test/golden/load-sets/sets.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -320,13 +351,18 @@ ALTER FUNCTION "__grizzle__Sets".w__67lsoplxmbgsx5xrceouzkherbvu26qdxj4psywjge6e
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Sets".w__wjyl2gjlzac5jwzcuwirt3urgix3yt6eaaheo6mevsrverw663da(p__1 "__grizzle__Sets".t__lirc53bcm5shq2vatfvyu2kwbi3r7hlut56cxg3uob6fqaiknxba[], p__2 "__grizzle__Sets".t__2arkcxbieopysx45halcdrmrts6bkxf5tztbwove4z5oqwkxs2ba[], p__3 "__grizzle__Sets".t__5rdwmrpokolfrpghqfsildl4zewsxxpd7zfygtdancvbetx7b4la[], p__4 "__grizzle__Sets".t__2d346pwlsdgjqofjexdds3kaxubqiglxrjmipzuulj3hv33uodpq[], p__5 "__grizzle__Sets".t__63zwmwe2ihgsb5wxr5vfgsuvfn6dc3fupquenq6pqyphz4j6taqq[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__2), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__2) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__3), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__3) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__4), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__4) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__5), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__5) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tFOR __lock IN SELECT __d.__id, __d.__x, count(*) OVER () AS __ns FROM (SELECT DISTINCT ON (__k.__id) __k.__id, __k.__x FROM (SELECT __l.__id AS __id, true AS __x FROM (SELECT (-3068505394615697032)::int8) AS __l(__id)) AS __k ORDER BY __k.__id, __k.__x DESC) AS __d ORDER BY __d.__id LOOP\n\t\tIF __lock.__ns + 3 > current_setting(''max_locks_per_transaction'')::int4 THEN\n\t\t\tRAISE EXCEPTION USING ERRCODE = ''GZ005'', MESSAGE = ''grizzle: the call''''s locks pass its transaction''''s share of the lock table'', DETAIL = (__lock.__ns + 3)::text;\n\t\tEND IF;\n\t\tIF __lock.__x THEN PERFORM pg_advisory_xact_lock(__lock.__id); ELSE PERFORM pg_advisory_xact_lock_shared(__lock.__id); END IF;\n\tEND LOOP;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Sets"."Badge" AS g__1 ("part") SELECT * FROM (SELECT g__0."part" AS "part" FROM unnest($1) AS g__0("part") ORDER BY g__0."part" OFFSET 0) AS q__2 ON CONFLICT ("part") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Sets"."Part" AS g__1 ("id", "kind", "name") SELECT * FROM (SELECT g__0."id" AS "id", g__0."kind" AS "kind", g__0."name" AS "name" FROM unnest($3) AS g__0("id", "kind", "name") ORDER BY g__0."id" OFFSET 0) AS q__2 ON CONFLICT ("id") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Sets"."Tag" AS g__1 ("name", "part") SELECT * FROM (SELECT g__0."name" AS "name", g__0."part" AS "part" FROM unnest($5) AS g__0("name", "part") ORDER BY g__0."part", g__0."name" OFFSET 0) AS q__2 ON CONFLICT ("part", "name") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Sets"."Card" AS g__1 ("number", "person") SELECT * FROM (SELECT g__0."number" AS "number", g__0."person" AS "person" FROM unnest($2) AS g__0("number", "person") ORDER BY g__0."person" OFFSET 0) AS q__2 ON CONFLICT ("person") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Sets"."Person" AS g__1 ("id") SELECT * FROM (SELECT g__0."id" AS "id" FROM unnest($4) AS g__0("id") ORDER BY g__0."id" OFFSET 0) AS q__2 ON CONFLICT ("id") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Sets"."Part__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."id")::text ORDER BY ROW(__v."id")::text), ''{}'') INTO __keys FROM (SELECT g__0."id" AS "id" FROM unnest($3) AS g__0("id", "kind", "name") JOIN "Sets"."Part" AS g__1 ON g__1."id" = g__0."id" AND (g__1."kind" <> g__0."kind" OR g__1."name" <> g__0."name") OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Part__pkey'', MESSAGE = E''Part__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Sets"."Card__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."person")::text ORDER BY ROW(__v."person")::text), ''{}'') INTO __keys FROM (SELECT g__0."person" AS "person" FROM unnest($2) AS g__0("number", "person") JOIN "Sets"."Card" AS g__1 ON g__1."person" = g__0."person" AND g__1."number" <> g__0."number" OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Card__pkey'', MESSAGE = E''Card__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\t__keys := "__grizzle__Sets".j__hn5ppo7whwz4in6tiztrr3zzqod7b7njvb3lhjhqbxpjdh2yqn3a($2);\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23514'', CONSTRAINT = E''cardPerson'', MESSAGE = E''cardPerson'', DETAIL = __keys::text;\n\tEND IF;\n\t__keys := "__grizzle__Sets".j__hodibr2xqkssl2efkiimkknjvw75gi26uspbdfjcidzpwe5uakuq($4);\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23514'', CONSTRAINT = E''personCarded'', MESSAGE = E''personCarded'', DETAIL = __keys::text;\n\tEND IF;\n\t__keys := "__grizzle__Sets".j__nyh5mlgl3nnaiqhwbyakaqolsuu5asnxlii32od2fwu3tnheir7a($1);\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23514'', CONSTRAINT = E''badgeOfXName'', MESSAGE = E''badgeOfXName'', DETAIL = __keys::text;\n\tEND IF;\n\t__keys := "__grizzle__Sets".j__kp7suplza6jdbei5oxxnc5gre6q2wwraljzssovmkbmq5hj3qtlq($5);\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23514'', CONSTRAINT = E''tagOfX'', MESSAGE = E''tagOfX'', DETAIL = __keys::text;\n\tEND IF;\n\t__keys := "__grizzle__Sets".j__dtpw4hh5ptdfkbjqy5go6n76tsj62rc7wcmzerwfrls4doiiieta($3);\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23514'', CONSTRAINT = E''XName__pkey'', MESSAGE = E''XName__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Sets".w__wjyl2gjlzac5jwzcuwirt3urgix3yt6eaaheo6mevsrverw663da("__grizzle__Sets".t__lirc53bcm5shq2vatfvyu2kwbi3r7hlut56cxg3uob6fqaiknxba[], "__grizzle__Sets".t__2arkcxbieopysx45halcdrmrts6bkxf5tztbwove4z5oqwkxs2ba[], "__grizzle__Sets".t__5rdwmrpokolfrpghqfsildl4zewsxxpd7zfygtdancvbetx7b4la[], "__grizzle__Sets".t__2d346pwlsdgjqofjexdds3kaxubqiglxrjmipzuulj3hv33uodpq[], "__grizzle__Sets".t__63zwmwe2ihgsb5wxr5vfgsuvfn6dc3fupquenq6pqyphz4j6taqq[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Sets".w__wjyl2gjlzac5jwzcuwirt3urgix3yt6eaaheo6mevsrverw663da("__grizzle__Sets".t__lirc53bcm5shq2vatfvyu2kwbi3r7hlut56cxg3uob6fqaiknxba[], "__grizzle__Sets".t__2arkcxbieopysx45halcdrmrts6bkxf5tztbwove4z5oqwkxs2ba[], "__grizzle__Sets".t__5rdwmrpokolfrpghqfsildl4zewsxxpd7zfygtdancvbetx7b4la[], "__grizzle__Sets".t__2d346pwlsdgjqofjexdds3kaxubqiglxrjmipzuulj3hv33uodpq[], "__grizzle__Sets".t__63zwmwe2ihgsb5wxr5vfgsuvfn6dc3fupquenq6pqyphz4j6taqq[]) TO "r__Sets__clerk";
 ALTER FUNCTION "__grizzle__Sets".w__wjyl2gjlzac5jwzcuwirt3urgix3yt6eaaheo6mevsrverw663da("__grizzle__Sets".t__lirc53bcm5shq2vatfvyu2kwbi3r7hlut56cxg3uob6fqaiknxba[], "__grizzle__Sets".t__2arkcxbieopysx45halcdrmrts6bkxf5tztbwove4z5oqwkxs2ba[], "__grizzle__Sets".t__5rdwmrpokolfrpghqfsildl4zewsxxpd7zfygtdancvbetx7b4la[], "__grizzle__Sets".t__2d346pwlsdgjqofjexdds3kaxubqiglxrjmipzuulj3hv33uodpq[], "__grizzle__Sets".t__63zwmwe2ihgsb5wxr5vfgsuvfn6dc3fupquenq6pqyphz4j6taqq[]) OWNER TO "w__Sets__clerk";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/load-sets/sets.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Sets" FROM "w__Sets__clerk";
 REVOKE "w__Sets__clerk" FROM CURRENT_USER;

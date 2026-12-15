@@ -10,6 +10,7 @@ depends = grizzle-core
 opts = "--total"
 sourcedir = "src"
 modules = Grizzle.Migrate.Auth
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -26,6 +27,10 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Migrate.Crossing
         , Grizzle.Ddl.Computed
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        , Grizzle.Migrate.Crossing
+        , Grizzle.Ddl.Computed
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         , Grizzle.Ddl.Outcomes
         , Grizzle.Migrate.Kinds
         , Grizzle.Migrate.Locks
@@ -33,6 +38,7 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Migrate.Graph
         , Grizzle.Migrate.Demand
         , Grizzle.Migrate.Gate
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -51,6 +57,8 @@ modules = Grizzle.Migrate.Auth
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         , Grizzle.Migrate.Sequence
         , Grizzle.Migrate.Sequencing
         , Grizzle.Ddl.Key
@@ -59,15 +67,19 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Ddl.Rank
         , Grizzle.Ddl.Functions
         , Grizzle.Ddl.Claims
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         , Grizzle.Ddl.Codec
         , Grizzle.Ddl.Drop
         , Grizzle.Ddl.CodecRead
         , Grizzle.Ddl.ConstraintName
         , Grizzle.Ddl.Objects
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -80,6 +92,8 @@ modules = Grizzle.Migrate.Auth
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         , Grizzle.Ddl.EnumCodes
         , Grizzle.Ddl.Alter
         , Grizzle.Ddl.Snapshot
@@ -96,6 +110,7 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Migrate.Coordinated
         , Grizzle.Migrate.Admin
         , Grizzle.Migrate.AdminFunctions
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -103,3 +118,5 @@ modules = Grizzle.Migrate.Auth
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

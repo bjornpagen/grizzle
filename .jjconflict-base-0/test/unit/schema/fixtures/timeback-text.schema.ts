@@ -97,85 +97,141 @@ const text = {
 export const ApplyNames = den.task("ApplyNames", {
 	input: pinned,
 	output: den.payload({ epoch: den.flat(g.int8), learners }),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(studentNames, () => []),
+=======
+	commit: den.commitsThrough(studentNames, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...text
 })
 export const ApplyOrgs = den.task("ApplyOrgs", {
 	input: pinned,
 	output: den.nothing,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(orgText, () => []),
+=======
+	commit: den.commitsThrough(orgText, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...text
 })
 export const ApplyCourses = den.task("ApplyCourses", {
 	input: pinned,
 	output: den.nothing,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(courseText, () => []),
+=======
+	commit: den.commitsThrough(courseText, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...text
 })
 export const ApplyComponents = den.task("ApplyComponents", {
 	input: pinned,
 	output: den.payload({ epoch: den.flat(g.int8), components }),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(componentText, () => []),
+=======
+	commit: den.commitsThrough(componentText, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...text
 })
 export const ApplyDocuments = den.task("ApplyDocuments", {
 	input: pinned,
 	output: den.nothing,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(cfText, () => []),
+=======
+	commit: den.commitsThrough(cfText, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...text
 })
 export const ApplyItems = den.task("ApplyItems", {
 	input: pinned,
 	output: den.nothing,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(cfText, () => []),
+=======
+	commit: den.commitsThrough(cfText, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...text
 })
 export const ApplyActivities = den.task("ApplyActivities", {
 	input: pinned,
 	output: den.payload({ epoch: den.flat(g.int8), pairs }),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(activityNames, () => []),
+=======
+	commit: den.commitsThrough(activityNames, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...text
 })
 export const PruneNames = den.task("PruneNames", {
 	input: pruned,
 	output: den.nothing,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(studentNames, () => []),
+=======
+	commit: den.commitsThrough(studentNames, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...text
 })
 export const PruneOrgs = den.task("PruneOrgs", {
 	input: pruned,
 	output: den.nothing,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(orgText, () => []),
+=======
+	commit: den.commitsThrough(orgText, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...text
 })
 export const PruneCourses = den.task("PruneCourses", {
 	input: pruned,
 	output: den.nothing,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(courseText, () => []),
+=======
+	commit: den.commitsThrough(courseText, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...text
 })
 export const PruneDocuments = den.task("PruneDocuments", {
 	input: pruned,
 	output: den.nothing,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(cfText, () => []),
+=======
+	commit: den.commitsThrough(cfText, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...text
 })
 export const SuppressLearners = den.task("SuppressLearners", {
 	input: den.payload({ epoch: den.flat(g.int8), learners }),
 	output: den.nothing,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(suppress, () => []),
+=======
+	commit: den.commitsThrough(suppress, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...text
 })
 export const SuppressComponents = den.task("SuppressComponents", {
 	input: den.payload({ epoch: den.flat(g.int8), components }),
 	output: den.nothing,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(suppress, () => []),
+=======
+	commit: den.commitsThrough(suppress, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...text
 })
 export const SuppressCourses = den.task("SuppressCourses", {
 	input: den.payload({ epoch: den.flat(g.int8), pairs }),
 	output: den.nothing,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(suppress, () => []),
+=======
+	commit: den.commitsThrough(suppress, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...text
 })
 

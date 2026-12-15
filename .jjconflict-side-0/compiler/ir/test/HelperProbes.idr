@@ -40,7 +40,11 @@ kindName = case userName "Kind" of
 
 ||| Every named type is the one enumeration's domain over its codes, `helpers.Kind`.
 names : SqlNames
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation kindName)) (\_, _ => Missing) InStatement
+=======
+names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation kindName)) (\_, _ => Missing)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 kind : QualName
 kind = MkQualName (MkSchemaName "helpers") "Kind"

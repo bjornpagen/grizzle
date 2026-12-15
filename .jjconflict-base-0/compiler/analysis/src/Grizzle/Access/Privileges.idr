@@ -5,6 +5,7 @@
 ||| no psql login of it reads, is refused at its node (DeadPolicy).
 |||
 ||| A derived relation read through its body is read, in SQL, as the base relations its body reads: its touch stands for
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| the body's reads (each derived relation the body reads in turn standing for its own), every attribute each reads.
@@ -16,6 +17,10 @@
 ||| the body's reads (each derived relation the body reads in turn standing for its own), every attribute each reads. A
 ||| stored one (Analysis.Storage) is read as its table: its touch is its own.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| the body's reads (each derived relation the body reads in turn standing for its own), every attribute each reads. A
+||| stored one (Analysis.Storage) is read as its table: its touch is its own.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| An imported relation is read through its barrier view, which its publisher's offer grants: no privilege here.
 module Grizzle.Access.Privileges
 
@@ -27,6 +32,7 @@ import Grizzle.Refusal
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Build
 import Grizzle.Logical.Definitions
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -35,6 +41,9 @@ import Grizzle.Analysis.Storage
 =======
 import Grizzle.Analysis.Storage
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Analysis.Storage
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Logical.Write
 import Grizzle.Schema.Names
 import Grizzle.Check.Catalogue
@@ -51,6 +60,7 @@ import Grizzle.Access.ReadWrite
 public export
 record Privileges where
   constructor MkPrivileges
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   reads : List String
@@ -60,14 +70,19 @@ record Privileges where
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   reads : List AttrName
   writerReads : List AttrName
   inserts : List AttrName
   updates : List AttrName
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   deletes : Bool
 
 noPrivileges : Privileges
@@ -160,6 +175,7 @@ derivePrivileges ls served =
   mapOutcome (MkDerivedPrivileges . foldl add emptyMap) (gatherAll expanded served)
   where
     derivedOf : QualName -> Lookup (RelationIR (schemaOf ls))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     derivedOf q = findFirst (\r => relationName r == q) (derivedRelations ls)
@@ -169,10 +185,14 @@ derivePrivileges ls served =
 =======
     derivedOf q = if isStored (storagePlanOf ls) q then Missing else findFirst (\r => relationName r == q) (derivedRelations ls)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    derivedOf q = if isStored (storagePlanOf ls) q then Missing else findFirst (\r => relationName r == q) (derivedRelations ls)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     imported : QualName -> Bool
     imported q = any (\r => case definition (schemaOf ls) r of
                         ImportedFrom _ => declName (envOf (schemaOf ls)) r == q
                         _ => False) (declarations (envOf (schemaOf ls)) KRelation)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     headingOf : QualName -> List String
@@ -188,12 +208,18 @@ derivePrivileges ls served =
     headingOf q = case findFirst (\r => relationName r == q) (relationsIR ls) of
       Found r => map attributeName (attributes (relationHeading r))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    headingOf : QualName -> List AttrName
+    headingOf q = case findFirst (\r => relationName r == q) (relationsIR ls) of
+      Found r => map attributeName (attributes (relationHeading r))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Missing => []
     -- the body's reads, every relation of the catalogue read whole by the body's own reading
     owned : QualName -> ReadGrant (SetRoster ls)
     owned q = case headingOf q of
       [] => NoRead
       _ => ReadGranted EveryRow
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     bodyReads : DeclPath -> RelationIR (schemaOf ls) -> Outcome (List (QualName, List String))
@@ -203,6 +229,9 @@ derivePrivileges ls served =
 =======
     bodyReads : DeclPath -> RelationIR (schemaOf ls) -> Outcome (List (QualName, List AttrName))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    bodyReads : DeclPath -> RelationIR (schemaOf ls) -> Outcome (List (QualName, List AttrName))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     bodyReads p r = case relDefinition r of
       Intensional body =>
         mapOutcome (\rd => mapToList rd.readColumns)
@@ -210,6 +239,7 @@ derivePrivileges ls served =
                        owned [MkSomeRel [] [] (relationHeading r) body])
       Extensional _ _ => Done []
     -- a read touch through derived relations to the base relations their bodies read
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     through : DeclPath -> Nat -> (QualName, List String) -> Outcome (List (QualName, List String))
@@ -219,6 +249,9 @@ derivePrivileges ls served =
 =======
     through : DeclPath -> Nat -> (QualName, List AttrName) -> Outcome (List (QualName, List AttrName))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    through : DeclPath -> Nat -> (QualName, List AttrName) -> Outcome (List (QualName, List AttrName))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     through _ Z (q, _) = Internal (MkIce InAccessViews (Missed (LookupDecl (MkDeclPath DeclRelation q))))
     through p (S k) (q, cs) =
       if imported q then Done [] else case derivedOf q of
@@ -264,6 +297,7 @@ deadPolicies ls d =
     psql = psqlPrincipals ls
     dead : BuiltPolicy (SetRoster ls) -> List Refusal
     -- a read of a derived relation reaches the proofs as its body (bound before they run), so its policy is live where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     -- the principal's programs touch every base relation the body reads
@@ -278,6 +312,8 @@ deadPolicies ls d =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- the principal's programs touch every base relation the body reads; a base relation's policy is live where the
     -- principal reads a stored derived relation whose definition reads it (its rows are what let the principal read
     -- the stored table whole, Ddl.Access)
@@ -293,10 +329,13 @@ deadPolicies ls d =
              [] => False
              reads => all (touchedBy d p) reads
            Missing => False
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     dead bp = case bp.origin of
       FromPolicy => if touched bp.principal bp.policyRelation || elem bp.principal psql then []
                     else [MkRefusal (InDescription bp.policyAt) (PolicyRefused bp.principal bp.policyRelation DeadPolicy)]

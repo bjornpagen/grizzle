@@ -8,6 +8,7 @@ import Data.List
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -19,6 +20,8 @@ import Grizzle.Ddl.Codec
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.PgAxiom
 import Grizzle.Json
 import Grizzle.Sql.Ast
@@ -30,6 +33,7 @@ import Grizzle.Ddl.Key
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Drop
 import Grizzle.Name
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -37,6 +41,8 @@ import Grizzle.Name
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -108,6 +114,7 @@ readKey : List JsonSegment -> Json -> StoredRead ObjKey
 readKey rp v =
   bind (exactly rp ["class", "parts"] v) (\ms =>
   bind (field rp ms "class" (lookupText classOf "an object class")) (\c =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -117,6 +124,8 @@ readKey rp v =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   bind (field rp ms "parts" (elements text)) (\ps => case keyFromParts c ps of
     Found k => StoredIs k
     Missing => refuse (AtKey "parts" :: rp) (case c of
@@ -129,6 +138,7 @@ catalog : List JsonSegment -> Json -> StoredRead CatalogName
 catalog rp v = bind (text rp v) (\t => case readCatalogName t of
   Found n => StoredIs n
   Missing => refuse rp "a name of 1 to 63 bytes, NUL-free")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -136,10 +146,13 @@ catalog rp v = bind (text rp v) (\t => case readCatalogName t of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 readPart : List JsonSegment -> Json -> StoredRead StoredPart
 readPart rp v =
   bind (exactly rp ["definition", "name"] v) (\ms =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -153,6 +166,9 @@ readPart rp v =
 =======
   bind (field rp ms "definition" text) (\d => bind (field rp ms "name" catalog) (\n => StoredIs (MkStoredPart n d))))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  bind (field rp ms "definition" text) (\d => bind (field rp ms "name" catalog) (\n => StoredIs (MkStoredPart n d))))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 readFill : List JsonSegment -> Json -> StoredRead StoredFill
 readFill rp v@(JObject ms) = case member "kind" ms of
@@ -166,6 +182,7 @@ readFill rp _ = refuse rp "an object"
 readColumn : List JsonSegment -> Json -> StoredRead StoredColumn
 readColumn rp v =
   bind (exactly rp ["fill", "name", "notNull", "type"] v) (\ms =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -176,11 +193,14 @@ readColumn rp v =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   bind (field rp ms "fill" readFill) (\f => bind (field rp ms "name" catalog) (\n =>
   bind (field rp ms "notNull" catalog) (\nn => bind (field rp ms "type" text) (\t => case (f, t) of
     (FillXact, "xid8") => StoredIs (MkStoredColumn n t nn f)
     (FillXact, _) => refuse (AtKey "type" :: rp) "xid8, a transaction column's type"
     _ => StoredIs (MkStoredColumn n t nn f))))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -188,6 +208,8 @@ readColumn rp v =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 readConstraint : List JsonSegment -> Json -> StoredRead StoredConstraint
 readConstraint rp v@(JObject ms) = case member "kind" ms of
@@ -195,6 +217,7 @@ readConstraint rp v@(JObject ms) = case member "kind" ms of
   Found (JString "check")  => plain CheckConstraint
   Found (JString "refinement") =>
     bind (exactly rp ["column", "definition", "kind", "name"] v) (\ms' =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -208,10 +231,14 @@ readConstraint rp v@(JObject ms) = case member "kind" ms of
 =======
     bind (field rp ms' "column" catalog) (\c => part ms' (RefinementConstraint c)))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    bind (field rp ms' "column" catalog) (\c => part ms' (RefinementConstraint c)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   _ => refuse (AtKey "kind" :: rp) "\"unique\", \"check\" or \"refinement\""
   where
     part : Members -> ConstraintKind -> StoredRead StoredConstraint
     part ms' k = bind (field rp ms' "definition" text) (\d =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -225,10 +252,14 @@ readConstraint rp v@(JObject ms) = case member "kind" ms of
 =======
                  bind (field rp ms' "name" catalog) (\n => StoredIs (MkStoredConstraint k (MkStoredPart n d))))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                 bind (field rp ms' "name" catalog) (\n => StoredIs (MkStoredConstraint k (MkStoredPart n d))))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     plain : ConstraintKind -> StoredRead StoredConstraint
     plain k = bind (exactly rp ["definition", "kind", "name"] v) (\ms' => part ms' k)
 readConstraint rp _ = refuse rp "an object"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -260,6 +291,8 @@ readParts rp _ = refuse rp "an object"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- An owner a kind's objects may have: its own (a kind that stands alone), or the object it is attached to.
 readOwner : (k : ObjKind) -> List JsonSegment -> Json -> StoredRead (StoredOwner k)
 readOwner k rp v@(JObject ms) = case member "kind" ms of
@@ -379,6 +412,7 @@ ofClass _ _ = Missing
 checkGrant : List JsonSegment -> StoredObject -> StoredRead StoredObject
 checkGrant rp o = case o.key of
   GrantObjKey (ConnectKey l) => case parse RoleSpace (catalogText l) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     Found (Name.LoginRole root u) =>
@@ -394,6 +428,10 @@ checkGrant rp o = case o.key of
     Found (Name.LoginRole root u) => connects (loginRoleRef root u)
     Found (Name.HubRole root) => connects (hubRoleRef root)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    Found (Name.LoginRole root u) => connects (loginRoleRef root u)
+    Found (Name.HubRole root) => connects (hubRoleRef root)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     _ => refuse (AtKey "key" :: rp) "a login role's CONNECT grant"
   GrantObjKey (UsageKey _ _) => starts "REVOKE USAGE ON SCHEMA "
   GrantObjKey (DeleteKey _ _) => starts "REVOKE DELETE ON TABLE "
@@ -407,21 +445,27 @@ checkGrant rp o = case o.key of
       else starts "DROP INDEX "
   _ => StoredIs o
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- the stored CONNECT of a login (a declared one's, or the watch hub's), as the install grants it
     connects : RoleRef LoginRole -> StoredRead StoredObject
     connects login =
       if storedOf {ev = NoBodies} (DbGrant LoginRole (GrantConnect login)) == o then StoredIs o
         else refuse rp "the database CONNECT grant and revoke for the named login"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     starts : String -> StoredRead StoredObject
     starts pre = if isPrefixOf pre o.drop then StoredIs o else refuse (AtKey "drop" :: rp) ("a drop beginning " ++ pre)
 
@@ -434,6 +478,7 @@ checkForeignKey rp o@(MkStoredObject k KForeignKey ds _ _ _ _ _ prf) =
   if any (== own) ds && length others <= 1 then StoredIs o
     else refuse (AtKey "deps" :: rp) "a foreign key's own table and at most one table it references"
 checkForeignKey _ o = StoredIs o
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -441,12 +486,15 @@ checkForeignKey _ o = StoredIs o
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Reads one stored object strictly, at the given path (the snapshot's `objects[i]`).
 export
 readStored : JsonPath -> Json -> StoredRead StoredObject
 readStored p v =
   let rp = reverse p in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -460,10 +508,14 @@ readStored p v =
 =======
   bind (exactly rp ["deps", "drop", "key", "kind", "naming", "owner", "parts", "statements"] v) (\ms =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  bind (exactly rp ["deps", "drop", "key", "kind", "naming", "owner", "parts", "statements"] v) (\ms =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   bind (field rp ms "deps" (elements readKey)) (\ds =>
   bind (field rp ms "drop" text) (\dr =>
   bind (field rp ms "key" readKey) (\k =>
   bind (field rp ms "kind" (lookupText kindOf "an object kind")) (\kd =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -475,6 +527,8 @@ readStored p v =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   bind (field rp ms "naming" readNaming) (\nm =>
   bind (field rp ms "owner" (readOwner kd)) (\ow =>
   bind (field rp ms "parts" (readParts kd)) (\ps =>
@@ -482,6 +536,7 @@ readStored p v =
   bind (nonEmpty (AtKey "statements" :: rp) "statement" ss) (\ss1 => case ofClass (kindClass kd) k of
     { Found prf => bind (checkGrant rp (MkStoredObject k kd ds ss1 dr ps ow nm prf)) (checkForeignKey rp)
     ; Missing => refuse (AtKey "key" :: rp) ("a " ++ classText (kindClass kd) ++ " key, the class of a " ++ kindText kd) }))))))))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -489,3 +544,5 @@ readStored p v =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

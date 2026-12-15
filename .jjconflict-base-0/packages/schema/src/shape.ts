@@ -2,6 +2,7 @@
  * The schema description's shape as data: every node of desc.ts, member by member, each array a set or a
  * sequence. The one statement of the format the reader checks against (wire.ts decodeInput) and the writer
  * normalizes by (wire.ts encodeInput, sortDesc), so the two cannot disagree on a member or on which arrays are sets.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -20,10 +21,16 @@
  * Written from Grizzle.Desc.Spec by grizzle-core-desc-gen (compiler/core/test): edit the spec and run
  * `grizzle-core-desc-gen write <this directory>`, never this file. The drift test fails when the two differ.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ *
+ * Written from Grizzle.Desc.Spec by grizzle-core-desc-gen (compiler/core/test): edit the spec and run
+ * `grizzle-core-desc-gen write <this directory>`, never this file. The drift test fails when the two differ.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  */
 
 import {
 	aggregateFns,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -40,12 +47,18 @@ import {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	appsModes,
 	borders,
 	cardinalities,
 	changeOps,
 	compareOps,
 	computeFns,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+=======
+	conflictEnds,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	contentions,
 	descFormat,
 	descVersion,
@@ -64,6 +77,7 @@ import {
 	spawnOfs,
 	visibilities,
 	volatilities
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -71,6 +85,8 @@ import {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 } from "#schema/desc.ts"
 
 export type Shape =
@@ -80,6 +96,7 @@ export type Shape =
 	| { readonly t: "enum"; readonly values: ReadonlyArray<string | number> }
 	| { readonly t: "record"; readonly members: Readonly<Record<string, Shape>> }
 	| { readonly t: "sum"; readonly arms: Readonly<Record<string, Readonly<Record<string, Shape>>>> }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -97,11 +114,14 @@ export type ShapeName = "type" | "expr" | "relationExpr" | "value" | "spawn"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	| { readonly t: "array"; readonly order: "set" | "seq"; readonly nonEmpty: boolean; readonly of: Shape }
 	| { readonly t: "ref"; readonly name: ShapeName }
 
 /** The knots' names: each recursive node of the description (Grizzle.Desc.Wire.Knot), its shape in `shapes`. */
 export type ShapeName = "type" | "numericPrecision" | "byteBound" | "byteContent" | "enumSubset" | "pattern" | "attribute" | "value" | "expr" | "binding" | "argument" | "rowsArgument" | "caseArm" | "source" | "relationExpr" | "rule" | "atom" | "projected" | "head" | "ordering" | "count" | "spawn" | "armSpawns"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -109,12 +129,15 @@ export type ShapeName = "type" | "numericPrecision" | "byteBound" | "byteContent
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 const str: Shape = { t: "string" }
 const int: Shape = { t: "int" }
 const bool: Shape = { t: "bool" }
 const oneOf = (values: ReadonlyArray<string | number>): Shape => ({ t: "enum", values })
 const rec = (members: Readonly<Record<string, Shape>>): Shape => ({ t: "record", members })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -131,10 +154,14 @@ const sum = (arms: Readonly<Record<string, Readonly<Record<string, Shape>>>>): S
 =======
 const sum = (arms: Readonly<Record<string, Readonly<Record<string, Shape>>>>): Shape => ({ t: "sum", arms })
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+const sum = (arms: Readonly<Record<string, Readonly<Record<string, Shape>>>>): Shape => ({ t: "sum", arms })
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const set = (of: Shape): Shape => ({ t: "array", order: "set", nonEmpty: false, of })
 const set1 = (of: Shape): Shape => ({ t: "array", order: "set", nonEmpty: true, of })
 const seq = (of: Shape): Shape => ({ t: "array", order: "seq", nonEmpty: false, of })
 const seq1 = (of: Shape): Shape => ({ t: "array", order: "seq", nonEmpty: true, of })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -221,6 +248,8 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const ref = (name: ShapeName): Shape => ({ t: "ref", name })
 
 const claimArmShape: Shape = rec({ attributes: set1(str), name: str })
@@ -330,9 +359,17 @@ const edgeShape: Shape = rec({ from: str, name: str, spawns: seq(ref("spawn")), 
 
 const clockEntryShape: Shape = rec({ param: str, resolution: oneOf(resolutions) })
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 const commitShape: Shape = sum({
 	nothing: {},
 	through: { clock: set(clockEntryShape), updateProgram: str }
+=======
+const conflictShape: Shape = rec({ arm: str, end: oneOf(conflictEnds) })
+
+const commitShape: Shape = sum({
+	nothing: {},
+	through: { clock: set(clockEntryShape), conflicts: set(conflictShape), updateProgram: str }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 })
 
 const flowTypeShape: Shape = sum({
@@ -567,6 +604,7 @@ const letShape: Shape = rec({ body: ref("relationExpr"), name: str })
 
 const stratumShape: Shape = rec({ changes: set1(changeShape), lets: seq(letShape) })
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const updateProgramShape: Shape = rec({ expected: set(expectedShape), gates: set(ref("expr")), mode: oneOf(programModes), name: str, outcome: seq(outcomeArmShape), params: set(paramShape), reads: set(readBackShape), scans: set(str), strata: seq1(stratumShape) })
@@ -576,6 +614,9 @@ const updateProgramShape: Shape = rec({ expected: set(expectedShape), gates: set
 =======
 const updateProgramShape: Shape = rec({ expected: set(expectedShape), gates: set(ref("expr")), mode: oneOf(programModes), name: str, outcome: seq(outcomeArmShape), params: set(paramShape), reads: set(readBackShape), strata: seq1(stratumShape) })
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+const updateProgramShape: Shape = rec({ expected: set(expectedShape), gates: set(ref("expr")), mode: oneOf(programModes), name: str, outcome: seq(outcomeArmShape), params: set(paramShape), reads: set(readBackShape), strata: seq1(stratumShape) })
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 const watchShape: Shape = rec({ freshnessMillis: int, name: str, query: str })
 
@@ -655,6 +696,7 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 	}),
 	pattern: rec({ flags: set(oneOf(patternFlags)), source: str }),
 	attribute: rec({ name: str, type: ref("type") }),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -662,11 +704,14 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	value: sum({
 		text: { text: str },
 		integer: { integer: str },
 		decimal: { decimal: str },
 		boolean: { boolean: bool },
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -699,11 +744,15 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 =======
 		typed: { text: str, type: ref("type") }
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		typed: { text: str, type: ref("type") }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	}),
 	expr: sum({
 		attribute: { atom: int, attribute: str },
 		outer: { attribute: str },
 		param: { name: str },
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -717,6 +766,9 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 =======
 		claim: { attribute: str, claims: str },
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		claim: { attribute: str, claims: str },
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		value: {},
 		field: { attribute: str },
 		row: { attribute: str },
@@ -725,6 +777,7 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 		element: {},
 		elementAttribute: { attribute: str },
 		transactionTime: {},
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1017,6 +1070,8 @@ export const descShape: Shape = rec({ root: str, schemas: seq1(schema) })
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		literal: { value: ref("value") },
 		compute: { args: seq(ref("expr")), fn: oneOf(computeFns) },
 		compare: { left: ref("expr"), op: oneOf(compareOps), right: ref("expr") },
@@ -1090,6 +1145,7 @@ export const descShape: Shape = rec({ root: str, schemas: seq1(schema) })
 }
 
 export const descShape: Shape = semanticDescShape
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1097,11 +1153,14 @@ export const descShape: Shape = semanticDescShape
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export const compileInputShape: Shape = rec({
 	format: oneOf([descFormat]),
 	version: oneOf([descVersion]),
 	description: descShape,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1122,4 +1181,8 @@ export const compileInputShape: Shape = rec({
 	spans: rec({ files: set(str), spans: seq(nodeSpanShape) }),
 	emit: emitMapShape
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	spans: rec({ files: set(str), spans: seq(nodeSpanShape) }),
+	emit: emitMapShape
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 })

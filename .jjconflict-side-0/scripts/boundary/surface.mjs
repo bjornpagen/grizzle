@@ -7,6 +7,7 @@ import * as E from "@bjornpagen/grizzle/edge"
 import * as R from "@bjornpagen/grizzle/run"
 
 let copyKit
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -20,6 +21,9 @@ R.kit.copy([0], [], 1, (_row, c) => {
 =======
 R.kit.copy([0], [], 1, (_row, c) => {
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+R.kit.copy([0], [], 1, (_row, c) => {
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	copyKit = c
 	return []
 })

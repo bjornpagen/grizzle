@@ -120,6 +120,7 @@ export const anUpdateProgramsLetIsReadOnceOnPostgres = property.exhaust(
 			{
 				file: "compiler/lower/test/golden/lets/lets.ddl.sql",
 				original:
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 					'INSERT INTO "Lets"."Receipt" AS g__1 ("holder", "item") SELECT $1 AS "holder", g__0."item" AS "item" FROM unnest(p__2) AS g__0("item")',
@@ -135,6 +136,11 @@ export const anUpdateProgramsLetIsReadOnceOnPostgres = property.exhaust(
 				replacement:
 					'SELECT $1 AS "holder", g__0."item" AS "item" FROM (SELECT h."item" FROM "Lets"."Holding" AS h WHERE h."holder" = $1) AS g__0("item") ORDER BY',
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					'SELECT $1 AS "holder", g__0."item" AS "item" FROM unnest(p__2) AS g__0("item") ORDER BY',
+				replacement:
+					'SELECT $1 AS "holder", g__0."item" AS "item" FROM (SELECT h."item" FROM "Lets"."Holding" AS h WHERE h."holder" = $1) AS g__0("item") ORDER BY',
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				why: "A let inlined into a change that reads it is evaluated again: a call reads the let's relation twice, and the let's value is no longer fixed at its stratum's start."
 			}
 		]

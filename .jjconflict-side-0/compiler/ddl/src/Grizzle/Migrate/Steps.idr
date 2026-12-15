@@ -72,11 +72,15 @@ stepCall root objects cat s =
     calledBy : SqlIdent -> DbObject ev -> List (WriteFunctionObj ev)
     calledBy caller (DbWriteFunction w) =
       case (writeSpec w).kind of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
         WriteFunction => if (writeSpec w).path.declName.name.userNameText == s.program.text && writeCaller w == caller then [w] else []
 =======
         WriteFunction => if (writeSpec w).path.declName.name == s.program.text && writeCaller w == caller then [w] else []
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        WriteFunction => if (writeSpec w).path.declName.name == s.program.text && writeCaller w == caller then [w] else []
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         ApplyFunction => []
     calledBy _ _ = []
 

@@ -62,7 +62,12 @@ export const blueprintPhases = (run: Run): ReadonlyArray<Phase> => {
 				"releaseAdmin",
 				"blueprint_app",
 				"standards_admin",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 				"commitRelease",
+=======
+				"LoadStandards",
+				"LoadStandards$Manifest",
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				"standardsLoader",
 				"standards"
 			])
@@ -102,7 +107,16 @@ export const blueprintPhases = (run: Run): ReadonlyArray<Phase> => {
 				const command = (args: ReadonlyArray<string>) =>
 					succeed(run, "blueprint-populate", at(blueprint), "node", ["main.ts", ...args])
 				yield* command(["load", release])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 				yield* command(["commit", release])
+=======
+				const worked = yield* command(["work"])
+				const answer = yield* answerOf(worked, "work")
+				const ends = yield* arrayOf(answer, "the drain's ends", (w) => (typeof w === "string" ? w : undefined))
+				if (Arr.join(ends, ", ") !== "ended done, ended done") {
+					return yield* fail(`den's workers ended ${Arr.join(ends, ", ")}, not the Load and the Release's finish done`)
+				}
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				const loaded = yield* tableOf(run, "blueprint-populate", blueprint, "ReleaseLoaded")
 				yield* command(["cutOver", release])
 				const activation = yield* tableOf(run, "blueprint-populate", blueprint, "ReleaseActivation")
@@ -113,7 +127,11 @@ export const blueprintPhases = (run: Run): ReadonlyArray<Phase> => {
 					`select count(*) from ${activation} a join ${loaded} l on a.loaded = l.at and a.release = l.release`
 				)
 				return rows === "1"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 					? `loadRelease ${release} as releaseAdmin, commitRelease (a load of no rows but ReleaseLoaded) as standardsLoader, cutOver ${release}: one activation of the load's at`
+=======
+					? `loadRelease ${release} as releaseAdmin (its Release root requested), den's workers as standardsLoader (Load committed through commitRelease, no rows but ReleaseLoaded, then the finish), cutOver ${release}: one activation of the load's at`
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					: yield* fail(`${rows} activations name the load's at, not one`)
 			})
 		},

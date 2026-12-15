@@ -77,11 +77,15 @@ NoLocks = NoBodies
 
 -- The installation's names under root `r`.
 names : RootName -> Codebook -> SqlNames
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book)
 =======
 names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book) InStatement
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The schema's objects, as the tuple driver builds them (TupleDdl), with no program's index demand.
 schemaOf : (0 pg : Pg19Assumed) -> Codebook -> CompileInput -> Outcome (RootName, Codebook, SchemaObjects)
@@ -320,6 +324,7 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
           d@(Done (WritesFolder _ _)) => isInfixOf "CREATE TABLE \"TimebackStored\".\"MediaFile\"" (allText d)
                                           && not (isInfixOf "CREATE SCHEMA \"TimebackStored\"" (allText d))
           _ => False)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     , ("losing MediaFile with no --drop is refused (DropNotAuthorized)", refusedWith (codeText (refusalCodeNumber (DropNotAuthorized (MkTarget (RelTarget (MkQualName (MkSchemaName "S") (userNameLit "x"))))))) lose)
     , ("losing MediaFile with its --drop drops it", isDrafted lost && isInfixOf "DROP TABLE \"TimebackStored\".\"MediaFile\"" (allText lost))
@@ -329,6 +334,11 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
     , ("losing MediaFile with its --drop drops it", isDrafted lost && isInfixOf "DROP TABLE \"TimebackStored\".\"MediaFile\"" (allText lost))
     , ("a --drop the plan never uses is refused", refusedWith (codeText (refusalCodeNumber (DropUnused (MkTarget (RelTarget (MkQualName (MkSchemaName "") "")))))) unused)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    , ("losing MediaFile with no --drop is refused (DropNotAuthorized)", refusedWith (codeText (refusalCodeNumber (DropNotAuthorized (MkTarget (RelTarget (MkQualName (MkSchemaName "") "")))))) lose)
+    , ("losing MediaFile with its --drop drops it", isDrafted lost && isInfixOf "DROP TABLE \"TimebackStored\".\"MediaFile\"" (allText lost))
+    , ("a --drop the plan never uses is refused", refusedWith (codeText (refusalCodeNumber (DropUnused (MkTarget (RelTarget (MkQualName (MkSchemaName "") "")))))) unused)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     , ("a slice without either relation still drafts", isDrafted (draftOf pg Fresh neither noAuthorization))
     , ("growing MediaFile while dropping ModulePath creates first and drops last",
         case (onlyMedia, authOf ["TimebackStored.ModulePath"]) of
@@ -428,6 +438,7 @@ installText t =
 -- slice, then one dropping it while ModulePath stays (index-drop, migrate/pg19.sh).
 pathIndex : DbObject NoLocks
 pathIndex =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-1/compiler/ddl/test/src/MigrateDraft.idr
   let layer = userNameLit "TimebackStored"
@@ -445,11 +456,16 @@ pathIndex =
     (BtreeIndex NonUniqueIndex (MkNonEmpty (KeyColumn (spell (UserColumn (identLit (userNameLit "path")))) DefaultOpClass SortAsc) []) [] Refl) AllRows)
 >>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ddl/test/src/MigrateDraft.idr
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let layer = userNameLit "TimebackStored"
       rel = userNameLit "ModulePath" in
   DbIndex (MkIndexObj (spell (ChangeTableKey layer rel)) (spellIn (UserSchema layer) (UserRelation rel))
     (BtreeIndex NonUniqueIndex (MkNonEmpty (KeyColumn (spell (UserColumn (userNameLit "path"))) DefaultOpClass SortAsc) []) [] Refl) AllRows)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 covering
 main : IO ()

@@ -30,11 +30,15 @@ str : String -> Json
 str = JString
 
 qual : QualName -> Json
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 qual q = JObject [("schema", str q.schema.schemaText), ("name", str q.name.userNameText)]
 =======
 qual q = JObject [("schema", str q.schema.schemaText), ("name", str q.name)]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+qual q = JObject [("schema", str q.schema.schemaText), ("name", str q.name)]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A set is the wire's (setJson): its elements in the order of their canonical text, each once.
 
@@ -57,11 +61,15 @@ rowsJson s rows = case rowsView rows of
   Restricted _ e hs => JObject [("kind", str "where"), ("predicate", encodeExpr e), ("claims", setJson (map (str . claimMember . heldSpec s) hs))]
 
 columnJson : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> Json
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 columnJson s c = str (identNameText (columnName s c))
 =======
 columnJson s c = str (userNameText (columnName s c))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+columnJson s c = str (userNameText (columnName s c))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 throughJson : (s : CheckedSchema) -> CheckedThrough s -> Json
 throughJson _ ClaimDirect = JObject [("kind", str "claim")]

@@ -1,6 +1,7 @@
 import { DevtoolFailure, failureFrom } from "@bjornpagen/devtools/devtool"
 import { runDevtool } from "@bjornpagen/devtools/run"
 import { Array as Arr, Console, Effect, FileSystem, Option, Path } from "effect"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -9,6 +10,9 @@ import { canonicalFault, isDescFixture } from "#scripts/dev/shared/desc-canonica
 =======
 import { canonicalFault, isDescFixture } from "#scripts/dev/shared/desc-canonical.ts"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { canonicalFault, isDescFixture } from "#scripts/dev/shared/desc-canonical.ts"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import {
 	type Embedded,
 	embeddedDescriptions,
@@ -17,6 +21,7 @@ import {
 	searchedRoots
 } from "#scripts/dev/shared/desc-embeds.ts"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /**
@@ -28,6 +33,8 @@ import {
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A file the search read: its path from the root and its text. */
 type Read = Readonly<{ file: string; text: string }>
 
@@ -39,10 +46,13 @@ type Read = Readonly<{ file: string; text: string }>
  *
  *   node scripts/dev/desc-embeds.ts            every embedded description not at the current version and every .desc
  *                                              fixture out of its canonical text; fails if any
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  *   node scripts/dev/desc-embeds.ts <version>  the files holding a description at <version>, one path a line
  *
  * A Desc bump's crossing reads the second form for the version it crosses from, so it carries every file that holds
@@ -75,6 +85,7 @@ const main = Effect.gen(function* () {
 	const read = yield* Effect.forEach(Arr.flatten(listed), (file) =>
 		fs.readFileString(path.join(root, file)).pipe(
 			Effect.mapBoth({
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				onSuccess: (text) =>
@@ -85,10 +96,14 @@ const main = Effect.gen(function* () {
 =======
 				onSuccess: (text): Read => ({ file, text }),
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				onSuccess: (text): Read => ({ file, text }),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				onFailure: failureFrom(`${file} could not be read`)
 			})
 		)
 	)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	const found = Arr.flatten(read)
@@ -102,6 +117,11 @@ const main = Effect.gen(function* () {
 		Arr.map(embeddedDescriptions(text), (e): Embedded & { file: string } => ({ file, ...e }))
 	)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	const found = Arr.flatMap(read, ({ file, text }) =>
+		Arr.map(embeddedDescriptions(text), (e): Embedded & { file: string } => ({ file, ...e }))
+	)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const [asked] = args
 	if (asked !== undefined) {
 		const at = Arr.dedupe(
@@ -115,6 +135,7 @@ const main = Effect.gen(function* () {
 	}
 	const stale = Arr.filter(found, (e) => e.version !== current)
 	yield* Effect.forEach(stale, (e) => Console.log(`${e.file}:${e.line}: v${e.version}`))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	if (Arr.isArrayNonEmpty(stale)) {
@@ -127,6 +148,8 @@ const main = Effect.gen(function* () {
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const faults = Arr.flatMap(
 		Arr.filter(read, (r: Read): boolean => isDescFixture(r.file)),
 		(r: Read) => Option.toArray(canonicalFault(r.file, r.text))
@@ -139,10 +162,13 @@ const main = Effect.gen(function* () {
 	}
 	yield* Console.log(
 		`${found.length} embedded descriptions, every one at format version ${current}; every .desc fixture its canonical text`
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	)
 	return 0
 })

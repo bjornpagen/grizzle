@@ -3,6 +3,7 @@ module Grizzle.Plan.Dml
 
 import Data.List
 import Data.List1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -15,12 +16,16 @@ import Data.List.Elem
 =======
 import Data.List.Elem
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Data.List.Elem
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Analysis.Index
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -39,6 +44,8 @@ data InsertConflict = RefuseConflict | SkipConflict (List1 SqlIdent)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
 import Grizzle.Analysis.Bounds
@@ -90,6 +97,7 @@ data ProbeAnswers : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Type where
   ArrivingRows : (key : List1 SqlIdent) -> ProbeAnswers ip
   ChildrenAt : (child : QualIdent) -> (childIndex : Index s) -> (childIndexIdent : QualIdent) -> (0 member : Elem childIndex ip.indexes)
             -> (pairs : List1 (SqlIdent, SqlIdent)) -> (key : List1 SqlIdent) -> ProbeAnswers ip
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -126,6 +134,9 @@ data DmlShape : Type where
 =======
 
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The data-changing statement a planned query feeds. An INSERT reads the planned query as the fenced subquery
 ||| `SELECT * FROM (... OFFSET 0) AS q_<source>` (pg_plan_advice has no item for ModifyTable, so its target is not
 ||| planned; PostgreSQL plans a source it cannot pull up, an ordered one among them, as a subplan of its own, so the source
@@ -136,6 +147,7 @@ data DmlShape : Type where
 ||| kernel's `__cnt + __w`), checked at that join. An INSERT returns `returning`, the target's columns by their names.
 ||| A shape that changes a table states no name of its own: its printer takes every one from the statement's supply
 ||| (Names), the appends' last. An INSERT's SELECT takes the shape its caller states
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c:compiler/plan/src/Grizzle/Plan/Dml.idr
@@ -143,6 +155,8 @@ data DmlShape : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| over its items (`order`: an order over the written columns' terms, Project.SelectShape).
 public export
 data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> Type where
@@ -170,11 +184,14 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
     (owner : QualIdent) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
     (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (ends : List1 OwnerEnd) ->
     (direction : AdvanceDirection) -> DmlShape ip ar
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A hierarchy's parents its insert's new members name, each advanced to past its greatest new member's position (one
   ||| keyed update of its count, after the insert, so a parent the insert itself writes stands): the count is the greater
   ||| of its own and that position plus one, so a replayed member advances nothing.
@@ -182,10 +199,13 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
     (owner : QualIdent) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
     (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (position : SqlIdent) ->
     (count : SqlIdent) -> DmlShape ip ar
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| The new members of no owner, or whose positions do not continue their owner's count (each owner's n new members at
   ||| count, …, count + n - 1), by the member's key: a check refusing the call on any row, so the sequence's own inclusion
   ||| needs no probe of its own.
@@ -196,6 +216,7 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
   ||| A stored relation's maintenance called over the keys a write's change reaches (Plan.Catalogue's CallReady): the
   ||| planned keys as the materialized CTE q_s, gathered into one array a key attribute, each in the key's order (so
   ||| the arrays' k-th elements are one key), the function called once over them (the empty arrays where none):
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   |||   WITH q_s AS MATERIALIZED (<reached keys>) SELECT fn(coalesce(array_agg(r.k1 ORDER BY r.k1, …), '{}'), …) FROM q_s AS r
   DmlMaintainCall : (fn : ObjRef) -> (callOccurrence : OccId) -> (keys : List1 (SqlIdent, SqlType)) -> DmlShape ip ar
@@ -204,6 +225,10 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
   ||| `whole` the places of the relation's groups the call reaches whole (an int4 array, empty where it reaches keys).
   DmlMaintainCall : (fn : ObjRef) -> (callOccurrence : OccId) -> (keys : List1 (SqlIdent, SqlType)) -> (whole : List Nat) -> DmlShape ip ar
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  |||   WITH q_s AS MATERIALIZED (<reached keys>) SELECT fn(coalesce(array_agg(r.k1 ORDER BY r.k1, …), '{}'), …) FROM q_s AS r
+  DmlMaintainCall : (fn : ObjRef) -> (callOccurrence : OccId) -> (keys : List1 (SqlIdent, SqlType)) -> DmlShape ip ar
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A commit-time probe of a set-wise inclusion whose parent may lose rows (Plan.Catalogue's planProbe of a
   ||| LockingProbe): its planned rows q_s (the arriving child rows, or the parent values a write removed), the parent
   ||| rows holding their paired values locked in the parent's key order by a lock entry (Sql.Ast's MkLockCte, `share`
@@ -220,6 +245,7 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
     (0 member : Elem pairIndex ip.indexes) -> (pairs : List1 (SqlIdent, SqlIdent)) -> (parentKey : List1 SqlIdent) ->
     (share : SharedRowLock) -> (answers : ProbeAnswers ip) -> DmlShape ip ar
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -227,10 +253,13 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Data-changing statements.
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -241,6 +270,8 @@ data DmlProjection = DmlProjected SqlStmt Advice | DmlFailed ProjectionFault
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| That a statement's advice is the advice of the plan it was printed from: minted only by this module's projections
 ||| (projectSelect, projectDml), which print the statement and its advice from one plan, so no module pairs a statement
 ||| with advice of its own making, or with none (bug class B10). Erased wherever it is held.
@@ -267,6 +298,7 @@ projectSelect : (StatementSpelling r) ar -> SelectShape ar -> PlanEntry {r} ip h
 projectSelect st shape e = case projectPlan st shape e of
   Projected s a => Right (MkPrintedSelect s a FromItsPlan)
   ProjectionFailed why => Left why
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -274,10 +306,13 @@ projectSelect st shape e = case projectPlan st shape e of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The target and fenced source of an UPDATE or DELETE, joined on the key: the WHERE (key equalities, then the
 ||| lowering's guard) and the outermost problem's advice (the source drives, the target is the plain nested loop's inner
 ||| side, sought by its key index).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -295,12 +330,17 @@ keyedJoin : {0 ar : Nat} -> OccId -> PlanName -> QualIdent -> List1 (SqlIdent, S
 keyedJoin : {0 ar : Nat} -> OccId -> PlanName -> QualIdent -> List1 (SqlIdent, SqlIdent) -> List (SqlExpr ar NotNull) ->
             ((DmlWhere ar), List AdviceItem)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+keyedJoin : {0 ar : Nat} -> OccId -> PlanName -> QualIdent -> List1 (SqlIdent, SqlIdent) -> List (SqlExpr ar NotNull) ->
+            ((DmlWhere ar), List AdviceItem)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 keyedJoin targetOcc sourceName keyIndexIdent key guard =
   let ta = aliasIdent targetOcc
       sa = fenceIdent sourceName
       eqs = map (\ks => EBinOp OpEq (ECol ta (fst ks)) (ECol sa (snd ks))) (forget key)
       tgt = MkAdviceTarget ta Outermost
       src = MkAdviceTarget sa Outermost
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -314,12 +354,16 @@ keyedJoin targetOcc sourceName keyIndexIdent key guard =
 =======
    in ( dmlHolds (conj (eqs ++ guard))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+   in ( dmlHolds (conj (eqs ++ guard))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       , [ JoinOrder (OrderRel src ::: [OrderRel tgt])
         , JoinMethodItem NestedLoopPlainTag (InnerRel tgt)
         , IndexScanItem tgt keyIndexIdent
         , NoGatherItem src
         , NoGatherItem tgt ] )
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -328,6 +372,8 @@ keyedJoin targetOcc sourceName keyIndexIdent key guard =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- An owner end's aggregate's label in the grouped source: its index.
 aggLabel : Nat -> SqlIdent
 aggLabel i = spell (FenceColumn (cast i))
@@ -427,6 +473,7 @@ appendProjection st keyIdent group pr sets aggsOver owner printed =
                                              [FromCte qs rg] NoWhere (map (\(m, _) => ECol rg m) (forget group)) NoHaving))
                 (map (\(_, k) => MkOrderItem (EUnqualCol k) SortAsc) (forget group)) NoLimit NoOffset
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c:.jjconflict-side-0/compiler/plan/src/Grizzle/Plan/Dml.idr
@@ -475,6 +522,8 @@ projectDml st (DmlInsert target occ cols conflict returning order) e =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A change of a table printed with its appends where a watch scans the table (Watch.Tables.sinkOf): the write as the
 ||| CTE that appends its route tuples (Watch.Append.appendChanges, its advice under that CTE), or as itself. Every
 ||| statement this module prints that changes a value of a table passes here or appends inside its own CTE (DmlKeyed),
@@ -492,6 +541,7 @@ export
 projectDml : Watched -> (StatementSpelling r) ar -> DmlShape ip ar -> PlannedRel {r} ip h -> DmlProjection ar
 projectDml w st (DmlInsert target cols conflict returning order) pr =
   case (statementOf st order OffsetFence pr.entry, adviceUnder (Subplan qs) pr.entry) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c:compiler/plan/src/Grizzle/Plan/Dml.idr
@@ -499,6 +549,8 @@ projectDml w st (DmlInsert target cols conflict returning order) pr =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     (Right q, Right items) =>
       let (body, advice) = changed w (appendNamesOf rest)
                              (WriteInsert [] target (aliasIdent occ) cols (InsertSelect (fromSource q)) (conflictOf conflict)
@@ -664,6 +716,7 @@ projectDml w st (DmlKeyed target _ keyIdent _ key change) pr =
 --              FROM (SELECT … count(*) AS n …) AS q_d, q_s AS r WHERE r.<m> = q_d.<k> … AND NOT EXISTS (SELECT g.<k>…
 --              FROM <owner> AS g WHERE g.<k> = q_d.<k> … AND r.<position> >= g.<count> AND r.<position> < g.<count> + q_d.n)
 --            (a member of no owner, or whose position does not continue its owner's count: the owner anti-joined)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -676,6 +729,11 @@ projectDml w st (DmlKeyed target _ keyIdent _ key change) pr =
 --              FROM (SELECT r.<m> AS <k>…, coalesce(max(r.<position> + 1), 0) AS <p> FROM q_s AS r GROUP BY … ORDER BY …)
 --              AS q_d WHERE g.<k> = q_d.<k> …   (a hierarchy's parents, after its insert writes them)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+--   grow:    WITH q_s AS MATERIALIZED (<members>) UPDATE <owner> AS g SET <count> = greatest(g.<count>, q_d.<p>)
+--              FROM (SELECT r.<m> AS <k>…, coalesce(max(r.<position> + 1), 0) AS <p> FROM q_s AS r GROUP BY … ORDER BY …)
+--              AS q_d WHERE g.<k> = q_d.<k> …   (a hierarchy's parents, after its insert writes them)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Names: the owner's alias its occurrence, q_s and q_d the two plan names after, the CTE's scans r and r' after them.
 -- An owners' lock sets each count to itself: it changes no value, so no watch of the owner has a change to see, and
 -- it appends none.
@@ -688,11 +746,14 @@ projectDml w st (DmlAdvance owner _ keyIdent _ group ends direction) pr =
     (\g, qd => map (\(i, end) => MkSetAssign end.column (combined direction end.advance (ECol g end.column) (ECol qd (aggLabel i)))) (indexed1 ends))
     (\rg => map (\(i, end) => SelectExpr (aggregate rg end.advance) (Labelled (aggLabel i))) (forget (indexed1 ends))) owner
     (changed w)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A hierarchy's growth changes each parent's count, which a watch of the relation sees.
 projectDml w st (DmlGrow owner _ keyIdent _ group position count) pr =
   appendProjection st keyIdent group pr
@@ -700,10 +761,13 @@ projectDml w st (DmlGrow owner _ keyIdent _ group position count) pr =
     (\rg => [SelectExpr (ECoalesce (EAggNullable (AggUnary AggMax AggAll (EBinOp OpAdd (ECol rg position) (ELit (LitInt 1))) [])) (ELit (LitInt 0)))
                         (Labelled (aggLabel 0))]) owner
     (changed w)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 projectDml _ st (DmlAppendCheck owner occ _ keyIdent _ group position count) pr =
   case (statementOf st AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
     (Right src, Right srcAdvice) =>
@@ -826,12 +890,16 @@ projectDml _ st (DmlLockingProbe parent occ _ pairIdent _ pairs parentKey share 
       [ JoinOrder (OrderRel rT ::: [OrderRel lT, OrderRel cT]), JoinMethodItem HashJoinTag (InnerRel lT)
       , JoinMethodItem NestedLoopPlainTag (InnerRel cT), IndexScanItem cT childIdent
       , NoGatherItem rT, NoGatherItem lT, NoGatherItem cT ]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 projectDml _ st (DmlMaintainCall fn occ keys) pr =
   case (statementOf st AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
     (Right src, Right srcAdvice) =>
       DmlProjected (BodySelect (MkSelectStmt [MkCte qs [] CteMaterialized (BodySelect src)]
                      (BodySingle (MkSelectCore SelectAll (SelectExpr (EFnCall (Installed fn) (map gathered (forget keys))) DerivedLabel ::: [])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 =======
 projectDml _ st (DmlMaintainCall fn occ keys whole) pr =
   case (statementOf st AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
@@ -839,6 +907,8 @@ projectDml _ st (DmlMaintainCall fn occ keys whole) pr =
       DmlProjected (BodySelect (MkSelectStmt [MkCte qs [] CteMaterialized (BodySelect src)]
                      (BodySingle (MkSelectCore SelectAll (SelectExpr (EFnCall (Installed fn) (map gathered (forget keys) ++ [EArray (TyBuiltin TInt4) (map (\g => ELit (LitInt (cast g))) whole)])) DerivedLabel ::: [])
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                                    [FromCte qs rg] NoWhere [] NoHaving))
                      [] NoLimit NoOffset))
                    (MkAdvice (srcAdvice ++ [NoGatherItem (MkAdviceTarget rg Outermost)])) FromItsPlan
@@ -952,6 +1022,7 @@ projectLawCore items stage key alias keeps probes =
         (p :: ps) => [JoinOrder (OrderRel x ::: orderItems (p :: ps))]
       items' = order ++ [IndexScanItem x key, NoGatherItem x] ++ probesAdvice probes in
   MkPrintedSelect stmt (MkAdvice items') FromItsPlan
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -959,3 +1030,5 @@ projectLawCore items stage key alias keeps probes =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

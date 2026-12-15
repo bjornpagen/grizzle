@@ -17,20 +17,26 @@
  * @unit the runtime's session leasing and den's claims across processes (packages/run/src/lessor.ts, den.ts)
  * @scope one database of the test cluster and one login role made for the case, its CONNECTION LIMIT the case's
  */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { assert } from "@bjornpagen/testing/assert"
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { writeJson } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { awaitFact } from "@bjornpagen/testing/fact"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
@@ -42,6 +48,7 @@ import {
 } from "@bjornpagen/testing/resources"
 import {
 	Array as Arr,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	Duration,
@@ -49,10 +56,13 @@ import {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	Effect,
 	Fiber,
 	FileSystem,
 	Number as Num,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	Order,
@@ -64,19 +74,25 @@ import {
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	Option,
 	Order,
 	Queue,
 	Random,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	Stream,
 	String as Str
 } from "effect"
 import { ChildProcess } from "effect/process"
 import * as Pg from "pg"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { type DenLine, DenLineJson } from "#test/pg/run/den-lease.instance.ts"
@@ -86,6 +102,9 @@ import { jsonOf, type Printed } from "#test/pg/cli/cli.fixtures.ts"
 =======
 import { jsonOf, type Printed } from "#test/pg/cli/cli.fixtures.ts"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { jsonOf, type Printed } from "#test/pg/cli/cli.fixtures.ts"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import {
 	endedCount,
 	installUrl,
@@ -93,6 +112,7 @@ import {
 	seedOf,
 	seedRootsOf
 } from "#test/pg/run/den-lease.job.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -101,12 +121,16 @@ import { type DenLine, readDenLine } from "#test/pg/run/lines.ts"
 =======
 import { type DenLine, readDenLine } from "#test/pg/run/lines.ts"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { type DenLine, readDenLine } from "#test/pg/run/lines.ts"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 const templateBudgetMillis = 30_000
 
 const webInstall = new URL("../../../packages/run/test/fixtures/web.install.sql", import.meta.url)
 	.pathname
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const instanceFile = new URL("./den-lease.instance.ts", import.meta.url).pathname
@@ -120,6 +144,10 @@ const instanceFile = "test/pg/run/den-lease.instance.ts"
 /** The instance's module, under the checkout (Checkout.dir, so a kill's mutant on disk is what an instance runs). */
 const instanceFile = "test/pg/run/den-lease.instance.ts"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+/** The instance's module, under the checkout (Checkout.dir, so a kill's mutant on disk is what an instance runs). */
+const instanceFile = "test/pg/run/den-lease.instance.ts"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 const installed = Template.database({
 	declaredIn: import.meta,
@@ -157,31 +185,40 @@ const headroomMillis = 100
 /** The application_name an instance's sessions carry. */
 const appOf = (index: number): string => `den_${String(index)}`
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const decodeLine = Schema.decodeUnknownEffect(DenLineJson)
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** One line of an instance read back, or the case's failure naming the line. */
 const lineOf = (text: string): Effect.Effect<DenLine> =>
 	Effect.sync(() => {
 		const read = readDenLine(text)
 		return read.tag === "Read" ? read.value : assert.fail(read.why)
 	})
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** A pass's end as the instance answered it: its tasks' endings, or its failure. */
 type Passed = Exclude<DenLine, { readonly _tag: "InHandler" }>
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * When a handler's outside work ends, by no timer: `after a look`, once the case has seen the server hold no session of
  * the instance (the fact its outside work must keep); `by the case`, when the case releases it, so a lease can run past
@@ -189,16 +226,20 @@ type Passed = Exclude<DenLine, { readonly _tag: "InHandler" }>
  */
 type Release = "after a look" | "by the case" | "at once"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A running instance: its index, its signals, and its passes, answered in order. */
 interface Instance {
 	readonly index: number
 	readonly signal: (signal: "SIGSTOP" | "SIGCONT" | "SIGKILL") => Effect.Effect<void>
 	/**
 	 * Sends a pass: `scope`'s tasks (`root:<root>` or `every`), worked until none is due or `deadline` cannot hold one
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	 * more lease, each program call within `call`, its handler's outside work `outside`, its claims' lease `lease`.
@@ -210,11 +251,16 @@ interface Instance {
 	 * more lease, each program call within `call`, its handlers' outside work ended by `release`, its claims' lease
 	 * `lease`.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	 * more lease, each program call within `call`, its handlers' outside work ended by `release`, its claims' lease
+	 * `lease`.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	 */
 	readonly send: (
 		scope: string,
 		deadline: number,
 		call: number,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		outside: number,
@@ -225,6 +271,8 @@ interface Instance {
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		release: Release,
 		lease: number
 	) => Effect.Effect<void>
@@ -234,14 +282,18 @@ interface Instance {
 	readonly answer: Effect.Effect<Passed>
 	/** The next start of one of its handlers, as its InHandler line said. */
 	readonly inHandler: Effect.Effect<void>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 }
 
 /** The case's server-side state and what its instances said, shared by its steps. */
 interface Case {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	readonly admin: Pg.Client
@@ -256,6 +308,8 @@ interface Case {
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/** The superuser's pool the case reads the server through: each query on a connection of its own, so the looks a case
 	 * forks run beside each other, none waiting a turn of one client. */
 	readonly admin: Pg.Pool
@@ -267,10 +321,13 @@ interface Case {
 	readonly inHandler: Array<{ readonly instance: number; readonly task: string }>
 	/** Each look at the server that found no session of an instance while its handler did its outside work. */
 	readonly outside: Array<{ readonly instance: number }>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 }
 
 /** A session the server holds: its backend, its state and its application_name. */
@@ -280,6 +337,7 @@ interface Held {
 	readonly app: string
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const heldText = (held: ReadonlyArray<Held>): string =>
@@ -300,6 +358,8 @@ const sessionsOf = (c: Case, apps: ReadonlyArray<string>): Effect.Effect<Readonl
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * One query of the admin pool, the only way the case reads it: on a connection of its own, and uninterruptible from its
  * send to its answer, so no waiter cancels a query mid-flight (pg's "client is already executing a query").
@@ -317,15 +377,19 @@ const sessionsOf = (c: Case, apps: ReadonlyArray<string>): Effect.Effect<Readonl
 		c,
 		"SELECT pid, coalesce(state, '') AS state, application_name AS app FROM pg_catalog.pg_stat_activity WHERE usename = $1 AND (cardinality($2::text[]) = 0 OR application_name = ANY ($2::text[])) ORDER BY pid",
 		[c.role, [...apps]]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	).pipe(
 		Effect.map((r) => Arr.map(r.rows, (row) => ({ pid: row.pid, state: row.state, app: row.app })))
 	)
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * The sessions once every ended one has left the server: polled until none remains or `within` passes (a backend leaves
@@ -355,6 +419,8 @@ const started = (c: Case, index: number, outsideMillis: number) =>
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * The fact that the server holds no session of `apps` (every one when empty): looked at back to back until it holds (a
  * backend leaves pg_stat_activity just after its client's Terminate), by no timer; a session held for good is the
  * case's hang guard's to report. Each look is the admin pool's uninterruptible query, never cancelled mid-flight.
@@ -389,10 +455,13 @@ const started = (c: Case, index: number) =>
 		let pending: Release = "at once"
 		const handle = yield* ChildProcess.make(process.execPath, [`${c.checkout}/${instanceFile}`], {
 			cwd: c.checkout,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			env: { ...c.env, LEASE_INSTANCE: String(index), PGAPPNAME: appOf(index) },
 			extendEnv: true,
 			stderr: "pipe",
@@ -407,6 +476,7 @@ const started = (c: Case, index: number) =>
 		)
 		const lines = yield* Queue.unbounded<string>()
 		const answers = yield* Queue.unbounded<Passed>()
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -415,6 +485,9 @@ const started = (c: Case, index: number) =>
 =======
 		const handlers = yield* Queue.unbounded<void>()
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		const handlers = yield* Queue.unbounded<void>()
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		yield* Stream.fromQueue(lines).pipe(
 			Stream.encodeText,
 			Stream.run(handle.stdin),
@@ -424,6 +497,7 @@ const started = (c: Case, index: number) =>
 		yield* handle.stdout.pipe(
 			Stream.decodeText,
 			Stream.splitLines,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			Stream.mapEffect((line) => decodeLine(line)),
@@ -433,11 +507,15 @@ const started = (c: Case, index: number) =>
 =======
 			Stream.mapEffect(lineOf),
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			Stream.mapEffect(lineOf),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			Stream.runForEach((line) => {
 				if (line._tag !== "InHandler") {
 					return Queue.offer(answers, line)
 				}
 				c.inHandler.push({ instance: line.instance, task: line.task })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				return settled(c, [appOf(index)], outsideMillis / 2).pipe(
@@ -447,6 +525,8 @@ const started = (c: Case, index: number) =>
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				return Queue.offer(handlers, undefined).pipe(
 					Effect.andThen(
 						pending === "after a look"
@@ -458,10 +538,13 @@ const started = (c: Case, index: number) =>
 								)
 							: Effect.void
 					)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				)
 			}),
 			Effect.orDie,
@@ -478,6 +561,7 @@ const started = (c: Case, index: number) =>
 		)
 		return {
 			index,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			// A signal, not a kill: ChildProcessHandle.kill waits for an exit a stopped process never makes.
@@ -491,6 +575,8 @@ const started = (c: Case, index: number) =>
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			/** A signal, not a kill: ChildProcessHandle.kill waits for an exit a stopped process never makes. */
 			signal: (signal) => Effect.sync(() => process.kill(handle.pid, signal)),
 			send: (scope, deadline, call, release, lease) =>
@@ -508,15 +594,19 @@ const started = (c: Case, index: number) =>
 			release: Queue.offer(lines, "release\n").pipe(Effect.asVoid),
 			answer: Effect.raceFirst(Queue.take(answers), exited),
 			inHandler: Queue.take(handlers)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		} satisfies Instance
 	})
 
 /** A case: a login role of `limit` connections made for it (dropped after), its seeding run as a superuser. */
 const caseOf = (
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -525,6 +615,9 @@ const caseOf = (
 =======
 	checkout: string,
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	checkout: string,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	clone: { readonly name: string; readonly member: PgMember },
 	limit: number,
 	seed: string
@@ -535,6 +628,7 @@ const caseOf = (
 		const ca = member.tls.kind === "tls" ? member.tls.ca : ""
 		const drawn = yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)
 		const role = `l_den_${String(drawn)}`
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		const admin = yield* Effect.acquireRelease(
@@ -544,6 +638,9 @@ const caseOf = (
 =======
 		yield* Effect.acquireRelease(
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		yield* Effect.acquireRelease(
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			Effect.gen(function* () {
 				const client = new Pg.Client({
 					host: member.socket,
@@ -570,6 +667,7 @@ const caseOf = (
 					Effect.andThen(Effect.promise(() => client.end()))
 				)
 		)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		const adminTurn = yield* Semaphore.make(1)
@@ -579,6 +677,8 @@ const caseOf = (
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const pool = yield* Effect.acquireRelease(
 			Effect.sync(
 				() =>
@@ -593,10 +693,13 @@ const caseOf = (
 		)
 		const made: Case = {
 			admin: pool,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			role,
 			env: {
 				LEASE_PORT: String(member.port),
@@ -605,6 +708,7 @@ const caseOf = (
 				LEASE_PASSWORD: "lease",
 				LEASE_CA: ca
 			},
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -613,6 +717,9 @@ const caseOf = (
 =======
 			checkout,
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			checkout,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			inHandler: [],
 			outside: []
 		}
@@ -621,6 +728,7 @@ const caseOf = (
 
 /** The rows den_job.ended holds as done. */
 const doneCount = (c: Case): Effect.Effect<number> =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	Semaphore.withPermit(c.adminTurn)(
@@ -632,6 +740,9 @@ const doneCount = (c: Case): Effect.Effect<number> =>
 =======
 	adminQuery<{ n: number }>(c, endedCount, []).pipe(Effect.map((r) => r.rows[0]?.n ?? -1))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	adminQuery<{ n: number }>(c, endedCount, []).pipe(Effect.map((r) => r.rows[0]?.n ?? -1))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** A pass's text as a failure names it. */
 const passedText = (p: Passed): string =>
@@ -649,6 +760,7 @@ const allDone = (passes: ReadonlyArray<Passed>, what: string): void => {
 	}
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** Holds that no instance held a session while its handler did its outside work. */
@@ -675,6 +787,8 @@ const noneHeld = (held: ReadonlyArray<Held>, c: Case, what: string): void => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A pass's deadline: one lease and the calls around it. */
 const passDeadline = (lease: number): number => lease + callMillis
 
@@ -685,6 +799,7 @@ const roundRoot = (index: number, round: number): string => `r${String(index)}_$
 const passes = (
 	instances: ReadonlyArray<Instance>,
 	round: number,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	outside: number,
@@ -694,12 +809,16 @@ const passes = (
 =======
 	release: Release,
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	release: Release,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	lease: number
 ) =>
 	Effect.forEach(
 		instances,
 		(i) =>
 			i
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				.send(`root:${roundRoot(i.index, round)}`, passDeadline(lease), callMillis, outside, lease)
@@ -709,6 +828,9 @@ const passes = (
 =======
 				.send(`root:${roundRoot(i.index, round)}`, passDeadline(lease), callMillis, release, lease)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				.send(`root:${roundRoot(i.index, round)}`, passDeadline(lease), callMillis, release, lease)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				.pipe(Effect.andThen(i.answer)),
 		{ concurrency: "unbounded" }
 	)
@@ -731,6 +853,7 @@ const shapes: ReadonlyArray<Shape> & Readonly<{ 0: Shape }> = [
 	}
 ]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** A frozen pass's handler outside work, and its claims' lease (past a pass's calls and its outside work). */
@@ -744,11 +867,16 @@ const frozenLease = callMillis * 2
 /** A frozen pass's claims' lease: past its calls and the look its handler waits on, each within a call's bound. */
 const frozenLease = callMillis * 2
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+/** A frozen pass's claims' lease: past its calls and the look its handler waits on, each within a call's bound. */
+const frozenLease = callMillis * 2
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** Frozen instances: every pass within its deadline, sessions only for calls, none held frozen, each task once. */
 export const aDenJobLeasesOnlyForItsCallsAndAFrozenInstanceHoldsNoSession = property.exhaust(
 	finite((source) => source.draw(element(shapes))),
 	{
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		needs: { db: Database.fresh(installed) },
@@ -758,19 +886,25 @@ export const aDenJobLeasesOnlyForItsCallsAndAFrozenInstanceHoldsNoSession = prop
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		needs: { checkout: Checkout.dir, db: Database.fresh(installed) },
 		situations: [],
 		check:
 			({ checkout, db }) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			(shape) =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const clone = yield* db
 						const seed = Arr.join(
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 							Arr.flatMap(Arr.range(0, shape.instances - 1), (i) =>
@@ -807,6 +941,8 @@ export const aDenJobLeasesOnlyForItsCallsAndAFrozenInstanceHoldsNoSession = prop
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							Arr.flatMap(
 								Array.from({ length: shape.instances }, (_, i) => i),
 								(i) => Arr.map(Arr.range(0, 2), (round) => `${seedOf(roundRoot(i, round), 1, 1)};`)
@@ -833,10 +969,13 @@ export const aDenJobLeasesOnlyForItsCallsAndAFrozenInstanceHoldsNoSession = prop
 						const thawed = yield* passes(frozen, 1, "after a look", frozenLease)
 						allDone(thawed, "thawed")
 						yield* noSessions(c, [])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						assert.equal(
 							c.outside.length,
 							shape.instances * 2 + live.length,
@@ -872,6 +1011,7 @@ export const aDenJobLeasesOnlyForItsCallsAndAFrozenInstanceHoldsNoSession = prop
 /** One worker's case over member `w`'s one task, its login of limit 2 (two workers). */
 const oneTask = "w"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** A short lease, which the test waits past, and an outside work longer than it. */
@@ -880,6 +1020,8 @@ const longOutside = 3_000
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A short lease, which the case lets run past on the database's clock while the handler holding it waits. */
 const shortLease = 1_500
 
@@ -887,10 +1029,13 @@ const shortLease = 1_500
 type Wake =
 	| { readonly tag: "InHandler"; readonly instance: Instance }
 	| { readonly tag: "Answered"; readonly passed: Passed }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** The worker cases. */
 type WorkerCase = "lostWorker" | "staleHolder" | "duplicateWake"
@@ -902,6 +1047,7 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 			source.draw(element<WorkerCase>(["lostWorker", "staleHolder", "duplicateWake"]))
 		),
 		{
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			needs: { db: Database.fresh(installed) },
@@ -911,18 +1057,24 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			needs: { checkout: Checkout.dir, db: Database.fresh(installed) },
 			situations: [],
 			check:
 				({ checkout, db }) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				(which) =>
 					Effect.scoped(
 						Effect.gen(function* () {
 							const clone = yield* db
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 							const c = yield* caseOf(clone, 2, `${seedOf(oneTask, 1, 1)};`)
@@ -945,21 +1097,27 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							const c = yield* caseOf(yield* checkout, clone, 2, `${seedOf(oneTask, 1, 1)};`)
 							const [a, b] = yield* Effect.forEach([0, 1], (index) => started(c, index))
 							if (a === undefined || b === undefined) {
 								return assert.fail("two workers")
 							}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							switch (which) {
 								case "lostWorker": {
 									yield* a.send(
 										`root:${oneTask}`,
 										passDeadline(shortLease),
 										callMillis,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 										longOutside,
@@ -971,20 +1129,26 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 										"by the case",
 										shortLease
 									)
 									yield* a.inHandler
 									yield* a.signal("SIGKILL")
 									yield* leaseRunOut(c, oneTask)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 									yield* b.send(
 										`root:${oneTask}`,
 										passDeadline(frozenLease),
 										callMillis,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 										frozenOutside,
@@ -994,6 +1158,9 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 =======
 										"after a look",
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+										"after a look",
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 										frozenLease
 									)
 									const retried = yield* b.answer
@@ -1008,6 +1175,7 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 										`root:${oneTask}`,
 										passDeadline(shortLease),
 										callMillis,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 										longOutside,
@@ -1019,20 +1187,26 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 										"by the case",
 										shortLease
 									)
 									yield* a.inHandler
 									yield* a.signal("SIGSTOP")
 									yield* leaseRunOut(c, oneTask)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 									yield* b.send(
 										`root:${oneTask}`,
 										passDeadline(frozenLease),
 										callMillis,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 										longOutside,
@@ -1044,6 +1218,8 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 										"by the case",
 										frozenLease
 									)
@@ -1052,10 +1228,13 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 									yield* a.release
 									const stale = yield* a.answer
 									yield* b.release
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 									const holder = yield* b.answer
 									assert.ok(
 										stale._tag === "Worked" && stale.ended[0] === "lease lost",
@@ -1068,21 +1247,27 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 									break
 								}
 								case "duplicateWake": {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 									const woken = yield* Effect.forEach(
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 									/**
 									 * Both wakes at once, each handler held until both have started theirs or answered, so a
 									 * second claim of a held task overlaps the first holder by construction, then released.
 									 */
 									const settledWakes = yield* Effect.forEach(
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 										[a, b],
 										(i) =>
 											i
@@ -1090,6 +1275,7 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 													`root:${oneTask}`,
 													passDeadline(frozenLease),
 													callMillis,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 													frozenOutside,
@@ -1101,6 +1287,8 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 													"by the case",
 													frozenLease
 												)
@@ -1123,10 +1311,13 @@ export const aClaimIsRetriedAfterALostWorkerRefusedToAStaleHolderAndRunOncePerWa
 											? Effect.succeed(w.passed)
 											: w.instance.release.pipe(Effect.andThen(w.instance.answer))
 									)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 									const runs = Arr.filter(c.inHandler, (h) => h.task === "t0001").length
 									assert.equal(
 										runs,
@@ -1189,6 +1380,7 @@ const loadWorkers = 24
 const loadFrozen = 8
 /** A load call's bound: past a release's commit. */
 const loadCall = 120_000
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** A load task's outside work (a post), its claim's lease (past its commit), and a pass's deadline (past the load). */
@@ -1199,6 +1391,9 @@ const loadOutside = 20
 =======
 /** A load task's claim's lease (past its commit), and a pass's deadline (past the load); its outside work ends at once. */
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+/** A load task's claim's lease (past its commit), and a pass's deadline (past the load); its outside work ends at once. */
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const loadLease = 30_000
 const loadDeadline = 600_000
 /** The calibration's tasks, one worker alone: each claim's wait is a session's opening, uncontended. */
@@ -1217,6 +1412,7 @@ const quantile = (xs: ReadonlyArray<number>, p: number): number => {
 /** The largest of `xs`, or zero of none (every measure here is a duration, at least zero). */
 const largest = (xs: ReadonlyArray<number>): number => Arr.reduce(xs, 0, (a, b) => (b > a ? b : a))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
@@ -1225,6 +1421,8 @@ const encodeReport = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** One look at the role's sessions during the load: each backend's application_name, state and time in that state. */
 interface Sample {
 	readonly app: string
@@ -1250,6 +1448,7 @@ interface Sample {
 export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = property.exhaust(
 	finite((source) => source.draw(element<"LoadStandards">(["LoadStandards"]))),
 	{
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		needs: { db: Database.fresh(installed) },
@@ -1259,14 +1458,19 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		needs: { checkout: Checkout.dir, db: Database.fresh(installed) },
 		situations: [],
 		check:
 			({ checkout, db }) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			() =>
 				Effect.scoped(
 					Effect.gen(function* () {
@@ -1280,6 +1484,7 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 							],
 							"; "
 						)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const c = yield* caseOf(clone, loadLimit, `${seed};`)
@@ -1288,20 +1493,26 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						const c = yield* caseOf(yield* checkout, clone, loadLimit, `${seed};`)
 						const instances = yield* Effect.forEach(
 							Array.from({ length: loadWorkers }, (_, i) => i),
 							(index) => started(c, index)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						)
 						const [first] = instances
 						if (first === undefined) {
 							return assert.fail("a worker")
 						}
 						const calibration = yield* first
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 							.send("root:cal", loadDeadline, loadCall, loadOutside, loadLease)
@@ -1311,11 +1522,15 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 =======
 							.send("root:cal", loadDeadline, loadCall, "at once", loadLease)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+							.send("root:cal", loadDeadline, loadCall, "at once", loadLease)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							.pipe(Effect.andThen(first.answer))
 						assert.ok(
 							calibration._tag === "Worked" && calibration.ended.length === calibrationTasks,
 							`the calibration works its tasks: ${passedText(calibration)}`
 						)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const tOpen =
@@ -1330,16 +1545,21 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						const tOpen = largest(
 							Arr.map(
 								Arr.filter(calibration.calls, (k) => k.program === "claim"),
 								(k) => k.waitMillis
 							)
 						)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						const warmed = yield* Effect.forEach(
 							instances,
 							(i) =>
@@ -1348,6 +1568,7 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 										`root:w${Str.padStart(4, "0")(String(i.index + 1))}`,
 										loadDeadline,
 										loadCall,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 										loadOutside,
@@ -1357,6 +1578,9 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 =======
 										"at once",
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+										"at once",
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 										loadLease
 									)
 									.pipe(Effect.andThen(i.answer)),
@@ -1368,6 +1592,7 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 						yield* Effect.forEach(frozen, (i) => i.signal("SIGSTOP"), { discard: true })
 						const samples: Array<Sample> = []
 						let loading = true
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const sampler = yield* Semaphore.withPermit(c.adminTurn)(
@@ -1380,20 +1605,26 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						const sampler = yield* adminQuery<{ app: string; state: string; ms: number }>(
 							c,
 							"SELECT application_name AS app, coalesce(state, '') AS state, (extract(epoch FROM clock_timestamp() - state_change) * 1000)::float8 AS ms FROM pg_catalog.pg_stat_activity WHERE usename = $1",
 							[c.role]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						).pipe(
 							Effect.map((r) => {
 								for (const row of r.rows) {
 									samples.push({ app: row.app, state: row.state, stateMillis: row.ms })
 								}
 							}),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 							Effect.repeat({
@@ -1406,12 +1637,16 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 =======
 							Effect.repeat({ while: () => loading }),
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+							Effect.repeat({ while: () => loading }),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							Effect.forkScoped
 						)
 						const worked: Array<Passed> = []
 						yield* Effect.forEach(
 							live,
 							(i) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 								i.send("every", loadDeadline, loadCall, loadOutside, loadLease).pipe(
@@ -1421,6 +1656,9 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 =======
 								i.send("every", loadDeadline, loadCall, "at once", loadLease).pipe(
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+								i.send("every", loadDeadline, loadCall, "at once", loadLease).pipe(
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 									Effect.andThen(i.answer),
 									Effect.tap((p) => Effect.sync(() => worked.push(p))),
 									Effect.repeat({ until: (p) => p._tag === "Failed" || p.ended.length === 0 })
@@ -1436,6 +1674,7 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 								`every load pass ends its tasks done or skips one another worker holds: ${passedText(p)}`
 							)
 						}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const after = yield* settled(c, [], loadCall)
@@ -1446,6 +1685,9 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 =======
 						yield* noSessions(c, [])
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+						yield* noSessions(c, [])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						const frozenApps = Arr.map(frozen, (i) => appOf(i.index))
 						const ofFrozen = Arr.filter(samples, (s) => frozenApps.includes(s.app))
 						assert.equal(
@@ -1472,6 +1714,7 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 						const waits = Arr.map(claims, (k) => k.waitMillis)
 						const latencies = Arr.map(claims, (k) => k.waitMillis + k.holdMillis)
 						const bound = tOpen + 2 * Math.ceil((live.length - 1) / loadLimit) * (tOpen + holdMax)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const report = {
@@ -1481,6 +1724,9 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 =======
 						const report: Printed = {
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+						const report: Printed = {
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							roots: { small: smallRoots, release: releaseRoots, releaseRows },
 							workers: { live: live.length, frozen: frozen.length },
 							limit: loadLimit,
@@ -1502,6 +1748,7 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 							samples: samples.length
 						}
 						const fs = yield* FileSystem.FileSystem
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						yield* Effect.orDie(fs.makeDirectory(`${repoRoot}out`, { recursive: true }))
@@ -1511,14 +1758,19 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						yield* Effect.orDie(fs.makeDirectory(`${c.checkout}/out`, { recursive: true }))
 						const reportText = writeJson(jsonOf(report))
 						yield* Effect.orDie(
 							fs.writeFileString(`${c.checkout}/out/den-load.json`, `${reportText}\n`)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						)
 						for (const k of claims) {
 							assert.ok(
@@ -1532,6 +1784,7 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 							smallRoots + releaseRoots + loadWorkers + calibrationTasks,
 							"every task ends done exactly once"
 						)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						const rows = yield* Semaphore.withPermit(c.adminTurn)(
@@ -1543,14 +1796,19 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						const rows = yield* adminQuery<{ n: string }>(c, outputCount, [])
 						assert.equal(
 							BigInt(Arr.getUnsafe(rows.rows, 0).n),
 							BigInt(smallRoots + releaseRoots * releaseRows + loadWorkers + calibrationTasks),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							"every done ending's rows are committed exactly once"
 						)
 					})

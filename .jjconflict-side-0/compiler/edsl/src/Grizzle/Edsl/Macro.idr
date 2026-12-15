@@ -1,3 +1,4 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -21,6 +22,8 @@ module Grizzle.Edsl.Macro
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The Idris API's attribute references: a column of a relation is its attribute's name with the proof that the
 ||| relation's heading holds that attribute at that type (`Has`, an `Elem` into the heading's attribute list, the
 ||| attribute's position at run time), minted by an elaboration macro that scans the heading once and refuses a miss
@@ -40,6 +43,7 @@ module Grizzle.Edsl.Macro
 module Grizzle.Edsl.Macro
 
 import public Data.So
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -47,12 +51,15 @@ import public Data.So
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Language.Reflection
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Desc.Ast
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -61,10 +68,13 @@ import Grizzle.Refusal.Format
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A refusal is rendered in the caller's normaliser, which unfolds only what it sees: its Doc and the prose literals
 -- (Grizzle.Doc.Prose's fromString) are seen through this module, or a refused column fails as "Can't reify as String".
 import public Grizzle.Doc
 import public Grizzle.Doc.Prose
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -72,12 +82,15 @@ import public Grizzle.Doc.Prose
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -162,6 +175,8 @@ colSetNames s = colListNames (colList s)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Types and headings
 
 ||| The type of a value the Idris API writes: what an expression, a column and a literal are indexed by. The EDSL
@@ -285,6 +300,7 @@ colsNamesNE (c :: cs) = MkNonEmpty (colName c) (colsNames cs)
 public export
 Distinct : List String -> Type
 Distinct names = So (distinctNames names)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -292,6 +308,8 @@ Distinct names = So (distinctNames names)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One scan of a heading
@@ -299,6 +317,7 @@ Distinct names = So (distinctNames names)
 ||| Where an attribute stands in a heading: its position and type, or nowhere.
 public export
 data AttributeSearch : Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -314,6 +333,8 @@ searchFrom pos target (MkAttribute nm ty :: rest) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   FoundAt : (pos : Nat) -> (ty : Ty) -> AttributeSearch
   NotFound : AttributeSearch
 
@@ -321,6 +342,7 @@ public export
 searchFrom : Nat -> String -> List Attr -> AttributeSearch
 searchFrom _ _ [] = NotFound
 searchFrom pos target (MkAttr nm ty :: rest) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -328,10 +350,13 @@ searchFrom pos target (MkAttr nm ty :: rest) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   if nm == target then FoundAt pos ty else searchFrom (S pos) target rest
 
 ||| The one scan: the attribute of the list named `target` (a heading names each once).
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -345,6 +370,9 @@ searchAttribute : String -> List Attr -> AttributeSearch
 =======
 searchAttribute : String -> List Attr -> AttributeSearch
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+searchAttribute : String -> List Attr -> AttributeSearch
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 searchAttribute = searchFrom Z
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -406,6 +434,7 @@ nearestName target (n :: ns) = nearestFrom target n (editDistance target n) ns
 -- ---------------------------------------------------------------------------------------------------------------
 -- Messages
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -427,6 +456,8 @@ unknownAttribute (MkHeading rel fs _) name =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A macro's refusal: the message alone, since Idris locates an elaboration failure at the macro's call.
 public export
 refuse : RefusalKind -> Elab a
@@ -436,6 +467,7 @@ public export
 unknownAttribute : RelHeading -> String -> Elab a
 unknownAttribute (MkRelHeading rel fs _) name =
   refuse (UnknownAttribute rel name (nearestName name (map attrName fs)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -443,10 +475,13 @@ unknownAttribute (MkRelHeading rel fs _) name =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The macros
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -512,6 +547,8 @@ cols h first rest = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The proof term of the attribute at a position.
 public export
 hasTerm : Nat -> TTImp
@@ -579,6 +616,7 @@ colTerm h name = do
       nameT <- quote name
       pure `(Grizzle.Edsl.Macro.colSearched ~(nameT))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -586,3 +624,5 @@ colTerm h name = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

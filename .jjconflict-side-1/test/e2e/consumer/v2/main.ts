@@ -9,6 +9,7 @@
  *   node main.ts review <sku> <author> <body>   adds one review
  *   node main.ts reviews <sku>        the reviews of one product
  *   node main.ts orphan <sku>         adds a review of no product, which reviewedProduct refuses
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -21,6 +22,9 @@
 =======
  *   node main.ts long <sku>           adds a review whose author is past every B-tree entry, refused at admission
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ *   node main.ts long <sku>           adds a review whose author is past every B-tree entry, refused at admission
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  */
 
 import { Deadline, NodeDb, principal, type QueryDb, read, write } from "@bjornpagen/grizzle/run"
@@ -37,6 +41,7 @@ const env = (name: string): string => {
 
 const db = NodeDb.layer({
 	login: till,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -51,6 +56,8 @@ const db = NodeDb.layer({
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	reach: {
 		tag: "Socket",
 		directory: env("PGHOST"),
@@ -59,6 +66,7 @@ const db = NodeDb.layer({
 	},
 	credential: { tag: "Peer" },
 	host: { tag: "LongLived" },
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -66,6 +74,8 @@ const db = NodeDb.layer({
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	deploymentId: "e2e"
 })
 
@@ -130,6 +140,7 @@ switch (command) {
 		print({ command, value: outcome })
 		break
 	}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -140,6 +151,8 @@ switch (command) {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	case "long": {
 		const [sku = ""] = args
 		const outcome = await run(
@@ -161,6 +174,7 @@ switch (command) {
 		throw new Error(
 			`no command ${String(command)}: read, write, refuse, review, reviews, orphan or long`
 		)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -168,4 +182,6 @@ switch (command) {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 }

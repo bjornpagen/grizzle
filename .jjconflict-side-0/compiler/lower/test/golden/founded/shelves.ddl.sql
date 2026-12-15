@@ -119,11 +119,14 @@ CREATE POLICY "clerk__writer_select__policy" ON "Shelves"."Stock" AS PERMISSIVE 
 GRANT INSERT ("shelf") ON TABLE "Shelves"."Stock" TO "w__Shelves__clerk";
 GRANT INSERT ("sku") ON TABLE "Shelves"."Stock" TO "w__Shelves__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shelves"."Stock" AS PERMISSIVE FOR INSERT TO "w__Shelves__clerk" WITH CHECK (true);
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/founded/shelves.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE TYPE "__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra AS ("shelf" text, "sku" text);
 GRANT USAGE ON SCHEMA "__grizzle__Shelves" TO "r__Shelves__clerk";
 GRANT "w__Shelves__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -132,6 +135,7 @@ CREATE FUNCTION "__grizzle__Shelves".w__hvv46bzhploowr66lpbzloscgb3wuqgglnzzkxz5
 REVOKE ALL ON FUNCTION "__grizzle__Shelves".w__hvv46bzhploowr66lpbzloscgb3wuqgglnzzkxz5cssecx7urpsq("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shelves".w__hvv46bzhploowr66lpbzloscgb3wuqgglnzzkxz5cssecx7urpsq("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) TO "r__Shelves__clerk";
 ALTER FUNCTION "__grizzle__Shelves".w__hvv46bzhploowr66lpbzloscgb3wuqgglnzzkxz5cssecx7urpsq("__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra[]) OWNER TO "w__Shelves__clerk";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 GRANT USAGE ON SCHEMA "__grizzle__Shelves" TO "r__Shelves__clerk";
@@ -154,5 +158,7 @@ ALTER FUNCTION "__grizzle__Shelves".w__hvv46bzhploowr66lpbzloscgb3wuqgglnzzkxz5c
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/founded/shelves.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Shelves" FROM "w__Shelves__clerk";
 REVOKE "w__Shelves__clerk" FROM CURRENT_USER;

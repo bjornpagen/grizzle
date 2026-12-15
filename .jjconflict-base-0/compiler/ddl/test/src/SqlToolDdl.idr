@@ -55,6 +55,7 @@ printDdl o = neMap render (ddlSql o)
 
 -- The installation's names under root `r`: a named type (a refinement's domain) in its layer's schema, by its name.
 names : RootName -> Codebook -> SqlNames
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 names r book = MkSqlNames r named (enumCodeOf book) InStatement
   where
     named : QualName -> QualIdent
@@ -65,6 +66,13 @@ names r book = MkSqlNames r named (enumCodeOf book) InStatement
     named q = case (userName q.schema.schemaText, userName q.name) of
       (IsUserName s, IsUserName n) => spellIn (UserSchema s) (UserRelation n)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+names r book = MkSqlNames r named (enumCodeOf book)
+  where
+    named : QualName -> QualIdent
+    named q = case (userName q.schema.schemaText, userName q.name) of
+      (IsUserName s, IsUserName n) => spellIn (UserSchema s) (UserRelation n)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       _ => spellIn (UserSchema r) (UserRelation r)
 
 Ev : Evidence

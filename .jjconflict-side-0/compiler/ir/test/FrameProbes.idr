@@ -38,14 +38,22 @@ kindName = case userName "Kind" of
 
 ||| Every named type is the one enumeration's domain over its codes, `frames.Kind`.
 names : SqlNames
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation kindName)) (\_, _ => Missing) InStatement
+=======
+names = MkSqlNames rootName (\_ => spellIn (UserSchema rootName) (UserRelation kindName)) (\_, _ => Missing)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 kind : QualName
 kind = MkQualName (MkSchemaName "frames") "Kind"
 
 ||| The probes' roster: one enumeration, `frames.Kind`, unordered.
 R : Roster
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 R = MkRoster (MkCounts 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 1] [] [] []
+=======
+R = MkRoster (MkCounts 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 0] [] [] []
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The enumeration's slot.
 kindSlot : Slot R KEnum

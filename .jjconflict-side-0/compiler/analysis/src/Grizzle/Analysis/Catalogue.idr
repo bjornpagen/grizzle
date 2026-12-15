@@ -8,6 +8,7 @@
 module Grizzle.Analysis.Catalogue
 
 import Data.List
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -19,6 +20,8 @@ import Grizzle.Json
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.Fin
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -49,6 +52,7 @@ import Grizzle.Schema.Env
 import Grizzle.Analysis.Delta.Shape
 import Grizzle.Analysis.Delta.Term
 import Grizzle.Analysis.Delta
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -56,6 +60,8 @@ import Grizzle.Analysis.Delta
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -63,6 +69,7 @@ import Grizzle.Analysis.Delta
 -- Attribute sets
 -- ===========================================================================================================
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -82,10 +89,16 @@ import Grizzle.Analysis.Delta
 ||| relation whatever columns are added beside it, so two catalogues (two generations side by side, `checkAcross`)
 ||| compare attributes by identity, never by a heading ordinal a new column shifts. Inserts and deletes touch every
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| A set of a relation's attributes, by their names: an attribute is the same attribute in every generation of its
+||| relation whatever columns are added beside it, so two catalogues (two generations side by side, `checkAcross`)
+||| compare attributes by identity, never by a heading ordinal a new column shifts. Inserts and deletes touch every
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| attribute (`allAttrs`, EDBT 2023: "Attr(o) = Attr(R)" for an insert or a delete).
 export
 data Attrs : Type where
   AllAttrs : Attrs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -107,12 +120,18 @@ insertAsc : AttrName -> List AttrName -> List AttrName
 
 insertAsc : AttrName -> List AttrName -> List AttrName
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  SomeAttrs : (ascending : List AttrName) -> Attrs
+
+insertAsc : AttrName -> List AttrName -> List AttrName
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 insertAsc x [] = [x]
 insertAsc x (y :: ys) =
   if x < y then x :: y :: ys
   else if x == y then y :: ys
   else y :: insertAsc x ys
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -126,6 +145,8 @@ attrs xs = SomeAttrs (foldr insertAsc [] xs)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The attribute set of these names, held ascending without repeats.
 export
 attrs : List AttrName -> Attrs
@@ -150,6 +171,7 @@ attrsUnion AllAttrs _ = AllAttrs
 attrsUnion _ AllAttrs = AllAttrs
 attrsUnion (SomeAttrs xs) (SomeAttrs ys) = attrs (xs ++ ys)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -157,6 +179,8 @@ attrsUnion (SomeAttrs xs) (SomeAttrs ys) = attrs (xs ++ ys)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 allAttrs : Attrs
 allAttrs = AllAttrs
@@ -171,6 +195,7 @@ attrsEmpty AllAttrs = False
 attrsEmpty (SomeAttrs []) = True
 attrsEmpty (SomeAttrs (_ :: _)) = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -184,6 +209,9 @@ meetAsc : List AttrName -> List AttrName -> Bool
 =======
 meetAsc : List AttrName -> List AttrName -> Bool
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+meetAsc : List AttrName -> List AttrName -> Bool
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 meetAsc [] _ = False
 meetAsc (_ :: _) [] = False
 meetAsc (x :: xs) (y :: ys) =
@@ -222,6 +250,7 @@ export
 Ord RelRef where
   compare (MkRelRef a) (MkRelRef b) = compare a b
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -247,6 +276,8 @@ Ord ConstraintRef where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A constraint of the installation: a base relation's primary key, by its relation, or a declared constraint (a key,
 ||| an exclusion, an inclusion dependency or a tuple constraint), by its declaration. No other constraint is the
 ||| catalogue's: a write's guard and a computed attribute's check are its refusals' (Plan.Statement.Violated).
@@ -306,6 +337,7 @@ Eq GrainDomain where
 ||| grain's attributes, a projection of the group's key: a batch writer holds it exclusively in place of its rows' keys,
 ||| a writer of single keys shared beside its key's own). Every row of a grain's instance lies in the instances of the
 ||| group keys projecting to its value, so a grain's binding is a function of the group's.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -313,10 +345,13 @@ Eq GrainDomain where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 data GroupId : Type where
   Declared : (group : QualName) -> GroupId
   ConstraintKey : (constraint : ConstraintRef) -> GroupId
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -329,10 +364,14 @@ data GroupId : Type where
 =======
   GrainOf : (group : QualName) -> (domain : GrainDomain) -> GroupId
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  GrainOf : (group : QualName) -> (domain : GrainDomain) -> GroupId
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 groupIdTag : GroupId -> Bits8
 groupIdTag (Declared _) = 0
 groupIdTag (ConstraintKey _) = 1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -345,11 +384,15 @@ groupIdTag (GrainOf _ _) = 2
 =======
 groupIdTag (GrainOf _ _) = 2
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+groupIdTag (GrainOf _ _) = 2
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 Eq GroupId where
   Declared a == Declared b = a == b
   ConstraintKey a == ConstraintKey b = a == b
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -362,12 +405,16 @@ Eq GroupId where
 =======
   GrainOf a d == GrainOf b e = andB (a == b) (d == e)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  GrainOf a d == GrainOf b e = andB (a == b) (d == e)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   _ == _ = False
 
 export
 Ord GroupId where
   compare (Declared a) (Declared b) = compare a b
   compare (ConstraintKey a) (ConstraintKey b) = compare a b
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -380,6 +427,9 @@ Ord GroupId where
 =======
   compare (GrainOf a _) (GrainOf b _) = compare a b
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  compare (GrainOf a _) (GrainOf b _) = compare a b
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   compare a b = compare (groupIdTag a) (groupIdTag b)
 
 ||| A lock group: one taken at a key, or a whole relation, whose lock has no key. Every access can be serialized
@@ -407,6 +457,7 @@ Ord LockGroupRef where
   compare (WholeRelation a) (WholeRelation b) = compare a b
   compare a b = compare (lockGroupTag a) (lockGroupTag b)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -446,6 +497,8 @@ Eq KeyTerm where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| One column of a lock key, typed by its key slot: a parameter, a field of a batch parameter's rows (one key per
 ||| row), a claim, a constant, or a column a read statement of the function found (the function then takes its locks
 ||| right after that statement, every statement before being a read that locks nothing). The slot type is the lock
@@ -475,6 +528,7 @@ Eq (KeyTerm t) where
   KeyBatchField a f == KeyBatchField b g = andB (a == b) (f == g)
   KeyClaim a == KeyClaim b = a == b
   KeyConst a == KeyConst b = a.raw == b.raw
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -482,10 +536,13 @@ Eq (KeyTerm t) where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   KeyFromRead a c == KeyFromRead b d = andB (a == b) (c == d)
   _ == _ = False
 
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -502,6 +559,8 @@ Ord KeyTerm where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 Ord (KeyTerm t) where
   compare (KeyParam a) (KeyParam b) = compare a b
   compare (KeyBatchField a f) (KeyBatchField b g) = case compare a b of { EQ => compare f g; o => o }
@@ -575,6 +634,7 @@ export
 keyNeedsRead : GroupKey -> Nat
 keyNeedsRead k = foldl (\acc, (_ ** t) => case t of { KeyFromRead s _ => max acc (S s); _ => acc }) 0 (keyTermsOf k.terms)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -582,12 +642,15 @@ keyNeedsRead k = foldl (\acc, (_ ** t) => case t of { KeyFromRead s _ => max acc
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A keyed lock group whose whole key this access's rows hold at these terms (one per key column, in the group
 ||| key's order): every row the access touches lies in the group's instance at that key.
 public export
 record GroupBinding where
   constructor MkGroupBinding
   bindGroup : GroupId
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -601,6 +664,9 @@ record GroupBinding where
 =======
   bindKey : GroupKey
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  bindKey : GroupKey
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ===========================================================================================================
 -- Accesses and statements (EDBT 2023, Figure 5, at grizzle's granularity)
@@ -679,6 +745,7 @@ opWrites (PredDel _ _) = True
 opWrites (KeyLock _ _ _) = True
 opWrites (PredLock _ _ _) = True
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -687,6 +754,8 @@ opWrites (PredLock _ _ _) = True
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Whether an access inserts rows.
 public export
 opInserts : AccessOp -> Bool
@@ -713,6 +782,7 @@ opDeletes (PredUpd _ _ _ _ _) = False
 opDeletes (KeyLock _ _ _) = False
 opDeletes (PredLock _ _ _) = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -720,6 +790,8 @@ opDeletes (PredLock _ _ _) = False
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Why an access reads: the program's own work, or a constraint check's read. A check read is either the key
 ||| probe of an inclusion dependency's referenced side (a `KeySel` of the referenced key's attributes alone: the
 ||| check fails where the row is missing) or another read of the violation query.
@@ -733,6 +805,7 @@ data AccessOrigin : Type where
   ProgramAccess : AccessOrigin
   CheckAccess : (constraint : ConstraintRef) -> (read : CheckRead) -> AccessOrigin
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -743,6 +816,8 @@ data AccessOrigin : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| What a constraint's check may do to a relation: read it (by a key or a predicate), or lock the rows it reads (a
 ||| locking read). A check never inserts, updates or deletes.
 public export
@@ -761,6 +836,7 @@ data OriginOp : AccessOrigin -> AccessOp -> Type where
 ||| One access: its relation, what it does there, the lock groups whose key its terms bind, and why it is there, with
 ||| the erased proof that its operation is one its origin may make (found by the constructor's auto search wherever the
 ||| operation is written out), so no check's access writes.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -768,6 +844,8 @@ data OriginOp : AccessOrigin -> AccessOp -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record Access where
   constructor MkAccess
@@ -775,6 +853,7 @@ record Access where
   op : AccessOp
   binds : List GroupBinding
   origin : AccessOrigin
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -783,6 +862,8 @@ record Access where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   {auto 0 allowed : OriginOp origin op}
 
 ||| A check's key read promoted to a locking read in `mode` (the parent probe of a constraint a row lock enforces), its
@@ -791,6 +872,7 @@ export
 lockingProbe : RowOrder -> LockingRead -> Access -> Access
 lockingProbe rows mode (MkAccess r (KeySel a) bs (CheckAccess c role)) = MkAccess r (KeyLock rows mode a) bs (CheckAccess c role)
 lockingProbe _ _ a = a
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -798,6 +880,8 @@ lockingProbe _ _ a = a
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| One SQL statement: every access it makes at its one snapshot (a join reads several relations at once), in
 ||| the order it takes their row locks (an insert's own row before the foreign-key check its trigger runs).
@@ -829,6 +913,7 @@ readAccess : ReadAccess -> Access
 readAccess (MkReadAccess r (KeyRead a)) = MkAccess r (KeySel a) [] ProgramAccess
 readAccess (MkReadAccess r (PredRead p a)) = MkAccess r (PredSel p a) [] ProgramAccess
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -837,6 +922,8 @@ readAccess (MkReadAccess r (PredRead p a)) = MkAccess r (PredSel p a) [] Program
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| What a split read's rows feed: one change (its index in Change order), or every statement reading a let (its index
 ||| among the program's lets, the first first).
 public export
@@ -853,6 +940,7 @@ Show SplitFeeds where
   show (FeedsChange i) = "change " ++ show i
   show (FillsLet k) = "let " ++ show k
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -860,10 +948,13 @@ Show SplitFeeds where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A program of the catalogue. A read (a query, a page, a live start) is one statement at one snapshot in a
 ||| READ ONLY transaction. A write function (a write, or a load's apply function) is its statements in order,
 ||| each with its own snapshot (READ COMMITTED inside a volatile PL/pgSQL function), the lock statement not among
 ||| them: the lock plan adds it before the first.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -886,6 +977,8 @@ data ProgramBody : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A Change's source query run as its own read statement before its stratum's other statements, its rows kept for the
 ||| Change, or a let's body, its rows kept for every statement reading the let. Split reads are numbered across the
 ||| function: each stratum's lets', then its changes'; the first stratum's are its first statements, the reads a lock key
@@ -914,6 +1007,7 @@ data ProgramBody : Type where
 public export
 leadingSplitReads : NonEmpty StratumBody -> List SplitRead
 leadingSplitReads (MkNonEmpty st _) = st.splitReads
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -921,6 +1015,8 @@ leadingSplitReads (MkNonEmpty st _) = st.splitReads
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 record ProgramFacts where
@@ -930,6 +1026,7 @@ record ProgramFacts where
 
 ||| A program's statements in order; a read's one statement is its reads.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -944,6 +1041,8 @@ programStatements p = case p.body of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 programStatements : ProgramFacts -> NonEmpty Statement
 programStatements p = case p.body of
   SnapshotRead rs => MkNonEmpty (readStatement rs) []
@@ -958,6 +1057,7 @@ programStatements p = case p.body of
     stratumStatements b = case map (\r => readStatement r.splitAccesses) b.splitReads of
       [] => b.statements
       (r :: more) => MkNonEmpty r (more ++ neToList b.statements)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -965,6 +1065,8 @@ programStatements p = case p.body of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A single-snapshot read-only program: its edges never move backward in commit time (Robust's lemma).
 public export
@@ -1033,6 +1135,7 @@ data CheckShape : Type where
 public export
 data ConstraintClass : Type where
   NativeKey : ConstraintClass
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1048,6 +1151,10 @@ data ConstraintClass : Type where
   ||| A key whose last term is an overlap, held by its exclusion (WITHOUT OVERLAPS) index.
   NativeExclusion : ConstraintClass
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| A key whose last term is an overlap, held by its exclusion (WITHOUT OVERLAPS) index.
+  NativeExclusion : ConstraintClass
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   NativeInclusion : ConstraintClass
   NativeTuple : ConstraintClass
   SetWise : (atoms : NonEmpty Atom) -> (shape : CheckShape) -> ConstraintClass
@@ -1067,6 +1174,7 @@ record Catalogue where
   constraints : List ConstraintFacts
 
 -- ===========================================================================================================
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1080,6 +1188,9 @@ record Catalogue where
 =======
 -- The catalogue as canonical JSON, written and read back (a recorded generation, Analysis.Robust; the catalogue test)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+-- The catalogue as canonical JSON, written and read back (a recorded generation, Analysis.Robust; the catalogue test)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- ===========================================================================================================
 
 export
@@ -1090,6 +1201,7 @@ export
 natJson : Nat -> Json
 natJson n = JInt (natToInteger n)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1099,6 +1211,8 @@ natJson n = JInt (natToInteger n)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 qualJson : QualName -> Json
 qualJson q = JObject [("name", JString q.name), ("schema", JString q.schema.schemaText)]
 
@@ -1242,6 +1356,7 @@ classJson (SetWise as sh) = tagged "setWise" [("atoms", JArray (map atomJson (ne
 constraintFactsJson : ConstraintFacts -> Json
 constraintFactsJson c = JObject [("class", classJson c.cls), ("constraint", constraintJson c.ref)]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1249,10 +1364,13 @@ constraintFactsJson c = JObject [("class", classJson c.cls), ("constraint", cons
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 readThen : Lookup a -> (a -> Lookup b) -> Lookup b
 readThen x f = lookupElim Missing f x
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1263,6 +1381,8 @@ readThen x f = lookupElim Missing f x
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 readEach : (Json -> Lookup a) -> Json -> Lookup (List a)
 readEach f (JArray xs) = go xs
@@ -1275,6 +1395,7 @@ readEach _ _ = Missing
 readNonEmpty : (Json -> Lookup a) -> Json -> Lookup (NonEmpty a)
 readNonEmpty f j = readThen (readEach f j) (\xs => case neFromList xs of { HasElements ne => Found ne; EmptyList => Missing })
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1285,10 +1406,13 @@ export
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readString : Json -> Lookup String
 readString (JString t) = Found t
 readString _ = Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1297,6 +1421,8 @@ readString _ = Missing
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- An author's name as the catalogue states it (an attribute's).
 readUserName : Json -> Lookup UserName
 readUserName (JString s) = case userName s of
@@ -1304,6 +1430,7 @@ readUserName (JString s) = case userName s of
   NotUserName _ _ => Missing
 readUserName _ = Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1311,11 +1438,14 @@ readUserName _ = Missing
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 readNat : Json -> Lookup Nat
 readNat (JInt i) = if i >= 0 then Found (integerToNat i) else Missing
 readNat _ = Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1342,10 +1472,13 @@ qualJson q = JObject [("name", JString q.name), ("schema", JString q.schema.sche
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 field : String -> (Json -> Lookup a) -> Json -> Lookup a
 field k f (JObject ms) = readThen (member k ms) f
 field _ _ _ = Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1353,11 +1486,14 @@ field _ _ _ = Missing
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 readQual : Json -> Lookup QualName
 readQual j = readThen (field "schema" readString j) (\sc =>
   mapLookup (MkQualName (MkSchemaName sc)) (field "name" readString j))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1370,6 +1506,8 @@ pathJson d = JObject [("kind", JInt (cast (declKindIndex d.declKind))), ("name",
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readPath : Json -> Lookup DeclPath
 readPath j = readThen (field "kind" readKindIndex j) (\k => mapLookup (MkDeclPath k) (field "name" readQual j))
   where
@@ -1377,6 +1515,7 @@ readPath j = readThen (field "kind" readKindIndex j) (\k => mapLookup (MkDeclPat
     readKindIndex (JInt i) = if andB (i >= 0) (i <= 255) then declKindFromIndex (fromInteger i) else Missing
     readKindIndex _ = Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1451,6 +1590,8 @@ relJsonOf = relJson
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readAttrs : Json -> Lookup Attrs
 readAttrs j = readThen (field "kind" Found j) pick
   where
@@ -1527,6 +1668,7 @@ readGroupId j = readThen (field "kind" Found j) pick
     pick (JString "grain") = readThen (field "group" readQual j) (\q => mapLookup (GrainOf q) (field "domain" readDomain j))
     pick _ = Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1534,11 +1676,14 @@ readGroupId j = readThen (field "kind" Found j) pick
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 readRelOf : Json -> Lookup RelRef
 readRelOf = readRel
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1568,12 +1713,18 @@ readBinding : Json -> Lookup GroupBinding
 readBinding j = readThen (field "group" readGroupId j) (\g => mapLookup (MkGroupBinding g) (field "key" readKey j))
 
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+readBinding : Json -> Lookup GroupBinding
+readBinding j = readThen (field "group" readGroupId j) (\g => mapLookup (MkGroupBinding g) (field "key" readKey j))
+
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readRows : Json -> Lookup RowOrder
 readRows (JString "one") = Found OneRow
 readRows (JString "key") = Found KeyOrder
 readRows (JString "scan") = Found ScanOrder
 readRows _ = Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1587,11 +1738,14 @@ reachJson KeyColumns = JString "key"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readReach : Json -> Lookup UpdateReach
 readReach (JString "nonKey") = Found NonKeyColumns
 readReach (JString "key") = Found KeyColumns
 readReach _ = Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1605,11 +1759,14 @@ lockingJson ForShare = JString "forShare"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readLocking : Json -> Lookup LockingRead
 readLocking (JString "forKeyShare") = Found ForKeyShare
 readLocking (JString "forShare") = Found ForShare
 readLocking _ = Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1623,11 +1780,14 @@ slotsJson WithSecondaryUnique = JString "secondary"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readSlots : Json -> Lookup UniqueSlots
 readSlots (JString "key") = Found KeySlotOnly
 readSlots (JString "secondary") = Found WithSecondaryUnique
 readSlots _ = Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1676,6 +1836,8 @@ readOrigin j = readThen (kindOf j) pick
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readOp : Json -> Lookup AccessOp
 readOp j = readThen (field "kind" Found j) pick
   where
@@ -1695,6 +1857,7 @@ readOp j = readThen (field "kind" Found j) pick
 
 readOrigin : Json -> Lookup AccessOrigin
 readOrigin j = readThen (field "kind" Found j) pick
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1702,11 +1865,14 @@ readOrigin j = readThen (field "kind" Found j) pick
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     role : Json -> Lookup CheckRead
     role (JString "parentProbe") = Found ParentProbe
     role (JString "violation") = Found ViolationRead
     role _ = Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1725,6 +1891,8 @@ accessJson a = JObject
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     pick : Json -> Lookup AccessOrigin
     pick (JString "program") = Found ProgramAccess
     pick (JString "check") = readThen (field "constraint" readConstraint j) (\c =>
@@ -1742,6 +1910,7 @@ checkOpOf (KeyUpd _ _ _ _) = Missing
 checkOpOf (PredUpd _ _ _ _ _) = Missing
 checkOpOf (KeyDel _) = Missing
 checkOpOf (PredDel _ _) = Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1749,12 +1918,15 @@ checkOpOf (PredDel _ _) = Missing
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 decodeAccess : Json -> Lookup Access
 decodeAccess j =
   readThen (field "relation" readRel j) (\r =>
   readThen (field "op" readOp j) (\o =>
   readThen (field "binds" (readEach readBinding) j) (\bs =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1817,6 +1989,8 @@ roleJson AggregateEither = JString "aggregateEither"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   readThen (field "origin" readOrigin j) (\origin => case origin of
     ProgramAccess => Found (MkAccess r o bs ProgramAccess)
     CheckAccess c rd => mapLookup (\ok => MkAccess r o bs (CheckAccess c rd) {allowed = CheckReads ok}) (checkOpOf o)))))
@@ -1857,6 +2031,7 @@ readBody j = readThen (field "kind" Found j) pick
 readProgram : Json -> Lookup ProgramFacts
 readProgram j = readThen (field "path" readPath j) (\d => mapLookup (MkProgramFacts d) (field "body" readBody j))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1864,6 +2039,8 @@ readProgram j = readThen (field "path" readPath j) (\d => mapLookup (MkProgramFa
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readRole : Json -> Lookup AtomRole
 readRole (JString "positive") = Found PositiveAtom
 readRole (JString "negativeOne") = Found (NegativeAtom AtMostOneMatch)
@@ -1873,6 +2050,7 @@ readRole (JString "aggregateShrinks") = Found AggregateShrinks
 readRole (JString "aggregateEither") = Found AggregateEither
 readRole _ = Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1885,10 +2063,13 @@ atomJson a = JObject [("attrs", attrsJson a.atomAttrs), ("relation", relJson a.a
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readAtom : Json -> Lookup Atom
 readAtom j = readThen (field "relation" readRel j) (\r =>
   readThen (field "role" readRole j) (\o => mapLookup (MkAtom r o) (field "attrs" readAttrs j)))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1939,6 +2120,8 @@ catalogueJson c = JObject
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readShape : Json -> Lookup CheckShape
 readShape j = readThen (field "kind" Found j) pick
   where
@@ -1962,6 +2145,7 @@ readConstraintFacts : Json -> Lookup ConstraintFacts
 readConstraintFacts j = readThen (field "constraint" readConstraint j) (\c =>
   mapLookup (MkConstraintFacts c) (field "class" readClass j))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1969,11 +2153,14 @@ readConstraintFacts j = readThen (field "constraint" readConstraint j) (\c =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 catalogueFromJson : Json -> Lookup Catalogue
 catalogueFromJson j = readThen (field "programs" (readEach readProgram) j) (\ps =>
   mapLookup (MkCatalogue ps) (field "constraints" (readEach readConstraintFacts) j))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1988,6 +2175,8 @@ accessShape a = printJson (JObject [("binds", JArray (map bindingJson a.binds)),
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The catalogue as canonical JSON.
 export
 catalogueJson : Catalogue -> Json
@@ -2170,6 +2359,7 @@ nativeAtCommit k = case constraintRole s (checkPath k) of
   ProbedTupleOf _ _ => False
   SequenceOf _ => True
   FoldOf _ => False
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -2178,6 +2368,9 @@ nativeAtCommit k = case constraintRole s (checkPath k) of
 =======
   HierarchyOf _ => False
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  HierarchyOf _ => False
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A schema's set-wise checks in the catalogue's order: the native ones checked at commit, then the set-wise ones. Read
 ||| once per installation: the catalogue and the planner take the same list, so a write's probes are one derivation.
@@ -2235,6 +2428,7 @@ constraintsOfSchema s d checks =
         Immediate _ => { native $= (MkConstraintFacts (declaredRef s k) NativeInclusion ::) } gs
         AtCommit => { native $= (setWiseFacts d (atCommitCheck q.inclusion) ++) } gs
       FoldOf _ => gs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -2247,6 +2441,11 @@ constraintsOfSchema s d checks =
       -- its checks'
       HierarchyOf _ => { keyed $= (MkConstraintFacts (declaredRef s k) NativeKey ::), tuple $= (MkConstraintFacts (declaredRef s k) NativeTuple ::) } gs
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      -- a hierarchy holds its slots' key natively (a partial unique index) and its row law as a CHECK; its set-wise laws are
+      -- its checks'
+      HierarchyOf _ => { keyed $= (MkConstraintFacts (declaredRef s k) NativeKey ::), tuple $= (MkConstraintFacts (declaredRef s k) NativeTuple ::) } gs
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Writes ----------------------------------------------------------------------------------------------------------
 
@@ -2387,6 +2586,7 @@ groupKeyOf s rows c r g lead = keyAt s rows c (neMap (spellTy (envOf s)) (groupK
 
 ||| A set-wise check over a derived parent locked at its paired values (its own key, `ConstraintKey`, one lock per value):
 ||| its child, a table whose arriving rows the check probes, at its paired columns; and each relation the parent's
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| definition reads, at the columns its arms project the paired attributes from. A writer inserting into such a
@@ -2400,6 +2600,11 @@ groupKeyOf s rows c r g lead = keyAt s rows c (neMap (spellTy (envOf s)) (groupK
 ||| parent row), at the columns its arms hold the paired attributes at. An insert-only relation read only positively is
 ||| no lock's: its rows only arrive, so no probe's find is undone by them. A writer inserting into such a
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| definition reads under an antijoin or below an aggregation, or that is not insert-only (a write of it can remove a
+||| parent row), at the columns its arms hold the paired attributes at. An insert-only relation read only positively is
+||| no lock's: its rows only arrive, so no probe's find is undone by them. A writer inserting into such a
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| relation binds the check's key at the terms it writes those columns from, and the child's writer binds it, for its
 ||| probe's reads of them, at the terms it writes its paired columns from, so the two meet at the values both touch and
 ||| calls at disjoint values take disjoint locks. A relation an arm projects a paired attribute of from no plain column,
@@ -2427,6 +2632,7 @@ neFound f (MkNonEmpty x xs) = case (f x, go xs) of
 
 ||| The checks of a schema that lock at their paired values (`ParentKeying`): each set-wise check probed through its
 ||| parent's definition, its child a table, neither side selected, its sides typing every pair alike (the two writers'
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| key terms frame one value as one lock id), its parent's definition arms of one relation each (Logical.Definitions
@@ -2441,6 +2647,11 @@ neFound f (MkNonEmpty x xs) = case (f x, go xs) of
 ||| relation's plain column (Logical.Definitions armColumns: through lets, existence tests and an aggregation's group
 ||| key), at least one; a check whose arms hold none locks by relation.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| key terms frame one value as one lock id), keyed at the pairs every arm of its parent's definition holds at a
+||| relation's plain column (Logical.Definitions armColumns: through lets, existence tests and an aggregation's group
+||| key), at least one; a check whose arms hold none locks by relation.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 parentKeyings : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> List ParentKeying
 parentKeyings s d = concatMap keying
   where
@@ -2461,6 +2672,7 @@ parentKeyings s d = concatMap keying
         if andB (all (\(_, ds) => neToList ds == neToList cs) more) (withinKey q cs) then [(q, cs)] else []
       [] => []
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     keyed : SetWiseCheck s -> DefinitionOf (rosterOf (envOf s)) -> List ParentKeying
@@ -2469,6 +2681,8 @@ parentKeyings s d = concatMap keying
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- whether a write of `q` can remove a parent row: the definition reads it under an antijoin or below an
     -- aggregation (Logical.Definitions.sideReadsOf), or it is no insert-only relation (its deletes and updates take rows
     -- away). A relation read only positively whose rows only arrive gives parent rows that only arrive, so no write of it
@@ -2490,14 +2704,18 @@ parentKeyings s d = concatMap keying
 
     keyedOn : SetWiseCheck s -> DefinitionOf (rosterOf (envOf s)) -> NonEmpty (Nat, Nat) -> List ParentKeying
     keyedOn k def pairs =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       case (neFound (slotAt (checkParent k) . snd) pairs, neFound (slotAt (checkChild k) . fst) pairs, armColumns (neMap snd pairs) def.defBody) of
         (Found ps, Found cs, Found arms) =>
           if neToList ps == neToList cs
             then [MkParentKeying (setWiseRef k) (declName (envOf s) (checkChild k)) ps (neMap fst pairs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                                  (concatMap (keyedAt arms) (nub (map fst arms)))]
@@ -2507,6 +2725,8 @@ parentKeyings s d = concatMap keying
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                                  (concatMap (keyedAt arms) (filter (canRemove k) (nub (map fst arms))))]
             else []
         _ => []
@@ -2516,10 +2736,13 @@ parentKeyings s d = concatMap keying
       [] => []
       (pr :: prs) => keyedOn k def (MkNonEmpty pr prs)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     keying : SetWiseCheck s -> List ParentKeying
     keying k = case checkObligation k of
       ProbeThroughDefinitions =>
@@ -2615,6 +2838,7 @@ bindingOf s rows c r = case definition s r of
 
 ||| A set-wise check whose probes lock its parent's rows (Plan.Catalogue's locking probe: ProbeBothWays, a table parent
 ||| that may lose rows), neither side selected, every pair read as its value on both sides and typed alike: `pairs`
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| holds each pair's child and parent positions, `slots` their types. Every access of the check's cross terms (an
@@ -2631,11 +2855,17 @@ bindingOf s rows c r = case definition s r of
 ||| where the paired columns give its key, so two calls meet at the values both touch: a keyed lock, never the
 ||| relation's. The check's own key binds nothing: the row lock its probes take holds the law (RowLockEPQ).
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| holds each pair's child and parent positions. Each of the check's probes binds its relation's declared lock group
+||| where the paired columns give its key, so two calls meet at the values both touch: a keyed lock, never the
+||| relation's. The check's own key binds nothing: the row lock its probes take holds the law (RowLockEPQ).
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 record LockedKeying where
   constructor MkLockedKeying
   ref : ConstraintRef
   child : QualName
   parent : QualName
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   slots : NonEmpty TypeSpelling
@@ -2643,6 +2873,8 @@ record LockedKeying where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   pairs : NonEmpty (Nat, Nat)
 
 ||| The checks of a schema whose probes lock their parent's rows at their paired values (`LockedKeying`).
@@ -2664,6 +2896,7 @@ lockedKeyings s = concatMap keying
       case (neFound (slotAt (checkParent k) . snd) pairs, neFound (slotAt (checkChild k) . fst) pairs) of
         (Found ps, Found cs) =>
           if andB (neToList ps == neToList cs) (all byValue (neToList (probePairs k)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             then [MkLockedKeying (setWiseRef k) (declName (envOf s) (checkChild k)) (declName (envOf s) (checkParent k)) ps pairs]
@@ -2673,6 +2906,9 @@ lockedKeyings s = concatMap keying
 =======
             then [MkLockedKeying (setWiseRef k) (declName (envOf s) (checkChild k)) (declName (envOf s) (checkParent k)) pairs]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+            then [MkLockedKeying (setWiseRef k) (declName (envOf s) (checkChild k)) (declName (envOf s) (checkParent k)) pairs]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             else []
         _ => []
 
@@ -2681,6 +2917,7 @@ lockedKeyings s = concatMap keying
       (ProbeBothWays _, [], []) => keyed k
       _ => []
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A locked check's key a change binds: an insert into its child at the terms it writes the child's paired columns from,
@@ -2707,6 +2944,8 @@ lockedBindings s keyings rows c = mapOutcome concat (gatherAll (\k => mapOutcome
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The declared lock group a probe's relation `r` lies in at the paired values, read off the change `c` that brings them:
 ||| `r` a mutable relation whose group's key columns are each paired (`at` maps a position of `r` to the position of `c`'s
 ||| target the pair lands it on), its key the terms `c` writes those positions from; none otherwise.
@@ -2722,6 +2961,7 @@ pairedGroupOf s rows c r at = case definition s r of
   ImportedFrom _ => Done []
 
 ||| The write-once lock group a change founds keys of (its relation clocked under a group whose first insert is
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| writeOnce, v1's sealed unit), with its relation's lead columns (the group's key) and the key its rows are written
@@ -2744,6 +2984,8 @@ foundingOf s c r = case definition s r of
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| writeOnce, v1's sealed unit), with its relation's lead columns (the group's key, in the group key's order); no
 ||| founding for any other relation. The keys founded are the lead values of the rows the change's statement adds
 ||| (Lower.Founding reads them off its RETURNING capture), never the keys it was sent: a row a conflict skips founds
@@ -2760,10 +3002,13 @@ foundingOf s r = case definition s r of
     FirstInsertWriteOnce => FoundsAt g lead
     FirstInsertAny => FoundsNone
   _ => FoundsNone
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Whether a change's input is one row: a region of no atom (its parameters).
 oneRow : Rel {r} renv [] h -> Bool
@@ -2848,6 +3093,7 @@ effectsOf s changes =
     accumulators member = concatMap (\k => case constraintRole s k of
         SequenceOf q => if declName (envOf s) q.member == member then [(declName (envOf s) q.owner, columnPos q.count)] else []
         FoldOf f => if declName (envOf s) f.member == member then [(declName (envOf s) f.owner, columnPos f.end)] else []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -2856,6 +3102,9 @@ effectsOf s changes =
 =======
         HierarchyOf q => if declName (envOf s) q.relation == member then [(member, columnPos q.count)] else []
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        HierarchyOf q => if declName (envOf s) q.relation == member then [(member, columnPos q.count)] else []
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         _ => []) (declarations (envOf s) KConstraint)
     movesMembers : Write.Change (rosterOf (envOf s)) ls -> Bool
     movesMembers c = case c.op of
@@ -2993,6 +3242,7 @@ equated sel i j p = firstFound one sel
         _ => Missing
       NotAnEquality => Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| Whether the rows a write inserts into `t` provably make no row arrive in the derived relation `q` (its definition
@@ -3007,6 +3257,8 @@ equated sel i j p = firstFound one sel
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The lead of a member of a founded relation's group (a relation clocked under it), in the group key's order.
 memberLead : (s : CheckedSchema) -> Founded s -> Decl (envOf s) KRelation -> Lookup (List Nat)
 memberLead s f p = case definition s p of
@@ -3051,10 +3303,13 @@ heldEmpty s checks f l cs = case relationNamed s l of
 ||| (heldEmpty), so the call adds none. Bjorn's rule, provable checks emit nothing: the probe of those arrivals is not
 ||| emitted. A read of `t` below an aggregation, an order, a recursion, a let's bound term or an antijoin's right side
 ||| has no such proof.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 arrivalsNone : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> Effects -> List (Founded s)
             -> (t : QualName) -> (q : QualName) -> Bool
@@ -3065,6 +3320,7 @@ arrivalsNone s d checks effects founded t q = case (findFirst (\f => f.relation 
     occurs : Rel {r = rosterOf (envOf s)} renv c h -> Bool
     occurs term = any (\(x, _) => x == t) (readsOf d term)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     -- the lead of a member of the group (a relation clocked under it), in the group key's order
@@ -3110,6 +3366,11 @@ arrivalsNone s d checks effects founded t q = case (findFirst (\f => f.relation 
     freshEmpty : Founded s -> QualName -> NonEmpty Nat -> Bool
     freshEmpty f l cs = andB (isNil (effectsAt effects l)) (heldEmpty s checks f l cs)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    -- `l` holds no row at a fresh key of `f`'s group, at its columns `cs`
+    freshEmpty : Founded s -> QualName -> NonEmpty Nat -> Bool
+    freshEmpty f l cs = andB (isNil (effectsAt effects l)) (heldEmpty s checks f l cs)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
     -- row `i` (a read of `t`) is joined to a table holding no row at the fresh key
     partnered : Founded s -> List (Expr {r = rosterOf (envOf s)} ctx TyBool) -> List RowAtom -> Nat -> Bool
@@ -3148,11 +3409,14 @@ arrivalsNone s d checks effects founded t q = case (findFirst (\f => f.relation 
         Missing => False
       row _ _ _ _ _ RowOther = True
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Each element's lookup, where every one is found.
 foundAll : (a -> Lookup b) -> List a -> Lookup (List b)
 foundAll _ [] = Found []
@@ -3332,10 +3596,13 @@ leaversNone s d checks founded t q = case (findFirst (\f => f.relation == t) fou
         Found def => keeps f k def.defBody
         Missing => False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| How a write makes a relation (a table, or a derived relation through its definition, Logical.Definitions.sideReadsOf)
 ||| gain rows: they arrive by an insert into a relation it reads positively (but where `none` proves those inserts make
 ||| no row arrive, arrivalsNone); it gains them otherwise by an update of one, a deletion under its antijoin, or any
@@ -3358,6 +3625,7 @@ gainsOf d effects none q =
 ||| write changes (Logical.Definitions.sideReadsOf): an insert into a relation the child reads positively makes child
 ||| rows arrive, sought in the parent (`SeekParentOfArrivals`), unless `none` proves they make none arrive; any other
 ||| change that can add a violation (the child gaining rows otherwise, by an update, a deletion under its antijoin or
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| below an aggregation; the parent losing rows) asks the leavers' probe (`SeekChildrenOfLeavers`). A write changing
@@ -3369,6 +3637,8 @@ definedProbes d effects none child parent =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| below an aggregation; the parent losing rows, by an insert under its antijoin unless `kept` proves it removes no row
 ||| the parent held before the call, leaversNone) asks the leavers' probe (`SeekChildrenOfLeavers`). A write changing
 ||| neither side's relations probes nothing.
@@ -3376,16 +3646,20 @@ export
 definedProbes : (Definitions r) -> Effects -> (none : QualName -> QualName -> Bool) -> (kept : QualName -> QualName -> Bool)
              -> (child : QualName) -> (parent : QualName) -> List SetWiseProbe
 definedProbes d effects none kept child parent =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let parentReads = sideReadsOf d parent
       gains = gainsOf d effects none child
       arrive = gains.arrive
       gainsOtherwise = gains.otherwise
       parentLoses = any (\(q, how) => let es = effectsAt effects q in case how of
                            ReadsPositively => removes es
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                            ReadsNegatively => any (\e => case e of { Deletes => False; _ => True }) es
@@ -3395,11 +3669,15 @@ definedProbes d effects none kept child parent =
 =======
                            ReadsNegatively => any (\e => case e of { Deletes => False; Inserts => not (kept q parent); Updates _ => True }) es
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                           ReadsNegatively => any (\e => case e of { Deletes => False; Inserts => not (kept q parent); Updates _ => True }) es
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                            ReadsOpaquely => not (isNil es)) parentReads
   in (if arrive then [SeekParentOfArrivals] else []) ++ (if orB gainsOtherwise parentLoses then [SeekChildrenOfLeavers] else [])
 
 -- Every probe a program's writes need, in statement order: per set-wise check, one per probe its violation delta needs;
 -- then per probed tuple constraint over a derived relation and probed derived key, one per way the write makes the
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- relation gain rows. Arrivals the write's founded keys prove empty (arrivalsNone) are probed by none.
@@ -3411,6 +3689,10 @@ definedProbes d effects none kept child parent =
 -- relation gain rows. Arrivals the write's founded keys prove empty (arrivalsNone), and leavers they prove none of
 -- (leaversNone), are probed by none.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+-- relation gain rows. Arrivals the write's founded keys prove empty (arrivalsNone), and leavers they prove none of
+-- (leaversNone), are probed by none.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 probesFor : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> Effects -> List (Founded s) -> List (SetWiseCheck s)
          -> List (DerivedTupleCheck s) -> List (DerivedKeyCheck s) -> List (CommitProbe s)
 probesFor s d effects founded checks tuples keys =
@@ -3435,6 +3717,7 @@ probesFor s d effects founded checks tuples keys =
                                  (pairedPositions k)
     probesOf : SetWiseCheck s -> List SetWiseProbe
     probesOf k = case checkObligation k of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       ProbeThroughDefinitions => definedProbes d effects none (declName (envOf s) (checkChild k)) (declName (envOf s) (checkParent k))
@@ -3444,6 +3727,9 @@ probesFor s d effects founded checks tuples keys =
 =======
       ProbeThroughDefinitions => definedProbes d effects none (leaversNone s d checks founded) (declName (envOf s) (checkChild k)) (declName (envOf s) (checkParent k))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      ProbeThroughDefinitions => definedProbes d effects none (leaversNone s d checks founded) (declName (envOf s) (checkChild k)) (declName (envOf s) (checkParent k))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       _ => setWiseProbes effects (shapeOf k)
 
 ||| A write's commit-time probes in its catalogue statements' order (catalogueOf's last statements of the write): each
@@ -3463,6 +3749,7 @@ definedStatement ref bound reads = MkStatement (neMap (\q => MkAccess (MkRelRef 
 
 -- A probe's statement: the parent seek of the arrivals, or the leavers' children read then each one's parent seek; a
 -- set-wise check over a derived side, a probed tuple constraint and a probed key read their definitions' relations. A
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- derived side's arrivals probe reads the parent's definition's relations, sought at the arrivals' values (bound at
@@ -3472,15 +3759,20 @@ definedStatement ref bound reads = MkStatement (neMap (\q => MkAccess (MkRelRef 
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- derived side's arrivals probe reads the parent's definition's relations a write can undo its find through (all but
 -- those it reads positively and only ever gain rows), sought at the arrivals' values (bound at the check's key where
 -- `bound` holds one), and a derived child's other relations; a child table's arrivals are the write's own rows, which
 -- it reads no table for. A locked check's probes (LockedKeying) bind what `locked` gives them for their kind: its key at
 -- the values they touch, and the declared groups those values key.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 probeStatement : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> (bound : ConstraintRef -> QualName -> List GroupBinding)
               -> (locked : SetWiseProbe -> ConstraintRef -> List GroupBinding) -> CommitProbe s -> List Statement
 probeStatement d bound locked (MkCommitProbe k p) = case (checkObligation k, p) of
@@ -3489,6 +3781,7 @@ probeStatement d bound locked (MkCommitProbe k p) = case (checkObligation k, p) 
         childReads = case lookupMap child d of
           Found _ => sideReadsOf d child
           Missing => []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     in defined (setWiseRef k) (bound (setWiseRef k)) (childReads ++ sideReadsOf d (declName (envOf s) (checkParent k)))
@@ -3498,6 +3791,9 @@ probeStatement d bound locked (MkCommitProbe k p) = case (checkObligation k, p) 
 =======
     in defined (setWiseRef k) (bound (setWiseRef k)) (childReads ++ filter undoable (sideReadsOf d (declName (envOf s) (checkParent k))))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    in defined (setWiseRef k) (bound (setWiseRef k)) (childReads ++ filter undoable (sideReadsOf d (declName (envOf s) (checkParent k))))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   (ProbeThroughDefinitions, SeekChildrenOfLeavers) =>
     defined (setWiseRef k) (\_ => []) (sideReadsOf d (declName (envOf s) (checkChild k)) ++ sideReadsOf d (declName (envOf s) (checkParent k)))
   (_, SeekParentOfArrivals) =>
@@ -3508,11 +3804,14 @@ probeStatement d bound locked (MkCommitProbe k p) = case (checkObligation k, p) 
     [MkStatement (MkNonEmpty (MkAccess (sideRel s (checkChild k)) (PredSel a a) bs (CheckAccess (setWiseRef k) ViolationRead))
                              [boundBy bs (parentProbe (leaverRead (checkObligation k)) k)])]
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- a parent read a concurrent write can undo the probe's find through: any read but a positive one of an
     -- insert-only relation, whose rows only arrive, so the parent rows it gives only arrive and no write of it can
     -- make an arrival the probe found held lose its parent (provable checks emit nothing: it conflicts with no writer)
@@ -3523,10 +3822,13 @@ probeStatement d bound locked (MkCommitProbe k p) = case (checkObligation k, p) 
         _ => True
       _ => True
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     defined : ConstraintRef -> (QualName -> List GroupBinding) -> List (QualName, ReadHow) -> List Statement
     defined ref b reads = case nub (map fst reads) of
       (q :: qs) => [definedStatement ref b (MkNonEmpty q qs)]
@@ -3677,6 +3979,7 @@ writeFacts s defs checks keyings lockeds w =
         _ => []
 
     -- a locked check's probes' bindings (LockedKeying), each kind read off the change bringing its values: the arrivals'
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     -- off the write's one insert into the child (the check's key, and the parent's declared group the paired values
@@ -3685,19 +3988,25 @@ writeFacts s defs checks keyings lockeds w =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- off the write's one insert into the child (the parent's declared group the paired values key); the leavers' off its
     -- one delete of the parent (the parent's group and the child's group the removed values key). A kind with no such
     -- change, or several, binds nothing. No probe binds the check's own key: the row lock its probe takes holds the law
     -- (Confluence's RowLockEPQ), so an advisory lock of it would lock a second time what the row lock holds.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     probeBinds : List (InputRows, Write.Change (rosterOf (envOf s)) w.letEnv) -> LockedKeying
               -> Outcome (ConstraintRef, List GroupBinding, List GroupBinding)
     probeBinds cs k = case (relationNamed s k.child, relationNamed s k.parent) of
       (Found child, Found parent) =>
         andThen (case filter (\(_, c) => andB (relRefName c.target == k.child) (inserts (changeEffects c))) cs of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                    [(rows, c)] =>
@@ -3709,10 +4018,14 @@ writeFacts s defs checks keyings lockeds w =
 =======
                    [(rows, c)] => pairedGroupOf s rows c parent (pairedWith snd fst)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                   [(rows, c)] => pairedGroupOf s rows c parent (pairedWith snd fst)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                    _ => Done []) (\arrive =>
         mapOutcome (\leave => (k.ref, arrive, leave))
           (case filter (\(_, c) => andB (relRefName c.target == k.parent) (removing c.op)) cs of
              [(rows, c)] =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                andThen (keyAt s rows c k.slots (neMap snd k.pairs)) (\key =>
@@ -3726,6 +4039,10 @@ writeFacts s defs checks keyings lockeds w =
                andThen (bindingOf s rows c parent) (\pg =>
                  mapOutcome (\cg => pg ++ cg) (pairedGroupOf s rows c child (pairedWith fst snd)))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+               andThen (bindingOf s rows c parent) (\pg =>
+                 mapOutcome (\cg => pg ++ cg) (pairedGroupOf s rows c child (pairedWith fst snd)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
              _ => Done []))
       _ => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation k.parent))))
       where
@@ -3752,6 +4069,7 @@ writeFacts s defs checks keyings lockeds w =
     changeStatement rows c =
       case relationNamed s (relRefName c.target) of
         Found r => andThen (bindingOf s rows c r) (\bs =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                     andThen (lockedBindings s lockeds rows c) (\ls =>
@@ -3768,6 +4086,11 @@ writeFacts s defs checks keyings lockeds w =
                                        MkStatement (MkNonEmpty a (as ++ foreignKeyChecks s r c)))
                                (parentBindings s keyings rows c))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                    mapOutcome (\ks => let MkNonEmpty a as = targetAccesses s checks r (bs ++ ks) c in
+                                       MkStatement (MkNonEmpty a (as ++ foreignKeyChecks s r c)))
+                               (parentBindings s keyings rows c))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         Missing => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
 
     -- the read-backs' one statement: their reads of the catalogue at one snapshot, where they read any
@@ -3811,6 +4134,7 @@ catalogueOf ls checks =
     program : List ParentKeying -> LogicalProgram (SetRoster ls) -> Outcome ProgramNode
     program _ p@(ReadLogical _) = readNode (programPath p) (programAt p) (programTerms p)
     program keyings (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts (schemaOf ls) (definitionsOf ls) checks keyings (lockedKeyings (schemaOf ls) checks) w)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -3818,3 +4142,5 @@ catalogueOf ls checks =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

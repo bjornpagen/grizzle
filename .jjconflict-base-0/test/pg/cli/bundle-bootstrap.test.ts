@@ -32,6 +32,7 @@ import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Predicate, Result, String as Str } from "effect"
 import * as Pg from "pg"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { asSuperuser, dropRoles, grizzle } from "#test/pg/cli/cli.fixtures.ts"
@@ -41,6 +42,9 @@ import { asSuperuser, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures
 =======
 import { asSuperuser, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { asSuperuser, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /**
  * The CPU one template build of an empty database may take.
@@ -258,6 +262,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			const client = yield* session(member, database)
 			yield* Effect.promise(() => client.query(`INSERT INTO "Qbx"."Item" VALUES (1, 10), (2, 20)`))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			const zone = `"__grizzle__Abx__imports"."analyst__Zone"`
@@ -269,6 +274,8 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			const viewsIn = (schema: string) =>
 				rows(
 					member,
@@ -281,10 +288,13 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			assert.ok(
 				zones.length === 2 && Arr.some(analystReads, (r) => Arr.join(r, ",") === "1,2"),
 				`Abx's analyst reads its own view of the two its principals have: ${JSON.stringify(Arr.zip(zones, analystReads))}`
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			)
 			assert.deepEqual(
 				yield* readAs(client, "r__Obx__reader", copy),

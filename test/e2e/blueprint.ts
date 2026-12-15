@@ -62,7 +62,8 @@ export const blueprintPhases = (run: Run): ReadonlyArray<Phase> => {
 				"releaseAdmin",
 				"blueprint_app",
 				"standards_admin",
-				"commitRelease",
+				"LoadStandards",
+				"LoadStandards$Manifest",
 				"standardsLoader",
 				"standards"
 			])
@@ -102,7 +103,12 @@ export const blueprintPhases = (run: Run): ReadonlyArray<Phase> => {
 				const command = (args: ReadonlyArray<string>) =>
 					succeed(run, "blueprint-populate", at(blueprint), "node", ["main.ts", ...args])
 				yield* command(["load", release])
-				yield* command(["commit", release])
+				const worked = yield* command(["work"])
+				const answer = yield* answerOf(worked, "work")
+				const ends = yield* arrayOf(answer, "the drain's ends", (w) => (typeof w === "string" ? w : undefined))
+				if (Arr.join(ends, ", ") !== "ended done, ended done") {
+					return yield* fail(`den's workers ended ${Arr.join(ends, ", ")}, not the Load and the Release's finish done`)
+				}
 				const loaded = yield* tableOf(run, "blueprint-populate", blueprint, "ReleaseLoaded")
 				yield* command(["cutOver", release])
 				const activation = yield* tableOf(run, "blueprint-populate", blueprint, "ReleaseActivation")
@@ -113,7 +119,7 @@ export const blueprintPhases = (run: Run): ReadonlyArray<Phase> => {
 					`select count(*) from ${activation} a join ${loaded} l on a.loaded = l.at and a.release = l.release`
 				)
 				return rows === "1"
-					? `loadRelease ${release} as releaseAdmin, commitRelease (a load of no rows but ReleaseLoaded) as standardsLoader, cutOver ${release}: one activation of the load's at`
+					? `loadRelease ${release} as releaseAdmin (its Release root requested), den's workers as standardsLoader (Load committed through commitRelease, no rows but ReleaseLoaded, then the finish), cutOver ${release}: one activation of the load's at`
 					: yield* fail(`${rows} activations name the load's at, not one`)
 			})
 		},

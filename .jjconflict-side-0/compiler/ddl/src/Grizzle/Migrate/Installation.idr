@@ -3,6 +3,7 @@
 module Grizzle.Migrate.Installation
 
 import Data.DPair
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -15,6 +16,9 @@ import Data.List
 =======
 import Data.List
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Data.List
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.List.Elem
 import Data.List.Quantifiers
 import Decidable.Equality
@@ -22,6 +26,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Encoding.Sha256
 import Grizzle.Types
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -33,6 +38,8 @@ import Grizzle.Logical.Rel
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.TypeSpelling
 import Grizzle.Json
 import Grizzle.Name
@@ -42,6 +49,7 @@ import public Grizzle.Check.Projection
 import Grizzle.Ice
 import Grizzle.Check.Published
 import Grizzle.Check.Dependencies
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -49,6 +57,8 @@ import Grizzle.Check.Dependencies
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -68,6 +78,7 @@ Eq Version where
 public export
 data Predecessor = Initial RootName | Following Version
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -90,6 +101,8 @@ record ReadDependency where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record Generation where
   constructor MkGeneration
@@ -104,6 +117,7 @@ versionOf g = case g.predecessor of
   Initial r   => MkVersion r 0 g.contract
   Following v => MkVersion v.root (S v.ordinal) g.contract
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -112,6 +126,8 @@ versionOf g = case g.predecessor of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 predecessorRoot : Predecessor -> RootName
 predecessorRoot (Initial r) = r
 predecessorRoot (Following v) = v.root
@@ -130,6 +146,7 @@ export
 generationOfBundle : SealedGeneration b -> Generation
 generationOfBundle (SealGeneration p d deps) = MkGeneration p d (publicationsOf deps) (requirementsOf deps)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -137,11 +154,14 @@ generationOfBundle (SealGeneration p d deps) = MkGeneration p d (publicationsOf 
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Only a successful lookup supplies an edge with both versions and the projection the reader requested.
 export
 data ReadEdge = Matched Version Version PublishedRelation
 
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -166,6 +186,8 @@ publicationName (Matched c p (Publish _ who d (MkRelRef q h keys))) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 withReadEdge : ReadEdge -> ((consumer, publisher : Version) -> (principal : UserName) -> (relation : QualName) -> (columns : List PublishedColumn)
                         -> (definition : Digest) -> a) -> a
 withReadEdge (Matched c p (Publish _ who d (MkPublishedRef q cs _))) f = f c p who q cs d
@@ -176,6 +198,7 @@ withReadEdge (Matched c p (Publish _ who d (MkPublishedRef q cs _))) f = f c p w
 ||| and the keys. A publisher redeploy that changes none of them keeps the name; a change to any one renames it.
 export
 publicationName : ReadEdge -> ContentName
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 publicationName (Matched c p (Publish _ who d (MkPublishedRef q cs keys))) =
@@ -213,6 +236,11 @@ publicationName (Matched _ p rel) = readViewName p.root rel
 
 public export
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+publicationName (Matched _ p rel) = readViewName p.root rel
+
+public export
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data InstallationError
   = RepeatedRoot RootName
   | NotAdjacent Version Version
@@ -223,6 +251,7 @@ data InstallationError
   | Incompatible Version Version QualName Difference
   | UnknownVersion Version
   | ImplicitRemoval RootName
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -238,11 +267,16 @@ data InstallationError
   | InstalledRootsDiffer (List RootName) (List RootName)
   | TargetRootsDiffer (List RootName) (List RootName)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  | InstalledRootsDiffer (List RootName) (List RootName)
+  | TargetRootsDiffer (List RootName) (List RootName)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Membership in the map is membership of a current declaration of this owner. No historical index is consulted.
 Address : Type
 Address = (RootName, RootName, UserName, QualName)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -253,6 +287,8 @@ Offers = TotalMap Address (Version, PublishedRelation)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 record Offer (0 gs : List Generation) where
   constructor Offered
   owner : Generation
@@ -262,6 +298,7 @@ record Offer (0 gs : List Generation) where
 
 Offers : List Generation -> Type
 Offers gs = TotalMap Address (Offer gs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -269,11 +306,14 @@ Offers gs = TotalMap Address (Offer gs)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 Owners : Type
 Owners = TotalMap RootName Generation
 
 address : Version -> ReadDependency -> Address
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -384,6 +424,8 @@ project req pub = case sameQualName (headingOf req).relation (headingOf pub).rel
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 address c (Reads p (Publish _ who _ ref)) = (p, c.root, who, ref.refName)
 
 -- Index a list without losing membership of its elements.
@@ -423,6 +465,7 @@ indexWorld gs = indexMembers gs insertOwner (emptyMap, emptyMap)
 recipientOf : PublishedRelation -> RootName
 recipientOf (Publish r _ _ _) = r
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -430,6 +473,8 @@ recipientOf (Publish r _ _ _) = r
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 Need : Type
 Need = (Version, ReadDependency)
 
@@ -438,6 +483,7 @@ demands = concatMap (\g => map (versionOf g,) g.reads)
 
 -- Every occurrence has a provider lookup and an ordered, typed projection. The indices tie the output edges
 -- one for one to the input reads, including every read of owners other than the one being changed.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -457,6 +503,8 @@ resolve : (available : Offers) -> (rs : List Need) ->
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data Supported : Offers gs -> List Need -> List ReadEdge -> Type where
   End : Supported available [] []
   Use : {0 c : Version} -> {0 dep : ReadDependency} -> {0 pub : Offer gs} ->
@@ -468,6 +516,7 @@ data Supported : Offers gs -> List Need -> List ReadEdge -> Type where
         Supported available ((c, dep) :: rs) (Matched c (versionOf pub.owner) dep.required :: es)
 
 resolve : (available : Offers gs) -> (rs : List Need) ->
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -475,10 +524,13 @@ resolve : (available : Offers gs) -> (rs : List Need) ->
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           Either InstallationError (Subset (List ReadEdge) (Supported available rs))
 resolve _ [] = Right (Element [] End)
 resolve m ((c, dep) :: rs) with (lookupMap (address c dep) m) proof found
   _ | Missing = Left (Unavailable c dep)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -498,6 +550,8 @@ resolve m ((c, dep) :: rs) with (lookupMap (address c dep) m) proof found
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   _ | Found pub =
     let q = relationOf pub.declaration in
     case checkBool (c.root == dep.publisher) of
@@ -509,6 +563,7 @@ resolve m ((c, dep) :: rs) with (lookupMap (address c dep) m) proof found
           Fits exact => do
             Element es rest <- resolve m rs
             Right (Element (Matched c (versionOf pub.owner) dep.required :: es) (Use apart to found exact rest))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -516,6 +571,8 @@ resolve m ((c, dep) :: rs) with (lookupMap (address c dep) m) proof found
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| One checked generation per installation in a single proposed database.
 export
@@ -524,6 +581,7 @@ record Candidate where
   generations : List Generation
   owners : Owners
   edges : List ReadEdge
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -537,6 +595,9 @@ record Candidate where
 =======
   0 available : Offers generations
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  0 available : Offers generations
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   0 indexed : indexWorld generations = Right (owners, available)
   0 complete : Supported available (demands generations) edges
 
@@ -557,6 +618,7 @@ export
 readDependencies : Candidate -> List ReadEdge
 readDependencies = edges
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -565,11 +627,14 @@ readDependencies = edges
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| An installation's declaration in this checked candidate, including its actual reads.
 export
 ownedBy : Candidate -> RootName -> Lookup Generation
 ownedBy c root = lookupMap root c.owners
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -577,6 +642,8 @@ ownedBy c root = lookupMap root c.owners
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A migration cannot reuse the identity of a generation while changing a declaration.
 Eq Predecessor where
   Initial a == Initial b = a == b
@@ -584,6 +651,7 @@ Eq Predecessor where
   _ == _ = False
 
 Eq PublishedRelation where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -598,6 +666,8 @@ Eq ReadDependency where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Publish r a d (MkPublishedRef q h ks) == Publish s b e (MkPublishedRef p i ls) =
     r == s && a == b && d == e && q == p && h == i && ks == ls
 
@@ -606,6 +676,7 @@ Eq ReadDependency where
   Reads p a == Reads q b = p == q && a == b
 
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -613,6 +684,8 @@ export
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 Eq Generation where
   a == b = a.predecessor == b.predecessor && a.contract == b.contract &&
            a.published == b.published && a.reads == b.reads
@@ -622,6 +695,7 @@ data Link : Lookup Generation -> Generation -> Type where
   Same : (0 unchanged : (g == h) = True) -> Link (Found g) h
   Next : (0 follows : (h.predecessor == Following (versionOf g)) = True) -> Link (Found g) h
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -656,6 +730,8 @@ links old (g :: gs) = case link (lookupMap (versionOf g).root old) g of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 Links : Owners -> List Generation -> Type
 Links old = All (\g => Link (lookupMap (versionOf g).root old) g)
 
@@ -676,6 +752,7 @@ links old (g :: gs) = case link (lookupMap (versionOf g).root old) g of
   Fits ok => case links old gs of
     Differs e => Differs e
     Fits rest => Fits (ok :: rest)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -683,6 +760,8 @@ links old (g :: gs) = case link (lookupMap (versionOf g).root old) g of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A missing owner is an error in a proposed migration. Removal is a distinct operation naming one exact version.
 survivors : Candidate -> Version -> List Generation
@@ -707,6 +786,7 @@ after (Changed _ b _ _) = b
 
 checkLinks : (a, b : Candidate) -> (0 kept : Retained a b) -> Either InstallationError Transition
 checkLinks a b kept = case links a.owners b.generations of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -724,6 +804,10 @@ checkLinks a b kept = case links a.owners b.generations of
   Differs e => Left e
   Fits prf => Right (Changed a b kept prf)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  Differs e => Left e
+  Fits prf => Right (Changed a b kept prf)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 checkTransition : Candidate -> Candidate -> Either InstallationError Transition
@@ -731,6 +815,7 @@ checkTransition a b with (missingFrom (mapKeys a.owners) (mapKeys b.owners)) pro
   _ | [] = checkLinks a b (KeepAll kept)
   _ | (r :: _) = Left (ImplicitRemoval r)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -739,6 +824,8 @@ checkTransition a b with (missingFrom (mapKeys a.owners) (mapKeys b.owners)) pro
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Supplied independently of the candidate, from the database's installations and the declared additions.
 public export
 record Inventory where
@@ -777,6 +864,7 @@ checkInventory expected prior incoming = do
       No _ => Left (TargetRootsDiffer (expected.installed ++ expected.fresh) (mapKeys (after t).owners))
       Yes dst => Right (Exact t src dst)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -784,6 +872,8 @@ checkInventory expected prior incoming = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The retained installations' declared reads must still have providers after exactly this installation leaves.
 export
 uninstall : Version -> Candidate -> Either InstallationError Transition

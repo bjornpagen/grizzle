@@ -15,6 +15,7 @@
  */
 
 import * as g from "@bjornpagen/grizzle/schema"
+import * as den from "@bjornpagen/grizzle/schema/flow"
 
 /** metis standards src (schema module) line 36: a release this installation can hold, each pinned (release.ts RELEASES). */
 const LearningCommonsRelease = g.enumeration("LearningCommonsRelease", ["v1.17.0"])
@@ -271,8 +272,12 @@ const itemStandardsAreItems = g.inclusion(
 	g.on(Items, (i) => [i.release, i.id]),
 	g.on(StandardItem, (i) => [i.release, i.id])
 )
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 /** Each parent's children at 0, 1, 2, ... with no gap: every position above 0 holds its predecessor sibling, the key
  * (release, parent, at) holding no position twice. */
+=======
+/** A parent's children numbered 0.. without a gap: each child past the first follows one at the position before it. */
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const childrenDense = g.inclusion(
 	"childrenDense",
 	g.hidden,
@@ -317,6 +322,7 @@ const codeOfItem = g.inclusion(
 	g.on(StandardItemCode, (c) => [c.release, c.item]),
 	g.on(StandardItem, (i) => [i.release, i.id])
 )
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 /** No outline row's two children at one position. */
 const outlineSiblings = g.key(
 	"outlineSiblings",
@@ -330,6 +336,8 @@ const outlineChildrenDense = g.inclusion(
 	g.on(OutlineMember, (m) => [m.release, m.framework, m.parent, g.pred(m.at)]),
 	g.on(OutlineMember, (m) => [m.release, m.framework, m.parent, m.at])
 )
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const outlineOfFramework = g.inclusion(
 	"outlineOfFramework",
 	g.hidden,
@@ -401,6 +409,12 @@ const everyMemberListed = g.inclusion(
 	g.hidden,
 	g.on(OutlineMembers, (m) => [m.release, m.framework, m.standard]),
 	g.on(FrameworkStandard, (f) => [f.release, f.framework, f.item])
+)
+/** metis D4: a release activates at most once per standards stream (its graph). */
+const activatedOnce = g.key(
+	"activatedOnce",
+	g.hidden,
+	g.on(ReleaseActivation, (a) => [a.graph, a.release])
 )
 const loadedOnce = g.key(
 	"loadedOnce",
@@ -496,8 +510,11 @@ export const LearningCommons = g.schema(
 		EdgesDescend,
 		descriptionOfItem,
 		codeOfItem,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 		outlineSiblings,
 		outlineChildrenDense,
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		outlineOfFramework,
 		frameworkHasRoot,
 		OutlineRoot,
@@ -511,6 +528,7 @@ export const LearningCommons = g.schema(
 		frameworkStandardRow,
 		everyMemberListed,
 		loadedOnce,
+		activatedOnce,
 		loadWasRequested,
 		activationOfLoad,
 		ActivationsMoveOn,
@@ -520,84 +538,6 @@ export const LearningCommons = g.schema(
 )
 
 const isAdmin = g.eq(ClerkRole.claim.role, StaffRole.value.admin)
-
-/** metis standards src (logins module) line 115: a pinned release's load asked for. */
-export const loadRelease = g.updateProgram(
-	"loadRelease",
-	LearningCommons,
-	g.call,
-	g
-		.transition(LearningCommons)
-		.params({ release })
-		.changes((u) => [
-			u.insert(LoadRequested, (r, p) => r.select(isAdmin).project({ release: p.release }))
-		]),
-	[],
-	[],
-	() => []
-)
-/** metis standards src (logins module) line 139: a loaded release made current at the transaction's timestamp, where the caller is an admin. */
-export const cutOver = g.updateProgram(
-	"cutOver",
-	LearningCommons,
-	g.call,
-	g
-		.transition(LearningCommons)
-		.params({ release })
-		.changes((u) => [
-			u.insert(ReleaseActivation, (r, p) => {
-				const { l } = r.vars({ l: ReleaseLoaded })
-				return r
-					.atom(ReleaseLoaded, { release: p.release, graph: l.graph, at: l.at })
-					.select(isAdmin)
-					.project({ graph: l.graph, release: p.release, loaded: l.at })
-			})
-		]),
-	[g.expected(ActivationsMoveOn, "rollsBack")],
-	[],
-	() => []
-)
-/** metis standards src (logins module) line 152: every loaded release with its load's timestamp. */
-export const releases = g.query("releases", LearningCommons).rule((r) => {
-	const { l } = r.vars({ l: ReleaseLoaded })
-	return r
-		.atom(ReleaseLoaded, { release: l.release, at: l.at })
-		.select(isAdmin)
-		.project({ release: l.release, loadedAt: l.at })
-})
-/** metis standards src (logins module) line 163 */
-export const activations = g.query("activations", LearningCommons).rule((r) => {
-	const { a } = r.vars({ a: ReleaseActivation })
-	return r
-		.atom(ReleaseActivation, { release: a.release, at: a.at })
-		.select(isAdmin)
-		.project({ release: a.release, activatedAt: a.at })
-})
-
-export const releaseAdmin = g.principal(
-	"releaseAdmin",
-	LearningCommons,
-	[Session, ClerkRole],
-	[releases, activations],
-	[loadRelease, cutOver],
-	[],
-	[],
-	[
-		g.policy(ReleaseLoaded, g.allTuples),
-		g.policy(ReleaseActivation, g.allTuples),
-		g.policy(LoadRequested, g.allTuples)
-	],
-	[],
-	[]
-)
-/** metis standards src (logins module) line 197: one connection, the function-call deadline (metis schema/src/connections.ts FUNCTION_CALL_SLA, 800,000 ms). */
-export const standards_admin = g.loginRole(
-	"standards_admin",
-	LearningCommons,
-	[releaseAdmin],
-	1,
-	800_000
-)
 
 /**
  * metis standards src (flow module) line 142: the load's one commit, a whole release and its ReleaseLoaded at the
@@ -671,6 +611,148 @@ export const standardsLoader = g.principal(
 )
 /** metis standards src (logins module) line 49: one connection, den's turn budget (740,000 ms). */
 export const standards = g.loginRole("standards", LearningCommons, [standardsLoader], 1, 740_000)
+
+const settled = {
+	error: den.never,
+	awaits: () => [],
+	founded: () => [],
+	waits: den.untilSettled,
+	retry: den.untilSettled,
+	uses: []
+} as const
+
+const releaseInput = den.payload({ release: den.flat(release) })
+
+/**
+ * metis standards src (flow module): a release's load, carved as den's release-carved case: its output's `load` is
+ * Loaded (the counts it loaded) or Refused (why the release was refused), and its rows and ReleaseLoaded are committed
+ * whole through commitRelease (whose `loaded` is ReleaseLoaded's rows), each arm by its own commit program.
+ */
+export const Load = den.task("Load", {
+	input: releaseInput,
+	output: den.payload({
+		load: den.tagged({
+			Loaded: { frameworks: g.float8, standards: g.float8, edges: g.float8, outlineRows: g.float8 },
+			Refused: { refusal: g.str.any }
+		})
+	}),
+	reads: () => [],
+	due: () => den.dueWhenSpawned,
+	commit: den.commitsThrough(commitRelease, () => []),
+	...settled
+})
+
+/** metis standards src (flow module): a release, given by the admin's loadRelease, whose one task is its Load. */
+export const Release = den.root("Release", {
+	entry: den.commanded(den.given),
+	input: releaseInput,
+	start: (input) => [Load.of({ release: input.release })],
+	finish: { reads: [Load], output: den.nothing, commit: den.commitsNothing, ...settled },
+	exclusive: () => den.shared,
+	window: den.always,
+	precondition: den.noPrecondition
+})
+
+/** metis standards src (flow module): the load flow, its writer den's service role. */
+export const LoadStandards = den.flow("LoadStandards", LearningCommons, {
+	writer: standardsLoader,
+	tasks: [Load],
+	groups: [],
+	roots: [Release],
+	edges: [],
+	resources: [],
+	pauseHandles: []
+})
+
+/**
+ * metis standards src (logins module) line 115: a pinned release's load asked for, where the caller is an admin, and
+ * (stratum 2, in the same transaction) the load flow's Release root requested for it, keyed by the release.
+ */
+const asked = g
+	.transition(LearningCommons)
+	.params({ release })
+	.changes((u) => [
+		u.insert(LoadRequested, (r, p) => r.select(isAdmin).project({ release: p.release }))
+	])
+const requested = g
+	.transition(LearningCommons)
+	.params({ release })
+	.changes((u) => [
+		u.insert(Release.requests, (r, p) =>
+			r.select(isAdmin).project({ key: p.release, release: p.release })
+		)
+	])
+export const loadRelease = g.updateProgram(
+	"loadRelease",
+	LearningCommons,
+	g.call,
+	g.sequential(asked, requested),
+	[],
+	[],
+	() => []
+)
+/** metis standards src (logins module) line 139: a loaded release made current at the transaction's timestamp, where the caller is an admin. */
+export const cutOver = g.updateProgram(
+	"cutOver",
+	LearningCommons,
+	g.call,
+	g
+		.transition(LearningCommons)
+		.params({ release })
+		.changes((u) => [
+			u.insert(ReleaseActivation, (r, p) => {
+				const { l } = r.vars({ l: ReleaseLoaded })
+				return r
+					.atom(ReleaseLoaded, { release: p.release, graph: l.graph, at: l.at })
+					.select(isAdmin)
+					.project({ graph: l.graph, release: p.release, loaded: l.at })
+			})
+		]),
+	[g.expected(activatedOnce, "rollsBack")],
+	[],
+	() => []
+)
+/** metis standards src (logins module) line 152: every loaded release with its load's timestamp. */
+export const releases = g.query("releases", LearningCommons).rule((r) => {
+	const { l } = r.vars({ l: ReleaseLoaded })
+	return r
+		.atom(ReleaseLoaded, { release: l.release, at: l.at })
+		.select(isAdmin)
+		.project({ release: l.release, loadedAt: l.at })
+})
+/** metis standards src (logins module) line 163 */
+export const activations = g.query("activations", LearningCommons).rule((r) => {
+	const { a } = r.vars({ a: ReleaseActivation })
+	return r
+		.atom(ReleaseActivation, { release: a.release, at: a.at })
+		.select(isAdmin)
+		.project({ release: a.release, activatedAt: a.at })
+})
+
+export const releaseAdmin = g.principal(
+	"releaseAdmin",
+	LearningCommons,
+	[Session, ClerkRole],
+	[releases, activations],
+	[loadRelease, cutOver],
+	[],
+	[],
+	[
+		g.policy(ReleaseLoaded, g.allTuples),
+		g.policy(ReleaseActivation, g.allTuples),
+		g.policy(LoadRequested, g.allTuples)
+	],
+	[],
+	[]
+)
+/** metis standards src (logins module) line 197: one connection, the function-call deadline (metis schema/src/connections.ts FUNCTION_CALL_SLA, 800,000 ms). */
+export const standards_admin = g.loginRole(
+	"standards_admin",
+	LearningCommons,
+	[releaseAdmin],
+	1,
+	800_000
+)
 
 /**
  * The Blueprint Builder's reads, role, login and endpoint over `layer`: the whole schema here, and the currentRelease

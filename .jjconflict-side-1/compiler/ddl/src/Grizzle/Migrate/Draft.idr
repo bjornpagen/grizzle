@@ -254,6 +254,7 @@ notYet : RefusalAt -> Unimplemented -> Refusal
 notYet at construct = MkRefusal at (NotImplemented construct)
 
 -- A stored relation's name, as the author's refusals spell it.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 relationOf : QualCatalog -> Lookup QualName
 relationOf q = mapLookup (MkQualName (MkSchemaName (catalogText q.schema))) (textUserName (catalogText q.name))
@@ -261,6 +262,10 @@ relationOf q = mapLookup (MkQualName (MkSchemaName (catalogText q.schema))) (tex
 relationOf : QualCatalog -> QualName
 relationOf q = MkQualName (MkSchemaName (catalogText q.schema)) (catalogText q.name)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+relationOf : QualCatalog -> QualName
+relationOf q = MkQualName (MkSchemaName (catalogText q.schema)) (catalogText q.name)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 sameRelation : QualName -> QualName -> Bool
 sameRelation a b = (a.schema == b.schema) && a.name == b.name
@@ -275,6 +280,7 @@ dropsWhole q d = case d.name of
 -- object of another kind) without its relation named whole.
 dropRefusals : List DropEntry -> StoredObject -> List Refusal
 dropRefusals ds (MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   -- an author's table is named by an author's name; no other is an author's relation to authorize
   case relationOf q of
@@ -283,16 +289,23 @@ dropRefusals ds (MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _) =
 =======
   if any (dropsWhole (relationOf q)) ds then [] else [MkRefusal (InDescription []) (DropNotAuthorized (MkTarget (RelTarget (relationOf q))))]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  if any (dropsWhole (relationOf q)) ds then [] else [MkRefusal (InDescription []) (DropNotAuthorized (MkTarget (RelTarget (relationOf q))))]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 dropRefusals _ _ = []
 
 -- Whether some dropped table is the relation a drop entry names.
 usedBy : List StoredObject -> DropEntry -> Bool
 usedBy dropped d = any (\o => case o of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
                                 MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _ => lookupElim False (\r => dropsWhole r d) (relationOf q)
 =======
                                 MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _ => dropsWhole (relationOf q) d
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                                MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _ => dropsWhole (relationOf q) d
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                                 _ => False) dropped
 
 -- The authorization's entries the plan never uses, and the renames it does not apply yet.

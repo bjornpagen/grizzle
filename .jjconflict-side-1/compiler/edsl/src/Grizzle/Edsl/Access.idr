@@ -1,3 +1,4 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -9,10 +10,13 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The Idris API's access (the TypeScript API's access of program.ts): principals and their policies, login roles,
 ||| psql logins, watches, and the MCP and HTTP endpoints serving a principal's programs. Each names the layer it reads
 ||| (a policy its principal's, a watch its query's) and is placed in it. The engine proves every program a principal
 ||| names inside its policies; these constructors state them.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -20,6 +24,8 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 module Grizzle.Edsl.Access
 
 import Grizzle.Base.Prelude
@@ -30,6 +36,7 @@ import Grizzle.Edsl.Macro
 import Grizzle.Edsl.Type
 import Grizzle.Edsl.Expr
 import Grizzle.Edsl.Schema
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -42,11 +49,15 @@ import Grizzle.Edsl.Rule
 =======
 import Grizzle.Edsl.Rule
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Edsl.Rule
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Edsl.Query
 import Grizzle.Edsl.Write
 
 %default total
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -66,6 +77,8 @@ claims ch _ types source =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- ---------------------------------------------------------------------------------------------------------------
 -- What a principal names
 
@@ -128,6 +141,7 @@ interactive r = MkRelease' r ReleaseInteractive
 
 releaseDesc : Release -> Outcome ReleaseDesc
 releaseDesc (MkRelease' r k) = mapOutcome (\n => MkRelease n k) (relationName r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -135,10 +149,13 @@ releaseDesc (MkRelease' r k) = mapOutcome (\n => MkRelease n k) (relationName r)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Principals and policies
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -267,6 +284,8 @@ loginRole _ s ps conns sla =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A principal reading layer `sn`: the claims its callers bring and what it may call.
 public export
 record Principal (0 q : QualName) where
@@ -400,6 +419,7 @@ watch qry freshnessMillis =
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Endpoints
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -407,10 +427,13 @@ watch qry freshnessMillis =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A program an endpoint runs: a query or an update program.
 public export
 data Program : Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -428,11 +451,16 @@ data Program : Type where
   QueryProgram : Query sn ps h -> Program
   UpdateProgramOf : UpdateProgram sn ps -> Program
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  QueryProgram : Query sn ps h -> Program
+  UpdateProgramOf : UpdateProgram sn ps -> Program
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 programNameOf : Program -> Outcome Name
 programNameOf (QueryProgram q) = queryName q
 programNameOf (UpdateProgramOf u) = programName u
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -442,6 +470,8 @@ programNameOf (UpdateProgramOf u) = programName u
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| What `tool` and `route` take as their program.
 public export
 interface IsProgram (0 a : Type) where
@@ -456,6 +486,7 @@ IsProgram (UpdateProgram sn ps) where
   programOf = UpdateProgramOf
 
 ||| A field a confirmation form asks: a yes or no, a text, or one of its options.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -463,10 +494,13 @@ IsProgram (UpdateProgram sn ps) where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 data ConfirmField : Type where
   BooleanField : (name : String) -> (title : String) -> (description : String) -> ConfirmField
   TextField : (name : String) -> (title : String) -> (description : String) -> ConfirmField
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -503,6 +537,8 @@ data Route : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ChoiceField : (name : String) -> (title : String) -> (description : String) -> NonEmpty ConfirmOptionDesc -> ConfirmField
 
 ||| Whether a person confirms each call of a tool: no (`g.unconfirmed`), or by a form (`g.elicit`), which only a
@@ -607,6 +643,7 @@ get = GetRoute
 export
 post : IsProgram a => NonEmpty PathSegmentDesc -> a -> Route
 post path prog = PostRoute path (programOf prog)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -614,11 +651,14 @@ post path prog = PostRoute path (programOf prog)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 routeDesc : Route -> Outcome RouteDesc
 routeDesc (GetRoute path q) = mapOutcome (MkRoute MethodGet path) (queryName q)
 routeDesc (PostRoute path prog) = mapOutcome (MkRoute MethodPost path) (programNameOf prog)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -655,6 +695,8 @@ http _ s lr p routes =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| `http "api" Shop Web Buyer [get "/orders" myOrders]` (`g.http`): at least one route.
 export
 http : {q : QualName} -> Layer (schema q) -> LoginRole lr -> Principal ps -> List Route -> Endpoint q
@@ -722,6 +764,7 @@ export
 readerDecls : Readers -> List Declared
 readerDecls [] = []
 readerDecls (r :: rest) = readerDecl r :: readerDecls rest
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -729,3 +772,5 @@ readerDecls (r :: rest) = readerDecl r :: readerDecls rest
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

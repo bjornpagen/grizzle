@@ -15,6 +15,7 @@
  */
 
 import * as R from "@bjornpagen/grizzle-run"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { isObject, type Json, jsonObject, readJson, writeJson } from "@bjornpagen/grizzle-text/json"
@@ -23,6 +24,8 @@ import { array, element } from "@bjornpagen/testing/gen"
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import {
 	isArray,
 	isObject,
@@ -34,10 +37,13 @@ import {
 } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { array, element, finite, int } from "@bjornpagen/testing/gen"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import {
@@ -117,6 +123,7 @@ const credential: R.Credential = {
 
 const doorUri = "https://door.example/m/mcp"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** The caller's payload: a token of `sub` alone, which both logins' roles admit. */
@@ -130,6 +137,8 @@ const callOf = (tool: string): Request =>
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A caller whose membership began at `since` (an RFC 3339 instant): both logins' roles decode its claims. */
 const sessionsSince = (since: string): Sessions<never> => {
 	const payload = principalPayload(
@@ -150,16 +159,20 @@ const callOf = (tool: string): Request => requestOf("tools/call", tool)
 
 /** A JSON-RPC request of `method` (naming `tool` where it is a call), MCP 2026-07-28, stateless. */
 const requestOf = (method: "tools/call" | "tools/list", tool: string): Request =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	new Request(doorUri, {
 		method: "POST",
 		headers: {
 			"content-type": "application/json",
 			accept: "application/json, text/event-stream",
 			"mcp-protocol-version": "2026-07-28",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			"mcp-method": "tools/call",
@@ -172,11 +185,16 @@ const requestOf = (method: "tools/call" | "tools/list", tool: string): Request =
 			"mcp-method": method,
 			...(method === "tools/call" ? { "mcp-name": tool } : {})
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			"mcp-method": method,
+			...(method === "tools/call" ? { "mcp-name": tool } : {})
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		},
 		body: writeJson(
 			jsonObject([
 				["jsonrpc", "2.0"],
 				["id", "1"],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 				["method", "tools/call"],
@@ -188,6 +206,8 @@ const requestOf = (method: "tools/call" | "tools/list", tool: string): Request =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				["method", method],
 				[
 					"params",
@@ -195,10 +215,13 @@ const requestOf = (method: "tools/call" | "tools/list", tool: string): Request =
 						...(method === "tools/call"
 							? [["name", tool] as const, ["arguments", jsonObject([])] as const]
 							: []),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						[
 							"_meta",
 							jsonObject([
@@ -303,11 +326,14 @@ export const eachCallOfOneDoorRunsOnItsOwnLoginsSession = property.explore(
 		]
 	}
 )
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** The door mounted over `clone`'s installation, its two logins' modules bound to their own sessions, until the scope closes. */
 const doorOver = (member: PgMember, database: string) =>
@@ -426,7 +452,10 @@ export const aGateIsHeldToTheDatabasesClock = property.exhaust(
 		]
 	}
 )
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

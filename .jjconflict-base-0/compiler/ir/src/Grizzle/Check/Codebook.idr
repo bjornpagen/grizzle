@@ -16,7 +16,10 @@ import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 import Grizzle.Desc.Ast
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Json
 import Grizzle.Refusal
 import Grizzle.Desc.History
@@ -95,8 +98,13 @@ refuseAt p k = Refused (neSingleton (MkRefusal (InDescription p) k))
 -- unordered one's in canonical order.
 declared : (e : SchemaEnv) -> Decl e KEnum -> (OrderState, List String)
 declared e d = case enumOrder e d of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
   Ordered => (Ordered, map (.text) (enumLabels e d))
   Unordered => (Unordered, sort (map (.text) (enumLabels e d)))
+=======
+  Ordered => (Ordered, neToList (enumLabels e d))
+  Unordered => (Unordered, sort (neToList (enumLabels e d)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The enumerated type of one enumeration at this version, carried from its previous enumerated type: every previous code kept, a handle
 ||| no longer declared retired, each new handle appended in the enumeration's order. An ordered enumeration that

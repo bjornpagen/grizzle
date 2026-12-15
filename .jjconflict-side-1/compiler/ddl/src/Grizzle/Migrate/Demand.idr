@@ -1,3 +1,4 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -129,6 +130,8 @@ public export
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The lock demand of a migration's transaction: the objects it holds a lock-table entry for when it commits, counted
 ||| from the objects it creates before any statement runs, so `grizzle migrate` refuses, before BEGIN, a transaction its
 ||| share of the server's lock table cannot hold (Grizzle.LockTable: a transaction's share is max_locks_per_transaction)
@@ -460,6 +463,7 @@ isPlPgSql (RefusingSource _ _) = True
 isPlPgSql (DeclaredBody PlPgSqlLanguage _ _) = True
 isPlPgSql (DeclaredBody SqlLanguage _ _) = False
 isPlPgSql (CursorSource _ _) = True
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 isPlPgSql (MaintainSource _) = True
@@ -474,6 +478,11 @@ isPlPgSql (MaintainSource _ _) = True
 isPlPgSql (JudgeSource _ _ _) = True
 isPlPgSql (RankSource _ _) = True
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+isPlPgSql (MaintainSource _ _) = True
+isPlPgSql (JudgeSource _ _ _) = True
+isPlPgSql (RankSource _ _) = True
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 functionHeld : (name : QualIdent) -> (types : List SqlType) -> (plpgsql : Bool) -> (definition : Nat) -> List LockTag
 functionHeld name types plpgsql len =
@@ -528,6 +537,7 @@ extensionObjects : Extension -> Nat
 extensionObjects BtreeGist = 283
 extensionObjects PgVector = 0
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -535,10 +545,13 @@ extensionObjects PgVector = 0
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 below : Nat -> List Nat
 below Z = []
 below (S n) = n :: below n
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -634,6 +647,8 @@ transactionDemand own ss = length (distinctBy (map objectKey (own ++ concatMap f
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The lock tags creating the extensions keeps, on a database without them.
 export
 extensionsHeld : List Extension -> List LockTag
@@ -674,6 +689,7 @@ runnerHeld =
                  , PgClassTblspcRelfilenodeIndex, PgProc, PgProcOidIndex, PgProcPronameArgsNspIndex, PgType, PgTypeOidIndex
                  , PgTypeTypnameNspIndex, PgDepend, PgDependDependerIndex, PgDependReferenceIndex, PgExtension
                  , PgExtensionOidIndex, PgExtensionNameIndex ]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -681,3 +697,5 @@ runnerHeld =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

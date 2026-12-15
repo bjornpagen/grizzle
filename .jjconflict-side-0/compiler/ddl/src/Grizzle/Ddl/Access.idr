@@ -73,6 +73,7 @@ relationObjects : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))
                -> ViewRows (rosterOf (envOf sch)) -> (QualName, Privileges) -> Outcome (List (DbObject ev))
 relationObjects cat principal (readRole, writerRole) rows (rel, pv) =
   let table = catTable cat rel
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       cols = \ns => traverseO (\n => mapOutcome (catAttribute cat . Authored) (user n)) ns in
@@ -82,6 +83,9 @@ relationObjects cat principal (readRole, writerRole) rows (rel, pv) =
 =======
       cols = \ns => Done (map (catAttribute cat) ns) in
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      cols = \ns => Done (map (catAttribute cat) ns) in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (user rel.name) $ \t =>
   andThen (user principal.declName.name) $ \p =>
   let policyName = \op => andThen (user op) (\o => Done (spell (TableConstraint t (PolicyOf p o)))) in
@@ -127,6 +131,7 @@ authorityObjects cat roles views privileges =
       tables = nubTables [] (concatMap tableOf objs) in
   Done (map DbRlsEnable tables ++ usage (explicitUsage objs) objs ++ objs)
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     -- a family's members a principal inserts: its writer's functions advance their owners, each owner's key and
@@ -138,6 +143,10 @@ authorityObjects cat roles views privileges =
     -- a family's members a principal inserts (a sequence's, or a hierarchy's, its relation its own members' owner): its
     -- writer's functions advance their owners, each owner's key and
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    -- a family's members a principal inserts (a sequence's, or a hierarchy's, its relation its own members' owner): its
+    -- writer's functions advance their owners, each owner's key and
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- accumulators read and its accumulators updated, and read the members' keys (the new members), under policies of
     -- their own (`<principal>__append_select__policy`, `<principal>__append__policy`): the accumulators no caller writes.
     -- A policy is the principal's purpose on one table, so each is stated once per table however many families reach
@@ -150,6 +159,7 @@ authorityObjects cat roles views privileges =
      False => Done []
      True => case relationNamed sch rel of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       Found r => case sequenceOf sch r of
@@ -159,6 +169,9 @@ authorityObjects cat roles views privileges =
 =======
       Found r => mapOutcome (++ grows r) $ case sequenceOf sch r of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      Found r => mapOutcome (++ grows r) $ case sequenceOf sch r of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         Missing => Done []
         Found sq =>
           let oq = declName (envOf sch) sq.owner
@@ -166,11 +179,14 @@ authorityObjects cat roles views privileges =
               okey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch sq.owner))
               mkey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch r)) in
           Done [((oq, catTable cat oq), (rel, catTable cat rel), okey ++ accs, accs, mkey)]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       where
         -- a hierarchy's relation is its own members' owner: an insert advances its parents' count, each parent read by
         -- its key and its count
@@ -181,10 +197,13 @@ authorityObjects cat roles views privileges =
             let count = [catAttribute cat (Authored $ columnName sch q.count)]
                 key = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch r)) in
             [((rel, catTable cat rel), (rel, catTable cat rel), key ++ count, count, key)]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     appendObjects : DeclPath -> RoleRef WriterRole -> List (QualName, Privileges) -> Outcome (List (DbObject ev))
     appendObjects p w pvs =
       andThen (mapOutcome concat (gatherAll familyOf pvs)) $ \fams =>
@@ -202,6 +221,7 @@ authorityObjects cat roles views privileges =
             ++ map (\(t, c) => DbGrant WriterRole (GrantUpdate WriterWrites t c w)) updates
             ++ selPolicies ++ updPolicies)
     -- one relation's objects: its view's rows (a relation a proof admitted is one the principal reaches; one it reaches
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     -- through a body, a release or an import holds no privilege, Access.Privileges standing its base relations for it)
@@ -215,6 +235,8 @@ authorityObjects cat roles views privileges =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- through a body, a release or an import holds no privilege, Access.Privileges standing its base relations for it;
     -- a stored derived relation is read as its table, under the rows Access.Views resolves for it, StoredRows).
     oneRelation : DeclPath -> (RoleRef ReadRole, RoleRef WriterRole) -> List (QualName, RelationPolicy (rosterOf (envOf sch)))
@@ -222,10 +244,13 @@ authorityObjects cat roles views privileges =
     oneRelation p rs pols (rel, pv) = case mapLookup policyRows (lookupAssoc rel pols) of
       Found (Found rows) => relationObjects cat p rs rows (rel, pv)
       _ => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     principalObjects : (DeclPath, List (QualName, (RelationPolicy (rosterOf (envOf sch))))) -> Outcome (List (DbObject ev))
     principalObjects (p, pols) = case rolesOf roles p of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupMember MPrincipal (SubjectDecl p))))

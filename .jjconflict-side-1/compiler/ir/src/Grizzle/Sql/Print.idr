@@ -2,6 +2,7 @@ module Grizzle.Sql.Print
 
 import Data.List
 import Data.List1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -16,21 +17,27 @@ import Grizzle.Base.Ascii
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.Fin
 import Data.Fin.Split
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Ascii
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Sql.PlPgSql
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -39,6 +46,9 @@ import Grizzle.Sql.Rank
 =======
 import Grizzle.Sql.Rank
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Sql.Rank
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Scalar.Sql
 
 %default total
@@ -48,6 +58,7 @@ import Grizzle.Scalar.Sql
 -- meaning does not depend on standard_conforming_strings; every name is Name's spelling, quoted where it holds an
 -- author's name.
 --
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -56,10 +67,13 @@ import Grizzle.Scalar.Sql
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The printers build a statement of tokens (Sql), each a value of a closed vocabulary: a keyword, a punctuation mark,
 -- an operator, a name, a number, a constant by where its text comes from. No printer composes or passes text: the
 -- text is written once, by `render`, the only function that spells a token.
 --
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -67,10 +81,13 @@ import Grizzle.Scalar.Sql
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Each printer is structurally recursive on its node: expressions, FROM items, SELECTs and WITH lists hold one
 -- another, so their printers are one mutual block.
 
 ------------------------------------------------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -105,6 +122,8 @@ printType (TyArray t) = printType t ++ "[]"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The vocabulary
 
 ||| A keyword of SQL, PL/pgSQL or DDL the printers write, or a pg_catalog name that is no CatalogFn (a grammar form's, a
@@ -133,6 +152,7 @@ data Kw
   | KSetof | KOut | KLanguage | KSqlLanguage | KPlpgsql | KRevoke | KPublic | KOwner | KUsage | KSchema | KPolicy
   | KPermissive | KEnable | KHeap | KDatabase | KConnect | KConnection | KOption | KInsufficientPrivilege | KFormatFn
   | KAclexplode | KPgDatabase | KPgRoles | KDatacl | KDatname | KGrantee | KOid | KRolname | KPrivilegeType
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   | KFormatIdent | KAdd
@@ -142,6 +162,9 @@ data Kw
 =======
   | KFormatIdent | KAdd | KFillfactor
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  | KFormatIdent | KAdd | KFillfactor
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   -- PL/pgSQL's condition of every error, and the raised one's SQLSTATE in an EXCEPTION handler
   | KOthers | KSqlstateVar
   -- the stored CONNECT grant's catalog aliases, spelled as every committed snapshot holds them (Ddl.CodecRead.checkGrant)
@@ -367,6 +390,7 @@ kwText KVector = "vector"
 kwText KWhen = "WHEN"
 kwText KWhere = "WHERE"
 kwText KWith = "WITH"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -375,6 +399,9 @@ kwText KFillfactor = "fillfactor"
 =======
 kwText KFillfactor = "fillfactor"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+kwText KFillfactor = "fillfactor"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 kwText KCreate = "CREATE"
 kwText KRole = "ROLE"
 kwText KLogin = "LOGIN"
@@ -534,6 +561,7 @@ export
 extensionKw : Extension -> Kw
 extensionKw BtreeGist = KBtreeGist
 extensionKw PgVector = KVector
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -541,6 +569,8 @@ extensionKw PgVector = KVector
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A string constant whose meaning does not depend on standard_conforming_strings: E'…' with `\` escaped and `'`
 ||| doubled (never `\'`, which backslash_quote = off refuses).
@@ -556,6 +586,7 @@ printTextLiteral s = "E'" ++ pack (concatMap esc (unpack s)) ++ "'"
     esc '\t' = ['\\', 't']
     esc c = [c]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -574,6 +605,8 @@ decimalText u sc =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A character doubled where it stands in its own quotes.
 doubling : Char -> List Char -> List Char
 doubling q = concatMap (\c => if c == q then [c, c] else [c])
@@ -688,6 +721,7 @@ tokChars (TCondition s) = conditionChars s
 tokChars (TNat n) = unpack (show n)
 tokChars (TInteger n) = unpack (show n)
 tokChars (TDecimal u sc) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -695,10 +729,13 @@ tokChars (TDecimal u sc) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let ds = unpack (show u)
       padded = replicate (minus (S sc) (length ds)) '0' ++ ds
       whole = take (minus (length padded) sc) padded
       frac = drop (minus (length padded) sc) padded in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -851,15 +888,21 @@ settingLit s = printTextLiteral (settingName s)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   whole ++ '.' :: frac
 tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainState s => pack (sqlstateChars s)
   PlainSetting s => settingName s
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   PlainMessage ArraysNotOneRow => "grizzle: a relation parameter's arrays are not one row each"
 =======
   PlainMessage ArraysNotOneRow => "grizzle: a relation parameter's rows are not one array of whole rows"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  PlainMessage ArraysNotOneRow => "grizzle: a relation parameter's rows are not one array of whole rows"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   PlainMessage WritesReadCommitted => "grizzle writes run under READ COMMITTED"
   PlainMessage GateNotMet => "grizzle: the caller does not meet the program's gate"
   PlainMessage ConnectNotGranted => "database CONNECT not granted"
@@ -1380,6 +1423,7 @@ extensionsAbsent es a n s =
       <~> kw KWhere <~> localCol LocalE KExtname <~> op OpEq <~> local LocalV
       <~> kw KAnd <~> localCol LocalN KNspname <~> op OpEq <~> schema))
     <~> kw KAs <~> ident a <+> parens (commaSep [ident n, ident s])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1387,11 +1431,14 @@ extensionsAbsent es a n s =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The printers, one mutual block: an expression holds SELECTs (ARRAY, EXISTS, a FROM subquery), a SELECT holds
 -- expressions, and a WITH list holds data-changing statements, each printed by structural recursion on its node.
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1650,6 +1697,8 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- `param i` is `$<i+1>` at its class: bare (an atom), or cast to its declared type (a cast) in a statement sent
 -- unprepared by type (printTypedBody).
 parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
@@ -1804,19 +1853,25 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     conjunct (Holds e) = expr e
     conjunct (ExistsIn q) = (kw KExists <~> parens (selectWith q), PAtom)
     conjunct (NotExistsIn q) = (kws [KNot, KExists] <~> parens (selectWith q), PNot)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     conjunct (AtOrPast o (c ::: cs) q) =
       let op = case o of { AtOrAfter => OpGte; AtOrBefore => OpLte }
           side = case cs of { [] => fst (expr c); _ => kw KRow <+> parens (commaSep (fst (expr c) :: args cs)) }
       in (side <~> opSym op <~> parens (selectWith q), PCmp)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
     -- Conjuncts AND-ed, as `c1 AND c2 AND ...` groups to the left: one bare, else the first at AND's left operand's
     -- class and each after it at its right operand's.
@@ -1950,6 +2005,7 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     onConflict : OnConflict p -> Sql
     onConflict NoConflict = neutral
     onConflict (ConflictNothing t) = sp <+> kws [KOn, KConflict] <~> conflictTarget t <~> kws [KDo, KNothing]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -1958,6 +2014,9 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
 =======
     onConflict ConflictSkip = sp <+> kws [KOn, KConflict, KDo, KNothing]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    onConflict ConflictSkip = sp <+> kws [KOn, KConflict, KDo, KNothing]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     onConflict (ConflictUpdate t ss wh) =
       sp <+> kws [KOn, KConflict] <~> conflictTarget t <~> kws [KDo, KUpdate, KSet] <~> commaSep (sets1 ss)
         <+> whereSql wh
@@ -2014,6 +2073,7 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     selectWith : SelectStmt p -> Sql
     selectWith (MkSelectStmt cs b os l o) =
       withSql cs <+> selectBody b <+> orderBy os <+> limitSql l <+> offset o
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -2021,10 +2081,13 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The exported printers
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -2095,6 +2158,8 @@ printSql (StmtLockTable ts m w) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- `$<i+1>`, its type the context's (a PL/pgSQL body's named parameters).
 export
 dollar : Fin p -> Sql
@@ -2174,6 +2239,7 @@ stmt (StmtLockTable ts m w) =
 export
 printSql : SqlStmt p -> String
 printSql s = render (stmt s)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -2181,10 +2247,13 @@ printSql s = render (stmt s)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- PL/pgSQL bodies
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -2206,6 +2275,8 @@ adviceLine a = line ("SET LOCAL pg_plan_advice.advice = " ++ printTextLiteral (p
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A line of a body: how deep it stands below the body's own statements (0: one tab) and its text.
 record Line where
   constructor MkLine
@@ -2239,6 +2310,7 @@ bodySql = bodyWith bare
 
 adviceLine : Advice -> List Line
 adviceLine a = line (kws [KSet, KLocal] <~> STok (TSettingName PlanAdvice) <~> op OpEq <~> esc (EscAdvice a) <+> semi)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -2417,6 +2489,8 @@ countInto pr target q =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A statement's lines under its advice, the advice in force only while they run: set before them, and cleared after
 ||| them where it states any, so no PL/pgSQL expression after them (an IF's test, an assignment, an EXIT's test, a
@@ -2471,16 +2545,20 @@ countInto pr a target q =
   underWrapper x
     (line (withLifted pr x [] <+> kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> target <~> kw KFrom
          <~> fromWrapped pr x <+> semi))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- `coalesce(<keys>, '{}')`: no row gathers the empty array.
 orEmpty : Sql -> Sql
 orEmpty x = kw KCoalesce <+> parens (commaSep [x, plain PlainEmptyArray])
 
 ||| The columns a body returns, each `label` appended to its array `v` in one statement, so the arrays stand row for row.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 appendInto : (pr : Fin ar -> (Sql, SqlPrec)) -> List1 (SqlIdent, SqlIdent) -> SqlBody ar -> List Line
@@ -2501,6 +2579,8 @@ runLines pr s (RowCountInto v) =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 appendInto : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> List1 (SqlIdent, SqlIdent) -> SqlBody ar -> List Line
 appendInto pr a cs s =
   let x = wrapAs LocalC a s in
@@ -2520,10 +2600,13 @@ runLines pr a (BodySelect q) (RowCountInto v) = countInto pr a (ident v) q
 runLines pr a s (RowCountInto v) =
   -- the row count read right after its statement, before the advice is cleared (a SET is a statement of its own)
   advised a (line (bodyWith pr s <+> semi) ++ line (kws [KGet, KDiagnostics] <~> assign (ident v) (kw KRowCount) <+> semi))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Each row's key columns of `ks` under the alias `l`, as one composite text: `ROW(l.k, …)::text`.
 keyRow : FixedObj -> List1 SqlIdent -> Sql
@@ -2536,6 +2619,7 @@ keySet row = STok (TAgg AggArray) <+> parens (kw KDistinct <~> row <~> kws [KOrd
 -- A probe's violating keys gathered into __keys, each its key columns' composite text.
 keysInto : (pr : Fin ar -> (Sql, SqlPrec)) -> List1 SqlIdent -> SelectStmt ar -> Advice -> List Line
 keysInto pr ks v a =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   adviceLine a
@@ -2544,14 +2628,19 @@ keysInto pr ks v a =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let x = wrapAs LocalV a (BodySelect v) in
   underWrapper x
     (line (withLifted pr x [] <+> kw KSelect <~> orEmpty (keySet (keyRow LocalV ks)) <~> kw KInto <~> local LocalKeys <~> kw KFrom
       <~> fromWrapped pr x <+> semi))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- `RAISE EXCEPTION USING <options>;`
 raise : List Sql -> Sql
@@ -2592,6 +2681,7 @@ paramVar k = ident (spell (ParamName (cast (S (finToNat k)))))
 -- A split read's fill: every column's values gathered into its local in one statement, so the locals stand row for row.
 fillLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SplitFill ev ar -> List Line
 fillLines pr f =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   let l = lift (BodySelect (query f))
@@ -2604,6 +2694,8 @@ fillLines pr f =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let x = wrapAs LocalC (adviceOf (advice f)) (BodySelect (query f))
       vs = map paramVar (forget (into f)) in
   underWrapper x
@@ -2611,10 +2703,13 @@ fillLines pr f =
          <~> commaSep (map (\v => orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> v))) vs)
          <~> kw KInto <~> commaSep vs
          <~> kw KFrom <~> fromWrapped pr x <+> parens (commaSep vs) <+> semi))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Whether any statement, inside a loop too, is of a kind (natively checked, by key): its body declares that kind's locals.
 mutual
@@ -2636,6 +2731,7 @@ isKeyed _ = False
 
 -- An update or delete by key: its statement run once, the keys of each reason gathered (each a set, sorted), then the
 -- unheld keys' refusal, then the doubled keys'.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 keyedLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SqlBody ar -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
@@ -2648,6 +2744,8 @@ keyedLines pr b r ks c =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 keyedLines : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> SqlBody ar -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
 keyedLines pr a b r ks c =
   let x = wrapAs LocalC a b
@@ -2656,10 +2754,13 @@ keyedLines pr a b r ks c =
   underWrapper x
     (line (withLifted pr x [] <+> kw KSelect <~> commaSep [gather KeyUnheld, gather KeyTwice] <~> kw KInto <~> commaSep [local LocalKeys, local LocalTwice]
         <~> kw KFrom <~> fromWrapped pr x <+> semi))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     ++ refuseAny LocalKeys (checkSqlstate (KeyRefused KeyUnheld)) c
     ++ refuseAny LocalTwice (checkSqlstate (KeyRefused KeyTwice)) c
 
@@ -2683,6 +2784,7 @@ nativeLines pr run (r ::: rs) =
         ++ deeper (deeper (keysInto pr ks v (adviceOf a) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
 mutual
   stmtLines : (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   stmtLines pr (PlRun s a c) = adviceLine (adviceOf a) ++ runLines pr s c
@@ -2693,15 +2795,20 @@ mutual
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   stmtLines pr (PlRun s a c) = runLines pr (adviceOf a) s c
   stmtLines pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
   stmtLines pr (PlNative s a c rs) = nativeLines pr (runLines pr (adviceOf a) s c) rs
   stmtLines pr (PlCheck c) = checkLines pr c
   stmtLines pr (PlKeyed b a r ks c) = keyedLines pr (adviceOf a) b r ks c
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   stmtLines pr (PlFill f) = fillLines pr f
   stmtLines pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
     line (kw KLoop)
@@ -2728,6 +2835,7 @@ rankArm (MkLockKey _ m q) =
 lockLines : LockStatement ev dp -> List Line
 lockLines (MkLockStatement [] _ _ _) = []
 lockLines (MkLockStatement (k :: ks) reserve a _) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   adviceLine a
@@ -2740,6 +2848,10 @@ lockLines (MkLockStatement (k :: ks) reserve a _) =
   advised a $
     line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  advised a $
+    line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       <~> commaSep [ localDot LocalD LocalId, localDot LocalD LocalX
                    , kw KCount <+> parens (pu PStar) <~> kw KOver <~> parens neutral <~> kw KAs <~> local LocalN ]
       <~> kw KFrom <~> parens (kws [KSelect, KDistinct, KOn] <~> parens (localDot LocalK LocalId)
@@ -2768,6 +2880,7 @@ declLines (v, t@(TyArray _)) = line (ident v <~> sqlType t <~> pu PAssign <~> pl
 declLines (v, t) = line (ident v <~> sqlType t <+> semi)
 
 -- One read-back answered: its OUT arrays started empty (an OUT parameter starts NULL), then its rows, in the order its
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- query delivers them, each column appended to its array.
@@ -2781,6 +2894,8 @@ backLines pr (MkBackOut q a cs) =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- query delivers them, each column appended to its array. Its query is opened as the cursor `__p`, which plans it, under
 -- its advice alone; the rows are fetched after the advice is cleared, so the loop's own expressions (the fetch's
 -- test, each append) are planned under none (a FOR loop would plan them under the query's).
@@ -2794,10 +2909,13 @@ backLines pr (MkBackOut q a cs) =
          ++ concatMap (\(c, v, _) => line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> local LocalR <+> pu PDot <+> ident c <+> semi)) (forget cs))
     ++ line (kws [KEnd, KLoop] <+> semi)
     ++ line (kw KClose <~> local LocalP <+> semi)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The answer: a write's every read-back's arrays, then the commit mark, then RETURN of the OUT parameters' one row; a
 -- load apply's query, returned as its table.
@@ -2807,6 +2925,7 @@ resultLines pr (ReturnsOut bs) =
     ++ line (ident markOut <~> pu PAssign <~> catalogFn FnPgCurrentXactId <+> parens neutral <+> semi)
     ++ line (kw KReturn <+> semi)
 resultLines pr (ReturnsTable _ q a) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   adviceLine (adviceOf a) ++ line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi) ++ line (kw KReturn <+> semi)
@@ -2822,16 +2941,24 @@ resultLines pr (ReturnsTable _ q a) =
 
 -- Whether a result reads a read-back's rows, by the cursor `__p` into the record variable `__r`.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  advised (adviceOf a) (line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi)) ++ line (kw KReturn <+> semi)
+
+-- Whether a result reads a read-back's rows, by the cursor `__p` into the record variable `__r`.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readsBacks : PlResult ev ar -> Bool
 readsBacks (ReturnsOut (_ :: _)) = True
 readsBacks _ = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 -- One relation parameter's arrays checked: dimensions first (array_position refuses a multidimensional array with its
 -- own error), then each array's cardinality against the first's and its NULLs.
 guardLines : RowsGuard -> List Line
 guardLines (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- One relation parameter's row array checked: one-dimensional first (array_position refuses a multidimensional array
 -- with its own error), then no row NULL nor holding a NULL column (`NOT (__e IS NOT NULL)`: a row value IS NOT NULL
 -- only where every column is).
@@ -2845,13 +2972,17 @@ guardLines (MkRowsGuard x) =
                <~> local LocalE <~> kw KWhere <~> kw KNot <~> parens (local LocalE <~> kws [KIs, KNot, KNull]))
          <~> kw KThen)
     ++ refuse ++ endIf
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     refuse : List Line
     refuse =
       deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlInvalidParameterValue))
                           , assign (kw KMessage) (plain (PlainMessage ArraysNotOneRow)) ]))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     arrayGuard : SqlIdent -> SqlIdent -> List Line
     arrayGuard first x =
@@ -2874,6 +3005,11 @@ eachSource g = case g.shape of { EachSource => True; OneSource => False }
 eachSource : PatternGuard -> Bool
 eachSource g = case g.shape of { EachSource _ => True; OneSource => False }
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+-- A pattern guard's sources, each refused 23514 under its constraint where it restates its options or ARE refuses it.
+eachSource : PatternGuard -> Bool
+eachSource g = case g.shape of { EachSource _ => True; OneSource => False }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A mode's ARE embedded options, as Scalar.Sql's matches sets them before the pattern.
 modeText : MatchMode -> PgText
@@ -2898,6 +3034,7 @@ patternCheck m c x =
 
 patternLines : PatternGuard -> List Line
 patternLines (MkPatternGuard v OneSource m c) = patternCheck m c (ident v)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 patternLines (MkPatternGuard v EachSource m c) =
   line (kw KForeach <~> local LocalX <~> kws [KIn, KArray] <~> ident v <~> kw KLoop)
@@ -2906,6 +3043,11 @@ patternLines (MkPatternGuard v (EachSource col) m c) =
   line (kw KFor <~> local LocalX <~> kw KIn <~> kw KSelect <~> local LocalE <+> pu PDot <+> ident col <~> kw KFrom <~> kw KPgCatalog
         <+> pu PDot <+> kw KUnnest <+> parens (ident v) <~> kw KAs <~> local LocalE <~> kw KLoop)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+patternLines (MkPatternGuard v (EachSource col) m c) =
+  line (kw KFor <~> local LocalX <~> kw KIn <~> kw KSelect <~> local LocalE <+> pu PDot <+> ident col <~> kw KFrom <~> kw KPgCatalog
+        <+> pu PDot <+> kw KUnnest <+> parens (ident v) <~> kw KAs <~> local LocalE <~> kw KLoop)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     ++ deeper (patternCheck m c (local LocalX))
     ++ line (kws [KEnd, KLoop] <+> semi)
 
@@ -2944,6 +3086,7 @@ fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
       ++ line (local LocalLock <~> kw KRecord <+> semi) ++ line (local LocalDiscard <~> kw KBigint <+> semi)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       ++ (if readsBacks res then line (local LocalR <~> kw KRecord <+> semi) else [])
@@ -2953,6 +3096,9 @@ fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
 =======
       ++ (if readsBacks res then line (local LocalR <~> kw KRecord <+> semi) ++ line (local LocalP <~> pgCatalog KRefcursor <+> semi) else [])
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      ++ (if readsBacks res then line (local LocalR <~> kw KRecord <+> semi) ++ line (local LocalP <~> pgCatalog KRefcursor <+> semi) else [])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       ++ (if anyStmt isNative ss then line (local LocalConstraint <~> builtin TText <+> semi) else [])
       ++ (if any eachSource pgs then line (local LocalX <~> builtin TText <+> semi) else [])
       ++ (if anyStmt isKeyed ss then line (local LocalTwice <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi) else [])
@@ -3008,6 +3154,7 @@ export
 printRefusing : InternalRaise -> Refusing -> String
 printRefusing r how = render (refusingSql r how)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A stored relation's maintenance body (Ddl.Function's MaintainSource), `BEGIN … EXCEPTION … END`: each statement run
@@ -3027,6 +3174,8 @@ maintainSql stmts =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A stored relation's maintenance body (Ddl.Function's MaintainSource), `DECLARE … BEGIN … EXCEPTION … END`: each
 ||| statement run under its own advice, keeping what its capture keeps (a kernel's RETURNING appended to the captured
 ||| rows' arrays), then each row hook performed over its arrays. The arrays are declared bare and set empty right after
@@ -3056,10 +3205,13 @@ maintainSql (MkMaintainBody own arrays stmts hooks) =
       Right j => (ident (fst (index' arrays j)), PAtom)
     run : (SqlBody (own + length arrays), Advice, Capture) -> List Line
     run (b, a, c) = runLines param a b c
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A law's judge's body (Ddl.Function's JudgeSource), `DECLARE … BEGIN … END`: its violation query under its plan's
 ||| advice, binding the judge's own parameters (`$1` …), its violating keys' texts gathered as a write's check gathers them
@@ -3141,12 +3293,15 @@ cursorSql budget =
       , plain PlainEmptyArray ])
     cells : FixedObj -> Sql
     cells = cellsOf
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- A rank index's bodies (Sql.Rank; Ddl.Function's RankSource)
@@ -3470,7 +3625,10 @@ rankSql sh f =
     body (RankSelect d) = selectBody d
     body (RankApply ins del) = applyBody ins del
     body (RankCount b) = countBody b
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

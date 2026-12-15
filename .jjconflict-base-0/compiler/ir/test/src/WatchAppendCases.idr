@@ -37,6 +37,7 @@ build app tagRel tagCol itemCol =
       insert : Write 2
       insert = WriteInsert [] table a (itemC ::: [tagC]) (InsertSelect src) (ConflictNothing (ConflictCols (itemC ::: []))) []
       insertBack : Write 2
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       insertBack = WriteInsert [] table a (itemC ::: [tagC]) (InsertSelect src) (ConflictNothing (ConflictCols (itemC ::: []))) [ECol a itemC]
@@ -49,6 +50,8 @@ build app tagRel tagCol itemCol =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       insertBack = WriteInsert [] table a (itemC ::: [tagC]) (InsertSelect src) (ConflictNothing (ConflictCols (itemC ::: []))) [(ECol a itemC, DerivedLabel)]
       update : Write 2
       update = WriteUpdate [] table a (MkSetAssign tagC (EParam 1) ::: []) [] (dmlHolds (EBinOp OpEq (ECol a tagC) (EParam 0))) NoItems
@@ -56,10 +59,13 @@ build app tagRel tagCol itemCol =
       delete = WriteDelete [] table a [] (dmlHolds (EBinOp OpEq (ECol a tagC) (EParam 0))) []
       printed : ChangeTarget -> Write 2 -> String
       printed = \ct, w => printBody (fst (appendChanges namesOf ct w noAdvice))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       -- A keyed write as N-PLANAUTH plans it (planKeyed): its input as the CTE q_s (q__1), the write as the CTE q_t
       -- (q__2) returning its key and the route, and the append reading q_t, its names from appendNamesFrom 4.
       keyedNames = appendNamesFrom 4
@@ -119,6 +125,7 @@ export
 appendCases : List (String, String, String)
 appendCases =
   [ ("an INSERT of a watched relation appends its new rows' distinct route tuples, its key's conflict skipped inside", statementOf "insert",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
      "WITH q__90 AS (INSERT INTO \"app\".\"Tag\" AS g__1 (\"item\", \"tag\") SELECT $1, $2 ON CONFLICT (\"item\") DO NOTHING RETURNING g__1.\"tag\" AS c__0) INSERT INTO \"__grizzle__app\".\"Tag\" AS l__90 (__xact, \"tag\") SELECT DISTINCT pg_catalog.pg_current_xact_id(), l__91.c__0 FROM q__90 AS l__91")
@@ -138,6 +145,8 @@ appendCases =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
      "WITH q__90 AS (INSERT INTO \"app\".\"Tag\" AS g__1 (\"item\", \"tag\") SELECT $1, $2 ON CONFLICT (\"item\") DO NOTHING RETURNING g__1.\"tag\" AS c__0) INSERT INTO \"__grizzle__app\".\"Tag\" AS l__90 (__xact, \"tag\") SELECT DISTINCT pg_catalog.pg_current_xact_id(), l__91.c__0 FROM q__90 AS l__91 ON CONFLICT DO NOTHING")
   , ("an INSERT returning its program's items returns them first, by position, beside the append", statementOf "insertReturning",
      "WITH q__90 AS (INSERT INTO \"app\".\"Tag\" AS g__1 (\"item\", \"tag\") SELECT $1, $2 ON CONFLICT (\"item\") DO NOTHING RETURNING g__1.\"item\" AS c__0, g__1.\"tag\" AS c__1), q__91 AS (INSERT INTO \"__grizzle__app\".\"Tag\" AS l__90 (__xact, \"tag\") SELECT DISTINCT pg_catalog.pg_current_xact_id(), l__91.c__1 FROM q__90 AS l__91 ON CONFLICT DO NOTHING) SELECT l__91.c__0 FROM q__90 AS l__91")
@@ -152,9 +161,12 @@ appendCases =
      "WITH q__1 AS MATERIALIZED (SELECT $1::int8 AS c__0, $2::int8 AS c__1), q__2 AS (DELETE FROM \"app\".\"Tag\" AS g__1 USING q__1 AS g__3 WHERE g__1.\"item\" = g__3.c__0 RETURNING g__1.\"item\" AS c__0, true AS c__1), q__5 AS (INSERT INTO \"__grizzle__app\".\"Tag\" AS l__4 (__xact) SELECT DISTINCT pg_catalog.pg_current_xact_id() FROM q__2 AS l__5 ON CONFLICT DO NOTHING) SELECT l__10.c__0 FROM q__2 AS l__10")
   , ("a keyed UPDATE of a relation no scan binds returns one constant per changed row and appends one row when it changed any", statementOf "keyedUpdateWhole",
      "WITH q__1 AS MATERIALIZED (SELECT $1::int8 AS c__0, $2::int8 AS c__1), q__2 AS (UPDATE \"app\".\"Tag\" AS g__1 SET \"tag\" = g__3.c__1 FROM q__1 AS g__3 WHERE g__1.\"item\" = g__3.c__0 RETURNING WITH (OLD AS l__8, NEW AS l__9) g__1.\"item\" AS c__0, true AS c__1), q__5 AS (INSERT INTO \"__grizzle__app\".\"Tag\" AS l__4 (__xact) SELECT DISTINCT pg_catalog.pg_current_xact_id() FROM q__2 AS l__5 ON CONFLICT DO NOTHING) SELECT l__10.c__0 FROM q__2 AS l__10")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   , ("the write's outermost advice moves under its CTE; a subplan's stays", either id snd built,
      "SEQ_SCAN(g__1@q__90) NO_GATHER(g__1@q__3)") ]

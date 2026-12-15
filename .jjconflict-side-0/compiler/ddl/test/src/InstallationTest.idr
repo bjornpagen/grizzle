@@ -29,6 +29,7 @@ subsets (x :: xs) = let rest = subsets xs in rest ++ map (x ::) rest
 
 record Project where
   constructor MkProject
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   principal : IdentName
   policy, first, next : Digest
@@ -44,6 +45,8 @@ col n t pin = MkPublishedColumn (Authored (identNameLit n)) t (sha256Utf8 pin)
 domain : String -> TypeSpelling
 domain s = SpellRefinement (MkQualName (MkSchemaName s) (userNameLit "Score"))
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   principal : UserName
   policy, first, next : Digest
 
@@ -57,7 +60,10 @@ col n t pin = MkPublishedColumn (Authored (userNameLit n)) t (sha256Utf8 pin)
 -- A refinement named by schema `s`, spelled alike under any definition.
 domain : String -> TypeSpelling
 domain s = SpellRefinement (MkQualName (MkSchemaName s) "Score")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The demanded columns have a composite primary key in a different order from the canonical heading.
 plain : Project -> RootName -> PublishedRelation
@@ -126,6 +132,7 @@ checkChange p owner reader other score more reversed =
     (Right a, Right pub) =>
       let changed = MkGeneration (Following parent) p.next [pub] [] in
       case (score, reversed, admit (world changed)) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         (Omitted, _, Left (Incompatible _ _ _ (MissingColumn n))) => attrNameText n == "score"
@@ -135,14 +142,19 @@ checkChange p owner reader other score more reversed =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         (Omitted, _, Left (Incompatible _ _ _ (MissingColumn "score"))) => True
         (DifferentDomain, _, Left (Incompatible _ _ _ (ChangedType "score" from to))) =>
           from == domain "Points" && to == domain "Percent"
         (OtherDefinition, _, Left (Incompatible _ _ _ (ChangedType "score" from to))) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           from == domain "Points" && to == domain "Points"
         (Same, True, Left (Incompatible _ _ _ ChangedKeys)) => True
         (Same, False, Right b) => case (checkTransition a b, checkTransition b a) of
@@ -282,6 +294,7 @@ sealedPair p b owner reader absent advanced =
     (Right source, Right target, Left _) => case (bundleContracts b, source.published, admit [source, target]) of
       ([bound], [offer], Right c) =>
         let h = take 1 (publishedAttributes offer)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
             name = MkQualName (MkSchemaName (identNameText owner)) (userNameLit "items")
             requested = Publish reader (identNameLit "visitor") (contractDefinition bound)
@@ -289,6 +302,10 @@ sealedPair p b owner reader absent advanced =
             name = MkQualName (MkSchemaName (userNameText owner)) "items"
             requested = Publish reader (userNameLit "visitor") (contractDefinition bound)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+            name = MkQualName (MkSchemaName (userNameText owner)) "items"
+            requested = Publish reader (userNameLit "visitor") (contractDefinition bound)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                           (MkPublishedRef name h (neSingleton (neSingleton 0))) in
         versionOf source == expected owner && versionOf target == expected reader &&
         map (\c => (attrNameText c.columnName, c.columnType)) (publishedAttributes offer) == [("id", SpellInt4), ("title", SpellInt4)] &&
@@ -313,6 +330,7 @@ assert label False = do
 
 export
 checkInstallations : IO ()
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 checkInstallations = case (identName "QTI", identName "Metis", identName "Analytics", identName "Analyst") of
   (IsIdentName q, IsIdentName m, IsIdentName a, IsIdentName role) => do
@@ -320,6 +338,10 @@ checkInstallations = case (identName "QTI", identName "Metis", identName "Analyt
 checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics", userName "Analyst") of
   (IsUserName q, IsUserName m, IsUserName a, IsUserName role) => do
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics", userName "Analyst") of
+  (IsUserName q, IsUserName m, IsUserName a, IsUserName role) => do
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     pg <- assumePg19
     Right b <- pure ((checkedPair pg) (MkName "QTI" Refl) (MkName "Analytics" Refl))
       | Left reason => assert reason False

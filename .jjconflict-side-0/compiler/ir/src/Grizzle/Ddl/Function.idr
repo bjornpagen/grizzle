@@ -5,6 +5,7 @@ module Grizzle.Ddl.Function
 
 import Data.List
 import Data.List1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -17,11 +18,15 @@ import Data.Nat
 =======
 import Data.Nat
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Data.Nat
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Base.Prelude
 import Grizzle.PgAxiom
 import Grizzle.Types
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -36,15 +41,20 @@ import Grizzle.Scalar.Helpers
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Sql.Advice
 import Grizzle.Sql.Rank
 import Grizzle.Name
 import Grizzle.Ddl.Role
 import Grizzle.Scalar.Helpers
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -75,6 +85,7 @@ outColumns : FnResult -> Nat
 outColumns (ResultTable fs) = neLength fs
 outColumns _                = 0
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -96,6 +107,10 @@ data FnSecurity : Type where
 
 
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+
+
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A function other than a write or apply function, of `arity` parameters: its body is SQL stating at most those parameters
 -- (`$1` … `$arity`; a body naming its parameters states none), an internals function's refusing PL/pgSQL, or its
 -- author's declared text.
@@ -108,6 +123,7 @@ data FnSource : (arity : Nat) -> Type where
   ||| An MCP endpoint's SQL tool's cursor body (Sql.Print.cursorSql), of one parameter, its statements: PL/pgSQL whose
   ||| one variable is its answer's budget in characters.
   CursorSource : (budget : Nat) -> (0 positive : IsSucc budget) -> FnSource 1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| A stored relation's maintenance (Sql.Print.maintainSql): PL/pgSQL running each statement for its effect under its
@@ -119,6 +135,8 @@ data FnSource : (arity : Nat) -> Type where
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A stored relation's maintenance (Sql.Print.maintainSql): PL/pgSQL running each statement under its plan's advice,
   ||| binding the function's own parameters, keeping what its capture keeps, then each row hook; an error of any raised
   ||| again with its SQLSTATE alone.
@@ -128,10 +146,13 @@ data FnSource : (arity : Nat) -> Type where
   JudgeSource : SelectStmt arity -> Advice -> List1 SqlIdent -> FnSource arity
   ||| A rank index's function (Sql.Print.rankSql): PL/pgSQL of its shape and kind, reading its node table and table.
   RankSource : RankShape -> RankFn -> FnSource arity
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The plan-advice mode an installation's plans were made under: pg_plan_advice off (plans as PostgreSQL makes
 ||| them, the verifier checking each; the server loads no pg_plan_advice, as PlanetScale's does not yet) or on (each
@@ -145,6 +166,7 @@ data AdviceMode = AdviceOff | AdviceOn
 public export
 data FnSecurity : Type where
   DefinerOwnedBy : SqlIdent -> AdviceMode -> FnSecurity
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -152,6 +174,8 @@ data FnSecurity : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Invoker        : FnSecurity
 
 -- Minted only below (the constructor is private), so its owner, callers and volatility follow from its kind.
@@ -159,6 +183,7 @@ export
 data FunctionObj : Type where
   MkFunctionObj : (name : QualIdent) -> (params : List FnParam) -> (result : FnResult)
                -> (0 argsFit : (length params + outColumns result <= 100) = True) -> Volatility -> FnSecurity
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -169,6 +194,8 @@ data FunctionObj : Type where
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                -> FnSource (length params) -> (callers : List SqlIdent) -> FunctionObj
 
 ||| One function's callers widened by `more` (each once): the same function, granted EXECUTE to each, for a
@@ -176,10 +203,13 @@ data FunctionObj : Type where
 export
 calledAlsoBy : List SqlIdent -> FunctionObj -> FunctionObj
 calledAlsoBy more (MkFunctionObj n ps r fits v sec src cs) = MkFunctionObj n ps r fits v sec src (nub (cs ++ more))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export fnName : FunctionObj -> QualIdent
 fnName (MkFunctionObj n _ _ _ _ _ _ _) = n
@@ -191,6 +221,7 @@ export fnVolatility : FunctionObj -> Volatility
 fnVolatility (MkFunctionObj _ _ _ _ v _ _ _) = v
 export fnSecurity : FunctionObj -> FnSecurity
 fnSecurity (MkFunctionObj _ _ _ _ _ sec _ _) = sec
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -204,11 +235,15 @@ export fnSource : (f : FunctionObj) -> FnSource (length (fnParams f))
 =======
 export fnSource : (f : FunctionObj) -> FnSource (length (fnParams f))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+export fnSource : (f : FunctionObj) -> FnSource (length (fnParams f))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 fnSource (MkFunctionObj _ _ _ _ _ _ src _) = src
 export fnCallers : FunctionObj -> List SqlIdent
 fnCallers (MkFunctionObj _ _ _ _ _ _ _ cs) = cs
 
 ||| A claims accessor: a STABLE SQL function of no arguments, SECURITY INVOKER with no proconfig (so PostgreSQL
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -238,6 +273,8 @@ mintAdmin n ps r fits owner (AdminWrite b) ls =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| inlines it into policy quals), its result the claim's NOT NULL domain (a claim some arms carry only: its base type,
 ||| holding no value outside them), callable by its claims side's roles only.
 export
@@ -299,6 +336,7 @@ mintClockStamp n ps fits owner body ws advice =
 ||| calls it.
 export
 mintHelper : (name : QualIdent) -> (d : HelperDef) -> (writers : List (RoleRef WriterRole)) -> (readers : List (RoleRef ReaderOwnerRole))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
           -> FunctionObj
@@ -308,14 +346,19 @@ mintHelper n d ws rs =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           -> (maintainers : List (RoleRef InternalsRole)) -> FunctionObj
 mintHelper n d ws rs is =
   MkFunctionObj n (map helperParam (helperParams d)) (ResultType d.result) fits Immutable Invoker
     (SqlSource (BodySelect (helperSelect d)) within) (map roleIdent ws ++ map roleIdent rs ++ map roleIdent is)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     helperParam : (SqlIdent, SqlType) -> FnParam
     helperParam (p, t) = MkFnParam p t
@@ -327,6 +370,7 @@ mintHelper n d ws rs is =
 
     0 within : LTE d.arity (length (map helperParam (helperParams d)))
     within = rewrite lengthMap {f = helperParam} (helperParams d) in rewrite helperParamsLength d in reflexive
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -334,11 +378,14 @@ mintHelper n d ws rs is =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A declared function is never VOLATILE: it can read, never write, so a program or policy calling it adds no effect.
 public export
 data DeclaredVolatility = DeclaredStable | DeclaredImmutable
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -347,6 +394,8 @@ data DeclaredVolatility = DeclaredStable | DeclaredImmutable
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| One entry of the installation's read-only psql surface (Ddl.Reader): a STABLE SQL SELECT, SECURITY DEFINER owned
 ||| by the reader owner (NOLOGIN, SELECT-only on the tables it reads), callable by the psql logins whose principals'
 ||| reads it is (at least one) alone. Its body is a SELECT, so nothing it runs writes; its owner holds no write
@@ -381,6 +430,7 @@ mintGate n readers =
   MkFunctionObj n [MkFnParam p (TyBuiltin TBool)] (ResultType (TyBuiltin TBool)) Refl Stable Invoker
     (RefusingSource GateRefused (Fenced holds)) (map roleIdent readers)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -388,6 +438,8 @@ mintGate n readers =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A schema's declared function: its author's body, run as its caller (every read and writer role).
 export
 mintDeclared : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)
@@ -400,6 +452,7 @@ mintDeclared n ps r fits v lang text ok rs ws =
 -- A write (w_) or apply (a_) function: SECURITY DEFINER owned by its grizzle role's writer role, VOLATILE PL/pgSQL,
 -- callable by that role's read role alone, its body Lower.Write's at the installation's lock proof type.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -423,6 +476,8 @@ writeCaller (MkWriteFunctionObj _ _ c) = roleIdent c
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data WriteFunctionObj : (0 ev : Evidence) -> Type where
   MkWriteFunctionObj : FnSpec ev -> RoleRef WriterRole -> RoleRef ReadRole -> AdviceMode -> WriteFunctionObj ev
 
@@ -468,6 +523,7 @@ mintCursor n b positive login =
 ||| sets the table's rows at them to its definition's there, so no call of it can make the table state another fact.
 export
 mintMaintenance : (name : QualIdent) -> (ps : List FnParam) -> (0 _ : (length ps + 0 <= 100) = True)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                -> RoleRef InternalsRole -> List1 (SqlBody (length ps), Advice) -> (writers : List (RoleRef WriterRole))
@@ -477,14 +533,19 @@ mintMaintenance n ps fits owner stmts ws advice =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                -> RoleRef InternalsRole -> (body : MaintainBody) -> (0 _ : body.own = length ps) -> (writers : List (RoleRef WriterRole))
                -> AdviceMode -> FunctionObj
 mintMaintenance n ps fits owner body own ws advice =
   MkFunctionObj n ps ResultVoid fits Volatile (DefinerOwnedBy (roleIdent owner) advice) (MaintainSource body own) (map roleIdent ws)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A write's commit-time law judge: VOLATILE PL/pgSQL of the write body's parameters, SECURITY DEFINER owned by the internals
 ||| role (a law is a fact of the installation, so its probe reads every row it reads, whatever views the writer holds),
@@ -496,12 +557,15 @@ mintJudge : (name : QualIdent) -> (ps : List FnParam) -> (0 _ : (length ps + 0 <
          -> AdviceMode -> FunctionObj
 mintJudge n ps fits owner v a ks ws advice =
   MkFunctionObj n ps (ResultType (TyArray (TyBuiltin TText))) fits Volatile (DefinerOwnedBy (roleIdent owner) advice) (JudgeSource v a ks) (map roleIdent ws)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 
 ||| A rank index's function's parameters: Insert's and Delete's a row's scope then order columns, Select's the scope's
@@ -544,7 +608,10 @@ mintRank n sh f fits owner callers advice =
     volatility (RankSelect _) = Stable
     volatility (RankCount _) = Stable
     volatility _ = Volatile
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

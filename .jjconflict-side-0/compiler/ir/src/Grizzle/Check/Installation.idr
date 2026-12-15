@@ -59,6 +59,7 @@ rowFitOf pg d q =
       refs = concatMap (.refinements) layers in
   case concatMap (\l => if l.name.text == q.schema.schemaText then filter (\r => r.name.text == q.name) l.relations else []) layers of
     (MkRelation _ (DefinitionDerived _ hd _ _) :: _) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       if probeIndexFits (keyLimits pg) refs (map (.type) (neToList hd)) then RowFits else RowTooWide
@@ -68,6 +69,9 @@ rowFitOf pg d q =
 =======
       if probeIndexFits (keyLimits pg) (MkKeyTypes refs (concatMap (.sums) layers)) (map (.type) (neToList hd)) then RowFits else RowTooWide
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      if probeIndexFits (keyLimits pg) (MkKeyTypes refs (concatMap (.sums) layers)) (map (.type) (neToList hd)) then RowFits else RowTooWide
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     _ => RowTooWide
 
 ||| A checked schema's relations in logical IR and its one storage plan (Analysis.Storage), decided before any program is
@@ -118,6 +122,7 @@ changeKeysFit pg d s ws =
     [] => Done ()
     (r :: rs) => Refused (MkNonEmpty r rs)
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     refinements : List RefinementDesc
@@ -130,6 +135,8 @@ changeKeysFit pg d s ws =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     keyTypes : KeyTypes
     keyTypes = MkKeyTypes (concatMap (.refinements) (neToList (layerList d))) (concatMap (.sums) (neToList (layerList d)))
 
@@ -139,10 +146,13 @@ changeKeysFit pg d s ws =
       let q = declName (envOf s) r in
       case concatMap (\l => if l.name.text == q.schema.schemaText then filter (\x => x.name.text == q.name) l.relations else []) (neToList (layerList d)) of
         (MkRelation _ (DefinitionBase _ _ as) :: _) => case findFirst (\x => x.name.text == userNameText (columnName s c)) (neToList as) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           Found x => Found x.type
           Missing => Missing
         _ => Missing
@@ -156,6 +166,7 @@ changeKeysFit pg d s ws =
     refusalsOf (MkChangeRelation r cols) =
       let q = declName (envOf s) r
           key = MkNonEmpty (fixedText XactColumn, Found (TypeScalar ScalarInt8))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                   (map (\c => let a = userNameText (columnName s c) in (a, attributeType q a)) cols) in
@@ -168,6 +179,10 @@ changeKeysFit pg d s ws =
                   (map (\c => (userNameText (columnName s c), attributeType r c)) cols) in
       concatMap (\w => if binds r w then keyRefusals (keyLimits pg) keyTypes q (declAt (envOf s) (watchDecl w)) key else []) ws
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                  (map (\c => (userNameText (columnName s c), attributeType r c)) cols) in
+      concatMap (\w => if binds r w then keyRefusals (keyLimits pg) keyTypes q (declAt (envOf s) (watchDecl w)) key else []) ws
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Every refusal of the installation, or the installation checked, given its history. Policies, programs and the
 ||| codebook carried from the history are decided side by side, so no refusal of one hides another's; bindings and

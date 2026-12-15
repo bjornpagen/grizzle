@@ -1,3 +1,4 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -10,6 +11,8 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The Idris API's installation: a top layer, the layers it reaches through its bases, and the readers it describes
 ||| (the TypeScript API's exported programs and access), described as one `SemanticDesc` and written as the canonical
 ||| text `Grizzle.Desc.Encode` writes, the text the TypeScript API writes for the same declarations (desc-of.ts).
@@ -18,6 +21,7 @@
 ||| type a description reaches in the layer its qualified name states, which must be the lowest layer reaching it (as
 ||| the TypeScript API places it), or it is refused. Every relation a declaration names must be listed by a layer the
 ||| declaration's layer reaches. The Idris writer states no spans and no emit map.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -25,12 +29,15 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 module Grizzle.Edsl.Install
 
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -47,6 +54,8 @@ import Grizzle.Edsl.Write
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Ice
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
@@ -56,6 +65,7 @@ import Grizzle.Edsl.Type
 import Grizzle.Edsl.Macro
 import Grizzle.Edsl.Expr
 import Grizzle.Edsl.Schema
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -63,10 +73,13 @@ import Grizzle.Edsl.Schema
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Edsl.Access
 
 %default total
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -255,6 +268,8 @@ describe (MkInstallation r below) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| An installation: its top layer and the readers it describes.
 public export
 data Installation : Type where
@@ -498,6 +513,7 @@ describe (MkInstallation top readers) =
       (\layers => case stackLayers layers of
          Right d => Done d
          Left _ => Internal (MkIce InEdsl (Missed (LookupMember MLayer WholeInstallation))))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -505,6 +521,8 @@ describe (MkInstallation top readers) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The JSON strings of a canonical text, as written: escapes are ASCII, so a string is NFC exactly when its written
 -- form is.
@@ -520,6 +538,7 @@ mutual
   insideString acc ('"' :: cs) = pack (reverse acc) :: outsideString cs
   insideString acc (c :: cs) = insideString (c :: acc) cs
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -534,11 +553,15 @@ mutual
 =======
 -- Every text the author wrote into the description is NFC: grizzle refuses a text that is not, never normalizes it.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+-- Every text the author wrote into the description is NFC: grizzle refuses a text that is not, never normalizes it.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 allNfc : DeclPath -> String -> Outcome String
 allNfc at text = case filter (\s => not (isNfc s)) (outsideString (unpack text)) of
   [] => Done text
   (s :: _) => refuseAt at (LiteralNotNfc s)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -553,11 +576,14 @@ emitDesc i@(MkInstallation r _) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The installation's description as its canonical text (docs/desc.md section 1); a text in it that is not NFC is
 ||| refused.
 export
 emitDesc : Installation -> Outcome String
 emitDesc i@(MkInstallation top _) = andThen (mapOutcome encodeDesc (describe i)) (allNfc (layerPath (schemaText (layerSchema top))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -565,3 +591,5 @@ emitDesc i@(MkInstallation top _) = andThen (mapOutcome encodeDesc (describe i))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

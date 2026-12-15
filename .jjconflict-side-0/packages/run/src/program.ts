@@ -7,6 +7,7 @@
  * Every member is present: no optional member, no `undefined`, no `null`. Every closed choice is a tagged union whose
  * arms carry their own fields. A generated value is a frozen object literal.
  */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -26,6 +27,11 @@ import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
 import type { RefusalKeys } from "#run/errors.ts"
 import type { RefusalSqlState, SqlStateCode } from "#run/sqlstate.ts"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
+import type { RefusalKeys } from "#run/errors.ts"
+import type { RefusalSqlState, SqlStateCode } from "#run/sqlstate.ts"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /**
  * One result column of a statement: its name in the result and its wire type, a built-in PostgreSQL type by the name
@@ -52,6 +58,7 @@ export interface Statement {
 	readonly columns: ReadonlyArray<Column>
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -68,6 +75,8 @@ export type StaleReason = "Behind" | "Migrating" | "Migrated" | "Incompatible"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * What a read's or page's call runs after its prologue and before its own statements: nothing, or its gate statement,
  * which raises GZ004 (NotPermitted) when the caller's claims do not meet the read's gates, so its statements never run.
@@ -80,11 +89,14 @@ export type Gate =
 export const ungated: Gate = { tag: "Ungated" }
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * A role's admission of every program it serves: every program open, or the open ones by name and one read-only
  * statement selecting, per gated program (`gated`, in its columns' order), whether the caller's claims meet its gates.
  * Each column is the term the program's own call is gated by (its read's gate statement prints the same term; its
@@ -100,10 +112,13 @@ export type RoleAdmission =
 	  }
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * A utility statement: its text alone, run as itself (`utility`), never prepared, since PostgreSQL cannot PREPARE it
  * (42601). It has no name, no parameter and no columns, so it cannot be passed where a Statement is run.
  */
@@ -125,6 +140,7 @@ export type Cardinality = "One" | "AtLeastOne" | "Many"
  * is another installation's: the database cannot tell which).
  */
 export type StaleReason = "Behind" | "Migrating" | "Migrated" | "NotInstalled"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -132,6 +148,8 @@ export type StaleReason = "Behind" | "Migrating" | "Migrated" | "NotInstalled"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** The plan-advice mode: a fact read from the server at the handshake, never configured, never a refusal. */
 export type PlanAdviceMode = "Off" | "On"
@@ -172,6 +190,7 @@ export interface Prepared<I> {
  * in its error's DETAIL, decoded here (no extra round trip, no window for a concurrent change). `Read`: a native constraint's violating rows are
  * read after the rollback by the violating statement, under the same principal; none means a concurrent change.
  */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -186,12 +205,15 @@ export type Violating<I> =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export type Violating<I, Key> =
 	| { readonly tag: "Detail"; readonly decode: (detail: string) => ReadonlyArray<Key> }
 	| {
 			readonly tag: "Read"
 			readonly prepared: Prepared<I>
 			readonly decode: (cells: Cells) => Key
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -199,12 +221,15 @@ export type Violating<I, Key> =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	  }
 
 /**
  * A refusal a write can raise for a constraint its compile left checked, matched by SQLSTATE and constraint name
  * (pg's DatabaseError `code` and `constraint`); `id` is the constraint's id in the schema.
  */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -220,6 +245,8 @@ export interface Refusal<I, K extends string> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export interface Refusal<I, K extends string, Key> {
 	readonly sqlstate: RefusalSqlState
 	readonly constraint: string
@@ -237,6 +264,7 @@ export type RefusalMap<I, Ks extends RefusalKeys> = {
 /** One refusal for each constraint of Ks, its violating keys typed by that constraint's key. */
 export type RefusalOf<I, Ks extends RefusalKeys> = RefusalMap<I, Ks>[keyof Ks & string]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -244,11 +272,14 @@ export type RefusalOf<I, Ks extends RefusalKeys> = RefusalMap<I, Ks>[keyof Ks & 
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A staging table a load fills by `COPY ... FROM STDIN (FORMAT binary)` before its apply call. */
 export interface StagingTable<I> {
 	/** The COPY statement: the staging table, schema-qualified, and its payload columns in stream order. */
 	readonly copy: string
 	readonly columns: ReadonlyArray<Column>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -273,6 +304,8 @@ export interface Read<I, O, R extends string> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/**
 	 * The PGCOPY binary stream of a load's documents (signature, header, tuples, trailer), in chunks: each document's rows
 	 * numbered by `__o` and `__document`, unsettled.
@@ -394,6 +427,7 @@ export interface Snapshot<I, O, L extends string, R extends string> {
 	readonly patterns: ReadonlyArray<PatternInput>
 	readonly bodies: NonEmpty<Body<I>>
 	readonly decode: (levels: Levels) => O
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -401,6 +435,8 @@ export interface Snapshot<I, O, L extends string, R extends string> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 }
 
 /** Where a keyset page starts. */
@@ -441,6 +477,7 @@ export type Edge = { readonly tag: "End" } | { readonly tag: "More"; readonly cu
 
 /**
  * A page's statements, one per start; each asks for `size + 1` rows so the runtime knows whether more follow.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * `last` and `before` answer rows in descending key order; the runtime reverses them.
@@ -449,18 +486,24 @@ export type PageForm<I> =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * `last` and `before` answer rows in descending key order; the runtime reverses them. A keyset page's cursor is its
  * edge row's key (`cursorOf`); a positioned page's is the position after its last row, which the runtime counts.
  */
 export type PageForm<I, Row> =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	| {
 			readonly tag: "Keyset"
 			readonly first: Prepared<PageCall<I>>
 			readonly after: Prepared<PageCall<I>>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -469,6 +512,9 @@ export type PageForm<I, Row> =
 =======
 			readonly cursorOf: (row: Row) => string
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			readonly cursorOf: (row: Row) => string
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	  }
 	| {
 			readonly tag: "Bidirectional"
@@ -476,6 +522,7 @@ export type PageForm<I, Row> =
 			readonly after: Prepared<PageCall<I>>
 			readonly last: Prepared<PageCall<I>>
 			readonly before: Prepared<PageCall<I>>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	  }
@@ -486,6 +533,8 @@ export type PageForm<I, Row> =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			readonly cursorOf: (row: Row) => string
 	  }
 	| {
@@ -493,16 +542,20 @@ export type PageForm<I, Row> =
 			 * The rows from the one at a position of the page's order (from 0), which its rank index finds, then `size + 1`
 			 * (after the input's parameters, the position, then the rows), never OFFSET: `First` reads from position 0,
 			 * `After c` from the position the cursor names.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			 */
 			readonly tag: "Positioned"
 			readonly at: Prepared<PageCall<I>>
 	  }
 
 /** A keyset page. Needs QueryDb. */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -516,6 +569,8 @@ export interface Page<I, Row, F extends PageFormTag, R extends string> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export interface Page<I, Row, F extends PageFormTag, L extends string, R extends string> {
 	readonly tag: "Page"
 	readonly name: string
@@ -524,6 +579,7 @@ export interface Page<I, Row, F extends PageFormTag, L extends string, R extends
 	readonly roles: ReadonlyArray<R>
 	/** Its caller patterns, in input order: a refusal of one names its input (InputRefused). */
 	readonly patterns: ReadonlyArray<PatternInput>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	readonly form: Extract<PageForm<I>, { readonly tag: F }>
@@ -541,6 +597,11 @@ export interface Page<I, Row, F extends PageFormTag, L extends string, R extends
 	readonly gate: Gate
 	readonly decode: (cells: Cells) => Row
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	readonly form: Extract<PageForm<I, Row>, { readonly tag: F }>
+	readonly gate: Gate
+	readonly decode: (cells: Cells) => Row
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 }
 
 /** A page answered: its rows in key order and its two edges (a keyset page's `before` is always `End`). */
@@ -551,6 +612,7 @@ export interface PageOf<Row> {
 }
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -572,6 +634,8 @@ export interface Write<I, O, K extends string, R extends string> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * A write: one call of its installed SECURITY DEFINER function (`SELECT * FROM "__grizzle_<root>".w_…(…) AS __c`), owned
  * by the role's writer role, in one transaction. Its locks, strata, maintenance, constraint checks, per-statement advice
  * and read-backs are the function's: its one row is its commit mark, then each read-back's columns as arrays. Needs
@@ -589,39 +653,51 @@ export interface Write<I, O, Ks extends RefusalKeys, L extends string, R extends
 	readonly calls: RoleCalls<I, R>
 	/** The outcome: the call's one row decoded, each read-back's rows read from its arrays (kit.back). */
 	readonly outcome: (rows: ReadonlyArray<Cells>) => O
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/**
 	 * Each expected conflict the program answers itself: a unique violation (23505) of `constraint`, the key's name as
 	 * the compiler minted it, rolled the call back whole, and the call answers `answer`, one of its outcomes.
 	 */
 	readonly expected: ReadonlyArray<ExpectedArm<O>>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	readonly refusals: ReadonlyArray<RefusalOf<I, Ks>>
 	readonly footprint: LockFootprint<I>
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** An expected conflict of a write: its key's constraint name and the outcome the call answers when it was met. */
 export interface ExpectedArm<O> {
 	readonly constraint: string
 	readonly answer: O
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** The members of an input I that are relation inputs: arrays of its rows. */
 export type RowsMember<I> = {
 	[K in keyof I & string]: I[K] extends ReadonlyArray<unknown> ? K : never
@@ -636,6 +712,7 @@ export type RowsMember<I> = {
 export interface LockFootprint<I> {
 	readonly fixed: number
 	readonly perRow: ReadonlyArray<{ readonly input: RowsMember<I>; readonly entries: number }>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -643,11 +720,14 @@ export interface LockFootprint<I> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 }
 
 /** The calls of a write or apply function, keyed by role: a role a program names without a call cannot be written. */
 export type RoleCalls<I, R extends string> = { readonly [Name in R]: Prepared<I> }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -666,6 +746,8 @@ export interface Load<I, O, K extends string, R extends string> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * A load's apply call: `SELECT * FROM a__…()`, which binds nothing (its input is the transaction's staged rows) and
  * answers one row per refused document (kit.settled).
@@ -693,6 +775,7 @@ export interface Load<I, Ks extends RefusalKeys, L extends string, R extends str
 	/** Each refusal a document can meet, the per-call write's: a refused document's witness is one of them, or a domain's. */
 	readonly refusals: ReadonlyArray<RefusalOf<I, Ks>>
 	readonly footprint: LockFootprint<I>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -700,10 +783,13 @@ export interface Load<I, Ks extends RefusalKeys, L extends string, R extends str
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 }
 
 /**
  * The fence. The prologue checks the binding's contract and raises `sqlstate` (GZ001) with `constraint`
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -718,12 +804,15 @@ export interface Fence {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * (`grizzle__fence`) on a mismatch; on that, and on a catalog-drift SQLSTATE, the runtime discards the client and runs
  * `diagnose($1 contract)` once on a fresh one, whose one `text` column names the StaleReason.
  */
 export interface Fence {
 	readonly sqlstate: typeof SqlStateCode.FenceRefused
 	readonly constraint: "grizzle__fence"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -731,6 +820,8 @@ export interface Fence {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	readonly diagnose: Statement
 }
 
@@ -742,6 +833,7 @@ export type PlanVerdict =
 	| { readonly tag: "NotMatched"; readonly items: ReadonlyArray<string> }
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -752,10 +844,13 @@ export type PlanVerdict =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * One statement the elected verifier plans: PREPARE (under a `v_` name), then EXPLAIN EXECUTE with typed dummies, then
  * DEALLOCATE, all in the verifier's one transaction, so no prepared statement of its outlives it on a session a
  * transaction pooler lends to another client; the generated `verdictOf` reads `EXPLAIN (FORMAT JSON)`'s document as
  * the text the server sent.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -763,12 +858,15 @@ export type PlanVerdict =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  */
 export interface VerifyCase {
 	readonly statement: string
 	readonly prepare: string
 	/** The EXPLAIN text per mode: `PLAN_ADVICE` is an EXPLAIN option only with pg_plan_advice loaded. */
 	readonly explain: { readonly [M in PlanAdviceMode]: string }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -784,6 +882,10 @@ export interface VerifyCase {
 	/** `DEALLOCATE` of the name `prepare` made. */
 	readonly deallocate: string
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	/** `DEALLOCATE` of the name `prepare` made. */
+	readonly deallocate: string
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	readonly verdictOf: (mode: PlanAdviceMode, plan: string) => PlanVerdict
 }
 
@@ -792,6 +894,7 @@ export interface VerifyCase {
  * the decoder of its typed claims from a verified Clerk token's payload, and the claims' canonical JSON, which the
  * prologue puts in `grizzle_r.claims` for the role's policies.
  */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -811,10 +914,16 @@ export interface Role<L extends string, Name extends string, C> {
 	/** The login the role is a role of: a principal of it runs only that login's programs. */
 	readonly login: L
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+export interface Role<L extends string, Name extends string, C> {
+	/** The login the role is a role of: a principal of it runs only that login's programs. */
+	readonly login: L
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	readonly name: Name
 	readonly dbRole: string
 	readonly claims: (payload: JsonObject) => Encoded<C>
 	readonly json: (claims: C) => string
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 }
@@ -832,15 +941,20 @@ export type { Principal } from "#run/principal.ts"
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/** Its admission of the programs it serves (R.admittedAll). */
 	readonly admission: RoleAdmission
 }
 
 export type { Principal } from "#run/principal.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** A login: the PostgreSQL login role the runtime connects as, and everything its sessions need. */
 export interface Login<Name extends string, Roles> {
@@ -855,6 +969,7 @@ export interface Login<Name extends string, Roles> {
 	/** The login's declared bound on one call, in milliseconds. */
 	readonly slaMillis: number
 	readonly fence: Fence
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -868,12 +983,15 @@ export interface Login<Name extends string, Roles> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/** PostgreSQL identifies a domain CHECK by its schema, data type and constraint name. */
 	readonly domains: ReadonlyArray<{
 		readonly schema: string
 		readonly domain: string
 		readonly constraint: string
 	}>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -881,6 +999,8 @@ export interface Login<Name extends string, Roles> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/**
 	 * The one SELECT after `BEGIN` of every call: `$1` the role to `SET ROLE` to, `$2` the remaining deadline in whole
 	 * milliseconds (at least 1) for `statement_timeout` and `lock_timeout`, `$3` the claims'
@@ -888,6 +1008,7 @@ export interface Login<Name extends string, Roles> {
 	 */
 	readonly prologue: Statement
 	/**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -896,12 +1017,15 @@ export interface Login<Name extends string, Roles> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	 * The call gate: `LOCK TABLE <internals>.call_gate IN ACCESS SHARE MODE`, every call transaction's first statement,
 	 * sent right after its BEGIN in the same pipeline, so the transaction's snapshot is taken after any retirement of a
 	 * contract committed and a just-retired binding is fenced (GZ001) under every isolation.
 	 */
 	readonly callGate: UtilityStatement
 	/**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -909,12 +1033,15 @@ export interface Login<Name extends string, Roles> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	 * The Hyperdrive cache probe: `read` answers one cacheable row of a counter, `bump` changes it. Run read, bump, read
 	 * once per isolate: the same answer twice means the binding caches reads, which grizzle refuses.
 	 */
 	readonly cacheProbe: { readonly read: Statement; readonly bump: Statement }
 	/** One row of the handshake's facts (docs/generated-module.md section 5.5), run once per pool or isolate. */
 	readonly handshake: Statement
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -925,11 +1052,14 @@ export interface Login<Name extends string, Roles> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/**
 	 * Registers the binding's lease, `lease_binding($1 deployment, $2 member)` (the login's contract id's bytes), with the handshake: once per session,
 	 * answered before its first call. A lease is a row that stands until fenced: it has no lifetime and is never renewed.
 	 */
 	readonly lease: Statement
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -937,6 +1067,8 @@ export interface Login<Name extends string, Roles> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	readonly verifier: {
 		/** The transaction's advisory lock key (a decimal int8) that elects one verifier per installation. */
 		readonly lockKey: string

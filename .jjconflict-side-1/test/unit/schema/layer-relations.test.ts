@@ -10,6 +10,7 @@ import * as g from "@bjornpagen/grizzle-schema"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import { property } from "@bjornpagen/testing/property"
@@ -24,6 +25,11 @@ import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Record as Rec } from "effect"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { repoRoot } from "#test/support/files.ts"
 
 const Package = g.relation("Package", { name: g.str.bytes(40) }, (r) => [r.name])
@@ -52,6 +58,7 @@ const cases = [
 ] as const
 type Case = (typeof cases)[number]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const sorted = (xs: ReadonlyArray<string>): ReadonlyArray<string> => Arr.sort(xs, Order.String)
@@ -60,6 +67,8 @@ const sorted = (xs: ReadonlyArray<string>): ReadonlyArray<string> => Arr.sort(xs
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export const relationsAreHeldAndWrittenByName = property.exhaust(
 	finite((source) => source.draw(element(cases))),
 	{
@@ -69,6 +78,7 @@ export const relationsAreHeldAndWrittenByName = property.exhaust(
 			Effect.sync(() => {
 				switch (c) {
 					case "a layer's relations by name":
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 						return assert.deepEqual(
@@ -83,6 +93,8 @@ export const relationsAreHeldAndWrittenByName = property.exhaust(
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						return assertThat(
 							Rec.keys(Notes.relations),
 							setOf(["Item", "Note", "Package"]),
@@ -92,10 +104,13 @@ export const relationsAreHeldAndWrittenByName = property.exhaust(
 						return assertThat(
 							Rec.keys(g.tuplesOf(Item).without("pkg").relationParam),
 							setOf(["id"]),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							"the attribute named is dropped"
 						)
 					case "a publish of each relation": {

@@ -19,6 +19,7 @@ import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Desc.Encode
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -27,6 +28,8 @@ import Grizzle.Desc.Encode
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Ddl.Snapshot
 import Grizzle.Ddl.Object
 import Grizzle.Migrate.Crossing
@@ -37,6 +40,7 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.UserName
 import public Grizzle.Desc.History
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -44,12 +48,15 @@ import public Grizzle.Desc.History
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The request
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -67,6 +74,8 @@ data History : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The head folder, alone for generation zero, otherwise with its immediate predecessor.
 public export
@@ -75,6 +84,7 @@ data Folders = FirstFolder Json | AdjacentFolders Json Json
 ||| One installation of a request, at its position in the request's sequence: its CompileInput as
 ||| Grizzle.Desc.Decode read it, the path of that input in the request line, its history (its committed snapshot holds
 ||| the codebook every generated codec prints) and the project's plan-advice switch, stated, never defaulted.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -82,12 +92,15 @@ data Folders = FirstFolder Json | AdjacentFolders Json Json
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record Installation where
   constructor MkInstallation
   ordinal : Nat
   inputAt : JsonPath
   input   : CompileInput
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -98,6 +111,8 @@ record Installation where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   locateNodes : List JsonPath -> List (Lookup Nat)
   history : History Folders
   installer : InstallerPrivilege
@@ -109,6 +124,7 @@ record Installation where
   steps : List DataStep
 
 ||| An installation of `migrateNew`: the installation and the folder its draft is written as (`<n>_<name>`).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -116,10 +132,13 @@ record Installation where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record Drafting where
   constructor MkDrafting
   installation : Installation
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -147,6 +166,8 @@ record Authorization where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   folder       : String
 
 ||| What the author declares that no schema can state, request-wide, for `migrateNew` and `plan`: the request's
@@ -165,6 +186,7 @@ record CrossRequest where
   root     : Name
   snapshot : Json
   source   : SourceRead
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -172,6 +194,8 @@ record CrossRequest where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A request: `generate` (every installation's input), `migrateNew` (each with its history and folder) or `plan`
 ||| (each with its history), the latter two with the request's authorization; every installation of the project,
@@ -180,6 +204,7 @@ public export
 data Request : Type where
   Generate   : NonEmpty Installation -> Request
   MigrateNew : NonEmpty Drafting -> Authorization -> Request
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -196,6 +221,10 @@ data Request : Type where
   Plan       : NonEmpty Installation -> Authorization -> Request
   Cross      : CrossRequest -> Request
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  Plan       : NonEmpty Installation -> Authorization -> Request
+  Cross      : CrossRequest -> Request
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A request line read: the request, or the first reason it is no request of this version.
 public export
@@ -206,6 +235,7 @@ data RequestRead : Type where
 ||| An installation's root, `input.description.root`: the installations are ascending by it, each root once. Read
 ||| from the decoded input, never stored beside it.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 installationRoot : Installation -> String
@@ -221,6 +251,10 @@ installationRoot i = (rootLayer i.input.description).name
 installationRoot : Installation -> Name
 installationRoot i = (rootLayer i.input.description).name
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+installationRoot : Installation -> Name
+installationRoot i = (rootLayer i.input.description).name
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 positionAfter : History Snapshot -> Nat
 positionAfter Fresh = Z
@@ -272,6 +306,7 @@ chainPredecessor chain = case chain.previous of
 unreadableFolder : JsonPath -> String -> Outcome a
 unreadableFolder p why = Refused (MkNonEmpty (MkRefusal (InSnapshot p) (SnapshotUnreadable why)) [])
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 readFolder : String -> JsonPath -> Json -> Outcome Snapshot
@@ -283,16 +318,21 @@ readFolder root path raw = case readSnapshot raw of
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readFolder : Name -> JsonPath -> Json -> Outcome Snapshot
 readFolder root path raw = case readSnapshot raw of
   SnapshotUnreadable p why => unreadableFolder (path ++ p) why
   SnapshotIs s =>
     if userNameText (snapshotRoot s) /= root.text then unreadableFolder (path ++ [AtKey "root"]) "the requested installation root"
     else if (rootLayer (snapshotDesc s)).name /= root
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       then unreadableFolder (path ++ [AtKey "description", AtKey "root"]) "the requested installation root"
       else Done s
 
@@ -312,6 +352,7 @@ historyOf i = case i.history of
   Installed (AdjacentFolders earlier raw) =>
     andThen (readFolder (installationRoot i) [AtKey "previous"] earlier) (\p =>
     andThen (readFolder (installationRoot i) [] raw) (linkFolders (Installed p)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -319,6 +360,8 @@ historyOf i = case i.history of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The path of an installation's `input`, the prefix of every path into its CompileInput.
 export
@@ -381,6 +424,7 @@ envelope ms = do
     JInt _ => unknownFormat [AtKey "version"] "not version 2 of grizzle.engine.request"
     _      => nonCanonical [AtKey "version"] "not an integer"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -394,11 +438,15 @@ readHistory : JsonPath -> Json -> Reading (History Folders)
 =======
 readHistory : JsonPath -> Json -> Reading (History Folders)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+readHistory : JsonPath -> Json -> Reading (History Folders)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readHistory at (JObject ms) = do
   kind <- required at "kind" ms
   case (kind, ms) of
     (JString "fresh", [("kind", _)]) => Ok Fresh
     (JString "fresh", _) => nonCanonical at "not a fresh history: {kind}"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -411,6 +459,8 @@ readHistory at _ = nonCanonical at "not a history: {kind: fresh} or {kind: insta
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     (JString "installed", [("kind", _), ("snapshot", snapshot)]) => Ok (Installed (FirstFolder snapshot))
     (JString "installed", _) => nonCanonical at "not an installed history: {kind, snapshot}"
     (JString "following", [("kind", _), ("previous", earlier), ("snapshot", snapshot)]) =>
@@ -418,6 +468,7 @@ readHistory at _ = nonCanonical at "not a history: {kind: fresh} or {kind: insta
     (JString "following", _) => nonCanonical at "not a following history: {kind, previous, snapshot}"
     _ => nonCanonical (at ++ [AtKey "kind"]) "not a history kind (fresh, installed or following)"
 readHistory at _ = nonCanonical at "not a history object"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -425,11 +476,14 @@ readHistory at _ = nonCanonical at "not a history object"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 readText : JsonPath -> Json -> Reading String
 readText _  (JString s) = Ok s
 readText at _           = nonCanonical at "not a string"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -438,6 +492,8 @@ readText at _           = nonCanonical at "not a string"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A name: a non-empty string.
 readName : JsonPath -> Json -> Reading Name
 readName at (JString s) = case mkName s of
@@ -445,6 +501,7 @@ readName at (JString s) = case mkName s of
   EmptyName => nonCanonical at "an empty name"
 readName at _ = nonCanonical at "not a string"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -452,6 +509,8 @@ readName at _ = nonCanonical at "not a string"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A set's elements, in one pass in the order of the text: each read by `one` at its path, then its canonical text
 -- held after the one before it (a set is ascending by its elements' canonical texts, each once), so the first
 -- offending node is named whether it is an element's own shape or its position.
@@ -470,6 +529,7 @@ setOf at one (JArray (x :: xs)) = do
       each (S i) here ys (v :: acc)
 setOf at _ _ = nonCanonical at "not an array"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -497,6 +557,8 @@ authorization at (JObject [("drops", d), ("fills", f), ("renames", r)]) = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A set of canonical texts: its elements in ascending order of their canonical texts, each once.
 canonicalSet : JsonPath -> Json -> Reading ()
 canonicalSet at j = map (const ()) (setOf at (\_, _ => Ok ()) j)
@@ -507,6 +569,7 @@ authorization at j@(JObject [("drops", d), ("fills", f), ("renames", r)]) = do
   canonicalSet (at ++ [AtKey "fills"]) f
   canonicalSet (at ++ [AtKey "renames"]) r
   Ok (MkAuthorization j)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -514,11 +577,14 @@ authorization at j@(JObject [("drops", d), ("fills", f), ("renames", r)]) = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 authorization at _ = nonCanonical at "not an authorization: {drops, fills, renames}"
 
 -- Where the installations' order stands: before the first, no root to follow; after one, its root.
 data After : Type where
   First   : After
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   AfterOf : String -> After
@@ -529,15 +595,20 @@ follows (AfterOf b) r = b < r
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   AfterOf : Name -> After
 
 follows : After -> String -> Bool
 follows First       _ = True
 follows (AfterOf b) r = b.text < r
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 
 -- An input's root as its text stands (`input.description.root`), read before the input is decoded: the root is the
@@ -552,6 +623,7 @@ rawRoot (JObject ms) = case member descriptionMember ms of
 rawRoot _ = Missing
 
 -- An input at its path: its root held against the installation before it, then decoded where it stands.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -572,6 +644,11 @@ readInput : After -> Nat -> JsonPath -> History Folders -> InstallerPrivilege ->
          -> Reading Installation
 readInput after i at hist installer advice retires steps raw@(JObject ms) = do
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+readInput : After -> Nat -> JsonPath -> History Folders -> InstallerPrivilege -> AdviceMode -> RetireDeclaration -> List DataStep -> Json
+         -> Reading Installation
+readInput after i at hist installer advice retires steps raw@(JObject ms) = do
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   case rawRoot raw of
     Found r =>
       if follows after r then Ok ()
@@ -580,6 +657,7 @@ readInput after i at hist installer advice retires steps raw@(JObject ms) = do
     Missing => Ok ()
   case decodeDesc raw of
     NotDecoded (MkUnreadable code path message) => Stop (MkUnreadable code (at ++ path) message)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -589,10 +667,13 @@ readInput after i at hist installer advice retires steps raw@(JObject ms) = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     Decoded decoded => do
       src <- required at descriptionMember ms
       Ok (MkInstallation i at decoded (sourceNodes src) hist installer advice retires steps)
 readInput _ _ at _ _ _ _ _ _ = nonCanonical at "not a compile input: an object"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -600,6 +681,8 @@ readInput _ _ at _ _ _ _ _ _ = nonCanonical at "not a compile input: an object"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The elements of a request's sequence of installations, each read by `one` (given the order so far, its ordinal and
 -- its path), each after the one before it by root.
@@ -619,6 +702,7 @@ sequenceOf at installationOf one (JArray (x :: xs)) = do
 sequenceOf at _ _ (JArray []) = nonCanonical at "no installation"
 sequenceOf at _ _ _           = nonCanonical at "not an array"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -641,6 +725,8 @@ planning _ _ at _ = nonCanonical at "not an installation: {history, input}"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The installer, as the configuration states it.
 readInstaller : JsonPath -> Json -> Reading InstallerPrivilege
 readInstaller _ (JString "bootstrapSuperuser")   = Ok BootstrapSuperuser
@@ -731,6 +817,7 @@ drafting after i at (JObject [("folder", f), ("history", h), ("input", raw), ("i
   inst <- installedWith after i at h raw ins p retires steps
   Ok (MkDrafting inst folder)
 drafting _ _ at _ = nonCanonical at "not an installation: {folder, history, input, installer, planAdvice, retirePredecessor, steps}"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -738,6 +825,8 @@ drafting _ _ at _ = nonCanonical at "not an installation: {folder, history, inpu
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The request's body, by its kind (read first: it decides the body's other members).
 body : Json -> Reading Request
@@ -746,6 +835,7 @@ body (JObject ms) = do
   kind <- required at "kind" ms
   case kind of
     JString "generate" => case ms of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -767,6 +857,11 @@ body (JObject ms) = do
         map Generate (sequenceOf (at ++ [AtKey "installations"]) id installed is)
       _ => nonCanonical at "not a generate request: {installations, kind}"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      [("installations", is), ("kind", _)] =>
+        map Generate (sequenceOf (at ++ [AtKey "installations"]) id installed is)
+      _ => nonCanonical at "not a generate request: {installations, kind}"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     JString "migrateNew" => case ms of
       [("authorization", a), ("installations", is), ("kind", _)] => do
         auth <- authorization (at ++ [AtKey "authorization"]) a
@@ -776,6 +871,7 @@ body (JObject ms) = do
     JString "plan" => case ms of
       [("authorization", a), ("installations", is), ("kind", _)] => do
         auth <- authorization (at ++ [AtKey "authorization"]) a
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -788,6 +884,8 @@ body (JObject ms) = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         insts <- sequenceOf (at ++ [AtKey "installations"]) id planned is
         Ok (Plan insts auth)
       _ => nonCanonical at "not a plan request: {authorization, installations, kind}"
@@ -800,6 +898,7 @@ body (JObject ms) = do
         Ok (Cross (MkCrossRequest root snap source))
       _ => nonCanonical at "not a cross request: {kind, root, snapshot, source}"
     _ => nonCanonical (at ++ [AtKey "kind"]) "not a request kind (generate, migrateNew, plan or cross)"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -807,6 +906,8 @@ body (JObject ms) = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 body _ = nonCanonical [AtKey "request"] "not an object"
 
 request : Json -> Reading Request
@@ -822,6 +923,7 @@ request _ = nonCanonical [] "not an object"
 export
 readRequest : Bytes -> RequestRead
 readRequest line = case readCanonical line of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -835,6 +937,9 @@ readRequest line = case readCanonical line of
 =======
   NotCanonical p f => RequestUnreadable (MkUnreadable NonCanonical p (jsonFaultText f))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  NotCanonical p f => RequestUnreadable (MkUnreadable NonCanonical p (jsonFaultText f))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Canonical v => case request v of
     Ok r   => ReadRequest r
     Stop u => RequestUnreadable u

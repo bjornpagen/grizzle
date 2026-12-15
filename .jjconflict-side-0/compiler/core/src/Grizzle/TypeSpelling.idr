@@ -153,16 +153,21 @@ record SpellingLaws where
 
 ||| A qualified name's text: its layer's, then its name's, each length-prefixed.
 qualOnto : QualName -> List Char -> List Char
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 qualOnto (MkQualName (MkSchemaName s) n) rest = partOnto s (partOnto n.userNameText rest)
 =======
 qualOnto (MkQualName (MkSchemaName s) n) rest = partOnto s (partOnto n rest)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+qualOnto (MkQualName (MkSchemaName s) n) rest = partOnto s (partOnto n rest)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A qualified name at the front of a text.
 readQual : List Char -> Lookup (QualName, List Char)
 readQual cs = case readPart cs of
   Found (s, r1) => case readPart r1 of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     Found (n, r2) => case textUserName n of
       Found u => Found (MkQualName (MkSchemaName s) u, r2)
@@ -170,6 +175,9 @@ readQual cs = case readPart cs of
 =======
     Found (n, r2) => Found (MkQualName (MkSchemaName s) n, r2)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    Found (n, r2) => Found (MkQualName (MkSchemaName s) n, r2)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     Missing => Missing
   Missing => Missing
 
@@ -373,11 +381,15 @@ data Follows : List Char -> Type where
 
 0 qualRoundTrip : SpellingLaws -> (q : QualName) -> (r : List Char) -> readQual (qualOnto q r) = Found (q, r)
 qualRoundTrip laws (MkQualName (MkSchemaName s) n) r =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   rewrite partLaw laws s (partOnto n.userNameText r) in rewrite partLaw laws n.userNameText r in rewrite textUserNameOk n in Refl
 =======
   rewrite partLaw laws s (partOnto n r) in rewrite partLaw laws n r in Refl
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  rewrite partLaw laws s (partOnto n r) in rewrite partLaw laws n r in Refl
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 0 closedRoundTrip : SpellingLaws -> (f : QualName -> TypeSpelling) -> (q : QualName) -> (r : List Char)
                  -> closedQual f (qualOnto q (')' :: r)) = Found (f q, r)

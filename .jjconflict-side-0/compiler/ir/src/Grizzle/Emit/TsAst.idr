@@ -21,6 +21,7 @@ import Grizzle.Emit.Runtime
 ------------------------------------------------------------------------------------------------------------------------
 -- Names
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -46,6 +47,9 @@ public export
 =======
 public export
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+public export
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 reserved : List String
 reserved =
   [ "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum"
@@ -57,6 +61,7 @@ reserved =
   -- what the printer writes unqualified, and the runtime's and the edge's aliases, which only Runtime's members print
   , "Record", "Readonly", "ReadonlyArray", "Uint8Array", "R", "E", "c", "_c" ]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -73,6 +78,8 @@ isPartChar c = isStartChar c || (c >= '0' && c <= '9')
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 isStartChar : Char -> Bool
 isStartChar c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$'
@@ -84,6 +91,7 @@ isPartChar c = isStartChar c || (c >= '0' && c <= '9')
 ||| An IdentifierName over ASCII (grizzle's names are ASCII by the checker), not reserved, and not starting with `$$`,
 ||| which an escaped name's spelling keeps for itself, so the escape is injective.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -91,6 +99,8 @@ public export
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isTsName : String -> Bool
 isTsName s = case unpack s of
   [] => False
@@ -99,6 +109,7 @@ isTsName s = case unpack s of
 
 ||| Whether a text can be a property key written bare (`{ k: v }`, `e.k`): any IdentifierName, reserved words
 ||| included.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -112,11 +123,15 @@ public export
 =======
 public export
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+public export
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isPropertyName : String -> Bool
 isPropertyName s = case unpack s of
   [] => False
   (c :: cs) => isStartChar c && all isPartChar cs
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -131,6 +146,8 @@ tsName s = if isTsName s then ValidTsName (MkTsName s) else InvalidTsName s
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A TypeScript name: a text that is one as it stands (an ES2026 IdentifierName, not reserved), or any other text,
 ||| spelled by its escape (`$$` and each character's code point in hex, `_` before each). Each constructor holds the
 ||| erased proof of which it is, so no escaped text passes as a name and no name is escaped.
@@ -138,6 +155,7 @@ export
 data TsName : Type where
   BareTsName    : (s : String) -> (0 ok : isTsName s = True) -> TsName
   EscapedTsName : (raw : String) -> (0 ok : isTsName raw = False) -> TsName
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -145,6 +163,8 @@ data TsName : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 hexDigit : Int -> Char
 hexDigit n = if n < 10 then chr (ord '0' + n) else chr (ord 'a' + n - 10)
@@ -152,6 +172,7 @@ hexDigit n = if n < 10 then chr (ord '0' + n) else chr (ord 'a' + n - 10)
 hexOf : Int -> List Char
 hexOf n = [hexDigit (n `div` 4096 `mod` 16), hexDigit (n `div` 256 `mod` 16), hexDigit (n `div` 16 `mod` 16), hexDigit (n `mod` 16)]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -171,6 +192,8 @@ tsIdent s =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A code point in hex: four digits below U+10000, six from there (each `_`-delimited, so injective).
 hexCodePoint : Int -> List Char
 hexCodePoint n = if n < 65536 then hexOf n else hexDigit (n `div` 1048576 `mod` 16) :: hexDigit (n `div` 65536 `mod` 16) :: hexOf n
@@ -247,6 +270,7 @@ Eq PropKey where
 export
 Ord PropKey where
   compare a b = compare (keyText a) (keyText b)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -254,6 +278,8 @@ Ord PropKey where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Types, expressions, declarations
@@ -287,6 +313,7 @@ mutual
   public export
   record TsField where
     constructor MkTsField
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -300,12 +327,16 @@ mutual
 =======
     key : PropKey
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    key : PropKey
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     type : TsType
 
 ||| Whether an arrow handed a codec kit reads it: its kit parameter is `c`, or `_c` (which `noUnusedParameters` admits).
 public export
 data KitUse = UsesKit | IgnoresKit
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -341,6 +372,8 @@ data TsExpr : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 mutual
   ||| One item of an encoder's parameter list: one parameter, or a relation input's field arrays, one parameter each
   ||| (`...c.columns(…)`), spread in their order.
@@ -379,6 +412,7 @@ mutual
     EGuard : TsType -> TsExpr
     ||| An encoder's parameter list, `[$1, …]`.
     EParams : List ParamItem -> TsExpr
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -386,6 +420,12 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    ||| `a === b`.
+    EEq : TsExpr -> TsExpr -> TsExpr
+    ||| `(c ? a : b)`: a choice TypeScript narrows in each branch by `c`.
+    ECond : TsExpr -> TsExpr -> TsExpr -> TsExpr
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 data TsDecl : Type where
@@ -426,6 +466,7 @@ tsString s = "\"" ++ pack (concatMap esc (unpack s)) ++ "\""
     esc '\t' = ['\\', 't']
     esc c = if ord c < 32 || ord c == 0x2028 || ord c == 0x2029 then '\\' :: 'u' :: hexOf (ord c) else [c]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -436,11 +477,14 @@ printKey k = if isPropertyName k then k else tsString k
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A key in a type or a member: bare, or quoted.
 printKey : PropKey -> String
 printKey ProtoKey = "__proto__"
 printKey (BareKey s _) = s
 printKey (QuotedKey s _) = tsString s
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -448,6 +492,8 @@ printKey (QuotedKey s _) = tsString s
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- `R.a.b`: a path under an import's alias.
 printRef : Import -> List String -> String
@@ -497,6 +543,7 @@ kitName IgnoresKit = "_c"
 startsWithBrace : TsExpr -> Bool
 startsWithBrace (EObject _) = True
 startsWithBrace (EProp e _) = startsWithBrace e
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -511,6 +558,8 @@ memberKey "__proto__" = "[\"__proto__\"]"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 startsWithBrace (EMap e _) = startsWithBrace e
 startsWithBrace (EConcat e _) = startsWithBrace e
 startsWithBrace _ = False
@@ -518,6 +567,7 @@ startsWithBrace _ = False
 -- An object literal's key: `__proto__` as a computed key, so it defines an own property, not the prototype.
 memberKey : PropKey -> String
 memberKey ProtoKey = "[\"__proto__\"]"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -525,6 +575,8 @@ memberKey ProtoKey = "[\"__proto__\"]"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 memberKey k = printKey k
 
 mutual
@@ -534,6 +586,7 @@ mutual
   printExpr t (ERun m args) = let (i, p) = memberRef m in printRef i p ++ "(" ++ commaSep (printExprsV t args) ++ ")"
   printExpr t (EKit m args) = "c." ++ methodName m ++ "(" ++ commaSep (printExprsV t args) ++ ")"
   printExpr _ (ERunValue v) = let (i, p, _) = valueRef v in printRef i p
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -553,6 +606,11 @@ mutual
   printExpr t (EProp e (BareKey k _)) = receiver t e ++ "." ++ k
   printExpr t (EProp e (QuotedKey k _)) = receiver t e ++ "[" ++ tsString k ++ "]"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  printExpr t (EProp e ProtoKey) = receiver t e ++ ".__proto__"
+  printExpr t (EProp e (BareKey k _)) = receiver t e ++ "." ++ k
+  printExpr t (EProp e (QuotedKey k _)) = receiver t e ++ "[" ++ tsString k ++ "]"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   printExpr _ (EString s) = tsString s
   printExpr _ (EInteger n) = if n < 0 then "(" ++ show n ++ ")" else show n
   printExpr _ (EBigint n) = if n < 0 then "(" ++ show n ++ "n)" else show n ++ "n"
@@ -560,6 +618,7 @@ mutual
   printExpr t (EArray es) = "[" ++ commaSep (printExprs t es) ++ "]"
   printExpr _ (EObject []) = "{}"
   printExpr t (EObject kvs) = "{ " ++ commaSep (printMembers t kvs) ++ " }"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -576,11 +635,16 @@ mutual
   printExpr t (EMap e f) = receiver t e ++ ".map(" ++ printExpr t f ++ ")"
   printExpr t (EConcat e f) = receiver t e ++ ".concat(" ++ printExpr t f ++ ")"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  printExpr t (EMap e f) = receiver t e ++ ".map(" ++ printExpr t f ++ ")"
+  printExpr t (EConcat e f) = receiver t e ++ ".concat(" ++ printExpr t f ++ ")"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   printExpr t (EArrow ps body) = "(" ++ commaSep (map tsNameText ps) ++ ") => " ++ arrowBody t body
   printExpr t (EKitArrow before use after body) =
     "(" ++ commaSep (map tsNameText before ++ [kitName use] ++ map tsNameText after) ++ ") => " ++ arrowBody t body
   printExpr Js (EGuard _) = "(_t) => true"
   printExpr _ (EGuard ty) = "(_t: unknown): _t is " ++ printType ty ++ " => true"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -590,11 +654,17 @@ mutual
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   printExpr t (EParams items) = "[" ++ commaSep (printItems t items) ++ "]"
+=======
+  printExpr t (EParams items) = "[" ++ commaSep (printItems t items) ++ "]"
+  printExpr t (EEq a b) = printExpr t a ++ " === " ++ printExpr t b
+  printExpr t (ECond c a b) = "(" ++ printExpr t c ++ " ? " ++ printExpr t a ++ " : " ++ printExpr t b ++ ")"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   printItems : TsTarget -> List ParamItem -> List String
   printItems _ [] = []
   printItems t (OneParam e :: rest) = printExpr t e :: printItems t rest
   printItems t (SpreadParams e :: rest) = ("..." ++ printExpr t e) :: printItems t rest
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -602,6 +672,8 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   -- An expression a member is read from or that is called: an arrow, a guard and a number are parenthesized, so `.`
   -- and `(` apply to the whole (`42.k` would read a decimal point).
@@ -624,6 +696,7 @@ mutual
   printExprsV _ [] = []
   printExprsV t (e :: es) = printExpr t e :: printExprsV t es
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -637,6 +710,9 @@ mutual
 =======
   printMembers : TsTarget -> List (PropKey, TsExpr) -> List String
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  printMembers : TsTarget -> List (PropKey, TsExpr) -> List String
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   printMembers _ [] = []
   printMembers t ((k, v) :: rest) = (memberKey k ++ ": " ++ printExpr t v) :: printMembers t rest
 

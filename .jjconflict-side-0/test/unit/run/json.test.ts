@@ -12,6 +12,7 @@ import { json } from "@bjornpagen/grizzle-run"
 import { readJson, writeJson, type Json } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -21,6 +22,8 @@ import { array, boolean, constant, element, type Gen, int, weighted } from "@bjo
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import {
 	array,
 	boolean,
@@ -31,6 +34,7 @@ import {
 	int,
 	weighted
 } from "@bjornpagen/testing/gen"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -38,6 +42,8 @@ import {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 
@@ -119,6 +125,7 @@ const read = (text: string) => {
 			count: k.int8(k.member(o, "count", []), ["count"]),
 			active: k.bool(k.member(o, "active", []), ["active"]),
 			at: k.timestamp(k.member(o, "at", []), ["at"]),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -132,6 +139,9 @@ const read = (text: string) => {
 =======
 			blob: k.bytea(k.member(o, "blob", []), 100, "opaque", ["blob"]),
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			blob: k.bytea(k.member(o, "blob", []), 100, "opaque", ["blob"]),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			scores: k.array(k.member(o, "scores", []), ["scores"], (e, kk) => kk.int4(e, ["scores"])),
 			plan: k.sum(k.member(o, "plan", []), ["plan"], {
 				paid: (p, kk): Plan => ({
@@ -198,6 +208,7 @@ export const anInputWrittenAsJsonReadsBackAsItselfAMemberOfTheWrongTypeIsRefused
 		kept: [],
 		kills: []
 	})
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -206,6 +217,8 @@ export const anInputWrittenAsJsonReadsBackAsItselfAMemberOfTheWrongTypeIsRefused
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 type ArmFeature =
 	| "a verified arm"
@@ -309,6 +322,7 @@ export const aClaimsSumReadsItsFirstArmWhoseEveryMemberReads = property.exhaust(
 	kept: [],
 	kills: []
 })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -316,3 +330,5 @@ export const aClaimsSumReadsItsFirstArmWhoseEveryMemberReads = property.exhaust(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

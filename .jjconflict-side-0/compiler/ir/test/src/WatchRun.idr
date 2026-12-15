@@ -70,11 +70,15 @@ withWatches = replaceFirst "\"watches\":[]" ("\"watches\":[" ++ watchOf "echoRea
     watchOf q r = "{\"freshnessMillis\":1000,\"name\":\"" ++ q ++ "Watch\",\"query\":\"" ++ r ++ "\"}"
 
 watchNamed : (s : CheckedSchema) -> String -> Lookup (Decl (envOf s) KWatch)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 watchNamed s q = findFirst (\d => (declName (envOf s) d).name.userNameText == q ++ "Watch") (declarations (envOf s) KWatch)
 =======
 watchNamed s q = findFirst (\d => (declName (envOf s) d).name == q ++ "Watch") (declarations (envOf s) KWatch)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+watchNamed s q = findFirst (\d => (declName (envOf s) d).name == q ++ "Watch") (declarations (envOf s) KWatch)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 checkedWatch : (s : CheckedSchema) -> FunctionVolatility -> String -> ReadIR (rosterOf (envOf s)) -> Outcome (WatchProgram s)
 checkedWatch s v q r = case watchNamed s q of
@@ -84,11 +88,15 @@ checkedWatch s v q r = case watchNamed s q of
 -- The read the installation built for a query.
 readNamed : String -> List (LogicalProgram r) -> Lookup (ReadIR r)
 readNamed _ [] = Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 readNamed q (ReadLogical r :: rest) = if ((readPath r).declName).name.userNameText == q then Found r else readNamed q rest
 =======
 readNamed q (ReadLogical r :: rest) = if ((readPath r).declName).name == q then Found r else readNamed q rest
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+readNamed q (ReadLogical r :: rest) = if ((readPath r).declName).name == q then Found r else readNamed q rest
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 readNamed q (WriteLogical _ :: rest) = readNamed q rest
 
 literalText : Literal -> String
@@ -104,6 +112,7 @@ bindingText (ToConst _ v) = "const " ++ literalText v
 bindingText (ToClaim c f) = "claim " ++ c ++ "." ++ f
 
 scanText : (s : CheckedSchema) -> Scan s -> String
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 scanText s (MkScan r Whole) = (declName (envOf s) r).name.userNameText ++ " whole"
 scanText s (MkScan r (Bound bs)) =
@@ -113,17 +122,26 @@ scanText s (MkScan r Whole) = (declName (envOf s) r).name ++ " whole"
 scanText s (MkScan r (Bound bs)) =
   (declName (envOf s) r).name ++ " by " ++ joinBy ", " (map (\(c, b) => userNameText (columnName s c) ++ " = " ++ bindingText b) (neToList bs))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+scanText s (MkScan r Whole) = (declName (envOf s) r).name ++ " whole"
+scanText s (MkScan r (Bound bs)) =
+  (declName (envOf s) r).name ++ " by " ++ joinBy ", " (map (\(c, b) => userNameText (columnName s c) ++ " = " ++ bindingText b) (neToList bs))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 footprintText : (s : CheckedSchema) -> Footprint s -> String
 footprintText _ ClosedRowsOnly = "closed rows only"
 footprintText s (Scans ss) = joinBy "; " (map (scanText s) (neToList ss))
 
 changeText : (s : CheckedSchema) -> ChangeRelation s -> String
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 changeText s (MkChangeRelation r cs) = (declName (envOf s) r).name.userNameText ++ "(" ++ joinBy ", " (map (identNameText . columnName s) cs) ++ ")"
 =======
 changeText s (MkChangeRelation r cs) = (declName (envOf s) r).name ++ "(" ++ joinBy ", " (map (userNameText . columnName s) cs) ++ ")"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+changeText s (MkChangeRelation r cs) = (declName (envOf s) r).name ++ "(" ++ joinBy ", " (map (userNameText . columnName s) cs) ++ ")"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The functions the description declares, by name, with their volatility.
 volatilityOf : CompileInput -> FunctionVolatility
@@ -196,6 +214,7 @@ importedScans pg text = case decodeInputBytes (bytesFromUtf8 text) of
 
 -- A read of one row projecting the transaction time as `now`.
 nowHeading : Heading r
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/test/src/WatchRun.idr
 nowHeading = MkHeading [MkAttribute (Authored (identNameLit "now")) TyTimestamp] Refl
@@ -206,11 +225,16 @@ nowHeading = MkHeading [MkAttribute (Authored (identLit (userNameLit "now"))) Ty
 nowRead : ReadIR r
 nowRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") (userNameLit "nowRead"))) [] One []
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 nowHeading = MkHeading [MkAttribute (Authored (userNameLit "now")) TyTimestamp] Refl
 
 nowRead : ReadIR r
 nowRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "nowRead")) [] One []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   (OutNode nowHeading []) (MkNestedPlan (mkJoin nowHeading AtomsNil [] (ProjCons ETransactionTime ProjNil) BagHead)
                                          ByResultKey NoChildren) Unpaged [] noScans NoPremise
 
@@ -267,6 +291,7 @@ withCopies =
 
 -- A read of the rows echo(t) returns for a parameter t, on the e2e fixture declaring echo at the given volatility.
 echo : Heading r
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/ir/test/src/WatchRun.idr
 echo = MkHeading [MkAttribute (Authored (identNameLit "t")) TyText] Refl
@@ -277,11 +302,16 @@ echo = MkHeading [MkAttribute (Authored (identLit (userNameLit "t"))) TyText] Re
 echoRead : ReadIR r
 echoRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") (userNameLit "echoRead"))) [] Many []
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 echo = MkHeading [MkAttribute (Authored (userNameLit "t")) TyText] Refl
 
 echoRead : ReadIR r
 echoRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") "echoRead")) [] Many []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   (OutNode echo []) (MkNestedPlan (mkJoin echo (AtomsSnoc AtomsNil (AtomCall "echo" echo (NamedCons "t" TyText (EParam "t" TyText) NamedNil))) []
                                         (ProjCons (ECol (MkRowIx Z Refl) (MkColIx Z TyText Refl)) ProjNil) BagHead) ByResultKey NoChildren) Unpaged [] noScans NoPremise
 
@@ -314,6 +344,7 @@ bothWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of
 ||| The change tables of the two watches, in the root `Web`: each named in the internals schema, its route columns
 ||| and its key.
 tablesWatched : (0 pg : Pg19Assumed) -> String -> String
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 tablesWatched pg text = case (decodeInputBytes (bytesFromUtf8 text), identName "Web") of
   (Decoded i, IsIdentName root) => case (checkInstallation pg) Fresh authorsOnly i of
@@ -321,6 +352,10 @@ tablesWatched pg text = case (decodeInputBytes (bytesFromUtf8 text), identName "
 tablesWatched pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web") of
   (Decoded i, IsUserName root) => case (checkInstallation pg) Fresh authorsOnly i of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+tablesWatched pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web") of
+  (Decoded i, IsUserName root) => case (checkInstallation pg) Fresh authorsOnly i of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     Done c => let ps = logicalPrograms (installationLogical c) in
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
         (Found a, Found b) => case (checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "itemsByTag" a,
@@ -338,6 +373,7 @@ tablesWatched pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "W
 ||| `poll`, `gc` lines of name, parameters, result and body, which test/pg/watch/hub runs on PostgreSQL 19. The
 ||| floor stands in a `"watchFloor"` column of the internals installation table; route columns are text (Tag.tag).
 hubPrinted : (0 pg : Pg19Assumed) -> String -> Either String (List String)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 hubPrinted pg text = case (decodeInputBytes (bytesFromUtf8 text), identName "Web", identName "watchFloor") of
   (Decoded i, IsIdentName root, IsIdentName floorName) => case (checkInstallation pg) Fresh authorsOnly i of
@@ -345,6 +381,10 @@ hubPrinted pg text = case (decodeInputBytes (bytesFromUtf8 text), identName "Web
 hubPrinted pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web", userName "watchFloor") of
   (Decoded i, IsUserName root, IsUserName floorName) => case (checkInstallation pg) Fresh authorsOnly i of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+hubPrinted pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web", userName "watchFloor") of
+  (Decoded i, IsUserName root, IsUserName floorName) => case (checkInstallation pg) Fresh authorsOnly i of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     Done c => let ps = logicalPrograms (installationLogical c) in
       case (readNamed "itemsByTag" ps, readNamed "copies" ps) of
         (Found a, Found b) => case (checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "itemsByTag" a,
@@ -356,6 +396,7 @@ hubPrinted pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web"
                     poll = watchPoll (\_, _ => TyBuiltin TText) floor scans
                     gc = watchGc floor ts
                     line = \n, f => let (ps, r, b) = hubText f in n ++ "\t" ++ ps ++ "\t" ++ r ++ "\t" ++ b
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                  in Right [line "poll" poll, line "gc" gc, "gate\t" ++ callGateText root]
@@ -365,6 +406,9 @@ hubPrinted pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web"
 =======
                  in Right [line "poll" poll, line "gc" gc, "gate\t" ++ printSql (callGateStmt root)]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                 in Right [line "poll" poll, line "gc" gc, "gate\t" ++ printSql (callGateStmt root)]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
               Missing => Left "a scan's change table missing"
             _ => Left "a change table unnamed"
           _ => Left "a watch refused"

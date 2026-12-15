@@ -22,6 +22,7 @@ import Grizzle.Check.Schema
 import Grizzle.Check.Schema.Side
 import Grizzle.Check.Schema.TupleConstraint
 import Grizzle.Check.Schema.Verdict
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -30,6 +31,9 @@ import Grizzle.Check.Schema.SetWise
 =======
 import Grizzle.Check.Schema.SetWise
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Check.Schema.SetWise
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Logical.Build
 import Grizzle.Check.Installation
 import Grizzle.Desc.History
@@ -338,6 +342,7 @@ sideChecks = do
              _ => False)
   s14 <- check "a set-wise inclusion's sides are typed once, by its path: the child's selection, every parent row"
           (case (logicalOf pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ChildWhere")) of
@@ -347,6 +352,9 @@ sideChecks = do
 =======
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ChildWhere")) SoleLaw of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ChildWhere")) SoleLaw of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                Found sides => case (sides.childRows, sides.parentRows) of
                  (SelectedIR _, EveryRowIR) => True
                  _ => False
@@ -361,6 +369,7 @@ sideChecks = do
              _ => False)
   s16 <- check "a parent selection of two conjuncts is typed over the parent's heading, its child every row"
           (case (logicalOf pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag, eqText kind a])] of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) of
@@ -370,6 +379,9 @@ sideChecks = do
 =======
              Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) SoleLaw of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) SoleLaw of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                Found sides => case (sides.childRows, sides.parentRows) of
                  (EveryRowIR, SelectedIR _) => True
                  _ => False

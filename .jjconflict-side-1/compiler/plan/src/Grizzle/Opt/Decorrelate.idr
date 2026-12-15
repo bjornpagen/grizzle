@@ -38,6 +38,7 @@ import Grizzle.Opt.Rules.Simplify
 ||| The pair of a left side and an independent right side, projected: both let-bound, read by a region of two atoms
 ||| whose row context is exactly the dependent join's output context (right row 0, left row 1), so its head is the
 ||| dependent join's projection itself. A bag head keeps one row per pair.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -75,6 +76,8 @@ decorrelateIndependent (DJoin DOne left right (OneOut hd p) _)     = pairIfIndep
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 independentPair : (hd : (Heading r)) -> HeadingOf {r} l -> HeadingOf rh -> Rel renv cenv l -> Rel renv cenv rh
                -> Proj (rh :: l :: cenv) (attributes hd) -> Rel renv cenv hd
 independentPair hd (MkHeadingOf l) (MkHeadingOf rh) left right p =
@@ -103,6 +106,7 @@ decorrelateIndependent (DJoin DInner left right (InnerOut hd p) _) =
                    (SameRows (pairIsBag hd (headingOfRel left) (headingOfRel right') left right' p)) (EntailedKeys Refl)
       RelReadsDropped  => NoRedex
     _ => NoRedex
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -110,6 +114,8 @@ decorrelateIndependent (DJoin DInner left right (InnerOut hd p) _) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 decorrelateIndependent _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -119,6 +125,7 @@ decorrelateIndependent _ = NoRedex
 ||| correlation row 0 to an atom row at the same position of the row context, so the row context is unchanged. An atom
 ||| that is a call reading the left row has no image (a call's arguments are over the correlation context, and the left
 ||| row is no longer in it).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -141,6 +148,8 @@ liftAtoms hl (AtomsSnoc rest a) = case (liftAtoms hl rest, liftAtom a) of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data Lifted : Type -> Type where
   LiftedTo      : t -> Lifted t
   CallReadsLeft : Lifted t
@@ -164,6 +173,7 @@ liftAtoms hl (AtomsSnoc rest a) = case (liftAtoms hl rest, liftAtom a) of
 liftAtoms hl (AtomsBuiltin rest b hd) = case liftAtoms hl rest of
   LiftedTo rest' => LiftedTo (AtomsBuiltin rest' b hd)
   CallReadsLeft  => CallReadsLeft
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -171,6 +181,8 @@ liftAtoms hl (AtomsBuiltin rest b hd) = case liftAtoms hl rest of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Whether a region's rows are one per binding: a bag head, or a set head whose terms determine every atom (no two
 ||| bindings give one row, so removing duplicates removes none; the closure's `uniqueOutput`, resting on `AxUniqueKey`).
@@ -179,6 +191,7 @@ data RowsPerBinding : Type where
   ||| Two bindings may give one row (or the region is proved empty: nothing to fuse).
   MayRepeat : RowsPerBinding
   ||| The closure refused a region Logical.Rel built: an internal error, never a decline.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -191,10 +204,13 @@ oneRowPerBinding : (hd : Heading) -> Atoms renv cenv out -> List (Expr out TyBoo
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Broken : Ice -> RowsPerBinding
 
 oneRowPerBinding : (hd : (Heading r)) -> (atoms : Atoms {r} renv cenv out) -> (sel : List (Expr out TyBool))
                 -> (p : Proj out (attributes hd)) -> SetOrBag -> MaskOf (regionMask atoms sel p) -> RowsPerBinding
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -202,6 +218,8 @@ oneRowPerBinding : (hd : (Heading r)) -> (atoms : Atoms {r} renv cenv out) -> (s
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 oneRowPerBinding _ _ _ _ BagHead _ = OneRowPerBinding
 oneRowPerBinding hd atoms sel p SetHead m =
   case closureAt hd atoms sel p SetHead m AtRoot of
@@ -209,6 +227,7 @@ oneRowPerBinding hd atoms sel p SetHead m =
       IsUnique _  => OneRowPerBinding
       NotUnique _ => MayRepeat
     Done (EmptyRegion _) => MayRepeat
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -250,6 +269,8 @@ decorrelateLateral sizes lets (DJoin DOne left right (OneOut hd p) _) = case out
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     Refused _ => Broken (MkIce InOptDecorrelate (Rejected RegionRefused WholeInstallation))
     Internal i => Broken i
 
@@ -301,6 +322,7 @@ decorrelateLateral sizes lets (DJoin DInner left right (InnerOut hd p) _) =
         linked (mkLet left body) (LateralSidesTotal lt rt) (SameRows bag) (EntailedKeys Refl)
       NoLift => NoRedex
       LiftBroken i => Inconsistent i
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -308,4 +330,6 @@ decorrelateLateral sizes lets (DJoin DInner left right (InnerOut hd p) _) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 decorrelateLateral _ _ _ = NoRedex

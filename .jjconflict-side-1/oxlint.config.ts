@@ -10,6 +10,7 @@ const { active, lintConfig } = standard(toolchain)
  * The dictionary doors that mint (@bjornpagen/testing/dictionary's dictionary, which import-doors lets no other module
  * import): each holds the vocabularies of the test module beside it that are the domain itself, never cases a person
  * chose: the packages whose sources the optional-members property reads, the documents and headings the references property
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -24,6 +25,8 @@ const DICTIONARY_MINTS = [
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * resolves, the files, allowances and verbs the retired-names property reads, and the compiler modules the string-bound
  * property counts.
  */
@@ -33,6 +36,7 @@ const DICTIONARY_MINTS = [
 	"test/unit/dev/references.dictionary.ts",
 	"test/unit/dev/retired-names.dictionary.ts",
 	"test/unit/dev/string-bound.dictionary.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -40,6 +44,8 @@ const DICTIONARY_MINTS = [
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ] as const
 
 /** Every dictionary door, by its path from the repository root. */
@@ -312,6 +318,7 @@ export default defineConfig(
 			"**/*.g.ts",
 			"**/*.g.js",
 			"**/*.g.d.ts",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -328,6 +335,10 @@ export default defineConfig(
 			"test/e2e/consumer/*/main.ts",
 			"test/unit/codemod/fixtures/**"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			"test/e2e/consumer/*/main.ts",
+			"test/unit/codemod/fixtures/**"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		],
 		restrictedImports: { paths: [], patterns: [] },
 		restrictedGlobals: [],
@@ -390,6 +401,7 @@ export default defineConfig(
 			},
 			"brands-sole-mint": { mints: [] },
 			"no-raw-sql": { sources: [], writers: [] },
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			"no-spread-argument": { tuples: [] },
@@ -403,6 +415,11 @@ export default defineConfig(
 				tuples: [{ module: "#test/support/arguments.ts", names: ["argumentsOf"] }]
 			},
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			"no-spread-argument": {
+				tuples: [{ module: "#test/support/arguments.ts", names: ["argumentsOf"] }]
+			},
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			"no-case-list": {
 				searches: CASE_LISTS.searches,
 				generators: CASE_LISTS.generators,
@@ -414,6 +431,7 @@ export default defineConfig(
 			"no-dynamic-imports": {
 				allowed: [
 					{ file: "packages/cli/src/project.ts", specifier: "grizzle:config" },
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -433,6 +451,11 @@ export default defineConfig(
 					{ file: "packages/cli/src/apply.ts", specifier: "grizzle:admin" },
 					{ file: "packages/cli/src/step.ts", specifier: "grizzle:step" }
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					{ file: "packages/cli/src/describe.ts", specifier: "grizzle:schemas" },
+					{ file: "packages/cli/src/apply.ts", specifier: "grizzle:admin" },
+					{ file: "packages/cli/src/step.ts", specifier: "grizzle:step" }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				]
 			},
 			"test-no-prose-search": {
@@ -468,6 +491,7 @@ export default defineConfig(
 			},
 			{
 				/** A package's entry point is its public surface, the modules it re-exports. */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -480,6 +504,8 @@ export default defineConfig(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				files: [
 					"packages/*/src/index.ts",
 					"packages/cli/src/run.ts",
@@ -496,6 +522,7 @@ export default defineConfig(
 				rules: active({ "devtools/grizzle-star-imports": "off" })
 			},
 			{
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -503,6 +530,8 @@ export default defineConfig(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				files: ["test/**"],
 				rules: active({
 					/** A test's support modules name production identifiers through the naming door too. */

@@ -5,6 +5,7 @@
 ||| A pass sweeps a term bottom up, trying its rules in their fixed order at each node once its children are swept, and
 ||| repeats the sweep while a sweep changed something. Every change is a contraction by its rule (`Opt.Rules.Contraction`),
 ||| carried up the changed path by an `Opt.Rules.Derivation`, the one replay script of the optimization,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -17,11 +18,14 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| and every rule of a pass strictly lowers the pass's cost (each rule states by how much). That a firing did is
 ||| decided once, where the rule fires (a rule whose contractum does not is an internal compiler error naming its
 ||| broken effect, never a silent stop); from there the drop is a proof each moved node carries (`Settled.Moved`),
 ||| carried up every rebuilt node by lemmas over `costOf`, so a sweep that moved the term provably lowered its measure
 ||| and the loop recurses on the measure itself (well-founded on `<`, the proof erased), with no fuel and no check.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -29,6 +33,8 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 |||
 ||| Cost: a sweep is one visit of each node with at most the pass's rules tried there, O(n r) for n nodes; a pass runs
 ||| at most its measure's first value of sweeps, quadratic in n in the worst case, one or two sweeps in practice (each
@@ -42,6 +48,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -54,12 +61,16 @@ import Grizzle.Logical.Program
 =======
 import Grizzle.Logical.Program
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Logical.Program
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Logical.Build
 import Grizzle.Check.Schema
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
 import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -71,11 +82,14 @@ import Data.Nat
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Opt.Inclusion
 import Data.DPair
 import Control.WellFounded
 import Data.Nat
 import Control.Relation
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -83,11 +97,14 @@ import Control.Relation
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.List1
 
 %default total
 
 --------------------------------------------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -145,6 +162,8 @@ atomWeight (AtomRel _)            = 1
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Measures
 
 ||| A term's cost under a pass: its measure, which every rule of the pass lowers, beside the weight of its regions (its
@@ -166,6 +185,7 @@ public export
 atomWeight : Atom {r} renv cenv h -> Nat
 atomWeight (AtomRel _)            = 1
 atomWeight (AtomDerived _)        = 1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -173,12 +193,15 @@ atomWeight (AtomDerived _)        = 1
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 atomWeight (AtomLet _ _)          = 1
 atomWeight (AtomRows _ _)         = 1
 atomWeight (AtomValues _ [])      = 0
 atomWeight (AtomValues _ (_ :: _)) = 1
 atomWeight (AtomCall _ _ _)       = 1
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -253,6 +276,8 @@ measureOf p q = (measured p q).measure
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 atomsWeight : Atoms {r} renv cenv out -> Nat
 atomsWeight AtomsNil           = 0
@@ -413,6 +438,7 @@ decLower after before = case (isLT after.measure before.measure, isLTE after.wei
   (Yes lt, Yes le) => Yes (Lowered lt le)
   (No no, _)       => No (\(Lowered lt _) => no lt)
   (_, No no)       => No (\(Lowered _ le) => no le)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -420,10 +446,13 @@ decLower after before = case (isLT after.measure before.measure, isLTE after.wei
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 --------------------------------------------------------------------------------------------------------------------
 -- Sweeps
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -573,6 +602,8 @@ passedRules (ThenPass _ d r) = rulesFired d ++ passedRules r
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A subterm after a sweep under its pass's environment: kept as it was, or moved, with its derivation (the replay
 ||| script of the move) and the proof (erased) that the move lowered the pass's cost.
 public export
@@ -814,6 +845,7 @@ export
 passedRules : Passed facts ps q q' -> List RuleId
 passedRules NoPass           = []
 passedRules (ThenPass _ d _ rest) = rulesFired d ++ passedRules rest
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -821,10 +853,13 @@ passedRules (ThenPass _ d _ rest) = rulesFired d ++ passedRules rest
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A relation's passes replayed from its original term under the call bounds: provably their result, and every
 ||| instance met, in firing order.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -890,6 +925,8 @@ optimizeRel calls q0 = go passSequence q0
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 replayPassed : (calls : OptFacts r) -> (q : Rel {r} [] cenv h) -> Passed calls ps q q'
             -> (Subset (Rel [] cenv h) (\x => x = q'), List (Instance r))
 replayPassed calls q d = replayFrom q Refl d
@@ -981,6 +1018,7 @@ optimizeRel calls q0 =
         (Yes lower, S _) => mapOutcome (\(MkUnnested q'' rs rounds d') => MkUnnested q'' (Decorrelation :: Simplify :: rs) (MoreRound rounds) (appendPassed d d'))
                                        (unnest q' (rec (measureOf Decorrelation q') lower))
         _ => Done (MkUnnested q' [Decorrelation, Simplify] LastRound d))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -988,12 +1026,15 @@ optimizeRel calls q0 =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 --------------------------------------------------------------------------------------------------------------------
 -- Programs
 
 mutual
   ||| The functions a term's call atoms read, each once per call.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1006,10 +1047,13 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   callsIn : Rel {r} renv cenv h -> List String
   callsIn (Join _ atoms _ _ _ _)       = atomCalls atoms
   callsIn (GroupBy _ input _ _)        = callsIn input
   callsIn (OrderLimit input _ _)   = callsIn input
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1017,11 +1061,14 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   callsIn (FacetUnion a b rest _)      = callsIn a ++ callsIn b ++ armCalls rest
   callsIn (Fix base arm _)             = callsIn base ++ callsIn arm
   callsIn (Let bound body _)           = callsIn bound ++ callsIn body
   callsIn (DJoin _ left right _ _)     = callsIn left ++ callsIn right
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1118,6 +1165,8 @@ optimizeProgram cb catalogue prog =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   armCalls : List (Rel {r} renv cenv h) -> List String
   armCalls []        = []
   armCalls (a :: as) = callsIn a ++ armCalls as
@@ -1218,6 +1267,7 @@ optimizeRead cb facts rd =
     mapOutcome (\(r', rels) => MkOptimizedRead facts r' rels)
       (traverseReadRels (\q => mapOutcome (\(MkOptimizing q' ps sched d) => (q', [MkOptimizedRel _ _ q q' ps sched d]))
                                            (optimizeRel facts q)) rd))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1225,3 +1275,5 @@ optimizeRead cb facts rd =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

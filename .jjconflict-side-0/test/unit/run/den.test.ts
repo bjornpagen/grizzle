@@ -23,6 +23,7 @@ import {
 export const aPassKeepsDensAttemptContract = property.exhaust(
 	finite((source) => ({
 		claim: source.draw(
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			element(["claimed", "held", "resulted", "due", "alreadyClaimed", "resourceBusy"] as const)
@@ -32,6 +33,9 @@ export const aPassKeepsDensAttemptContract = property.exhaust(
 =======
 			element(["claimed", "held", "resulted", "due", "resourceBusy"] as const)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			element(["claimed", "held", "resulted", "due", "resourceBusy"] as const)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		),
 		run: source.draw(
 			element(["done", "failed", "later", "transient", "dies", "overruns"] as const)

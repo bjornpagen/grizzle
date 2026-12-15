@@ -127,10 +127,13 @@ GRANT INSERT ("tag") ON TABLE "Web"."Tag" TO "w__Web__zz_reader";
 CREATE POLICY "zz_reader__insert__policy" ON "Web"."Tag" AS PERMISSIVE FOR INSERT TO "w__Web__zz_reader" WITH CHECK (true);
 GRANT USAGE ON SCHEMA "Web" TO "r__Web__zz_reader";
 GRANT USAGE ON SCHEMA "Web" TO "w__Web__zz_reader";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE TYPE "__grizzle__Web".t__zmpb5aqyofnufcr2vwiznmvxsujc64wj3c5ubopshk4lqerhqtma AS ("tag" text);
 CREATE TYPE "__grizzle__Web".t__iiopv7heshwkncf7sgjzozwofqpsjcbhaqs3qads3zkkmiupqq4q AS ("item" "Web"."ItemId", "tag" text);
 GRANT USAGE ON SCHEMA "__grizzle__Web" TO "r__Web__zz_reader";
@@ -140,6 +143,7 @@ CREATE FUNCTION "__grizzle__Web".w__uvki4rn53ajr25tdgzpe5zumw6oqv7swmb3jc7wkbyfs
 REVOKE ALL ON FUNCTION "__grizzle__Web".w__uvki4rn53ajr25tdgzpe5zumw6oqv7swmb3jc7wkbyfsfokqg4yq("__grizzle__Web".t__iiopv7heshwkncf7sgjzozwofqpsjcbhaqs3qads3zkkmiupqq4q[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Web".w__uvki4rn53ajr25tdgzpe5zumw6oqv7swmb3jc7wkbyfsfokqg4yq("__grizzle__Web".t__iiopv7heshwkncf7sgjzozwofqpsjcbhaqs3qads3zkkmiupqq4q[]) TO "r__Web__zz_reader";
 ALTER FUNCTION "__grizzle__Web".w__uvki4rn53ajr25tdgzpe5zumw6oqv7swmb3jc7wkbyfsfokqg4yq("__grizzle__Web".t__iiopv7heshwkncf7sgjzozwofqpsjcbhaqs3qads3zkkmiupqq4q[]) OWNER TO "w__Web__zz_reader";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 GRANT USAGE ON SCHEMA "__grizzle__Web" TO "r__Web__zz_reader";
@@ -159,5 +163,7 @@ ALTER FUNCTION "__grizzle__Web".w__wd33ecpttxh6uhpgnqxd6cc7qq3ohgarb64f44fgvxlhj
 >>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/lower/test/golden/self-joined-test/web.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Web" FROM "w__Web__zz_reader";
 REVOKE "w__Web__zz_reader" FROM CURRENT_USER;

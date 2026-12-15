@@ -1,4 +1,5 @@
 import type * as R from "@bjornpagen/grizzle-run"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -17,6 +18,8 @@ export type CallError = R.WriteError<string>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { type Json, jsonArray, jsonNumber, jsonObject } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Data } from "effect"
 
@@ -29,6 +32,7 @@ export type CallError = R.WriteError<R.RefusalKeys>
  * installation that does not serve the deployed binding, or a call that reached no COMMIT, nothing
  * committed and safe to retry, 503; a COMMIT whose answer never came, which may have committed, or the engine's own fault
  * (a statement that broke on a contract the installation serves), 500. Total over the
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -36,6 +40,8 @@ export type CallError = R.WriteError<R.RefusalKeys>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * runtime's tags, so a tag the runtime adds fails the edge's typecheck until it is given its status.
  */
 export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
@@ -43,6 +49,7 @@ export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
 	DomainRefused: 400,
 	Refused: 409,
 	Stale: 503,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -53,11 +60,14 @@ export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	EngineFault: 500,
 	Unavailable: 503,
 	CommitUnknown: 500,
 	NotPermitted: 403,
 	OverShare: 413
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -65,6 +75,8 @@ export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 }
 
 /**
@@ -147,6 +159,7 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 		case "DomainRefused":
 			return jsonObject([
 				["_tag", error._tag],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -159,6 +172,9 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 =======
 				["schema", error.schema],
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				["schema", error.schema],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				["domain", error.domain]
 			])
 		case "Stale":
@@ -166,6 +182,7 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 				["_tag", error._tag],
 				["reason", error.reason]
 			])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -174,12 +191,15 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "EngineFault":
 			return jsonObject([
 				["_tag", error._tag],
 				["sqlstate", error.sqlstate],
 				["message", error.message]
 			])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -187,6 +207,8 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "Unavailable":
 			return jsonObject([
 				["_tag", error._tag],
@@ -200,6 +222,7 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 				["retry", error.retry],
 				["phase", error.phase]
 			])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -208,6 +231,8 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "NotPermitted":
 			return jsonObject([["_tag", error._tag]])
 		case "OverShare":
@@ -216,6 +241,7 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 				["taking", jsonNumber(String(error.taking))],
 				["share", jsonNumber(String(error.share))]
 			])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -223,6 +249,8 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "Refused":
 			return jsonObject([
 				["_tag", error._tag],
@@ -232,6 +260,7 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 					error.violating.tag === "Confirmed"
 						? jsonObject([
 								["tag", error.violating.tag],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -245,6 +274,9 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 =======
 								["keys", jsonArray(Arr.map(error.violating.rows, (row) => row.json))]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+								["keys", jsonArray(Arr.map(error.violating.rows, (row) => row.json))]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 							])
 						: jsonObject([["tag", error.violating.tag]])
 				]

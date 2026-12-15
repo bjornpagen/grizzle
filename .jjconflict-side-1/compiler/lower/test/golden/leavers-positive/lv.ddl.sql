@@ -134,6 +134,7 @@ GRANT SELECT ("shelf") ON TABLE "lv"."Shelf" TO "w__lv__writer";
 CREATE POLICY "writer__writer_select__policy" ON "lv"."Shelf" AS PERMISSIVE FOR SELECT TO "w__lv__writer" USING (true);
 GRANT INSERT ("shelf") ON TABLE "lv"."Shelf" TO "w__lv__writer";
 CREATE POLICY "writer__insert__policy" ON "lv"."Shelf" AS PERMISSIVE FOR INSERT TO "w__lv__writer" WITH CHECK (true);
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 GRANT USAGE ON SCHEMA "__grizzle__lv" TO "r__lv__writer";
 GRANT "w__lv__writer" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -143,6 +144,8 @@ REVOKE ALL ON FUNCTION "__grizzle__lv".w__b6yac3hxrpqjuhmdpct7d76nu3rmynfc3yg6zj
 GRANT EXECUTE ON FUNCTION "__grizzle__lv".w__b6yac3hxrpqjuhmdpct7d76nu3rmynfc3yg6zjt3tkpbtrt2hvra(text[], text[], text[], text[], text[]) TO "r__lv__writer";
 ALTER FUNCTION "__grizzle__lv".w__b6yac3hxrpqjuhmdpct7d76nu3rmynfc3yg6zjt3tkpbtrt2hvra(text[], text[], text[], text[], text[]) OWNER TO "w__lv__writer";
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE TYPE "__grizzle__lv".t__gjgt3o2xhqauit6djijfdvv4dlhig244rm4zo2il43iosrkkdlhq AS ("path" text, "shelf" text);
 CREATE TYPE "__grizzle__lv".t__wlboivlakq4rtopkmbsiijhkwuorpcvdwoapqwljofsxmyba6fgq AS ("shelf" text);
 GRANT USAGE ON SCHEMA "__grizzle__lv" TO "r__lv__writer";
@@ -152,6 +155,9 @@ CREATE FUNCTION "__grizzle__lv".w__ggdrszgtks7lbru5s42zudewyye3hy6xqlnwachvtekwj
 REVOKE ALL ON FUNCTION "__grizzle__lv".w__ggdrszgtks7lbru5s42zudewyye3hy6xqlnwachvtekwjjfbsgnq("__grizzle__lv".t__gjgt3o2xhqauit6djijfdvv4dlhig244rm4zo2il43iosrkkdlhq[], "__grizzle__lv".t__gjgt3o2xhqauit6djijfdvv4dlhig244rm4zo2il43iosrkkdlhq[], "__grizzle__lv".t__wlboivlakq4rtopkmbsiijhkwuorpcvdwoapqwljofsxmyba6fgq[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__lv".w__ggdrszgtks7lbru5s42zudewyye3hy6xqlnwachvtekwjjfbsgnq("__grizzle__lv".t__gjgt3o2xhqauit6djijfdvv4dlhig244rm4zo2il43iosrkkdlhq[], "__grizzle__lv".t__gjgt3o2xhqauit6djijfdvv4dlhig244rm4zo2il43iosrkkdlhq[], "__grizzle__lv".t__wlboivlakq4rtopkmbsiijhkwuorpcvdwoapqwljofsxmyba6fgq[]) TO "r__lv__writer";
 ALTER FUNCTION "__grizzle__lv".w__ggdrszgtks7lbru5s42zudewyye3hy6xqlnwachvtekwjjfbsgnq("__grizzle__lv".t__gjgt3o2xhqauit6djijfdvv4dlhig244rm4zo2il43iosrkkdlhq[], "__grizzle__lv".t__gjgt3o2xhqauit6djijfdvv4dlhig244rm4zo2il43iosrkkdlhq[], "__grizzle__lv".t__wlboivlakq4rtopkmbsiijhkwuorpcvdwoapqwljofsxmyba6fgq[]) OWNER TO "w__lv__writer";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__lv" FROM "w__lv__writer";
 REVOKE "w__lv__writer" FROM CURRENT_USER;

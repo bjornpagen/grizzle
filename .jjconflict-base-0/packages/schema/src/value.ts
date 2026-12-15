@@ -10,6 +10,7 @@
  * has no lowering (Lowering `refused`), so lowering never meets a malformed value and is total.
  */
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -23,6 +24,9 @@ import { recordAs, rowOf } from "#schema/claim.ts"
 =======
 import { recordAs, rowOf } from "#schema/claim.ts"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { recordAs, rowOf } from "#schema/claim.ts"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import type * as D from "#schema/desc.ts"
 import { callSpan, type SourceSpan } from "#schema/span.ts"
 
@@ -33,6 +37,7 @@ export interface Refusal {
 	readonly message: string
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -52,6 +57,8 @@ export type Free = readonly ["free"]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** Whether an enumeration's values are ordered as listed (`g.enumeration`) or not (`g.unorderedEnumeration`). */
 export type Order = "ordered" | "unordered"
 
@@ -78,6 +85,7 @@ export type Free = readonly ["free"]
 /** A caller pattern's tag (`g.pattern`): matched by `g.matches`, never stored, compared or projected. */
 export type PatternTy = readonly ["pattern"]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -85,12 +93,15 @@ export type PatternTy = readonly ["pattern"]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export type Bool = readonly ["prim", "bool"]
 
 /** Lowers a value to its node of the semantic description, resolving what it names (desc-of.ts). */
 export interface Lower {
 	/** The name of a declaration this node refers to; a declaration no module exports is refused (GZ0105). */
 	readonly ref: (decl: Decl) => string
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -103,6 +114,8 @@ export interface Lower {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/**
 	 * A declaration of another installation: the name of the one installation's root that reaches the layer holding
 	 * `decl`, and that layer's name. A `decl` no layer lists or no module exports, or whose layer no root or two roots
@@ -140,6 +153,7 @@ export type Rows =
 	| { readonly kind: "param"; readonly name: string }
 	| { readonly kind: "let"; readonly name: string }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -147,6 +161,8 @@ export type Rows =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** Whatever holds refusals. */
 export interface Refused {
 	readonly refusals: ReadonlyArray<Refusal>
@@ -158,6 +174,7 @@ export interface FieldType<T extends Ty> extends Refused {
 	readonly type: (l: Lower) => D.Type
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -168,6 +185,8 @@ export interface BaseField<T extends Ty> extends FieldType<T> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** How a base attribute is written other than by its caller: a database stamp, a computed attribute, a position, an
  * accumulator of a sequence or fold. */
 export type WriteKind = "transactionTime" | "stamp" | "computed" | "position" | "accumulated"
@@ -175,6 +194,7 @@ export type WriteKind = "transactionTime" | "stamp" | "computed" | "position" | 
 /** A base attribute's type and how it is written: an attribute its caller writes is its FieldType alone. */
 export interface BaseField<T extends Ty, W extends WriteKind> extends FieldType<T> {
 	readonly writeKind: W
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -182,11 +202,14 @@ export interface BaseField<T extends Ty, W extends WriteKind> extends FieldType<
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	readonly writing: (l: Lower) => D.Writing
 }
 
 export type Heading = Readonly<Record<string, FieldType<Ty>>>
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -196,11 +219,14 @@ export const isBaseField = (spec: FieldType<Ty>): spec is BaseField<Ty> => "writ
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A heading a relation stores: no attribute of a caller pattern (`g.pattern`), which is never stored. */
 export type StoredHeading = Readonly<Record<string, FieldType<Exclude<Ty, PatternTy>>>>
 
 export const isBaseField = (spec: FieldType<Ty>): spec is BaseField<Ty, WriteKind> =>
 	"writing" in spec
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -208,10 +234,13 @@ export const isBaseField = (spec: FieldType<Ty>): spec is BaseField<Ty, WriteKin
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export const writingOf = (spec: FieldType<Ty>, l: Lower): D.Writing =>
 	isBaseField(spec) ? spec.writing(l) : { kind: "caller" }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -251,6 +280,8 @@ export type Row<H extends Heading> = { readonly [K in keyof H]: Expr<H[K]["ty"]>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * The scope a logical variable belongs to: the rule that declared it (rule.ts). Compared by identity, so a variable
  * of another rule is never taken for one of this rule's.
@@ -407,6 +438,7 @@ export interface Field<T extends Ty, K extends string> extends Expr<T, never> {
 
 /** A row of heading H: each attribute its field, reading no variable. */
 export type Row<H extends Heading> = { readonly [K in keyof H & string]: Field<H[K]["ty"], K> }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -414,6 +446,8 @@ export type Row<H extends Heading> = { readonly [K in keyof H & string]: Field<H
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** A row of `heading` whose attributes are the leaves `leafOf` makes, each of its attribute's tag. */
 export const rowOfHeading = <H extends Heading>(
@@ -422,6 +456,7 @@ export const rowOfHeading = <H extends Heading>(
 ): Row<H> =>
 	rowOf(
 		heading,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -464,6 +499,8 @@ export interface Literals<V> {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		Object.fromEntries(
 			attributesGiven(heading).map(([a, t]) => [
 				a,
@@ -602,6 +639,7 @@ export type UpTo<Max extends number> = NumberOf<
 	AtMostText<DigitsOfLength<Prefixes<`${Max}`>>, `${Max}`>
 >
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -609,6 +647,8 @@ export type UpTo<Max extends number> = NumberOf<
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** How a declaration lowers: to its node, or not at all, where it holds a refusal. */
 export type Lowering<N> =
 	| { readonly kind: "lowers"; readonly lower: (l: Lower) => N }
@@ -624,6 +664,7 @@ export type Lowered =
 	| { readonly kind: "lockGroup"; readonly node: D.LockGroup }
 	| { readonly kind: "function"; readonly node: D.Fn }
 	| { readonly kind: "claims"; readonly node: D.Claims }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -650,6 +691,8 @@ export interface DeclInfo extends Refused {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	| { readonly kind: "query"; readonly node: D.Query }
 	| { readonly kind: "snapshot"; readonly node: D.Snapshot }
 	| { readonly kind: "updateProgram"; readonly node: D.UpdateProgram }
@@ -694,6 +737,7 @@ export type Locus =
 export interface DeclInfo extends Refused {
 	readonly kind: DeclKindOf
 	readonly locus: Locus
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -701,6 +745,8 @@ export interface DeclInfo extends Refused {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	readonly name: string
 	readonly span: SourceSpan
 	readonly lowering: Lowering<Lowered>
@@ -710,6 +756,7 @@ export interface Decl {
 	readonly decl: DeclInfo
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -718,12 +765,15 @@ export interface Decl {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A declaration a layer lists: its locus is `member`. */
 export interface Member extends Decl {
 	readonly member: true
 }
 
 /** A schema layer: its name, the layers below it, and where it was declared. */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -731,10 +781,13 @@ export interface Member extends Decl {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export interface SchemaInfo {
 	readonly name: string
 	readonly bases: ReadonlyArray<SchemaInfo>
 	readonly span: SourceSpan
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -745,6 +798,8 @@ export interface SchemaInfo {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	/** Its members: its relations, then its statements, as listed. */
 	readonly members: ReadonlyArray<Member>
 }
@@ -776,6 +831,7 @@ export const refusedLowering: Lowering<Lowered> = { kind: "refused" }
 export const memberLocus: Locus = { kind: "member" }
 export const typeLocus: Locus = { kind: "type" }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -783,6 +839,8 @@ export const typeLocus: Locus = { kind: "type" }
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export const isDecl = (v: unknown): v is Decl =>
 	typeof v === "object" &&
 	v !== null &&
@@ -812,6 +870,7 @@ export const nonEmptyOf = <T>(
 /** A heading's attributes, in its declared order. */
 export type HeadingOf = D.NonEmpty<readonly [string, FieldType<Ty>]>
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -820,6 +879,8 @@ export type HeadingOf = D.NonEmpty<readonly [string, FieldType<Ty>]>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A caller's heading's attributes as given, none for what is no object (headingRefusals refuses it). */
 const attributesGiven = (heading: unknown): ReadonlyArray<readonly [string, unknown]> =>
 	typeof heading === "object" && heading !== null ? Object.entries(heading) : []
@@ -866,6 +927,7 @@ export const headingRefusals = (
 						]
 			)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -873,6 +935,8 @@ export const headingRefusals = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** A heading's attributes, or `empty`, with its refusals: its field types', and its own when it has no attribute. */
 export const headingOf = (
 	heading: Heading,
@@ -884,6 +948,7 @@ export const headingOf = (
 		| { readonly kind: "empty" }
 	readonly refusals: ReadonlyArray<Refusal>
 } => {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -897,6 +962,8 @@ export const headingOf = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const given: unknown = heading
 	const entries = nonEmptyOf(
 		typeof given === "object" && given !== null ? Object.entries(heading) : []
@@ -905,6 +972,7 @@ export const headingOf = (
 		entries,
 		refusals: [
 			...headingRefusals(heading, span, what),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -912,6 +980,8 @@ export const headingOf = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			...refusedWhen(
 				entries.kind === "empty",
 				"GZ0101",
@@ -942,6 +1012,7 @@ export const thenLower = <A, B>(x: Lowering<A>, f: (l: Lower, a: A) => B): Lower
 	const lower = x.lower
 	return { kind: "lowers", lower: (l) => f(l, lower(l)) }
 }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -950,6 +1021,8 @@ export const thenLower = <A, B>(x: Lowering<A>, f: (l: Lower, a: A) => B): Lower
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /**
  * The refusals of `e` reading a field of a row other than `row` (`what` names the constructor): a predicate, a guard or
@@ -1008,6 +1081,7 @@ export const sourceOfRows = (rows: Rows): D.Source =>
 	rows.kind === "param"
 		? { kind: "relationParam", name: rows.name }
 		: { kind: "let", name: rows.name }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1015,3 +1089,5 @@ export const sourceOfRows = (rows: Rows): D.Source =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

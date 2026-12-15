@@ -74,6 +74,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 	{
 		id: "QTI-006",
 		consumer: "qti",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -87,10 +88,14 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 =======
 		need: "A dense sequence below a count: a parent's count (TestRoot.parts) equals its members' positions, gapless from 0 (TestPart), checked at commit; v1 states it by a predecessor term (`pred`, a position's predecessor), which the importer refuses as a named gap.",
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		need: "A dense sequence below a count: a parent's count (TestRoot.parts) equals its members' positions, gapless from 0 (TestPart), checked at commit; v1 states it by a predecessor term (`pred`, a position's predecessor), which the importer refuses as a named gap.",
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		caller: `${q}:packages/pantry/src/qti/tests.ts:94 TestPart`,
 		owner: "C-CHECK",
 		coverage: {
 			kind: "open",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -104,6 +109,9 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 =======
 			status: `importer gap: a pred term in a side (an attribute's predecessor): 29 in timeback, 4 in pantry (qti-pie 59868524's dumps); the construct is a dense sequence of positions, not a period, and no Next side term states it`
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			status: `importer gap: a pred term in a side (an attribute's predecessor): 29 in timeback, 4 in pantry (qti-pie 59868524's dumps); the construct is a dense sequence of positions, not a period, and no Next side term states it`
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		}
 	},
 	{
@@ -159,6 +167,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status:
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -172,6 +181,9 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 =======
 				"missing: g.bytea.utf8(n) is in the TypeScript API; the importer carries v1's refined bytea (SourceBytes, RawXmlBytes) as a bytea of its byte bound, UTF-8 or opaque as v1 states; its octet_length and UTF-8 CHECKs in the generated DDL, and their refusals of one byte more and of invalid UTF-8, are not yet observed (C-DDL)"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				"missing: g.bytea.utf8(n) is in the TypeScript API; the importer carries v1's refined bytea (SourceBytes, RawXmlBytes) as a bytea of its byte bound, UTF-8 or opaque as v1 states; its octet_length and UTF-8 CHECKs in the generated DDL, and their refusals of one byte more and of invalid UTF-8, are not yet observed (C-DDL)"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		}
 	},
 	{
@@ -421,6 +433,7 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		caller: `${q}:packages/timeback/src/logins.ts:1256 modulePathsOf`,
 		owner: "C-MAIN",
 		coverage: {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -442,6 +455,11 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 			proof: "pg19",
 			tests: ["test/pg/cli/gate-one.test.ts#gateOneServesTheGoldenOnPostgres"]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			kind: "tested",
+			proof: "pg19",
+			tests: ["test/pg/cli/gate-one.test.ts#gateOneServesTheGoldenOnPostgres"]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		}
 	},
 	{

@@ -267,6 +267,7 @@ importers:
       '@bjornpagen/grizzle':
         specifier: link:packages/cli
         version: link:packages/cli
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -285,6 +286,11 @@ importers:
         specifier: link:packages/den-model
         version: link:packages/den-model
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      '@bjornpagen/grizzle-den-model':
+        specifier: link:packages/den-model
+        version: link:packages/den-model
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       '@bjornpagen/grizzle-engine':
         specifier: link:packages/engine
         version: link:packages/engine
@@ -351,6 +357,7 @@ importers:
       '@bjornpagen/grizzle-schema':
         specifier: workspace:*
         version: link:../schema
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -369,6 +376,11 @@ importers:
         specifier: workspace:*
         version: link:../text
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      '@bjornpagen/grizzle-text':
+        specifier: workspace:*
+        version: link:../text
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
@@ -377,6 +389,7 @@ importers:
         specifier: 'catalog:'
         version: 4.1.7
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -385,6 +398,8 @@ importers:
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   packages/den-model:
     dependencies:
       '@bjornpagen/testing':
@@ -394,6 +409,7 @@ importers:
         specifier: 'catalog:'
         version: 4.1.7
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -401,6 +417,8 @@ importers:
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   packages/edge:
     dependencies:
       '@bjornpagen/grizzle-run':

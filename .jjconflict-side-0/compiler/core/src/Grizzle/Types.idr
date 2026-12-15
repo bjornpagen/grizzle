@@ -1,3 +1,4 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -8,10 +9,13 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The semantic layer's scalar types, attributes and headings, each indexed by the roster of the schema it is typed
 ||| against: a user type (a refinement, sum or enumeration) is a nominal slot of that roster, never a name, so a type of
 ||| one schema is no type of another and no type names a declaration its schema lacks. A type is spelt by its schema's
 ||| env at the print and refusal boundary (Schema.Env's spellTy), never here.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -19,6 +23,8 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 |||
 ||| Every name is architecture section 1.4's (docs/names.md): a scalar type is one of the schema description's
 ||| `Type` kinds, with refinement, sum and enumerated types named so. The types here are data; the facts proved
@@ -26,6 +32,7 @@
 module Grizzle.Types
 
 import Data.List
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -36,12 +43,15 @@ import Grizzle.Base.Prelude
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.Fin
 import Decidable.Decidable
 import Decidable.Equality
 import Grizzle.Base.Prelude
 import public Grizzle.Types.Base
 import public Grizzle.Roster
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -49,10 +59,13 @@ import public Grizzle.Roster
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
 ------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -149,6 +162,8 @@ Ord PrincipalId where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Ranges
 ------------------------------------------------------------------------------
 
@@ -206,6 +221,7 @@ Coded (RangeTy r) where
   toCode = rangeCode
   fromCode = rangeOfCode r
   codeLeftInverse = rangeLeftInverse r
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -213,11 +229,14 @@ Coded (RangeTy r) where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------
 -- Scalar types
 ------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -591,6 +610,8 @@ sameScalarTy _ _ = ScalarTysDiffer
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The type of an attribute, a parameter or a literal, over its schema's roster: one of the schema description's
 ||| `Type` kinds. A text's patterns and byte bound, and the handles a column of an enumerated type admits, are facts
 ||| the attribute's declaration carries (the checked schema's ColumnFacts); they are not part of the type, so two texts
@@ -789,6 +810,7 @@ Eq (ScalarTy r) where
 export
 Ord (ScalarTy r) where
   compare a b = compare (toCode a) (toCode b)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -796,11 +818,14 @@ Ord (ScalarTy r) where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------
 -- Attributes and headings
 ------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -940,6 +965,8 @@ checkFrom : (a : Attribute) -> (rest : List Attribute) -> AscendingCheck (a :: r
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| An attribute of a heading: its name and its type.
 public export
 record Attribute (0 r : Roster) where
@@ -1002,6 +1029,7 @@ data AscendingCheck : List (Attribute r) -> Type where
   NameTwice : AttrName -> AscendingCheck xs
 
 checkFrom : (a : Attribute r) -> (rest : List (Attribute r)) -> AscendingCheck (a :: rest)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1009,6 +1037,8 @@ checkFrom : (a : Attribute r) -> (rest : List (Attribute r)) -> AscendingCheck (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 checkFrom a [] = Ascends Refl
 checkFrom a (b :: rest) = case checkBool (attributeName a < attributeName b) of
   IsTrue lt => case checkFrom b rest of
@@ -1016,6 +1046,7 @@ checkFrom a (b :: rest) = case checkBool (attributeName a < attributeName b) of
     NameTwice n => NameTwice n
   IsFalse _ => NameTwice (attributeName a)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1029,11 +1060,15 @@ checkAscending : (xs : List (Attribute r)) -> AscendingCheck xs
 =======
 checkAscending : (xs : List (Attribute r)) -> AscendingCheck xs
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+checkAscending : (xs : List (Attribute r)) -> AscendingCheck xs
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 checkAscending [] = Ascends Refl
 checkAscending (a :: rest) = checkFrom a rest
 
 ||| A heading from attributes in any order: sorted by name, refused when a name is given twice. O(n log n).
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1456,6 +1491,8 @@ sameHeading (MkHeading q1 f1 p1) (MkHeading q2 f2 p2) = case sameQualName q1 q2 
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 mkHeading : (attrs : List (Attribute r)) -> HeadingCheck r attrs
 mkHeading attrs with (sortAttributes attrs) proof eq
   _ | sorted = case checkAscending sorted of
@@ -1485,6 +1522,7 @@ DecEq (Heading r) where
 export
 Eq (Heading r) where
   a == b = isYes (decEq a b)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1492,3 +1530,5 @@ Eq (Heading r) where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

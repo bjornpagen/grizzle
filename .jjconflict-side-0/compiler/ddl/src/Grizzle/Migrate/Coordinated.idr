@@ -297,7 +297,11 @@ applyOrder roots pairs = topoSort (graphFromEdges roots pairs)
 ordered : List (Part ev) -> List ReadEdge -> Either CoordinationError (List (Part ev))
 ordered ps edges =
   let byRoot = mapFromList (map (\p => (p.request.goal.root, p)) ps)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
       pairs = map (\e => withReadEdge e (\c, p, _, _, _ => (p.root, c.root))) edges in
+=======
+      pairs = map (\e => withReadEdge e (\c, p, _, _, _, _ => (p.root, c.root))) edges in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   case applyOrder (map (\p => p.request.goal.root) ps) pairs of
     Grizzle.Base.Collections.Ordered roots => Right (concatMap (\k => case lookupMap k byRoot of { Found p => [p]; Missing => [] }) roots)
     Cyclic c => Left (ReadCycle c)

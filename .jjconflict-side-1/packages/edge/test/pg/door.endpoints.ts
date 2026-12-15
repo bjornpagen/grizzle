@@ -109,6 +109,7 @@ const loginOf = <L extends string, Roles>(name: L, roles: Roles): R.Login<L, Rol
 	roles
 })
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** A caller's claims: the token's `sub`. */
@@ -124,6 +125,8 @@ const roleOf = <L extends string, N extends string>(
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * A caller's claims: the token's `sub` and `since`, when its staff membership began (an RFC 3339 instant, metis's
  * StaffMembership.since).
@@ -139,14 +142,18 @@ const roleOf = <L extends string, N extends string>(
 	name: N,
 	dbRole: string,
 	admission: R.RoleAdmission
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ): R.Role<L, N, Claims> => ({
 	login,
 	name,
 	dbRole,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	json: (claims) => writeJson(jsonObject([["sub", claims.sub]])),
@@ -159,6 +166,8 @@ const roleOf = <L extends string, N extends string>(
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	admission,
 	json: (claims) =>
 		writeJson(
@@ -174,10 +183,13 @@ const roleOf = <L extends string, N extends string>(
 		return typeof sub === "string" && typeof since === "string"
 			? { tag: "Encoded", value: { sub, since } }
 			: { tag: "InputRefused", fault: { path: ["token"], fault: "states no sub and since" } }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	}
 })
 
@@ -258,6 +270,7 @@ const toolPart = <L extends string, N extends string>(
 	}
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 const roleA = roleOf("l_door_a", "a", "r_door_a")
@@ -265,6 +278,8 @@ const roleB = roleOf("l_door_b", "b", "r_door_b")
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** Login A's role: its one program open. */
 const roleA = roleOf("l_door_a", "a", "r_door_a", { tag: "AllOpen", open: ["whoA"] })
 
@@ -284,10 +299,13 @@ const roleB = roleOf("l_door_b", "b", "r_door_b", {
 	),
 	gated: ["whoB"]
 })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export const doorA: Endpoints<"l_door_a", Query<"l_door_a">> = {
 	login: loginOf("l_door_a", { a: roleA }),

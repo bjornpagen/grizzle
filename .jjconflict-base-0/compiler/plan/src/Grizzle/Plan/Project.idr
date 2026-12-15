@@ -11,6 +11,7 @@
 module Grizzle.Plan.Project
 
 import Data.List
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import Data.List1
@@ -30,21 +31,27 @@ import Data.Vect
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.List.Elem
 import Data.List1
 import Data.Fin
 import Data.Vect
 import Decidable.Equality
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Desc.Ast
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -53,6 +60,9 @@ import Grizzle.Sql.Scope
 =======
 import Grizzle.Sql.Scope
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Sql.Scope
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Refusal
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
@@ -64,6 +74,7 @@ import Grizzle.Check.Schema
 import Grizzle.Schema.Env
 import Grizzle.Plan.Node
 import Grizzle.Desc.Separator
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -71,11 +82,14 @@ import Grizzle.Desc.Separator
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
 ||| What can be missing when a plan is printed: each an internal compiler error, the region builder having handed the
 ||| planner a region whose ordinals and fences are its own, except a term Logical.Sql refuses to spell
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -98,6 +112,8 @@ data Projection = Projected SelectStmt Advice | ProjectionFailed ProjectionFault
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| (`TermRefused`, the author's), reported where it is spelled, after partitioning. `ShapeOverArms`: a shape stated over a
 ||| statement's select items (SelectShape) asked of a union of arms, whose items are no one SELECT's. `ShapeOverGroups`: one
 ||| row per repeated item tuple asked of a grouped statement, whose GROUP BY is its own. `GroupItemPast`: a grouped
@@ -105,6 +121,7 @@ data Projection = Projected SelectStmt Advice | ProjectionFailed ProjectionFault
 ||| key, which over no input has no value (Check.Program refuses it). `ParentRowsBelowTop`: a nested read child's
 ||| statement whose top region reads no parent rows (they sit under a union or a fence, which expose no
 ||| ordinal), or a grouping of no key under parent rows: a form the planner does not plan yet. `StatementFenceLateral`:
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| a lateral read of a fence whose body is a statement, which is laid only as a materialized CTE. `ShapeOverMarks`: a shape
@@ -114,6 +131,8 @@ data Projection = Projected SelectStmt Advice | ProjectionFailed ProjectionFault
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| a lateral read of a statement fence of no correlation row, which is laid only as a materialized CTE. `ShapeOverMarks`: a shape
 ||| that reads the select items' terms (GROUP BY or ORDER BY them) asked of a select list printing a mark, whose EXISTS
 ||| stands in the select list alone (Sql.Ast's ItemExpr). `SublinkFenceMisread`: a sublink fence read by a relation, or a
@@ -121,10 +140,13 @@ data Projection = Projected SelectStmt Advice | ProjectionFailed ProjectionFault
 ||| wanted order on a relation the top FROM does not hold (one only an EXISTS reads). `AliasOutOfScope`: a printed
 ||| statement naming an alias no FROM scope enclosing the reference binds (Sql.Scope's walk, the backstop of the scope
 ||| typing), which PostgreSQL would refuse as 42P01.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 data ProjectionFault
   = ColumnNotExposed OccId
@@ -140,6 +162,7 @@ data ProjectionFault
   | StatementFenceLateral
   | ShapeOverMarks
   | SublinkFenceMisread
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -150,6 +173,10 @@ data ProjectionFault
   | ColumnOutOfScope OccId
   | AliasOutOfScope (List1 SqlIdent)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  | ColumnOutOfScope OccId
+  | AliasOutOfScope (List1 SqlIdent)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| What a statement's SELECT answers of its select items beyond the plan's rows: the rows as planned; one row per item
 ||| tuple more than one row holds (`GROUP BY` every item `HAVING count(*) > 1`: a replace probe's keys submitted twice);
@@ -174,6 +201,7 @@ public export
 data Projection : {0 r : Roster} -> (ar : Nat) -> Type where
   Projected : SelectStmt ar -> Advice -> Projection {r} ar
   ProjectionFailed : ProjectionFault -> Projection {r} ar
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -181,6 +209,8 @@ data Projection : {0 r : Roster} -> (ar : Nat) -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A small result monad over faults.
@@ -201,6 +231,7 @@ andThen : Out a -> (a -> Out b) -> Out b
 andThen (Left why) _ = Left why
 andThen (Right x) f = f x
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -209,12 +240,15 @@ andThen (Right x) f = f x
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A spelling's outcome as a projection's: a term Logical.Sql refuses is the author's, any other fault the compiler's.
 fromOutcome : Outcome a -> Out a
 fromOutcome (Done x) = Right x
 fromOutcome (Refused rs) = Left (TermRefused rs)
 fromOutcome (Internal ice) = Left (TermInternal ice)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -222,6 +256,8 @@ fromOutcome (Internal ice) = Left (TermInternal ice)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 snoc1 : List1 a -> a -> List1 a
 snoc1 (x ::: xs) y = x ::: (xs ++ [y])
 
@@ -232,6 +268,7 @@ append1 (x ::: xs) (y ::: ys) = x ::: (xs ++ (y :: ys))
 -- Names.
 
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -282,6 +319,8 @@ positionOf c = go 0
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 fenceIdent : PlanName -> SqlIdent
 fenceIdent n = spell (SubplanName n.planNumber)
 
@@ -296,19 +335,26 @@ export
 nestOrdinal : SqlIdent
 nestOrdinal = spell (Fixed NestOrdinal)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| Rows read as column arrays as a FROM item under `alias`, its arrays one per attribute of `h` in order (a relation
 ||| parameter's, bound by the statement, or a values list's constants, valuesArrays):
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Rows read as arrays as a FROM item under `alias`: a relation parameter's one array of its heading's row type
 ||| (RowArray, ROW-ABI) as `unnest($k) AS <alias>(columns)`, its row type's columns already at their types (a sum's
 ||| column its sum, judged by record_in); else its arrays one per attribute of `h` in order (filled columns, or a
 ||| values list's constants, valuesArrays):
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| `unnest(arrays) AS <alias>(columns)`, a child's parent rows (`OfRows RowsOfParent`) numbered:
 ||| `unnest(arrays) WITH ORDINALITY AS <alias>(columns, __ordinal)`. PostgreSQL's unnest expands an array of a
 ||| composite into the composite's attributes, so a sum's array (of its cell, Logical.SumCell) is unnested as its
 ||| cells' texts and each cell read back at its sum's domain, which judges it again:
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| `(SELECT <alias>.c::<sum> AS c, <alias>.d AS d, … FROM unnest($k::text[], …) AS <alias>(c, d, …)) AS <alias>`.
@@ -324,6 +370,8 @@ arraysItem : {0 ar : Nat} -> CatalogRender r -> RowsOrigin -> (Heading r) -> Lis
 arraysItem cat src h arrays alias [] = Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation))
 arraysItem {r} cat src h arrays alias cols@(c :: cs) =
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| `(SELECT <alias>.c::<sum> AS c, <alias>.d AS d, … FROM unnest($k::text[], …) AS <alias>(c, d, …) OFFSET 0) AS <alias>`,
 ||| fenced: pulled up, its unnest would be the second relation of its statement level named <alias> (`<alias>#2`), and no
 ||| advice item naming <alias> would name it.
@@ -334,7 +382,10 @@ arraysItem : {0 ar : Nat} -> CatalogRender r -> RowsOrigin -> (Heading r) -> Row
 arraysItem cat src h _ alias [] = Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation))
 arraysItem {r} cat src h (RowArray rows) alias cols@(c :: cs) = Done (FromUnnest (rows ::: []) alias (FnCols (c :: cs)))
 arraysItem {r} cat src h (ColumnArrays arrays) alias cols@(c :: cs) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let tys = map attributeTy (attributes h) in
   Done (if any isSum tys
     then let unnested = FromUnnest (zipWith1 throughText arrays tys) alias columns
@@ -342,6 +393,7 @@ arraysItem {r} cat src h (ColumnArrays arrays) alias cols@(c :: cs) =
          case items of
            [] => unnested
            (i :: is) => FromSubquery NonLateral
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                           (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (i ::: is) [unnested] NoWhere [] NoHaving)) [] NoLimit NoOffset)
@@ -351,6 +403,9 @@ arraysItem {r} cat src h (ColumnArrays arrays) alias cols@(c :: cs) =
 =======
                           (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (i ::: is) [unnested] NoWhere [] NoHaving)) [] NoLimit OffsetFence)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                          (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (i ::: is) [unnested] NoWhere [] NoHaving)) [] NoLimit OffsetFence)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                           alias
     else FromUnnest arrays alias columns)
   where
@@ -383,17 +438,23 @@ arraysItem {r} cat src h (ColumnArrays arrays) alias cols@(c :: cs) =
 ||| parameter, which arraysItem unnests as a relation parameter's arrays are. A heading of no attribute is the
 ||| planner's error, as arraysItem's.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 valuesArrays : {0 ar : Nat} -> CatalogRender r -> (h : Heading r) -> List (LitRow {r} (attributes h)) -> Outcome (List1 (SqlExpr ar NotNull))
 valuesArrays cat h rows = andThen (gatherAll column (columnsOf (attributes h) rows)) (\arrays => case arrays of
     [] => Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation))
     (x :: xs) => Done (x ::: xs))
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 valuesArrays : {0 ar : Nat} -> CatalogRender r -> (h : Heading r) -> List (LitRow {r} (attributes h)) -> Outcome (RowsBound ar)
 valuesArrays cat h rows = andThen (gatherAll column (columnsOf (attributes h) rows)) (\arrays => case arrays of
     [] => Internal (MkIce InPlanRel (WasEmpty (EmptyOf MColumn) WholeInstallation))
     (x :: xs) => Done (ColumnArrays (x ::: xs)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     columnsOf : (fs : List (Attribute r)) -> List (LitRow {r} fs) -> List (ScalarTy r, List Literal)
     columnsOf [] _ = []
@@ -411,6 +472,7 @@ builtinFn f as = EFnCall (Catalog f) as
 builtinInt : {0 ar : Nat} -> Integer -> SqlExpr ar NotNull
 builtinInt n = ELit (LitInt n)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 builtinText : {0 ar : Nat} -> (s : String) -> {auto 0 ok : hasNul s = False} -> SqlExpr ar NotNull
@@ -423,6 +485,10 @@ builtinText t = ELit (LitText t)
 builtinText : {0 ar : Nat} -> PgText -> SqlExpr ar NotNull
 builtinText t = ELit (LitText t)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+builtinText : {0 ar : Nat} -> PgText -> SqlExpr ar NotNull
+builtinText t = ELit (LitText t)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A builtin column's name, its heading attribute's.
 builtinCol : UserName -> SqlIdent
@@ -478,6 +544,7 @@ builtinItem arg a (CallSplit t sep) = map pieces (arg t)
   where
     pieces : SqlExpr ar NotNull -> FromItem ar
     pieces x =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       placed pieceName (ECase ((EBinOp OpEq x (builtinText ""), EArray (TyBuiltin TText) [builtinText ""]) ::: [])
@@ -487,11 +554,15 @@ builtinItem arg a (CallSplit t sep) = map pieces (arg t)
 =======
       placed pieceName (ECase ((EBinOp OpEq x (builtinText (pgText "")), EArray (TyBuiltin TText) [builtinText (pgText "")]) ::: [])
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      placed pieceName (ECase ((EBinOp OpEq x (builtinText (pgText "")), EArray (TyBuiltin TText) [builtinText (pgText "")]) ::: [])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                               (builtinFn FnStringToArray [x, separatorLit sep])) a
 builtinItem arg a (CallTokens t) = map tokens (arg t)
   where
     tokens : SqlExpr ar NotNull -> FromItem ar
     tokens x =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       let collapsed = builtinFn FnBtrim [builtinFn FnRegexpReplace [x, builtinText "[\\t\\n\\r ]+", builtinText " ", builtinText "g"], builtinText " "]
@@ -504,6 +575,10 @@ builtinItem arg a (CallTokens t) = map tokens (arg t)
       let collapsed = builtinFn FnBtrim [builtinFn FnRegexpReplace [x, builtinText (pgText "[\\t\\n\\r ]+"), builtinText (pgText " "), builtinText (pgText "g")], builtinText (pgText " ")]
        in placed tokenName (builtinFn FnStringToArray [collapsed, builtinText (pgText " ")]) a
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      let collapsed = builtinFn FnBtrim [builtinFn FnRegexpReplace [x, builtinText (pgText "[\\t\\n\\r ]+"), builtinText (pgText " "), builtinText (pgText "g")], builtinText (pgText " ")]
+       in placed tokenName (builtinFn FnStringToArray [collapsed, builtinText (pgText " ")]) a
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 builtinItem arg a (CallSeries l h) = [| series (arg l) (arg h) |]
   where
     series : SqlExpr ar NotNull -> SqlExpr ar NotNull -> FromItem ar
@@ -530,6 +605,7 @@ builtinItem arg a (CallSumArm c arm) = andThen (fromOutcome arm) (\u => map (ite
 viewPlanName : OccId -> SqlIdent
 viewPlanName o = spell (SubplanName o.occNumber)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A region enclosing a lateral fence, of its own width: the fence reads its providers there.
@@ -542,6 +618,8 @@ record Enclosing {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The relations of a region a FROM printed from plan `p` holds outside every EXISTS: the rows the select list, WHERE,
 ||| ORDER BY and LIMIT printed beside that FROM may name, by the same split fromOf prints each join by. An inner join
 ||| holds both sides; a semijoin or antijoin its outer side, its inner side printed inside its [NOT] EXISTS, a scope of its
@@ -589,10 +667,13 @@ memberOf : (xs : List (Fin w)) -> (k : Fin w) -> Lookup (Member xs)
 memberOf xs k = case isElem k xs of
   Yes held => Found (MkMember k held)
   No _ => Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The alias a region relation is read under: its occurrence's, or its fence's plan name.
 relAlias : RegionRel {r} ip fv n -> Out SqlIdent
@@ -607,6 +688,7 @@ positionOf : (OccId, SqlIdent) -> List (OccId, SqlIdent) -> Lookup Nat
 positionOf c = go 0
   where
     go : Nat -> List (OccId, SqlIdent) -> Lookup Nat
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -645,6 +727,8 @@ colExpr {r} rg c =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     go _ [] = Missing
     go k (x :: xs) = if andB (fst x == fst c) (snd x == snd c) then Found k else go (S k) xs
 
@@ -661,15 +745,19 @@ colExpr {r} (MkScope {fv} {width} rg _) m occ col =
         Found n => Right (ECol (fenceIdent sig.name) (case sig.labels of
                                                          ByOrdinal => spell (FenceColumn (fromInteger (natToInteger n)))
                                                          ByOwnLabel => col))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       TableRel o _ _ => own o rr
       ArrayRows o _ => own o rr
       ImportView o _ _ _ => own o rr
       BuiltinRows o _ => own o rr
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     own : OccId -> RegionRel {r} ip fv n -> Out (SqlExpr ar NotNull)
@@ -747,6 +835,8 @@ spellAt : {0 ar : Nat} -> List (Enclosing {r} ip) -> List (OccId, List SqlIdent)
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     own : OccId -> RegionRel {r} ip fv width -> Out (SqlExpr ar NotNull)
     own o rr = if andB (o == occ) (isFound (positionOf (occ, col) rr.columns))
                  then Right (ECol (aliasIdent o) col)
@@ -782,14 +872,18 @@ occurrenceColumn {r} (MkScope {fv} {width} rg held :: outer) o c =
 
 -- The one binding of a spelling's occurrences (spellIn, itemSpellIn).
 spellAt : {0 ar : Nat} -> List (Scope {r} ip) -> List (OccId, List SqlIdent) -> ((OccId -> Nat -> Outcome (SqlExpr ar NotNull)) -> Outcome t) -> Out t
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 spellAt regions reads spelled =
   case traverseOut (\oc => map (\cs => (fst oc, cs)) (traverseOut (occurrenceColumn regions (fst oc)) (snd oc))) reads of
     Left why => Left why
     Right bound => case spelled (cols bound) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -797,10 +891,13 @@ spellAt regions reads spelled =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Done e => Right e
       Refused rs => Left (TermRefused rs)
       Internal ice => Left (TermInternal ice)
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -815,6 +912,8 @@ spellAt regions reads spelled =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- `reads` names every occurrence the term reads with all its columns, so any other is a compiler bug.
     cols : List (OccId, List (SqlExpr ar NotNull)) -> OccId -> Nat -> Outcome (SqlExpr ar NotNull)
     cols bound o p = case findFirst (\b => fst b == o) bound of
@@ -827,6 +926,7 @@ spellAt regions reads spelled =
 ||| occurrence it reads bound by name first, a column no region exposes refused (ColumnNotExposed), so its column
 ||| function answers each read occurrence at each of its heading's positions. It answers nothing else: `reads` is every
 ||| occurrence its term reads with all its columns (Plan.Rel.termSpell, by exprMask), so the term asks for no other.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 spellIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> (Spell r) -> Out (SqlExpr ar NotNull)
@@ -839,20 +939,26 @@ itemSpellIn st regions sp = spellAt regions sp.reads (sp.spelling st)
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 spellIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Scope {r} ip) -> (Spell r) -> Out (SqlExpr ar NotNull)
 spellIn st regions sp = spellAt regions sp.reads (sp.spelling st)
 
 ||| A select item's term (an ItemSpell) bound in `regions` as spellIn binds a term.
 itemSpellIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Scope {r} ip) -> ItemSpell r -> Out (ItemExpr ar)
 itemSpellIn st regions sp = spellAt regions sp.reads (sp.spelling st)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- SQL.
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -885,6 +991,8 @@ existsBody item ws =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 trueExpr : {0 ar : Nat} -> SqlExpr ar NotNull
 trueExpr = ELit (LitBool True)
 
@@ -897,6 +1005,7 @@ whereOf : {0 ar : Nat} -> List (Conjunct ar) -> WhereClause ar
 whereOf [] = NoWhere
 whereOf (c :: cs) = WhereExpr (c ::: cs)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A predicate, spelled in `regions` (the region applying it first).
@@ -905,6 +1014,8 @@ predExpr st regions k = spellIn st regions k.spell
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A predicate as a term, spelled in `regions` (the region applying it first): a join edge's, a semi or anti join's,
 ||| a probe's. A positioned anchor is a WHERE conjunct alone (predConjunct), never a term: the planner places it on its
 ||| one scan, so one reaching a term is the planner's error.
@@ -918,14 +1029,18 @@ predConjunct : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Scope {r} ip) -
 predConjunct st regions k = case k.spell of
   Condition sp => map Holds (spellIn st regions sp)
   RowAtOrPast side reads spelling => map (\(cs, q) => AtOrPast side cs q) (spellAt regions reads (spelling st))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The predicates a region applies at the scan of its relation `rel` (its local predicates, unspelled: each spelled
 ||| only where a statement prints it), for the planned facts of that occurrence (Plan.Statement).
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 scanPredicates : {n : Nat} -> JoinRegion {r} ip fv n -> Fin n -> List (Spell r)
@@ -935,6 +1050,9 @@ scanPredicates : {n : Nat} -> JoinRegion {r} ip fv n -> Fin n -> List (PredSpell
 =======
 scanPredicates : {n : Nat} -> JoinRegion {r} ip fv n -> Fin n -> List (PredSpell r)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+scanPredicates : {n : Nat} -> JoinRegion {r} ip fv n -> Fin n -> List (PredSpell r)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 scanPredicates region rel = map (\l => l.pred.spell) (filter (\l => l.rel == rel) region.locals)
 
 ||| `SELECT 1 FROM <item> WHERE <conjuncts>`: the body of an EXISTS.
@@ -950,25 +1068,32 @@ probedBody : {0 ar : Nat} -> Probed -> SelectStmt ar -> Conjunct ar
 probedBody ProbeHolds body = ExistsIn body
 probedBody ProbeAbsent body = NotExistsIn body
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A seek probe's predicate as a condition: a probe's predicate is its seek's equalities, never a positioned anchor.
 conditionSpelling : PredSpell r -> {0 a : Nat} -> (StatementSpelling r) a -> (OccId -> Nat -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
 conditionSpelling (Condition sp) st cols = sp.spelling st cols
 conditionSpelling (RowAtOrPast _ _ _) _ _ = Internal (MkIce InPlanRel (Rejected PlanNotProjecting WholeInstallation))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A constant probe: over one relation `[NOT] EXISTS (SELECT 1 FROM (SELECT 1 FROM t AS g_o WHERE pred OFFSET 0) AS q_o)`,
 ||| its relation planned under q_<its occurrence> (SeekProbe); over its sublink fence `[NOT] EXISTS (SELECT 1 FROM
 ||| <the fence's statement OFFSET 0 AS q_<fence>>)` (`sublink`, the statement printing it finds the fence).
 probeExpr : {0 ar : Nat} -> (StatementSpelling r) ar -> (Fin fv -> Out (SelectStmt ar)) -> ConstProbe {r} ip fv -> Out (Conjunct ar)
 probeExpr _ sublink (ByFence k f) = map (probedBody k) (sublink f)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 probeExpr st _ (BySeek p) = case p.pred.spell.spelling st (\_, _ => Internal (MkIce InPlanRel (Missed (LookupMember MAtom WholeInstallation)))) of
@@ -978,6 +1103,9 @@ probeExpr st _ (BySeek p) = case conditionSpelling p.pred.spell st (\_, _ => Int
 =======
 probeExpr st _ (BySeek p) = case conditionSpelling p.pred.spell st (\_, _ => Internal (MkIce InPlanRel (Missed (LookupMember MAtom WholeInstallation)))) of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+probeExpr st _ (BySeek p) = case conditionSpelling p.pred.spell st (\_, _ => Internal (MkIce InPlanRel (Missed (LookupMember MAtom WholeInstallation)))) of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Done w =>
     let seek = MkSelectStmt []
                  (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
@@ -990,6 +1118,7 @@ probeExpr st _ (BySeek p) = case conditionSpelling p.pred.spell st (\_, _ => Int
 
 ||| A constant predicate as its WHERE conjunct: a condition, spelled in `regions`, or an existence test, its sub-select
 ||| spelled under the statement.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 constConjunct : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> (ConstPred r) -> Out (Conjunct ar)
@@ -1002,6 +1131,10 @@ constConjunct st regions (Holding p) = predConjunct st regions p
 constConjunct : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Scope {r} ip) -> (ConstPred r) -> Out (Conjunct ar)
 constConjunct st regions (Holding p) = predConjunct st regions p
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+constConjunct : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Scope {r} ip) -> (ConstPred r) -> Out (Conjunct ar)
+constConjunct st regions (Holding p) = predConjunct st regions p
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 constConjunct st _ (Testing t) = case t.body st of
   Done q => Right (probedBody t.probed q)
   Refused rs => Left (TermRefused rs)
@@ -1009,6 +1142,7 @@ constConjunct st _ (Testing t) = case t.body st of
 
 ||| Constant predicates, spelled in `regions`, then constant probes (a sublink fence's statement found by `sublink`): a
 ||| region's (the region first in `regions`) or a row's (no region, and no fence a probe could test).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 constantConjuncts : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> (Fin fv -> Out (SelectStmt ar)) -> List (ConstPred r)
@@ -1018,6 +1152,9 @@ constantConjuncts : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Scope {r} 
 =======
 constantConjuncts : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Scope {r} ip) -> (Fin fv -> Out (SelectStmt ar)) -> List (ConstPred r)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+constantConjuncts : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Scope {r} ip) -> (Fin fv -> Out (SelectStmt ar)) -> List (ConstPred r)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                  -> List (ConstProbe {r} ip fv) -> Out (List (Conjunct ar))
 constantConjuncts st regions sublink constants probes = case (traverseOut (constConjunct st regions) constants, traverseOut (probeExpr st sublink) probes) of
   (Right cs, Right ps) => Right (cs ++ ps)
@@ -1026,6 +1163,7 @@ constantConjuncts st regions sublink constants probes = case (traverseOut (const
 
 ||| A region's constant predicates, spelled in `regions` (the region first), then its constant probes (a sublink fence's
 ||| statement found by `sublink`).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 constantsIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> (Fin fv -> Out (SelectStmt ar)) -> JoinRegion {r} ip fv n -> Out (List (Conjunct ar))
@@ -1034,6 +1172,8 @@ constantsIn st regions sublink rg = constantConjuncts st regions sublink rg.cons
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 constantsIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Scope {r} ip) -> (Fin fv -> Out (SelectStmt ar)) -> JoinRegion {r} ip fv n -> Out (List (Conjunct ar))
 constantsIn st regions sublink rg = constantConjuncts st regions sublink rg.constants rg.probes
 
@@ -1045,10 +1185,13 @@ sides (Left why) _ _ = Left why
 sides _ (Left why) _ = Left why
 sides _ _ (Left why) = Left why
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A select item's term as an expression where it prints no mark: a shape reading the items' terms reads it again.
 plainItem : {0 ar : Nat} -> ItemExpr ar -> Out (SqlExpr ar NotNull)
 plainItem (ItemPlain e) = Right e
@@ -1151,6 +1294,7 @@ rowRead cols st = { stmtColumn := col } st
       Found e => Done e
       Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
     col (S j) p = st.stmtColumn j p
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1253,6 +1397,8 @@ mutual
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 mutual
   ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence's own
@@ -1285,16 +1431,20 @@ mutual
   ||| arguments, and a lateral or tested fence's correlation with its providers.
   relItem : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> JoinRegion {r} ip fv n -> Fin n -> Out (FromItem ar)
   relItem st env sql here rg k =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     let rr = index k rg.rels in
       case rr.source of
         TableRel o _ q => Right (FromTable (Named q) (aliasIdent o))
         -- read as itself, never under OFFSET 0: PostgreSQL pushes the read's predicates into the barrier view (Plan.Node)
         ImportView o _ v _ => Right (FromTable (Named v) (aliasIdent o))
         ArrayRows o rows => fromOutcome (rows.item st (aliasIdent o) (map snd rr.columns))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         BuiltinRows o call => builtinItem (spellIn st (MkEnclosing rg :: outer)) (aliasIdent o) call
@@ -1305,19 +1455,25 @@ mutual
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         BuiltinRows o call => builtinItem (spellIn st here) (aliasIdent o) call
         FencedRel sig f => case sig.kind of
           MaterializedCte => Right (FromCte (fenceIdent sig.name) (fenceIdent sig.name))
           LateralOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql here f)
           TestedOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql here f)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           SublinkExists => Left SublinkFenceMisread
 
   ||| A lateral fence's sub-select, the fence found by walking the fences before the region reading it, each move into a
   ||| shorter telescope.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   fenceItem : {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Enclosing {r} ip) -> Fin fv
@@ -1327,6 +1483,9 @@ mutual
 =======
   fenceItem : {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> Fin fv
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  fenceItem : {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> Fin fv
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
               -> Out (SelectStmt ar)
   fenceItem {fv = Z} _ Lin _ _ f = absurd f
   fenceItem {fv = S j} st (t :< fp) sql outer f = case peel f of
@@ -1337,6 +1496,7 @@ mutual
       MkFencePlan (MkFence _ _ (StatementBody NoRow _) _) _ => Left StatementFenceLateral
     Earlier e => fenceItem st t sql outer e
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| The FROM item of a join plan of region `r` (inside `outer`) and the conjuncts its WHERE takes: each scanned
@@ -1430,6 +1590,8 @@ statementOf offset e = case e.node of
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| The FROM item of a join plan of region `rg` and the conjuncts its WHERE takes: each scanned relation's own
   ||| predicates and each semijoin's EXISTS and antijoin's NOT EXISTS. Its terms are spelled in `here`, the scope of the
   ||| FROM it is printed into first; an EXISTS body's in its own scope (scopeOf the side it prints) pushed onto `here`, so
@@ -1461,10 +1623,13 @@ statementOf offset e = case e.node of
         (sides (fromOf st env sql (scopeAt rg o :: here) rg o) (fromOf st env sql here rg i)
                (traverseOut (predExpr st (scopeAt rg o :: here)) ps))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| One problem's statement: its materialized fences as CTEs, its top region's FROM and WHERE (with the constant
   ||| predicates), its output columns and its wanted order (always written: the order is the statement's contract, a sort
   ||| the plan avoids is still stated), the shape its caller states over its items, and OFFSET 0 when it is an arm of a
@@ -1472,6 +1637,7 @@ statementOf offset e = case e.node of
   problemStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> ProblemPlan {r} ip h -> OffsetClause -> Out (SelectStmt ar)
   problemStatement {r} st shape (MkProblemPlan top heads distinct sql fences) offset =
        case ( fenceCtes st sql fences
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
              , andThen (constantsIn st [MkEnclosing top.region] (sublinkSelect st fences) top.region) (\cs =>
@@ -1486,6 +1652,8 @@ statementOf offset e = case e.node of
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
              , andThen (constantsIn st [scopeAt top.region top.plan] (sublinkSelect st fences) top.region) (\cs =>
                  map (withConstants cs) (fromOf st fences sql [scopeAt top.region top.plan] top.region top.plan))
              , traverseOut (\k => map (\x => MkOrderItem x k.dir) (sortExpr top.region (scopeOf top.plan) k.term)) top.region.want
@@ -1495,10 +1663,13 @@ statementOf offset e = case e.node of
               Left why => Left why
               Right [] => Left NoOutputColumns
               Right (t :: ts) => andThen (numbered shape (scopeAt top.region top.plan) (t ::: ts) order) (\(items, order0, shape0) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                            map (\(gb, hv, order') => MkSelectStmt ctes
                              (BodySingle (MkSelectCore (distinctOf top.region.rowsKind) (map (\(e, l) => selectItemOf e (Labelled l)) items)
                                 [item] (whereOf ws) gb hv))
@@ -1509,6 +1680,7 @@ statementOf offset e = case e.node of
           (_, _, Left why, _) => Left why
           (_, _, _, Left why) => Left why
     where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       -- A child statement's items led by its parent-row number and its order by it first (the top region's parent-rows
@@ -1519,15 +1691,20 @@ statementOf offset e = case e.node of
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       -- A child statement's items led by its parent-row number and its order by it first (the parent-rows occurrence the
       -- top FROM holds; none there is a form not planned yet), then shaped as planned; any other shape's items as they are.
       numbered : SelectShape ar -> Scope {r} ip -> List1 (ItemExpr ar, SqlIdent) -> List (OrderItem ar)
               -> Out (List1 (ItemExpr ar, SqlIdent), List (OrderItem ar), SelectShape ar)
       numbered UnderParents (MkScope rg held) items order = case parentOccurrence (map (\k => index k rg.rels) held) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         Found o => let n = ECol (aliasIdent o) nestOrdinal in
                    Right ((ItemPlain n, nestOrdinal) ::: forget items, MkOrderItem n SortAsc :: order, AsPlanned)
         Missing => Left ParentRowsBelowTop
@@ -1539,6 +1716,7 @@ statementOf offset e = case e.node of
       distinctOf SetRows = SelectAll
       distinctOf BagRows = SelectAll
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       limitOf : Enclosing {r} ip -> (RowLimit r) -> Out (LimitClause ar)
@@ -1554,6 +1732,11 @@ statementOf offset e = case e.node of
       limitOf _ AllRows = Right NoLimit
       limitOf sc (FirstRows sp) = map LimitExpr (spellIn st [sc] sp)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      limitOf : Scope {r} ip -> (RowLimit r) -> Out (LimitClause ar)
+      limitOf _ AllRows = Right NoLimit
+      limitOf sc (FirstRows sp) = map LimitExpr (spellIn st [sc] sp)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
       withConstants : List (Conjunct ar) -> ((FromItem ar), List (Conjunct ar)) -> ((FromItem ar), List (Conjunct ar))
       withConstants cs (item, ws) = (item, ws ++ cs)
@@ -1681,6 +1864,7 @@ statementOf offset e = case e.node of
   sublinkItem {fv = Z} _ Lin f = absurd f
   sublinkItem {fv = S j} st (t :< fp) f = case peel f of
     LastOne => case fp of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       MkFencePlan (MkFence SublinkExists nm (StatementBody _ (MkPlanEntry node)) _) _ => sublinkFrom st nm node
@@ -1694,21 +1878,27 @@ statementOf offset e = case e.node of
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       MkFencePlan (MkFence SublinkExists nm (StatementBody _ (MkPlanEntry node)) _) _ =>
         map (\q => FromSubquery NonLateral q (fenceIdent nm)) (nodeStatement st AsPlanned OffsetFence node)
       MkFencePlan _ _ => Left SublinkFenceMisread
     Earlier e => sublinkItem st t e
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A sublink fence's EXISTS body, `SELECT 1 FROM (<its statement> OFFSET 0) AS q_<fence>`: a closed test's (wrapped in
   ||| [NOT] EXISTS in a WHERE) and an uncorrelated mark's (a select item's), one printer.
   export
   sublinkSelect : {0 ar : Nat} -> {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> Fin fv -> Out (SelectStmt ar)
   sublinkSelect st fences f = map (\item => existsBody item []) (sublinkItem st fences f)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| The EXISTS body of the sublink fence `name` names among `fences` (sublinkSelect by the fence's plan name, as a
@@ -1726,6 +1916,8 @@ statementOf offset e = case e.node of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| One arm of a union: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, so the arm is planned under its
   ||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
   armCore : {0 ar : Nat} -> (StatementSpelling r) ar -> ArmPlan {r} ip h rk -> Out (SelectCore ar)
@@ -1778,6 +1970,7 @@ statementOf offset e = case e.node of
   nodeStatement _ (OrderedByItems _) _ (UnionArms _ _ _ _) = Left ShapeOverArms
   nodeStatement _ UnderParents _ (UnionArms _ _ _ _) = Left ParentRowsBelowTop
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| The statement of a plan entry (nodeStatement's).
@@ -1788,6 +1981,8 @@ statementOf st shape offset e = nodeStatement st shape offset e.node
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The statement of a plan entry (nodeStatement's), closed: it stands alone (a whole query, a CTE's body, a source
 ||| subquery), so every alias it names is bound by a FROM scope inside it (Sql.Scope), else an internal error, never SQL
 ||| PostgreSQL refuses (42P01).
@@ -1796,14 +1991,18 @@ statementOf : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> Offs
 statementOf st shape offset e = andThen (nodeStatement st shape offset e.node) (\q => case strayAliases q of
   [] => Right q
   (a :: as) => Left (AliasOutOfScope (a ::: as)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Advice.
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1823,6 +2022,10 @@ targetOf po rg k = map (\a => MkAdviceTarget a po) (relAlias (index k rg.rels))
 targetOf : PlanOf -> JoinRegion {r} ip fv n -> Fin n -> Out AdviceTarget
 targetOf po rg k = map (\a => MkAdviceTarget a po) (relAlias (index k rg.rels))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+targetOf : PlanOf -> JoinRegion {r} ip fv n -> Fin n -> Out AdviceTarget
+targetOf po rg k = map (\a => MkAdviceTarget a po) (relAlias (index k rg.rels))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 methodTag : JoinMethod -> JoinMethodTag
 methodTag HashJoin = HashJoinTag
@@ -1833,6 +2036,7 @@ methodTag MergeJoinPlain = MergeJoinPlainTag
 methodTag MergeJoinMaterialize = MergeJoinMaterializeTag
 
 ||| The targets of a plan's relations, in preorder.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1846,6 +2050,9 @@ targets1 : {0 rg : JoinRegion {r} ip fv n} -> (Fin n -> Out AdviceTarget) -> Joi
 =======
 targets1 : {0 rg : JoinRegion {r} ip fv n} -> (Fin n -> Out AdviceTarget) -> JoinPlan {r} rg -> Out (List1 AdviceTarget)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+targets1 : {0 rg : JoinRegion {r} ip fv n} -> (Fin n -> Out AdviceTarget) -> JoinPlan {r} rg -> Out (List1 AdviceTarget)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 targets1 tgt (Scan k _) = map (\t => t ::: []) (tgt k)
 targets1 tgt (Join _ _ _ o i) = case (targets1 tgt o, targets1 tgt i) of
   (Right a, Right b) => Right (append1 a b)
@@ -1853,6 +2060,7 @@ targets1 tgt (Join _ _ _ o i) = case (targets1 tgt o, targets1 tgt i) of
   (_, Left why) => Left why
 
 ||| A join's side: one relation, or the set of a sub-join's relations.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1866,11 +2074,15 @@ sideOf : {0 rg : JoinRegion {r} ip fv n} -> (Fin n -> Out AdviceTarget) -> JoinP
 =======
 sideOf : {0 rg : JoinRegion {r} ip fv n} -> (Fin n -> Out AdviceTarget) -> JoinPlan {r} rg -> Out InnerSide
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+sideOf : {0 rg : JoinRegion {r} ip fv n} -> (Fin n -> Out AdviceTarget) -> JoinPlan {r} rg -> Out InnerSide
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 sideOf tgt (Scan k _) = map InnerRel (tgt k)
 sideOf tgt j = map InnerSet (targets1 tgt j)
 
 ||| JOIN_ORDER's outer-deep spine: the driving relation, then each inner side in join order, a sub-join
 ||| parenthesized.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1892,11 +2104,17 @@ spine : {0 rg : JoinRegion {r} ip fv n} -> (Fin n -> Out AdviceTarget) -> JoinPl
 spine tgt (Scan k _) = map (\t => OrderRel t ::: []) (tgt k)
 spine {r} tgt (Join _ _ _ o i) =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+spine : {0 rg : JoinRegion {r} ip fv n} -> (Fin n -> Out AdviceTarget) -> JoinPlan {r} rg -> Out (List1 JoinOrderItem)
+spine tgt (Scan k _) = map (\t => OrderRel t ::: []) (tgt k)
+spine {r} tgt (Join _ _ _ o i) =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   case (spine tgt o, innerItem i) of
     (Right s, Right it) => Right (snoc1 s it)
     (Left why, _) => Left why
     (_, Left why) => Left why
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1925,10 +2143,13 @@ nodeItems r tgt (Join m sh _ o i) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     innerItem : JoinPlan {r} rg -> Out JoinOrderItem
     innerItem (Scan k _) = map OrderRel (tgt k)
     innerItem j = map OrderFixed (spine tgt j)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- An outermost advice target re-rooted under plan name `p`; one under another plan keeps its plan (Lower refuses an
@@ -1968,6 +2189,8 @@ rerootItem p (NoGatherItem t) = NoGatherItem (rerootTarget p t)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Whether an advice target is under a plan other than the outermost.
 subplanTarget : AdviceTarget -> Bool
 subplanTarget t = case t.planOf of { Outermost => False; Subplan _ => True }
@@ -1999,21 +2222,27 @@ namesSubplan (SemijoinUniqueItem s) = sideSubplan s
 namesSubplan (SemijoinNonUniqueItem s) = sideSubplan s
 namesSubplan (NoGatherItem t) = subplanTarget t
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A seek's scan item: an INDEX_SCAN, or an INDEX_ONLY_SCAN where it reads the index alone (IndexEntries: an existence
 ||| probe returning no column, which PostgreSQL scans by no plain index path, having no condition and no order).
 seekItem : SeekReads -> AdviceTarget -> QualIdent -> AdviceItem
 seekItem HeapRows = IndexScanItem
 seekItem IndexEntries = IndexOnlyScanItem
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The items each join and scan of a plan states: a method per inner side, the semijoin form, a scan item per table
 ||| scan, NO_GATHER per relation.
 nodeItems : (rg : JoinRegion {r} ip fv n) -> (Fin n -> Out AdviceTarget) -> JoinPlan {r} rg -> Out (List AdviceItem)
@@ -2037,6 +2266,7 @@ nodeItems {r} rg tgt (Scan k ak) =
         KeyedDerivedImport items => NoGatherItem view :: map (rerootItem v.name) items
     importItems _ _ = []
     scanItem : AdviceTarget -> ScanFor {r} ip source -> List AdviceItem
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     scanItem t (IndexScan ts) = [IndexScanItem t ts.spelled]
@@ -2046,6 +2276,9 @@ nodeItems {r} rg tgt (Scan k ak) =
 =======
     scanItem t (IndexScan ts) = [seekItem ts.reads t ts.spelled]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    scanItem t (IndexScan ts) = [seekItem ts.reads t ts.spelled]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     scanItem t (WholeScan _) = [SeqScanItem t]
     scanItem _ ValuesScan = []
     scanItem _ FunctionScan = []
@@ -2054,6 +2287,7 @@ nodeItems {r} rg tgt (Scan k ak) =
 nodeItems rg tgt (Join m sh _ o i) =
   andThen (nodeItems rg tgt o) (\io =>
   andThen (nodeItems rg tgt i) (\ii =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -2061,6 +2295,8 @@ nodeItems rg tgt (Join m sh _ o i) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (sideOf tgt i) (\si =>
   andThen (sideOf tgt o) (\so =>
     Right (io ++ ii ++ [JoinMethodItem (methodTag m) si] ++ semi si so)))))
@@ -2073,6 +2309,7 @@ nodeItems rg tgt (Join m sh _ o i) =
       ShapeInner => []
       ShapeAnti => []
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -2158,10 +2395,13 @@ adviceOf : PlanEntry h -> Out Advice
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- PostgreSQL's plan name of the `k`th sublink it plans as a subplan.
 sublinkPlan : Bits32 -> PlanOf
 sublinkPlan k = Subplan (spell (PlannerPlan SublinkPlan k))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| The advice of the sublink fence `name` names, its sublink the `k`th: its subquery's NO_GATHER under exists_<k> (its
@@ -2178,15 +2418,20 @@ sublinkAdvice k fences f = sublinkNamedAdvice k (teleAt fences f).item.fence.nam
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A sublink fence's advice, its sublink the `k`th: its subquery's NO_GATHER under exists_<k> (its statement's own advice,
 ||| its relations under q_<fence>, is its problems', which adviceUnder walks once): a closed test's and a mark's, one path.
 export
 sublinkAdvice : {fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> Fin fv -> List AdviceItem
 sublinkAdvice k fences f = [NoGatherItem (MkAdviceTarget (fenceIdent (teleAt fences f).item.fence.name) (sublinkPlan k))]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A constant probe's advice, its sublink the `k`th PostgreSQL plans in the statement (its InitPlan exists_<k>, every
 ||| other EXISTS of a statement being pulled up into a join): over one relation its key seek and NO_GATHER under q_<its
@@ -2195,6 +2440,7 @@ sublinkAdvice k fences f = [NoGatherItem (MkAdviceTarget (fenceIdent (teleAt fen
 probeAdvice : {fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> ConstProbe {r} ip fv -> List AdviceItem
 probeAdvice k _ (BySeek p) =
   let t = MkAdviceTarget (aliasIdent p.occurrence) (Subplan (viewPlanName p.occurrence)) in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   [IndexScanItem t p.seek.spelled, NoGatherItem t, NoGatherItem (MkAdviceTarget (viewPlanName p.occurrence) (sublinkPlan k))]
@@ -2204,6 +2450,9 @@ probeAdvice k _ (BySeek p) =
 =======
   [seekItem p.seek.reads t p.seek.spelled, NoGatherItem t, NoGatherItem (MkAdviceTarget (viewPlanName p.occurrence) (sublinkPlan k))]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  [seekItem p.seek.reads t p.seek.spelled, NoGatherItem t, NoGatherItem (MkAdviceTarget (viewPlanName p.occurrence) (sublinkPlan k))]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- over its sublink fence: the fence's subquery's NO_GATHER under exists_<k> (its statement's own advice is its
 -- problems', walked by problemsOf under q_<fence>)
 probeAdvice k fences (ByFence _ f) = sublinkAdvice k fences f
@@ -2323,6 +2572,7 @@ adviceUnder {r} outer e =
       else Left (TermRefused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented ImportReadTwice)) []))
     Left why => Left why
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     viewsIn : JoinRegion {r} ip fv n -> List String
@@ -2334,16 +2584,21 @@ adviceUnder {r} outer e =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     viewsIn : JoinRegion {r} ip fv n -> List SqlIdent
     viewsIn rg = concatMap (\rr => case rr.source of { ImportView _ _ v _ => [v.name]; _ => [] }) (toList rg.rels)
     fenceViews : TeleAt (FencePlan {r} ip) -> List SqlIdent
     fenceViews (MkTeleAt _ (MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp))) = viewsIn rp.region
     fenceViews (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _ _) _) ChosenStatement)) = []
     importViews : (ArmName, PlanPart {r} ip) -> List SqlIdent
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     importViews (_, ProblemPart pp) = viewsIn pp.top.region ++ concatMap fenceViews (teleItems pp.fences)
     importViews (_, RowPart _) = []
     -- A region fence's join advice; a statement fence's own problems are walked by problemsOf, under its fence's name.
@@ -2400,6 +2655,7 @@ adviceUnder {r} outer e =
 
 export
 adviceOf : PlanEntry {r} ip h -> Out Advice
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -2407,10 +2663,13 @@ adviceOf : PlanEntry {r} ip h -> Out Advice
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 adviceOf e = map MkAdvice (adviceUnder Outermost e)
 
 ||| The statement and its complete advice, printed from one walk of the entry's join plans.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -2432,5 +2691,10 @@ projectPlan : (StatementSpelling r) ar -> SelectShape ar -> PlanEntry {r} ip h -
 projectPlan st shape e = case (statementOf st shape NoOffset e, adviceOf e) of
   (Right s, Right a) => Projected {r} s a
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+projectPlan : (StatementSpelling r) ar -> SelectShape ar -> PlanEntry {r} ip h -> Projection {r} ar
+projectPlan st shape e = case (statementOf st shape NoOffset e, adviceOf e) of
+  (Right s, Right a) => Projected {r} s a
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   (Left why, _) => ProjectionFailed why
   (_, Left why) => ProjectionFailed why

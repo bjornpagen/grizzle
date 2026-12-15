@@ -2,6 +2,7 @@ module Grizzle.Sql.PlPgSql
 
 import Data.List
 import Data.List1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -15,12 +16,15 @@ import Grizzle.Sql.Advice
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
 import public Grizzle.Sql.Ast
 import public Grizzle.Sql.Advice
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -28,6 +32,8 @@ import public Grizzle.Sql.Advice
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -38,6 +44,7 @@ import public Grizzle.Sql.Advice
 -- STRICT` gives exact cardinality One. Fixed by the printer, so no function can differ: SECURITY DEFINER, VOLATILE,
 -- the five settings of every grizzle function (search_path = pg_catalog, row_security = on, plan_cache_mode =
 -- force_generic_plan, pg_plan_advice.advice = '', grizzle_w.claims = ''), the claims set from the prologue's
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -59,6 +66,11 @@ import public Grizzle.Sql.Advice
 -- DEFERRABLE (Ddl.Object), so each is checked at its own statement's end, inside the call; the function sets no
 -- constraint mode, so a caller's own deferred constraints keep theirs (no SET CONSTRAINTS ALL).
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+-- grizzle_r.claims first, then the READ COMMITTED guard (SQLSTATE 25Z01). Every native constraint grizzle creates is NOT
+-- DEFERRABLE (Ddl.Object), so each is checked at its own statement's end, inside the call; the function sets no
+-- constraint mode, so a caller's own deferred constraints keep theirs (no SET CONSTRAINTS ALL).
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| An advisory lock's mode: `pg_advisory_xact_lock` or its `_shared` form.
 public export
@@ -74,6 +86,7 @@ record LockKey where
   constructor MkLockKey
   rank : Bits32
   mode : AdvisoryMode
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -83,6 +96,8 @@ record LockKey where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   keys : SelectStmt 0
 
 ||| The evidence an installation's functions and statements carry, both erased and both defined above this module: a
@@ -115,6 +130,7 @@ public export
 adviceOf : Advised ev b -> Advice
 adviceOf (Planned a _) = a
 adviceOf (Internal _) = noAdvice
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -122,12 +138,15 @@ adviceOf (Internal _) = noAdvice
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Where a body statement's rows go.
 public export
 data Capture : Type where
   ||| Run for its effect (a SELECT runs as PERFORM).
   NoCapture : Capture
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -139,10 +158,13 @@ data Capture : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| Each returned column `label` appended to its array `var`, the rows a data-changing statement returns (an insert's
   ||| added tuples): `WITH __c AS (<sql>) SELECT var || coalesce(array_agg(__c.label), '{}'), … INTO var, … FROM __c`, one
   ||| statement, so the arrays stand row for row.
   AppendColumns : (columns : List1 (SqlIdent, SqlIdent)) -> Capture
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -150,11 +172,14 @@ data Capture : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| `INTO STRICT vars`: exactly one row, else the call fails (P0002 / P0003), never a NULL variable.
   ExactlyInto : List1 SqlIdent -> Capture
   ||| The rows the statement affected (`GET DIAGNOSTICS var = ROW_COUNT` right after it, unwrapped).
   RowCountInto : (var : SqlIdent) -> Capture
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -185,6 +210,8 @@ data PlStmt : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Why a change by key refuses a submitted key: no stored row held it, or the call submitted it twice. Its statement
 ||| answers each refused key beside its reason's code (keyedFailureCode), and the call raises the reason's SQLSTATE.
 public export
@@ -323,6 +350,7 @@ data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
   PlLoop : (head : List1 (PlStmt ev ar)) -> (exit : LoopExit ar) -> (tail : List (PlStmt ev ar)) -> PlStmt ev ar
 
 ||| The lock statement every write and apply function has, with its erased proof. `ev.locks` is fixed by the pipeline
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -330,10 +358,13 @@ data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| to the installation's lock order (Analysis.Robust's InstallationLocks), indexed by the function's own path, so a
 ||| lock statement exists only for the keys the robustness proof ordered for that program, and this module does not
 ||| import the analysis. Its keys may be empty (a write the proof needs no lock for; the printer then prints nothing),
 ||| but never absent: a function cannot omit the locks its plan requires. Printed, under its advice (the lock keys'
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -384,6 +415,8 @@ record LockRead where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| queries may read tables): `FOR __lock IN SELECT __d.__id, __d.__x, count(*) OVER () AS __ns FROM (SELECT DISTINCT ON
 ||| (id) … ORDER BY id, x DESC) AS __d ORDER BY __d.__id LOOP IF __lock.__ns > current_setting('max_locks_per_transaction')::int4
 ||| - reserve THEN RAISE (GZ005) END IF; PERFORM pg_advisory_xact_lock[_shared](__lock.id); END LOOP`, `__lock` the
@@ -428,6 +461,7 @@ data PlResult : (0 ev : Evidence) -> (ar : Nat) -> Type where
   ||| `RETURN QUERY q; RETURN;`: a function RETURNS TABLE of `columns`, the query's select list in their order. The columns are
   ||| the function's OUT parameters, so no body statement names a column or a variable by one of their names unqualified.
   ReturnsTable : (columns : List1 ResultColumn) -> (q : SelectStmt ar) -> Advised ev (BodySelect q) -> PlResult ev ar
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -467,6 +501,8 @@ record FnBody (0 lockEv : DeclPath -> List LockKey -> Type) (path : DeclPath) wh
 public export
 data PatternShape = OneSource | EachSource
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A relation parameter's one array of its row type (ROW-ABI). The function is callable directly by its read role, so
 ||| the body checks it before any statement: one-dimensional, holding no NULL row and no row with a NULL column.
@@ -479,7 +515,10 @@ record RowsGuard where
 ||| pattern column (`column` of each row of its row array).
 public export
 data PatternShape = OneSource | EachSource SqlIdent
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A caller pattern, checked before any statement (after the relation parameters' guards, so a column's array holds no
 ||| NULL): a source beginning `***` (an ARE director) or `(?` (embedded options) would restate the options its mode
@@ -523,6 +562,7 @@ record FnBody (0 ev : Evidence) (path : DeclPath) (ar : Nat) where
   statements : List (PlStmt ev ar)
   checks : List (FnCheck ev ar)
   result : PlResult ev ar
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -530,6 +570,8 @@ record FnBody (0 ev : Evidence) (path : DeclPath) (ar : Nat) where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| What kind of generated function: a write's (`w_…`) or a load's apply (`a_…`).
 public export
@@ -542,6 +584,7 @@ record FnParam where
   name : SqlIdent
   type : SqlType
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -570,6 +613,8 @@ record FnSpec (0 lockEv : DeclPath -> List LockKey -> Type) where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| What a body's statement parameter `$k` is, in a function of `args` parameters: the function's own parameter (its
 ||| place among them, printed `$j`), or a local of its array type the body declares (`p_k`, its `$k`'s parameter name,
 ||| printed by that name) and a split read's fill sets before any statement reads it. A caller never sends a local.
@@ -610,6 +655,7 @@ fnColumns b = case fnReturns b of
 ||| Ddl.Print.
 public export
 record FnSpec (0 ev : Evidence) where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -617,10 +663,13 @@ record FnSpec (0 ev : Evidence) where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   constructor MkFnSpec
   kind : FnKind
   path : DeclPath
   name : QualIdent
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -637,6 +686,8 @@ lockKeysOf b = keys (lock b)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   {arity : Nat}
   params : Vect arity FnParam
   0 argsFit : (arity <= 100) = True
@@ -747,12 +798,15 @@ raiseSqlstate FenceRefused = SqlFenceRefused
 raiseSqlstate TransitionRefused = SqlTransitionRefused
 raiseSqlstate LargeObjectStored = SqlLargeObjectStored
 raiseSqlstate GateRefused = SqlGateRefused
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A stored relation's maintenance body: the function's own parameters' count (the reached keys' arrays, `$1` …
 ||| `$own`); its locals, the arrays a kernel's RETURNING appends its captured rows to (each `type[]` starting empty), its
@@ -767,7 +821,10 @@ record MaintainBody where
   arrays : List (SqlIdent, SqlType)
   statements : List1 (SqlBody (own + length arrays), Advice, Capture)
   hooks : List (QualIdent, List1 SqlIdent)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

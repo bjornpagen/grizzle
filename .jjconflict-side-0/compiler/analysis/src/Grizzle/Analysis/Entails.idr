@@ -32,6 +32,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Analysis.Cover
 import Grizzle.Check.Schema
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -47,6 +48,10 @@ import Grizzle.Logical.Tuple
 import Grizzle.Schema.Env
 import Grizzle.Logical.Tuple
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Schema.Env
+import Grizzle.Logical.Tuple
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Build
@@ -87,6 +92,7 @@ record DeclaredConstraint where
   constraintPath : DeclPath
   body : ConstraintBody
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -104,10 +110,15 @@ ice f = Internal (MkIce InAnalysisEntails f)
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InAnalysisEntails f)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InAnalysisEntails f)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 allColumns : Dependencies -> QualName -> Outcome (List Bits32)
 allColumns deps q = case lookupMap q deps.relations of
   Found rd => Done (upFrom 0 rd.columnNames)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -121,6 +132,9 @@ allColumns deps q = case lookupMap q deps.relations of
 =======
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     upFrom : Bits32 -> List String -> List Bits32
     upFrom _ [] = []
@@ -128,6 +142,7 @@ allColumns deps q = case lookupMap q deps.relations of
 
 positionsOf : Dependencies -> QualName -> List String -> Outcome (List Bits32)
 positionsOf deps q names = case lookupMap q deps.relations of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -140,10 +155,13 @@ positionsOf deps q names = case lookupMap q deps.relations of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
   Found rd => gatherAll (\n => case position 0 rd.columnNames n of
                                  Found p => Done p
                                  Missing => ice (Missed (LookupMember MColumn (SubjectRelation q)))) names
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -151,11 +169,14 @@ positionsOf deps q names = case lookupMap q deps.relations of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     position : Bits32 -> List String -> String -> Lookup Bits32
     position _ [] _ = Missing
     position i (m :: ms) n = if m == n then Found i else position (i + 1) ms n
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -184,6 +205,8 @@ declaredConstraints c deps = mapOutcome concat (gatherAll ofRelation (mapKeys de
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The constraints a checked schema declares, read from its catalogue, each relation's in its listing order: its keys
 ||| (the primary key first, at the relation's path, then each declared key at its constraint's), its outgoing native
 ||| inclusion dependencies (as the dependencies resolved them, by path), and its tuple constraints over all its columns
@@ -216,6 +239,7 @@ declaredConstraints c deps = concatMap ofRelation (declarations (envOf c) KRelat
           keyCs = map (\(path, cols) => MkDeclaredConstraint path (KeyConstraint q cols)) (declaredKeys r)
           incCs = map (\d => MkDeclaredConstraint d.incPath (InclusionConstraint d)) (filter (\d => d.incDep.from == q) deps.inclusions) in
       primary :: keyCs ++ incCs ++ map (\(d, _) => MkDeclaredConstraint (declPath (envOf c) d) (TupleConstraint q cs)) (tupleConstraints c r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -223,6 +247,8 @@ declaredConstraints c deps = concatMap ofRelation (declarations (envOf c) KRelat
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Effects
@@ -256,6 +282,7 @@ Derivations = List (QualName, List QualName)
 
 export
 derivationsOf : LogicalSet -> Derivations
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -269,11 +296,14 @@ derivationsOf s = map (\r => (relName r, readsOf (relDefinition r))) (derivedRel
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 derivationsOf s = map (\r => (relationName r, readsOf (relDefinition r))) (derivedRelations s)
   where
     readsOf : Definition h -> List QualName
     readsOf (Intensional q) = relationsRead q
     readsOf (Extensional _ _) = []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -281,6 +311,8 @@ derivationsOf s = map (\r => (relationName r, readsOf (relDefinition r))) (deriv
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 effectRel : Effect -> QualName
 effectRel (Inserts q) = q
@@ -291,6 +323,7 @@ relSet : List QualName -> TotalMap QualName ()
 relSet qs = mapFromList (map (\q => (q, ())) qs)
 
 ||| The relations a cascade deletes once `start` loses rows: every child of a deleted relation whose inclusion cascades,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -315,6 +348,8 @@ cascades incs start = mapKeys (go (S (length incs)) start (relSet start))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| transitively. A round fires every pending cascading inclusion whose parent is deleted, deleting its child, and drops
 ||| it from the pending ones; a round that fires none is the fixpoint. Every round before it fires at least one, so the
 ||| cascading inclusions' count of rounds reaches it whatever `start` holds.
@@ -329,6 +364,7 @@ cascades incs start = mapKeys (rounds (length cascading) cascading (relSet start
     rounds (S k) pending deleted = case partition (\d => memberMap d.incDep.to deleted) pending of
       ([], _) => deleted
       (fired, rest) => rounds k rest (foldl (\m, d => insertMap d.incDep.from () m) deleted fired)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -336,6 +372,8 @@ cascades incs start = mapKeys (rounds (length cascading) cascading (relSet start
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The derived relations a change to `changed` reaches, transitively.
 derivedReached : Derivations -> List QualName -> List QualName
@@ -369,6 +407,7 @@ effectsOf deps ds w sites =
     siteEffects : WriteSite -> Outcome (List Effect)
     siteEffects (InsertSite q) = Done [Inserts q]
     siteEffects (InsertOrSelectSite q _) = Done [Inserts q]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -386,6 +425,10 @@ effectsOf deps ds w sites =
     siteEffects (PutSite q _ set) = mapOutcome (\cs => [Inserts q, Updates q cs]) (positionsOf deps q (map attrNameText set))
     siteEffects (UpdateSite q set _) = mapOutcome (\cs => [Updates q cs]) (positionsOf deps q (map attrNameText set))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    siteEffects (PutSite q _ set) = mapOutcome (\cs => [Inserts q, Updates q cs]) (positionsOf deps q (map attrNameText set))
+    siteEffects (UpdateSite q set _) = mapOutcome (\cs => [Updates q cs]) (positionsOf deps q (map attrNameText set))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     siteEffects (DeleteSite q _) = Done [Deletes q]
 
     derivedEffects : QualName -> Outcome (List Effect)
@@ -491,6 +534,7 @@ eliminate deps cs = go (premisesFor StatementEnd incs) (premisesFor TransactionE
         if not (restricts d.incAction) then go st tx rest acc else
           let st' = dropPremise d.incPath st
               tx' = dropPremise d.incPath tx
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -508,6 +552,8 @@ eliminate deps cs = go (premisesFor StatementEnd incs) (premisesFor TransactionE
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
            in case d.incBoundary of
                 StatementEnd => case implies st' d.incDep of
                   Proved prf => go st' tx' rest (ByImplication c.constraintPath StatementEnd (implicationPath prf) :: acc)
@@ -517,6 +563,7 @@ eliminate deps cs = go (premisesFor StatementEnd incs) (premisesFor TransactionE
                   Proved prf => go st' tx' rest (ByImplication c.constraintPath TransactionEnd (implicationPath prf) :: acc)
                   NotProved => go st tx rest acc
                   Malformed i => Internal i
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -524,6 +571,8 @@ eliminate deps cs = go (premisesFor StatementEnd incs) (premisesFor TransactionE
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       _ => go st tx rest acc
 
 ||| The eliminations, checked: built only by `checkEliminations`.
@@ -550,6 +599,7 @@ checkEliminations cs es =
       goneSet = mapFromList (map (\p => (p, ())) gone)
       allIncs = concatMap (\c => case c.body of { InclusionConstraint d => [d]; _ => [] }) cs
       enforced = filter (\d => not (memberMap d.incPath goneSet)) allIncs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -563,6 +613,9 @@ checkEliminations cs es =
 =======
    in if mapSize goneSet /= length gone then ice (TwoWhereOne TwiceElimination WholeInstallation)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+   in if mapSize goneSet /= length gone then ice (TwoWhereOne TwiceElimination WholeInstallation)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         else mapOutcome (\_ => MkCheckedEliminations gone)
                (back allIncs goneSet (MkLive (liveAt StatementEnd enforced) (liveAt TransactionEnd enforced)) (reverse es))
   where
@@ -589,6 +642,7 @@ checkEliminations cs es =
         (Found (KeyConstraint rel k), Found (KeyConstraint rel' k2)) =>
           if rel == rel' && neToList k2 == neToList k' && strictSubset (neToList k') (neToList k)
              && not (isPrimaryKey path) && not (referenced allIncs rel (neToList k)) && not (memberMap smaller goneSet)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -606,6 +660,8 @@ checkEliminations cs es =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             then Done live else ice (Rejected (EliminationRefused MKey) (SubjectDecl path))
         _ => ice (Rejected (EliminationUndeclared MKey) (SubjectDecl path))
     one _ _ live (ByImplication path b hops) =
@@ -615,6 +671,7 @@ checkEliminations cs es =
              && replays live b d.incDep hops
             then Done (admit d live) else ice (Rejected (EliminationRefused MInclusion) (SubjectDecl path))
         _ => ice (Rejected (EliminationUndeclared MInclusion) (SubjectDecl path))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -622,6 +679,8 @@ checkEliminations cs es =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
     back : List Inclusion -> TotalMap DeclPath () -> Live -> List Elimination -> Outcome ()
     back _ _ _ [] = Done ()
@@ -669,6 +728,7 @@ export
 entailConstraints : CheckedSchema -> LogicalSet -> Outcome ConstraintPlans
 entailConstraints c logical =
   andThen (dependenciesOf c) (\deps =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -687,6 +747,10 @@ entailConstraints c logical =
   andThen (gatherAll (\w => effectsOf deps (derivationsOf logical) (path w) (writeSites w)) (writePrograms logical)) (\ws =>
     constraintPlans deps (declaredConstraints c deps) ws))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  andThen (gatherAll (\w => effectsOf deps (derivationsOf logical) (path w) (writeSites w)) (writePrograms logical)) (\ws =>
+    constraintPlans deps (declaredConstraints c deps) ws))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The decision for one write and one constraint. A pair the plans do not hold is no write program's or no declared
 ||| constraint's, and nothing was proved for it: `Checked`.

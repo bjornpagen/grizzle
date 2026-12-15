@@ -17,17 +17,23 @@ import Grizzle.Logical.Rel
 -- No user type: the empty roster.
 
 hText : Heading EmptyRoster
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 hText = MkHeading [MkAttribute (Authored (identNameLit "t")) TyText] Refl
 
 refText : RelRef BuiltinUnwritable.hText
 refText = MkRelRef (MkQualName (MkSchemaName "S") (userNameLit "Texts")) hText (MkNonEmpty (MkNonEmpty 0 []) []) []
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 hText = MkHeading [MkAttribute (Authored (userNameLit "t")) TyText] Refl
 
 refText : RelRef BuiltinUnwritable.hText
 refText = MkRelRef (MkQualName (MkSchemaName "S") "Texts") hText (MkNonEmpty (MkNonEmpty 0 []) []) []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The first atom's text, read over the rows after it.
 textOfAtom : Expr {r = EmptyRoster} [BuiltinUnwritable.hText] TyText

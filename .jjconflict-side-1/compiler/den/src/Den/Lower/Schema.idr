@@ -2,6 +2,7 @@
 ||| attempt of a task is one claim, ended at most once, and a task has at most one result, by keys, not by care:
 |||
 |||   <P>Root(root, kind, at)                     key (root)                insert-only: a root is never forgotten
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 |||   <P>Task(root, task, kind, due)              key (root, task)          in DenRoot
@@ -29,6 +30,8 @@
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 |||   <P>Task(root, task, kind, due)              key (root, task)          in <P>RootLock
 |||   <P>Claim(root, task, attempt, holder, at, until) key (root, task, attempt) in <P>RootLock: holder names its caller
 |||   <P>AttemptEnd(root, task, attempt, how, at) key (root, task, attempt) in <P>RootLock: an attempt ends once
@@ -44,10 +47,13 @@
 |||                                               root) or a group's (spawned in its parent); finish =
 |||                                               framedSha256(group, kind), computed in the row: its finish task
 |||   <P>Member(root, task, group)                key (root, task)          in <P>RootLock: the group a task was spawned in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 |||   <P>Pending(root, group)                     key (every attribute)     derived: a group with a member of no result,
 |||                                               or a child group whose finish has no result
 |||   <P>ReadyFirst(root, task, kind, due)    key (root, task)          derived: a task never claimed, of no result
@@ -67,6 +73,7 @@
 ||| attempt has at most one Requeue, its key). The retry ladder reads the task's spent ends (Spent), never a counter.
 ||| A result is an end whose `how` is its outcome (ResultOfEnd), a requeue an end that is not a result
 ||| (RequeueOfEnd), and a claim other than the first is the attempt a requeue queued (ClaimAfterEnd), so a commit concurrent with a
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -85,16 +92,21 @@ import Grizzle.Refusal
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| lapse of the same attempt never both end it: every relation of a root's graph leads its key with the root, under
 ||| the flow's lock group <P>RootLock, so every program of one root serializes on its lock and decides on what committed
 ||| before (the later end reads the earlier one back, `ended`).
 module Den.Lower.Schema
 
 import Data.List
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Desc.Ast
@@ -102,6 +114,7 @@ import Grizzle.Json
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Logical.Arm
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -109,6 +122,8 @@ import Grizzle.Logical.Arm
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Den.Flow
 import Den.Check
 import Den.Lower.Names
@@ -117,6 +132,7 @@ import Den.Lower.Names
 
 -- What a raised constraint means ----------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -128,12 +144,15 @@ data Conflict = AlreadyClaimed | AlreadyEnded | AlreadyResulted
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A conflict a program expects under concurrency is one of den's arms (Logical.Write's DenArm, the one vocabulary the
 -- checker names den's programs' arms by): answered on its success channel, never a refusal.
 
 ||| The success arm a program answers a conflict on, as the description spells it.
 public export
 conflictName : DenArm -> Name
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 conflictName AlreadyClaimed = MkName "alreadyClaimed" Refl
@@ -144,6 +163,8 @@ conflictName SeatTaken = MkName "seatTaken" Refl
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 conflictName ResourceBusy = MkName "resourceBusy" Refl
 
 export
@@ -154,6 +175,7 @@ conflictWordsDistinct = Refl
 export
 conflictNamesRead : map (\c => (Schema.conflictName c).text) Arm.denArms = map (\c => (denArmName c).userNameText) Arm.denArms
 conflictNamesRead = Refl
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -225,6 +247,8 @@ conflictTable = MkNonEmpty (Named CClaimOnce, AlreadyClaimed)
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Where an expected conflict is raised: a named key, its unique violation rolling the call back whole. Never "every
 ||| constraint of a relation": a constraint not listed here is a refusal.
@@ -236,16 +260,20 @@ data ConflictSite = Named DenConstraint
 public export
 conflictTable : NonEmpty (ConflictSite, DenArm)
 conflictTable = MkNonEmpty (Named CHoldTurn, ResourceBusy) []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The conflict the table lists for a named constraint.
 public export
 namedConflict : DenConstraint -> List (ConflictSite, DenArm) -> Lookup DenArm
 namedConflict _ [] = Missing
 namedConflict c ((Named d, x) :: rest) = if constraintWord c == constraintWord d then Found x else namedConflict c rest
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 namedConflict c ((PrimaryKeyOf _, _) :: rest) = namedConflict c rest
@@ -253,6 +281,8 @@ namedConflict c ((PrimaryKeyOf _, _) :: rest) = namedConflict c rest
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 listed : Lookup a -> Bool
@@ -347,6 +377,7 @@ howName (Requeued r) = requeueName r
 export
 howWordsDistinct : Names.distinctWords (map (\h => (Schema.howName h).text) (neToList Schema.hows)) = True
 howWordsDistinct = Refl
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -354,12 +385,15 @@ howWordsDistinct = Refl
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A handle of `How` as a literal of the type `how` holds.
 export
 howValue : FlowNames -> How -> ValueDesc
 howValue ns h = ValueTyped (TypeEnum (ns.enumeration EHow) SubsetEvery) (howName h).text
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -383,6 +417,8 @@ inRoot n k as = MkRelation n k (DefinitionBase (WriteMutable rootLockGroup) as)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A timestamp `ms` milliseconds after `t` (plusMillis takes its milliseconds as an int8; den's delays are naturals,
 ||| each read as an int8, which every natural is).
 export
@@ -640,6 +676,7 @@ composed s n k w h fs =
 ||| is probed only for arrivals, locking nothing. Lease alone is mutable in the group: the live claims, a row deleted
 ||| by the end of its attempt.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 inRoot : WriteModeDesc
@@ -652,6 +689,10 @@ inRoot ns = WriteInsertOnly (ClockUnderGroup ns.rootLock)
 inRoot : FlowNames -> WriteModeDesc
 inRoot ns = WriteInsertOnly (ClockUnderGroup ns.rootLock)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+inRoot : FlowNames -> WriteModeDesc
+inRoot ns = WriteInsertOnly (ClockUnderGroup ns.rootLock)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The kinds of den's enumerations of kinds: a task kind (each finish's among them), a root kind, a group kind.
 public export
@@ -674,6 +715,7 @@ kindValue : FlowNames -> KindEnum -> Name -> ExprDesc
 kindValue ns e k = ExprLiteral (kindHandle ns e k)
 
 -- Declarations ---------------------------------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -681,10 +723,13 @@ kindValue ns e k = ExprLiteral (kindHandle ns e k)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Every kind a claim names: each task kind, then each group's and each root's finish.
 taskKinds : Flow -> NonEmpty Name
 taskKinds f =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -696,6 +741,8 @@ taskKinds f =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let MkNonEmpty r rs = rootsOf f.sigs in
   MkNonEmpty r.finish.kind
     (map (\x => x.finish.kind) rs ++ map (\g => g.finish.kind) (groupList f.sigs) ++ map (\t => t.name) (taskList f.sigs))
@@ -711,6 +758,7 @@ pauseTargets : Flow -> NonEmpty Name
 pauseTargets f = let MkNonEmpty r rs = rootsOf f.sigs in case map (.name) f.resources ++ f.pauseHandles of
   [] => MkNonEmpty r.name (map (.name) rs)
   (t :: ts) => MkNonEmpty t (ts ++ r.name :: map (.name) rs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -718,10 +766,13 @@ pauseTargets f = let MkNonEmpty r rs = rootsOf f.sigs in case map (.name) f.reso
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 enumerations : FlowNames -> Flow -> List EnumerationDesc
 enumerations ns f =
   [ MkEnumeration (ns.enumeration ETaskKind) (ValuesUnordered (taskKinds f))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -784,6 +835,8 @@ constraints ns =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   , MkEnumeration (ns.enumeration ERootKind) (ValuesUnordered (neMap (.name) (rootsOf f.sigs)))
   , MkEnumeration (ns.enumeration EHow) (ValuesUnordered (neMap howName hows))
   , MkEnumeration (ns.enumeration EAdmission) (ValuesUnordered (neMap admissionName admissions))
@@ -826,6 +879,7 @@ relations ns =
       sha : {0 s : RelShape} -> ColSpec s
       sha = Caller sha256 in
   [ base ns RRoot rootKey (WriteInsertOnly ClockOwnRows) (MkHeading sha (enum ERootKind :+ Stamped :+ HNil))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   , base ns RTask taskKey inRoot (MkHeading sha (sha :+ enum ETaskKind :+ Caller timestamp :+ HNil))
@@ -841,6 +895,8 @@ relations ns =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   , base ns RTask taskKey (inRoot ns) (MkHeading sha (sha :+ enum ETaskKind :+ Caller timestamp :+ HNil))
   , base ns RClaim attemptKey (inRoot ns) (MkHeading sha (sha :+ sha :+ sha :+ Stamped :+ Caller timestamp :+ HNil))
   , base ns RAttemptEnd attemptKey (inRoot ns) (MkHeading sha (sha :+ sha :+ enum EHow :+ Stamped :+ HNil))
@@ -851,10 +907,13 @@ relations ns =
   , base ns RGroup (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) (inRoot ns)
       (MkHeading sha (sha :+ enum EGroupKind :+ sha :+ FramedOf (MkNonEmpty (MkCol ColGroup) [MkCol ColKind]) [] :+ HNil))
   , base ns RMember taskKey (inRoot ns) (MkHeading sha (sha :+ sha :+ HNil))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   , derived ns RPending (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) (MkHeading sha256 (sha256 :+ HNil))
       (MkNonEmpty
         (rule [MkAtom (SourceRelation (ns.relation RMember)) []]
@@ -901,6 +960,7 @@ constraints : FlowNames -> List ConstraintDesc
 constraints ns =
   let c = \k, rule => MkConstraint (ns.constraint k) Hidden rule in
   [ c CTaskOfRoot (RuleInclusion (side ns RTask rootKey whole) (side ns RRoot rootKey whole))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   , c CClaimOnce (RuleKey (side ns RClaim attemptKey whole))
@@ -908,6 +968,8 @@ constraints ns =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   , c CClaimOfTask (RuleInclusion (side ns RClaim taskKey whole) (side ns RTask taskKey whole))
   , c CClaimAfterEnd (RuleInclusion
       (side ns RClaim attemptKey (\r => [ExprCompare CompareNe (cell r ColAttempt) (firstAttempt (cell r ColRoot) (cell r ColTask))]))
@@ -915,6 +977,7 @@ constraints ns =
   , c CClaimLease (tupleOn (Fixed RClaim) (ns.relation RClaim) (\r => ExprAnd (MkNonEmpty
       (ExprCompare CompareGt (cell r ColUntil) (cell r ColAt))
       [ExprCompare CompareLe (cell r ColUntil) (plusMillis (cell r ColAt) longestLease)])))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   , c CLeaseOnce (RuleKey (side ns RLease attemptKey whole))
@@ -922,6 +985,8 @@ constraints ns =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   , c CRequeueKind (RuleInclusion (side ns RRequeue (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColKind]) whole)
       (side ns RTask (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColKind]) whole))
   , c CLeaseOfClaim (RuleInclusion (side ns RLease leaseClaim whole) (side ns RClaim leaseClaim whole))
@@ -978,6 +1043,7 @@ turnAfter t = ExprCompute FnAdd [t, literalInt8 1]
 
 ||| A seat is a chain of turns, by keys (an exclusive root kind holds at most one live root per seat):
 |||
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 |||   <P>Seat(root, kind, seat, turn, at)      key (root); (kind, seat, turn) SeatTurn, the expected conflict SeatTaken
@@ -987,6 +1053,9 @@ turnAfter t = ExprCompute FnAdd [t, literalInt8 1]
 =======
 |||   <P>Seat(root, kind, seat, turn, at)      key (root); (kind, seat, turn) SeatTurn, never met: admissions serialize
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+|||   <P>Seat(root, kind, seat, turn, at)      key (root); (kind, seat, turn) SeatTurn, never met: admissions serialize
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 |||                                            of two admissions taking one turn; a turn past the first only after the
 |||                                            turn before it was released (SeatAfterRelease)
 |||   <P>SeatRelease(kind, seat, turn, next)   key (kind, seat, turn); a turn held (ReleaseOfSeat), released once, in
@@ -1199,6 +1268,7 @@ holdRelations ns f =
   [ MkRelation (ns.relation RSlot) (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (colName ColResource) [colName ColSlot]))
       (MkNonEmpty (MkAttribute (colName ColResource) resourceTy) [MkAttribute (colName ColSlot) turnType])
       (RelValues (MkNonEmpty (MkAttribute (colName ColResource) resourceTy) [MkAttribute (colName ColSlot) turnType]) Refl slots) [])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   , base ns RHold (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColAttempt, MkCol ColResource]) (WriteInsertOnly (ClockUnderGroup rootLockGroup))
@@ -1208,6 +1278,9 @@ holdRelations ns f =
 =======
   , base ns RHold (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColAttempt, MkCol ColResource]) (WriteInsertOnly (ClockUnderGroup ns.rootLock))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  , base ns RHold (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColAttempt, MkCol ColResource]) (WriteInsertOnly (ClockUnderGroup ns.rootLock))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       (MkHeading sha (sha :+ sha :+ resource :+ Caller turnType :+ Caller turnType :+ Stamped :+ HNil))
   , base ns RHoldRelease (MkNonEmpty (MkCol ColResource) [MkCol ColSlot, MkCol ColTurn]) (WriteInsertOnly ClockOwnRows)
       (MkHeading resource (Caller turnType :+ Caller turnType :+ Caller turnType :+ HNil))
@@ -1272,6 +1345,7 @@ firstFreeQuery ns =
   MkQuery (ns.relation RFirstFree) Many [MkParam (colName ColResource) (ParamScalar (TypeEnum (ns.enumeration EResource) SubsetEvery))]
     (RelTake (RelOrder (RelRules (MkNonEmpty first [again])) (MkNonEmpty (MkOrdering (colName ColSlot) Ascending) [])) (CountLiteral (MkSafeInt 1 Refl)))
     [] [] PremiseNone
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1279,10 +1353,13 @@ firstFreeQuery ns =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The module ----------------------------------------------------------------------------------------------------------
 
 ||| A flow's attempts as declarations, indexed by the flow they lower. Its constructor is private: only
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1299,6 +1376,10 @@ firstFreeQuery ns =
 ||| `lowerAttempts` makes one, from a checked flow, so a module of one flow is never passed for another. Its expected
 ||| conflicts are `conflictTable`, the one table.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| `lowerAttempts` makes one, from a checked flow, so a module of one flow is never passed for another. Its expected
+||| conflicts are `conflictTable`, the one table.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 record DenModule (f : Flow) where
   constructor MkDenModule
@@ -1306,6 +1387,7 @@ record DenModule (f : Flow) where
   enumerations : List EnumerationDesc
   relations    : List RelationDesc
   constraints  : List ConstraintDesc
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1334,6 +1416,8 @@ lowerAttempts at c = mintNames at c.flow.stem `andThen` \ns => mintComposed at c
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   lockGroups   : List LockGroupDesc
 
 ||| The flow's lock group of its roots' graphs, `<stem>RootLock`, declared with the flow's relations: keyed by the root,
@@ -1379,10 +1463,13 @@ lowerAttempts at c w = mintNames at c.flow.stem `andThen` \ns => mintComposed at
   Done (MkDenModule ns (enumerations ns c.flow ++ wEnums) (relations ns ++ seated (seatRelations ns) ++ pauseRelations ns lock c.flow ++ bounded (holdRelations ns c.flow) ++ wRels)
     (constraints ns ++ seated (seatConstraints ns) ++ pauseConstraints ns ++ bounded (holdConstraints ns))
     ([rootLockGroupDesc ns, MkLockGroup lock (MkNonEmpty (MkAttribute (colName ColTarget) (TypeEnum (ns.enumeration EPauseTarget) SubsetEvery)) []) FirstInsertAny LockingKeyed RetentionKept] ++ wLocks))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     bounded : List a -> List a
     bounded xs = case boundingOf c.flow of
@@ -1392,6 +1479,7 @@ lowerAttempts at c w = mintNames at c.flow.stem `andThen` \ns => mintComposed at
     seated xs = case seatingOf c.flow of
       Unseated => []
       Seated => xs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1399,6 +1487,8 @@ lowerAttempts at c w = mintNames at c.flow.stem `andThen` \ns => mintComposed at
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 moduleNames : DenModule f -> FlowNames
@@ -1416,6 +1506,7 @@ export
 moduleConstraints : DenModule f -> List ConstraintDesc
 moduleConstraints = (.constraints)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1435,6 +1526,9 @@ rootLockGroupDesc = MkLockGroup rootLockGroup (MkNonEmpty (MkAttribute aRoot sha
 =======
 ||| The flow's own lock groups: its roots' graphs' (`<stem>RootLock`) and its pause targets'.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| The flow's own lock groups: its roots' graphs' (`<stem>RootLock`) and its pause targets'.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 moduleLockGroups : DenModule f -> List LockGroupDesc
 moduleLockGroups = (.lockGroups)
@@ -1446,6 +1540,7 @@ expected : FlowNames -> (c : DenConstraint) -> {auto 0 ok : listed (namedConflic
         -> ExpectedDesc
 expected ns c {ok} = MkExpected (ns.constraint c) (conflictName (found (namedConflict c (neToList Schema.conflictTable)) ok))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| The installation's one lock group of root graphs, declared in each schema layer that holds a flow: keyed by the
@@ -1459,3 +1554,5 @@ rootLockGroupDesc = MkLockGroup rootLockGroup (MkNonEmpty (MkAttribute (colName 
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

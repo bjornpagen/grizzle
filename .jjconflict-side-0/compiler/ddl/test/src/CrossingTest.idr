@@ -99,6 +99,7 @@ malformed =
                                            n == "History" || s == "qti_history"] ++
   [source [JString "History"] "qti_history" [], source [l] "qti_history" [("placement", old)]]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 -- A v1 relation of one key column `id` beside one column Next does not declare (`__pred_id`), of the given generation,
 -- held against Next's relation of `id` alone: a generated column is skipped (its data the row's other columns
@@ -116,6 +117,8 @@ undeclared gen = case (readCatalogName "t", readCatalogName "s", readCatalogName
 
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 main : IO ()
 main = do
   let badSpell = filter (\(n, want) => v1Spelled n /= want) spellings
@@ -124,6 +127,7 @@ main = do
                         t <- ["History", "Archive", "qti_history", "qti_archive", "__grizzle_qti", "fresh"]]
       badPairs = filter (not . uncurry namespaces) pairs
       accepted = filter (either (const False) (const True) . readSource) malformed
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       generation = (undeclared V1Generated, undeclared V1Plain)
   case (badSpell, badDecl, badPairs, accepted, generation) of
@@ -134,13 +138,21 @@ main = do
     ([], [], [], []) => putStrLn ("crossing: " ++ show (length spellings) ++ " spellings, " ++ show (length declared) ++ " formats, "
                                    ++ show (length pairs) ++ " namespaces, " ++ show (length malformed) ++ " malformed sources")
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  case (badSpell, badDecl, badPairs, accepted) of
+    ([], [], [], []) => putStrLn ("crossing: " ++ show (length spellings) ++ " spellings, " ++ show (length declared) ++ " formats, "
+                                   ++ show (length pairs) ++ " namespaces, " ++ show (length malformed) ++ " malformed sources")
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     _ => do
       traverse_ (\(n, want) => putStrLn ("v1Spelled " ++ n ++ " = " ++ v1Spelled n ++ ", not " ++ want)) badSpell
       traverse_ (\(f, _) => putStrLn ("readFormat " ++ printJson f ++ " decided wrong")) badDecl
       traverse_ (\p => putStrLn ("incorrect placement or conflict for " ++ show p)) badPairs
       traverse_ (\s => putStrLn ("read malformed source " ++ printJson s)) accepted
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       putStrLn ("undeclared v1 columns (generated carried past, plain refused): " ++ show (map (const ()) (fst generation)) ++ " " ++ show (map (const ()) (snd generation)))
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       exitFailure

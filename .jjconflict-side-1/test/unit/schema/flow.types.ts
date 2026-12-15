@@ -189,7 +189,11 @@ export const Read = den.task("FlowRead", {
 	uses: [],
 	retry: den.untilSettled,
 	waits: den.once,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(stamp, (p) => [den.millis(p.at)])
+=======
+	commit: den.commitsThrough(stamp, (p) => [den.millis(p.at)], {})
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 })
 
 export const readWrongParam = den.task("FlowRead", {
@@ -270,7 +274,11 @@ export const clockOfText = den.task("FlowRead", {
 	retry: den.untilSettled,
 	waits: den.once,
 	// @ts-expect-error bug B38 (control Read): a commit binding a parameter that is no timestamp to the clock
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(stamp, (p) => [den.millis(p.code)])
+=======
+	commit: den.commitsThrough(stamp, (p) => [den.millis(p.code)], {})
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 })
 
 const Ping = den.task("FlowPing", {
@@ -434,6 +442,7 @@ const other = g.updateProgram(
 	() => []
 )
 /** A commit binding its own program's timestamp parameter: the control of the foreign clock case. */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 export const ownClock = den.commitsThrough(stamp, (p) => [den.millis(p.at)])
 
 export const foreignClock = () => {
@@ -445,6 +454,26 @@ export const foreignClock = () => {
 	return den.commitsThrough(stamp, () =>
 		// @ts-expect-error bug B02 (control ownClock): a commit binding another program's parameter to the clock
 		Arr.map(elsewhere, (p) => den.millis(p))
+=======
+export const ownClock = den.commitsThrough(stamp, (p) => [den.millis(p.at)], {})
+
+export const foreignClock = () => {
+	const elsewhere: Array<den.ClockParam<"when">> = []
+	den.commitsThrough(
+		other,
+		(p) => {
+			elsewhere.push(p.when)
+			return []
+		},
+		{}
+	)
+	return den.commitsThrough(
+		stamp,
+		() =>
+			// @ts-expect-error bug B02 (control ownClock): a commit binding another program's parameter to the clock
+			Arr.map(elsewhere, (p) => den.millis(p)),
+		{}
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	)
 }
 

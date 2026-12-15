@@ -1,3 +1,4 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| An author's name, the one naming rule [A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)* (UserName, every declaration's), and
 ||| an identifier PostgreSQL holds, an author's name within 63 bytes (IdentName, a UserName and its erased bound). Each
@@ -9,6 +10,11 @@
 ||| its rule's proof at quantity 0, so a text that breaks the rule is no UserName: minted from data only by `userName`,
 ||| from a literal by `fromString` (the proof decided by the type checker on the literal).
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| An author's name, the one naming rule: [A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+)*, at most 63 bytes. A UserName carries
+||| its rule's proof at quantity 0, so a text that breaks the rule is no UserName: minted from data only by `userName`,
+||| from a literal by `fromString` (the proof decided by the type checker on the literal).
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 module Grizzle.UserName
 
 import Decidable.Equality
@@ -71,6 +77,7 @@ nameRule s = case unpack s of
       Found b => BreaksNameRule (NameBadChar b)
       Missing => if underscoreMisplaced (c :: cs) then BreaksNameRule NameUnderscoreMisplaced else FollowsNameRule
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| Whether a rule check passed.
 public export
@@ -82,6 +89,8 @@ followsNameRule (BreaksNameRule _) = False
 ||| declaration of every kind; it has no byte bound, since a query's or an update program's name is no PostgreSQL
 ||| identifier (each is spelled content-addressed). A name PostgreSQL holds is an IdentName.
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Why a text is no author's name PostgreSQL holds, or none.
 public export
 userNameFault : String -> Lookup NameFault
@@ -96,11 +105,15 @@ isUserName : String -> Bool
 isUserName s = isMissing (userNameFault s)
 
 ||| An author's name PostgreSQL holds: its text and, erased, the proof that the text follows the rule.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record UserName where
   constructor MkUserName
   userNameText : String
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   0 followsRule : followsNameRule (nameRule userNameText) = True
 
@@ -169,6 +182,8 @@ IsIdent : IdentNameCheck -> Type
 IsIdent (IsIdentName _) = ()
 IsIdent (NotIdentName _) = Void
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   0 followsRule : isUserName userNameText = True
 
 public export
@@ -180,7 +195,10 @@ userName : String -> UserNameCheck
 userName s with (userNameFault s) proof p
   userName s | Found f = NotUserName s f
   userName s | Missing = IsUserName (MkUserName s (cong isMissing p))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Any two proofs that a Bool is True are one.
 0 proofsAgree : (p, q : b = True) -> p = q
@@ -205,6 +223,7 @@ public export
 Ord UserName where
   compare a b = compare a.userNameText b.userNameText
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 export
 DecEq IdentName where
@@ -252,9 +271,14 @@ textUserNameOk (MkUserName t p) = go (followsNameRule (nameRule t)) Refl p
     go True q p = rewrite proofsAgree q p in Refl
     go False q p = absurd (trans (sym q) p)
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A literal author's name, named: `userNameLit "created_at"`, its rule decided by the type checker on the literal.
 ||| (Grizzle.UserName.Literal reads a bare literal as one, where a module holds no other ambiguous literal.)
 public export
 userNameLit : (s : String) -> {auto 0 ok : isUserName s = True} -> UserName
 userNameLit s = MkUserName s ok
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

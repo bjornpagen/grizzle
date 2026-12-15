@@ -14,6 +14,7 @@ import { type Chain, corpus, describe, type Entry } from "#oracle/corpus.ts"
 import { clusterName, holdCluster } from "#oracle/databases.ts"
 import { EntryAwaiting, OracleError, RunBroken, UsageRefused } from "#oracle/errors.ts"
 import { type Home, runOf } from "#oracle/home.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -26,6 +27,9 @@ import { prepareImported } from "#oracle/import/candidate.ts"
 =======
 import { prepareImported } from "#oracle/import/candidate.ts"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { prepareImported } from "#oracle/import/candidate.ts"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { auditDriver, auditSection, importConfig } from "#oracle/import/run.ts"
 import { isObject, parseJson } from "#oracle/json.ts"
 import {
@@ -150,6 +154,7 @@ const prepareBoth = Effect.fn("prepareBoth")(function* (
 	const fs = yield* FileSystem.FileSystem
 	yield* fs.makeDirectory(run, { recursive: true })
 	const { reference, candidate } = sides
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -158,11 +163,14 @@ const prepareBoth = Effect.fn("prepareBoth")(function* (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	if (candidate.cli === "v2") {
 		const r = yield* prepareEntry(home, run, reference, entry, reference.checkout)
 		const c = yield* prepareImported(run, candidate, r)
 		return { reference, candidate, r, c }
 	}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -170,6 +178,8 @@ const prepareBoth = Effect.fn("prepareBoth")(function* (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const [r, c] = yield* Effect.all(
 		[
 			prepareEntry(home, run, reference, entry, reference.checkout),
@@ -335,6 +345,7 @@ const tier2Chain = Effect.fn("tier2Chain")(function* (
 	)
 	const last = Arr.lastNonEmpty(source.links)
 	const candidateRun = `${run}/candidate-link`
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -352,6 +363,8 @@ const tier2Chain = Effect.fn("tier2Chain")(function* (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const lastConfigs = Option.getOrElse(Arr.last(prepared), (): ReadonlyArray<Link> => [])
 	const candidateConfigs =
 		sides.candidate.cli === "v2"
@@ -368,6 +381,7 @@ const tier2Chain = Effect.fn("tier2Chain")(function* (
 					scripts
 				)
 	const claims = yield* claimsOf(entry)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -375,6 +389,8 @@ const tier2Chain = Effect.fn("tier2Chain")(function* (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const audits: Array<string> = []
 	const configs = yield* Effect.forEach(lastConfigs, (lastLink, index) =>
 		Effect.scoped(
@@ -605,6 +621,7 @@ const importAudit = Effect.fn("importAudit")(function* (
 	yield* fs.makeDirectory(run, { recursive: true })
 	const driver = yield* auditDriver(home, sides.candidate)
 	const configs = yield* prepareEntry(home, run, sides.reference, entry, sides.reference.checkout)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -621,6 +638,10 @@ const importAudit = Effect.fn("importAudit")(function* (
 	const perConfig = yield* Effect.forEach(configs, (config) => importConfig(run, config, driver))
 	const audits = Arr.flatten(perConfig)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	const perConfig = yield* Effect.forEach(configs, (config) => importConfig(run, config, driver))
+	const audits = Arr.flatten(perConfig)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const lines = [
 		`import ${entry.name}: reference ${sides.reference.commit}, engine ${sides.candidate.commit}`,
 		...Arr.flatMap(audits, auditSection),

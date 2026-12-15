@@ -22,11 +22,15 @@ import Grizzle.Encoding.Sha256
 
 ||| A text of the format refined by a check: an integer's digits, a decimal's, a path from the project root.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 data RefinedText = IntegerDigits | DecimalDigits | ProjectPathText | DigestHexText | SeparatorText | NulFreeText | WordingText
 =======
 data RefinedText = IntegerDigits | DecimalDigits | ProjectPathText | DigestHexText | SeparatorText
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+data RefinedText = IntegerDigits | DecimalDigits | ProjectPathText | DigestHexText | SeparatorText
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Why a node is no node of its spec. Every fault is the writer's bug, never the author's (the author's mistakes are
 ||| refused by the checker, at their span).
@@ -52,11 +56,14 @@ data WireFault : Type where
   Malformed : RefinedText -> WireFault
   ||| A pattern's flags other than `["u"]` or `["s","u"]`.
   InvalidPatternFlags : WireFault
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   ||| A pattern's source grizzle's regex grammar refuses: its first construct outside it.
   NotPatternSource : PatternFault -> WireFault
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| An array that holds at least one element, empty.
   EmptyNonEmpty : WireFault
   ||| A set's element not after the one before it in canonical order.
@@ -110,12 +117,15 @@ data Refined : Type -> Type where
   AProjectPath : Refined ProjectPath
   ADigest : Refined Digest
   ASeparator : Refined Separator
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   APgText : Refined PgText
   AWording : Refined Wording
   APatternSource : Refined PatternSource
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A text as its refinement reads it, or the fault refusing it.
 public export
@@ -142,6 +152,7 @@ refineText ADigest s = case digestOfHex (unpack s) of
 refineText ASeparator s = case checkBool (isSeparator s) of
   IsTrue prf => Right (MkSeparator s prf)
   IsFalse _ => Left (Malformed SeparatorText)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 refineText APgText s = case checkBool (hasNul s) of
   IsFalse prf => Right (MkPgText s prf)
@@ -154,6 +165,8 @@ refineText APatternSource s = case checkBool (isSourceText s) of
   IsFalse no => Left (NotPatternSource (sourceFault s no))
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A string node read as its refinement.
 public export
@@ -245,12 +258,15 @@ decodeLeaf LProjectPath h j = decodeText AProjectPath h j
 decodeLeaf LDigest h j = decodeText ADigest h j
 decodeLeaf LPatternFlags h j = decodeFlags h j
 decodeLeaf LSeparator h j = decodeText ASeparator h j
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 decodeLeaf LPgText h j = decodeText APgText h j
 decodeLeaf LWording h j = decodeText AWording h j
 decodeLeaf LPatternSource h j = decodeText APatternSource h j
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 decodeLeaf LNameSet h j = decodeNameSet h j
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -337,11 +353,15 @@ parameters (armsOf : Knot -> List (List Type)) (shapeOf : (k : Knot) -> Shape In
     public export
     decodeArm : Arms v a tss -> Arms v a uss -> String -> Here -> List (String, Json) -> Reading a
     decodeArm every (ALast a) t h ms =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       if a.tag.text == t then mapR a.inject (decodeFields a.fields h t ms) else refuse (AtKey "kind" :: h) (UnknownKind t (map (.text) (armTags every)))
 =======
       if a.tag.text == t then mapR a.inject (decodeFields a.fields h t ms) else refuse (AtKey "kind" :: h) (UnknownKind t (armTags every))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      if a.tag.text == t then mapR a.inject (decodeFields a.fields h t ms) else refuse (AtKey "kind" :: h) (UnknownKind t (armTags every))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     decodeArm every (ACons a rest) t h ms =
       if a.tag.text == t then mapR a.inject (decodeFields a.fields h t ms) else decodeArm every rest t h ms
 

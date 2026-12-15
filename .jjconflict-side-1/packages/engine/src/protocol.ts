@@ -16,6 +16,7 @@
  * the author's.
  */
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -28,10 +29,14 @@ import { framed } from "@bjornpagen/grizzle-text/framing"
 =======
 import { framed } from "@bjornpagen/grizzle-text/framing"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { framed } from "@bjornpagen/grizzle-text/framing"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import {
 	canonicalJson,
 	compareCodePoints,
 	type Json,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -43,6 +48,8 @@ import {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	isArray,
 	isObject,
 	readJson,
@@ -57,6 +64,7 @@ export const contractId = (
 	const encoder = new TextEncoder()
 	return sha256(framed(members.flatMap((m) => [encoder.encode(m.login), m.member]))).toHex()
 }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -64,6 +72,8 @@ export const contractId = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** The version both line formats carry; a reader reads exactly its own. */
 export const protocolVersion = 2
@@ -72,6 +82,7 @@ export const protocolVersion = 2
 export type NonEmpty<A> = readonly [A, ...Array<A>]
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -93,10 +104,16 @@ export type NonEmpty<A> = readonly [A, ...Array<A>]
  * alone is installed (generation zero), every later folder follows its immediate predecessor. A folder without a
  * snapshot or out of sequence is refused by the command line before any request.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ * An installation's last two committed folders, as canonical snapshot texts. No folders is fresh, the first folder
+ * alone is installed (generation zero), every later folder follows its immediate predecessor. A folder without a
+ * snapshot or out of sequence is refused by the command line before any request.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  */
 export type HistoryText =
 	| { readonly kind: "fresh" }
 	| { readonly kind: "installed"; readonly snapshot: string }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -109,6 +126,9 @@ export type HistoryText =
 =======
 	| { readonly kind: "following"; readonly previous: string; readonly snapshot: string }
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	| { readonly kind: "following"; readonly previous: string; readonly snapshot: string }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /**
  * What the author declares that no schema can state, for migrateNew and plan, request-wide: renames (`--rename
@@ -125,6 +145,7 @@ export interface Authorization {
 
 /**
  * A request, one of three kinds, every installation of the project in one request, ascending by root, each once:
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -150,6 +171,8 @@ export type Request =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * - generate: every installation (Installed): its compile input (its canonical text; packages/schema's CompileInput,
  *   carrying the imported installations' interface record verbatim, each in `interfaces`), its history, whose committed
  *   snapshot holds the codebook every generated codec prints, the project's installer and its plan-advice switch. Answered by
@@ -171,6 +194,7 @@ export type Request =
 				readonly folder: string
 				readonly retirePredecessor: RetireDeclaration
 				readonly steps: ReadonlyArray<DataStep>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -178,11 +202,14 @@ export type Request =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			}>
 			readonly authorization: Authorization
 	  }
 	| {
 			readonly kind: "plan"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -194,6 +221,8 @@ export type Request =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			readonly installations: NonEmpty<{
 				readonly installed: Installed
 				readonly retirePredecessor: RetireDeclaration
@@ -252,6 +281,7 @@ export interface Installed {
  * large-object writes from PUBLIC (PostgreSQL 19 accepts the REVOKE and changes nothing).
  */
 export type Installer = "bootstrapSuperuser" | "managedAdministrator"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -259,6 +289,8 @@ export type Installer = "bootstrapSuperuser" | "managedAdministrator"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** A schema module's generated pair, one member so half a pair cannot be answered: `<m>.g.js` and `<m>.g.d.ts`. */
 export interface ModuleOutput {
@@ -284,6 +316,7 @@ export interface Admin {
 	readonly text: string
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -292,6 +325,8 @@ export interface Admin {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * An installation's publications, the file `publications/<root>.json`: each publication it serves with its relation and
  * the digest of its definition (Check.Installation publicationDefinition, the one GZ1110 compares), which an importing
@@ -302,6 +337,7 @@ export interface Publications {
 	readonly text: string
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -309,6 +345,8 @@ export interface Publications {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** One report of an installation (plans, locks, indexes, policy review), the file `reports/<root>/<name>`. */
 export interface Report {
 	readonly root: string
@@ -326,6 +364,7 @@ export type At =
 	| { readonly kind: "node"; readonly root: string; readonly node: number }
 	| { readonly kind: "snapshot"; readonly root: string; readonly path: string }
 	| { readonly kind: "authorization"; readonly path: string }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -338,6 +377,9 @@ export type At =
 =======
 	| { readonly kind: "source"; readonly path: string }
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	| { readonly kind: "source"; readonly path: string }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** One of the author's mistakes: its code (`GZ` and four digits, never GZ0001 or GZ0002, which are unreadable's), where it is, and its message. */
 export interface EngineRefusal {
@@ -348,6 +390,7 @@ export interface EngineRefusal {
 
 /**
  * An installation's interface record after a folder: the `grizzle.interface` record (the canonical value of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -365,6 +408,10 @@ export interface EngineRefusal {
  * `migrations/<root>/<folder>/interface.json`, packages/schema's codec), or none when it exports nothing.
  * The engine is its one author: the command line writes it, never computes it.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ * `migrations/<root>/<folder>/interface.json`, packages/schema's codec), or none when it exports nothing.
+ * The engine is its one author: the command line writes it, never computes it.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  */
 export type Published =
 	| { readonly kind: "exports"; readonly record: string }
@@ -373,6 +420,7 @@ export type Published =
 /**
  * One installation's draft: unchanged, or a new folder: its files (each one path segment, written as
  * `migrations/<root>/<folder>/<path>`, ascending by path, each once), the snapshot after it (written as
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -386,6 +434,9 @@ export type Published =
 =======
  * `migrations/<root>/<folder>/snapshot.json`) and its interface record. On the wire the snapshot and the record are JSON objects
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ * `migrations/<root>/<folder>/snapshot.json`) and its interface record. On the wire the snapshot and the record are JSON objects
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * embedded in the answer; the reader gives each as its canonical text. An existing folder is never rewritten.
  */
 export type Change =
@@ -405,6 +456,7 @@ export type Verdict =
 /**
  * An answer:
  * - generated: every output of a generate run, each list ascending and each member once (modules by module, documents
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -418,6 +470,9 @@ export type Verdict =
 =======
  *   by kind, root and name, admin and publications by root, reports by root and name); every path is built from a root the request
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ *   by kind, root and name, admin and publications by root, reports by root and name); every path is built from a root the request
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  *   holds, so two installations cannot answer one file;
  * - migrations, plans: one member per installation of the request, in its order;
  * - refused: the author's mistakes; nothing is written;
@@ -431,6 +486,7 @@ export type Answer =
 			readonly modules: ReadonlyArray<ModuleOutput>
 			readonly documents: ReadonlyArray<Document>
 			readonly admin: ReadonlyArray<Admin>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -443,6 +499,9 @@ export type Answer =
 =======
 			readonly publications: ReadonlyArray<Publications>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			readonly publications: ReadonlyArray<Publications>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			readonly reports: ReadonlyArray<Report>
 	  }
 	| {
@@ -705,6 +764,7 @@ const readAt = (v: unknown): Read<At> => {
 				? read({ kind: "authorization", path })
 				: malformed("an authorization at's path is no string")
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -715,6 +775,8 @@ const readAt = (v: unknown): Read<At> => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "source": {
 			const r = exactly(v, ["kind", "path"], "a source at")
 			if (r.kind === "malformed") {
@@ -727,6 +789,7 @@ const readAt = (v: unknown): Read<At> => {
 		}
 		default:
 			return malformed("a refusal's at is no node, snapshot, authorization or source")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -734,6 +797,8 @@ const readAt = (v: unknown): Read<At> => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	}
 }
 
@@ -752,6 +817,7 @@ const readRefusal = (v: unknown): Read<EngineRefusal> => {
 		: malformed("a refusal's members are malformed")
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -770,6 +836,8 @@ const readAdmin = (v: unknown): Read<Admin> => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** An installation's one file of the answer, by its root: its admin module, or its publications. */
 const readRootFile =
 	(what: string) =>
@@ -783,6 +851,7 @@ const readRootFile =
 			? read({ root, text })
 			: malformed(`${what}'s members are no strings`)
 	}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -790,6 +859,8 @@ const readRootFile =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 const readReport = (v: unknown): Read<Report> => {
 	const r = exactly(v, ["name", "root", "text"], "a report")
@@ -803,6 +874,7 @@ const readReport = (v: unknown): Read<Report> => {
 }
 
 const readGenerated = (v: JsonRecord): Read<Answer> => {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -812,11 +884,14 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const r = exactly(
 		v,
 		["admin", "documents", "kind", "modules", "publications", "reports"],
 		"generated"
 	)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -824,6 +899,8 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	if (r.kind === "malformed") {
 		return r
 	}
@@ -839,6 +916,7 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 	if (documents.kind === "malformed") {
 		return documents
 	}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -851,6 +929,8 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const admin = readSeq(r.value["admin"], "admin", readRootFile("an admin module"), (a) => [a.root])
 	if (admin.kind === "malformed") {
 		return admin
@@ -864,6 +944,7 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 	if (publications.kind === "malformed") {
 		return publications
 	}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -871,6 +952,8 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const reports = readSeq(r.value["reports"], "reports", readReport, (p) => [p.root, p.name])
 	if (reports.kind === "malformed") {
 		return reports
@@ -880,6 +963,7 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 		modules: modules.value,
 		documents: documents.value,
 		admin: admin.value,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -892,6 +976,9 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 =======
 		publications: publications.value,
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		publications: publications.value,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		reports: reports.value
 	})
 }
@@ -1121,6 +1208,7 @@ export const readAnswer = (line: string): Read<Answer> => {
 	}
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1131,6 +1219,8 @@ const historyText = (h: HistoryText): string =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const installedMembers = (i: Installed): string =>
 	`"history":${historyText(i.history)},"input":${i.input},"installer":${jsonString(i.installer)},"planAdvice":${jsonString(i.planAdvice)}`
 
@@ -1150,6 +1240,7 @@ const historyText = (h: HistoryText): string => {
 			return `{"kind":"following","previous":${h.previous},"snapshot":${h.snapshot}}`
 	}
 }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1157,6 +1248,8 @@ const historyText = (h: HistoryText): string => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** An authorization entry's canonical text, as the request's sets hold it. */
 export const dropText = (name: string): string => jsonString(name)
@@ -1180,6 +1273,7 @@ export const requestLine = (request: Request): string => {
 	const body = ((): string => {
 		switch (request.kind) {
 			case "generate":
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1193,10 +1287,14 @@ export const requestLine = (request: Request): string => {
 =======
 				return `{"installations":[${request.installations.map((i) => `{${installedMembers(i)}}`).join(",")}],"kind":"generate"}`
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				return `{"installations":[${request.installations.map((i) => `{${installedMembers(i)}}`).join(",")}],"kind":"generate"}`
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			case "migrateNew":
 				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
 					.map(
 						(i) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1210,10 +1308,14 @@ export const requestLine = (request: Request): string => {
 =======
 							`{"folder":${jsonString(i.folder)},${installedMembers(i.installed)},"retirePredecessor":${retireText(i.retirePredecessor)},"steps":[${i.steps.map(stepText).join(",")}]}`
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+							`{"folder":${jsonString(i.folder)},${installedMembers(i.installed)},"retirePredecessor":${retireText(i.retirePredecessor)},"steps":[${i.steps.map(stepText).join(",")}]}`
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					)
 					.join(",")}],"kind":"migrateNew"}`
 			case "plan":
 				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1224,6 +1326,8 @@ export const requestLine = (request: Request): string => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					.map(
 						(i) =>
 							`{${installedMembers(i.installed)},"retirePredecessor":${retireText(i.retirePredecessor)}}`
@@ -1231,6 +1335,7 @@ export const requestLine = (request: Request): string => {
 					.join(",")}],"kind":"plan"}`
 			case "cross":
 				return `{"kind":"cross","root":${jsonString(request.root)},"snapshot":${request.snapshot},"source":${crossSourceText(request.source)}}`
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1238,10 +1343,13 @@ export const requestLine = (request: Request): string => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		}
 	})()
 	return `{"format":"grizzle.engine.request","request":${body},"version":${protocolVersion}}`
 }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1250,6 +1358,8 @@ export const requestLine = (request: Request): string => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /**
  * How a v1 column is stored, as the database's catalogue holds it: a base type (pg_type.typname), or a domain (its
@@ -1405,6 +1515,7 @@ export const crossSourceText = (s: CrossSource): string =>
 				`{"name":${jsonString(r.name)},"slots":[${r.slots.map((x) => `{"handle":${jsonString(x.handle)},"kind":${jsonString(x.kind)}}`).join(",")}]}`
 		)
 		.join(",")}]}`
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1412,3 +1523,5 @@ export const crossSourceText = (s: CrossSource): string =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

@@ -63,6 +63,7 @@ record DerivedDefinition (0 s : CheckedSchema) where
 record RuleRead where
   constructor MkRuleRead
   relation : Name
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   pins : List String
@@ -72,6 +73,9 @@ record RuleRead where
 =======
   pins : List Name
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  pins : List Name
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ordered : Bool
 
 numbered : List a -> List (Nat, a)
@@ -79,6 +83,7 @@ numbered xs = zip [0 .. length xs] xs
 
 -- The attributes a rule pins atom `k`'s attributes to a term that reads no atom (a parameter or a literal): its
 -- bindings' and its selection's equality conjuncts.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 pinnedOf : Nat -> List AtomDesc -> List ExprDesc -> List String
@@ -88,12 +93,16 @@ pinnedOf : Nat -> List AtomDesc -> List ExprDesc -> List Name
 =======
 pinnedOf : Nat -> List AtomDesc -> List ExprDesc -> List Name
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+pinnedOf : Nat -> List AtomDesc -> List ExprDesc -> List Name
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 pinnedOf k atoms sel = bound (drop k atoms) ++ concatMap conj sel
   where
     free : ExprDesc -> Bool
     free (ExprParam _) = True
     free (ExprLiteral _) = True
     free _ = False
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     bound : List AtomDesc -> List String
@@ -105,16 +114,21 @@ pinnedOf k atoms sel = bound (drop k atoms) ++ concatMap conj sel
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     bound : List AtomDesc -> List Name
     bound (MkAtom _ bs :: _) = concatMap (\(MkBinding a v) => if free v then [a] else []) bs
     bound [] = []
     conj : ExprDesc -> List Name
     conj (ExprCompare CompareEq (ExprAttribute i a) v) = if andB (i.value == k) (free v) then [a] else []
     conj (ExprCompare CompareEq v (ExprAttribute i a)) = if andB (i.value == k) (free v) then [a] else []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     conj _ = []
 
 -- The relations a selection's tests read (a semijoin's or an antijoin's source, under any connective): unpinned.
@@ -194,6 +208,7 @@ principalRead s = concatMap one (declarations (envOf s) KPrincipal)
     one p = map (\(r, _) => declName (envOf s) r) (principalReleases s p)
             ++ concatMap (\t => case t of { ReadsRelation r => [declName (envOf s) r]; _ => [] }) (principalReads s p)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- A relation's attributes' authored names, in heading order.
@@ -202,6 +217,8 @@ attrNames s d = map (\f => case attributeName f of { Authored u => userNameText 
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A relation's attributes' names, in heading order.
 attrNames : (s : CheckedSchema) -> Decl (envOf s) KRelation -> List AttrName
 attrNames s d = map attributeName (attributes (heading (envOf s) d))
@@ -210,15 +227,19 @@ attrNames s d = map attributeName (attributes (heading (envOf s) d))
 namesAttr : Name -> AttrName -> Bool
 namesAttr n (Authored u) = u.userNameText == n.text
 namesAttr _ (Positional _ _) = False
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Whether a read seeks the relation where its unfolded definition cannot: it is ordered (a page, an order, a take or
 -- a nearest walks the relation in its order, which no source's index holds), or it pins attributes none of which, in
 -- some arm of the definition, is a column of a relation that arm reads (lineage: a pinned column of a source is a seek
 -- of it, by an index the index plan demands of it), so unfolded that arm would read its sources whole.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 seeks : List String -> Shaped -> RuleRead -> Bool
@@ -228,6 +249,9 @@ seeks : List AttrName -> Shaped -> RuleRead -> Bool
 =======
 seeks : List AttrName -> Shaped -> RuleRead -> Bool
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+seeks : List AttrName -> Shaped -> RuleRead -> Bool
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 seeks names sh rd = orB rd.ordered (case rd.pins of
   [] => False
   pins => not (all (servedIn pins) (map fst (numbered arms))))
@@ -236,6 +260,7 @@ seeks names sh rd = orB rd.ordered (case rd.pins of
     tables = map (.nid) (tableLeaves sh.shape)
     arms : List ColRef
     arms = case sh.outputs of { ((_, refs) :: _) => refs; [] => [] }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     sourceIn : Nat -> String -> List ColRef
@@ -248,12 +273,17 @@ seeks names sh rd = orB rd.ordered (case rd.pins of
     sourceIn : Nat -> Name -> List ColRef
     sourceIn arm a = case findFirst (\(_, n) => namesAttr a n) (numbered names) of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    sourceIn : Nat -> Name -> List ColRef
+    sourceIn arm a = case findFirst (\(_, n) => namesAttr a n) (numbered names) of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Found (pos, _) => case lookupAssoc pos sh.outputs of
         Found refs => take 1 (drop arm refs)
         Missing => []
       Missing => []
     onTable : ColRef -> Bool
     onTable ref = elem ref.node tables
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     servedIn : List String -> Nat -> Bool
@@ -263,6 +293,9 @@ seeks names sh rd = orB rd.ordered (case rd.pins of
 =======
     servedIn : List Name -> Nat -> Bool
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    servedIn : List Name -> Nat -> Bool
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     servedIn ps arm = any onTable (concatMap (sourceIn arm) ps)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -328,10 +361,14 @@ storageInput s adm rowFit shaped =
   MkStorageInput (map derivedInput shaped)
                  (map (programInput s adm) (declarations (envOf s) KUpdate))
                  []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
                  (map (declName (envOf s)) (filter (\r => case definition s r of { ImportedFrom _ => True; _ => False }) (declarations (envOf s) KRelation)))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                 (map (declName (envOf s)) (filter (\r => case definition s r of { ImportedFrom _ => True; _ => False }) (declarations (envOf s) KRelation)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     reads : List (DeclPath, RuleRead)
     reads = allReads s adm

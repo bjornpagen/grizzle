@@ -55,6 +55,7 @@ position = "{\"attribute\":\"position\",\"kind\":\"row\"}"
 fixed : String -> String -> String
 fixed p s = "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"fixed\",\"precision\":" ++ p ++ ",\"scale\":" ++ s ++ "}}"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- prior-sub with `position` of numeric(4, 2) and `prior` of `priorType` computed as `expr`.
@@ -67,6 +68,8 @@ numericSeq priorType expr text =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- prior-sub with `position` of `positionType` and `prior` of `priorType` computed as `expr`.
 typedSeq : String -> String -> String -> String -> String
 typedSeq positionType priorType expr text =
@@ -89,10 +92,13 @@ rangeOver endpoint = "{\"endpoint\":" ++ endpoint ++ ",\"kind\":\"range\"}"
 boundOf : String -> String
 boundOf fn = "{\"args\":[" ++ position ++ "],\"fn\":\"" ++ fn ++ "\",\"kind\":\"compute\"}"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- `fn` of position and `other`.
 numericOf : String -> String -> String
 numericOf fn other = "{\"args\":[" ++ position ++ "," ++ other ++ "],\"fn\":\"" ++ fn ++ "\",\"kind\":\"compute\"}"
@@ -151,12 +157,15 @@ main = do
         , ("the same span of Moments with no check: to - from may leave int8, refused GZ0520",
             oneCode ((answer pg) (replaceFirst "\"check\":{\"kind\":\"check\",\"predicate\":{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"253402300800000000\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}}" "\"check\":{\"kind\":\"none\"}" (trim stretch))), "GZ0520")
         , ("a guard wider than numeric(20, 0) holds proves no cast of the sum into it, refused GZ0520",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             oneCode ((answer pg) (replaceFirst "\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"10000000000000000000\"" "\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"100000000000000000000\"" (trim stretch))), "GZ0520") ]
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             oneCode ((answer pg) (replaceFirst "\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"10000000000000000000\"" "\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"100000000000000000000\"" (trim stretch))), "GZ0520")
         , ("upper of a range is a value (every range is bounded and non-empty): Blueprint's PartStretch, admitted",
             (answer pg) (typedSeq (rangeOver "{\"kind\":\"int8\"}") "{\"kind\":\"int8\"}" (boundOf "upper") (trim sub)), "admitted")
@@ -168,10 +177,13 @@ main = do
             (answer pg) (typedSeq "{\"kind\":\"natural\"}" "{\"kind\":\"natural\"}" (clampedPrior "greatest") (trim sub)), "admitted")
         , ("negative control: least(position - 1, 0) may be -1 (position 0), so its cast to a natural is refused GZ0520",
             (answer pg) (typedSeq "{\"kind\":\"natural\"}" "{\"kind\":\"natural\"}" (clampedPrior "least") (trim sub)), "GZ0520") ]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))

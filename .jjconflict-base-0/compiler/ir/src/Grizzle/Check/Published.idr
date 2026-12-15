@@ -1,3 +1,4 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -26,6 +27,8 @@ import Grizzle.Check.Schema.Verdict
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A request's installations checked together: what each publishes, held once per publisher (TargetCatalog, keyed so
 ||| no two offers share a name and a recipient), and every import of every installation resolved against its
 ||| publisher's catalogue into its ImportContract. The checker alone mints the proof a read resolves a publication (its
@@ -43,6 +46,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Encoding.Sha256
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -51,6 +55,9 @@ import Grizzle.Json
 =======
 import Grizzle.Json
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Json
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Logical.Rel
 import Grizzle.TypeSpelling
 import Grizzle.Desc.Interface
@@ -72,6 +79,7 @@ data KeyBinding = UnkeyedScan | KeyedBy (NonEmpty PublishedColumn)
 ||| One read of another installation's relation in a bound query: the reading program and installation, the principal it
 ||| runs as, the publisher, the publication it names, each attribute it reads with the domain it reads it at, and how it
 ||| binds it.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -79,6 +87,8 @@ data KeyBinding = UnkeyedScan | KeyedBy (NonEmpty PublishedColumn)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record Occurrence where
   constructor MkOccurrence
@@ -87,6 +97,7 @@ record Occurrence where
   principal : UserName
   publisher : RootName
   relation : QualName
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -108,6 +119,8 @@ targetCatalog = MkTargetCatalog
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   attributes : NonEmpty PublishedColumn
   binding : KeyBinding
 
@@ -162,6 +175,7 @@ targetCatalog root ps = go emptyMap ps
     go : TotalMap (QualName, RootName, UserName) PublishedRelation -> List PublishedRelation -> Either PublishedRelation TargetCatalog
     go acc [] = Right (MkTargetCatalog root acc)
     go acc (p :: rest) = if memberMap (offerKey p) acc then Left p else go (insertMap (offerKey p) p acc) rest
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -169,11 +183,14 @@ targetCatalog root ps = go emptyMap ps
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 catalogPublisher : TargetCatalog -> RootName
 catalogPublisher = (.publisher)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -188,6 +205,8 @@ public export
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| All offers of this checked catalogue, once per recipient, in catalogue order.
 export
 catalogOffers : TargetCatalog -> List PublishedRelation
@@ -211,6 +230,7 @@ bindsKey p (KeyedBy ks) = elem (neToList ks) (publishedKeys p)
 
 ||| A resolved read retains its exact lookup, requested domains and key.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -218,10 +238,13 @@ export
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 record ResolvedRead where
   constructor MkResolvedRead
   occurrence : Occurrence
   published : PublishedRelation
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -292,6 +315,8 @@ resolveRead at c o =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   0 source : TargetCatalog
   0 owner : (source.publisher == occurrence.publisher) = True
   0 grant : lookupMap (occurrence.relation, occurrence.readerRoot, occurrence.principal) source.offers = Found published
@@ -411,6 +436,7 @@ contractBinding imp = neMap (index' imp.projection) imp.binding
 demand : ImportContract -> UserName -> PublishedRelation
 demand imp u = requirement imp.consumer u imp.definition imp.publication imp.projection imp.binding
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| The barrier view B(u, I) (Neon barrier-1 verdicts Q1.1, Q5): the one relation principal `u` of the consumer reads
@@ -418,6 +444,8 @@ demand imp u = requirement imp.consumer u imp.definition imp.publication imp.pro
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A read edge's content name: the exact projection one consumer's principal reads of one publisher, and nothing else
 ||| (the publisher, the consumer, the principal, the transitive definition digest, the publication, the heading and the
 ||| keys), the full SHA-256 in base32. It is the read dependency's own identity: never the consumer's local name for its
@@ -439,10 +467,13 @@ readViewName pub (Publish consumer who d (MkPublishedRef q cs keys)) =
 
 ||| The barrier view B(u, I) (Neon barrier-1 verdicts Q1.1, Q5): the one relation principal `u` of the consumer reads
 ||| import `imp` by, in the consumer's imports schema, named by its read edge (readViewName of the read it licenses). Minted only for a
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| principal the publication is offered to (`offered`), so a read of an import by any other principal names no view.
 export
 data BarrierViewRef : (0 u : UserName) -> (0 imp : ImportContract) -> Type where
@@ -483,6 +514,7 @@ contractReads imp = go (neToList imp.offeredTo) (\p => p)
 ||| Every barrier view of an import, one per principal the publication is offered to. The imported relation's name is
 ||| an author's (the checker admitted it), so a name that is none is an internal error.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 barrierViews : (imp : ImportContract) -> Either Ice (List (u ** BarrierViewRef u imp))
@@ -500,6 +532,8 @@ barrierViews imp = case userName imp.relation.name of
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 barrierViews : (imp : ImportContract) -> List (u ** BarrierViewRef u imp)
 barrierViews imp = views (neToList (contractOfferedTo imp)) (\p => p)
   where
@@ -510,10 +544,13 @@ barrierViews imp = views (neToList (contractOfferedTo imp)) (\p => p)
     views (u :: us) member =
       (u ** MkBarrierViewRef (spellIn (ImportsSchema imp.consumer) (Content BarrierContent (readViewName imp.publisher (demand imp u)))) (grantFor imp.exact (member Here))) ::
       views us (\p => member (There p))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A request's installations checked together: each installation once by its root, each publisher's catalog, and every
 ||| import's contract. Built only by checkBundle.
@@ -659,6 +696,7 @@ checkBundle is =
       case refusals of
         (r :: rs) => BundleRefused (MkNonEmpty r rs)
         [] => Bundled (MkCheckedBundle members catalogs contracts)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -666,3 +704,5 @@ checkBundle is =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

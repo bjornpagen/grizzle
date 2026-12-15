@@ -67,7 +67,11 @@ shapeTag = MkName "ShapeTag" Refl
 -- `tags`.
 describeTagged : NonEmpty Name -> SumTypeDesc -> SemanticDesc
 describeTagged tags s =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
   oneLayer (MkSchema layer noNames [] [MkEnumeration shapeTag (ValuesOrdered (neToList tags))] [s] [baseRel] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
+=======
+  oneLayer (MkSchema layer noNames [] [MkEnumeration shapeTag (ValuesOrdered tags)] [s] [baseRel] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A schema of the base relation and a sum type, its tags enumeration's values its arms' tags.
 describeSum : SumTypeDesc -> SemanticDesc
@@ -251,11 +255,15 @@ derivedChecks = do
                          derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty (ruleOver other) []))] (yIs True))
   t7 <- check "a tuple constraint whose `or` holds a refused term is refused at a node of the description, never at a path naming none (B23)"
           (let d = describeWith [] [MkConstraint (MkName "BaseOr" Refl) Hidden
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
                      (RuleTuple base (ExprOr (MkNonEmpty (ExprCompare CompareEq (ExprField x) (ExprLiteral (ValueText (pgText "timeback")))) [yIs True])))] in
 =======
                      (RuleTuple base (ExprOr (MkNonEmpty (ExprCompare CompareEq (ExprField x) (ExprLiteral (ValueText "timeback"))) [yIs True])))] in
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                     (RuleTuple base (ExprOr (MkNonEmpty (ExprCompare CompareEq (ExprField x) (ExprLiteral (ValueText "timeback"))) [yIs True])))] in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
            case (checkSchema pg) (inputOf d) of
              Refused rs => all (\q => case q.at of
                                        InDescription p => case nodeIndex d p of { Found _ => True; Missing => False }

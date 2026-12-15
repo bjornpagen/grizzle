@@ -8,6 +8,7 @@ module Grizzle.Ddl.Alter
 -- default dropped, a dropped object dropped by the statement stored with it (never CASCADE). No change rewrites a
 -- table: a column's type changes by expand and contract. RENAME and SET SCHEMA take ACCESS EXCLUSIVE briefly, no scan.
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -24,6 +25,10 @@ import Data.Vect
 import Data.List
 import Data.Vect
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Data.List
+import Data.Vect
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -35,6 +40,7 @@ import Grizzle.Ddl.Function
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Print
 import Grizzle.Ddl.Codec
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -47,6 +53,9 @@ import Grizzle.Ddl.Key
 =======
 import Grizzle.Ddl.Key
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Ddl.Key
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -56,6 +65,7 @@ data KeyKind = PrimaryKeyKind | UniqueKeyKind
 -- What a migration may create with its plain CREATE: everything but an index (created CONCURRENTLY) and a foreign key (added NOT
 -- VALID, then validated), whose plain CREATEs block writes while they scan.
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -69,6 +79,9 @@ createsOnline : DbObject ev -> Bool
 =======
 createsOnline : DbObject ev -> Bool
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+createsOnline : DbObject ev -> Bool
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 createsOnline (DbIndex _)      = False
 createsOnline (DbForeignKey _) = False
 createsOnline _                = True
@@ -106,6 +119,7 @@ addedName (CheckAdd _ c _)    = constraintName c
 addedName (ForeignKeyAdd fk)  = fk.name
 addedName (NotNullAdd _ n _)  = n
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -186,6 +200,8 @@ printChange (AlterDomainDropCheck d n)  = neSingleton ("ALTER DOMAIN " ++ printQ
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The grants on one column of one table, as the installation holds them (or will): the only way to state a change to
 ||| a column. A column's privileges live on its attribute (pg_attribute.attacl), so a column dropped takes them with it, a
 ||| column added holds none, and a rename carries them: a change to a column revokes its grants before it and grants the
@@ -330,6 +346,7 @@ printChange (InstallExtensions es)      =
   MkNonEmpty (render (kws [KCreate, KSchema, KIf, KNot, KExists] <~> schema))
     (map (\e => render (kws [KCreate, KExtension, KIf, KNot, KExists] <~> extensionName e <~> kw KSchema <~> schema))
          (nub (BtreeGist :: es)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -337,3 +354,5 @@ printChange (InstallExtensions es)      =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

@@ -114,6 +114,7 @@ fieldLines sp fs = map (\(f, t) => bytesFromUtf8 (f.text ++ "\t" ++ spellingText
 export
 sumCellOf : {0 r : Roster} -> SqlNames -> RosterSpell r -> Slot r KSum -> QualName -> QualName -> NonEmpty (Name, List (Name, Typed r)) -> Outcome (SumCell r)
 sumCellOf ns sp sl q tags (MkNonEmpty a0 as) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   let head = bytesFromUtf8 (schemaText q.schema ++ "\n" ++ q.name.userNameText ++ "\n")
       body = bytesFromUtf8 "sum\n" :: head :: bytesFromUtf8 ("tags\t" ++ schemaText tags.schema ++ "\t" ++ tags.name.userNameText ++ "\n")
@@ -121,6 +122,10 @@ sumCellOf ns sp sl q tags (MkNonEmpty a0 as) =
   let head = bytesFromUtf8 (schemaText q.schema ++ "\n" ++ q.name ++ "\n")
       body = bytesFromUtf8 "sum\n" :: head :: bytesFromUtf8 ("tags\t" ++ schemaText tags.schema ++ "\t" ++ tags.name ++ "\n")
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  let head = bytesFromUtf8 (schemaText q.schema ++ "\n" ++ q.name ++ "\n")
+      body = bytesFromUtf8 "sum\n" :: head :: bytesFromUtf8 ("tags\t" ++ schemaText tags.schema ++ "\t" ++ tags.name ++ "\n")
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
              :: concatMap (\(h, fs) => bytesFromUtf8 ("arm\t" ++ h.text ++ "\n") :: fieldLines sp fs) (a0 :: as) in
   andThen (arm head 1 a0) (\(c0, k) =>
     mapOutcome (\cs => MkSumCell sl q (namedType ns q) (composite ns.root body) (namedType ns tags) (MkNonEmpty c0 cs))
@@ -238,6 +243,7 @@ sumSpelling : SqlNames -> (s : CheckedSchema) -> SumSpelling (rosterOf (envOf s)
 sumSpelling ns s =
   let cells = sumCells ns s in
   MkSumSpelling cellTag
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     (\t, h => andThen cells (\cs => andThen (cellArm cs t (\n => n.text == h)) (\(c, arm) => Done (tagSql c (armTag arm)))))
@@ -248,15 +254,20 @@ sumSpelling ns s =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     (\t, h => andThen cells (\cs => andThen (cellArm cs t (== h)) (\(c, arm) => Done (tagSql c (armTag arm)))))
     (\t, x, h, f => andThen cells (\cs => andThen (cellArm cs t (== h)) (\(c, arm) => case arm of
        Slotted _ s => fieldSql c s x (== f)
        Fieldless _ => ice (Missed (LookupMember MField (SubjectDecl (MkDeclPath DeclSum c.sum)))))))
     (\t, h, args => andThen cells (\cs => andThen (cellArm cs t (== h)) (\(c, arm) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
        makeSql c arm (\n => case lookupAssoc n.text args of
          Found e => Done e
          Missing => ice (Missed (LookupMember MField (SubjectDecl (MkDeclPath DeclSum c.sum))))))))

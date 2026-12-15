@@ -132,6 +132,7 @@ applyInterval (FnArith Mul _) [Between a b, Between c d] =
   let ps = [a * d, b * c, b * d] in Between (minOf (a * c) ps) (maxOf (a * c) ps)
 applyInterval (FnArith Abs _) [Between a b] =
   if 0 <= a then Between a b else if b <= 0 then Between (negate b) (negate a) else Between 0 (maxOf (negate a) [b])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -144,6 +145,11 @@ applyInterval (FnGreatest _) [Between a b, Between c d] = Between (maxOf a [c]) 
 applyInterval (FnLeast _) [Between a b, Between c d] = Between (minOf a [c]) (minOf b [d])
 applyInterval (FnGreatest _) [Between a b, Between c d] = Between (maxOf a [c]) (maxOf b [d])
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+-- the lesser (greater) of two values lies between the lesser (greater) of their lows and of their highs
+applyInterval (FnLeast _) [Between a b, Between c d] = Between (minOf a [c]) (minOf b [d])
+applyInterval (FnGreatest _) [Between a b, Between c d] = Between (maxOf a [c]) (maxOf b [d])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 applyInterval (FnText CharLength) _ = Between 0 maxVarlenaBytes
 applyInterval (FnText OctetLength) _ = Between 0 maxVarlenaBytes
 applyInterval (FnText Utf16Length) _ = Between 0 maxVarlenaBytes

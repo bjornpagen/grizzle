@@ -95,7 +95,11 @@ export const Draw = den.task("Draw", {
 	awaits: () => [],
 	founded: () => [],
 	due: () => den.dueWhenSpawned,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(cannotTestOf, () => []),
+=======
+	commit: den.commitsThrough(cannotTestOf, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...settled
 })
 
@@ -114,7 +118,11 @@ export const Admit = den.task("Admit", {
 	awaits: () => [],
 	founded: () => [],
 	due: () => den.dueWhenSpawned,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 	commit: den.commitsThrough(pooledOf, () => []),
+=======
+	commit: den.commitsThrough(pooledOf, () => [], {}),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	...settled
 })
 

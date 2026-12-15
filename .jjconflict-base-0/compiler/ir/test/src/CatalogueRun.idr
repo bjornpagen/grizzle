@@ -25,6 +25,7 @@ import Grizzle.Roster
 import Grizzle.Schema.Env
 import Grizzle.Check.Resolve
 import Grizzle.Check.Catalogue
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -35,6 +36,10 @@ import Grizzle.Check.Schema.Predecessor
 import Grizzle.Check.Schema.SetWise
 import Grizzle.Check.Schema.Predecessor
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Check.Schema.SetWise
+import Grizzle.Check.Schema.Predecessor
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Regex.Ir
 import Grizzle.Regex.Are
 import Grizzle.Nfc
@@ -79,6 +84,7 @@ failing "MkHolds"
 
 -- Control: a probe index judged under the entry's btree limits.
 probeUnderAssumption : (0 pg : Pg19Assumed) -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 probeUnderAssumption pg = probeIndexFits (keyLimits pg) [] []
@@ -88,11 +94,15 @@ probeUnderAssumption pg = probeIndexFits (keyLimits pg) (MkKeyTypes [] []) []
 =======
 probeUnderAssumption pg = probeIndexFits (keyLimits pg) (MkKeyTypes [] []) []
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+probeUnderAssumption pg = probeIndexFits (keyLimits pg) (MkKeyTypes [] []) []
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- bug B28 (control probeUnderAssumption): a key or probe index sized against PostgreSQL's btree limits without their
 -- axioms (KeySize read pgBtreeMaxItemBytes and pgIndexMaxKeys with no witness that PostgreSQL holds them).
 failing "MkHolds"
   probeUnassumed : Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   probeUnassumed = probeIndexFits (MkKeyLimits MkHolds MkHolds) [] []
@@ -102,6 +112,9 @@ failing "MkHolds"
 =======
   probeUnassumed = probeIndexFits (MkKeyLimits MkHolds MkHolds) (MkKeyTypes [] []) []
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  probeUnassumed = probeIndexFits (MkKeyLimits MkHolds MkHolds) (MkKeyTypes [] []) []
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Control: names checked under the entry's NAMEDATALEN axiom.
 namesUnderAssumption : (0 pg : Pg19Assumed) -> NamesCheck []
@@ -222,11 +235,15 @@ roleText Accumulated = "accumulated"
 roleText Maintained = "maintained"
 roleText ReadFromPublisher = "from its publisher"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 roleOfColumn : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> IdentName -> String
 =======
 roleOfColumn : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UserName -> String
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+roleOfColumn : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UserName -> String
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 roleOfColumn s r n = case column s r n of
   Found c => roleText (columnRole s c)
   Missing => "missing"
@@ -316,6 +333,8 @@ taggedEnforcement pg text = case (checked pg) text of
 
 -- A principal reading an enumeration by name: refused at that read, its refusal never lost to an internal error.
 principalReadsEnum : String
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa:.jjconflict-base-0/compiler/ir/test/src/CatalogueRun.idr
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 principalReadsEnum = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"opens\":[],\"reads\":[\"Item\",\"Mode\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"draft\"}}},\"name\":\"mode\"}],\"selection\":[]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}}],\"key\":{\"attributes\":[\"id\",\"mode\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"Drafts\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
@@ -325,10 +344,18 @@ principalReadsEnum = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\"
 =======
 principalReadsEnum = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"opens\":[],\"reads\":[\"Item\",\"Mode\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"draft\"}}},\"name\":\"mode\"}],\"selection\":[]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}}],\"key\":{\"attributes\":[\"id\",\"mode\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"Drafts\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+========
+principalReadsEnum = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"opens\":[],\"reads\":[\"Item\",\"Mode\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"draft\"}}},\"name\":\"mode\"}],\"selection\":[]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}}],\"key\":{\"attributes\":[\"id\",\"mode\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"Drafts\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162:compiler/ir/test/src/CatalogueRun.idr
+=======
+principalReadsEnum = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"opens\":[],\"reads\":[\"Item\",\"Mode\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"draft\"}}},\"name\":\"mode\"}],\"selection\":[]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}}],\"key\":{\"attributes\":[\"id\",\"mode\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"Drafts\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Child (id, kind) onto Parent (id, kind), kind an enumeration of handles a and b: Child's kind admits both, Parent's
 -- only a. With the child side selected to kind = 'a' the pairing holds; without it Child's b has no parent.
 childSelectedOntoNarrowParent : String
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+<<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa:.jjconflict-base-0/compiler/ir/test/src/CatalogueRun.idr
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 childSelectedOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[{\"kind\":\"compare\",\"left\":{\"attribute\":\"kind\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"a\"}}}]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[{\"name\":\"Kind\",\"values\":{\"kind\":\"unordered\",\"values\":[\"a\",\"b\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"some\",\"values\":[\"a\"]}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
@@ -346,6 +373,17 @@ childWholeOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+========
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+childSelectedOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[{\"kind\":\"compare\",\"left\":{\"attribute\":\"kind\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"kind\":\"text\",\"text\":\"a\"}}}]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[{\"name\":\"Kind\",\"values\":{\"kind\":\"unordered\",\"values\":[\"a\",\"b\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"some\",\"values\":[\"a\"]}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+childWholeOntoNarrowParent : String
+childWholeOntoNarrowParent = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"kind\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[{\"name\":\"Kind\",\"values\":{\"kind\":\"unordered\",\"values\":[\"a\",\"b\"]}}],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"kind\",\"type\":{\"kind\":\"enum\",\"name\":\"Kind\",\"only\":{\"kind\":\"some\",\"values\":[\"a\"]}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\",\"kind\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+>>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162:compiler/ir/test/src/CatalogueRun.idr
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 admitted : (0 pg : Pg19Assumed) -> String -> Bool
 admitted pg text = case (checked pg) text of
@@ -392,17 +430,23 @@ withPublication relation attributes installation =
 publicationOfText : (0 pg : Pg19Assumed) -> String -> String
 publicationOfText pg text = case (checked pg) text of
   Right (s ** _) => case declarations (envOf s) KPublication of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     [p] => (declName (envOf s) (publicationRelation s p)).name.userNameText
            ++ " " ++ joinBy "," (map (identNameText . columnName s) (neToList (publicationColumns s p)))
            ++ " " ++ joinBy ";" (map (\k => joinBy "," (map (identNameText . columnName s) (neToList k))) (neToList (publicationKeys s p)))
            ++ " " ++ joinBy "," (map (\(r, u) => identNameText r ++ "." ++ identNameText u) (neToList (publicationRecipients s p)))
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     [p] => (declName (envOf s) (publicationRelation s p)).name
            ++ " " ++ joinBy "," (map (userNameText . columnName s) (neToList (publicationColumns s p)))
            ++ " " ++ joinBy ";" (map (\k => joinBy "," (map (userNameText . columnName s) (neToList k))) (neToList (publicationKeys s p)))
            ++ " " ++ joinBy "," (map (\(r, u) => userNameText r ++ "." ++ userNameText u) (neToList (publicationRecipients s p)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     _ => "not one publication"
   Left e => e
 
@@ -419,6 +463,7 @@ importOfText : (0 pg : Pg19Assumed) -> String -> String
 importOfText pg text = case (checked pg) text of
   Right (s ** adm) => case lookupName (admissionNames adm) KRelation "Zone" of
     Found r => case definition s r of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       ImportedFrom src => identNameText src.installation ++ " " ++ src.publication.schema.schemaText ++ "." ++ src.publication.name.userNameText
                           ++ " " ++ joinBy "," (map (\c => identNameText (columnName s c) ++ " " ++ roleText (columnRole s c)) (neToList (columns s r)))
@@ -426,6 +471,10 @@ importOfText pg text = case (checked pg) text of
       ImportedFrom src => userNameText src.installation ++ " " ++ src.publication.schema.schemaText ++ "." ++ src.publication.name
                           ++ " " ++ joinBy "," (map (\c => userNameText (columnName s c) ++ " " ++ roleText (columnRole s c)) (neToList (columns s r)))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      ImportedFrom src => userNameText src.installation ++ " " ++ src.publication.schema.schemaText ++ "." ++ src.publication.name
+                          ++ " " ++ joinBy "," (map (\c => userNameText (columnName s c) ++ " " ++ roleText (columnRole s c)) (neToList (columns s r)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       _ => "not imported"
     Missing => "no Zone"
   Left e => e
@@ -442,11 +491,15 @@ digestOfText pg text = case (checked pg) text of
 psqlAndWatch : (0 pg : Pg19Assumed) -> String -> String
 psqlAndWatch pg text = case (checked pg) text of
   Right (s ** _) => case (declarations (envOf s) KPsqlLogin, declarations (envOf s) KWatch) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     ([l], [w]) => joinBy "," (map (\d => (declName (envOf s) d).name.userNameText) (neToList (psqlLoginPrincipals s l))) ++ " " ++ (declName (envOf s) (watchQuery s w)).name.userNameText
 =======
     ([l], [w]) => joinBy "," (map (\d => (declName (envOf s) d).name) (neToList (psqlLoginPrincipals s l))) ++ " " ++ (declName (envOf s) (watchQuery s w)).name
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    ([l], [w]) => joinBy "," (map (\d => (declName (envOf s) d).name) (neToList (psqlLoginPrincipals s l))) ++ " " ++ (declName (envOf s) (watchQuery s w)).name
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                   ++ " " ++ show (fst (watchFreshnessMillis s w))
     _ => "not one psql login and one watch"
   Left e => e
@@ -484,11 +537,14 @@ withDense name = replaceFirst "\"constraints\":["
   ("\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"" ++ name
    ++ "\",\"rule\":{\"attribute\":\"n\",\"kind\":\"denseSequence\",\"relation\":\"Step\",\"writing\":{\"kind\":\"position\",\"order\":{\"kind\":\"unordered\"}}}},")
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The fixture's constraints with a dense sequence over Step.n its caller writes, named `name`, first.
 withCallerDense : String -> String -> String
 withCallerDense name = replaceFirst "\"constraints\":["
@@ -511,11 +567,15 @@ denseCheckOf pg name text = case (checked pg) text of
   Right (s ** adm) => case lookupName (admissionNames adm) KConstraint name of
     Found k => case constraintRole s k of
       InclusionOf _ (SetWise sw) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
         sw.child.name.userNameText ++ " into " ++ sw.parent.name.userNameText ++ " "
 =======
         sw.child.name ++ " into " ++ sw.parent.name ++ " "
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        sw.child.name ++ " into " ++ sw.parent.name ++ " "
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           ++ joinBy "," (map (\p => p.childAttribute ++ readWord p.childRead ++ "=" ++ p.parentAttribute ++ readWord p.parentRead) (neToList sw.columns))
           ++ (case sw.probes of { ProbeArrivals d => " arrivals by " ++ show (map (\b => the Nat (cast b)) (neToList d.leading)); _ => " other probes" })
       DenseSequenceOf _ _ => "owned position"
@@ -563,10 +623,13 @@ hierarchyCheckOf pg name text = case (checked pg) text of
     law sw = joinBy "," (map (\p => p.childAttribute ++ readWord p.childRead ++ "=" ++ p.parentAttribute ++ readWord p.parentRead) (neToList sw.columns))
       ++ (case sw.probes of { ProbeArrivals d => " arrivals by " ++ show (map (\b => the Nat (cast b)) (neToList d.leading)); _ => " other probes" })
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Step's attribute n's writing node, Step being the fixture's second relation.
 stepWriting : JsonPath
 stepWriting = webAt "relations" 1 ++ [AtKey "definition", AtKey "attributes", AtIndex 1, AtKey "writing"]
@@ -610,21 +673,29 @@ withFold monoid step end = replaceFirst "\"constraints\":["
 
 -- A family's ordering, as text: its position, or `-` for a counted family.
 orderingText : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> FamilyOrdering s r -> String
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 orderingText s (PositionedAt c) = identNameText (columnName s c)
 =======
 orderingText s (PositionedAt c) = userNameText (columnName s c)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+orderingText s (PositionedAt c) = userNameText (columnName s c)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 orderingText _ Unpositioned = "-"
 
 -- A fold's step, as text.
 stepText : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> FoldStep s r m -> String
 stepText _ StepOneEach = "one"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 stepText s (StepOf _ c) = identNameText (columnName s c)
 =======
 stepText s (StepOf _ c) = userNameText (columnName s c)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+stepText s (StepOf _ c) = userNameText (columnName s c)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The fold lineSum's and the sequence lines' checked roles, as text.
 familyOfText : (0 pg : Pg19Assumed) -> String -> String
@@ -633,6 +704,7 @@ familyOfText pg text = case (checked pg) text of
   Right (s ** adm) => case (lookupName (admissionNames adm) KConstraint "lines", lookupName (admissionNames adm) KConstraint "lineSum") of
     (Found l, Found f) => case (constraintRole s l, constraintRole s f) of
       (SequenceOf q, FoldOf fd) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
         joinBy " " [ (declName (envOf s) q.member).name.userNameText, (declName (envOf s) q.owner).name.userNameText, orderingText s q.ordering, identNameText (columnName s q.count)
                    , (declName (envOf s) fd.family).name.userNameText, (monoidWords.text fd.monoid), show (identity fd.admits)
@@ -640,12 +712,17 @@ familyOfText pg text = case (checked pg) text of
                    , case fd.pair of { NoRunning => "-"; Running b a => identNameText (columnName s b) ++ "," ++ identNameText (columnName s a) }
                    , identNameText (columnName s fd.end)
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         joinBy " " [ (declName (envOf s) q.member).name, (declName (envOf s) q.owner).name, orderingText s q.ordering, userNameText (columnName s q.count)
                    , (declName (envOf s) fd.family).name, (monoidWords.text fd.monoid), show (identity fd.admits)
                    , stepText s fd.step
                    , case fd.pair of { NoRunning => "-"; Running b a => userNameText (columnName s b) ++ "," ++ userNameText (columnName s a) }
                    , userNameText (columnName s fd.end)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                    , show (length (checkedFolds s)), show (length (checkedSequences s))
                    , case lookupName (admissionNames adm) KRelation "Line" of
                        Found r => show (length (inclusionsOut s r))
@@ -825,11 +902,14 @@ main = do
               == Right [(webAt "constraints" 0 ++ [AtKey "rule", AtKey "family"], "GZ0252"), (webAt "constraints" 1 ++ [AtKey "rule"], "GZ0252")])
         , ("control: a position attribute one dense sequence owns is admitted",
             (admitted pg) (withDense "denseN" (withStep "position" text)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         , ("a dense sequence its caller writes, its attribute the key alone, is its relation's set-wise inclusion into itself by each number's predecessor, sought by the key",
             (denseCheckOf pg "denseN") (withCallerDense "denseN" (keyedByN (withStep "caller" text))) == "Step into Step n-1=n arrivals by [1]")
         , ("a dense sequence its caller writes over a refinement over natural, keyed alone, is the same inclusion, compared at the refinement's base",
@@ -854,10 +934,13 @@ main = do
         , ("a hierarchy owning its positions is refused GZ0090 at its writing",
             (refusedOnce pg) (withHierarchy "aTree" "{\"kind\":\"position\",\"order\":{\"kind\":\"unordered\"}}" (withOutline (accumulated "0") "[\"item\",\"start\"]" text))
                              (webAt "constraints" 0 ++ [AtKey "rule", AtKey "writing"]) "GZ0090")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         , ("a watch fresh every 0 milliseconds is refused GZ0230 at its freshness",
             (refusedOnce pg) (withWatch "itemsByTag" "0" text) (webAt "watches" 0 ++ [AtKey "freshnessMillis"]) "GZ0230")
         , ("a publication holds its relation, its projection, the keys it projects whole and its recipients",

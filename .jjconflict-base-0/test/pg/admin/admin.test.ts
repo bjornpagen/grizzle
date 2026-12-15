@@ -1,5 +1,6 @@
 /**
  * An installation's internals (compiler/ddl Grizzle.Migrate.Admin and Grizzle.Migrate.AdminFunctions) on stock
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -13,12 +14,15 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * PostgreSQL 19, every statement as the gate's build of compiler/ddl/test/grizzle-ddl-admin prints it (`sql Shop`):
  * every object of the internals installed on a fresh database as an installation creates them, its tables, foreign
  * keys, grants and functions (SECURITY DEFINER, owned by the internals role, EXECUTE to the login), its printed text
  * the checkout's compiler/ddl/test/golden/admin.Shop.sql, which the gate's run of grizzle-ddl-admin holds equal to the
  * print; the lock run as itself and every other statement with its parameters, as `grizzle migrate` runs them. No row
  * is written by hand: install writes the installation's row and the cache probe's, contract and member each
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -26,6 +30,8 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * installation contract (the printed fixtures, ids as grizzle derives them), accept the accepted ones, lease_binding
  * each lease as the login itself, drain ends one, and the state moves only through transition.
  *
@@ -36,6 +42,7 @@
  * - Every wrong-state move (a fence of no row or of a migrating installation, serveRetry or rollback of a ready one,
  *   serveFromReady of a migrating one) raises GZ002 and its folder's transaction commits nothing: its table, its
  *   generation and its receipts are gone.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -51,6 +58,10 @@
  * - The cache probe: the login reads the counter install wrote, cache_probe_bump moves it, and the login may read that
  *   column alone; record_plan_verdict keeps one verdict per mode and statement, the latest.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ * - The cache probe: the login reads the counter install wrote, cache_probe_bump moves it, and the login may read that
+ *   column alone; record_plan_verdict keeps one verdict per mode and statement, the latest.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * - Bjorn's recovery sequence: A, a zero-file restamp C, a committed fence, a folder failing 23505; the installation
  *   reads Migrating, and only a rollback or the fixed retry leaves it.
  * - Registration and migration in both orders: a lease registered during a folder waits for its COMMIT, then stands
@@ -101,6 +112,7 @@ interface Vector {
 }
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -121,12 +133,18 @@ interface Vector {
  * them, as an installation creates them), each statement by name, the lock, the test's contracts and the framing's
  * vectors.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ * What the printer prints: the DDL (the login, its CONNECT, and every object of the internals, their functions among
+ * them, as an installation creates them), each statement by name, the lock, the test's contracts and the framing's
+ * vectors.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  */
 interface Printed {
 	readonly ddl: ReadonlyArray<string>
 	readonly statements: ReadonlyMap<string, string>
 	readonly lock: string
 	readonly roles: ReadonlyArray<string>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -137,6 +155,8 @@ interface Printed {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	readonly fixtures: ReadonlyMap<string, Fixture>
 	readonly vectors: ReadonlyArray<Vector>
 }
@@ -148,6 +168,7 @@ const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen
 	const cut = lines.indexOf("-- statements")
 	assert.ok(cut > 0, `${golden} holds no statements`)
 	const statements = new Map<string, string>()
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -158,6 +179,8 @@ const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const fixtures = new Map<string, Fixture>()
 	const vectors: Array<Vector> = []
 	let lock = ""
@@ -167,6 +190,7 @@ const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen
 		if (line === "") {
 			continue
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -182,6 +206,9 @@ const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen
 =======
 		if (name === "fixture") {
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		if (name === "fixture") {
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			const [, label = "", id = "", login = "", member = ""] = fields
 			fixtures.set(label, { id, login, member })
 		} else if (name === "vector") {
@@ -203,6 +230,7 @@ const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen
 		const rest = Str.slice(head.length)(line)
 		return [Str.slice(0, Str.indexOf('"')(rest).pipe(Option.getOrElse(() => 0)))(rest)]
 	})
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -216,11 +244,15 @@ const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen
 =======
 	return { ddl, statements, lock, roles, fixtures, vectors }
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	return { ddl, statements, lock, roles, fixtures, vectors }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 })
 
 const schema = '"__grizzle__Shop"'
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -251,6 +283,8 @@ const functionSql = (f: ReadonlyArray<string>): string => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * The CPU a worker may spend opening the empty template the test's database clones.
  *
  * @limitKind provisional
@@ -534,6 +568,7 @@ const onDatabase = <A>(member: PgMember, database: string, own: string, run: Eff
 		)
 	)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -558,6 +593,8 @@ const loginSession = (member: PgMember, database: string) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** The internals installed as printed: every object Migrate.AdminFunctions.internalsObjects makes, in its order. */
 const installed = (p: Printed, client: Pg.Client) =>
 	Effect.forEach(p.ddl, (sql) => rows(client, sql, [], `install: ${sql}`), { discard: true })
@@ -570,6 +607,7 @@ const loginSession = (member: PgMember, database: string, user: string) =>
 	Effect.acquireRelease(
 		Effect.promise(() => {
 			const client = new Pg.Client({ ...superuser(member, database), user })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -577,6 +615,8 @@ const loginSession = (member: PgMember, database: string, user: string) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			return client.connect().then(() => client)
 		}),
 		(client) => Effect.promise(() => client.end())
@@ -690,6 +730,7 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 				"",
 				"the login connects again"
 			)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -707,6 +748,10 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 			const w = yield* loginSession(member, database, web)
 			const w2 = yield* loginSession(member, database, web)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			const w = yield* loginSession(member, database, web)
+			const w2 = yield* loginSession(member, database, web)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			yield* Effect.forEach(
 				p.vectors,
 				(v) =>
@@ -861,6 +906,7 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 							return `${cells[1] ?? ""}|${String(cells.length)}`
 						})[0] ?? ""
 				),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -871,6 +917,8 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				"Off|11",
 				"the handshake statement answers its eleven facts, the recorded mode Off"
 			)
@@ -923,6 +971,7 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 				sh(w, `SELECT verdict FROM ${schema}.plan_verdict`, []),
 				"fails 42501",
 				"the login writes verdicts only through record_plan_verdict"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -930,6 +979,8 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			)
 			yield* is(
 				Effect.as(
@@ -1043,6 +1094,7 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 	)
 
 /** Bjorn's recovery sequence on its own database: only a rollback or the fixed retry leaves a committed Migrating. */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1051,6 +1103,8 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** Each form a call's transaction opens in (packages/run's beginOf): a write, a plain read, a snapshot read. */
 const callForms = [
 	["READ COMMITTED write", "BEGIN"],
@@ -1228,6 +1282,7 @@ const gateRace = (p: Printed, member: PgMember, database: string) =>
 		})
 	)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1235,6 +1290,8 @@ const gateRace = (p: Printed, member: PgMember, database: string) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const recovery = (p: Printed, member: PgMember, database: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
@@ -1325,6 +1382,7 @@ const recovery = (p: Printed, member: PgMember, database: string) =>
 				"0|migrating|{A,C}",
 				"and it commits nothing"
 			)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1338,6 +1396,9 @@ const recovery = (p: Printed, member: PgMember, database: string) =>
 =======
 			const w = yield* loginSession(member, database, web)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			const w = yield* loginSession(member, database, web)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			yield* is(call(w, "fence", [memberOf(p, "C")]), "fails GZ001", "the fence stays")
 
 			yield* is(sh(c, stmt(p, "rollback"), []), "t", "rollback: Migrating to Ready")
@@ -1389,6 +1450,7 @@ export const internalsHold = property.exhaust(
 							`${clone.name}_recovery`,
 							recovery(p, clone.member, `${clone.name}_recovery`)
 						).pipe(Effect.ensuring(dropRoles(p, clone.member, clone.name)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1397,12 +1459,15 @@ export const internalsHold = property.exhaust(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						yield* onDatabase(
 							clone.member,
 							clone.name,
 							`${clone.name}_gate`,
 							gateRace(p, clone.member, `${clone.name}_gate`)
 						).pipe(Effect.ensuring(dropRoles(p, clone.member, clone.name)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1410,6 +1475,8 @@ export const internalsHold = property.exhaust(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					})
 				),
 		oracle: { kind: "specification", name: "Grizzle.Migrate.Admin's and AdminFunctions' specs" },
@@ -1418,6 +1485,7 @@ export const internalsHold = property.exhaust(
 		kills: [
 			{
 				file: "compiler/ddl/test/golden/admin.Shop.sql",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1429,6 +1497,8 @@ export const internalsHold = property.exhaust(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				original: 'callGate\t\tLOCK TABLE "__grizzle__Shop".call_gate IN ACCESS SHARE MODE',
 				replacement: "callGate\t\tSHOW server_version",
 				why: "A call takes no gate before its snapshot: its fence answers a retired contract from a snapshot taken before the retirement committed."
@@ -1438,6 +1508,7 @@ export const internalsHold = property.exhaust(
 				original:
 					"WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0))) THEN",
 				replacement: "WHERE g__2.contract = g__1.contract AND (g__2.member = p__0))) THEN",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1445,6 +1516,8 @@ export const internalsHold = property.exhaust(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				why: "The fence checks the member alone, not the calling login, so a login passes with a member an accepted contract holds for another login."
 			}
 		]

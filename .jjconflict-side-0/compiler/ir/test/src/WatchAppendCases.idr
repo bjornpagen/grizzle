@@ -24,11 +24,15 @@ src : SelectStmt 2
 src = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (EParam 0) DerivedLabel ::: [SelectExpr (EParam 1) DerivedLabel]) [] NoWhere [] NoHaving)) [] NoLimit NoOffset
 
 ||| The statements, by name, over the given author names (app, Tag, tag, item), and the advice case.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 build : IdentName -> IdentName -> IdentName -> IdentName -> (List (String, String), String)
 =======
 build : UserName -> UserName -> UserName -> UserName -> (List (String, String), String)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+build : UserName -> UserName -> UserName -> UserName -> (List (String, String), String)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 build app tagRel tagCol itemCol =
   let table = spellIn (UserSchema app) (UserRelation tagRel)
       changes = spellIn (InternalsSchema app) (UserRelation tagRel)
@@ -87,6 +91,7 @@ build app tagRel tagCol itemCol =
       , printAdvice (snd (appendChanges namesOf routed insert advised)) )
 
 built : Either String (List (String, String), String)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 built = case (identName "app", identName "Tag", identName "tag", identName "item") of
   (IsIdentName app, IsIdentName tagRel, IsIdentName tagCol, IsIdentName itemCol) => Right (build app tagRel tagCol itemCol)
@@ -94,6 +99,10 @@ built = case (identName "app", identName "Tag", identName "tag", identName "item
 built = case (userName "app", userName "Tag", userName "tag", userName "item") of
   (IsUserName app, IsUserName tagRel, IsUserName tagCol, IsUserName itemCol) => Right (build app tagRel tagCol itemCol)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+built = case (userName "app", userName "Tag", userName "tag", userName "item") of
+  (IsUserName app, IsUserName tagRel, IsUserName tagCol, IsUserName itemCol) => Right (build app tagRel tagCol itemCol)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   _ => Left "the test's names (app, Tag, tag, item) are authors' names"
 
 ||| The statements test/pg/watch/append runs, one `name<TAB>sql` line each.

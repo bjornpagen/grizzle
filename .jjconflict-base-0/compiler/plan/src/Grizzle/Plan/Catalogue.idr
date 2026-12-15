@@ -65,6 +65,7 @@ import Grizzle.Plan.Statement
 import Grizzle.Sql.PlPgSql
 import Grizzle.Plan.WriteFacts
 import Grizzle.Plan.Dml
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -75,6 +76,10 @@ import Grizzle.Watch.Append
 import Grizzle.Watch.Tables
 import Grizzle.Watch.Append
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Watch.Tables
+import Grizzle.Watch.Append
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Opt.Rules.Region
 import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules.Existence
@@ -101,6 +106,7 @@ import Grizzle.Sql.Print
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
 import Grizzle.Scalar.Registry
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -113,6 +119,11 @@ import Grizzle.Sql.Rank
 import Grizzle.Sql.RankName
 import Grizzle.Plan.Positioned
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Sql.Rank
+import Grizzle.Sql.RankName
+import Grizzle.Plan.Positioned
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -132,6 +143,7 @@ record Spelling (0 r : Roster) where
   ||| A computed attribute's check of a given value, by its relation and attribute
   ||| (Ddl.ConstraintName.computedCheckIdent): the name a write raises 23514 under.
   computedCheckIdent : QualName -> UserName -> Outcome SqlIdent
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -144,6 +156,11 @@ record Spelling (0 r : Roster) where
   ||| change statement the planner prints asks it (Plan.Dml.projectDml).
   watched : Watched
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| Where each watched table's changes append (Watch.Tables.watchedOf, from the installation's checked watches): every
+  ||| change statement the planner prints asks it (Plan.Dml.projectDml).
+  watched : Watched
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| One child of a nested read planned as its own statement, driven by its parent's rows: its name and cardinality (the
 ||| OutChild's), the parent's result columns it reads (`parent`, in heading order) and their positions in the parent's
@@ -183,6 +200,7 @@ record AfterAnchorStmt {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s)
 
 ||| How a read is paged: not at all, its one statement its whole result; or by keyset, its statement the first page
 ||| (its read's parameters, then the page's rows) and `after` the page past an anchor, over its cursor: the result's
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| columns the page's order reads, in that order, each anchor part one of them.
@@ -192,23 +210,32 @@ record AfterAnchorStmt {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s)
 =======
 ||| columns the page's order reads, in that order, each anchor part one of them; or by position.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| columns the page's order reads, in that order, each anchor part one of them; or by position.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 data PlannedPage : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Type where
   NoPage : PlannedPage {r} plan
   KeysetPage : (after : AfterAnchorStmt {r} plan) -> (cursor : List1 (Attribute r)) -> PlannedPage {r} plan
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A positioned page: its one statement (the read's parameters, then its position and its rows) reads from the row
   ||| at its position, which its rank index's Select finds (Sql.Rank: O(log n) nodes, then one seek of its order's
   ||| index), so it reads O(log n + k) rows at any position, never OFFSET; the index is `rank`, in `direction`.
   PositionedPage : (rank : RankShape) -> (direction : Grizzle.Logical.Rel.Direction) -> PlannedPage {r} plan
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 export
 record PlannedRead {0 r : Roster} {0 s : CheckedSchema} (0 views : (PolicyViews r)) (plan : IndexPlan s) where
@@ -493,6 +520,7 @@ export
 readPrinted : (rg : PlannedRead {r} v p) -> PrintedSelect (length (readParams rg))
 readPrinted rg = MkPrintedSelect rg.statement rg.advice rg.advised
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- 0, 1, …, n - 1, as positions of n.
@@ -504,12 +532,15 @@ finsOf (S k) = FZ :: map FS (finsOf k)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A maintenance function's first statement: one exclusive transaction-scoped advisory lock per reached key, taken in
 ||| lock id order, so two writes reaching one key recompute it one after the other (each statement after it reads what
 ||| the other committed: READ COMMITTED takes a new snapshot per statement), and two writes never wait on each other
 ||| both ways. A key's id is hashtextextended of the relation's qualified name and the key's row text: two keys sharing
 ||| an id only wait on each other, never miss each other.
 ||| `SELECT pg_advisory_xact_lock(d.id) FROM (SELECT DISTINCT hashtextextended('<rel>' || ROW(r.k1, …)::text, 0) AS id
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 |||  FROM unnest($1, …) AS r(k1, …)) AS d ORDER BY d.id` (PostgreSQL evaluates a volatile select-list call after the sort).
@@ -526,6 +557,8 @@ maintenanceLock rel {n} keys = case (textLit (rel.schema.schemaText ++ "." ++ re
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 |||  FROM unnest($1, …) AS r(k1, …)) AS d ORDER BY d.id` (PostgreSQL evaluates a volatile select-list call after the sort),
 ||| `arrays` the reached keys' arrays among the function's statement parameters, one a key column `keys`.
 maintenanceLock : QualName -> List1 SqlIdent -> List1 (SqlExpr n NotNull) -> Lookup (SelectStmt n)
@@ -538,16 +571,20 @@ maintenanceLock rel (k ::: ks) arrays = case textLit (rel.schema.schemaText ++ "
           hashed = EFnCall (Catalog FnHashTextExtended) [EBinOp OpConcat (ELit tag) keyRow, ELit (LitInt 0)]
           ids = MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll (SelectExpr hashed (Labelled ident) ::: [])
                   [FromUnnest arrays r (FnCols (k :: ks))] NoWhere [] NoHaving)) [] NoLimit NoOffset in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Found (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll
                (SelectExpr (EFnCall (Catalog FnAdvisoryXactLock) [ECol d ident]) DerivedLabel ::: [])
                [FromSubquery NonLateral ids d] NoWhere [] NoHaving))
              [MkOrderItem (ECol d ident) SortAsc] NoLimit NoOffset)
     _ => Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A stored relation's maintenance function planned: its relation, its reached keys' heading (its parameters are the
@@ -557,6 +594,8 @@ maintenanceLock rel (k ::: ks) arrays = case textLit (rel.schema.schemaText ++ "
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A row hook of a stored relation: a function the relation's maintenance performs once, after its kernels, over the
 ||| rows they removed and then those they added, each as one array a column (`columns`, positions in the stored
 ||| heading, in the hook's own order), so a structure kept beside the table (a rank index's counts) moves with its rows
@@ -579,15 +618,19 @@ hookedColumns hs = sort (nub (concatMap (\h => forget h.columns) hs))
 ||| order, each with its plan's advice, each dependent stored relation's maintenance called over the keys the captured
 ||| rows reach of it (its cascades), and its name in the installation's internals, the digest of exactly what it runs (a
 ||| changed body is another function, as a write's is).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record PlannedMaintenance {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) where
   constructor MkPlannedMaintenance
   relation : QualName
   keys : Heading r
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| Its first statement: the reached keys' locks (maintenanceLock).
@@ -597,6 +640,8 @@ record PlannedMaintenance {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   params : List (StmtParam r)
   ||| Its first statement: the reached keys' locks (maintenanceLock).
   lock : SelectStmt (length params)
@@ -610,10 +655,13 @@ record PlannedMaintenance {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan
   hooks : List RowHook
   hooked : List Nat
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 
 ||| A publication of a derived relation read binding its declared key's first `bound` columns, planned: its advice.
@@ -716,6 +764,7 @@ refuseAt p k = Refused (MkNonEmpty (MkRefusal (InDescription p) k) [])
 planned : JsonPath -> Either PlanRefusal a -> Outcome a
 planned _ (Right x) = Done x
 planned at (Left (FormNotPlanned what)) = refuseAt at (NotImplemented what)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -724,10 +773,14 @@ planned at (Left (PositionedNotBounded why)) = refuseAt at (PositionedUnbounded 
 =======
 planned at (Left (PositionedNotBounded why)) = refuseAt at (PositionedUnbounded why)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+planned at (Left (PositionedNotBounded why)) = refuseAt at (PositionedUnbounded why)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 planned _ (Left (TermRefused rs)) = Refused rs
 planned _ (Left (TermBroken ice)) = Internal ice
 planned at (Left RegionUnclosed) = refuseAt at (NotImplemented PlanUnclosedSelection)
 planned at (Left (FenceUnbuilt (FenceUngrounded _))) = refuseAt at (NotImplemented PlanUngroundedFence)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 planned at (Left x) = refuseAt at (NotImplemented (CallWhereConcurrencyProofReads (dbgWhy x)))
@@ -747,6 +800,9 @@ planned at (Left _) = Internal (MkIce InPlanCatalogue (Rejected PlanFailed (Subj
 =======
 planned at (Left _) = Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+planned at (Left _) = Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A term Logical.Sql refuses to spell is the author's (its refusals), a nested child whose parent rows its top region
 -- does not read a form not planned yet (at the program's node); every other fault is the planner's own error.
@@ -762,6 +818,7 @@ projected at st shape e = case projectSelect st shape e of
 topSizes : SizeEnv -> AtomSizes
 topSizes sz = MkAtomSizes (const (Unknown UnreadableView)) sz.callRows sz.relationRows
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- How a ready read is planned: as one statement, its whole result, or as a keyset page's two.
@@ -776,6 +833,11 @@ data ReadPaging = WholeRead | KeysetRead | PositionedRead RankDemand
 -- page's one, from the row its rank index finds at its position.
 data ReadPaging = WholeRead | KeysetRead | PositionedRead RankDemand
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+-- How a ready read is planned: as one statement, its whole result, or as a keyset page's two, or as a positioned
+-- page's one, from the row its rank index finds at its position.
+data ReadPaging = WholeRead | KeysetRead | PositionedRead RankDemand
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A nested read's child made ready to plan as its own statement: its name and cardinality, the heading of the parent
 -- columns it is sent (those it reads) and their positions in its parent's result, its term (those rows dependently joined to its relation,
@@ -901,31 +963,45 @@ ready deps cs defs facts pr =
         (scansUsed path at scans tr.wholes)
     MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) (Paged _) _ _ _ => refuseAt at (NotImplemented PlanPagedNestedRead)
     MkReadIR _ at _ _ _ _ (Paged PageBidirectional) _ _ _ => refuseAt at (NotImplemented PlanBidirectionalPage)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     MkReadIR _ at _ _ _ _ (Paged PagePositioned) _ _ _ => refuseAt at (NotImplemented PlanPositionedPage)
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order NoChildren) (Paged PagePositioned) _ scans premise) =>
       andThen (provedCardinality cs path.declName at card premise root) $ \_ =>
       andThen (rankDemandOf at root) $ \d =>
       andThen (termReads cs deps scans path at root) $ \tr =>
       mapOutcome (\_ => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root tr.demands [] (PositionedRead d))
         (scansUsed path at scans tr.wholes)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     boundPlan : NestedPlan {r = rosterOf (envOf cs)} [] [] t -> NestedPlan {r = rosterOf (envOf cs)} [] [] t
     boundPlan (MkNestedPlan root order kids) = MkNestedPlan (bindDerivedReads defs root) order kids
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 -- A read's parameters in $n order: each scalar parameter one, each field of a relation parameter one array.
 stmtParamsOf : List (ParamSpec r) -> List (StmtParam r)
 stmtParamsOf = concatMap (\p => case p of
   ScalarParam n t => [ScalarArg n t]
   RowsParam n h => map (RowsField n) h.attributes)
+=======
+-- A read's parameters in $n order: each scalar parameter one, each relation parameter one array of its row type.
+stmtParamsOf : List (ParamSpec r) -> List (StmtParam r)
+stmtParamsOf = concatMap (\p => case p of
+  ScalarParam n t => [ScalarArg n t]
+  RowsParam n h => [RowsArg n h])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The program parameters of `ps` a statement's term reads (Logical.Rel's relParams), in their order, its own ones (a
 -- page's, a child's parent rows) kept: a statement binds exactly what it reads, so no `$n` of it is one no term of it
@@ -937,7 +1013,11 @@ readBy term ps = filter bound ps
     reads = relParams term
     bound : StmtParam r -> Bool
     bound (ScalarArg n t) = elem (ReadsScalar (KParam n t)) reads
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
     bound (RowsField n _) = elem (ReadsRows (RowsOfParam n)) reads
+=======
+    bound (RowsArg n _) = elem (ReadsRows (RowsOfParam n)) reads
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     bound _ = True
 
 ||| The rows split read n feeds its change: its columns (`SplitColumn n`), named by a rows name no author's parameter
@@ -984,6 +1064,26 @@ export
 closeChange : (ls : List (Heading r)) -> Vect (length ls) Nat -> Change r ls -> Change r []
 closeChange ls ns (MkChange op th tref ih input gs asg) = MkChange op th tref ih (closeLets ls ns input) gs asg
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
+=======
+||| The name of a stored relation's maintenance function's keys parameter: the reached keys, one array per key attribute
+||| (ColumnOf).
+export
+reachedParam : String
+reachedParam = "reached"
+
+||| The rows a stored relation's maintenance captured, as a dependent's maintenance reads them: the rows its kernels
+||| removed (an update's rows before it), and those they added (after it), each one array a captured column, each a rows
+||| parameter of a name no author's parameter can spell (`#` is no name character).
+public export
+data CapturedRows = RemovedRows | AddedRows
+
+export
+Show CapturedRows where
+  show RemovedRows = "#removed"
+  show AddedRows = "#added"
+
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The $n of each binding, by its position in the statement's parameters: a scalar parameter's one slot, of the type
 -- its term states; a relation parameter's one array per field, exactly its heading's fields in its heading's order.
 -- A name the statement does not bind, or binds at another type or heading, is an internal error: its terms are its
@@ -1005,6 +1105,7 @@ paramAt {r} ps _ (ParamPage pp) = mapOutcome EParam (go ps)
     go [] = Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
     go (PageArg pp' :: rest) = if pp' == pp then Done FZ else mapOutcome FS (go rest)
     go (_ :: rest) = mapOutcome FS (go rest)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 paramAt {r} ps key (ParamRows h) = case go ps of
   (f :: fs) => if map fst (f :: fs) == h.attributes
                  then Done (map (EParam . snd) (f ::: fs))
@@ -1017,6 +1118,29 @@ paramAt {r} ps key (ParamRows h) = case go ps of
     go (SplitColumn rg a :: rest) = if ByName (show (MkSplitRows rg)) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (AddedColumn q a :: rest) = if AddedKey q == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (ParentField a :: rest) = if ParentKey == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+=======
+paramAt {r} ps key (ParamRows h) = case rowArg ps of
+  Found (h', k) => if h'.attributes == h.attributes then Done (RowArray (EParam k))
+                   else Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings WholeInstallation)))
+  Missing => case go ps of
+    (f :: fs) => if map fst (f :: fs) == h.attributes
+                   then Done (ColumnArrays (map (EParam . snd) (f ::: fs)))
+                   else Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings WholeInstallation)))
+    [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
+  where
+    -- a relation parameter of the key's name: its one row-typed array
+    rowArg : (qs : List (StmtParam r)) -> Lookup (Heading r, Fin (length qs))
+    rowArg [] = Missing
+    rowArg (RowsArg m h' :: rest) = if ByName m == key then Found (h', FZ) else mapLookup (map FS) (rowArg rest)
+    rowArg (_ :: rest) = mapLookup (map FS) (rowArg rest)
+    -- the function's filled columns of the key: one array a column
+    go : (qs : List (StmtParam r)) -> List ((Attribute r), Fin (length qs))
+    go [] = []
+    go (SplitColumn rg a :: rest) = if ByName (show (MkSplitRows rg)) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+    go (AddedColumn q a :: rest) = if AddedKey q == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+    go (ParentField a :: rest) = if ParentKey == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+    go (ColumnOf m a :: rest) = if ByName (case m of { ReachedKeys => reachedParam; RemovedCaptured => show RemovedRows; AddedCaptured => show AddedRows }) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     go (_ :: rest) = map (map FS) (go rest)
 
 -- A statement's spelling over its parameters: the program's claims and stamp (the lowering's), each parameter the
@@ -1187,11 +1311,14 @@ planReady names sp iv rd seeks =
                         MkPlannedRead rd.ref rd.ir proved first p.statement p.advice p.advised
                           (KeysetPage (MkAfterAnchorStmt after p' occs' rd.head pr'.entry) cursor) occs rd.head pr.entry [])
             (planOne imports after AfterAnchor)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         PositionedRead d =>
           let ps = base ++ [PageArg PagePosition, PageArg PageRows] in
           andThen (rankShapeOf rd.at cs sp.catalogue d) $ \shape =>
@@ -1200,10 +1327,13 @@ planReady names sp iv rd seeks =
                      (rankFnName root shape (RankCount Below)) (rankFnName root shape (RankCount AtOrBelow)) d.scope in
           andThen (planOne imports ps (AtPosition at)) $ \(p, occs, pr) =>
           Done (MkPlannedRead rd.ref rd.ir proved ps p.statement p.advice p.advised (PositionedPage shape d.direction) occs rd.head pr.entry [])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Every read's demands, then the writes': the one demand list the installation's index plan is planned over, each-- read's own seeks split off its front in order (Analysis.Index.splitSeeks).
 allDemands : List ((Ready {r} cs) v) -> List (SeekDemand cs) -> List (SeekDemand cs)
@@ -1295,11 +1425,15 @@ givenOf (f :: fs) (AssignKept rest) = (attributeName f, NotGiven) :: givenOf fs 
 ||| (Check.Schema.Computed.computedSqlOver).
 record SpellOver (0 r : Roster) where
   constructor MkSpellOver
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   spellOver : {0 a : Nat} -> (CatalogRender r) -> (SqlIdent -> SqlExpr a NotNull) -> Outcome (SqlExpr a NotNull)
 =======
   spellOver : {0 a : Nat} -> (CatalogRender r) -> (SqlIdent -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  spellOver : {0 a : Nat} -> (CatalogRender r) -> (SqlIdent -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A relation's computed attributes, each its term over the stored row (the catalogue's Computed role) and its spelling: none, the
 -- stored row its whole heading, or the stored row's heading and each.
@@ -1438,6 +1572,7 @@ pairedWith {r} op ph ch = everyFound pair
     pair : (Nat, Nat) -> Lookup (Expr {r} [ph, ch] TyBool)
     pair (cp, pp) = case (lookupColAt ph pp, lookupColAt ch cp) of
       (ColFound tp pc, ColFound tc cc) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         case applyFn (FnCompare op tp) [MkAnyExpr tp (ECol (MkRowIx 0 Refl) pc), MkAnyExpr tc (ECol (MkRowIx 1 Refl) cc)] of
@@ -1451,6 +1586,9 @@ pairedWith {r} op ph ch = everyFound pair
 =======
         compareMet op (MkAnyExpr tp (ECol (MkRowIx 0 Refl) pc)) (MkAnyExpr tc (ECol (MkRowIx 1 Refl) cc))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        compareMet op (MkAnyExpr tp (ECol (MkRowIx 0 Refl) pc)) (MkAnyExpr tc (ECol (MkRowIx 1 Refl) cc))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       _ => Missing
 
 -- Columns of a row of `ch` (by position) as a heading of their own, each projected from that row (row 0): the
@@ -1475,6 +1613,7 @@ keyHeadOf {r} ch key =
 naturalOne : Expr {r} ctx TyNatural
 naturalOne = ELit TyNatural (LitInteger 1)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- A natural column `x` read under a side's reading against the other side's: the parent's column (row 0) at the
@@ -1488,6 +1627,8 @@ readPaired {r} ph ch = everyFound pair
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A refinement's base type, by its slot (the checked schema's, Check.Catalogue.refinementBaseTy).
 public export
 BaseOf : Roster -> Type
@@ -1522,10 +1663,13 @@ atNatural _ _ = Missing
 -- there is a Missing the caller raises.
 readPaired : BaseOf r -> (ph : (Heading r)) -> (ch : (Heading r)) -> List ProbePair -> Lookup (List (Expr {r} [ph, ch] TyBool))
 readPaired {r} baseOf ph ch = everyFound pair
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     andThenLookup : Lookup a -> (a -> Lookup b) -> Lookup b
     andThenLookup (Found x) f = f x
@@ -1536,6 +1680,7 @@ readPaired {r} baseOf ph ch = everyFound pair
         IsTyped b => Found b
         NotTyped _ => Missing
       Missing => Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     natural : AnyExpr {r} [ph, ch] -> Lookup (Expr {r} [ph, ch] TyNatural)
@@ -1546,11 +1691,14 @@ readPaired {r} baseOf ph ch = everyFound pair
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- the child's value less one, as a natural (the child is above zero where it is read)
     lessOne : Expr {r} [ph, ch] TyNatural -> Lookup (AnyExpr {r} [ph, ch])
     lessOne c = case applyFn (FnArith Sub TyNatural) [MkAnyExpr TyNatural c, MkAnyExpr TyNatural naturalOne] of
       Found d => applyFn (FnCast TyInt8 TyNatural) [d]
       Missing => Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -1563,6 +1711,11 @@ readPaired {r} baseOf ph ch = everyFound pair
     parentAt : AnyExpr {r} [ph, ch] -> Lookup (AnyExpr {r} [ph, ch]) -> Lookup (Expr {r} [ph, ch] TyBool)
     parentAt parent v = andThenLookup (atNatural baseOf parent) (\p => andThenLookup v (equalAs TyNatural (MkAnyExpr TyNatural p)))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    -- the parent at the natural `v` gives
+    parentAt : AnyExpr {r} [ph, ch] -> Lookup (AnyExpr {r} [ph, ch]) -> Lookup (Expr {r} [ph, ch] TyBool)
+    parentAt parent v = andThenLookup (atNatural baseOf parent) (\p => andThenLookup v (equalAs TyNatural (MkAnyExpr TyNatural p)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     pair : ProbePair -> Lookup (Expr {r} [ph, ch] TyBool)
     pair pp = case (lookupColAt ph pp.parentAt, lookupColAt ch pp.childAt) of
       (ColFound tp pc, ColFound tc cc) =>
@@ -1571,6 +1724,7 @@ readPaired {r} baseOf ph ch = everyFound pair
         in case (pp.childRead, pp.parentRead) of
              (AsValue, AsValue) => equalAs tp parent child
              (AsPredecessor, AsPredecessor) => equalAs tp parent child
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
              (AsPredecessor, AsValue) => case natural child of
@@ -1588,6 +1742,8 @@ readGuards {r} ch pps = everyFound guard (filter childPredecessor pps)
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
              (AsPredecessor, AsValue) => andThenLookup (atNatural baseOf child) (\c => parentAt parent (lessOne c))
              (AsValue, AsPredecessor) => andThenLookup (atNatural baseOf child) (\c =>
                parentAt parent (applyFn (FnArith Add TyNatural) [MkAnyExpr TyNatural c, MkAnyExpr TyNatural naturalOne]))
@@ -1597,15 +1753,19 @@ readGuards {r} ch pps = everyFound guard (filter childPredecessor pps)
 -- neither natural nor a refinement over natural.
 readGuards : BaseOf r -> (ch : (Heading r)) -> List ProbePair -> Lookup (List (Expr {r} [ch] TyBool))
 readGuards {r} baseOf ch pps = everyFound guard (filter childPredecessor pps)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     childPredecessor : ProbePair -> Bool
     childPredecessor pp = case pp.childRead of { AsPredecessor => True; AsValue => False }
     guard : ProbePair -> Lookup (Expr {r} [ch] TyBool)
     guard pp = case lookupColAt ch pp.childAt of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       ColFound TyNatural cc => case applyFn (FnCompare CmpGt TyNatural) [MkAnyExpr TyNatural (ECol (MkRowIx 0 Refl) cc), MkAnyExpr TyNatural (ELit TyNatural (LitInteger 0))] of
@@ -1615,16 +1775,21 @@ readGuards {r} baseOf ch pps = everyFound guard (filter childPredecessor pps)
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       ColFound t cc => case atNatural baseOf (MkAnyExpr t (ECol (MkRowIx 0 Refl) cc)) of
         Found c => case applyFn (FnCompare CmpGt TyNatural) [MkAnyExpr TyNatural c, MkAnyExpr TyNatural (ELit TyNatural (LitInteger 0))] of
           Found gt => case asTyped TyBool gt of
             IsTyped b => Found b
             NotTyped _ => Missing
           Missing => Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         Missing => Missing
       _ => Missing
 
@@ -1646,6 +1811,7 @@ probeOver kind ch arrivals parent named = case keyHeadOf ch named of
 
 ||| A probe of arrivals against parent rows given as several existence tests (each correlated by the arrival, row 0):
 ||| `let a = (arrivals ▷ t1 ▷ .. ▷ tn) in π_named a`, the arrivals none of them holds (a union's arms, each one test).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 missingFromAll : (ch : (Heading r)) -> Rel {r} [] [] ch -> NonEmpty (Rel {r} [] [ch] ph) -> (named : List Nat) -> Lookup (kh ** Rel {r} [] [] kh)
@@ -1655,6 +1821,9 @@ missingFromAll : (ch : (Heading r)) -> Rel {r} renv [] ch -> NonEmpty (Rel {r} r
 =======
 missingFromAll : (ch : (Heading r)) -> Rel {r} renv [] ch -> NonEmpty (Rel {r} renv [ch] ph) -> (named : List Nat) -> Lookup (kh ** Rel {r} renv [] kh)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+missingFromAll : (ch : (Heading r)) -> Rel {r} renv [] ch -> NonEmpty (Rel {r} renv [ch] ph) -> (named : List Nat) -> Lookup (kh ** Rel {r} renv [] kh)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 missingFromAll ch arrivals (MkNonEmpty t ts) named =
   probeOver NoParentHolds ch (foldl (\l, u => mkDJoin DAnti l u AntiOut) arrivals (allButLast (t :: ts))) (lastOf t ts) named
   where
@@ -1682,6 +1851,7 @@ probeTerm kind ch arrivals ph parentRef pairs differs named = case pairedWith Cm
   Found eqs => probeTermOn kind ch arrivals ph parentRef (eqs ++ differs) named
   Missing => Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| One probe made ready: its term (the submitted projection that violates) and the demands its plan reads.
@@ -1693,6 +1863,8 @@ record ProbeTerm {0 r : Roster} (0 s : CheckedSchema) where
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A term a write plans, with the demands its plan reads off it: what Opt.Passes.optimizeRel made of the term the
 ||| write states, at the write's statement facts (`writeFacts`), so no write plans a term the optimizer has not seen,
 ||| as no read does (qti-pie's bnd2: a split read's pin ⋈ stampOne ⋈ target reached the planner unoptimized, two reads
@@ -1726,10 +1898,13 @@ record ProbeTerm {0 r : Roster} (0 s : CheckedSchema) where
   constructor MkProbeTerm
   head : (Heading r)
   query : WriteTerm {r} s head
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A native foreign key out of an insert's relation made ready: the inclusion and its probe, the submitted foreign-key
 ||| columns no parent row holds.
@@ -1801,12 +1976,15 @@ data AppendReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
 
 appendDemands : (AppendReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 appendDemands NoAppend ws = ws
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 appendDemands (Appends _ groups fresh) ws = groups.demands ++ fresh.demands ++ ws
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 appendDemands (Appends _ groups fresh) ws = groups.query.demands ++ fresh.query.demands ++ ws
 
 ||| A hierarchy's relation, as an insert of it grows the hierarchy: its group, each member column paired with the owner
@@ -1830,10 +2008,13 @@ data GrowthReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
 growthDemands : (GrowthReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 growthDemands NoGrowth ws = ws
 growthDemands (Grows _ members) ws = members.query.demands ++ ws
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| One key column of a spelled order: a written column (by its position among the written columns, its select item's), or
 ||| a computed one (its term over the written columns' items).
@@ -1890,6 +2071,7 @@ record InsertReady {0 r : Roster} (0 s : CheckedSchema) where
   head : (Heading r)
   ||| The columns the INSERT names.
   written : (Heading r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   term : Rel {r} [] [] written
@@ -1899,10 +2081,14 @@ record InsertReady {0 r : Roster} (0 s : CheckedSchema) where
 =======
   query : WriteTerm {r} s written
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  query : WriteTerm {r} s written
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| The rows it inserts, unordered: the arrivals a commit-time probe of a set-wise check out of its relation reads.
   arrivals : Rel {r} [] [] head
   ||| The target key's columns, the order a batch's rows are inserted (and locked) in.
   keyColumns : List Nat
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   demands : List (SeekDemand s)
@@ -1910,6 +2096,8 @@ record InsertReady {0 r : Roster} (0 s : CheckedSchema) where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   fact : ChangeFact
   ||| Each native foreign key out of the relation, with its probe.
   foreignKeys : List (ForeignKeyReady {r} s)
@@ -1921,6 +2109,7 @@ record InsertReady {0 r : Roster} (0 s : CheckedSchema) where
   arity : (InsertArity r)
   ||| The family its member relation appends to, if any: its owners locked, checked and advanced before the insert.
   append : (AppendReady {r} s)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -1931,6 +2120,10 @@ record InsertReady {0 r : Roster} (0 s : CheckedSchema) where
   ||| The hierarchy its relation grows, if any: its parents advanced after the insert.
   growth : (GrowthReady {r} s)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| The hierarchy its relation grows, if any: its parents advanced after the insert.
+  growth : (GrowthReady {r} s)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| What a keyed change does to the stored rows of its submitted keys: sets some of their caller-written columns, or
 ||| deletes them.
@@ -1947,6 +2140,7 @@ record KeyedReady {0 r : Roster} (0 s : CheckedSchema) where
   change : Nat
   target : QualName
   input : (Heading r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   term : Rel {r} [] [] input
@@ -1963,6 +2157,11 @@ record KeyedReady {0 r : Roster} (0 s : CheckedSchema) where
   key : List1 AttrName
   kind : KeyedKind
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  query : WriteTerm {r} s input
+  key : List1 AttrName
+  kind : KeyedKind
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   fact : ChangeFact
   ||| The family its member relation removes from, if any: its owners locked and their counts undone before the delete.
   remove : (AppendReady {r} s)
@@ -1984,6 +2183,7 @@ replayedColumns th given key = map fst (filter (\(p, a) => not (elem p key) && e
 
 -- A change made ready to plan as an insert of its input's rows, or its refusal: this slice plans an insert that
 -- refuses a key conflict, of one match region (a relation parameter's rows, its parameters, or a join), unguarded.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 insertReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) [])
@@ -1999,6 +2199,11 @@ insertReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> OptFacts 
            -> Outcome (InsertReady {r = rosterOf (envOf cs)} cs)
 insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+insertReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) [])
+           -> Outcome (InsertReady {r = rosterOf (envOf cs)} cs)
+insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   (InsertOp FirstWriterWins, _, _) => refuseAt at (NotImplemented PlanFirstWriterWins)
   (UpdateOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Update) (SubjectDecl path)))
   (DeleteOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Delete) (SubjectDecl path)))
@@ -2017,6 +2222,7 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         -- a batch inserts its rows in its key's order, the order its row locks are taken in (Analysis.Catalogue's
         -- KeyOrder), a computed key column by its term over the written row; one row needs none
         andThen (insertOrder row (neToList key) region) $ \(term, arity) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         andThen (demandsOfRel cs deps sc path at term) $ \ds =>
@@ -2026,11 +2232,15 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
 =======
         andThen (writeTerm cs facts deps sc path at term) $ \query =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        andThen (writeTerm cs facts deps sc path at term) $ \query =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         andThen (gatherAll (foreignKey key arrivals) (nativeFksOf cs rg)) $ \fks =>
         andThen (tupleFailures cs rg row) $ \rules =>
         let given = map (\(a, e) => (SuppliedComputed a, e)) row.differs in
         andThen (gatherAll (inputCheck atoms sel through row (neToList key)) (given ++ rules)) $ \ccs =>
         andThen (appendOf rg atoms sel through row arrivals) $ \ap =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact (filter (not . checkedBy ap) fks) cf ccs arity ap)
@@ -2042,6 +2252,10 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         andThen (growthOf rg arrivals) $ \gr =>
         mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        andThen (growthOf rg arrivals) $ \gr =>
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           (conflictOf row.callerGiven arrivals (neToList key))
   (_, _ :: _, _) => refuseAt at (NotImplemented WriteUnplannedGuards)
   (_, [], _) => refuseAt at (NotImplemented WriteBeyondOneRegion)
@@ -2053,11 +2267,14 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
       (CheckPositions _, ConstraintDecl q) => q == fa.sequence
       _ => False
     checkedBy NoAppend _ = False
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- the hierarchy its relation grows: none, or its parents advanced past their new members' positions after the insert
     -- (Plan.Dml's DmlGrow), its members the arrivals the hierarchy's selection picks (start above 0); its laws are its
     -- CHECK, its slots' key and its commit-time probes. A put into its relation grows nothing yet, refused.
@@ -2076,10 +2293,13 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
                  RestrictedEmpty _ => Done NoGrowth
                  TestStands => Internal (MkIce InPlanCatalogue (Unproduced ShapeNotOneBlock (SubjectDecl path)))
         _ => refuseAt at (NotImplemented PutIntoSequenceMembers)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- the family its member relation appends to: none, or its sequence's owner, group, position and ends (the count
     -- first, then each fold's), with the arrivals' groups (whose owners it locks) and its new members (the arrivals the
     -- relation does not hold by its key), each made ready. A drawn position, a fold's running pair and a put into the
@@ -2112,6 +2332,7 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         positionOf : UserName -> Lookup Nat
         positionOf n = indexWhere (\a => isAuthored n a.attributeName) (attributes c.targetHeading)
         made : Lookup (kh ** Rel {r = rosterOf (envOf cs)} [] [] kh) -> Outcome (ProbeTerm {r = rosterOf (envOf cs)} cs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         made (Found (kh ** t)) = mapOutcome (MkProbeTerm kh t) (demandsOfRel cs deps sc path at t)
@@ -2121,6 +2342,9 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
 =======
         made (Found (kh ** t)) = mapOutcome (MkProbeTerm kh) (writeTerm cs facts deps sc path at t)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        made (Found (kh ** t)) = mapOutcome (MkProbeTerm kh) (writeTerm cs facts deps sc path at t)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         made Missing = Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
         -- every group column of a counted family's member lies in its primary key
         groupInKey : CheckedSequence cs -> Bool
@@ -2183,6 +2407,7 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
       Found (kh ** keyProj) =>
         let named = substProj (SubstRow row.given (SubstThin (Drop ThinId))) keyProj
             term = mkJoin kh atoms (sel ++ [substExpr through fails]) (substProj through named) BagHead in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         mapOutcome (\ds => MkInputCheckReady rule (MkProbeTerm kh term ds)) (demandsOfRel cs deps sc path at term)
@@ -2192,14 +2417,19 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         mapOutcome (\query => MkInputCheckReady rule (MkProbeTerm kh query)) (writeTerm cs facts deps sc path at term)
 
     readyProbe : Subject -> Lookup (kh ** Rel {r = rosterOf (envOf cs)} [] [] kh) -> Outcome (ProbeTerm {r = rosterOf (envOf cs)} cs)
     readyProbe _ (Found (kh ** t)) = mapOutcome (MkProbeTerm kh) (writeTerm cs facts deps sc path at t)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     readyProbe what Missing = Internal (MkIce InPlanCatalogue (PastItsEnd MColumn what))
 
     -- the submitted foreign-key columns no parent row holds
@@ -2232,6 +2462,7 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
       PutSite _ _ (f :: fs) => case (arrivals, keyHeadOf c.targetHeading key) of
         (Join _ atoms sel proj BagHead _, Found (kh ** keys)) =>
           let term = mkJoin kh atoms sel (substProj (throughHead atoms proj) keys) BagHead in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
           mapOutcome (\ds => ReplaceProbe (f ::: fs) (MkProbeTerm kh term ds)) (demandsOfRel cs deps sc path at term)
@@ -2241,6 +2472,9 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
 =======
           mapOutcome (\query => ReplaceProbe (f ::: fs) (MkProbeTerm kh query)) (writeTerm cs facts deps sc path at term)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+          mapOutcome (\query => ReplaceProbe (f ::: fs) (MkProbeTerm kh query)) (writeTerm cs facts deps sc path at term)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         _ => Internal (MkIce InPlanCatalogue (Unproduced ShapeBag (SubjectRelation (relRefName c.target))))
       UpdateSite _ _ _ => refuseAt at (NotImplemented PlanUpdate)
       DeleteSite _ _ => refuseAt at (NotImplemented PlanDelete)
@@ -2282,6 +2516,7 @@ record LoadInsert {0 r : Roster} (h : Heading r) where
   inclusions : List (LoadFk r)
 
 ||| A load's change as Lower.LoadLaws judges it: an insert refusing a key conflict, unguarded, of one match region over
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| its relation input's rows alone, into a relation no family appends to, holding no key WITHOUT OVERLAPS. Any other
@@ -2293,12 +2528,17 @@ record LoadInsert {0 r : Roster} (h : Heading r) where
 ||| its relation input's rows alone, into a relation no family appends to and no hierarchy grows, holding no key WITHOUT
 ||| OVERLAPS. Any other
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| its relation input's rows alone, into a relation no family appends to and no hierarchy grows, holding no key WITHOUT
+||| OVERLAPS. Any other
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| change of a load is refused NotImplemented (LoadWrite) at the program's node, never judged otherwise.
 export
 loadInsertOf : (cs : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> JsonPath -> Nat -> Change (rosterOf (envOf cs)) ls -> Outcome (h ** LoadInsert {r = rosterOf (envOf cs)} h)
 loadInsertOf cs at i c = case (c.op, c.guards, c.input) of
   (InsertOp RefuseConflict, [], Join _ atoms@(AtomsSnoc AtomsNil (AtomRows (RowsOfParam p) h)) sel proj _ _) =>
     let through = throughHead atoms proj in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     andThen (relationAt cs (relRefName c.target)) $ \rg => case (sequenceOf cs rg, overlapKeys cs rg) of
@@ -2311,6 +2551,10 @@ loadInsertOf cs at i c = case (c.op, c.guards, c.input) of
     andThen (relationAt cs (relRefName c.target)) $ \rg => case (sequenceOf cs rg, hierarchyOf cs rg, overlapKeys cs rg) of
       (Missing, Missing, []) =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    andThen (relationAt cs (relRefName c.target)) $ \rg => case (sequenceOf cs rg, hierarchyOf cs rg, overlapKeys cs rg) of
+      (Missing, Missing, []) =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         andThen (insertRow cs rg c.inputHeading c.targetHeading c.assignment through) $ \found => case found of
           Missing => refuseAt at (NotImplemented LoadWrite)
           Found row =>
@@ -2332,6 +2576,7 @@ loadInsertOf cs at i c = case (c.op, c.guards, c.input) of
 
 -- An update or delete by key made ready: its input region over its relation parameter, unguarded, ordered by the key
 -- columns (named alike in the input, Check.Program), the columns an update sets (from its input, by name).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 keyedReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) []) -> KeyedKindOf -> Outcome (KeyedReady {r = rosterOf (envOf cs)} cs)
@@ -2344,6 +2589,10 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
 keyedReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) []) -> KeyedKindOf -> Outcome (KeyedReady {r = rosterOf (envOf cs)} cs)
 keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+keyedReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) []) -> KeyedKindOf -> Outcome (KeyedReady {r = rosterOf (envOf cs)} cs)
+keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ([], input@(Join _ _ _ _ _ _)) =>
     let MkNonEmpty key _ = relRefKeys c.target in
     -- a delete under a key reaches its rows by the key's lead, the input's columns
@@ -2360,6 +2609,7 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
             let term = mkOrderLimit input (ExactOrder (MkOrderBy o os) Unlimited) in
             andThen (kindOf names) $ \kind =>
             andThen (removeOf input) $ \remove =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             mapOutcome (\ds => MkKeyedReady i (relRefName c.target) c.inputHeading term names kind ds fact remove)
@@ -2372,6 +2622,10 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
             mapOutcome (\query => MkKeyedReady i (relRefName c.target) c.inputHeading query names kind fact remove)
               (writeTerm cs facts deps sc path at term)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+            mapOutcome (\query => MkKeyedReady i (relRefName c.target) c.inputHeading query names kind fact remove)
+              (writeTerm cs facts deps sc path at term)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           _ => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectDecl path))))
   (_ :: _, _) => refuseAt at (NotImplemented PlanGuardedUpdateOrDelete)
   _ => refuseAt at (NotImplemented PlanUpdateOrDeleteBeyondOneRegion)
@@ -2414,6 +2668,7 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
             (Found gpos, Found keyPairs) =>
               case probeTerm StoredRowDiffers c.inputHeading term c.targetHeading c.target keyPairs [] gpos of
                 Found (kh ** t) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                   mapOutcome (\ds => let gone = MkProbeTerm kh t ds in
@@ -2423,14 +2678,19 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                   mapOutcome (\query => let gone = MkProbeTerm kh query in
                                      Appends (MkFamilyAppend (declName (envOf cs) (nativePath sq.inclusion)) (relRefName c.target) (declName (envOf cs) sq.owner)
                                                 group UnpositionedMembers ends) gone gone)
                     (writeTerm cs facts deps sc path at t)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                 Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
             _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
     kindOf : List1 AttrName -> Outcome KeyedKind
@@ -2442,6 +2702,7 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
         [] => refuseAt at (NotImplemented PlanUpdateSettingNothing)
 
 -- A change made ready by its operation.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 changeReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) []) -> Outcome (ChangeReady {r = rosterOf (envOf cs)} cs)
@@ -2453,16 +2714,21 @@ changeReady deps sc cs at path i fact c = case c.op of
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 changeReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) []) -> Outcome (ChangeReady {r = rosterOf (envOf cs)} cs)
 changeReady deps sc cs facts at path i fact c = case c.op of
   UpdateOp => mapOutcome KeyedChange (keyedReady deps sc cs facts at path i fact c UpdateOf)
   DeleteOp => mapOutcome KeyedChange (keyedReady deps sc cs facts at path i fact c DeleteOf)
   DeleteUnderOp => mapOutcome KeyedChange (keyedReady deps sc cs facts at path i fact c DeleteUnderOf)
   _ => mapOutcome InsertChange (insertReady deps sc cs facts at path i fact c)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 insertsOf : List (ChangeReady {r} cs) -> List (InsertReady {r} cs)
 insertsOf = concatMap (\cr => case cr of { InsertChange ir => [ir]; KeyedChange _ => [] })
@@ -2504,6 +2770,7 @@ record ProbeReady {0 r : Roster} (0 s : CheckedSchema) where
   inclusion : ConstraintRef
   child : QualName
   head : (Heading r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   term : Rel {r} [] [] head
@@ -2514,10 +2781,14 @@ record ProbeReady {0 r : Roster} (0 s : CheckedSchema) where
 =======
   query : WriteTerm {r} s head
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  query : WriteTerm {r} s head
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   reads : ProbeRead s
 
 ||| A probe's demands, in the order its plan splits them: its term's, then its lock's.
 probeReadyDemands : ProbeReady {r} s -> List (SeekDemand s)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 probeReadyDemands p = p.demands ++ readDemands p.reads
@@ -2527,6 +2798,9 @@ probeReadyDemands p = p.query.demands ++ readDemands p.reads
 =======
 probeReadyDemands p = p.query.demands ++ readDemands p.reads
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+probeReadyDemands p = p.query.demands ++ readDemands p.reads
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A write's commit-time probe made ready, or its refusal: this slice plans the probe a set-wise check's arriving child
 -- rows need (SeekParentOfArrivals), the parent read plainly, neither side selected, its arrivals one insert's rows.
@@ -2543,6 +2817,7 @@ underArrival : Expr {r} [ph] TyBool -> Expr {r} [ph, ch] TyBool
 underArrival e = substExpr (SubstKeep (SubstThin (Drop ThinId))) e
 
 -- An inclusion's sides' selections over its child's and parent's rows: none where both sides name every row, else the
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- ones the logical set typed for its path.
@@ -2553,15 +2828,20 @@ selectionsOf ls ch ph path _ _ = case inclusionSides ls path of
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- ones the logical set typed for its path and its law (a hierarchy states two laws under its one path).
 selectionsOf : (ls : LogicalSet) -> (ch : Heading (SetRoster ls)) -> (ph : Heading (SetRoster ls)) -> DeclPath -> SetWiseLaw -> (childReads : List Nat)
             -> (parentReads : List Nat) -> Outcome (List (Expr {r = SetRoster ls} [ch] TyBool), List (Expr {r = SetRoster ls} [ph] TyBool))
 selectionsOf _ _ _ _ _ [] [] = Done ([], [])
 selectionsOf ls ch ph path law _ _ = case inclusionSides ls path law of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl path)))
   Found sides => case (sideCondition ch sides.childHeading sides.childRows, sideCondition ph sides.parentHeading sides.parentRows) of
     (Found c, Found p) => Done (c, p)
@@ -2590,6 +2870,7 @@ singleArms {r} (FacetUnion a b rest _) = case (singleArms a, singleArms b, allAr
       _ => Missing
 singleArms _ = Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- A let's bound match region set into the term that reads it once: into a region (Opt.Rules.Region.regionFusion), or
@@ -2612,6 +2893,8 @@ probeOn : Rel {r} [] [] l -> Rel {r} [l] [] h -> Rel {r} [] [] h
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The column of `h` a projection of the let's row `l` gives plainly from column `c` of `l`, at `c`'s type.
 plainFrom : (h : Heading r) -> Proj {r} (l :: c) (attributes h) -> {0 tp : ScalarTy r} -> ColIx l tp -> Lookup (ColIx h tp)
 plainFrom {tp} h p (MkColIx c _ _) = firstFound one (map fst (indexed (attributes h)))
@@ -2662,10 +2945,13 @@ fuseSides bound left right = case (fuseInto bound left, dropLet right) of
 -- A probe's rows: its body (one region over the let's row) read through the rows it tests, fused into one region
 -- where those are a region (the planner plans a let only over a region under existence tests), else that let.
 probeOn : Rel {r} renv [] l -> Rel {r} (l :: renv) [] h -> Rel {r} renv [] h
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 probeOn rows body = case fuseInto rows body of
   Found t => t
   Missing => mkLet rows body
@@ -2678,6 +2964,7 @@ asBag (DJoin DSemi left right SemiOut _) = mkDJoin DSemi (asBag left) right Semi
 asBag (DJoin DAnti left right AntiOut _) = mkDJoin DAnti (asBag left) right AntiOut
 asBag rg = rg
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- A term of arrivals (Logical.Definitions.arrivalsThrough: each read of the inserted rows, or of a derived relation's
@@ -2700,6 +2987,8 @@ definedArrivalsOf at d q h ir =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A term's lets fused where they are read, in one pass, innermost first: a let's bound and body fused, then the bound
 -- set into the body (fuseInto), a let fuseInto floats into the body's own let set into that let's body in turn; a let
 -- fusion cannot set there is kept.
@@ -2768,10 +3057,13 @@ definedArrivalsOf at d q h ir =
   andThen (definitionAt d q h) $ \body =>
   gatherAll (\t => case arrivalLetsOf t of
                      Found al => Done al
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                      Missing => refuseAt at (NotImplemented ProbeUnfusedDerivedArrivals))
             (arrivalsThrough d ir.target ir.head ir.arrivals body)
 
@@ -2780,6 +3072,7 @@ definedArrivalsOf at d q h ir =
 ||| of it the predicate rejects, `let a = arrivals in π_key σ_¬predicate a`, named by the relation's primary key. The
 ||| arrivals are the inserted rows joined, by the planner's seeks, to the other relations the definition reads, so the
 ||| probe reads no relation whole.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 tupleArrivals : Dependencies -> (ls : LogicalSet) -> WriteIR (SetRoster ls) -> List (InsertReady {r = SetRoster ls} (schemaOf ls)) -> DerivedTupleCheck (schemaOf ls)
@@ -2795,6 +3088,11 @@ tupleArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> 
              -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
 tupleArrivals deps ls facts w irs c =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+tupleArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (SetRoster ls) -> List (InsertReady {r = SetRoster ls} (schemaOf ls)) -> DerivedTupleCheck (schemaOf ls)
+             -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
+tupleArrivals deps ls facts w irs c =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let d = definitionsOf ls
       q = declName (envOf (schemaOf ls)) (tupleCheckRelation c)
       MkNonEmpty key _ = keyPositions (schemaOf ls) (tupleCheckRelation c)
@@ -2804,6 +3102,7 @@ tupleArrivals deps ls facts w irs c =
   in andThen (gatherAll (definedArrivalsOf w.at d q (heading (envOf (schemaOf ls)) (tupleCheckRelation c))) (filter (\ir => positive ir.target) irs)) $ \arrivals =>
      case keyHeadOf (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (neToList key) of
        Found (kh ** proj) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
          gatherAll (\a => let term = probeOn a (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (MkLetIx 0 Refl))) [rejects] proj BagHead) in
@@ -2816,6 +3115,10 @@ tupleArrivals deps ls facts w irs c =
          gatherAll (\a => let term = readyTerm d $ a.wrap (probeOn a.core (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (MkLetIx 0 Refl))) [rejects] proj BagHead)) in
                           mapOutcome (\query => MkProbeReady ref q kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at term))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+         gatherAll (\a => let term = readyTerm d $ a.wrap (probeOn a.core (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (MkLetIx 0 Refl))) [rejects] proj BagHead)) in
+                          mapOutcome (\query => MkProbeReady ref q kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at term))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                    (concat arrivals)
        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation q)))
 
@@ -2849,6 +3152,7 @@ testedOf (DJoin DAnti l (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef _ th 
 testedOf _ = Missing
 
 -- An existence test of one table on a term's rows, correlated by the term's row: NOT EXISTS (anti) or EXISTS.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 testOn : (h : Heading r) -> Rel {r} [] [] h -> SideTest {r} h -> Rel [] [] h
@@ -2858,25 +3162,34 @@ testOn : (h : Heading r) -> Rel {r} renv [] h -> SideTest {r} h -> Rel renv [] h
 =======
 testOn : (h : Heading r) -> Rel {r} renv [] h -> SideTest {r} h -> Rel renv [] h
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+testOn : (h : Heading r) -> Rel {r} renv [] h -> SideTest {r} h -> Rel renv [] h
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 testOn h l t =
   let inner = mkJoin t.th (AtomsSnoc AtomsNil (AtomRel t.rel)) t.conj (identityProj {ctx = [h]} t.th) t.rows in
   if t.anti then mkDJoin DAnti l inner AntiOut else mkDJoin DSemi l inner SemiOut
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A term read as the rows of a statement: an existence test at its top laid under a let its one region reads, as every
 -- probe's is, so the planner plans its region and its tests as one.
 asRows : (h : Heading r) -> Rel {r} renv [] h -> Rel {r} renv [] h
 asRows h t@(DJoin _ _ _ _ _) = mkLet t (mkJoin h (AtomsSnoc AtomsNil (AtomLet h (MkLetIx 0 Refl))) [] (identityProj {ctx = []} h) BagHead)
 asRows _ t = t
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A heading's column positions, in order.
 positionsOf : Heading r -> List Nat
 positionsOf h = map fst (indexed (attributes h))
@@ -2886,11 +3199,14 @@ armsOf : Rel renv cenv h -> List (Rel renv cenv h)
 armsOf (FacetUnion a b rest _) = a :: b :: rest
 armsOf rel = [rel]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| One arm of a stored relation's definition as its maintenance reads it: in the planner's tested form at the arm's
 ||| own heading, or that form at the rule's binding row `b` (its tests correlated with that row, Check.Program's
 ||| finishRegion), read once by the arm's head, a projection of `b` with no selection of its own.
@@ -2912,10 +3228,13 @@ plainOf h p k = case lookupColAt h k of
     _ => Missing
   ColMissing => Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- `x = y` at type `t`, or Missing where `t` has no equality.
 equalAt : (t : ScalarTy r) -> Expr {r} ctx t -> Expr ctx t -> Lookup (Expr ctx TyBool)
 equalAt t x y = case applyFn (FnCompare CmpEq t) [MkAnyExpr t x, MkAnyExpr t y] of
@@ -2984,6 +3303,7 @@ pairSideOf h (Let b (Join _ (AtomsSnoc AtomsNil (AtomLet lb _)) sel p _ _) _) = 
     No _ => Missing
 pairSideOf h t = mapLookup (\tt => MkPairSide h tt (identityProj h) []) (testedOf t)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- An arrivals term (Logical.Definitions.arrivalsThrough) as a side of a pair probe: its lets fused where they are read,
@@ -3000,14 +3320,19 @@ arrivalSideOf h t = case fused t of
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- An arrivals term (Logical.Definitions.arrivalsThrough) as a side of a pair probe: its lets fused where they are read
 -- (fuseLets), a definition's own let its body reads alone kept for pairSideOf.
 arrivalSideOf : (h : Heading r) -> Rel {r} [] [] h -> Lookup (PairSide {r} h)
 arrivalSideOf h t = pairSideOf h (asBag (fuseLets t))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The probe of a derived relation's key (Logical.DerivedCheck) for one arrival term and one arm of its definition, each
 ||| a pair side: `let p = (arrivals × arm, the key equal, some other column not) in π_key p.l`, one region over both
@@ -3061,6 +3386,7 @@ pairProbe h key others sa sb = case graft sb.tested.atoms sa.tested.atoms of
 ||| each arm of its definition (pairSideOf), the arriving rows some row of the arm agrees with on the key and differs
 ||| from elsewhere (pairProbe), named by the key. The arm's relations are sought by the arrival's key: no relation is
 ||| read whole.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 keyArrivals : Dependencies -> (ls : LogicalSet) -> WriteIR (SetRoster ls) -> List (InsertReady {r = SetRoster ls} (schemaOf ls)) -> DerivedKeyCheck (schemaOf ls)
@@ -3076,6 +3402,11 @@ keyArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> Wr
            -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
 keyArrivals deps ls facts w irs c =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+keyArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (SetRoster ls) -> List (InsertReady {r = SetRoster ls} (schemaOf ls)) -> DerivedKeyCheck (schemaOf ls)
+           -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
+keyArrivals deps ls facts w irs c =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let d = definitionsOf ls
       h = heading (envOf (schemaOf ls)) (keyCheckRelation c)
       q = declName (envOf (schemaOf ls)) (keyCheckRelation c)
@@ -3089,6 +3420,7 @@ keyArrivals deps ls facts w irs c =
                         (concatMap (\ir => arrivalsThrough d ir.target ir.head ir.arrivals body) (filter (\ir => positive ir.target) irs))) $ \arrivals =>
      gatherAll (\(a, b) => case pairSideOf h b of
                   Found sb => case pairProbe h keyCols others a sb of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                     Found (kh ** term) =>
@@ -3109,6 +3441,8 @@ definedArrivals deps ls w irs k =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                     Found (kh ** term0) =>
                       let term = readyTerm d term0 in
                       mapOutcome (\query => MkProbeReady (keyCheckRef c) q kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)
@@ -3223,7 +3557,10 @@ keyedGroups {r} ch ph pairs a (GroupBy _ (Join inner atoms sel p sb _) g _) =
       Missing => Missing
 keyedGroups _ _ _ _ _ = GroupsUnplanned
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ed29d8659da0afcbed2f82db894ed00d46b10e5d:.jjconflict-base-0/compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The probes of a set-wise check over a derived side that the write's inserts make child rows arrive in: for each
 ||| insert into a relation the child reads positively, the child rows it adds (the child's own inserted rows, or each
 ||| term of its definition's arrivals, Logical.Definitions.arrivalsThrough, fused into one match region), each sought
@@ -3236,6 +3573,7 @@ keyedGroups _ _ _ _ _ = GroupsUnplanned
 definedArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) ->  (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> SetWiseCheck (schemaOf ls)
                -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
 definedArrivals deps ls facts w irs k =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
@@ -3273,6 +3611,17 @@ childProbes deps ls facts w k rows =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  let d = definitionsOf ls
+      child = declName (envOf (schemaOf ls)) (checkChild k)
+      ch = heading (envOf (schemaOf ls)) (checkChild k)
+      path = declPath (envOf (schemaOf ls)) (checkPath k)
+      pairs = neToList (pairedPositions k)
+      MkNonEmpty key _ = keyPositions (schemaOf ls) (checkChild k)
+      readPositively = \q => any (\(rg, how) => andB (rg == q) (how == ReadsPositively)) (sideReadsOf d child)
+  in case (sideReads (checkChildRows k), sideReads (checkParentRows k)) of
+       ([], []) =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
          andThen (gatherAll (arrivalsOf d child ch) (filter (\ir => readPositively ir.target) irs)) $ \arrivals =>
          gatherAll (\a => andThen (parentTests d ch pairs a) $ \tests => case tests.tests of
                             [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MArm) (SubjectDecl path)))
@@ -3281,6 +3630,7 @@ childProbes deps ls facts w k rows =
                                 let probe = readyTerm d (tests.wrap term) in
                                 mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at probe)
                               Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
@@ -3326,15 +3676,24 @@ childProbes deps ls facts w k rows =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                   (concat arrivals)
+       -- a selection the probe would test on a definition's rows
+       _ => refuseAt w.at (NotImplemented ProbeSelectedDerivedSide)
+  where
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     0 R : Roster
     R = rosterOf (envOf (schemaOf ls))
 
     PH : Heading R
     PH = heading (envOf (schemaOf ls)) (checkParent k)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
     CH : Heading R
     CH = heading (envOf (schemaOf ls)) (checkChild k)
 
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- the parent rows an arrival `a` (correlation row 0 of each test) is tested against, one existence test each: a
     -- table's rows by its paired columns; a derived one's each arm of its definition, restricted to the arrival's
     -- values (Logical.Definitions.restrictTo), or an aggregation's groups at the arrivals' keys (keyedGroups)
@@ -3370,6 +3729,7 @@ childProbes deps ls facts w k rows =
           Found t => Done (correlatedTest acc t)
           -- an order and limit, a recursion, a lateral join on the path to a paired column
           Missing => refuseAt w.at (NotImplemented ProbeJoinedDerivedParent)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 
 ||| The probes of a set-wise check over a derived side that the write's inserts make child rows arrive in: for each
 ||| insert into a relation the child reads positively, the child rows it adds (the child's own inserted rows, or each
@@ -3388,12 +3748,15 @@ definedArrivals deps ls facts w irs k =
        -- a selection the probe would test on a definition's rows
        _ => refuseAt w.at (NotImplemented ProbeSelectedDerivedSide)
   where
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- the child rows an insert makes arrive: its rows where the child is the relation inserted into, else each term of
     -- the child definition's arrivals, fused into one match region
     arrivalsOf : Definitions (rosterOf (envOf (schemaOf ls))) -> QualName -> (ch : (Heading (rosterOf (envOf (schemaOf ls))))) -> (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> Outcome (List (ArrivalLets {r = rosterOf (envOf (schemaOf ls))} ch))
     arrivalsOf d child ch ir = case lookupMap child d of
       Missing => case decEq ir.head ch of
         Yes Refl => Done [ownArrivals ir.arrivals]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
@@ -3599,10 +3962,16 @@ derivedLeavers deps ls facts w irs k inserted =
     childPins : List (Nat, Nat) -> List (Nat, LeaverPin (SetRoster ls)) -> List (PinTarget (SetRoster ls), LeaverPin (SetRoster ls))
     childPins prs ps = concatMap (\(c, p) => map (\(_, pin) => (AtOutput c, pin)) (filter (\(p', _) => p' == p) ps)) prs
 
+=======
+        No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation child))))
+      Found _ => definedArrivalsOf w.at d child ch ir
+
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The probe of a set-wise check's arriving child rows into a table parent: the child's one insert's rows its selection
 ||| picks (and, for a child column read as its predecessor, above zero), none of which the parent rows its selection
 ||| picks hold by the pairs' readings (`let a = (arrivals ▷ σ parent) in π_key a`), each counterexample named by the
 ||| child's key.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 plainArrivals : Dependencies -> (ls : LogicalSet) -> (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> SetWiseCheck (schemaOf ls)
@@ -3618,12 +3987,18 @@ plainArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> 
              -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
 plainArrivals deps ls facts w irs k = mapOutcome (\p => [p]) $
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+plainArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> SetWiseCheck (schemaOf ls)
+             -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
+plainArrivals deps ls facts w irs k = mapOutcome (\p => [p]) $
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   case filter (\ir => ir.target == declName (envOf (schemaOf ls)) (checkChild k)) irs of
     [ir] =>
       let MkNonEmpty key _ = keyPositions (schemaOf ls) (checkChild k)
           path = declPath (envOf (schemaOf ls)) (checkPath k) in
       -- each side's rows as the IR typed them once (Logical.Build.inclusionSides): the arrivals the child's selection
       -- picks, probed against the parent rows its selection picks
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       andThen (selectionsOf ls ir.head (heading (envOf (schemaOf ls)) (checkParent k)) path (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(childSel, parentSel) =>
@@ -3639,6 +4014,11 @@ plainArrivals deps ls facts w irs k = mapOutcome (\p => [p]) $
       -- a child column read as its predecessor admits only arrivals above zero there
       andThen (case readGuards (refinementBase (schemaOf ls)) ir.head (neToList (probePairs k)) of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      andThen (selectionsOf ls ir.head (heading (envOf (schemaOf ls)) (checkParent k)) path (checkLaw k) (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(childSel, parentSel) =>
+      -- a child column read as its predecessor admits only arrivals above zero there
+      andThen (case readGuards (refinementBase (schemaOf ls)) ir.head (neToList (probePairs k)) of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                  Found gs => Done (childSel ++ gs)
                  Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))) $ \childSel =>
       andThen (case childSel of
@@ -3648,6 +4028,7 @@ plainArrivals deps ls facts w irs k = mapOutcome (\p => [p]) $
                    RestrictedEmpty _ => Done (emptyOf ir.head)
                    TestStands => Internal (MkIce InPlanCatalogue (Unproduced ShapeNotOneBlock (SubjectDecl path)))) $ \arrivals =>
       -- each pair by its readings, then the parent's selection under the arrival
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       case readPaired (heading (envOf (schemaOf ls)) (checkParent k)) ir.head (neToList (probePairs k)) of
@@ -3657,11 +4038,15 @@ plainArrivals deps ls facts w irs k = mapOutcome (\p => [p]) $
 =======
       case readPaired (refinementBase (schemaOf ls)) (heading (envOf (schemaOf ls)) (checkParent k)) ir.head (neToList (probePairs k)) of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      case readPaired (refinementBase (schemaOf ls)) (heading (envOf (schemaOf ls)) (checkParent k)) ir.head (neToList (probePairs k)) of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
         Found eqs =>
           case probeTermOn NoParentHolds ir.head arrivals (heading (envOf (schemaOf ls)) (checkParent k)) (relRef (schemaOf ls) (checkParent k))
                            (eqs ++ map underArrival parentSel) (neToList key) of
             Found (kh ** term) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
               mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term)
@@ -3671,6 +4056,9 @@ plainArrivals deps ls facts w irs k = mapOutcome (\p => [p]) $
 =======
               mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+              mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
     [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MWrite (SubjectRelation (declName (envOf (schemaOf ls)) (checkChild k))))))
     _ => refuseAt w.at (NotImplemented PlanProbeOverSeveralInserts)
@@ -3684,19 +4072,25 @@ familiesOwnedBy s owner = concatMap one (declarations (envOf s) KConstraint)
       SequenceOf q => if declName (envOf s) q.owner == declName (envOf s) owner
                         then [(declName (envOf s) q.member, map (\pr => (childPos pr, parentPos pr)) (neToList (nativePairs q.inclusion)))]
                         else []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       -- a hierarchy's relation owns its own members, grouped by its root's columns and its parent
       HierarchyOf q => if declName (envOf s) q.relation == declName (envOf s) owner
                          then [(declName (envOf s) q.relation, map (\pr => (childPos pr, parentPos pr)) (neToList q.group))]
                          else []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       _ => []
 
 ||| The probes of a set-wise check whose parent's paired accumulator the write's appends move (ProbeAdvances), for the
@@ -3705,6 +4099,7 @@ familiesOwnedBy s owner = concatMap one (declarations (envOf s) KConstraint)
 ||| the member column the family pairs with that column), none of which a parent row holds by the pairs' readings:
 ||| `let a = members in π_key ((a ⋈ child) ▷ σ parent)`, each counterexample named by the child's key. Per advanced
 ||| owner: one seek of the child by the owner's key and one seek of the parent by the pairs.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 advancedChildren : Dependencies -> (ls : LogicalSet) -> (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> SetWiseCheck (schemaOf ls)
@@ -3720,6 +4115,11 @@ advancedChildren : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) 
                 -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
 advancedChildren deps ls facts w irs k =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+advancedChildren : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> SetWiseCheck (schemaOf ls)
+                -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
+advancedChildren deps ls facts w irs k =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   probesAt (heading (envOf (schemaOf ls)) (checkChild k)) (relRef (schemaOf ls) (checkChild k))
            (heading (envOf (schemaOf ls)) (checkParent k)) (relRef (schemaOf ls) (checkParent k))
   where
@@ -3746,6 +4146,7 @@ advancedChildren deps ls facts w irs k =
             -> (ph : Heading (rosterOf (envOf (schemaOf ls)))) -> RelRef {r = rosterOf (envOf (schemaOf ls))} ph
             -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
     probesAt ch childRef ph parentRef =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       andThen (selectionsOf ls ch ph path (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(childSel, parentSel) =>
@@ -3758,10 +4159,15 @@ advancedChildren deps ls facts w irs k =
       andThen (selectionsOf ls ch ph path (checkLaw k) (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(childSel, parentSel) =>
       andThen (case readGuards (refinementBase (schemaOf ls)) ch pps of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      andThen (selectionsOf ls ch ph path (checkLaw k) (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(childSel, parentSel) =>
+      andThen (case readGuards (refinementBase (schemaOf ls)) ch pps of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                  Found gs => Done (childSel ++ gs)
                  Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))) $ \childRows =>
       gatherAll (\(ir, gp) => case joinsOf gp of
           Missing => refuseAt w.at (NotImplemented PlanChildrenProbe)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
           Found joins => case (pairedWith CmpEq ch ir.head joins, readPaired ph ch pps) of
@@ -3771,11 +4177,15 @@ advancedChildren deps ls facts w irs k =
 =======
           Found joins => case (pairedWith CmpEq ch ir.head joins, readPaired (refinementBase (schemaOf ls)) ph ch pps) of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+          Found joins => case (pairedWith CmpEq ch ir.head joins, readPaired (refinementBase (schemaOf ls)) ph ch pps) of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             (Found conds, Found eqs) =>
               let body = mkJoin ch (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet ir.head (MkLetIx 0 Refl))) (AtomRel childRef))
                            (conds ++ map underArrival childRows) (identityProj {ctx = [ir.head]} ch) BagHead in
               case probeTermOn NoParentHolds ch (probeOn ir.arrivals body) ph parentRef (eqs ++ map underArrival parentSel) childKey of
                 Found (kh ** term) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                   mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh term ds ReadsPlainly)
@@ -3788,6 +4198,10 @@ advancedChildren deps ls facts w irs k =
                   mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh query ReadsPlainly)
                     (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                  mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh query ReadsPlainly)
+                    (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                 Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
             _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
         -- each insert into a member relation of a family the parent owns, with the family's group positions
@@ -3825,6 +4239,7 @@ lockingPairs s at path k =
 -- The arrivals' probe of a check whose parent may lose rows, made ready: the rows one insert makes arrive in its child
 -- (its relation's heading), the parent rows at their paired values locked, each arrival no locked parent row holds
 -- answered by the child's key (Plan.Dml's DmlLockingProbe). An insert into the child by several changes is refused.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 lockedArrivals : Dependencies -> (ls : LogicalSet) -> WriteIR (rosterOf (envOf (schemaOf ls))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
@@ -3840,10 +4255,16 @@ lockedArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) ->
               -> SetWiseCheck (schemaOf ls) -> ParentLock -> Outcome (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
 lockedArrivals deps ls facts w irs k lock =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+lockedArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (rosterOf (envOf (schemaOf ls))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
+              -> SetWiseCheck (schemaOf ls) -> ParentLock -> Outcome (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
+lockedArrivals deps ls facts w irs k lock =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let child = declName (envOf (schemaOf ls)) (checkChild k) in
   andThen (lockingPairs (schemaOf ls) w.at w.path k) $ \(pairs, parentSeek) =>
   case filter (\ir => ir.target == child) irs of
     [ir] =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child ir.head ir.arrivals ds
@@ -3853,14 +4274,19 @@ lockedArrivals deps ls facts w irs k lock =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child ir.head query
                            (LocksParents (checkParent k) parentSeek (neMap (\p => (p.childAt, p.parentAt)) pairs) lock
                               (ArrivalsAnswer (ascending (primaryKeyOf (schemaOf ls) (checkChild k))))))
         (writeTerm (schemaOf ls) facts deps noScans w.path w.at ir.arrivals)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MWrite (SubjectRelation child))))
     _ => refuseAt w.at (NotImplemented PlanLockingProbe)
 
@@ -3869,6 +4295,7 @@ lockedArrivals deps ls facts w irs k lock =
 -- and each child row at a value no locked parent row holds answered by the child's key, the child sought by its paired
 -- columns. A write moving parent rows otherwise (an update or a put of the parent, a delete under guards, a paired
 -- column its input does not hold, several deletes of the parent) is refused (PlanChildrenProbe).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 lockedLeavers : Dependencies -> (ls : LogicalSet) -> WriteIR (rosterOf (envOf (schemaOf ls))) -> List (Change (rosterOf (envOf (schemaOf ls))) []) -> SetWiseCheck (schemaOf ls) -> ParentLock
@@ -3884,6 +4311,11 @@ lockedLeavers : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> 
              -> Outcome (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
 lockedLeavers deps ls facts w closed k lock =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+lockedLeavers : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (rosterOf (envOf (schemaOf ls))) -> List (Change (rosterOf (envOf (schemaOf ls))) []) -> SetWiseCheck (schemaOf ls) -> ParentLock
+             -> Outcome (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
+lockedLeavers deps ls facts w closed k lock =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let parent = declName (envOf (schemaOf ls)) (checkParent k)
       parentHeading = heading (envOf (schemaOf ls)) (checkParent k)
       touching = filter (\c => relRefName c.target == parent) closed in
@@ -3895,6 +4327,7 @@ lockedLeavers deps ls facts w closed k lock =
               everyFound (\p => mapLookup (\i => (i, p.childAt)) (inputAt c.inputHeading parentHeading p.parentAt)) (neToList pairs)) of
           (Found (v :: vs), Found (cp :: cps)) =>
             andThen (columnsAt (schemaOf ls) (checkChild k) (map (cast . (.childAt)) (neToList pairs))) $ \childEqs =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) c.inputHeading c.input ds
@@ -3905,15 +4338,20 @@ lockedLeavers deps ls facts w closed k lock =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) c.inputHeading query
                                  (LocksParents (checkParent k) parentSeek (MkNonEmpty v vs) lock
                                     (ChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childEqs NoRange [] TargetRow w.path w.at)
                                        (MkNonEmpty cp cps))))
               (writeTerm (schemaOf ls) facts deps noScans w.path w.at c.input)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
       _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
     _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
@@ -3935,6 +4373,7 @@ lockedLeavers deps ls facts w closed k lock =
         findIndexOf _ [] = Missing
         findIndexOf f (x :: xs) = if f x then Found 0 else mapLookup S (findIndexOf f xs)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 probeReady : Dependencies -> (ls : LogicalSet) ->  (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
@@ -3960,6 +4399,8 @@ probeReady _ _ w _ _ (DerivedKeyProbe _ RowsGainedOtherwise _) = refuseAt w.at (
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 probeReady : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) ->  (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
           -> (closed : List (Change (rosterOf (envOf (schemaOf ls))) [])) -> CommitProbe (schemaOf ls)
           -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
@@ -3976,15 +4417,21 @@ probeReady deps ls facts w irs closed (MkCommitProbe k SeekChildrenOfLeavers) = 
   ProbeAdvances => advancedChildren deps ls facts w irs k
   ProbeBothWays lock => mapOutcome (\p => [p]) (lockedLeavers deps ls facts w closed k lock)
   ProbeArrivals => refuseAt w.at (NotImplemented PlanChildrenProbe)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 probeReady deps ls facts w irs _ (DerivedLeavers k inserted) = derivedLeavers deps ls facts w irs k inserted
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 probeReady deps ls facts w irs _ (DerivedTupleProbe c RowsArrive _) = tupleArrivals deps ls facts w irs c
 probeReady _ _ _ w _ _ (DerivedTupleProbe _ RowsGainedOtherwise _) = refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
 probeReady deps ls facts w irs _ (DerivedKeyProbe c RowsArrive _) = keyArrivals deps ls facts w irs c
 probeReady _ _ _ w _ _ (DerivedKeyProbe _ RowsGainedOtherwise _) = refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Stored derived relations: each write's maintenance (Analysis.Storage's StoragePlan)
@@ -3999,6 +4446,7 @@ probeReady _ _ _ w _ _ (DerivedKeyProbe _ RowsGainedOtherwise _) = refuseAt w.at
 -- it). Every read is bound by the reached keys, so a write of k rows costs O(k log n), never a scan of D or of a
 -- relation its definition reads.
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- A column at a position of a heading, by its name.
@@ -4016,6 +4464,8 @@ foundOnly f (x :: xs) = case f x of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The plain columns a selection's column equalities make equal to a cell (row, column), the cell among them: closed by
 -- as many rounds as there are equalities, each round adding every cell one equality joins to the class.
 equalClass : List ((Nat, Nat), (Nat, Nat)) -> (Nat, Nat) -> List (Nat, Nat)
@@ -4038,6 +4488,7 @@ Eq (KeyCell r) where
   FromLiteral t a == FromLiteral u b = andB (t == u) (a == b)
   _ == _ = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| Where an arm of a stored relation's definition reads a relation, whether that read names the stored relation's key:
@@ -4047,6 +4498,8 @@ data KeyRead : (0 r : Roster) -> Type where
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| How an arm reads a relation: its rows add rows to the arm (an atom, a semijoin's inner side) or take rows from it
 ||| (an antijoin's inner side).
 data ReadSign = Positively | Negatively
@@ -4062,14 +4515,18 @@ Eq ReadSign where
 data KeyRead : (0 r : Roster) -> Type where
   KeyedBy : List (KeyCell r) -> KeyRead r
   PartlyKeyed : ReadSign -> List (Nat, KeyCell r) -> KeyRead r
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   NotKeyed : KeyRead r
 
 Eq (KeyRead r) where
   KeyedBy a == KeyedBy b = a == b
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   NotKeyed == NotKeyed = True
@@ -4078,6 +4535,8 @@ Eq (KeyRead r) where
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   PartlyKeyed s a == PartlyKeyed t b = andB (s == t) (a == b)
   NotKeyed == NotKeyed = True
   _ == _ = False
@@ -4093,10 +4552,13 @@ keyedOf sign cells = case (everyFound id cells, concatMap named (indexed cells))
     named (j, Found c) = [(j, c)]
     named (_, Missing) = []
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Each place a tested arm (output heading `h`, key columns `keys`) reads the relation `q`: an atom of its region, each
 -- key column's projection equal under the region's selection to a column of that atom's row; or an existence test of
 -- it, each key column of the tested output row equated with a column of the tested row by the test's conjuncts. A key
@@ -4104,6 +4566,7 @@ keyedOf sign cells = case (everyFound id cells, concatMap named (indexed cells))
 armKeyReads : (h : Heading r) -> QualName -> List Nat -> Tested {r} h -> List (KeyRead r)
 armKeyReads h q keys t =
   let reads = atomReads t.atoms
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       eqs = foundOnly columnEquality t.sel in
@@ -4113,6 +4576,9 @@ armKeyReads h q keys t =
 =======
       eqs = filterMapLookup columnEquality t.sel in
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      eqs = filterMapLookup columnEquality t.sel in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   concatMap (atomKey (length reads) eqs) (indexed reads) ++ concatMap testKey t.tests
   where
     keyExpr : Nat -> Lookup (AnyExpr {r} t.out)
@@ -4132,6 +4598,7 @@ armKeyReads h q keys t =
     orLiteral : Nat -> Lookup (KeyCell r) -> Lookup (KeyCell r)
     orLiteral _ (Found c) = Found c
     orLiteral k Missing = keyLiteral k
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     keyed : Lookup (List (KeyCell r)) -> KeyRead r
@@ -4141,11 +4608,14 @@ armKeyReads h q keys t =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- atom i (rule order) is row n - 1 - i of the region's row context
     atomKey : Nat -> List ((Nat, Nat), (Nat, Nat)) -> (Nat, AtomRead r) -> List (KeyRead r)
     atomKey n eqs (i, TableRead (MkRelRef q' hd _ _)) =
       if q' == q
         then let row = minus n (S i) in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
              [keyed (everyFound (\k => orLiteral k (case keyCell k of
@@ -4155,6 +4625,9 @@ armKeyReads h q keys t =
 =======
              [keyedOf Positively (map (\k => orLiteral k (case keyCell k of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+             [keyedOf Positively (map (\k => orLiteral k (case keyCell k of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                       Found cell => case findFirst (\(rw, _) => rw == row) (equalClass eqs cell) of
                         Found (_, c) => mapLookup FromColumn (attrAt hd c)
                         Missing => Missing
@@ -4165,6 +4638,7 @@ armKeyReads h q keys t =
     testKey : SideTest {r} h -> List (KeyRead r)
     testKey st =
       if relRefName st.rel == q
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         then let eqs = foundOnly columnEquality st.conj in
@@ -4177,11 +4651,16 @@ armKeyReads h q keys t =
         then let eqs = filterMapLookup columnEquality st.conj in
              [keyedOf (if st.anti then Negatively else Positively) (map (\k => orLiteral k (firstFound (\((r1, c1), (r2, c2)) =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        then let eqs = filterMapLookup columnEquality st.conj in
+             [keyedOf (if st.anti then Negatively else Positively) (map (\k => orLiteral k (firstFound (\((r1, c1), (r2, c2)) =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                       if andB (r1 == 0) (andB (r2 == 1) (c2 == k)) then mapLookup FromColumn (attrAt st.th c1)
                       else if andB (r2 == 0) (andB (r1 == 1) (c1 == k)) then mapLookup FromColumn (attrAt st.th c2)
                       else Missing) eqs)) keys)]
         else []
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A change's rows as the maintenance reads them: the relation it changes, its rows (an insert's arrivals, an update's
@@ -4190,6 +4669,8 @@ armKeyReads h q keys t =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Each place a stored arm reads `q`, as armKeyReads: an ArmThrough's key columns are the binding row's its head
 -- projects them from (each plainly, or the read is keyed by none).
 storedArmKeyReads : (h : Heading r) -> QualName -> List Nat -> StoredArm {r} h -> List (KeyRead r)
@@ -4204,15 +4685,19 @@ data RowsGo = Arrive | Leave | SetTo (List1 AttrName)
 
 ||| A change's rows as the maintenance reads them: the relation it changes, its rows (an insert's arrivals, an update's
 ||| or delete's submitted keyed rows, their locking order dropped: the keys are a set), and what they do.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 record ChangedRows (0 r : Roster) where
   constructor MkChangedRows
   target : QualName
   head : Heading r
   rows : Rel {r} [] [] head
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   sets : List AttrName
@@ -4224,6 +4709,8 @@ changedRows (KeyedChange kr) =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   go : RowsGo
 
 -- The attributes a change sets.
@@ -4242,10 +4729,13 @@ changedRows : ChangeReady {r} cs -> ChangedRows r
 changedRows (InsertChange ir) = MkChangedRows ir.target ir.head ir.arrivals Arrive
 changedRows (KeyedChange kr) =
   MkChangedRows kr.target kr.input (unordered (planTerm kr.query)) (case kr.kind of { SetColumns ss => SetTo ss; _ => Leave })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     unordered : Rel {r} [] [] h -> Rel {r} [] [] h
     unordered (OrderLimit input _ _) = input
@@ -4275,11 +4765,14 @@ atKeys hd kh a b = case a.tests of
           Missing => Missing
       _ => Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A stored arm's rows at the reached keys: the rows of one region under its tests, or the rows of the binding row `b`
 ||| bound once and the arm's head, one region over them, with each key column of the head's (binding row column,
 ||| head column).
@@ -4309,19 +4802,25 @@ storedAtKeys hd kh a (ArmThrough b t p sb) =
                            Found pos => mapLookup (\bc => (bc, pos)) (plainOf hd p pos)
                            Missing => Missing) (attributes kh) of
     Missing => Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     Found headKeys => let bcols = map fst headKeys in case keyHeadOf b bcols of
       Missing => Missing
       Found (kb ** _) =>
         case projNamed (attributes kb) (\u => case findFirst (\(bc, _) => case indexList bc (attributes b) of { Found x => attributeName x == u; Missing => False }) (zip bcols (indexed (attributes kh))) of
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     Found headKeys => let bcols = map fst headKeys in case (everyFound (\bc => indexList bc (attributes b)) bcols, keyHeadOf b bcols) of
       (Missing, _) => Missing
       (_, Missing) => Missing
       -- each key column's binding attribute, read once: the key's columns are the binding row's by `plainOf`
       (Found battrs, Found (kb ** _)) =>
         case projNamed (attributes kb) (\u => case findFirst (\(x, _) => attributeName x == u) (zip battrs (indexed (attributes kh))) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                Found (_, (j, _)) => case lookupColAt kh j of
                  ColFound tp (MkColIx pos _ prf) => Found (MkAnyExpr tp (projAt a.proj pos prf))
                  ColMissing => Missing
@@ -4332,10 +4831,13 @@ storedAtKeys hd kh a (ArmThrough b t p sb) =
                             (atKeys b kb (MkTested _ a.atoms a.sel pk []) t)
             _ => Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The stored relation's row a maintenance UPDATE or DELETE reaches, by its whole primary key: the seek its plan
 ||| demands of the index plan, so the statement's target seek is a planned seek of the primary key (its SeekProof).
 public export
@@ -4397,6 +4899,7 @@ record StoredRel (ls : LogicalSet) where
   keys : List Nat
   keyAttrs : List (Attribute (SetRoster ls))
   kh : Heading (SetRoster ls)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   key : List1 AttrName
@@ -4406,16 +4909,21 @@ record StoredRel (ls : LogicalSet) where
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   keyProj : Proj {r = SetRoster ls} [hd] (attributes kh)
   key : List1 AttrName
   others : Lookup (List1 AttrName)
   body : Rel {r = SetRoster ls} [] [] hd
   arms : List (StoredArm {r = SetRoster ls} hd)
   hooks : List RowHook
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A keyed stored relation read off the logical set, at its node.
 storedRel : (ls : LogicalSet) -> QualName -> JsonPath -> Outcome (StoredRel ls)
@@ -4429,6 +4937,7 @@ storedRel ls rel at = case relationNamed (schemaOf ls) rel of
       let MkNonEmpty k ks = primaryKey (schemaOf ls) dr
           keys = map columnPos (k :: ks) in
       andThen (definitionAt (definitionsOf ls) rel hd) $ \body =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       andThen (gatherAll (\arm => case testedOf arm of
@@ -4442,6 +4951,8 @@ storedRel ls rel at = case relationNamed (schemaOf ls) rel of
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       andThen (gatherAll (\arm => case storedArmOf arm of
                             Found t => Done t
                             Missing => refuseAt at (NotImplemented MaintainArmShape)) (armsOf body)) $ \arms =>
@@ -4450,15 +4961,19 @@ storedRel ls rel at = case relationNamed (schemaOf ls) rel of
           Found key =>
             let others = list1 (filter (\n => not (elem n (map attributeName keyAttrs))) (map attributeName (attributes hd))) in
             Done (MkStoredRel rel at dr hd table keys keyAttrs kh kp key others body arms [])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           Missing => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation rel)))
         _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation rel)))
 
 ||| The keys of a stored relation a change reaches, as terms of its reached keys' heading: one per distinct way the
 ||| definition reads the changed relation at the key (KeyRead), each the change's own rows projected to the key (a
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| column of its row, or an arm's literal); none where the definition does not read the changed relation. A read
@@ -4475,6 +4990,8 @@ reachedKeys ls st c =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| column of its row, or an arm's literal), or, where the read names only some key columns and the change can only
 ||| take rows from the arm (an insert into an antijoin's inner side, a delete from a positive read), the stored rows
 ||| equal to the change's at those columns; none where the definition does not read the changed relation. A read
@@ -4507,14 +5024,18 @@ reachedKeys ls st ch =
                 IsTyped b => Found b
                 NotTyped _ => Missing
               Missing => Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     byKey : ChangedRows (SetRoster ls) -> KeyRead (SetRoster ls) -> Outcome (Rel {r = SetRoster ls} [] [] st.kh)
     byKey _ NotKeyed = refuseAt st.at (NotImplemented MaintainKeyUnread)
     byKey ch (KeyedBy cells) =
       let assoc = zip (map attributeName st.keyAttrs) cells in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       if any (\c => case c of { FromColumn n => elem n ch.sets; FromLiteral _ _ => False }) cells
@@ -4524,6 +5045,9 @@ reachedKeys ls st ch =
 =======
       if any (\c => case c of { FromColumn n => elem n (setsOf ch.go); FromLiteral _ _ => False }) cells
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      if any (\c => case c of { FromColumn n => elem n (setsOf ch.go); FromLiteral _ _ => False }) cells
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         then refuseAt st.at (NotImplemented MaintainKeyUnread)
       else case projNamed (attributes st.kh) (\u => case lookupAssoc u assoc of
                Found (FromColumn rn) => case lookupColNamed ch.head rn of
@@ -4533,11 +5057,14 @@ reachedKeys ls st ch =
                Missing => Missing) of
         Missing => refuseAt st.at (NotImplemented MaintainKeyUnread)
         Found proj => Done (probeOn ch.rows (mkJoin st.kh (AtomsSnoc AtomsNil (AtomLet ch.head (MkLetIx 0 Refl))) [] proj SetHead))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- a read naming some key columns, by a change that only takes rows from the arm: the stored rows it can take, the
     -- table's rows equal to the change's rows at those columns (a seek of the table by them), at their keys
     byKey ch (PartlyKeyed sign named) =
@@ -4547,6 +5074,7 @@ reachedKeys ls st ch =
         Found eqs =>
           Done (probeOn ch.rows (mkJoin st.kh (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet ch.head (MkLetIx 0 Refl))) (AtomRel st.table))
                                   eqs (substProj (SubstThin (Keep (Drop ThinId))) st.keyProj) SetHead))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
@@ -4570,6 +5098,10 @@ asRows _ t = t
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+
+
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A write's call of a stored relation's maintenance made ready: the keys one of its changes reaches, and its demands.
 public export
@@ -4583,6 +5115,7 @@ callDemands : List (CallReady {r} cs) -> List (SeekDemand cs) -> List (SeekDeman
 callDemands [] ws = ws
 callDemands (c :: cs') ws = c.reached.demands ++ callDemands cs' ws
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 ||| The rows a stored relation's maintenance captured, as a dependent's maintenance reads them: the rows its kernels
 ||| removed (an update's rows before it), and those they added (after it), each one array a captured column, each a rows
 ||| parameter of a name no author's parameter can spell (`#` is no name character).
@@ -4610,6 +5143,14 @@ maintenanceParams kh captured =
   map (RowsField reachedParam) (attributes kh)
     ++ concatMap (\a => [RowsField (show RemovedRows) a, RowsField (show AddedRows) a]) captured
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| A maintenance function's statement parameters: the reached keys' arrays, then the captured rows' (each captured
+||| attribute's removed array, then its added one, in `captured`'s order: the function's locals).
+maintenanceParams : (kh : Heading r) -> (captured : List (Attribute r)) -> List (StmtParam r)
+maintenanceParams kh captured =
+  map (ColumnOf ReachedKeys) (attributes kh)
+    ++ concatMap (\a => [ColumnOf RemovedCaptured a, ColumnOf AddedCaptured a]) captured
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The reached keys of one relation, each once: none, one term, or the union of several read once.
 unionReached : (kh : Heading r) -> List (Rel {r} [] [] kh) -> List (Rel {r} [] [] kh)
@@ -4621,10 +5162,13 @@ unionReached kh (a :: b :: rest) =
 ||| A stored relation's maintenance made ready, its function's: the relation, its reached keys' heading (its parameter
 ||| `reached`, one array a key attribute), its kernel's statements over the reached keys, in kernelOf's order, and its
 ||| calls of each dependent's maintenance over the keys the rows its kernels captured reach (cascadesOf).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record MaintenanceReady {0 r : Roster} (0 s : CheckedSchema) where
   constructor MkMaintenanceReady
@@ -4632,6 +5176,7 @@ record MaintenanceReady {0 r : Roster} (0 s : CheckedSchema) where
   at : JsonPath
   keys : Heading r
   kernels : List (KernelReady {r} s)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -4644,10 +5189,16 @@ record MaintenanceReady {0 r : Roster} (0 s : CheckedSchema) where
   stored : Heading r
   hooks : List RowHook
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  cascades : List (CallReady {r} s)
+  stored : Heading r
+  hooks : List RowHook
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A stored relation's maintenance (Analysis.Storage.Decide's keyed kernel) over any reached keys, the rows of its
 ||| parameter `reached`: DeleteRemoved (the reached keys whose definition rows are none: the reached keys antijoined
 ||| with the definition bound by each, Logical.Definitions.restrictTo pushing the key's equality into every region
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| projecting it), UpdateChanged (each arm's rows at the reached keys over the stored row of their key, where they
@@ -4659,6 +5210,8 @@ maintenanceReady deps ls st =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| projecting it), and each arm's rows at the reached keys (storedAtKeys, its relations sought by them) for
 ||| UpdateChanged (each arm's rows over the stored row of their key, where they differ; none where the key is the whole
 ||| heading) and InsertAdded (each arm's rows whose key the table does not hold). Whatever keys it is given it sets the
@@ -4667,14 +5220,18 @@ maintenanceReady deps ls st =
 maintenanceReady : Dependencies -> (ls : LogicalSet) -> List (CallReady {r = SetRoster ls} (schemaOf ls)) -> StoredRel ls
                 -> Outcome (MaintenanceReady {r = SetRoster ls} (schemaOf ls))
 maintenanceReady deps ls cascades st =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let path = MkDeclPath DeclRelation st.rel
       MkNonEmpty k ks = primaryKey (schemaOf ls) st.decl
       target = MkKeyTarget st.decl k ks path st.at
       reached = mkJoin st.kh (AtomsSnoc AtomsNil (AtomRows (RowsOfParam reachedParam) st.kh)) [] (identityProj {ctx = []} st.kh) BagHead in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   case (testedOf reached, pairs, pairedWith CmpEq st.hd st.hd (map (\c => (c, c)) st.keys)) of
@@ -4702,6 +5259,8 @@ maintenanceReady deps ls cascades st =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   case testedOf reached of
     Found a =>
       andThen (gatherAll (\arm => case storedAtKeys st.hd st.kh a arm of
@@ -4723,10 +5282,13 @@ maintenanceReady deps ls cascades st =
     -- each key attribute's (heading position, reached position)
     pairs : List (Nat, Nat)
     pairs = zip st.keys (positionsOf st.kh)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     demands : DeclPath -> Rel {r = SetRoster ls} [] [] h -> Outcome (List (SeekDemand (schemaOf ls)))
     demands path t = demandsOfRel (schemaOf ls) deps noScans path st.at t
 
@@ -4738,6 +5300,7 @@ maintainedRelations sp = nubBy (\a, b => fst a == fst b) (concatMap (\(_, plan) 
     keyed (Maintain rel at Keyed _) = [(rel, at)]
     keyed _ = []
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A write's call of a stored relation's maintenance made ready: the keys one of its changes reaches, and its demands.
@@ -4756,10 +5319,13 @@ callDemands (c :: cs') ws = c.demands ++ callDemands cs' ws
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A write's maintenance made ready (Analysis.Storage.maintenanceOf, in its order, dependencies first): for each keyed
 ||| stored relation it changes, a call of the relation's maintenance with the keys each of its changes reaches. A counted
 ||| relation's kernel and a denial constraint's delta check are refused at their node.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 callsReady : Dependencies -> (ls : LogicalSet) -> StoragePlan -> (WriteIR (SetRoster ls))
@@ -4775,10 +5341,16 @@ callsReady : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> Sto
           -> List (ChangeReady {r = SetRoster ls} (schemaOf ls)) -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
 callsReady deps ls facts sp w changes = mapOutcome flatten (gatherAll action (maintenanceOf sp w.path))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+callsReady : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> StoragePlan -> (WriteIR (SetRoster ls))
+          -> List (ChangeReady {r = SetRoster ls} (schemaOf ls)) -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
+callsReady deps ls facts sp w changes = mapOutcome flatten (gatherAll action (maintenanceOf sp w.path))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     calls : StoredRel ls -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
     -- one call a relation, over every key its changes reach, each once (its locks then taken in one order)
     calls st =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       andThen (mapOutcome flatten (gatherAll (reachedKeys ls st) changes)) $ \reached =>
@@ -4799,17 +5371,25 @@ callsReady deps ls facts sp w changes = mapOutcome flatten (gatherAll action (ma
       gatherAll (\t => mapOutcome (MkCallReady st.rel st.kh) (writeTerm (schemaOf ls) facts deps noScans w.path w.at t))
                 (unionReached st.kh reached)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      andThen (mapOutcome flatten (gatherAll (\c => reachedKeys ls st (changedRows c)) changes)) $ \reached =>
+      gatherAll (\t => mapOutcome (MkCallReady st.rel st.kh) (writeTerm (schemaOf ls) facts deps noScans w.path w.at t))
+                (unionReached st.kh reached)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     action : MaintenanceAction -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
     action (Maintain rel at Keyed _) = andThen (storedRel ls rel at) calls
     action (Maintain _ at GroupCount _) = refuseAt at (NotImplemented MaintainCountedRelation)
     action (Maintain _ at Multiplicity _) = refuseAt at (NotImplemented MaintainCountedRelation)
     action (CheckDenial _ at _ _) = refuseAt at (NotImplemented MaintainDenialCheck)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A stored relation's calls of its dependents' maintenance (each maintained stored relation whose definition reads its
 ||| table): over the keys of the dependent the rows its kernels captured reach (reachedKeys), a removed row leaving
 ||| and an added one arriving (an update's row before it and after it, both), each dependent once, its call the last
@@ -4842,16 +5422,20 @@ calleesFirst ms = rounds (length ms) [] ms
       ([], _) => Internal (MkIce InPlanCatalogue (FuelRanOut FuelDerivedDepth))
       (now, later) => mapOutcome (now ++) (rounds k (taken ++ map (.relation) now) later)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A load's commit-time probes, as Lower.LoadLaws judges them over its stages
 
 ||| One base relation's rows as a relation's (h) rows: the stored rows of `base` that `keep` holds of, each read as h's
 ||| row through `cols`. A table's own rows are one arm of itself (no keep, its identity); a derived relation's are its
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| definition's arms, each one selection and projection of one table (the arms the per-call probe tests,
@@ -4864,6 +5448,10 @@ calleesFirst ms = rounds (length ms) [] ms
 ||| definition's arms, each one selection and projection of one table (singleArms: a load judges no joined or
 ||| aggregating arm, which the per-call probe plans); a selected side's arm keeps its selection.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| definition's arms, each one selection and projection of one table (singleArms: a load judges no joined or
+||| aggregating arm, which the per-call probe plans); a selected side's arm keeps its selection.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record LoadArm {0 r : Roster} (h : Heading r) where
   constructor MkLoadArm
@@ -4891,6 +5479,7 @@ data LoadProbe : (0 r : Roster) -> Type where
 ||| A load's commit-time probes, in the order the per-call write runs them (commitProbesOf over the same checks; a load
 ||| founds no write-once key, so none is proved empty by a founding), each
 ||| over the arms the per-call probe tests: a table side its own rows (its selection kept), a derived side its
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| definition's arms (singleArms). What the per-call planner refuses here, a load refuses alike: a selected derived
@@ -4903,6 +5492,10 @@ data LoadProbe : (0 r : Roster) -> Type where
 ||| definition's arms of one table each (singleArms). What the per-call planner refuses here, a load refuses alike: a selected derived
 ||| side, a derived parent arm reading several relations or aggregating, a probe of leavers or of rows gained otherwise (no insert
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| definition's arms of one table each (singleArms). What the per-call planner refuses here, a load refuses alike: a selected derived
+||| side, a derived parent arm reading several relations or aggregating, a probe of leavers or of rows gained otherwise (no insert
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| makes them, but the probe stands), each NotImplemented (LoadWrite) at the program's node.
 export
 loadProbesOf : (ls : LogicalSet) -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls) -> Outcome (List (LoadProbe (SetRoster ls)))
@@ -4932,6 +5525,7 @@ loadProbesOf ls checks w = gatherAll one (commitProbesOf (definitionsOf ls) chec
     -- an inclusion of child into parent: the arriving child rows sought in the parent's arms
     includes : SetWiseCheck (schemaOf ls) -> (ch : Heading R) -> (ph : Heading R) -> Outcome (LoadProbe R)
     includes k ch ph =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       andThen (selectionsOf ls ch ph (declPath (envOf (schemaOf ls)) (checkPath k)) (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(cs, ps) =>
@@ -4941,6 +5535,9 @@ loadProbesOf ls checks w = gatherAll one (commitProbesOf (definitionsOf ls) chec
 =======
       andThen (selectionsOf ls ch ph (declPath (envOf (schemaOf ls)) (checkPath k)) (checkLaw k) (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(cs, ps) =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      andThen (selectionsOf ls ch ph (declPath (envOf (schemaOf ls)) (checkPath k)) (checkLaw k) (sideReads (checkChildRows k)) (sideReads (checkParentRows k))) $ \(cs, ps) =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       andThen (sideArms (declName (envOf (schemaOf ls)) (checkChild k)) ch cs) $ \carms =>
       mapOutcome (\parms => ProbeIncludes (declaredRef (schemaOf ls) (checkPath k)) ch carms (keyPositions (schemaOf ls) (checkChild k)).neHead ph parms (pairedPositions k))
         (sideArms (declName (envOf (schemaOf ls)) (checkParent k)) ph ps)
@@ -4964,7 +5561,10 @@ loadProbesOf ls checks w = gatherAll one (commitProbesOf (definitionsOf ls) chec
     one : CommitProbe (schemaOf ls) -> Outcome (LoadProbe R)
     one (MkCommitProbe k SeekParentOfArrivals) = includes k (heading (envOf (schemaOf ls)) (checkChild k)) (heading (envOf (schemaOf ls)) (checkParent k))
     one (MkCommitProbe _ SeekChildrenOfLeavers) = refused
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
     one (DerivedLeavers _ _) = refused
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     one (DerivedTupleProbe c RowsArrive _) = rejecting (tupleCheckRelation c) (ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c))) (tupleCheckOf c)
     one (DerivedTupleProbe _ RowsGainedOtherwise _) = refused
     one (DerivedKeyProbe c RowsArrive _) = keyHeld c
@@ -4976,6 +5576,7 @@ data GuardReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
   Unguarded : GuardReady {r} s
   MatchRequired : AC.RelRef -> Violation -> ProbeTerm {r} s -> GuardReady {r} s
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 decisionOf : Dependencies -> (cs : CheckedSchema) -> (WriteIR (rosterOf (envOf cs))) -> Nat -> List (Change (rosterOf (envOf cs)) []) -> Outcome ((GuardReady {r = rosterOf (envOf cs)} cs), List (Change (rosterOf (envOf cs)) []))
@@ -4991,6 +5592,11 @@ decisionOf : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf c
 decisionOf _ _ _ _ Z changes = Done (Unguarded, changes)
 decisionOf deps cs facts w 1 [MkChange op th target ih
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+decisionOf : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (WriteIR (rosterOf (envOf cs))) -> Nat -> List (Change (rosterOf (envOf cs)) []) -> Outcome ((GuardReady {r = rosterOf (envOf cs)} cs), List (Change (rosterOf (envOf cs)) []))
+decisionOf _ _ _ _ Z changes = Done (Unguarded, changes)
+decisionOf deps cs facts w 1 [MkChange op th target ih
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                          input@(Join _ (AtomsSnoc AtomsNil (AtomRows _ _)) [] _ BagHead _)
                          [MkRowPred _
                            (DJoin DSemi (Join {r = rosterOf (envOf cs)} one AtomsNil [] un SetHead _)
@@ -5011,6 +5617,7 @@ decisionOf deps cs facts w 1 [MkChange op th target ih
                 term = mkLet (mkDJoin DAnti input parent AntiOut) body
                 v = MkViolation (ViolatesGuard w.path.declName)
                           (spell (Fixed GuardConstraint)) (declName (envOf cs) owner) in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             mapOutcome (\ds => (MatchRequired (AC.MkRelRef (relRefName ref)) v (MkProbeTerm kh term ds),
@@ -5020,14 +5627,19 @@ decisionOf _ _ w _ _ = refuseAt w.at (NotImplemented SplitReadBeyondSemijoin)
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             mapOutcome (\query => (MatchRequired (AC.MkRelRef (relRefName ref)) v (MkProbeTerm kh query),
                                  [MkChange op th target ih input [] asg]))
                        (writeTerm cs facts deps noScans w.path w.at term)
 decisionOf _ _ _ w _ _ = refuseAt w.at (NotImplemented SplitReadBeyondSemijoin)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A split change made ready: its index, its input's heading and the read of its stored rows.
 record SplitReady {0 r : Roster} (0 s : CheckedSchema) where
@@ -5038,6 +5650,7 @@ record SplitReady {0 r : Roster} (0 s : CheckedSchema) where
 -- A change written from stored rows (Analysis.Catalogue's split read, `split` each such change's split read's number):
 -- its input read by its own statement, and the change itself fed by that read's rows, as a parameter-fed change is by its parameter's. Only an unguarded change is
 -- split this way; a guarded parameter-fed one is the guard decision's (decisionOf).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 splitChanges : Dependencies -> (cs : CheckedSchema) -> (WriteIR (rosterOf (envOf cs))) -> (split : List (Nat, Nat)) -> List (Change (rosterOf (envOf cs)) [])
@@ -5053,6 +5666,11 @@ splitChanges : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf
             -> Outcome (List (SplitReady {r = rosterOf (envOf cs)} cs), List (Change (rosterOf (envOf cs)) []))
 splitChanges deps cs facts w split changes = go 0 changes
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+splitChanges : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (WriteIR (rosterOf (envOf cs))) -> (split : List (Nat, Nat)) -> List (Change (rosterOf (envOf cs)) [])
+            -> Outcome (List (SplitReady {r = rosterOf (envOf cs)} cs), List (Change (rosterOf (envOf cs)) []))
+splitChanges deps cs facts w split changes = go 0 changes
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     go : Nat -> List (Change (rosterOf (envOf cs)) []) -> Outcome (List (SplitReady {r = rosterOf (envOf cs)} cs), List (Change (rosterOf (envOf cs)) []))
     go _ [] = Done ([], [])
@@ -5062,6 +5680,7 @@ splitChanges deps cs facts w split changes = go 0 changes
         (_ :: _) => refuseAt w.at (NotImplemented GuardedChangeFromStoredRows)
         [] =>
           let fed = mkJoin ih (AtomsSnoc AtomsNil (AtomRows (RowsOfParam (show (MkSplitRows n))) ih)) [] (identityProj {ctx = []} ih) BagHead in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
           andThen (demandsOfRel cs deps w.scans w.path w.at input) $ \ds =>
@@ -5074,6 +5693,10 @@ splitChanges deps cs facts w split changes = go 0 changes
           andThen (writeTerm cs facts deps noScans w.path w.at input) $ \query =>
           mapOutcome (\(ss, cs') => (MkSplitReady (FeedsChange i) (MkProbeTerm ih query) :: ss, MkChange op th target ih fed [] asg :: cs'))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+          andThen (writeTerm cs facts deps noScans w.path w.at input) $ \query =>
+          mapOutcome (\(ss, cs') => (MkSplitReady (FeedsChange i) (MkProbeTerm ih query) :: ss, MkChange op th target ih fed [] asg :: cs'))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             (go (S i) rest)
 
 ||| A write's read-back made ready: optimized as a read is (Opt.Passes.optimizeRead), a flat root, its demands read off
@@ -5088,6 +5711,7 @@ record ReadBackReady {0 r : Roster} (0 s : CheckedSchema) where
 
 readBackReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (w : WriteIR (rosterOf (envOf cs))) -> Vect (length w.letEnv) Nat -> (ReadBack (rosterOf (envOf cs)) w.letEnv) -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
 readBackReady deps cs facts w ns (MkReadBack n ty plan) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params ty (closePlan w.letEnv ns plan) Unpaged [] w.scans NoPremise)) $ \o =>
@@ -5097,14 +5721,19 @@ readBackReady deps cs facts w ns (MkReadBack n ty plan) =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params ty (closePlan w.letEnv ns plan) Unpaged [] noScans NoPremise)) $ \o =>
   case optimizedRead o of
     MkReadIR path at _ _ _ (MkNestedPlan {h} root _ NoChildren) _ _ _ _ =>
       mapOutcome (MkReadBackReady n (optimizedSizes o) h root) (demandsOfRel cs deps noScans path at root)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     _ => refuseAt w.at (NotImplemented PlanNestedReadBack)
 
 ||| An update program's outcome arm (its `j`-th) made ready as a read-back is, its optimized term proved to yield at most
@@ -5112,6 +5741,7 @@ readBackReady deps cs facts w ns (MkReadBack n ty plan) =
 armReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (WriteIR (rosterOf (envOf cs))) -> (Nat, OutcomeArm (rosterOf (envOf cs)) wr)
         -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
 armReady deps cs facts w (j, MkOutcomeArm n h t) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params (OutNode h []) (MkNestedPlan t ByResultKey NoChildren) Unpaged [] w.scans NoPremise)) $ \o =>
@@ -5121,10 +5751,14 @@ armReady deps cs facts w (j, MkOutcomeArm n h t) =
 =======
   andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params (OutNode h []) (MkNestedPlan t ByResultKey NoChildren) Unpaged [] noScans NoPremise)) $ \o =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params (OutNode h []) (MkNestedPlan t ByResultKey NoChildren) Unpaged [] noScans NoPremise)) $ \o =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   case optimizedRead o of
     MkReadIR path at _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ =>
       andThen (atMostOneRow root) $ \one => case one of
         Left f => refuseAt (w.at ++ [AtKey "outcome", AtIndex j]) (OutcomeArmRefused (armTagName n) f)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         Right () => mapOutcome (MkReadBackReady (armTagName n) (optimizedSizes o) h' root) (demandsOfRel cs deps w.scans path at root)
@@ -5134,6 +5768,9 @@ armReady deps cs facts w (j, MkOutcomeArm n h t) =
 =======
         Right () => mapOutcome (MkReadBackReady (armTagName n) (optimizedSizes o) h' root) (demandsOfRel cs deps noScans path at root)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        Right () => mapOutcome (MkReadBackReady (armTagName n) (optimizedSizes o) h' root) (demandsOfRel cs deps noScans path at root)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     _ => Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode w.at)))
 
 readBackDemands : List (ReadBackReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
@@ -5169,6 +5806,7 @@ writeReady deps ls inst cat checks pw =
           andThen (gatherAll (letReady (letSplitsOf st)) (zip [0 .. length lets] lets)) $ \fills =>
           andThen (decided (changeSplitsOf st) (map (closeChange w.letEnv ns) (writeChanges w))) $ \(admission, splits, changes) =>
           andThen (inOrder st.splitFeeds fills splits) $ \ordered =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
           andThen (gatherAll (\(i, (f, c)) => changeReady deps w.scans (schemaOf ls) w.at w.path i f c)
@@ -5181,6 +5819,8 @@ writeReady deps ls inst cat checks pw =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           andThen (gatherAll (\(i, (f, c)) => changeReady deps noScans (schemaOf ls) (writeFacts inst w) w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
           andThen (callsReady deps ls (writeFacts inst w) (storagePlanOf ls) w irs) $ \calls =>
@@ -5188,14 +5828,18 @@ writeReady deps ls inst cat checks pw =
           andThen (gatherAll (readBackReady deps (schemaOf ls) (writeFacts inst w) w ns) w.readBacks) $ \rbs =>
           mapOutcome (MkWriteReady pw admission ordered irs calls prs rbs)
             (gatherAll (armReady deps (schemaOf ls) (writeFacts inst w) w) (indexed (answerArms w.outcome)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     -- each let read once, by its own split read (Lower fills its columns' locals before any statement reading it), its
     -- body reading the lets before it as their split reads' rows
     letReady : List Nat -> (Nat, SomeLet (rosterOf (envOf (schemaOf ls)))) -> Outcome (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     letReady nums (i, l) = andThen (letNumbers l.before (take i nums)) $ \ns => let body = closeLets l.before ns l.letBody in
@@ -5210,6 +5854,11 @@ writeReady deps ls inst cat checks pw =
       mapOutcome (\query => MkSplitReady (FillsLet i) (MkProbeTerm l.letHeading query))
         (writeTerm (schemaOf ls) (writeFacts inst (provedWriteIR pw)) deps noScans (provedWriteIR pw).path l.letAt (closeLets l.before ns l.letBody))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    letReady nums (i, l) = andThen (letNumbers l.before (take i nums)) $ \ns =>
+      mapOutcome (\query => MkSplitReady (FillsLet i) (MkProbeTerm l.letHeading query))
+        (writeTerm (schemaOf ls) (writeFacts inst (provedWriteIR pw)) deps noScans (provedWriteIR pw).path l.letAt (closeLets l.before ns l.letBody))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- the write's split reads in the catalogue's order (split read n its entry n): each let's fill and each split
     -- change's read; a change's split read the catalogue states and no change answers is the guard decision's
     inOrder : List SplitFeeds -> List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
@@ -5225,6 +5874,7 @@ writeReady deps ls inst cat checks pw =
     -- other such change is written from its split read
     decided : List (Nat, Nat) -> List (Change (rosterOf (envOf (schemaOf ls))) []) -> Outcome ((GuardReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)), List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)), List (Change (rosterOf (envOf (schemaOf ls))) []))
     decided split changes = case changes of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       [MkChange _ _ _ _ _ (_ :: _) _] => mapOutcome (\(g, cs') => (g, [], cs')) (decisionOf deps (schemaOf ls) (provedWriteIR pw) (length split) changes)
@@ -5245,6 +5895,8 @@ conflictDemands (ReplaceProbe _ p) ws = p.demands ++ ws
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       [MkChange _ _ _ _ _ (_ :: _) _] => mapOutcome (\(g, cs') => (g, [], cs')) (decisionOf deps (schemaOf ls) (writeFacts inst (provedWriteIR pw)) (provedWriteIR pw) (length split) changes)
       _ => mapOutcome (\(ss, cs') => (Unguarded, ss, cs')) (splitChanges deps (schemaOf ls) (writeFacts inst (provedWriteIR pw)) (provedWriteIR pw) split changes)
 
@@ -5260,14 +5912,18 @@ conflictDemands : (ConflictReady {r} cs) -> List (SeekDemand cs) -> List (SeekDe
 conflictDemands KeyAlone ws = ws
 conflictDemands (ReplayProbe p) ws = p.query.demands ++ ws
 conflictDemands (ReplaceProbe _ p) ws = p.query.demands ++ ws
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- An insert's demands, in the order its plan splits them: its query's, each foreign key probe's, its conflict probe's, its
 -- input checks', its append's.
 oneInsertDemands : (InsertReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 oneInsertDemands ir ws = ir.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append ws)))
@@ -5278,15 +5934,20 @@ oneChangeDemands (KeyedChange kr) ws = kr.demands ++ appendDemands kr.remove ws
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 oneInsertDemands ir ws = ir.query.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append (growthDemands ir.growth ws))))
 
 oneChangeDemands : (ChangeReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 oneChangeDemands (InsertChange ir) ws = oneInsertDemands ir ws
 oneChangeDemands (KeyedChange kr) ws = kr.query.demands ++ appendDemands kr.remove ws
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 insertDemands : List (ChangeReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 insertDemands [] ws = ws
@@ -5298,6 +5959,7 @@ probeDemands (p :: ps) ws = probeReadyDemands p ++ probeDemands ps ws
 
 splitDemands : List (SplitReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 splitDemands [] ws = ws
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 splitDemands (s :: ss) ws = s.read.demands ++ splitDemands ss ws
@@ -5308,15 +5970,20 @@ guardDemands (MatchRequired _ _ p) ws = p.demands ++ ws
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 splitDemands (s :: ss) ws = s.read.query.demands ++ splitDemands ss ws
 
 guardDemands : (GuardReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 guardDemands Unguarded ws = ws
 guardDemands (MatchRequired _ _ p) ws = p.query.demands ++ ws
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 guardSources : (GuardReady {r} cs) -> List AC.RelRef
 guardSources Unguarded = []
@@ -5337,6 +6004,7 @@ keyIndexIn cs q (y :: ys) = if declName (envOf cs) y.indexRel == q && isKeyIndex
 -- A probe planned against the installation's index plan with its own seeks: one SELECT of the shape its caller states,
 -- binding the write's parameters as its insert does, its facts the plan's occurrences.
 planProbeStmt : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
              -> SelectShape (length params) -> (p : (ProbeTerm {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.demands -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
@@ -5348,16 +6016,21 @@ planProbeStmt names sp sz w params shape p seeks =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
              -> SelectShape (length params) -> (p : (ProbeTerm {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.query.demands -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
 planProbeStmt names sp sz w params shape p seeks =
   let statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs (Val cs) w.path noScans p.query.demands seeks (topSizes sz)
                  sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] in
   andThen (planned w.at (planRel inputs (planTerm p.query))) $ \pr =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   mapOutcome (\p => MkStmt (BodySelect p.statement) p.advice p.advised occs []) (projected w.at statement shape pr.entry)
 
@@ -5382,6 +6055,7 @@ planForeignKeys : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp
                -> Seeks ixp (foreignKeyDemands fks ws) -> Outcome (List (NativeCheck {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
 planForeignKeys _ _ _ _ _ [] ss = Done ([], ss)
 planForeignKeys names sp sz w params (fk :: fks) ss =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   let (mine, rest) = splitSeeks {xs = fk.probe.demands} ss in
@@ -5391,6 +6065,9 @@ planForeignKeys names sp sz w params (fk :: fks) ss =
 =======
   let (mine, rest) = splitSeeks {xs = fk.probe.query.demands} ss in
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  let (mine, rest) = splitSeeks {xs = fk.probe.query.demands} ss in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (planProbeStmt names sp sz w params AsPlanned fk.probe mine) $ \st =>
   andThen (nativeCheck names sp fk.inclusion st) $ \nc =>
   mapOutcome (\(ncs, left) => (nc :: ncs, left)) (planForeignKeys names sp sz w params fks rest)
@@ -5401,6 +6078,7 @@ planConflict : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.in
             -> Seeks ixp (conflictDemands c ws) -> Outcome (ConflictRead {r = rosterOf (envOf cs)} ixp (length params), Seeks ixp ws)
 planConflict _ _ _ _ _ _ KeyAlone ss = Done (IdenticalByKey, ss)
 planConflict names sp sz w params target (ReplayProbe p) ss =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   let (mine, rest) = splitSeeks {xs = p.demands} ss
@@ -5410,11 +6088,15 @@ planConflict names sp sz w params target (ReplayProbe p) ss =
 =======
   let (mine, rest) = splitSeeks {xs = p.query.demands} ss
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  let (mine, rest) = splitSeeks {xs = p.query.demands} ss
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       key = PrimaryKeyOf target in
   andThen (sp.constraintIdent key) $ \name =>
   andThen (planProbeStmt names sp sz w params AsPlanned p mine) $ \st =>
   Done (ReplayIdentical (MkNativeProbe (MkViolation (ViolatesConstraint key) name target) st), rest)
 planConflict names sp sz w params target (ReplaceProbe attrs p) ss =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   let (mine, rest) = splitSeeks {xs = p.demands} ss
@@ -5424,6 +6106,9 @@ planConflict names sp sz w params target (ReplaceProbe attrs p) ss =
 =======
   let (mine, rest) = splitSeeks {xs = p.query.demands} ss
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  let (mine, rest) = splitSeeks {xs = p.query.demands} ss
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       key = PrimaryKeyOf target in
   andThen (sp.constraintIdent key) $ \name =>
   -- a duplicate key in the caller's own rows would let one statement replace its row twice: its probe answers each key
@@ -5442,6 +6127,7 @@ planInputChecks : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp
               -> Outcome (List (InputCheck {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
 planInputChecks _ _ _ _ _ _ [] ss = Done ([], ss)
 planInputChecks names sp sz w params target (cc :: ccs) ss =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   let (mine, rest) = splitSeeks {xs = cc.probe.demands} ss in
@@ -5451,6 +6137,9 @@ planInputChecks names sp sz w params target (cc :: ccs) ss =
 =======
   let (mine, rest) = splitSeeks {xs = cc.probe.query.demands} ss in
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  let (mine, rest) = splitSeeks {xs = cc.probe.query.demands} ss in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (inputViolation sp target cc.rule) $ \violation =>
   andThen (planProbeStmt names sp sz w params AsPlanned cc.probe mine) $ \st =>
   mapOutcome (\(cs, left) => (MkInputCheck violation st :: cs, left))
@@ -5470,6 +6159,7 @@ planAppend : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.inde
           -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
 planAppend _ _ _ _ _ _ _ NoAppend ss = Done ([], ss)
 planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   let (gSeeks, rest1) = splitSeeks {xs = groups.demands} ss
@@ -5482,6 +6172,10 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
   let (gSeeks, rest1) = splitSeeks {xs = groups.query.demands} ss
       (fSeeks, rest) = splitSeeks {xs = fresh.query.demands} rest1
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  let (gSeeks, rest1) = splitSeeks {xs = groups.query.demands} ss
+      (fSeeks, rest) = splitSeeks {xs = fresh.query.demands} rest1
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       statement = paramSpelling sp WriterClaims params
       col = catAttribute sp.catalogue . Authored
       owner = catTable sp.catalogue fa.owner
@@ -5491,6 +6185,7 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation fa.owner))))
     Found (ix ** member) =>
       let ixName = nameAt names ix member in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path w.scans groups.demands gSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []) groups.term)) $ \gp =>
@@ -5503,10 +6198,15 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
       andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path noScans groups.query.demands gSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []) (planTerm groups.query))) $ \gp =>
       andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path noScans fresh.query.demands fSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []) (planTerm fresh.query))) $ \fp =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path noScans groups.query.demands gSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []) (planTerm groups.query))) $ \gp =>
+      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path noScans fresh.query.demands fSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []) (planTerm fresh.query))) $ \fp =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       andThen (occurrencesOf ixp gp.entry) $ \gOccs =>
       andThen (occurrencesOf ixp fp.entry) $ \fOccs =>
       andThen (sp.constraintIdent (ConstraintDecl fa.sequence)) $ \seqName =>
       let violation = MkViolation (ViolatesConstraint (ConstraintDecl fa.sequence)) seqName fa.member in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       andThen (projected (projectDml statement (DmlLockOwners owner (MkOccId gp.nextFree) ix ixName member group count) gp.entry) gOccs) $ \lock =>
@@ -5520,6 +6220,8 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       andThen (projected (projectDml sp.watched statement (DmlLockOwners owner ix ixName member group count) gp) gOccs) $ \lock =>
       andThen (case fa.positions of
                  CheckPositions p =>
@@ -5528,10 +6230,13 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
                  UnpositionedMembers => Done []) $ \checks =>
       mapOutcome (\advance => (AppendRun change lock :: checks ++ [AppendRun change advance], rest))
         (projected (projectDml sp.watched statement (DmlAdvance owner ix ixName member group (map endOf fa.ends) direction) fp) fOccs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     projected : DmlProjection (length params) -> List ((Occurrence {r = rosterOf (envOf cs)}) ixp) -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
     projected (DmlProjected s a adv) occs = Done (MkStmt s a adv occs [])
@@ -5544,11 +6249,14 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
       (MonoidMax, StepValued v) => AdvanceMax (catAttribute sp.catalogue (Authored v)) e.identity
       (_, StepValued v) => AdvanceSum (catAttribute sp.catalogue (Authored v)))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A hierarchy's growth planned, after its insert: its new members' parents, each advanced past its greatest new member's
 -- position (Plan.Dml's DmlGrow), one keyed update a parent over the members' planned rows, in the parents' key order:
 -- O(1) work per member, whatever its parent already holds.
@@ -5573,14 +6281,18 @@ planGrowth names sp sz w params change (Grows hg members) ss =
         DmlFailed (TermInternal ice) => Internal ice
         DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 planInsert : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (ir : (InsertReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (oneInsertDemands ir ws)
           -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
 planInsert names sp sz w params ir ss =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   let (seeks, afterQuery) = splitSeeks {xs = ir.demands} ss
@@ -5591,21 +6303,27 @@ planInsert names sp sz w params ir ss =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let (seeks, afterQuery) = splitSeeks {xs = ir.query.demands} ss
       statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs (Val cs) w.path noScans ir.query.demands seeks (topSizes sz)
                  sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] in
   andThen (planned w.at (planRel inputs (planTerm ir.query))) $ \pr =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (columnsOf ir.written.attributes) $ \cols =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   andThen (planForeignKeys names sp sz w params ir.foreignKeys afterQuery) $ \(checks, afterKeys) =>
   andThen (planConflict names sp sz w params ir.target ir.conflict afterKeys) $ \(conflict, afterConflict) =>
   andThen (planInputChecks names sp sz w params ir.target ir.inputChecks afterConflict) $ \(inputChecks, afterChecks) =>
   andThen (planAppend names sp sz w params ir.change Appending ir.append afterChecks) $ \(appends, rest) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -5614,10 +6332,14 @@ planInsert names sp sz w params ir ss =
 =======
   andThen (planGrowth names sp sz w params ir.change ir.growth rest) $ \(grows, afterGrowth) =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  andThen (planGrowth names sp sz w params ir.change ir.growth rest) $ \(grows, afterGrowth) =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (keyIdents ir.head ir.keyColumns) $ \keys =>
   let onKey = case conflict of
         ReplaceByKey attrs _ => ReplaceConflict keys attrs
         _ => SkipConflict keys in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   case projectDml statement (DmlInsert (catTable sp.catalogue ir.target) (MkOccId pr.nextFree) cols onKey (returned (MkOccId pr.nextFree)) (shapeOf cols ir.arity)) pr.entry of
@@ -5627,10 +6349,14 @@ planInsert names sp sz w params ir ss =
 =======
   case projectDml sp.watched statement (DmlInsert (catTable sp.catalogue ir.target) cols onKey (map (\c => (c, c)) returned) (shapeOf cols ir.arity)) pr of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  case projectDml sp.watched statement (DmlInsert (catTable sp.catalogue ir.target) cols onKey (map (\c => (c, c)) returned) (shapeOf cols ir.arity)) pr of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     DmlFailed (TermRefused rs) => Refused rs
     DmlFailed (TermInternal ice) => Internal ice
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     DmlProjected stmt advice adv =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       Done (appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks)
@@ -5652,6 +6378,8 @@ planInsert names sp sz w params ir ss =
                [] => NoRowsReturned
         else NoRowsReturned
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Done (appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks returned)
                          (MkStmt stmt advice adv occs ir.fact.binds) checks] ++ grows, afterGrowth)
   where
@@ -5666,6 +6394,7 @@ planInsert names sp sz w params ir ss =
     -- put's identical replay, are no row it adds, and no row RETURNING answers)
     returned : List SqlIdent
     returned = map (\a => catAttribute sp.catalogue a.attributeName) (addedOf params)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
     returned : List SqlIdent
@@ -5674,6 +6403,8 @@ planInsert names sp sz w params ir ss =
         then map (\a => catAttribute sp.catalogue a.attributeName) ir.head.attributes
         else []
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     keyIdents : (Heading (rosterOf (envOf cs))) -> List Nat -> Outcome (List1 SqlIdent)
     keyIdents h ks = case everyFound (\k => mapLookup (\a => catAttribute sp.catalogue a.attributeName) (indexList k h.attributes)) ks of
       Found (k :: more) => Done (k ::: more)
@@ -5690,19 +6421,25 @@ planInsert names sp sz w params ir ss =
         (Left why, _) => Left why
         (_, Left why) => Left why
       where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
         itemOf : SqlIdent -> SqlExpr (length params) NotNull
         itemOf n = case lookupAssoc n (zip (forget cols) (forget items)) of
           Found e => e
           Missing => EUnqualCol n
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         -- a stored column the term reads: one of the written columns (a computed key reads only what the insert
         -- writes), so one written by none is the engine's own error, never a guessed spelling
         itemOf : SqlIdent -> Outcome (SqlExpr (length params) NotNull)
         itemOf n = case lookupAssoc n (zip (forget cols) (forget items)) of
           Found e => Done e
           Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation ir.target)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         keyTerm : (KeySpelling (rosterOf (envOf cs))) -> Either ProjectionFault (SqlExpr (length params) NotNull)
         keyTerm (WrittenKey p) = case indexList p (forget items) of
           Found e => Right e
@@ -5732,6 +6469,7 @@ planInsert names sp sz w params ir ss =
 -- submitted keys no stored row held or submitted twice, its rows (the lowering refuses the call on any). The target's
 -- alias is the statement's next free number.
 planKeyed : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
          -> (kr : (KeyedReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (kr.demands ++ appendDemands kr.remove ws)
@@ -5745,6 +6483,8 @@ planKeyed names sp sz w params kr ss =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
          -> (kr : (KeyedReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (kr.query.demands ++ appendDemands kr.remove ws)
          -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
 planKeyed names sp sz w params kr ss =
@@ -5753,10 +6493,13 @@ planKeyed names sp sz w params kr ss =
       inputs = MkPlanInputs (Val cs) w.path noScans kr.query.demands seeks (topSizes sz)
                  sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] in
   andThen (planned w.at (planRel inputs (planTerm kr.query))) $ \pr =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   andThen (planAppend names sp sz w params kr.change Removing kr.remove afterKeyed) $ \(removes, rest) =>
   case keyIndexIn cs kr.target ixp.indexes of
@@ -5776,6 +6519,7 @@ planKeyed names sp sz w params kr ss =
             SetColumns _ => UpdateByKey arity NonKeyColumns refusals
             DeleteRows => DeleteByKey arity refusals
             DeleteUnderRows => DeleteByKey arity refusals in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       case projectDml statement (DmlKeyed (catTable sp.catalogue kr.target) (MkOccId pr.nextFree) ix (nameAt names ix member)
@@ -5788,6 +6532,10 @@ planKeyed names sp sz w params kr ss =
       case projectDml sp.watched statement (DmlKeyed (catTable sp.catalogue kr.target) ix (nameAt names ix member)
                                           member (map col kr.key) change) pr of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      case projectDml sp.watched statement (DmlKeyed (catTable sp.catalogue kr.target) ix (nameAt names ix member)
+                                          member (map col kr.key) change) pr of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         DmlProjected stmt advice adv => Done (removes ++ [ChangeStmt kr.change access (MkStmt stmt advice adv occs kr.fact.binds) []], rest)
         DmlFailed (TermRefused rs) => Refused rs
         DmlFailed (TermInternal ice) => Internal ice
@@ -5832,6 +6580,7 @@ lockModeOf ShareLock = Share
 -- The locking probe's statement: its rows planned (q_s), the parent sought by the planned pair seek `psk` and locked in
 -- its key order, answering what `answers` states at the parent's occurrence.
 lockingStmt : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
            -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (p : (ProbeReady {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.demands
@@ -5841,11 +6590,15 @@ lockingStmt : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.ind
 =======
            -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (p : (ProbeReady {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.query.demands
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (p : (ProbeReady {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.query.demands
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
            -> (parent : Decl (envOf cs) KRelation) -> NonEmpty (Nat, Nat) -> ParentLock -> {d : SeekDemand cs} -> PlannedSeek ixp d
            -> (OccId -> Outcome (ProbeAnswers ixp, List ((Occurrence {r = rosterOf (envOf cs)}) ixp)))
            -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
 lockingStmt names sp sz w params p mine parent pairs share psk answers =
   let statement = paramSpelling sp WriterClaims params
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       inputs = MkPlanInputs (Val cs) w.path w.scans p.demands mine (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []
@@ -5855,10 +6608,14 @@ lockingStmt names sp sz w params p mine parent pairs share psk answers =
 =======
       inputs = MkPlanInputs (Val cs) w.path noScans p.query.demands mine (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      inputs = MkPlanInputs (Val cs) w.path noScans p.query.demands mine (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       ph = heading (envOf cs) parent
       parentName = declName (envOf cs) parent
       table = catTable sp.catalogue parentName
       pname = nameAt names (seekIndex psk) (seekMember psk) in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   andThen (planned w.at (planRel inputs p.term)) $ \pr =>
@@ -5868,11 +6625,15 @@ lockingStmt names sp sz w params p mine parent pairs share psk answers =
 =======
   andThen (planned w.at (planRel inputs (planTerm p.query))) $ \pr =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  andThen (planned w.at (planRel inputs (planTerm p.query))) $ \pr =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   andThen (gather1 (\(v, q) => andThen (spelledAt sp.catalogue w.path p.head v) (\vi => mapOutcome (\qi => (vi, qi)) (spelledAt sp.catalogue w.path ph q))) pairs) $ \pairIdents =>
   andThen (gather1 (spelledAt sp.catalogue w.path ph) (primaryKeyOf cs parent)) $ \parentKey =>
   let occ = MkOccId pr.nextFree in
   andThen (answers occ) $ \(ans, answerOccs) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   case projectDml statement (DmlLockingProbe table occ (seekIndex psk) pname (seekMember psk) pairIdents parentKey (rowShareOf share) ans) pr.entry of
@@ -5882,6 +6643,9 @@ lockingStmt names sp sz w params p mine parent pairs share psk answers =
 =======
   case projectDml sp.watched statement (DmlLockingProbe table occ (seekIndex psk) pname (seekMember psk) pairIdents parentKey (rowShareOf share) ans) pr of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  case projectDml sp.watched statement (DmlLockingProbe table occ (seekIndex psk) pname (seekMember psk) pairIdents parentKey (rowShareOf share) ans) pr of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     DmlProjected st advice adv =>
       Done (MkStmt st advice adv (occs ++ MkOccurrence occ (OwnRelation parentName table) (IndexSeek (seekIndex psk) (seekMember psk) pname (seekShapeOf psk)) (lockModeOf share) [] :: answerOccs) [])
     DmlFailed (TermRefused rs) => Refused rs
@@ -5893,6 +6657,7 @@ lockingStmt names sp sz w params p mine parent pairs share psk answers =
 -- key order, a child's rows by theirs. The statement's facts: its rows' plan's occurrences, the parent's (locked in the
 -- check's mode) and the child's.
 planLocked : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (p : (ProbeReady {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.demands
@@ -5902,14 +6667,19 @@ planLocked names sp sz w params p mine ReadsPlainly _ =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (p : (ProbeReady {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.query.demands
           -> (rd : ProbeRead cs) -> Seeks ixp (readDemands rd) -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
 planLocked names sp sz w params p mine ReadsPlainly _ =
   planProbeStmt names sp sz w params AsPlanned (MkProbeTerm p.head p.query) mine
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 planLocked names sp sz w params p mine (LocksParents parent _ pairs share (ArrivalsAnswer key)) (psk :: _) =
   andThen (gather1 (spelledAt sp.catalogue w.path p.head) key) $ \keyIdents =>
   lockingStmt names sp sz w params p mine parent pairs share psk (\_ => Done (ArrivingRows keyIdents, []))
@@ -5931,6 +6701,7 @@ planLocked names sp sz w params p mine (LocksParents parent _ pairs share (Child
 -- counterexample of.
 planProbe : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
          -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (p : (ProbeReady {r = rosterOf (envOf cs)} cs)) -> Seeks ixp (probeReadyDemands p) -> Outcome (PlannedProbe {r = rosterOf (envOf cs)} ixp (length params))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 planProbe names sp sz w params (MkProbeReady inc child hd tm ds rd) seeks =
@@ -5941,15 +6712,20 @@ planProbe names sp sz w params (MkProbeReady inc child hd tm ds rd) seeks =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 planProbe names sp sz w params (MkProbeReady inc child hd q rd) seeks =
   let (mine, locks) = splitSeeks {xs = q.demands} seeks in
   andThen (sp.constraintIdent inc) $ \name =>
   mapOutcome (MkPlannedProbe (MkViolation (ViolatesConstraint inc) name child))
     (planLocked names sp sz w params (MkProbeReady inc child hd q rd) mine rd locks)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 planProbes : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (ps : List (ProbeReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
@@ -5966,6 +6742,7 @@ planSplits : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.inde
           -> Seeks ixp (splitDemands ss ws) -> Outcome (List (SplitRead {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
 planSplits _ _ _ _ _ [] ss = Done ([], ss)
 planSplits names sp sz w params (s :: rest) seeks =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   let (mine, others) = splitSeeks {xs = s.read.demands} seeks in
@@ -5975,6 +6752,9 @@ planSplits names sp sz w params (s :: rest) seeks =
 =======
   let (mine, others) = splitSeeks {xs = s.read.query.demands} seeks in
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  let (mine, others) = splitSeeks {xs = s.read.query.demands} seeks in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (planProbeStmt names sp sz w params AsPlanned s.read mine) $ \st =>
   mapOutcome (\(rs, left) => (MkSplitRead s.feeds s.read.head st :: rs, left)) (planSplits names sp sz w params rest others)
 
@@ -5987,6 +6767,7 @@ planReadBack : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.in
             -> Seeks ixp rb.demands -> Outcome (PlannedReadBack {r = rosterOf (envOf cs)} ixp (length params))
 planReadBack names sp w params rb seeks =
   let statement = paramSpelling sp WriterClaims params
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       inputs = MkPlanInputs (Val cs) w.path w.scans rb.demands seeks (topSizes rb.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] in
@@ -5996,6 +6777,9 @@ planReadBack names sp w params rb seeks =
 =======
       inputs = MkPlanInputs (Val cs) w.path noScans rb.demands seeks (topSizes rb.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] in
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      inputs = MkPlanInputs (Val cs) w.path noScans rb.demands seeks (topSizes rb.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (planned w.at (planRel inputs rb.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   mapOutcome (\p => MkPlannedReadBack rb.name rb.head p.statement p.advice p.advised occs) (projected w.at statement AsPlanned pr.entry)
@@ -6028,6 +6812,7 @@ rowsPlanned names sp sz site ds seeks rows =
   mapOutcome (\occs => (pr, occs)) (occurrencesOf ixp pr.entry)
 
 -- The data-changing statement a statement's rows' plan feeds, with that plan's advice.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 dmlStmt : {0 cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 ar : Nat} -> {0 h : Heading (rosterOf (envOf cs))} -> DeclPath -> StatementSpelling (rosterOf (envOf cs)) ar
@@ -6037,14 +6822,19 @@ dmlStmt path statement occs entry shape = case projectDml statement shape entry 
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 dmlStmt : {0 cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 ar : Nat} -> {0 h : Heading (rosterOf (envOf cs))} -> DeclPath -> Watched -> StatementSpelling (rosterOf (envOf cs)) ar
        -> List (Occurrence {r = rosterOf (envOf cs)} ixp) -> PlannedRel {r = rosterOf (envOf cs)} ixp h -> DmlShape ixp ar
        -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp ar)
 dmlStmt path watched statement occs planned shape = case projectDml watched statement shape planned of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   DmlProjected stmt advice adv => Done (MkStmt stmt advice adv occs [])
   DmlFailed (TermRefused rs) => Refused rs
   DmlFailed (TermInternal ice) => Internal ice
@@ -6054,6 +6844,7 @@ dmlStmt path watched statement occs planned shape = case projectDml watched stat
 -- rows' query planned as any probe's, fed to the DELETE, UPDATE or INSERT of the stored table (Plan.Dml), the UPDATE's
 -- and DELETE's target reached by the planned seek of its primary key (their SeekProof), an UPDATE setting only a row
 -- that differs (record_image_ne, as a put's).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 planKernel : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> PlanSite
@@ -6087,6 +6878,8 @@ planKernel names sp sz site params (AddedReady rel hd rows ds) ss =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The label of a kernel's `j`-th returned hooked column, `c_<j>`: a removed or added row's, an update's added ones
 ||| numbered after its removed ones.
 export
@@ -6138,16 +6931,20 @@ planKernel names sp sz site params hooked (ChangedReady rel t hd key others rows
           (MkSeekProof _ sk Refl (BindsColumn Refl)) (map (\c => (c, c)) cols) (\q => map (\c => MkSetAssign c (ECol q c)) sets)
           (\g, q => [differs g q]) (hookOldNew hooked)))
 planKernel names sp sz site params hooked (AddedReady rel hd rows ds) ss =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let (mine, rest) = splitSeeks {xs = ds} ss in
   andThen (rowsPlanned names sp sz site ds mine rows) $ \(pr, occs) =>
   case map (\a => catAttribute sp.catalogue a.attributeName) (attributes hd) of
     [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MColumn) (SubjectRelation rel)))
     (c :: more) =>
       mapOutcome (\st => ((InsertAdded, st), rest))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         (dmlStmt site.path (paramSpelling sp WriterClaims params) occs pr.entry
@@ -6163,6 +6960,8 @@ planKernels names sp sz site params (k :: ks) ss =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         (dmlStmt site.path sp.watched (paramSpelling sp WriterClaims params) occs pr
            (DmlInsert (catTable sp.catalogue rel) (c ::: more) RefuseConflict (hookColumns 0 hooked) AsPlanned))
 
@@ -6173,10 +6972,13 @@ planKernels _ _ _ _ _ _ [] ss = Done ([], ss)
 planKernels names sp sz site params hooked (k :: ks) ss =
   andThen (planKernel names sp sz site params hooked k ss) $ \(st, rest) =>
   mapOutcome (\(sts, left) => (st :: sts, left)) (planKernels names sp sz site params hooked ks rest)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 
 kernelText : KernelStatement -> String
@@ -6187,6 +6989,7 @@ kernelText AddWeights = "add-weights"
 kernelText DropZeros = "drop-zeros"
 kernelText InsertNew = "insert-new"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 maintenancesDemands : List (MaintenanceReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
@@ -6228,6 +7031,8 @@ planCalls names sp sz w params fns (c :: more) ss =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A call of a stored relation's maintenance planned (a write's, or a cascade of another relation's maintenance): its
 -- reached keys' query planned with its own seeks, the function (the relation's planned maintenance) called once over
 -- them.
@@ -6245,19 +7050,25 @@ planCallStmts names sp sz site params fns (c :: more) ss =
              (Missing, _) => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation c.relation))))
              (_, []) => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation c.relation)))) $ \st =>
   mapOutcome (\(sts, left) => ((c.relation, st) :: sts, left)) (planCallStmts names sp sz site params fns more rest)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     typed : Attribute (rosterOf (envOf cs)) -> (SqlIdent, SqlType)
     typed a = (catAttribute sp.catalogue a.attributeName, sqlTypeOf sp.catalogue.catSpell sp.catalogue.sqlNames a.attributeTy)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 maintenancesDemands : List (MaintenanceReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 maintenancesDemands [] ws = ws
 maintenancesDemands (m :: ms) ws = maintainDemands m.kernels (callDemands m.cascades (maintenancesDemands ms ws))
@@ -6270,11 +7081,14 @@ planMaintenances names sp sz fns (m :: ms) ss =
   let site = MkPlanSite (MkDeclPath DeclRelation m.relation) noScans m.at
       -- a cascade reads every column of the captured rows (its dependent's key may be read off any), a hook its own
       hooked = hookedColumns m.hooks ++ concatMap (\_ => positionsOf m.stored) (take 1 m.cascades)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       captured = sort (nub hooked)
       hookedIdents = concatMap (\j => case indexList j (attributes m.stored) of { Found a => [catAttribute sp.catalogue a.attributeName]; Missing => [] }) captured
       params = maintenanceParams m.keys m.stored captured in
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       captured = sort (nub hooked) in
   -- each captured position is a column of the stored heading (a hook's columns and a cascade's are its positions):
   -- one past it is the engine's own error, never a column dropped from the function's parameters
@@ -6283,10 +7097,20 @@ planMaintenances names sp sz fns (m :: ms) ss =
                               Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation m.relation)))) captured) $ \capturedAttrs =>
   let hookedIdents = map (\a => catAttribute sp.catalogue a.attributeName) capturedAttrs
       params = maintenanceParams m.keys capturedAttrs in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   andThen (planKernels names sp sz site params hookedIdents m.kernels ss) $ \(sts, afterKernels) =>
   andThen (planCallStmts names sp sz site params fns m.cascades afterKernels) $ \(cascades, rest) =>
   andThen (paramAt params (ByName reachedParam) (ParamRows m.keys)) $ \arrays =>
+=======
+  andThen (planKernels names sp sz site params hookedIdents m.kernels ss) $ \(sts, afterKernels) =>
+  andThen (planCallStmts names sp sz site params fns m.cascades afterKernels) $ \(cascades, rest) =>
+  andThen (paramAt params (ByName reachedParam) (ParamRows m.keys)) $ \bound =>
+  -- the reached keys are the function's own column arrays (ColumnOf), never a caller's row array
+  andThen (case bound of
+             ColumnArrays as => Done as
+             RowArray _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation m.relation))))) $ \arrays =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   case map (\a => catAttribute sp.catalogue a.attributeName) (attributes m.keys) of
    [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation m.relation)))
    (k :: ks) => case maintenanceLock m.relation (k ::: ks) arrays of
@@ -6299,10 +7123,13 @@ planMaintenances names sp sz fns (m :: ms) ss =
          planned = MkPlannedMaintenance m.relation m.keys params lock sts cascades name m.stored m.hooks captured in
      mapOutcome (\(ps, left) => (planned :: ps, left)) (planMaintenances names sp sz ((m.relation, name) :: fns) ms rest)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 planGuard : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> (ix : ProgramIx cat dp)
          -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
          -> (g : (GuardReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (guardDemands g ws)
@@ -6311,6 +7138,7 @@ planGuard _ _ _ _ _ _ _ Unguarded ss = Done (Direct, ss)
 planGuard rp ix names sp sz w params (MatchRequired src v p) ss with (lockedAtEntry rp ix src) proof ok
   _ | False = refuseAt w.at (NotImplemented GuardWithoutSourceLock)
   _ | True =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     let (mine, rest) = splitSeeks {xs = p.demands} ss in
@@ -6320,6 +7148,9 @@ planGuard rp ix names sp sz w params (MatchRequired src v p) ss with (lockedAtEn
 =======
     let (mine, rest) = splitSeeks {xs = p.query.demands} ss in
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    let (mine, rest) = splitSeeks {xs = p.query.demands} ss in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     mapOutcome (\st => (Require src ok v st, rest)) (planProbeStmt names sp sz w params AsPlanned p mine)
 
 planWrites : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs)))
@@ -6330,29 +7161,36 @@ planWrites rp names sp sz fns (wr :: wrs) ss =
   let w = provedWriteIR wr.proved
       params = stmtParamsOf w.params
                  ++ concatMap (\(n, s) => map (SplitColumn n) s.read.head.attributes) (zip [0 .. length wr.splits] wr.splits)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                  ++ concatMap (\c => let q = relRefName c.target in
                                       if elem q (writeAdded w) then map (AddedColumn q) c.targetHeading.attributes else [])
                               (writeChanges w) in
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                  ++ concatMap (\(q, as) => map (AddedColumn q) as)
                               (nubBy (\x, y => fst x == fst y)
                                  (map (\c => let q = relRefName c.target in
                                              (q, if elem q (writeAdded w) then c.targetHeading.attributes else foundedLead c))
                                       (writeChanges w))) in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
                  ++ concatMap (\c => let q = relRefName c.target in
                                       if elem q (writeAdded w) then map (AddedColumn q) c.targetHeading.attributes else [])
                               (writeChanges w) in
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   case programIx rp (provedWriteRef wr.proved).path of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (provedWriteRef wr.proved).path)))
     Found ix =>
       andThen (planGuard rp ix names sp sz w params wr.admission ss) $ \(decision, afterDecision) =>
       andThen (planSplits names sp sz w params wr.splits afterDecision) $ \(splits, afterSplits) =>
       andThen (planInserts names sp sz w params wr.changes afterSplits) $ \(sts, afterInserts) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       andThen (planCalls names sp sz w params fns wr.maintenance afterInserts) $ \(maintained, afterMaintenance) =>
@@ -6364,14 +7202,21 @@ planWrites rp names sp sz fns (wr :: wrs) ss =
       andThen (mapOutcome (\(xs, left) => (map (\(q, st) => MaintainCall q st) xs, left))
                  (planCallStmts names sp sz (MkPlanSite w.path noScans w.at) params fns wr.maintenance afterInserts)) $ \(maintained, afterMaintenance) =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      andThen (mapOutcome (\(xs, left) => (map (\(q, st) => MaintainCall q st) xs, left))
+                 (planCallStmts names sp sz (MkPlanSite w.path noScans w.at) params fns wr.maintenance afterInserts)) $ \(maintained, afterMaintenance) =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       andThen (planProbes names sp sz w params wr.probes afterMaintenance) $ \(probes, afterProbes) =>
       andThen (planReadBacks names sp w params wr.readBacks afterProbes) $ \(backs, afterBacks) =>
       andThen (planReadBacks names sp w params wr.arms afterBacks) $ \(arms, rest) =>
       mapOutcome (\(ws, left) => (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits (sts ++ maintained) probes backs arms :: ws, left))
         (planWrites rp names sp sz fns wrs rest)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     -- the lead attributes of a change into a write-once group's member (Analysis.Catalogue.foundingOf), in the group
     -- key's order: its statement returns them, and Lower.Founding founds the keys of the rows it added alone
@@ -6382,9 +7227,12 @@ planWrites rp names sp sz fns (wr :: wrs) ss =
                              (neToList lead)
         FoundsNone => []
       Missing => []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A release made ready: its derived relation's body as a read of every row (no parameter, its result key's order),
 -- optimized as any read is, its demands read off the term that runs, every relation the body reads declared scanned
@@ -6422,6 +7270,7 @@ releaseReady deps ls facts k rl reader q =
         case optimizedRead o of
           MkReadIR _ _ _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ =>
             andThen (readingWith (MkSite reader path at) (refinementEqOf (rosterOf (envOf (schemaOf ls)))) owned [MkSomeRel [] [] h' root]) $ \reading =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
             mapOutcome (\ds => MkReleaseReady rl path (releasedGates ls (declPath (envOf (schemaOf ls)) d.relDecl)) at (optimizedSizes o) scans h' root ds (columnsOf reading.readColumns))
               (demandsOfRel (schemaOf ls) deps scans path at root)
@@ -6445,6 +7294,8 @@ releaseReady deps ls facts k rl reader q =
     columnsOf m = map (\(q, ns) => (q, filter (\a => elem (attributeName a) ns) (headingOf q))) (mapToList m)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             andThen (columnsOf reading.readColumns) $ \cols =>
             mapOutcome (\ds => MkReleaseReady rl path (releasedGates ls (declPath (envOf (schemaOf ls)) d.relDecl)) at (optimizedSizes o) scans h' root ds cols)
               (demandsOfRel (schemaOf ls) deps scans path at root)
@@ -6463,7 +7314,10 @@ releaseReady deps ls facts k rl reader q =
     columnsOf m = gatherAll (\(q, ns) => case relationIn q of
         Found d => Done (q, filter (\a => elem (attributeName a) ns) (attributes (relationHeading d)))
         Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))) (mapToList m)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 releaseDemands : List (ReleaseReady {r} k cs v) -> List (SeekDemand cs) -> List (SeekDemand cs)
 releaseDemands [] ws = ws
@@ -6575,11 +7429,14 @@ planPubKeys names sp (x :: xs) ss =
 storedRelations : LogicalSet -> List QualName
 storedRelations ls = map (.name) (filter (\d => case d.storage of { Stored _ => True; _ => False }) (storagePlanOf ls).decisions)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Each positioned page's rank index as its stored relation's row hook (Plan.Positioned): its Apply, called with the
 ||| removed and added rows' scope columns, then its order columns, so every write that changes the relation keeps the
 ||| counts its pages read. The hooks are the reads': a relation keeps a rank exactly where a page reads one, once however
@@ -6603,10 +7460,13 @@ rankHooksOf cs sp rds = mapOutcome (nubBy (\(a, h), (b, g) => andB (a == b) (h.f
 hooksOn : List (QualName, RowHook) -> QualName -> List RowHook
 hooksOn hs rel = map snd (filter (\(q, _) => q == rel) hs)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that
 ||| run (the reads' ready terms, the writes' inserted queries, the writes' own target reads), then each read and each||| write planned against it with the seeks that plan made for it.
 ||| Each stored relation some write maintains (the logical set's storage plan, storagePlanOf) has its maintenance function
@@ -6629,6 +7489,7 @@ planCatalogue ls ap sp indexName iv laws =
       -- a release or a publication is read in a session of its own, under whatever that transaction wrote
       anyTx = atStatement inst AnyTransaction in
   andThen (gatherAll (ready deps (schemaOf ls) (definitionsOf ls) (atStatement inst ReadCall)) (provedReads ap)) $ \rds =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -6637,12 +7498,16 @@ planCatalogue ls ap sp indexName iv laws =
 =======
   andThen (rankHooksOf (schemaOf ls) sp rds) $ \rowHooks =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  andThen (rankHooksOf (schemaOf ls) sp rds) $ \rowHooks =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (gatherAll (writeReady deps ls inst cat checks) (provedWrites ap)) $ \wrs =>
   andThen (andThen (provedReleases (proofViews ap)) (gatherAll (\rl => releaseReady deps ls anyTx ForRelease rl (releasedPrincipal rl) (releasedRelation rl)))) $ \rels =>
   andThen (gatherAll (\(p, q) => releaseReady deps ls anyTx ForPublication (MkPublishedDerived p q) (MkDeclPath DeclPublication p) q) derivedPublications) $ \pubs =>
   -- a fill runs in the migration's transaction, under whatever it wrote before: read as in any transaction
   andThen (gatherAll (\q => releaseReady deps ls anyTx ForFill q (MkDeclPath DeclRelation q) q) (storedRelations ls)) $ \fls =>
   andThen (mapOutcome concat (gatherAll (pubKeyReady deps ls anyTx) derivedPublications)) $ \keyeds =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   andThen (gatherAll (\(rel, at) => andThen (storedRel ls rel at) (maintenanceReady deps ls)) (maintainedRelations storage)) $ \mrs =>
@@ -6656,6 +7521,11 @@ planCatalogue ls ap sp indexName iv laws =
   andThen (gatherAll (\st => andThen (cascadesOf deps ls anyTx sts st) (\cs => maintenanceReady deps ls cs st)) sts) $ \unordered =>
   andThen (calleesFirst unordered) $ \mrs =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  andThen (gatherAll (\(rel, at) => mapOutcome (\st => { hooks := hooksOn rowHooks rel } st) (storedRel ls rel at)) (maintainedRelations storage)) $ \sts =>
+  andThen (gatherAll (\st => andThen (cascadesOf deps ls anyTx sts st) (\cs => maintenanceReady deps ls cs st)) sts) $ \unordered =>
+  andThen (calleesFirst unordered) $ \mrs =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   andThen (mapOutcome concat (gatherAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)))) $ \ws =>
   andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))))) $ \(MkPlanned ixp seeks) =>
@@ -6665,6 +7535,7 @@ planCatalogue ls ap sp indexName iv laws =
   andThen (planReleases names sp pubs afterReleases) $ \(published, afterPublished) =>
   andThen (planReleases names sp fls afterPublished) $ \(filled, afterFilled) =>
   andThen (planPubKeys names sp keyeds afterFilled) $ \(keyedAdvice, afterKeyed) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   andThen (planMaintenances names sp sz mrs afterKeyed) $ \(maintained, rest) =>
@@ -6674,6 +7545,9 @@ planCatalogue ls ap sp indexName iv laws =
 =======
   andThen (planMaintenances names sp sz [] mrs afterKeyed) $ \(maintained, rest) =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  andThen (planMaintenances names sp sz [] mrs afterKeyed) $ \(maintained, rest) =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   mapOutcome (\(planned, left) => (MkPlannedCatalogue ixp names reads released published keyedAdvice filled cat rp maintained planned ** snd (splitSeeks {xs = ws} left)))
     (planWrites rp names sp sz (map (\m => (m.relation, m.name)) maintained) wrs rest)
   where

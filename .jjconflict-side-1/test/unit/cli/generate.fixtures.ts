@@ -1,5 +1,6 @@
 /**
  * What the properties of generate.test.ts read: a scratch copy of the fixture project (test/unit/cli/fixtures/project)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -13,6 +14,9 @@
 =======
  * under the checkout's cache, so its schema module resolves the TypeScript API from the workspace; the
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ * under the checkout's cache, so its schema module resolves the TypeScript API from the workspace; the
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * stand-in engine run by Node; and the answer lines the protocol reader is held to.
  */
 
@@ -33,6 +37,7 @@ import {
 	String as Str
 } from "effect"
 import type { Engine } from "#cli/engine.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -46,6 +51,9 @@ import { type CliError, type CliReason, diagnosticOf, type Staleness } from "#cl
 =======
 import { type CliError, type CliReason, diagnosticOf, type Staleness } from "#cli/errors.ts"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import { type CliError, type CliReason, diagnosticOf, type Staleness } from "#cli/errors.ts"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { check, generate } from "#cli/generate.ts"
 import { loadProject, type Project } from "#cli/project.ts"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
@@ -53,6 +61,7 @@ import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
 const here = import.meta.dirname
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -65,10 +74,13 @@ const scratch = joinPath(repoRoot, "node_modules/.cache/grizzle-cli-tests")
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * Where a case's scratch copy lives: under the repository's ignored task cache, so Node strips its
  * TypeScript outside node_modules while its modules resolve the workspace packages.
  */
 const scratch = joinPath(repoRoot, ".turbo/grizzle-cli-tests")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -76,6 +88,8 @@ const scratch = joinPath(repoRoot, ".turbo/grizzle-cli-tests")
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const fixture = joinPath(here, "fixtures/project")
 const standIn = joinPath(here, "stand-in-engine.ts")
 
@@ -197,6 +211,7 @@ const untamper = (project: Project, t: "unowned" | "linked") =>
 		}
 	}).pipe(Effect.orDie)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -211,6 +226,8 @@ const refusedWith: Readonly<Record<"unowned" | "linked", string>> = {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** The refusal check and generate both fail with on a tampering, before touching any file, and the line it prints. */
 const refusedWith: Readonly<
 	Record<"unowned" | "linked", { readonly tag: CliReason["_tag"]; readonly line: string }>
@@ -223,6 +240,7 @@ const refusedWith: Readonly<
 		tag: "Symlinked",
 		line: "mcp/Shop/web.json GZ0914 a generated file's path passes through a symbolic link; replace the link with a directory"
 	}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -230,6 +248,8 @@ const refusedWith: Readonly<
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 }
 
 /** What check reports for each tampering: none for a file generate never wrote. */
@@ -257,6 +277,7 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 	inScratch((project) =>
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -265,12 +286,15 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			const stray = yield* Effect.flip(generate(project, engine("publish-unknown")))
 			assert.equal(
 				stray.reason._tag,
 				"EngineFault",
 				"publications naming no installation are the engine's fault"
 			)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -278,11 +302,14 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			yield* generate(project, engine("generate"))
 			const js = yield* fs.readFileString(joinPath(project.root, "app.schema.g.js"))
 			assert.equal(js, 'export const roots = "Shop"\n', "the module's pair is the engine's answer")
 			const mcp = yield* fs.exists(joinPath(project.root, "mcp/Shop/web.json"))
 			assert.equal(mcp, true, "the installation's document is written under its root")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -298,11 +325,17 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 				joinPath(project.root, "publications/Shop.json")
 			)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			const publications = yield* fs.readFileString(
+				joinPath(project.root, "publications/Shop.json")
+			)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			assert.equal(
 				publications,
 				'{"format":"grizzle.publications","publications":[],"root":"Shop","version":1}\n',
 				"the installation's publications are written by its root"
 			)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -310,6 +343,8 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			yield* check(project, engine("generate"))
 			yield* tamperWith(project, t)
 			if (t === "none") {
@@ -318,6 +353,7 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 				c.note(situationOf[t])
 				for (const run of [check, generate]) {
 					const { reason } = yield* Effect.flip(run(project, engine("generate")))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -330,6 +366,8 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					const want = refusedWith[t]
 					assert.equal(reason._tag, want.tag, "the refusal names why")
 					assert.deepEqual(
@@ -337,6 +375,7 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 						{ lines: [want.line], status: 1 },
 						"naming the file and why, as the author's mistake"
 					)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -344,6 +383,8 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				}
 				yield* untamper(project, t)
 			} else {
@@ -439,6 +480,7 @@ const wrap = (answer: string): string =>
 const moduleText = (m: string): string => `{"dts":"d","js":"j","module":"${m}"}`
 
 const lines: Readonly<Record<Malformed, string>> = {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -463,6 +505,11 @@ const lines: Readonly<Record<Malformed, string>> = {
 		`{"admin":[],"documents":[], "kind":"generated","modules":[],"publications":[],"reports":[]}`
 	),
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	whitespace: wrap(
+		`{"admin":[],"documents":[], "kind":"generated","modules":[],"publications":[],"reports":[]}`
+	),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	"members out of order": wrap(
 		`{"admin":[],"kind":"generated","documents":[],"modules":[],"publications":[],"reports":[]}`
 	),
@@ -471,6 +518,7 @@ const lines: Readonly<Record<Malformed, string>> = {
 	),
 	"an extra member": wrap(
 		`{"admin":[],"documents":[],"extra":1,"kind":"generated","modules":[],"publications":[],"reports":[]}`
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -478,6 +526,8 @@ const lines: Readonly<Record<Malformed, string>> = {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	),
 	"an unknown kind": wrap(`{"kind":"maybe"}`),
 	"another format": `{"answer":{"kind":"ice","message":"m"},"format":"grizzle.engine.answers","version":2}`,
@@ -492,6 +542,7 @@ export const malformedAnswersAreRefused = (m: Malformed, c: Case<Malformed>) =>
 	Effect.sync(() => {
 		c.note(m)
 		assert.equal(
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -503,15 +554,20 @@ export const malformedAnswersAreRefused = (m: Malformed, c: Case<Malformed>) =>
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			readAnswer(
 				wrap(
 					`{"admin":[],"documents":[],"kind":"generated","modules":[],"publications":[],"reports":[]}`
 				)
 			).kind,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			"read",
 			"the well-formed line reads"
 		)

@@ -1,3 +1,4 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -22,6 +23,11 @@
 ||| (`Edsl.Rule`), then nested relations, an order and a take; named queries over a layer with their parameters; and
 ||| derived relations, whose body is a rule.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| The Idris API's reads (the TypeScript API's query.ts and the queries of program.ts): a union of rules
+||| (`Edsl.Rule`), then nested relations, an order and a take; named queries over a layer with their parameters; and
+||| derived relations, whose body is a rule.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 module Grizzle.Edsl.Query
 
 import Language.Reflection
@@ -33,6 +39,7 @@ import Grizzle.Edsl.Macro
 import Grizzle.Edsl.Type
 import Grizzle.Edsl.Expr
 import Grizzle.Edsl.Schema
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -45,12 +52,16 @@ import Grizzle.Edsl.Rule
 =======
 import Grizzle.Edsl.Rule
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Edsl.Rule
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -402,6 +413,8 @@ callAtom f as =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Relation expressions
 
 ||| A relation expression of tuples of heading `outH` over parameters `ps`: its description at its declaration's path,
@@ -589,6 +602,7 @@ derivedRelationKeyed h body key =
       (lift3 (\n, hd, r => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd (RelRules (MkNonEmpty r [])) [])))
         (nameOf at BearsRelation (name (headingRelation h))) heading (ruleDesc body at))
       (ruleUses body))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -596,3 +610,5 @@ derivedRelationKeyed h body key =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

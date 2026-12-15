@@ -156,6 +156,7 @@ mutual
   failsAll [] = []
   failsAll (x :: xs) = snd (guardsOf x) ++ failsAll xs
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 ------------------------------------------------------------------------------------------------------------------------
 -- Order: what a condition states of which term lies below which
 ------------------------------------------------------------------------------------------------------------------------
@@ -193,6 +194,8 @@ mutual
   belowFactsAll _ [] = []
   belowFactsAll baseOf (x :: xs) = belowFacts baseOf x ++ belowFactsAll baseOf xs
 
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 mutual
   -- A term's interval and every precondition of its functions no interval proves, in reading order: every
   -- constructor read, every subterm walked; each column read within what the conditions guarding it state of it

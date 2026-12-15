@@ -1,5 +1,6 @@
 CREATE ROLE "r__QtiTraits__author_app_author" NOLOGIN NOINHERIT NOBYPASSRLS;
 CREATE ROLE "w__QtiTraits__author_app_author" NOLOGIN NOINHERIT NOBYPASSRLS;
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -13,6 +14,9 @@ CREATE ROLE "l__QtiTraits__author_app" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LI
 =======
 CREATE ROLE "l__QtiTraits__author_app" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 10;
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+CREATE ROLE "l__QtiTraits__author_app" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 10;
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ALTER ROLE "l__QtiTraits__author_app" SET plan_cache_mode = force_generic_plan;
 ALTER ROLE "l__QtiTraits__author_app" SET TimeZone = 'UTC';
 ALTER ROLE "l__QtiTraits__author_app" SET DateStyle = 'ISO, YMD';
@@ -31,6 +35,7 @@ CREATE TABLE "__grizzle__QtiTraits".installation (id bool CONSTRAINT id__not_nul
 CREATE TABLE "__grizzle__QtiTraits".accepted_contract (contract bytea CONSTRAINT contract__not_null NOT NULL, CONSTRAINT accepted_contract__pkey PRIMARY KEY (contract)) USING heap;
 CREATE TABLE "__grizzle__QtiTraits".binding_lease (deployment text CONSTRAINT deployment__not_null NOT NULL, login text CONSTRAINT login__not_null NOT NULL, member bytea CONSTRAINT member__not_null NOT NULL, CONSTRAINT binding_lease__pkey PRIMARY KEY (deployment, login, member)) USING heap;
 CREATE TABLE "__grizzle__QtiTraits".plan_verdict (mode text CONSTRAINT mode__not_null NOT NULL, statement text CONSTRAINT statement__not_null NOT NULL, verdict text CONSTRAINT verdict__not_null NOT NULL, notes text[] CONSTRAINT notes__not_null NOT NULL, CONSTRAINT plan_verdict__pkey PRIMARY KEY (mode, statement)) USING heap;
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -43,6 +48,9 @@ CREATE TABLE "__grizzle__QtiTraits".cache_probe (id bool CONSTRAINT id__not_null
 =======
 CREATE TABLE "__grizzle__QtiTraits".cache_probe (id bool CONSTRAINT id__not_null NOT NULL, n int8 CONSTRAINT n__not_null NOT NULL, CONSTRAINT cache_probe__pkey PRIMARY KEY (id), CONSTRAINT cache_probe__id__check CHECK (id)) USING heap;
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+CREATE TABLE "__grizzle__QtiTraits".cache_probe (id bool CONSTRAINT id__not_null NOT NULL, n int8 CONSTRAINT n__not_null NOT NULL, CONSTRAINT cache_probe__pkey PRIMARY KEY (id), CONSTRAINT cache_probe__id__check CHECK (id)) USING heap;
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ALTER TABLE "__grizzle__QtiTraits".contract_member ADD CONSTRAINT contract_member__contract__fkey FOREIGN KEY (contract) REFERENCES "__grizzle__QtiTraits".contract (id);
 ALTER TABLE "__grizzle__QtiTraits".generation ADD CONSTRAINT generation__contract__fkey FOREIGN KEY (contract) REFERENCES "__grizzle__QtiTraits".contract (id);
 ALTER TABLE "__grizzle__QtiTraits".migration_history ADD CONSTRAINT migration_history__folder__fkey FOREIGN KEY (folder) REFERENCES "__grizzle__QtiTraits".generation (folder);
@@ -60,6 +68,7 @@ GRANT SELECT (member) ON TABLE "__grizzle__QtiTraits".binding_lease TO "QtiTrait
 GRANT INSERT (deployment) ON TABLE "__grizzle__QtiTraits".binding_lease TO "QtiTraits__internals";
 GRANT INSERT (login) ON TABLE "__grizzle__QtiTraits".binding_lease TO "QtiTraits__internals";
 GRANT INSERT (member) ON TABLE "__grizzle__QtiTraits".binding_lease TO "QtiTraits__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -89,6 +98,8 @@ GRANT USAGE ON SCHEMA "__grizzle__QtiTraits" TO "l__QtiTraits__author_app";
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 GRANT SELECT (n) ON TABLE "__grizzle__QtiTraits".cache_probe TO "QtiTraits__internals";
 GRANT UPDATE (n) ON TABLE "__grizzle__QtiTraits".cache_probe TO "QtiTraits__internals";
 GRANT SELECT (mode) ON TABLE "__grizzle__QtiTraits".plan_verdict TO "QtiTraits__internals";
@@ -155,6 +166,7 @@ CREATE VIEW "__grizzle__QtiTraits".call_gate WITH (security_barrier = true) AS S
 GRANT USAGE ON SCHEMA "__grizzle__QtiTraits" TO "l__QtiTraits__author_app";
 GRANT SELECT (n) ON TABLE "__grizzle__QtiTraits".cache_probe TO "l__QtiTraits__author_app";
 GRANT SELECT ON TABLE "__grizzle__QtiTraits".call_gate TO "l__QtiTraits__author_app";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -162,11 +174,14 @@ GRANT SELECT ON TABLE "__grizzle__QtiTraits".call_gate TO "l__QtiTraits__author_
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE SCHEMA "Qti";
 CREATE SCHEMA "QtiTraits";
 CREATE TABLE "Qti"."Package" ("digest" bytea CONSTRAINT "digest__not_null" NOT NULL, "package" bytea CONSTRAINT "package__not_null" NOT NULL, CONSTRAINT "Package__pkey" PRIMARY KEY ("package"), CONSTRAINT "digest__sha256__check" CHECK (pg_catalog.octet_length("digest") = 32), CONSTRAINT "package__sha256__check" CHECK (pg_catalog.octet_length("package") = 32)) USING heap;
 ALTER TABLE "Qti"."Package" ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA "Qti" TO "r__QtiTraits__author_app_author";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -192,3 +207,8 @@ GRANT SELECT ("digest") ON TABLE "Qti"."Package" TO "r__QtiTraits__author_app_au
 GRANT SELECT ("package") ON TABLE "Qti"."Package" TO "r__QtiTraits__author_app_author";
 CREATE POLICY "author_app_author__select__policy" ON "Qti"."Package" AS PERMISSIVE FOR SELECT TO "r__QtiTraits__author_app_author" USING (true);
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+GRANT SELECT ("digest") ON TABLE "Qti"."Package" TO "r__QtiTraits__author_app_author";
+GRANT SELECT ("package") ON TABLE "Qti"."Package" TO "r__QtiTraits__author_app_author";
+CREATE POLICY "author_app_author__select__policy" ON "Qti"."Package" AS PERMISSIVE FOR SELECT TO "r__QtiTraits__author_app_author" USING (true);
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

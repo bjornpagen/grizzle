@@ -1,5 +1,6 @@
 CREATE ROLE "r__Timeback__writer" NOLOGIN NOINHERIT NOBYPASSRLS;
 CREATE ROLE "w__Timeback__writer" NOLOGIN NOINHERIT NOBYPASSRLS;
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -13,6 +14,9 @@ CREATE ROLE "l__Timeback__timeback_writer_app" LOGIN NOINHERIT NOBYPASSRLS CONNE
 =======
 CREATE ROLE "l__Timeback__timeback_writer_app" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 4;
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+CREATE ROLE "l__Timeback__timeback_writer_app" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 4;
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ALTER ROLE "l__Timeback__timeback_writer_app" SET plan_cache_mode = force_generic_plan;
 ALTER ROLE "l__Timeback__timeback_writer_app" SET TimeZone = 'UTC';
 ALTER ROLE "l__Timeback__timeback_writer_app" SET DateStyle = 'ISO, YMD';
@@ -31,6 +35,7 @@ CREATE TABLE "__grizzle__Timeback".installation (id bool CONSTRAINT id__not_null
 CREATE TABLE "__grizzle__Timeback".accepted_contract (contract bytea CONSTRAINT contract__not_null NOT NULL, CONSTRAINT accepted_contract__pkey PRIMARY KEY (contract)) USING heap;
 CREATE TABLE "__grizzle__Timeback".binding_lease (deployment text CONSTRAINT deployment__not_null NOT NULL, login text CONSTRAINT login__not_null NOT NULL, member bytea CONSTRAINT member__not_null NOT NULL, CONSTRAINT binding_lease__pkey PRIMARY KEY (deployment, login, member)) USING heap;
 CREATE TABLE "__grizzle__Timeback".plan_verdict (mode text CONSTRAINT mode__not_null NOT NULL, statement text CONSTRAINT statement__not_null NOT NULL, verdict text CONSTRAINT verdict__not_null NOT NULL, notes text[] CONSTRAINT notes__not_null NOT NULL, CONSTRAINT plan_verdict__pkey PRIMARY KEY (mode, statement)) USING heap;
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -43,6 +48,9 @@ CREATE TABLE "__grizzle__Timeback".cache_probe (id bool CONSTRAINT id__not_null 
 =======
 CREATE TABLE "__grizzle__Timeback".cache_probe (id bool CONSTRAINT id__not_null NOT NULL, n int8 CONSTRAINT n__not_null NOT NULL, CONSTRAINT cache_probe__pkey PRIMARY KEY (id), CONSTRAINT cache_probe__id__check CHECK (id)) USING heap;
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+CREATE TABLE "__grizzle__Timeback".cache_probe (id bool CONSTRAINT id__not_null NOT NULL, n int8 CONSTRAINT n__not_null NOT NULL, CONSTRAINT cache_probe__pkey PRIMARY KEY (id), CONSTRAINT cache_probe__id__check CHECK (id)) USING heap;
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ALTER TABLE "__grizzle__Timeback".contract_member ADD CONSTRAINT contract_member__contract__fkey FOREIGN KEY (contract) REFERENCES "__grizzle__Timeback".contract (id);
 ALTER TABLE "__grizzle__Timeback".generation ADD CONSTRAINT generation__contract__fkey FOREIGN KEY (contract) REFERENCES "__grizzle__Timeback".contract (id);
 ALTER TABLE "__grizzle__Timeback".migration_history ADD CONSTRAINT migration_history__folder__fkey FOREIGN KEY (folder) REFERENCES "__grizzle__Timeback".generation (folder);
@@ -60,6 +68,7 @@ GRANT SELECT (member) ON TABLE "__grizzle__Timeback".binding_lease TO "Timeback_
 GRANT INSERT (deployment) ON TABLE "__grizzle__Timeback".binding_lease TO "Timeback__internals";
 GRANT INSERT (login) ON TABLE "__grizzle__Timeback".binding_lease TO "Timeback__internals";
 GRANT INSERT (member) ON TABLE "__grizzle__Timeback".binding_lease TO "Timeback__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -96,6 +105,8 @@ CREATE TABLE "Timeback"."DocumentOwner" ("identifier" text CONSTRAINT "identifie
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 GRANT SELECT (n) ON TABLE "__grizzle__Timeback".cache_probe TO "Timeback__internals";
 GRANT UPDATE (n) ON TABLE "__grizzle__Timeback".cache_probe TO "Timeback__internals";
 GRANT SELECT (mode) ON TABLE "__grizzle__Timeback".plan_verdict TO "Timeback__internals";
@@ -169,6 +180,7 @@ CREATE DOMAIN "Timeback"."OwnerSub" AS text NOT NULL CONSTRAINT "bytes__check" C
 CREATE DOMAIN "Timeback"."DocumentIdentifier" AS text NOT NULL CONSTRAINT "bytes__check" CHECK (pg_catalog.octet_length(VALUE) <= 512) CONSTRAINT "nfc__check" CHECK (VALUE IS NFC NORMALIZED) CONSTRAINT "pattern__check" CHECK (VALUE ~ E'^[\\u0020-\\u007E\\u0080-\\uD7FF\\uE000-\\U0010FFFF]+$');
 CREATE TABLE "Timeback"."DocumentChange" ("at" timestamptz CONSTRAINT "at__not_null" NOT NULL, "hasOwner" bool CONSTRAINT "hasOwner__not_null" NOT NULL, "identifier" text CONSTRAINT "identifier__not_null" NOT NULL, "kind" "Timeback"."DocumentRoot" CONSTRAINT "kind__not_null" NOT NULL, "ownerSeq" int8 CONSTRAINT "ownerSeq__not_null" NOT NULL, "prior" int8 CONSTRAINT "prior__not_null" NOT NULL GENERATED ALWAYS AS ("seq" - 1::int8) STORED, "seq" int8 CONSTRAINT "seq__not_null" NOT NULL, "standing" "Timeback"."Standing" CONSTRAINT "standing__not_null" NOT NULL, CONSTRAINT "DocumentChange__pkey" PRIMARY KEY ("identifier", "kind", "at"), CONSTRAINT "DocumentChange__ChangeSequence__key" UNIQUE ("kind", "identifier", "seq"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 512), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED), CONSTRAINT "identifier__pattern__check" CHECK ("identifier" ~ E'^[\\u0020-\\u007E\\u0080-\\uD7FF\\uE000-\\U0010FFFF]+$'), CONSTRAINT "ownerSeq__natural__check" CHECK ("ownerSeq" >= 0), CONSTRAINT "seq__natural__check" CHECK ("seq" >= 0)) USING heap;
 CREATE TABLE "Timeback"."DocumentOwner" ("identifier" text CONSTRAINT "identifier__not_null" NOT NULL, "kind" "Timeback"."DocumentRoot" CONSTRAINT "kind__not_null" NOT NULL, "owner" text CONSTRAINT "owner__not_null" NOT NULL, "seq" int8 CONSTRAINT "seq__not_null" NOT NULL, CONSTRAINT "DocumentOwner__pkey" PRIMARY KEY ("identifier", "kind", "seq"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 512), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED), CONSTRAINT "identifier__pattern__check" CHECK ("identifier" ~ E'^[\\u0020-\\u007E\\u0080-\\uD7FF\\uE000-\\U0010FFFF]+$'), CONSTRAINT "owner__bytes__check" CHECK (pg_catalog.octet_length("owner") <= 256), CONSTRAINT "owner__pattern__check" CHECK ("owner" ~ E'^[\\u0021-\\u007E]+$'), CONSTRAINT "seq__natural__check" CHECK ("seq" >= 0)) USING heap;
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -176,10 +188,13 @@ CREATE TABLE "Timeback"."DocumentOwner" ("identifier" text CONSTRAINT "identifie
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE TABLE "Timeback"."ChangeRevision" ("identifier" text CONSTRAINT "identifier__not_null" NOT NULL, "kind" "Timeback"."DocumentRoot" CONSTRAINT "kind__not_null" NOT NULL, "revision" int8 CONSTRAINT "revision__not_null" NOT NULL, "seq" int8 CONSTRAINT "seq__not_null" NOT NULL, CONSTRAINT "ChangeRevision__pkey" PRIMARY KEY ("identifier", "kind", "seq"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 512), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED), CONSTRAINT "identifier__pattern__check" CHECK ("identifier" ~ E'^[\\u0020-\\u007E\\u0080-\\uD7FF\\uE000-\\U0010FFFF]+$'), CONSTRAINT "revision__natural__check" CHECK ("revision" >= 0), CONSTRAINT "seq__natural__check" CHECK ("seq" >= 0)) USING heap;
 CREATE TABLE "Timeback"."Follow" ("identifier" text CONSTRAINT "identifier__not_null" NOT NULL, "kind" "Timeback"."DocumentRoot" CONSTRAINT "kind__not_null" NOT NULL, "revision" int8 CONSTRAINT "revision__not_null" NOT NULL, "seq" int8 CONSTRAINT "seq__not_null" NOT NULL, CONSTRAINT "Follow__pkey" PRIMARY KEY ("identifier", "kind", "seq"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 512), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED), CONSTRAINT "identifier__pattern__check" CHECK ("identifier" ~ E'^[\\u0020-\\u007E\\u0080-\\uD7FF\\uE000-\\U0010FFFF]+$'), CONSTRAINT "revision__natural__check" CHECK ("revision" >= 0), CONSTRAINT "seq__natural__check" CHECK ("seq" >= 0)) USING heap;
 ALTER TABLE "Timeback"."ChangeRevision" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Timeback"."Follow" ENABLE ROW LEVEL SECURITY;
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -209,6 +224,8 @@ CREATE POLICY "writer__select__policy" ON "Timeback"."Follow" AS PERMISSIVE FOR 
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 GRANT SELECT ("identifier") ON TABLE "Timeback"."ChangeRevision" TO "w__Timeback__writer";
 GRANT SELECT ("kind") ON TABLE "Timeback"."ChangeRevision" TO "w__Timeback__writer";
 GRANT SELECT ("revision") ON TABLE "Timeback"."ChangeRevision" TO "w__Timeback__writer";
@@ -218,6 +235,7 @@ GRANT SELECT ("identifier") ON TABLE "Timeback"."Follow" TO "w__Timeback__writer
 GRANT SELECT ("kind") ON TABLE "Timeback"."Follow" TO "w__Timeback__writer";
 GRANT SELECT ("revision") ON TABLE "Timeback"."Follow" TO "w__Timeback__writer";
 GRANT SELECT ("seq") ON TABLE "Timeback"."Follow" TO "w__Timeback__writer";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -225,12 +243,15 @@ GRANT SELECT ("seq") ON TABLE "Timeback"."Follow" TO "w__Timeback__writer";
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE POLICY "writer__writer_select__policy" ON "Timeback"."Follow" AS PERMISSIVE FOR SELECT TO "w__Timeback__writer" USING (true);
 GRANT INSERT ("identifier") ON TABLE "Timeback"."Follow" TO "w__Timeback__writer";
 GRANT INSERT ("kind") ON TABLE "Timeback"."Follow" TO "w__Timeback__writer";
 GRANT INSERT ("revision") ON TABLE "Timeback"."Follow" TO "w__Timeback__writer";
 GRANT INSERT ("seq") ON TABLE "Timeback"."Follow" TO "w__Timeback__writer";
 CREATE POLICY "writer__insert__policy" ON "Timeback"."Follow" AS PERMISSIVE FOR INSERT TO "w__Timeback__writer" WITH CHECK (true);
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -264,6 +285,8 @@ REVOKE CREATE ON SCHEMA "__grizzle__Timeback" FROM "w__Timeback__writer";
 REVOKE "w__Timeback__writer" FROM CURRENT_USER;
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 GRANT USAGE ON SCHEMA "Timeback" TO "r__Timeback__writer";
 GRANT USAGE ON SCHEMA "Timeback" TO "w__Timeback__writer";
 CREATE TYPE "__grizzle__Timeback".t__atsqetd62bmm63rud6xe6yyeb2vonkrmkgeoj725jfxki5hquqwa AS ("identifier" "Timeback"."DocumentIdentifier", "kind" "Timeback"."DocumentRoot", "revision" int8, "seq" int8);
@@ -276,4 +299,7 @@ GRANT EXECUTE ON FUNCTION "__grizzle__Timeback".w__5fsy6vs2fqbpq236rpurrhzu6mrfc
 ALTER FUNCTION "__grizzle__Timeback".w__5fsy6vs2fqbpq236rpurrhzu6mrfczhgoxueu2gh2fxj4gh6cgrq("__grizzle__Timeback".t__atsqetd62bmm63rud6xe6yyeb2vonkrmkgeoj725jfxki5hquqwa[]) OWNER TO "w__Timeback__writer";
 REVOKE CREATE ON SCHEMA "__grizzle__Timeback" FROM "w__Timeback__writer";
 REVOKE "w__Timeback__writer" FROM CURRENT_USER;
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

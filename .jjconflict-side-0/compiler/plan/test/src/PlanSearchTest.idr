@@ -7,6 +7,7 @@ module PlanSearchTest
 
 import Data.List
 import Data.List1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -18,6 +19,8 @@ import Grizzle.Types
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Data.Fin
 import Data.Vect
 import Data.String
@@ -27,6 +30,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Roster
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -34,10 +38,13 @@ import Grizzle.Roster
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Analysis.Cover
 import Grizzle.Analysis.Index
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -46,12 +53,15 @@ import Grizzle.Analysis.Index
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.PgAxiom
 import Grizzle.Base.Bytes
 import Grizzle.Desc.Decode
 import Grizzle.Json
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -59,11 +69,14 @@ import Grizzle.Schema.Env
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Analysis.Bounds
 import Grizzle.Plan.Node
 import Grizzle.Plan.Enumerate
 import Grizzle.Plan.Select
 import Grizzle.Plan.Project
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -72,10 +85,13 @@ import Grizzle.Plan.Project
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Claim
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -83,6 +99,8 @@ import Grizzle.Logical.Claim
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
 import Grizzle.Refusal
@@ -92,6 +110,7 @@ import System.Clock
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -518,6 +537,8 @@ main = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Fixtures: n tables T0 .. T(n-1) of a checked catalogue, each one int8 column `a` and keyed by it, each read by an
 -- index walk of its key's index.
 
@@ -543,6 +564,7 @@ desc : String
 desc =
   "{\"description\":{\"root\":\"S\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"S\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ joinBy "," (map relation (sort (map show (natsBelow tableCount))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
@@ -552,6 +574,9 @@ desc =
 =======
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     relation : String -> String
     relation i =
@@ -619,6 +644,7 @@ parameters (fx : Fixture)
   probeOf i needs = case fx.seekOf i of
     Found (d ** s) => case decEq (declName (envOf fx.schema) (seekIndex s).indexRel) (qn i) of
       Yes onRel =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         map (\rs => MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel (tableOf i) SortAsc KeySeek))
@@ -628,6 +654,9 @@ parameters (fx : Fixture)
 =======
         map (\rs => MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel (tableOf i) SortAsc KeySeek HeapRows))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        map (\rs => MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel (tableOf i) SortAsc KeySeek HeapRows))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                   needs (MkCardBound 1 [] exponentOne) []) (restrictionsOf d)
       No _ => []
     Missing => []
@@ -661,6 +690,7 @@ parameters (fx : Fixture)
   regionOf n es = mapLookup (\rels => regionWith rels es) (fixtureRels n)
 
   ||| Equijoin `k` of relations a and b, spelled once its occurrences are bound (occurrence i is relation i's).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   equiSpell : Nat -> Nat -> (Spell R0)
@@ -671,20 +701,26 @@ parameters (fx : Fixture)
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   equiSpell : Nat -> Nat -> PredSpell R0
   equiSpell a b =
     let oa = occOf a
         ob = occOf b
      in Condition $ MkSpell [(oa, [spell (FenceColumn 0)]), (ob, [spell (FenceColumn 0)])] (\_, cols => andThen (cols oa 0) (\l => mapOutcome (EBinOp OpEq l) (cols ob 0)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   equi : Nat -> Fin n -> Fin n -> Edge {r = R0} n
   equi k a b = InnerEdge (MkSide a noRels) (MkSide b noRels) (MkPredRef k (equiSpell (finToNat a) (finToNat b))) (HasEquiKeys ((colOf a, colOf b) ::: []))
 
   theta : Nat -> List1 (Fin n) -> List1 (Fin n) -> Edge {r = R0} n
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   theta k (l ::: ls) (rg ::: rs) = InnerEdge (MkSide l (fromMembers ls)) (MkSide rg (fromMembers rs)) (MkPredRef k (MkSpell [] (\_, _ => Done (ELit (LitBool True))))) NoEquiKeys
@@ -694,6 +730,9 @@ parameters (fx : Fixture)
 =======
   theta k (l ::: ls) (rg ::: rs) = InnerEdge (MkSide l (fromMembers ls)) (MkSide rg (fromMembers rs)) (MkPredRef k (Condition (MkSpell [] (\_, _ => Done (ELit (LitBool True)))))) NoEquiKeys
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  theta k (l ::: ls) (rg ::: rs) = InnerEdge (MkSide l (fromMembers ls)) (MkSide rg (fromMembers rs)) (MkPredRef k (Condition (MkSpell [] (\_, _ => Done (ELit (LitBool True)))))) NoEquiKeys
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   ||| Each relation of a region of width n beside the next, in order.
   consecutive : (n : Nat) -> List (Fin n, Fin n)
@@ -998,11 +1037,15 @@ parameters (fx : Fixture)
   -- A parameter as a placeholder variable: a scalar x__1, a relation parameter's one array x__4.
   placeholderParam : {0 a : Nat} -> (k : (ParamKind R0)) -> Outcome (ParamSql a k)
   placeholderParam (ParamScalar _) = Done (EVar (spell (Variable 1)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   placeholderParam (ParamRows _) = Done (EVar (spell (Variable 4)) ::: [])
 =======
   placeholderParam (ParamRows _) = Done (RowArray (EVar (spell (Variable 4))))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  placeholderParam (ParamRows _) = Done (RowArray (EVar (spell (Variable 4))))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   placeholderParam (ParamPage _) = Done (EVar (spell (Variable 1)))
 
   ||| The spelling of a statement of no parameters, claims or transaction time (the chain and the imports spell only their
@@ -1204,6 +1247,7 @@ failing "Can't find an implementation for Applies (CrossEdge"
   crossBounds = MkBounding (CrossEdge (MkSide 0 noRels) (MkSide 1 noRels)) %search
 
 innerBounds : Bounding {r = R0} 2
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 innerBounds = MkBounding (InnerEdge (MkSide 0 noRels) (MkSide 1 noRels) (MkPredRef 0 (MkSpell [] (\_, _ => Done (ELit (LitBool True))))) NoEquiKeys) %search
@@ -1213,6 +1257,9 @@ innerBounds = MkBounding (InnerEdge (MkSide 0 noRels) (MkSide 1 noRels) (MkPredR
 =======
 innerBounds = MkBounding (InnerEdge (MkSide 0 noRels) (MkSide 1 noRels) (MkPredRef 0 (Condition (MkSpell [] (\_, _ => Done (ELit (LitBool True)))))) NoEquiKeys) %search
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+innerBounds = MkBounding (InnerEdge (MkSide 0 noRels) (MkSide 1 noRels) (MkPredRef 0 (Condition (MkSpell [] (\_, _ => Done (ELit (LitBool True)))))) NoEquiKeys) %search
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 main : IO ()
 main = do
@@ -1221,6 +1268,7 @@ main = do
     Left why => do putStrLn ("FAIL: " ++ why)
                    exitWith (ExitFailure 1)
     Right fx => runChecks fx
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1228,3 +1276,5 @@ main = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

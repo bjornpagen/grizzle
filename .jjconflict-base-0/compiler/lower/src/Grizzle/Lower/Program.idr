@@ -15,6 +15,7 @@
 module Grizzle.Lower.Program
 
 import Data.List
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -25,10 +26,13 @@ import Data.Fin
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Schema.Env
 import Data.List1
 import Data.Fin
 import Data.Vect
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -36,6 +40,8 @@ import Data.Vect
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Decidable.Equality
 import Data.String
 import Grizzle.Base.Prelude
@@ -43,6 +49,7 @@ import Grizzle.Base.Bytes
 import Grizzle.Encoding.Sha256
 import Grizzle.Base.Collections
 import Grizzle.Types
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -54,6 +61,8 @@ import Grizzle.Desc.Ast
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.LockTable
 import Grizzle.TypeSpelling
 import Grizzle.Schema.Names
@@ -63,6 +72,7 @@ import Grizzle.Refusal
 import Grizzle.Json
 import Grizzle.Desc.Ast
 import Grizzle.Schema.Env
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -70,11 +80,14 @@ import Grizzle.Schema.Env
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Scalar.Sql
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -91,6 +104,8 @@ import Grizzle.Analysis.Storage
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Check.Published
 import Grizzle.Check.Program
 import Grizzle.Logical.Claim
@@ -100,6 +115,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -108,11 +124,15 @@ import Grizzle.Logical.Arm
 =======
 import Grizzle.Logical.Arm
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Logical.Arm
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Logical.SetWiseCheck
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Decide
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -120,10 +140,13 @@ import Grizzle.Analysis.Storage.Decide
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Access.Views
 import Grizzle.Access.Program
 import Grizzle.Access.Endpoint
 import Grizzle.Plan.Catalogue
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -138,6 +161,8 @@ import Grizzle.Lower.Login
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Plan.Rel
 import Grizzle.Plan.Project
 import Grizzle.Plan.Statement
@@ -153,6 +178,7 @@ import Grizzle.Lower.Login
 import Grizzle.Lower.LoadLaws
 import Grizzle.Lower.LoadStage
 import Grizzle.Lower.LoadApply
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -161,14 +187,19 @@ import Grizzle.Check.Installation
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Check.Access
 import Grizzle.Check.Installation
 import Grizzle.Check.Watch
 import Grizzle.Watch.Tables
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
@@ -176,6 +207,7 @@ import Grizzle.Program
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Function
 import Grizzle.Ddl.Objects
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -188,10 +220,13 @@ import Grizzle.Ddl.TupleCheck
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Ddl.Published
 import Grizzle.Ddl.Claims
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Ddl.Computed
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -199,11 +234,14 @@ import Grizzle.Ddl.Computed
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Ddl.Print
 import Grizzle.Desc.History
 import Grizzle.Check.Codebook
 import Grizzle.Ddl.EnumCodes
 import Grizzle.Ddl.Role
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -217,6 +255,8 @@ import Grizzle.Emit.Codecs
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Helpers
 import Grizzle.Ddl.Functions
@@ -228,6 +268,7 @@ import Grizzle.Ddl.SqlTool
 import Grizzle.Migrate.AdminFunctions
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 import Grizzle.Emit.TsAst
 import Grizzle.Lower.Endpoints
@@ -239,19 +280,25 @@ import Grizzle.Sql.RankName
 import Grizzle.Ddl.Rank
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Sql.Reparam
 import Grizzle.Emit.TsAst
 import Grizzle.Lower.Endpoints
 import Grizzle.Sql.Rank
 import Grizzle.Sql.RankName
 import Grizzle.Ddl.Rank
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Outcomes
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -265,6 +312,8 @@ ice m = Internal (MkIce ("Lower.Program: " ++ m))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 notYet : JsonPath -> Unimplemented -> Outcome a
 notYet p what = Refused (neSingleton (MkRefusal (InDescription p) (NotImplemented what)))
 
@@ -289,6 +338,7 @@ withinLimits at s = case checkWithinLimits s of
   where
     past : RefusalKind -> Outcome ()
     past k = Refused (neSingleton (MkRefusal (InDescription at) k))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -296,6 +346,8 @@ withinLimits at s = case checkWithinLimits s of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 traverseO : (a -> Outcome b) -> List a -> Outcome (List b)
 traverseO _ [] = Done []
@@ -307,6 +359,7 @@ lookups f (x :: xs) = case (f x, lookups f xs) of
   (Found y, Found ys) => Found (y :: ys)
   _ => Missing
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -320,6 +373,8 @@ readOfPath p xs = mapLookup snd (findFirst (\x => fst x == p) xs)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- ---------------------------------------------------------------------------------------------------------------
 -- Names
 
@@ -336,11 +391,15 @@ author s = case userName s of
 
 ||| The installation's spelling of a named type (a refinement, enumeration, sum or set's element) in its layer.
 sqlNamesOf : RootName -> Codebook -> SqlNames
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 sqlNamesOf r cb = MkSqlNames r named (enumCodeOf cb)
 =======
 sqlNamesOf r cb = MkSqlNames r named (enumCodeOf cb) InStatement
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+sqlNamesOf r cb = MkSqlNames r named (enumCodeOf cb)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     named : QualName -> QualIdent
     named q = case (author q.schema.schemaText, author q.name) of
@@ -357,6 +416,7 @@ varlenaMax = 1073741823
 ||| What a wire reads of a declared type: its scalar type, its byte bound (a text's or a byte string's) and what a byte
 ||| string holds. A column's are the checked catalogue's (Check.Catalogue: columnType, columnBytes); a parameter's its
 ||| type node's, checked by the catalogue's typeIn.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -378,6 +438,11 @@ record WireType (0 r : Roster) where
   constructor MkWireType
   ty : ScalarTy r
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+record WireType (0 r : Roster) where
+  constructor MkWireType
+  ty : ScalarTy r
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   bytes : ByteBound
   content : ByteContent
 
@@ -385,6 +450,7 @@ boundOfBytes : ByteBound -> Bits64
 boundOfBytes NoByteBound = varlenaMax
 boundOfBytes (AtMostBytes n) = cast n
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -408,10 +474,13 @@ descType cs p t = mapOutcome (\ty => MkWireType ty (bytesOf t) (contentOf t)) (t
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| An attribute's wire type: its scalar type, and the bound and content its admission recorded (Check.Program).
 attributeWire : (Attribute r, WireFacts) -> WireType r
 attributeWire (a, w) = MkWireType a.attributeTy (wireBytes w) (wireContent w)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -419,6 +488,8 @@ attributeWire (a, w) = MkWireType a.attributeTy (wireBytes w) (wireContent w)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| What a byte string's facts say its bytes are: valid UTF-8 or any bytes (every other type's, any).
 contentOfFacts : TypeFacts -> ByteContent
@@ -434,6 +505,7 @@ bytesOfFacts (SomeHandles _) = NoByteBound
 bytesOfFacts NoFacts = NoByteBound
 
 ||| A column's wire type, from the checked catalogue: its scalar type, its byte bound and its bytes' content.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -466,6 +538,8 @@ plainWire : WireEnv -> JsonPath -> WireType -> Outcome Wire
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 columnWireType : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> WireType (rosterOf (envOf s))
 columnWireType s c = MkWireType (columnType s c) (columnBytes s c) (contentOfFacts (columnFacts s c))
 
@@ -504,6 +578,7 @@ handleKey (c, h) = (c, propKey h)
 -- A wire type's wire other than a refinement type's (a refinement over a refinement is not built, as Ddl.Objects
 -- refuses it).
 plainWire : WireEnv r -> JsonPath -> WireType r -> Outcome Wire
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -511,6 +586,8 @@ plainWire : WireEnv r -> JsonPath -> WireType r -> Outcome Wire
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 plainWire _ _ (MkWireType TyBool _ _) = Done (Scalar WBool)
 plainWire _ _ (MkWireType TyInt2 _ _) = Done (Scalar WInt2)
 plainWire _ _ (MkWireType TyInt4 _ _) = Done (Scalar WInt4)
@@ -526,6 +603,7 @@ plainWire _ _ (MkWireType TySha256 _ _) = Done (Scalar WSha256)
 plainWire _ _ (MkWireType TyInet _ _) = Done (Scalar WInet)
 plainWire _ _ (MkWireType TyCidr _ _) = Done (Scalar WCidr)
 plainWire _ _ (MkWireType (TyNumeric pr) _ _) = Done (Scalar (WNumeric pr))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -549,6 +627,8 @@ plainWire _ p _ = notYet p "this type's wire"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 plainWire _ _ (MkWireType TyText b _) = Done (Text (MkTextFacts (boundOfBytes b) CheckNfc PlainText))
 plainWire _ _ (MkWireType TyBytea b ContentOpaque) = Done (Bytea (boundOfBytes b) ContentOpaque)
 plainWire _ p (MkWireType TyBytea b ContentUtf8) = case b of
@@ -571,6 +651,7 @@ plainWire _ p _ = notYet p TypeWireUnlowered
 ||| A refinement type's wire: a domain over its base's wire (a refinement over a refinement is not built).
 refinedWire : WireEnv r -> JsonPath -> Slot r KRefinement -> Outcome Wire
 refinedWire env p d = mapOutcome (Domain (MkDomainRef (env.speller.slotName d) NoPattern)) (plainWire env p (env.refinements d))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -578,11 +659,14 @@ refinedWire env p d = mapOutcome (Domain (MkDomainRef (env.speller.slotName d) N
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A wire type's wire: its scalar, its text with its byte bound (NFC checked by the encoder), its bytes with theirs and
 ||| its content, an enumeration's enumerated type, a refinement type's domain over its base's wire; every other type is
 ||| refused here until its wire is lowered. A refinement over a refinement is not built (as Ddl.Objects refuses it).
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -596,6 +680,8 @@ wireOf env p t = plainWire env p t
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 wireOf : WireEnv r -> JsonPath -> WireType r -> Outcome Wire
 wireOf env = wireAt env.nesting
   where
@@ -627,6 +713,7 @@ claimWireOf : WireEnv r -> ClaimSpec r -> Outcome ScalarWire
 claimWireOf env c = andThen (wireOf env [] (MkWireType (claimType c) NoByteBound ContentOpaque)) (\w => case readScalar w of
   IsScalar sw => Done sw
   NotScalar k => notYet [] (ClaimOfNonScalarType k (claimsText c) (userNameText (claimField c))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -634,10 +721,13 @@ claimWireOf env c = andThen (wireOf env [] (MkWireType (claimType c) NoByteBound
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One read's result wires, from the attributes its projection names
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -725,11 +815,14 @@ headingWires env at declared h = traverseO one h.attributes
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A heading's wires, in the heading's order, each attribute's from the wire facts its admission recorded beside it (a
 ||| computed column's none: its type's alone, a text bounded by varlena only).
 headingWires : WireEnv r -> JsonPath -> List (Attribute r, WireFacts) -> Outcome (List (PropKey, Wire))
 headingWires env at aws = traverseO (\aw => mapOutcome (\w => (propKey (attrNameText (fst aw).attributeName), w)) (wireOf env at (attributeWire aw))) aws
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -737,6 +830,8 @@ headingWires env at aws = traverseO (\aw => mapOutcome (\w => (propKey (attrName
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- ---------------------------------------------------------------------------------------------------------------
@@ -746,6 +841,7 @@ headingWires env at aws = traverseO (\aw => mapOutcome (\w => (propKey (attrName
 ||| binds it to (Plan.Catalogue's params, which override this half's parameter spelling), each claim its side's accessor
 ||| in the internals schema (`cr__<claims>__<field>()` over grizzle_r.claims for a read, `cw__…()` over grizzle_w.claims
 ||| for a write), never a parameter its caller could send; a correlation row cannot occur in a flat read the checker
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -768,6 +864,8 @@ statementSpelling root side =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| admitted, and is spelled so PostgreSQL refuses it (Lower never names another object instead). The planner names the
 ||| side: a read's statements read the read side the prologue sets, a write function's the write side (the function
 ||| copies the prologue's claims into grizzle_w.claims).
@@ -778,6 +876,7 @@ statementSpelling root side =
     (\_, _ => Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation))))
     (\c => Done (accessorCall root side c))
     (Done (EFnCall (Catalog FnNow) []))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -814,6 +913,8 @@ spellingOf cs cb =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The lowering's spellings the planner reads (Plan.Catalogue.Spelling): the catalogue's names (Logical.Build's
 ||| baseRender), each read's statement half, each index's name (Ddl.Objects.indexName, the name CREATE INDEX gives)
@@ -829,16 +930,20 @@ spellingOf i = spellingIn (schemaOf (installationLogical i)) (installationCodebo
       andThen (baseRender cs (sqlNamesOf root cb)) (\render =>
       mapOutcome (\watched => MkSpelling render (statementSpelling root) (constraintRefIdent cs) computedCheckIdent watched)
         (watchedBy render.catTable))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A planned read's program
 
 ||| A read's input, in its IR parameters' order: each scalar parameter's member and wire, each relation parameter's
 ||| fields in its heading's order (the order the planner binds its arrays, one a field).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -867,6 +972,8 @@ stmtParamType _ (SplitColumn _ _) = ice "a statement binds a split read's column
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 inputOf : WireEnv r -> JsonPath -> List (ParamWire r) -> Outcome (List InputMember)
 inputOf env at ps = traverseO one ps
   where
@@ -874,6 +981,7 @@ inputOf env at ps = traverseO one ps
     one (ScalarWire n ty w) = mapOutcome (FieldInput (propKey n)) (wireOf env at (MkWireType ty (wireBytes w) (wireContent w)))
     one (RowsWire n aws) = mapOutcome (RowsInput (propKey n)) (headingWires env at aws)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| A statement parameter its caller sends: a scalar argument, one field of a relation parameter (one array), a page's
 ||| own or one column of a nested read child's parent rows (one array); never a split read's column, which a write function fills itself.
@@ -881,13 +989,18 @@ data Sent : StmtParam r -> Type where
   SentScalar : Sent (ScalarArg n t)
   SentField : Sent (RowsField n a)
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A statement parameter its caller sends: a scalar argument, a relation parameter (one array of its heading's row type,
 ||| ROW-ABI), a page's own or one column of a nested read child's parent rows (one array); never a split read's column,
 ||| which a write function fills itself.
 data Sent : StmtParam r -> Type where
   SentScalar : Sent (ScalarArg n t)
   SentRows : Sent (RowsArg n h)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   SentPage : Sent (PageArg pp)
   SentParent : Sent (ParentField a)
 
@@ -901,35 +1014,51 @@ SentParam r = (p : StmtParam r ** Sent p)
 data Filled : (0 r : Roster) -> Type where
   BySplit : Nat -> Attribute r -> Filled r
   ByAdded : QualName -> Attribute r -> Filled r
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
   ByColumn : MaintainedRows -> Attribute r -> Filled r
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ByColumn : MaintainedRows -> Attribute r -> Filled r
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 filledColumn : Filled r -> Attribute r
 filledColumn (BySplit _ a) = a
 filledColumn (ByAdded _ a) = a
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 filledColumn (ByColumn _ a) = a
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+filledColumn (ByColumn _ a) = a
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A statement parameter as a program binds it: sent by its caller, or filled by its function.
 sentOrFilled : (p : StmtParam r) -> Either (Filled r) (Sent p)
 sentOrFilled (ScalarArg _ _) = Right SentScalar
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 sentOrFilled (RowsField _ _) = Right SentField
 =======
 sentOrFilled (RowsArg _ _) = Right SentRows
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+sentOrFilled (RowsArg _ _) = Right SentRows
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 sentOrFilled (PageArg _) = Right SentPage
 sentOrFilled (ParentField _) = Right SentParent
 sentOrFilled (SplitColumn n a) = Left (BySplit n a)
 sentOrFilled (AddedColumn q a) = Left (ByAdded q a)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 sentOrFilled (ColumnOf m a) = Left (ByColumn m a)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+sentOrFilled (ColumnOf m a) = Left (ByColumn m a)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A list beside each element's position.
 indexedV : (xs : List a) -> Vect (length xs) (Fin (length xs), a)
@@ -944,6 +1073,7 @@ sentOf ps = mapMaybe (\(k, p) => case sentOrFilled p of { Right c => Just (k, (p
 paramIdent : Fin n -> SqlIdent
 paramIdent k = spell (ParamName (cast (S (finToNat k))))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| A sent parameter's SQL type: a scalar's, a relation parameter's field as the array of the field's type, a page's
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -964,6 +1094,8 @@ stmtParamType n ns (PageArg PagePosition ** SentPage) = sqlTypeOf n ns TyInt8
 stmtParamType n ns (ParentField a ** SentParent) = TyArray (sqlTypeOf n ns a.attributeTy)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| ROW-ABI: a relation input's row type, a composite in the internals schema whose columns are its heading's attributes
 ||| in order, each at the type a cell of it has (its column spelled as an unnest names it), named by the digest of
 ||| those columns and types, so inputs of one heading share one type. A heading of no attribute has none.
@@ -997,11 +1129,15 @@ stmtParamType n ns (PageArg PageRows ** SentPage) = sqlTypeOf n ns TyInt8
 stmtParamType n ns (PageArg (AnchorPart _ t) ** SentPage) = sqlTypeOf n ns t
 stmtParamType n ns (PageArg PagePosition ** SentPage) = sqlTypeOf n ns TyInt8
 stmtParamType n ns (ParentField a ** SentParent) = TyArray (sqlTypeOf n ns a.attributeTy)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| An input member by name, with its position.
 memberAt : (ms : List InputMember) -> String -> Lookup (Fin (length ms))
 memberAt [] _ = Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1078,6 +1214,8 @@ data Bound : (0 r : Roster) -> Type where
 
 ||| Sent parameters grouped into runs: each relation parameter's consecutive field arrays one run.
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 memberAt (m :: ms) n = if keyText (memberName m) == n then Found FZ else mapLookup FS (memberAt ms n)
 
 ||| Sent parameters as they bind: a scalar argument, a relation parameter's one row array (its heading's attributes), a
@@ -1089,7 +1227,10 @@ data Bound : (0 r : Roster) -> Type where
   BoundParents : Bound r
 
 ||| Sent parameters grouped into runs: a child's consecutive parent-row arrays one run.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 runsOf : List (Fin n, SentParam r) -> List (Bound r)
 runsOf [] = []
 runsOf ((k, (ScalarArg n _ ** SentScalar)) :: rest) = BoundScalar n (paramIdent k) :: runsOf rest
@@ -1097,6 +1238,7 @@ runsOf ((_, (PageArg pp ** SentPage)) :: rest) = BoundPage pp :: runsOf rest
 runsOf ((_, (ParentField _ ** SentParent)) :: rest) = case runsOf rest of
   BoundParents :: more => BoundParents :: more
   gs => BoundParents :: gs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 runsOf ((k, (RowsField n a ** SentField)) :: rest) = join (runsOf rest)
   where
@@ -1108,6 +1250,9 @@ runsOf ((k, (RowsField n a ** SentField)) :: rest) = join (runsOf rest)
 =======
 runsOf ((k, (RowsArg n h ** SentRows)) :: rest) = BoundRows n (paramIdent k) h.attributes :: runsOf rest
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+runsOf ((k, (RowsArg n h ** SentRows)) :: rest) = BoundRows n (paramIdent k) h.attributes :: runsOf rest
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| What a statement binds beside its input's members, by where its input lives: a page's own parameters, and a nested
 ||| read child's parent rows.
@@ -1130,17 +1275,23 @@ rootParamsOf ms own ps = traverseO one (runsOf ps)
         FieldInput _ _ => Done (FromInput i)
         RowsInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
       Missing => ice (Missed (LookupMember MParameter WholeInstallation))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     one (BoundRun n names) = case memberAt ms n of
       Found i => case index' ms i of
         RowsInput _ fs =>
           if map (keyText . fst) fs == map (attrNameText . fst) (forget names) then Done (FromInput i)
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     one (BoundRows n _ names) = case memberAt ms n of
       Found i => case index' ms i of
         RowsInput _ fs =>
           if map (keyText . fst) fs == map (attrNameText . (.attributeName)) names then Done (FromInput i)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           else ice (LengthsDiffer PairFieldArrays WholeInstallation)
         FieldInput _ _ => ice (Missed (LookupMember MParameter WholeInstallation))
       Missing => ice (Missed (LookupMember MParameter WholeInstallation))
@@ -1152,6 +1303,7 @@ noOwn : Outcome (RootParam k root)
 noOwn = ice (Missed (LookupMember MParameter WholeInstallation))
 
 ||| A page's own parameters as a page statement binds them (Codecs' RootParam): its rows the page's size + 1, an
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| anchor part the cursor's part of its position; no parent rows.
@@ -1161,12 +1313,16 @@ noOwn = ice (Missed (LookupMember MParameter WholeInstallation))
 =======
 ||| anchor part the cursor's part of its position, a position the first (0) or the cursor's; no parent rows.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| anchor part the cursor's part of its position, a position the first (0) or the cursor's; no parent rows.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 pageRoot : OwnParams r k PageInput
 pageRoot = MkOwnParams own noOwn
   where
     own : PageParam r -> Outcome (RootParam k PageInput)
     own PageRows = Done LimitPlusOne
     own (AnchorPart j _) = Done (CursorPart j)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -1175,6 +1331,9 @@ pageRoot = MkOwnParams own noOwn
 =======
     own PagePosition = Done (PositionFrom 0)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    own PagePosition = Done (PositionFrom 0)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A child statement's parent rows, bound at the parent columns' positions in its parent's result (PlannedChild's
 ||| parentPositions); no page parameter.
@@ -1226,6 +1385,7 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
     -- one role's statement of a read of an import, at the first read's input (every read of the program binds the
     -- one IR's members)
     callOf : (first : ProgramSpec ev) -> ProgramSpec ev -> Outcome (String, PreparedSpec ev (length (input first)) WholeInput)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ prepared []) roles _) =
@@ -1235,6 +1395,9 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
 =======
     callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ prepared []) roles _ _) =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ prepared []) roles _ _) =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       case (mapKeys roles, decEq (length ms) (length (input first))) of
         ([r], Yes eq) => Done (r, rewrite sym eq in prepared)
         _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl path))
@@ -1244,6 +1407,7 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
     specOf (p, _) qs =
       andThen (cardOf p) (\card =>
       mapOutcome (\calls => MkProgramSpec p.programPath p.programDigest p.exportName p.input p.output p.source p.maxInputBytes
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                               (RoleReadCase card) (mapFromList calls) p.gate)
@@ -1254,15 +1418,20 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                               (RoleReadCase card) (mapFromList calls) p.gate p.admission)
         (traverseO (callOf p) (p :: map fst qs)))
       where
         cardOf : ProgramSpec ev -> Outcome Cardinality
         cardOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase card _ _) _ _ _) = Done card
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         cardOf _ = notYet [] PageOfImport
 
 ||| A gate's SQL: its claims its side's accessors (a read's the read side the prologue sets; a write function's the
@@ -1275,11 +1444,14 @@ gateSqlOf root cr side at g = exprSql (MkSqlRender cr (MkStatementSpelling
     (\c => Done (accessorCall root side c))
     (Done (EFnCall (Catalog FnNow) [])))) g
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A program's admission: open where it states no gate, else its gates' conjunction over the read side's claim
 ||| accessors, the one term both its call gate (a read's) and its role's admission statement print.
 admissionOf : RootName -> CatalogRender r -> JsonPath -> List (Expr {r} [] TyBool) -> Outcome Admission
@@ -1288,10 +1460,13 @@ admissionOf root cr at (g :: gs) =
   andThen (gateSqlOf {ar = 0} root cr ReaderClaims at g) (\x =>
   mapOutcome (\xs => GatedOn (foldl (EBinOp OpAnd) x xs)) (traverseO (gateSqlOf {ar = 0} root cr ReaderClaims at) gs))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A read's parameters' and result's wires, by the read's node: an admitted query's (its declaration's node), or an
 ||| admitted snapshot body's (the body's node), as admission recorded them.
 readWiresAt : (cs : CheckedSchema) -> AdmittedPrograms cs -> JsonPath -> Lookup (List (ParamWire (rosterOf (envOf cs))), List (Attribute (rosterOf (envOf cs)), WireFacts))
@@ -1314,6 +1489,7 @@ lowerRead cs admitted env root cr pr =
       (OutNode h _, Found (paramWs, resultWs)) =>
         andThen (inputOf env r.readAt paramWs) (\members =>
         andThen (headingWires env r.readAt resultWs) (\outs =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         andThen (gateOf r.readGates) (\gate =>
@@ -1323,6 +1499,9 @@ lowerRead cs admitted env root cr pr =
 =======
         andThen (gateOf r.readGates) (\(gate, adm) =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        andThen (gateOf r.readGates) (\(gate, adm) =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           let cols = map (\a => MkColumn (attrNameText a.attributeName) (sqlTypeOf env.speller ns a.attributeTy)) h.attributes
               roles = mapFromList (map (\p => ((readPrincipal p).declName.name, ())) (neToList (readProofs pr)))
               imports = any (\o => case o.owner of { Imported _ => True; _ => False }) (readOccurrences pr) in
@@ -1330,6 +1509,7 @@ lowerRead cs admitted env root cr pr =
             NoPage =>
               andThen (preparedFor members cols wholeRoot (readParams pr) (readPrinted pr)) (\prepared =>
               mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                                       (ReadCase r.readCardinality prepared kids) roles gate, imports))
@@ -1339,11 +1519,15 @@ lowerRead cs admitted env root cr pr =
 =======
                                       (ReadCase r.readCardinality prepared kids) roles gate adm, imports))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                                      (ReadCase r.readCardinality prepared kids) roles gate adm, imports))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                 (childrenOf members (readChildren pr)))
             KeysetPage after cursor =>
               andThen (preparedFor members cols pageRoot (readParams pr) (readPrinted pr)) (\first =>
               andThen (preparedFor members cols pageRoot (afterParams after) (afterPrinted after)) (\next =>
               mapOutcome (\wires => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                                       (PageCase (KeysetSpec first next wires)) roles gate, imports))
@@ -1366,6 +1550,8 @@ lowerRead cs admitted env root cr pr =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                                       (PageCase (KeysetSpec first next wires)) roles gate adm, imports))
                 (cursorWires outs cursor)))
             PositionedPage _ _ =>
@@ -1385,10 +1571,13 @@ lowerRead cs admitted env root cr pr =
             q = selectOnly (SelectExpr call DerivedLabel ::: []) in
         mapOutcome (\adv => (GatedBy (mkStmt q adv [] [MkColumn (identText (spell (Fixed GateFn))) (TyBuiltin TBool)]), adm))
           (noRelation (BodySelect q)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
   where
     -- One statement of the read prepared (readPrepared), at the read's node.
@@ -1437,6 +1626,7 @@ lowerSnapshot cs admitted env root cr planned a =
     let bodies = body0 ::: rest in
     Done (MkProgramSpec path (readRef pr0).digest path.declName.name first.input
             (map (\x => (x.bodyKey, x.cardinality `delivering` x.output)) (forget bodies)) Columns varlenaMax
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
             (SnapshotCase bodies) (mapFromList (map (\r => (r, ())) (mapKeys first.roles))) Ungated))))
@@ -1446,6 +1636,9 @@ lowerSnapshot cs admitted env root cr planned a =
 =======
             (SnapshotCase bodies) (mapFromList (map (\r => (r, ())) (mapKeys first.roles))) Ungated Open))))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+            (SnapshotCase bodies) (mapFromList (map (\r => (r, ())) (mapKeys first.roles))) Ungated Open))))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     delivering : Cardinality -> List (PropKey, Wire) -> Wire
     delivering Many out = Array (Record out)
@@ -1467,6 +1660,7 @@ lowerSnapshot cs admitted env root cr planned a =
     -- carried to `ms` (the same members, the same list) by its members' length.
     bodyAt : (first : ProgramSpec (installationEvidence rp)) -> UserName -> ProgramSpec (installationEvidence rp)
           -> Outcome (BodySpec (installationEvidence rp) (length first.input))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     bodyAt first n (MkProgramSpec path _ _ ms outs _ _ (ReadCase card prepared kids) _ _) =
@@ -1476,6 +1670,9 @@ lowerSnapshot cs admitted env root cr planned a =
 =======
     bodyAt first n (MkProgramSpec path _ _ ms outs _ _ (ReadCase card prepared kids) _ _ _) =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    bodyAt first n (MkProgramSpec path _ _ ms outs _ _ (ReadCase card prepared kids) _ _ _) =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       case decEq (length ms) (length first.input) of
         Yes eq => Done (MkBodySpec (propKey (userNameText n)) card (rewrite sym eq in prepared) (rewrite sym eq in kids) outs)
         No _ => ice (LengthsDiffer PairTableSlots (SubjectDecl path))
@@ -1484,6 +1681,7 @@ lowerSnapshot cs admitted env root cr planned a =
 
     spec0 : UserName -> (first : ProgramSpec (installationEvidence rp)) -> Outcome (BodySpec (installationEvidence rp) (length first.input))
     spec0 n first = bodyAt first n first
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1491,10 +1689,13 @@ lowerSnapshot cs admitted env root cr planned a =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The installation's grizzle roles and logins
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1508,6 +1709,9 @@ lowerSnapshot cs admitted env root cr planned a =
 =======
 ||| Each declared principal's grizzle role: its read role (`r__<root>__<principal>`, the role a call runs as)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| Each declared principal's grizzle role: its read role (`r__<root>__<principal>`, the role a call runs as)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| and its writer role (`w__<root>__<principal>`, the owner of its write functions), named by the naming rule.
 export
 grizzleRolesOf : RootName -> List DeclPath -> Outcome DdlRoles
@@ -1516,6 +1720,7 @@ grizzleRolesOf root ps = mapOutcome ddlRoles (traverseO one ps)
     one : DeclPath -> Outcome GrizzleRole
     one p = case author p.declName.name of
       Found u => Done (MkGrizzleRole p (spell (ReadRole root u)) (spell (WriterRole root u)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1529,12 +1734,16 @@ grizzleRolesOf root ps = mapOutcome ddlRoles (traverseO one ps)
 =======
       Missing => ice (Unadmitted (AdmittedName (SubjectDecl p)))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      Missing => ice (Unadmitted (AdmittedName (SubjectDecl p)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Each declared login of the checked installation, minted once: its role (`l__<root>__<login>`), and the objects
 ||| that create it, its CONNECT on the database (owned by the login: granted with it, revoked with it) and its memberships
 ||| (each principal it serves, whose read role it enters by SET ROLE alone). The
 ||| internals objects grant to the same roles (Migrate.AdminFunctions.internalsObjects), so the CREATE ROLE and every
 ||| grant to a login name one role.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1560,6 +1769,8 @@ loginObjects cs root rs =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 loginObjects : (cs : CheckedSchema) -> RootName -> DdlRoles -> Outcome (List (RoleRef LoginRole), List (DbObject ev))
 loginObjects cs root rs =
   mapOutcome (\ls => (map fst ls, concatMap snd ls)) (traverseO login (declarations (envOf cs) KLogin))
@@ -1577,6 +1788,7 @@ loginObjects cs root rs =
         member lr p = case rolesOf rs (declPath (envOf cs) p) of
           Found (r, _) => Done (DbMembership (MkMembershipObj r lr))
           Missing => notYet (declAt (envOf cs) l) (LoginPrincipalServesNothing (declName (envOf cs) l) (declName (envOf cs) p))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1584,10 +1796,13 @@ loginObjects cs root rs =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A planned write's program: one write function a principal, its statements the planner's
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1620,6 +1835,8 @@ fkRefusal c =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A probe as a check runs it: its single SELECT, its select list's labels in order (the planner names each), and its
 -- plan's advice for that SELECT.
 record ProbeOf (ar : Nat) where
@@ -1644,6 +1861,7 @@ probeKeys _ _ = ice (Unproduced ShapeNotOneBlock WholeInstallation)
 fkRefusal : NativeCheck {r} p ar -> Outcome (NativeRefusal (installationEvidence rp) ar)
 fkRefusal c =
   mapOutcome (\pk => MkNativeRefusal ForeignKeyViolation c.probe.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1651,6 +1869,8 @@ fkRefusal c =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     (probeKeys "a foreign key's probe" c.probe.probe)
 
 -- The changes the planner plans: an insert that skips a submitted row its key already holds (ON CONFLICT DO NOTHING),
@@ -1658,6 +1878,7 @@ fkRefusal c =
 -- (IdenticalByKey). A put replaces the non-key columns after checking that the input has one row per key.
 -- A first-writer-wins insert reads the stored row back, which no write lowers yet; an update or a
 -- delete reaching the lowering is an internal error (writeReady refuses them before any statement exists).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1686,20 +1907,26 @@ plannedChange at (InsertRows _ _ FirstWriterWins _) = notYet at FirstWriterWinsR
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 plannedChange : JsonPath -> WriteAccess {r} p ar -> Outcome ()
 plannedChange _ (InsertRows _ _ IdenticalByKey _ _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplayIdentical _) _ _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplaceByKey _ _) _ _) = Done ()
 plannedChange at (InsertRows _ _ FirstWriterWins _ _) = notYet at FirstWriterWinsReadBack
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 plannedChange _ (UpdateByKey _ _ _) = Done ()
 plannedChange _ (DeleteByKey _ _) = Done ()
 
 -- An insert's input checks: 23514 under the check's name, the submitted keys in DETAIL.
 inputChecksOf : WriteAccess {r} p ar -> Outcome (List (PlStmt (installationEvidence rp) ar))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 inputChecksOf (InsertRows _ _ conflict ccs) =
@@ -1709,11 +1936,15 @@ inputChecksOf (InsertRows _ _ conflict ccs _) =
 =======
 inputChecksOf (InsertRows _ _ conflict ccs _) =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+inputChecksOf (InsertRows _ _ conflict ccs _) =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (traverseO (\cc => mapOutcome (\pk => PlCheck (MkCheckSpec CheckViolation cc.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)))
                                 (probeKeys "an input check" cc.probe)) ccs) $ \checks =>
   case conflict of
     ReplaceByKey _ pr =>
       mapOutcome (\pk => checks ++ [PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1721,6 +1952,8 @@ inputChecksOf (InsertRows _ _ conflict ccs _) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         (probeKeys "a put's input keys" pr.probe)
     _ => Done checks
 inputChecksOf _ = Done []
@@ -1729,6 +1962,7 @@ inputChecksOf _ = Done []
 ||| for its effect under its own advice; one PostgreSQL checks natively (its foreign keys) in a block of its own, each
 ||| key's error re-raised with its probe's keys (PlNative); a required row's guard, before the first change, as a check
 ||| raising 23514 under grizzle__guard with the submitted keys no source row matches.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1827,6 +2061,8 @@ refusalsOf cs env sts = andThen (mapOutcome concat (traverseO one sts)) (go [])
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- An update or delete by key's statement's labels: its first arm's select list, the key columns then the reason.
 keyedLabels : {0 ar : Nat} -> JsonPath -> Grizzle.Plan.Statement.Stmt {r} p ar -> Outcome (List1 SqlIdent, SqlIdent)
 keyedLabels at st = case st.sql of
@@ -1884,6 +2120,7 @@ checksOf : {0 ar : Nat} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> Lis
 checksOf sts = mapOutcome concat (traverseO one sts)
   where
     one : PlannedStmt {r} p ar -> Outcome (List (CheckSpec (installationEvidence rp) ar))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr) _) _ _) =
@@ -1893,6 +2130,9 @@ checksOf sts = mapOutcome concat (traverseO one sts)
 =======
     one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr) _ _) _ _) =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr) _ _) _ _) =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       mapOutcome (\pk => [MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)]) (probeKeys "a replayed insert's probe" pr.probe)
     one _ = Done []
 
@@ -1903,17 +2143,23 @@ stmtOfPlanned (AppendRun _ s) = s
 stmtOfPlanned (AppendCheck _ _ s) = s
 stmtOfPlanned (MaintainCall _ s) = s
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| A relation input's guard: its field arrays, each the function's parameter `p_k` of its `$k`, checked before any
 ||| statement (one-dimensional, of one cardinality, holding no NULL).
 guardsOf : List (Fin n, SentParam r) -> List RowsGuard
 guardsOf ps = mapMaybe (\b => case b of { BoundRun _ fs => Just (MkRowsGuard (map snd fs)); _ => Nothing }) (runsOf ps)
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A relation input's guard: its row array, the function's parameter `p_k` of its `$k`, checked before any statement
 ||| (one-dimensional, holding no NULL row nor NULL column).
 guardsOf : List (Fin n, SentParam r) -> List RowsGuard
 guardsOf ps = mapMaybe (\b => case b of { BoundRows _ v _ => Just (MkRowsGuard v); _ => Nothing }) (runsOf ps)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A write's caller patterns (PlPgSql PatternGuard): each pattern-typed scalar parameter, and each pattern column of a
 ||| relation parameter, as its function parameter `p_k`, checked under its mode and refused under `pattern <param>` (a
@@ -1928,16 +2174,22 @@ patternsOf = concatMap one
       _ => []
     one : (Fin n, SentParam r) -> List PatternGuard
     one (k, (ScalarArg n (TyPattern m) ** _)) = guard (paramIdent k) OneSource m n
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     one (k, (RowsField n a ** _)) = case a.attributeTy of
       TyPattern m => guard (paramIdent k) EachSource m (n ++ "." ++ attrNameText a.attributeName)
       _ => []
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     one (k, (RowsArg n h ** _)) =
       concatMap (\a => case a.attributeTy of
                          TyPattern m => guard (paramIdent k) (EachSource (spell (attrColumn a.attributeName))) m (n ++ "." ++ attrNameText a.attributeName)
                          _ => []) h.attributes
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     one _ = []
 
 ||| A write function's parameters: each sent parameter, in `$k` order, `p_k` of its type.
@@ -2033,6 +2285,7 @@ refusalsOf cs env sts probes founded =
           Done [ (checkSqlstate (KeyRefused KeyUnheld), identText rs.missing.name, "missing " ++ violatedId rs.missing.ref, c ::: cs')
                , (checkSqlstate (KeyRefused KeyTwice), identText rs.twice.name, "twice " ++ violatedId rs.twice.ref, c ::: cs') ]))
     replay : WriteAccess {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -2053,18 +2306,24 @@ refusalsOf cs env sts probes founded =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     replay (InsertRows _ _ (ReplayIdentical pr) _ _) =
       mapOutcome (\e => [e]) (entry "a replayed insert's probe" (checkSqlstate KeyConflict) pr.violation pr.probe)
     replay (InsertRows _ _ (ReplaceByKey _ pr) _ _) =
       mapOutcome (\e => [e]) (entry "a put's input keys" (checkSqlstate KeyConflict) pr.violation pr.probe)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     replay (UpdateByKey _ _ rs) = keyed rs
     replay (DeleteByKey _ rs) = keyed rs
     replay _ = Done []
     input : WriteAccess {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     input (InsertRows _ _ _ ccs) =
@@ -2074,6 +2333,9 @@ refusalsOf cs env sts probes founded =
 =======
     input (InsertRows _ _ _ ccs _) =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    input (InsertRows _ _ _ ccs _) =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       traverseO (\cc => entry "an input check" (checkSqlstate CheckViolation) cc.violation cc.probe) ccs
     input _ = Done []
     probe : PlannedProbe {r = rosterOf (envOf cs)} p ar -> Outcome Entry
@@ -2081,6 +2343,7 @@ refusalsOf cs env sts probes founded =
     one : PlannedStmt {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
     one (GuardBeforeEffects v st) = mapOutcome (\e => [e]) (entry "a required row's guard" (checkSqlstate CheckViolation) v st)
     one (AppendCheck _ v st) = mapOutcome (\e => [e]) (entry "a family's positions' check" (checkSqlstate CheckViolation) v st)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -2088,10 +2351,13 @@ refusalsOf cs env sts probes founded =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     one (ChangeStmt _ access _ checks) =
       andThen (traverseO (\c => entry "a foreign key's probe" (conditionSqlstate ForeignKeyViolation) c.probe.violation c.probe.probe) checks)
         (\fks => andThen (input access) (\ccs => mapOutcome (\rs => ccs ++ fks ++ rs) (replay access)))
     one _ = Done []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -2203,6 +2469,8 @@ lowerWrite cs admitted env root rs rp w =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     go : List Entry -> List Entry -> Outcome (List (RefusalSpec ev k))
     go _ [] = Done []
     go seen (e@(s, n, i, ks) :: es) = case findFirst (\(_, _, j, _) => j == i) seen of
@@ -2249,11 +2517,15 @@ typeOfSpelling e t = case t of
     andThenLookup Missing _ = Missing
 
 ||| A write function's signature as its lock statement reads it (Lower.Locks): each input by name, a scalar its `p_k`,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 ||| a relation input its field arrays, each its `p_k`, in its heading's order; a refinement type its checked base (a
 =======
 ||| a relation input its row array `p_k` and its heading's attributes; a refinement type its checked base (a
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| a relation input its row array `p_k` and its heading's attributes; a refinement type its checked base (a
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| lock key over a refinement-typed column frames its base's value); every claim a principal holds, by its member, its
 ||| writer accessor (Ddl.Claims, the one a write function's owner executes) and its declared type, so a lock key a claim
 ||| pins (a learner's put whose child is the caller's `sub`) reads the claim's value; and the split reads filled before
@@ -2264,6 +2536,7 @@ signatureOf cs ns ps reads =
                          (spellerOf (rosterNames (envOf cs))) ns reads)
     (traverseO one (runsOf ps))
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     tyOf : String -> AttrName -> Outcome (ScalarTy (rosterOf (envOf cs)))
     tyOf n f = case findFirst (\(_, p) => case p of { (RowsField m a ** _) => m == n && a.attributeName == f; _ => False }) ps of
@@ -2271,6 +2544,8 @@ signatureOf cs ns ps reads =
       _ => ice (Missed (LookupMember MField WholeInstallation))
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     scalarTy : String -> Outcome (ScalarTy (rosterOf (envOf cs)))
     scalarTy n = case findFirst (\(_, p) => case p of { (ScalarArg m _ ** _) => m == n; _ => False }) ps of
       Found (_, (ScalarArg _ t ** _)) => Done t
@@ -2279,6 +2554,7 @@ signatureOf cs ns ps reads =
     one (BoundScalar n v) = mapOutcome (\t => (n, ScalarParam v t)) (scalarTy n)
     one (BoundPage _) = ice (Missed (LookupMember MParameter WholeInstallation))
     one BoundParents = ice (Missed (LookupMember MParameter WholeInstallation))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     one (BoundRun n (f ::: fs)) =
       andThen (field f) (\x => mapOutcome (\xs => (n, RowsArrays (x ::: xs))) (traverseO field fs))
@@ -2304,12 +2580,17 @@ foundingFor cs env root sig path at changes (ChangeStmt i _ _ _) = case drop i c
         (Found (l, n), Found cols) => case foundingStmts {rp} root sig (declName (envOf cs) g) l n cols key of
 =======
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     one (BoundRows n v (a :: as)) = Done (n, RowsArray v (a ::: as))
     one (BoundRows _ _ []) = ice (Missed (LookupMember MField WholeInstallation))
 
 ||| The founding after a change into a write-once group's member (Lower.Founding): its statements, run right after the
 ||| change's own, and its refusal, 23503 under the founding table's primary key, keyed by the member's lead columns
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| (the group's key, DETAIL's keys in the founding table's order). Its keys are the rows the change added: their lead
 ||| columns' arrays (`added`, each AddedColumn local by relation and column, Plan.Catalogue's planWrites), which the
 ||| change's statement appends to as it returns them. A change into any other relation founds nothing.
@@ -2324,15 +2605,19 @@ foundingFor cs env root added path changes (ChangeStmt i _ _ _) = case drop i ch
       FoundsNone => Done ([], [])
       FoundsAt g lead => case (foundingNames cs g, foundingKeyColumns cs g, eachAdded c lead) of
         (Found (l, n), Found cols, Found arrays) => case foundingStmts {rp} (declName (envOf cs) g) root l n cols arrays of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           Left e => Internal e
           Right stmts =>
             let q = declName (envOf cs) g in
             mapOutcome (\ws => (stmts, [(SqlForeignKeyViolation, identText (spell (FoundingKey l n)), "founded " ++ q.schema.schemaText ++ "." ++ q.name, ws)]))
               (andThen (wire (neHead lead)) (\w => mapOutcome (w :::) (traverseO wire (neTail lead))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         _ => ice (Missed (LookupDecl (declPath (envOf cs) g))))
@@ -2343,6 +2628,8 @@ foundingFor _ _ _ _ _ _ _ _ = Done ([], [])
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         (_, _, Missing) => ice (Missed (LookupMember MParameter (SubjectRelation (relRefName c.target))))
         _ => ice (Missed (LookupDecl (declPath (envOf cs) g)))
   where
@@ -2366,10 +2653,13 @@ foundingFor _ _ _ _ _ _ _ _ = Done ([], [])
           (Found y, Found ys) => Found (y :: ys)
           _ => Missing
 foundingFor _ _ _ _ _ _ _ = Done ([], [])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A write's lock footprint as its caller packs a batch: the analysis's (Analysis.LockId.footprintOf) over its relation
 ||| inputs, each by its index among the inputs. A split read's rows are no caller's to know: the function's lock
@@ -2483,8 +2773,11 @@ judgesOf root advice at writers binds fps probes = traverseO one probes
     param : (Fin ar, BodyParam args) -> FnParam
     param (k, FromArg i) = MkFnParam (spell (ParamName (cast (S (finToNat k))))) (index i fps).type
     param (k, FromLocal ty) = MkFnParam (spell (ParamName (cast (S (finToNat k))))) ty
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- the judge's parameters: each body parameter it binds, at its type
     judgeParams : List (Fin ar) -> List FnParam
     judgeParams [] = []
@@ -2495,7 +2788,10 @@ judgesOf root advice at writers binds fps probes = traverseO one probes
     -- the judge's parameters beside its statement over them
     judged : (ks : List (Fin ar)) -> SelectStmt (length ks) -> (ps : List FnParam ** SelectStmt (length ps))
     judged ks v = (judgeParams ks ** replace {p = SelectStmt} (sym (judgeParamsLength ks)) v)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     readsOf : PlannedProbe {r} p ar -> List QualName
     readsOf pr = nub (concatMap (\o => case o.owner of { OwnRelation q _ => [q]; _ => [] }) pr.probe.occurrences)
     locksOf : PlannedProbe {r} p ar -> List QualName
@@ -2507,6 +2803,7 @@ judgesOf root advice at writers binds fps probes = traverseO one probes
     one pr = andThen (probeKeys "a commit-time probe" pr.probe) $ \pk => case readsOf pr of
      [] => Done (RunCheck (MkCheckSpec CheckViolation pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)), [])
      reads =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
       let (ps ** prf) = listOfVect (map param (zip (Data.Vect.allFins ar) binds))
           v = replace {p = SelectStmt} (sym prf) pk.query
@@ -2519,6 +2816,8 @@ judgesOf root advice at writers binds fps probes = traverseO one probes
         Yes fits => Done (JudgeCheck CheckViolation pr.violation.name call,
                           [MkJudgedFn (mintJudge name ps fits owner v pr.probe.advice pk.keys writers advice) reads (locksOf pr) writers])
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       -- the judge binds exactly the parameters its probe reads (Sql.Reparam), each at its place among them, so its arity
       -- is its own statement's, never its write's
       let used = paramsUsed pk.query in
@@ -2535,7 +2834,10 @@ judgesOf root advice at writers binds fps probes = traverseO one probes
                   call = EFnCall (Installed (Named name)) (map EParam used) in
               Done (JudgeCheck CheckViolation pr.violation.name call,
                     [MkJudgedFn (mintJudge name ps fits owner v pr.probe.advice pk.keys writers advice) reads (locksOf pr) writers])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A planned write lowered: one SECURITY DEFINER function a principal (owned by its writer role, callable by its read
 ||| role alone), its parameters the ones its caller sends (`p_k` for the statements' `$k`, one array a relation
@@ -2571,6 +2873,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       andThen (traverseO (\st => withinLimits ir.at (stmtOfBody st.sql))
                  (map (.stmt) (writeSplitReads w) ++ map stmtOfPlanned sts ++ map (.probe) probes)) (\_ =>
       andThen (traverseO (\b => withinLimits ir.at (StmtSelect b.statement)) (writeReadBacks w)) (\_ =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       -- a founding's keys are read off the write's inputs alone (Analysis.Catalogue.foundingOf), so its signature holds no
@@ -2583,16 +2886,21 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       -- a founding's keys are the rows its change added, read off the arrays the change's statement appends them to
       andThen (traverseO (\st => andThen (captureFor st) (\cap => andThen (plStmtOf ir.at cap st) (\own =>
                  mapOutcome (\(fs, es) => (changeOf st, own ++ fs, es)) (foundingFor {rp} cs env root addedArrays path (writeChanges ir) st)))) sts) (\parts =>
       andThen (checksOf sts) (\runChecks =>
       andThen (traverseO (gateSqlOf {ar = length (writeParams w)} root cr WriterClaims ir.at) ir.gates) (\gates =>
       andThen (admissionOf root cr ir.at ir.gates) (\adm =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
           andThen (inputOf env ir.at (writeParamWires u)) (\members =>
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           andThen (inputOf env ir.at (writeParamWires u)) (\members =>
           -- ROW-ABI's arity law: a write function takes one parameter per member of its input, a scalar or a relation
           -- input alike, never one per field, so its arity is its input's width whatever its headings hold
@@ -2600,7 +2908,10 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                      CallMode => if length sent == length members then Done ()
                                  else ice (LengthsDiffer PairStatementParameters (SubjectDecl path))
                      LoadMode => Done ()) (\_ =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
           andThen (backsOf 1 (zip (writeReadBacks w) (writeReadBackWires u))) (\answered =>
           let backs = map snd answered
               outs = map fst answered in
@@ -2630,6 +2941,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           andThen (traverseO (perRole members rps (fnParamsOf env.speller ns sent) binds gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
             case ir.mode of
               CallMode =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                 mapOutcome (\roles =>
@@ -2641,6 +2953,8 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                 -- each expected conflict: its key's name as the DDL mints it, and its arm
                 andThen (traverseO (\e => mapOutcome (\n => MkExpectedArmSpec n (armTagName e.arm))
                                      (constraintIdent cs (MkDecl e.constraint))) ir.expected) (\arms =>
@@ -2649,31 +2963,41 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                      (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
                      (WriteCase refusals backs footprint arms) roles Ungated adm, map (.object) calls, concatMap snd judged))
                   (rolesMap (map (\c => (c.principal, c.call)) calls)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
               LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls adm)))))))))))))))))))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
               LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls adm))))))))))))))))))))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls adm))))))))))))))))))))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     -- the writer roles of the principals the write serves: the callers of its judges
     writers : List (RoleRef WriterRole)
     writers = nubBy (\a, b => roleIdent a == roleIdent b)
                 (concatMap (\wp => case rolesOf rs (writePrincipal wp) of { Found (_, wr) => [wr]; Missing => [] }) (neToList (writeProofs w)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- Each AddedColumn local of the write, by relation and column (a founding reads its change's added lead here).
     addedArrays : List (QualName, AttrName, SqlIdent)
     addedArrays = concatMap (\(k, x) => case x of { AddedColumn q a => [(q, a.attributeName, paramIdent k)]; _ => [] })
                     (toList (indexedV (writeParams w)))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- The change index where each stratum after the first starts, in order.
     starts : List Nat
     starts = case (writeIR w).strata of
@@ -2714,6 +3038,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           after = filter (\(j, _) => j > k') fills in
       map (PlFill . snd) now ++ ps ++ placed k' after rest
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     -- The capture of a planned statement: a change whose statement returns rows (an insert a read-back reads the added
@@ -2724,15 +3049,20 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- The capture of a planned statement: a change whose statement answers its added rows (an insert a read-back reads
     -- the added tuples of, Plan.Catalogue's planInsert, its InsertRows' `added` labels) appends each answered column to
     -- its relation's AddedColumn local, in the heading's order; every other statement keeps nothing.
     captureFor : PlannedStmt {r = rosterOf (envOf cs)} p (length (writeParams w)) -> Outcome Capture
     captureFor (ChangeStmt n access _ _) = case (addedOf access, indexList n (writeChanges (writeIR w))) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       ([], _) => Done NoCapture
       (l :: ls, Found c) =>
         let q = relRefName c.target
@@ -2744,6 +3074,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           [] => ice (LengthsDiffer PairStatementParameters (SubjectDecl (writeRef w).path))
       (_ :: _, Missing) => ice (LengthsDiffer PairChanges (SubjectDecl (writeRef w).path))
       where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         returnedLabels : {0 ar' : Nat} -> SqlBody ar' -> List SqlIdent
@@ -2753,14 +3084,19 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         addedOf : WriteAccess {r = rosterOf (envOf cs)} p ar' -> List SqlIdent
         addedOf (InsertRows _ _ _ _ added) = added
         addedOf (UpdateByKey _ _ _) = []
         addedOf (DeleteByKey _ _) = []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     captureFor _ = Done NoCapture
 
     -- The labels of a SELECT's select list (its first arm's, a union's arms all one heading).
@@ -2872,6 +3208,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     -- Its refusals are the write function's (a refusal it raises after the laws fails the whole load, as a write does);
     -- its outcome is the refused documents' rows, which the runtime reads by position.
     loadOf : (members : List InputMember) -> List (RefusalSpec (installationEvidence rp) (length members)) -> CallFootprint (length members)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
           -> List (RoleWrite (installationEvidence rp) (length members))
@@ -2887,6 +3224,11 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)))
     loadOf members refusals footprint calls adm =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+          -> List (RoleWrite (installationEvidence rp) (length members)) -> Admission
+          -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)))
+    loadOf members refusals footprint calls adm =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       let ir = writeIR w
           path = (writeRef w).path in
       andThen (case findFirst (\l => l.load.path == path) loads of
@@ -2905,6 +3247,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
         (c :: cc) =>
           mapOutcome (\roles =>
             (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                (LoadCase (c ::: cc) refusals footprint) roles Ungated,
@@ -2914,6 +3257,9 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
 =======
                (LoadCase (c ::: cc) refusals footprint) roles Ungated adm,
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+               (LoadCase (c ::: cc) refusals footprint) roles Ungated adm,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
              map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) calls))
             (rolesMap (map fst applies))
 
@@ -2928,6 +3274,7 @@ record MaintainedFn where
   function : FunctionObj
   ||| The writer roles whose write functions call it (its EXECUTE grantees), each reaching it through the internals schema.
   writers : List (RoleRef WriterRole)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -2940,6 +3287,11 @@ record MaintainedFn where
   ||| columns, Plan.Catalogue's reachedKeys): each reads its key columns, every row.
   keyReaders : List (RoleRef WriterRole)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| The writer roles whose calls read the stored relation's own rows to reach its keys (a change naming only some key
+  ||| columns, Plan.Catalogue's reachedKeys): each reads its key columns, every row.
+  keyReaders : List (RoleRef WriterRole)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   reads : List QualName
   stored : QualName
 
@@ -2959,6 +3311,7 @@ keyTypes cr h = map (\a => TyArray (sqlTypeOf cr.catSpell cr.sqlNames a.attribut
 keyTypesLength : (cr : CatalogRender r) -> (h : Heading r) -> length (keyTypes cr h) = length (attributes h)
 keyTypesLength cr h = lengthMap {f = \a => TyArray (sqlTypeOf cr.catSpell cr.sqlNames a.attributeTy)} (attributes h)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- Whether a write's statement calls the maintenance of `rel`.
@@ -2968,6 +3321,8 @@ callsMaintenanceOf _ _ = False
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Which calls of a maintenance a write's statement is asked for: any, or one over keys it reads off the stored
 -- relation's own rows.
 data CallOf = AnyCall | ReadingStored
@@ -2978,10 +3333,13 @@ callsMaintenanceOf AnyCall rel (MaintainCall q _) = q == rel
 callsMaintenanceOf ReadingStored rel (MaintainCall q st) =
   andB (q == rel) (any (\o => case o.owner of { OwnRelation q' _ => q' == rel; _ => False }) st.occurrences)
 callsMaintenanceOf _ _ _ = False
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A stored relation's planned maintenance lowered: its function (Ddl.Function.mintMaintenance) in the internals schema,
 ||| its parameters the reached keys' arrays of the key attributes' types, its statements each under its plan's advice,
@@ -2992,6 +3350,7 @@ lowerMaintenance : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf c
                 -> Outcome MaintainedFn
 lowerMaintenance cs root cr rs advice writes m =
   let owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ()))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       callers = nubBy (\a, b => roleIdent a == roleIdent b)
@@ -3004,10 +3363,15 @@ lowerMaintenance cs root cr rs advice writes m =
       writersWhere = \k => nubBy (\a, b => roleIdent a == roleIdent b)
                   (concatMap (\w => if any (callsMaintenanceOf k m.relation) (writeStatements w)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      writersWhere = \k => nubBy (\a, b => roleIdent a == roleIdent b)
+                  (concatMap (\w => if any (callsMaintenanceOf k m.relation) (writeStatements w)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                                       then concatMap (\wp => case rolesOf rs (writePrincipal wp) of
                                                                Found (_, writer) => [writer]
                                                                Missing => []) (neToList (writeProofs w))
                                       else []) writes)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       reads = nub (concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.statements) in
@@ -3023,16 +3387,22 @@ lowerMaintenance cs root cr rs advice writes m =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       callers = writersWhere AnyCall
       keyReaders = writersWhere ReadingStored
       reads = nub (concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.statements
                    ++ concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.cascades)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       ps = keyParams 0 (keyTypes cr m.keys)
       -- the reached keys' locks first (they name no relation: no advice), then the kernel's statements, then its
       -- dependents' maintenance over the keys its captured rows reach, then the row hooks
       bodies = (BodySelect m.lock, noAdvice, NoCapture)
                ::: (map (\(k, st) => (st.sql, st.advice, captureOf k)) m.statements
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 =======
       -- its own parameters: the reached keys' arrays, then the places of the groups the call reaches whole
       ps = keyParams 0 (keyTypes cr m.keys ++ [TyArray (TyBuiltin TInt4)])
@@ -3041,6 +3411,8 @@ lowerMaintenance cs root cr rs advice writes m =
       bodies = appendl (map (\l => (BodySelect l, noAdvice, NoCapture)) m.locks)
                (map (\(k, st) => (st.sql, st.advice, captureOf k)) m.statements
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                     ++ map (\(_, st) => (st.sql, st.advice, NoCapture)) m.cascades) in
   case decEq (length ps + 0 <= 100) True of
     No _ => notYet [] WriteOverParameterLimit
@@ -3050,30 +3422,40 @@ lowerMaintenance cs root cr rs advice writes m =
         let stmts = replace {p = \n => List1 (SqlBody n, Advice, Capture)} same bodies in
         Done (MkMaintainedFn (mintMaintenance (spellIn (InternalsSchema root) m.name) ps fits owner (MkMaintainBody (length ps) hookArrays stmts hookCalls) Refl callers advice)
                 callers keyReaders reads m.relation)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     ownRelation : Occurrence {r = rosterOf (envOf cs)} ip -> List QualName
     ownRelation o = case o.owner of
       OwnRelation q _ => [q]
       _ => []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- each hooked column (by its place among the hooks' columns) and its two arrays, the rows the kernels removed and
     -- those they added, named past the function's parameters
     hookedAt : List (Nat, Nat)
     hookedAt = zip [0 .. length m.hooked] m.hooked
     arraysOf : Nat -> (SqlIdent, SqlIdent)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     arraysOf j = let nk = length (attributes m.keys) in (spell (ParamName (cast (nk + 2 * j))), spell (ParamName (cast (nk + 2 * j + 1))))
 =======
     arraysOf j = let nk = S (length (attributes m.keys)) in (spell (ParamName (cast (nk + 2 * j))), spell (ParamName (cast (nk + 2 * j + 1))))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    arraysOf j = let nk = length (attributes m.keys) in (spell (ParamName (cast (nk + 2 * j))), spell (ParamName (cast (nk + 2 * j + 1))))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     hookArrays : List (SqlIdent, SqlType)
     hookArrays = concatMap (\(j, pos) => case indexList pos (attributes m.stored) of
                    Found a => let t = TyArray (sqlTypeOf cr.catSpell cr.sqlNames a.attributeTy) in [(fst (arraysOf j), t), (snd (arraysOf j), t)]
@@ -3093,10 +3475,13 @@ lowerMaintenance cs root cr rs advice writes m =
       _ => NoCapture
     hookCalls : List (QualIdent, List1 SqlIdent)
     hookCalls = map (\h => (h.function, map (fst . arraysAtColumn) h.columns ++ map (snd . arraysAtColumn) h.columns)) m.hooks
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Each maintenance function's objects: the function, then the internals role's privileges it runs with (USAGE on each
 ||| schema it reads or writes, SELECT on every column of each relation it reads and of the stored relation, INSERT of
@@ -3110,6 +3495,7 @@ maintenanceObjects : (cs : CheckedSchema) -> RootName -> CatalogRender (rosterOf
                   -> (prior : List (DbObject ev)) -> List MaintainedFn -> List JudgedFn -> Outcome (List (DbObject ev))
 maintenanceObjects cs root cr authority prior fns judges =
   andThen (traverseO objectsOf fns) $ \per =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   andThen (traverseO reading (nub (concatMap (.reads) judges))) $ \judging =>
@@ -3120,6 +3506,8 @@ maintenanceObjects cs root cr authority prior fns judges =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (traverseO reading (nub (concatMap (.reads) merged))) $ \judging =>
   andThen (traverseO locking (nub (concatMap (.locks) merged))) $ \locked =>
   Done (map (DbFunction . (.function)) fns ++ map (DbFunction . (.function)) merged
@@ -3138,15 +3526,19 @@ maintenanceObjects cs root cr authority prior fns judges =
         :: oneJudgeEach (assert_smaller (j :: js) rest)
     merged : List JudgedFn
     merged = oneJudgeEach judges
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     owner : RoleRef InternalsRole
     owner = roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())
     -- each writer role calling a judge reaches the internals schema holding it
     judgeCallers : List (DbObject ev)
     judgeCallers = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                   (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap (.callers) judges))
@@ -3156,6 +3548,9 @@ maintenanceObjects cs root cr authority prior fns judges =
 =======
                   (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap (.callers) merged))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+                  (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap (.callers) merged))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     yes : SqlExpr 0 NotNull
     yes = ELit (LitBool True)
     governed : QualIdent -> Bool
@@ -3206,11 +3601,14 @@ maintenanceObjects cs root cr authority prior fns judges =
     -- each caller reaches the function through the internals schema
     calling : MaintainedFn -> List (DbObject ev)
     calling f = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w)) f.writers
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     objectsOf : MaintainedFn -> Outcome (List (DbObject ev))
     objectsOf f = andThen (traverseO reading (nub (f.stored :: f.reads))) (\rs => mapOutcome (\ws => calling f ++ concat rs ++ ws) (writing f.stored))
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- a caller reaching the keys from the stored relation's own rows reads its key columns, every row
     keyReading : QualName -> (Nat, RoleRef WriterRole) -> Outcome (List (DbObject ev))
     keyReading q (i, w) =
@@ -3220,6 +3618,7 @@ maintenanceObjects cs root cr authority prior fns judges =
                  (IsUserName tn, IsUserName p, IsUserName o) => Done (spell (TableConstraint tn (PolicyOf p o)))
                  _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))) $ \n =>
       Done (map (\c => DbGrant WriterRole (GrantSelect t (cr.catAttribute (Authored (columnName cs c))) w)) (neToList (primaryKey cs d))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 =======
     -- a caller reaching the keys from the stored relation's own rows reads them by any of its columns (its key, or a
     -- column an arm holds constant, which an existence test at a constant reaches the arm's rows by), every row
@@ -3232,16 +3631,21 @@ maintenanceObjects cs root cr authority prior fns judges =
                  _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))) $ \n =>
       Done (map (\c => DbGrant WriterRole (GrantSelect t c w)) cols
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             ++ (if governed t then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect WriterRole WriterCommand w (SelectUsing yes))] else []))
     objectsOf : MaintainedFn -> Outcome (List (DbObject ev))
     objectsOf f =
       andThen (traverseO reading (nub (f.stored :: f.reads))) $ \rs =>
       andThen (traverseO (keyReading f.stored) (indexed f.keyReaders)) $ \ks =>
       mapOutcome (\ws => calling f ++ concat rs ++ ws ++ concat ks) (writing f.stored)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- an object by its statements
     keyOf : DbObject ev -> List String
     keyOf o = map render (neToList (ddlSql o))
@@ -3250,12 +3654,15 @@ maintenanceObjects cs root cr authority prior fns judges =
     once _ [] = []
     once seen (o :: os) = if elem (keyOf o) seen then once seen os else o :: once (keyOf o :: seen) os
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| One positioned page's rank index as the installation keeps it: its shape (Sql.Rank) and the read roles of its
 ||| principals, which call its Selects and Counts.
 public export
@@ -3353,10 +3760,13 @@ rankObjects root advice tables authority writes uses =
             ++ [DbFunction ins, DbFunction del, DbFunction app]
             ++ map DbFunction reads ++ map (\r => DbGrant ReadRole (GrantUsage internals r)) (readersOf sh))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- ---------------------------------------------------------------------------------------------------------------
 -- An installation
 
@@ -3364,6 +3774,7 @@ rankObjects root advice tables authority writes uses =
 -- plan, the grizzle roles with their objects, and the write functions.
 record Parts where
   constructor MkParts
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -3402,6 +3813,8 @@ lowerParts ls cb sp pc =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   catalogue : Catalogue
   robust : RobustPlan catalogue
   programs : List (ProgramSpec (installationEvidence robust))
@@ -3414,17 +3827,23 @@ lowerParts ls cb sp pc =
   maintained : List MaintainedFn
   ||| Each write's commit-time law judges.
   judged : List JudgedFn
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
   ||| Each positioned page's rank index, by its pages' read roles.
   ranks : List RankUse
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| Each positioned page's rank index, by its pages' read roles.
   ranks : List RankUse
   ||| ROW-ABI: each relation input's row type, created before every function and judge that takes it.
   rowTypes : List (DbObject (installationEvidence robust))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A role's admission of the programs it serves (those whose roles name it), in the programs' order: every open one by
 ||| name, and, where any is gated, one read-only statement selecting each gated program's admission term (Admission's
@@ -3455,10 +3874,13 @@ roleAdmissionOf programs role =
     columns : Nat -> List x -> List Column
     columns _ Prelude.Nil = Prelude.Nil
     columns i (_ :: xs) = MkColumn ("admitted" ++ show i) (TyBuiltin TBool) :: columns (S i) xs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Every planned read and write of an installation lowered, every refusal gathered.
 lowerParts : (ls : LogicalSet) -> Codebook -> Spelling (SetRoster ls) -> SchemaObjects -> AdviceMode -> {0 ap : AccessProofs (SetRoster ls)} -> (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap)
@@ -3473,6 +3895,7 @@ lowerParts ls cb sp objs advice pc loads =
                     (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root sp.catalogue objs (catalogueIndexNames pc) loads rs advice (plannedRobust pc)) (plannedWrites pc)))) (\(reads, (snapshots, writes)) =>
       andThen (loginObjects (schemaOf ls) root rs) (\(logins, loginObjs) =>
       andThen (gatherAll (lowerMaintenance (schemaOf ls) root sp.catalogue rs advice (plannedWrites pc)) (plannedMaintenance pc)) (\maintained =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
         Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ map (\(s, _, _) => s) writes) rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
@@ -3483,12 +3906,17 @@ lowerParts ls cb sp objs advice pc loads =
                 (concatMap (\(_, _, js) => js) writes) (rankUsesOf rs (plannedReads pc)))))))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       andThen inputRowTypes (\rowTypeObjs =>
         Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ map (\(s, _, _) => s) writes) rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
                 (the (List (DbObject (installationEvidence (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap (\(_, os, _) => os) writes) root maintained
                 (concatMap (\(_, _, js) => js) writes) (rankUsesOf rs (plannedReads pc)) rowTypeObjs))))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     -- A snapshot's body is a read of the snapshot's path: lowered with its snapshot's other bodies (lowerSnapshot),
     -- never as a program of its own.
@@ -3500,6 +3928,7 @@ lowerParts ls cb sp objs advice pc loads =
     principals = map (declPath (envOf (schemaOf ls))) (declarations (envOf (schemaOf ls)) KPrincipal)
     rolesOf' : RootName -> Outcome DdlRoles
     rolesOf' root = grizzleRolesOf root principals
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
     -- A write's callers reach its function in the internals schema: USAGE there to each read role that calls one.
     internalsUsage : RootName -> DdlRoles -> List (DbObject ev)
@@ -3508,6 +3937,8 @@ lowerParts ls cb sp objs advice pc loads =
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- ROW-ABI: each relation input's row type (rowTypeOf), one per distinct heading among the reads' and writes' sent
     -- parameters, created before any function or statement that takes it.
     inputRowTypes : Outcome (List (DbObject ev))
@@ -3526,11 +3957,15 @@ lowerParts ls cb sp objs advice pc loads =
     -- A write's callers reach its function in the internals schema, and a read taking a relation input names its row
     -- type there (ROW-ABI): USAGE there to each read role that calls one or runs one.
     internalsUsage : RootName -> DdlRoles -> List (DbObject ev)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     internalsUsage root rs =
       concatMap (\p => case rolesOf rs p of
                          Found (r, _) => [DbGrant ReadRole (GrantUsage (spell (InternalsSchema root)) r)]
                          Missing => [])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
         (nub (concatMap (\w => map writePrincipal (neToList (writeProofs w))) (plannedWrites pc)))
 
@@ -3563,6 +3998,8 @@ installationDomains = concatMap (\o => case o of
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         (nub (concatMap (\w => map writePrincipal (neToList (writeProofs w))) (plannedWrites pc)
               ++ concatMap (\rd => if any takesRows (readParams rd) then map readPrincipal (neToList (readProofs rd)) else [])
                            (plannedReads pc)))
@@ -3571,7 +4008,10 @@ installationDomains = concatMap (\o => case o of
         takesRows (RowsArg _ _) = True
         takesRows _ = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The writer roles granted INSERT or UPDATE on a table, each once: the roles that compute its generated columns.
 writersOf : QualIdent -> List (DbObject ev) -> List (RoleRef WriterRole)
 writersOf t os = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer os)
@@ -3589,6 +4029,7 @@ writersOf t os = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap writer o
 ||| EXECUTE to the reader owner). Every owner granted EXECUTE on a helper holds USAGE on the internals schema that holds
 ||| it. Every helper is defined (helperDefinition is total).
 helperObjects : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> RootName -> (authority : List (DbObject ev))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
              -> (surface : List (DbObject ev)) -> (functions : List (DbObject ev)) -> List (DbObject ev)
@@ -3601,6 +4042,10 @@ helperObjects cs render root authority surface functions tables =
              -> (surface : List (DbObject ev)) -> (functions : List (DbObject ev)) -> (tables : List (DbObject ev)) -> List (DbObject ev)
 helperObjects cs render root authority surface functions tables =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+             -> (surface : List (DbObject ev)) -> (functions : List (DbObject ev)) -> (tables : List (DbObject ev)) -> List (DbObject ev)
+helperObjects cs render root authority surface functions tables =
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   let rels = map (\r => (computedFns cs r, writersOf (render.catTable (declName (envOf cs) r)) authority)) (declarations (envOf cs) KRelation)
       name = \h => spellIn (InternalsSchema root) (Fixed (FixedHelper h))
       calls = \h, o => elem (fnKey (name h)) (calledFunctions o)
@@ -3610,6 +4055,7 @@ helperObjects cs render root authority surface functions tables =
       computed = concatMap fnHelpers (concatMap fst rels)
       surfaced = \h => any (calls h) surface
       readers = \h => if surfaced h then [readerOwnerRef root] else []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       installed = filter (\h => elem h computed || surfaced h || not (isNil (owners h))) allHelpers
@@ -3617,6 +4063,8 @@ helperObjects cs render root authority surface functions tables =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       -- a stored relation's maintenance (the internals role's) and its table's fill (the installer's) call a helper its
       -- definition's computed head calls
       maintained = \h => any (\o => case o of { DbFunction _ => calls h o; _ => False }) functions
@@ -3624,10 +4072,13 @@ helperObjects cs render root authority surface functions tables =
       maintainers = \h => if maintained h then [roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())] else []
       installed = filter (\h => elem h computed || surfaced h || not (isNil (owners h)) || maintained h || filled h) allHelpers
       helpers = map (\h => DbFunction (mintHelper (name h) (helperDefinition h) (callers h) (readers h) (maintainers h))) installed
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       writerUsage = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w))
                       (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap owners installed)) in
   -- the reader owner reaches a helper it executes through USAGE on the internals schema that holds it
@@ -3651,6 +4102,7 @@ record InstallationObjects (0 ev : Evidence) where
   ||| Every clock's head table, its privileges and its stamp function (Ddl.Objects.clockObjects), then every write-once
   ||| lock group's founding table and its privileges (Ddl.Objects.foundingObjects).
   clocks : List (DbObject ev)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -3663,6 +4115,11 @@ record InstallationObjects (0 ev : Evidence) where
   ||| floor, watch_poll and watch_gc, and its login: Ddl.Objects.hubObjects), before the write functions that append.
   changes : List (DbObject ev)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| Every watched relation's change table and its privileges (Ddl.Objects.changeObjects), then the watch hub (its
+  ||| floor, watch_poll and watch_gc, and its login: Ddl.Objects.hubObjects), before the write functions that append.
+  changes : List (DbObject ev)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| Every claim a principal holds: its NOT NULL domain and its reader and writer accessors (Ddl.Claims.claimAccessors),
   ||| after the types they cast to and before the policies and write functions that call them.
   claims : List (DbObject ev)
@@ -3682,6 +4139,7 @@ inCreationOrder : InstallationObjects ev -> List (DbObject ev)
 inCreationOrder o =
   o.roles ++ o.internals ++ o.helpers ++ map DbSchema o.schema.schemas ++ map DbDomain o.schema.domains
     ++ map sumDbObject o.schema.sums ++ map DbTable o.schema.tables ++ map DbForeignKey o.schema.foreignKeys ++ map DbIndex o.schema.indexes
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     ++ o.clocks ++ o.claims ++ o.authority ++ o.maintenance ++ o.reader ++ o.functions
@@ -3691,6 +4149,9 @@ inCreationOrder o =
 =======
     ++ o.clocks ++ o.changes ++ o.claims ++ o.authority ++ o.maintenance ++ o.reader ++ o.functions
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    ++ o.clocks ++ o.changes ++ o.claims ++ o.authority ++ o.maintenance ++ o.reader ++ o.functions
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Whether any read of the installation states a gate (its call runs the gate function).
 readGatesOf : LogicalSet -> ReadGates
@@ -3700,6 +4161,7 @@ readGatesOf ls = if any gated (logicalPrograms ls) then SomeReadGated else NoRea
     gated (ReadLogical r) = not (null r.readGates)
     gated (WriteLogical _) = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 objectsOf : (ls : LogicalSet) -> PolicyViews (SetRoster ls) -> DerivedPrivileges -> SchemaObjects -> CatalogRender (SetRoster ls)
@@ -3709,18 +4171,24 @@ objectsOf ls views privileges schema render installer advice released ps =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 objectsOf : (ls : LogicalSet) -> List (WatchProgram (schemaOf ls)) -> PolicyViews (SetRoster ls) -> DerivedPrivileges -> SchemaObjects -> CatalogRender (SetRoster ls)
          -> InstallerPrivilege -> AdviceMode -> List (ReleasedRead (SetRoster ls)) -> (ps : Parts)
          -> Outcome (InstallationObjects (installationEvidence ps.robust))
 objectsOf ls watches views privileges schema render installer advice released ps =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (authorityObjects render ps.roles views privileges) (\authority =>
   andThen (clockObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority advice) (\heads =>
   andThen (foundingObjects (schemaOf ls) render.sqlNames render authority) (\foundings =>
   let clocks = heads ++ foundings in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   andThen (claimAccessors (schemaOf ls) render.sqlNames ps.roles (readGatesOf ls)) (\claims =>
@@ -3733,6 +4201,8 @@ objectsOf ls watches views privileges schema render installer advice released ps
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (changeObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority watches) (\changeTables =>
   andThen (hubObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) watches advice) (\hub =>
   let changes = changeTables ++ hub in
@@ -3743,22 +4213,29 @@ objectsOf ls watches views privileges schema render installer advice released ps
   andThen (rankObjects ps.root advice schema.tables authority ps.functions ps.ranks) (\ranked =>
   let maintenance = maintained ++ ranked in
   Done (MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface (maintenance ++ ps.functions) (map DbTable schema.tables))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
           schema clocks changes claims authority maintenance (surface ++ tools) ps.functions)))))))))))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
           schema clocks changes claims authority (ps.rowTypes ++ maintenance) (surface ++ tools) ps.functions)))))))))))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+          schema clocks changes claims authority (ps.rowTypes ++ maintenance) (surface ++ tools) ps.functions)))))))))))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation
 ||| order, the write functions locking as the installation's robust lock plan orders (each object's lock proof is
 ||| that plan's). Indexed by the installation it was lowered from; only `lower` builds one.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| What a publisher's own lowering states of its derived publications for their importers: each one's planned read's
 ||| advice, and the advice at each prefix of its relation's declared key. Minted only from the publisher's planned
 ||| catalogue (publisherPlansOf), so an importer re-roots the plan its publisher made and never plans its publisher
@@ -3782,14 +4259,18 @@ record Publisher where
   installation : CheckedInstallation
   plans : PublisherPlans
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 record LoweredPrograms (0 i : CheckedInstallation) where
   constructor MkLoweredPrograms
   codebook : Codebook
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -3803,6 +4284,8 @@ record LoweredPrograms (0 i : CheckedInstallation) where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   catalogue : Catalogue
   robust : RobustPlan catalogue
   programs : List (ProgramSpec (installationEvidence robust))
@@ -3812,11 +4295,14 @@ record LoweredPrograms (0 i : CheckedInstallation) where
   endpoints : List LoginEndpoints
   ||| Each publication of a derived relation as its source view reads it (Ddl.Published).
   derivedSources : List DerivedSource
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| What its importers re-root of its derived publications' planned reads (PublisherPlans).
   published : PublisherPlans
 
@@ -3824,15 +4310,19 @@ record LoweredPrograms (0 i : CheckedInstallation) where
 export
 publisherOf : (i : CheckedInstallation) -> LoweredPrograms i -> Publisher
 publisherOf i lp = MkPublisher i lp.published
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Each publication of a derived relation as its source view reads it: its planned read's statement and what that reads.
 export
 loweredDerivedSources : LoweredPrograms i -> List DerivedSource
 loweredDerivedSources = (.derivedSources)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -3840,6 +4330,8 @@ loweredDerivedSources = (.derivedSources)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The codebook it lowered by: the previous one carried to this version, the one the next snapshot stores.
 export
@@ -3848,6 +4340,7 @@ loweredCodebook = (.codebook)
 
 ||| A lowering's programs.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -3861,6 +4354,9 @@ loweredPrograms : (lp : LoweredPrograms i) -> List (ProgramSpec (installationEvi
 =======
 loweredPrograms : (lp : LoweredPrograms i) -> List (ProgramSpec (installationEvidence lp.robust))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+loweredPrograms : (lp : LoweredPrograms i) -> List (ProgramSpec (installationEvidence lp.robust))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 loweredPrograms = (.programs)
 
 ||| A lowering's logins.
@@ -3868,6 +4364,7 @@ export
 loweredLogins : LoweredPrograms i -> List LoginSpec
 loweredLogins = (.logins)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -3876,11 +4373,14 @@ loweredLogins = (.logins)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A lowering's endpoints, by login.
 export
 loweredEndpoints : LoweredPrograms i -> List LoginEndpoints
 loweredEndpoints = (.endpoints)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -3888,6 +4388,8 @@ loweredEndpoints = (.endpoints)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The installation's closed contract members: every login's contract id, each once, in order (N-MIGRATE's one
 ||| installation contract is the digest of this set; a login's fence still checks its own member).
 export
@@ -3906,6 +4408,7 @@ loweredRobust = (.robust)
 
 ||| Every DDL object, in creation order.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -3947,20 +4450,26 @@ loweredObjects lp = inCreationOrder lp.objects
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 loweredObjects : (lp : LoweredPrograms i) -> List (DbObject (installationEvidence (loweredRobust lp)))
 loweredObjects lp = inCreationOrder lp.objects
 
 ||| What an installation of a request imports from: the request's import contracts (Check.Published) and the
 ||| installations lowered before it, each by its root and as its own lowering left it (Publisher), its publishers among
 ||| them. An installation lowered alone imports nothing.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record BundleImports where
   constructor MkBundleImports
   contracts : List ImportContract
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   members : List (RootName, CheckedInstallation)
@@ -3970,6 +4479,9 @@ record BundleImports where
 =======
   members : List (RootName, Publisher)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  members : List (RootName, Publisher)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| No import: an installation lowered alone.
 export
@@ -4000,6 +4512,7 @@ releasedReadsOf pc = map one (plannedDerivedReads pc)
             MkReleasedRead (releasedPrincipal rl) (releasedRelation rl) (attributes (derivedReadHead d)) e.gates e.statement
               (derivedReadColumns d)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 mutual
@@ -4091,6 +4604,8 @@ mutual
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Each import of the consumer `cs`, from the contracts whose consumer it is: each offered principal's barrier view, how
 ||| its publisher holds its rows (a table, sought by the publisher's index of the publication's declared key the
 ||| contract's binding is; or a derived relation, read by its publisher's planned publication read, whose advice the
@@ -4172,10 +4687,13 @@ planWith i imports k =
   andThen (planCatalogue (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads)) (\(pc ** seeks) =>
   k plans sp proofs spelling pc (loadSeeksOf loads seeks)))))))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
 ||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,
 ||| then its programs, objects and logins. The codebook is read once, before anything is spelled, so the plan's
@@ -4187,6 +4705,7 @@ export
 lower : InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
 lower installer advice i imports =
   let cb = installationCodebook i in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   planWith (S (length imports.members)) i imports (\plans, sp, proofs, spelling, pc, loads =>
@@ -4200,6 +4719,8 @@ lower installer advice i imports =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   planWith i imports (\plans, sp, proofs, spelling, pc, loads =>
   -- the installation's schema objects, once: its tables and domains, which a load's stages read, and its DDL
   andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp (plannedFills pc)) (\schema =>
@@ -4208,16 +4729,20 @@ lower installer advice i imports =
   andThen (loginSpecsOf (schemaOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) os.schema.domains ps.programs (roleAdmissionOf {rp = ps.robust} ps.programs)) (\logins =>
   andThen (derivedSourcesOf pc) (\derived =>
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived (publisherPlansOf pc))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     (loginEndpointsOf (installationLogical i) proofs ps.programs logins)))))))
 
 ||| The DDL of an installation, one statement per object, in its order.
 export
 installationDdl : List (DbObject ev) -> List String
 installationDdl os = map (++ ";") (concatMap (\o => map render (neToList (ddlSql o))) os)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -4225,3 +4750,5 @@ installationDdl os = map (++ ";") (concatMap (\o => map render (neToList (ddlSql
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

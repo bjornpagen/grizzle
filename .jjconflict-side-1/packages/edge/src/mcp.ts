@@ -1,3 +1,4 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -8,10 +9,13 @@ import {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import * as R from "@bjornpagen/grizzle-run"
 import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import {
 	isArray,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -19,6 +23,8 @@ import {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	isObject,
 	type Json,
 	type JsonNumber,
@@ -41,6 +47,7 @@ import {
 	formElicitation
 } from "#edge/confirm.ts"
 import { type CallError, RequestRefused, errorJson, statusOf } from "#edge/errors.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -55,6 +62,9 @@ import type { EndpointCall, McpSqlTool } from "#edge/generated.ts"
 =======
 import type { EndpointCall, McpSqlTool } from "#edge/generated.ts"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import type { EndpointCall, McpSqlTool } from "#edge/generated.ts"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { type ChallengeError, challenge, type ProtectedResource } from "#edge/oauth/resource.ts"
 import {
 	callEndpoint,
@@ -65,6 +75,7 @@ import {
 	type McpRoute,
 	prepareEndpoint
 } from "#edge/serve.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -72,6 +83,8 @@ import {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** An answer as data: its status, its headers and its JSON body, or none (a 202). */
 export interface Answer {
@@ -319,6 +332,7 @@ const headerMismatch = (request: Request, message: Message): string | undefined 
 
 const strings = (values: ReadonlyArray<string>): Json => jsonArray(values)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -340,6 +354,8 @@ const toolList = <S>(route: McpRoute<S>): Json =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * An SQL tool as `tools/list` lists it: its statements (at least one text), each a statement that returns rows, run
  * read-only as its login, its answer each statement's columns, its rows that fit its budget and how many it left out.
@@ -401,6 +417,7 @@ export type Runner<S> = <A, E>(
 
 /**
  * What one caller is admitted to at an MCP endpoint, decided once per request before its body is read, and the only
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * thing tools/list, tools/call, resources/list, resources/read and a confirmation read: the tools and SQL tools of
@@ -409,15 +426,20 @@ export type Runner<S> = <A, E>(
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * thing tools/list, tools/call, resources/list, resources/read and a confirmation read: of each part whose role's
  * claims the caller's payload decodes, the tools whose program, and the SQL tools whose audit, the caller's verdicts
  * admit (R.admittedAll: the gates evaluated on the database, under its clock, never on the host); the app resources an
  * admitted tool renders; the text resources of a part with an admitted tool. A tool outside it is answered as no tool at
  * all, so a confirmation is asked only of a caller its gates admit.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  */
 export interface Admitted<S> {
 	readonly tools: ReadonlyMap<string, DoorTool<S>>
@@ -425,6 +447,7 @@ export interface Admitted<S> {
 	readonly resources: ReadonlyMap<string, DoorResource<S>>
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 /** Whether a part's role's claims decode from a verified payload. */
@@ -468,6 +491,8 @@ export const admittedOf = <S>(
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** The parts whose role's claims a verified payload decodes, each with its authorized call. */
 const decoded = <S>(
 	door: McpRoute<S>,
@@ -536,10 +561,13 @@ export const admittedOf = <S>(
 				})
 			: { tools, sqlTools, resources }
 	})
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 const capabilities = (): JsonObject =>
 	jsonObject([
@@ -561,6 +589,7 @@ const supported = (): Json => strings([modernRevision, ...initializedRevisions])
 export const answerMcp = <S>(
 	route: McpRoute<S>,
 	payload: JsonObject,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -575,10 +604,13 @@ export const answerMcp = <S>(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	request: Request,
 	run: Runner<S | R.SqlToolDb>
 ): Effect.Effect<Answer> =>
 	Effect.gen(function* () {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		const admitted = yield* admittedOf(route, payload)
@@ -595,6 +627,11 @@ export const answerMcp = <S>(
 		const header = request.headers.get("mcp-protocol-version")
 		const body = yield* requestJson(request, route.maxRequestBytes)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		const admitted = yield* admittedOf(route, payload, run)
+		const header = request.headers.get("mcp-protocol-version")
+		const body = yield* requestJson(request, route.maxRequestBytes)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const message = messageOf(body)
 		if (message === undefined) {
 			return rpcError(
@@ -628,6 +665,7 @@ export const answerMcp = <S>(
 		if (message.kind === "notification") {
 			return { status: 202, headers: [], body: { kind: "none" } } satisfies Answer
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -640,20 +678,26 @@ export const answerMcp = <S>(
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		return yield* answerRequest(route, admitted, payload, era, message, run)
 	}).pipe(
 		Effect.catch((refused: RequestRefused | CallError) =>
 			refused.pipe(refusalAnswer(plain), Effect.succeed)
 		)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	)
 
 /** A JSON-RPC request's answer. */
 const answerRequest = <S>(
 	route: McpRoute<S>,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -666,12 +710,15 @@ const answerRequest = <S>(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	admitted: Admitted<S>,
 	payload: JsonObject,
 	era: Era,
 	message: Extract<Message, { readonly kind: "request" }>,
 	run: Runner<S | R.SqlToolDb>
 ): Effect.Effect<Answer> => {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -679,6 +726,8 @@ const answerRequest = <S>(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const to: Answering = { kind: "request", id: message.id }
 	/** A failure the client caused: 400 when stateless, the HTTP status speaking for it; 200 after initialize. */
 	const clientStatus = era === "stateless" ? 400 : 200
@@ -688,6 +737,7 @@ const answerRequest = <S>(
 			jsonObject(era === "stateless" ? [["resultType", "complete"], ...members] : members)
 		)
 	const serverInfo = jsonObject([
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -701,6 +751,9 @@ const answerRequest = <S>(
 =======
 		["name", `grizzle-${route.name}`],
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		["name", `grizzle-${route.name}`],
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		["version", "2"]
 	])
 	switch (message.method) {
@@ -712,6 +765,7 @@ const answerRequest = <S>(
 							["supportedVersions", strings([modernRevision])],
 							["capabilities", capabilities()],
 							["_meta", jsonObject([["io.modelcontextprotocol/serverInfo", serverInfo]])],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -725,6 +779,9 @@ const answerRequest = <S>(
 =======
 							["instructions", route.description]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+							["instructions", route.description]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						])
 			)
 		case "initialize": {
@@ -740,6 +797,7 @@ const answerRequest = <S>(
 					["protocolVersion", negotiated],
 					["capabilities", capabilities()],
 					["serverInfo", serverInfo],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -753,12 +811,16 @@ const answerRequest = <S>(
 =======
 					["instructions", route.description]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					["instructions", route.description]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				])
 			)
 		}
 		case "ping":
 			return Effect.succeed(complete([]))
 		case "tools/list":
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -772,12 +834,16 @@ const answerRequest = <S>(
 =======
 			return Effect.succeed(complete([["tools", toolList(admitted)]]))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			return Effect.succeed(complete([["tools", toolList(admitted)]]))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		case "resources/list":
 			return Effect.succeed(
 				complete([
 					[
 						"resources",
 						jsonArray(
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -791,12 +857,16 @@ const answerRequest = <S>(
 =======
 							Arr.map(Arr.fromIterable(admitted.resources.values()), (r) => r.resource.listing)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+							Arr.map(Arr.fromIterable(admitted.resources.values()), (r) => r.resource.listing)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						)
 					]
 				])
 			)
 		case "resources/read": {
 			const uri = message.params.members.get("uri")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -810,6 +880,9 @@ const answerRequest = <S>(
 =======
 			const resource = typeof uri === "string" ? admitted.resources.get(uri) : undefined
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			const resource = typeof uri === "string" ? admitted.resources.get(uri) : undefined
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			return Effect.succeed(
 				resource === undefined
 					? rpcError(
@@ -819,6 +892,7 @@ const answerRequest = <S>(
 							"no resource of the MCP endpoint is at that uri",
 							null
 						)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -832,10 +906,14 @@ const answerRequest = <S>(
 =======
 					: complete([["contents", resource.resource.contents]])
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					: complete([["contents", resource.resource.contents]])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			)
 		}
 		case "tools/call": {
 			const name = message.params.members.get("name")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -845,6 +923,8 @@ const answerRequest = <S>(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			const sql = typeof name === "string" ? admitted.sqlTools.get(name) : undefined
 			if (sql !== undefined) {
 				return callSqlTool(
@@ -856,6 +936,7 @@ const answerRequest = <S>(
 				)
 			}
 			const tool = typeof name === "string" ? admitted.tools.get(name) : undefined
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -863,6 +944,8 @@ const answerRequest = <S>(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			if (tool === undefined) {
 				return Effect.succeed(
 					rpcError(
@@ -875,6 +958,7 @@ const answerRequest = <S>(
 				)
 			}
 			const args = message.params.members.get("arguments") ?? jsonObject([])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -888,6 +972,9 @@ const answerRequest = <S>(
 =======
 			return callTool(tool, payload, era, message.params, args, to, message.id, complete, run)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			return callTool(tool, payload, era, message.params, args, to, message.id, complete, run)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		}
 		default:
 			return Effect.succeed(
@@ -961,6 +1048,7 @@ const formCapability = (): JsonObject =>
  * answer is -32602. Then the call runs, its output or error the tool's result.
  */
 const callTool = <S>(
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -974,12 +1062,16 @@ const callTool = <S>(
 =======
 	tool: DoorTool<S>,
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	tool: DoorTool<S>,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	payload: JsonObject,
 	era: Era,
 	params: JsonObject,
 	args: Json,
 	to: Answering,
 	id: Id,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1000,6 +1092,11 @@ const callTool = <S>(
 	run: Runner<S | R.SqlToolDb>
 ): Effect.Effect<Answer> => {
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	complete: (members: ReadonlyArray<readonly [string, Json]>) => Answer,
+	run: Runner<S | R.SqlToolDb>
+): Effect.Effect<Answer> => {
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	const confirm = tool.tool.confirm
 	const clientStatus = era === "stateless" ? 400 : 200
 	if (confirm.kind === "elicit" && (era !== "stateless" || !formElicitation(params))) {
@@ -1039,6 +1136,7 @@ const callTool = <S>(
 				]
 			])
 		)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1050,12 +1148,15 @@ const callTool = <S>(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	return prepareEndpoint(tool.tool.call, payload, Effect.succeed(args)).pipe(
 		Effect.flatMap((prepared): Effect.Effect<Answer, CallError | RequestRefused> => {
 			const ran = run(
 				Effect.map(prepared.run, (output) => complete(toolOutput(output))),
 				tool.part.slaMillis
 			)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1063,6 +1164,8 @@ const callTool = <S>(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			if (confirm.kind === "none") {
 				return ran
 			}
@@ -1102,6 +1205,7 @@ export const originAdmitted = (
 	const origin = request.headers.get("origin")
 	return origin === null || Arr.contains(authorizedParties, origin)
 }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1110,6 +1214,8 @@ export const originAdmitted = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** A call's statements: `arguments.statements`, at least one, each a text; or none, when the arguments are other. */
 const statementsOf = (args: Json): Arr.NonEmptyReadonlyArray<string> | undefined => {
@@ -1210,6 +1316,7 @@ const callSqlTool = <S>(
 		Effect.catch((error) => Effect.succeed(complete(toolError(error.message, errorJson(error)))))
 	)
 }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1217,3 +1324,5 @@ const callSqlTool = <S>(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

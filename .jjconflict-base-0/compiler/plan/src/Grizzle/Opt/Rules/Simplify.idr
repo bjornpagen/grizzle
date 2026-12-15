@@ -3,6 +3,7 @@
 ||| equality pass merged, lower/optimize/simplify at 79640e5b). Each rule is a total function from a term to its
 ||| `Contract`, the one authority for its result (`Opt.Rules.Contraction`).
 |||
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -24,6 +25,11 @@
 ||| a let a term reads, or a limit that may be negative may raise, and dropping its evaluation would drop the error (the
 ||| header of `Opt.Rewrite`). Such a rule declines where the grade is `MayRaise`.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| Discarding: a rule that drops a subterm's evaluation holds the proof that it is total (`Opt.Rewrite.RaiseSafe`): a declared call,
+||| a let a term reads, or a limit that may be negative may raise, and dropping its evaluation would drop the error (the
+||| header of `Opt.Rewrite`). Such a rule declines where the grade is `MayRaise`.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 |||
 ||| The empty relation of a heading has one form, `emptyOf`: a region over one constant atom of no row, no
 ||| selection, the identity head. Every rule that yields emptiness yields that form, and `isEmpty` recognises any
@@ -36,6 +42,7 @@ module Grizzle.Opt.Rules.Simplify
 
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -51,6 +58,10 @@ import Control.Relation
 import Data.Nat
 import Control.Relation
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Data.Nat
+import Control.Relation
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Types
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
@@ -60,6 +71,7 @@ import Grizzle.Opt.Rewrite
 %default total
 
 --------------------------------------------------------------------------------------------------------------------
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -180,11 +192,14 @@ atomEmpty : Atom renv cenv h -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The empty relation
 
 
 ||| Whether an atom holds no row: a constant atom of no row.
 atomEmpty : Atom {r} renv cenv h -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -192,10 +207,13 @@ atomEmpty : Atom {r} renv cenv h -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 atomEmpty (AtomValues _ []) = True
 atomEmpty _                 = False
 
 ||| Whether some atom of a region holds no row.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -207,10 +225,13 @@ atomsHaveEmpty (AtomsSnoc rest a) = atomEmpty a || atomsHaveEmpty rest
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 atomsHaveEmpty : Atoms {r} renv cenv out -> Bool
 atomsHaveEmpty AtomsNil           = False
 atomsHaveEmpty (AtomsSnoc rest a) = atomEmpty a || atomsHaveEmpty rest
 atomsHaveEmpty (AtomsBuiltin rest _ hd) = atomsHaveEmpty rest
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -218,10 +239,13 @@ atomsHaveEmpty (AtomsBuiltin rest _ hd) = atomsHaveEmpty rest
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Whether a term is empty by its form: a region with an atom of no row. (A region's rows are a subset of the
 ||| product of its atoms, so one empty atom empties it.)
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -235,12 +259,16 @@ isEmpty : Rel {r} renv cenv h -> Bool
 =======
 isEmpty : Rel {r} renv cenv h -> Bool
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+isEmpty : Rel {r} renv cenv h -> Bool
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isEmpty (Join _ atoms _ _ _ _) = atomsHaveEmpty atoms
 isEmpty _                      = False
 
 ||| Whether a region is already the one empty form, so the emptiness rules leave it alone: one atom of no row, no
 ||| selection, and no correlation row read (a head reading one would keep a stale correlation in the mask, which blocks
 ||| decorrelating the dependent join above it).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -257,6 +285,8 @@ toEmpty q = if mayRaise q then NoRedex else case headingOfRel q of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isEmptyForm : Rel {r} renv cenv h -> Bool
 isEmptyForm (Join _ (AtomsSnoc AtomsNil (AtomValues _ [])) [] _ _ m) = maskIsEmpty m.mask
 isEmptyForm _                                                       = False
@@ -296,6 +326,7 @@ export
 filterKept : (a -> Bool) -> (xs : List a) -> Filtered xs
 filterKept _ [] = NoneDropped
 filterKept keep (x :: xs) = if keep x then keepHead x (filterKept keep xs) else dropHead (filterKept keep xs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -303,10 +334,13 @@ filterKept keep (x :: xs) = if keep x then keepHead x (filterKept keep xs) else 
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 --------------------------------------------------------------------------------------------------------------------
 -- Selection
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -320,10 +354,14 @@ isConst : Bool -> Expr {r} ctx TyBool -> Bool
 =======
 isConst : Bool -> Expr {r} ctx TyBool -> Bool
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+isConst : Bool -> Expr {r} ctx TyBool -> Bool
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isConst b e = case exprConst e of
   Found v => v == b
   Missing => False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| SelectTrue: a region's selection without its conjuncts that are the literal true. Measure: one conjunct fewer at
@@ -344,6 +382,8 @@ selectTrue (Join hd atoms sel p sb _) = case filterKept (not . isConst True) sel
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Whether row `n` of a region's row context is an atom whose every column is never NULL: a table's row (every column
 ||| NOT NULL, Ddl's one column form), a rows parameter's (its prologue refuses a NULL element, 22023) or the rows a write
 ||| added (a table's), or a VALUES row (literals; no literal is NULL). A let, a derived relation, a call, a set-returning
@@ -384,16 +424,20 @@ selectTrue (Join hd atoms sel p sb _) = case filterKept (not . holdsAlways atoms
   NoneDropped   => NoRedex
   SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsAlwaysTrue
                         (SameRows Refl) (SameKeys Refl) (SameLinks Refl)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 selectTrue _ = NoRedex
 
 ||| SelectFalse: a region one of whose conjuncts is the literal false holds no row. It drops the region's other
 ||| evaluations: its scalars are total (assumed), and it declines where an atom may call (`toEmpty`). Measure: the
 ||| region's atoms and conjuncts become the empty form's one atom and none.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -407,12 +451,16 @@ selectFalse : (q : Rel {r} renv cenv h) -> Contract SelectFalse q
 =======
 selectFalse : (q : Rel {r} renv cenv h) -> Contract SelectFalse q
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+selectFalse : (q : Rel {r} renv cenv h) -> Contract SelectFalse q
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 selectFalse (Join hd atoms sel p sb m) =
   if any (isConst False) sel then toEmpty (Join hd atoms sel p sb m) else NoRedex
 selectFalse _ = NoRedex
 
 ||| The conjuncts with each value kept once, first occurrence first, by the one interner of the one equality
 ||| (`Logical.Expr.ExprValues`: two terms get one token exactly when `exprEq`): O(n log n) for n conjuncts.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -436,6 +484,8 @@ selectDuplicate (Join hd atoms sel p sb _) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 dedupe : (cs : List (Expr {r} ctx TyBool)) -> Filtered cs
 dedupe = go emptyValues emptyMap
   where
@@ -452,6 +502,7 @@ selectDuplicate (Join hd atoms sel p sb _) = case dedupe sel of
   NoneDropped   => NoRedex
   SomeDropped kept _ => Contractum (mkJoin hd atoms kept p sb) DropsDuplicate
                         (SameRows Refl) (SameKeys Refl) (SameLinks Refl)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -459,6 +510,8 @@ selectDuplicate (Join hd atoms sel p sb _) = case dedupe sel of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 selectDuplicate _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
@@ -467,6 +520,7 @@ selectDuplicate _ = NoRedex
 ||| EmptyRegion: a region with an atom of no row, not yet in the empty form, is the empty form, where no other atom may
 ||| call. Measure: at least one atom or conjunct fewer (a region in the empty form is left alone).
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -500,6 +554,8 @@ hasConstantRow (AtomsSnoc rest _)               = hasConstantRow rest
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 emptyRegion : (q : Rel {r} renv cenv h) -> Contract EmptyRegion q
 emptyRegion q =
   if isEmpty q && not (isEmptyForm q) then toEmpty q else NoRedex
@@ -529,6 +585,7 @@ detachConstants (AtomsSnoc rest a) = case a of
 detachConstants (AtomsBuiltin rest b hd) = case detachConstants rest of
   NoConstantRow          => NoConstantRow
   DetachedSome o atoms s => DetachedSome _ (AtomsBuiltin atoms (substBuiltin s b) hd) (SubstKeep s)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -536,11 +593,14 @@ detachConstants (AtomsBuiltin rest b hd) = case detachConstants rest of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| ConstantRow: a one-row constant atom of a region is that row: every binding of the region takes it, so the region
 ||| without the atom, reading its columns as the row's literals, has the same bindings one for one (bags kept). Measure:
 ||| at least one atom fewer.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -593,6 +653,8 @@ emptyArm (FacetUnion a b rest m) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 constantRow : (q : Rel {r} renv cenv h) -> Contract ConstantRow q
 constantRow (Join hd atoms sel p sb _) = case detachConstants atoms of
   NoConstantRow             => NoRedex
@@ -647,6 +709,7 @@ emptyArm (FacetUnion a b rest m) = case dropEmptyArms (a :: b :: rest) of
     AsSet x' isSet => linked x' (DropsTotalArms d) (SameRows isSet) (SetKeeps isSet Refl)
     RemainsBag => NoRedex
   ArmsDropped (x :: y :: z) d => linked (mkFacetUnion x y z) (DropsTotalArms d) (SameRows Refl) (SameKeys Refl)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -654,6 +717,8 @@ emptyArm (FacetUnion a b rest m) = case dropEmptyArms (a :: b :: rest) of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 emptyArm _ = NoRedex
 
 ||| EmptyDependentJoin: over an empty left side every dependent join is empty; over an empty right side an inner join,
@@ -661,6 +726,7 @@ emptyArm _ = NoRedex
 ||| goes may not raise (`toEmpty` for an emptied join; the right side for an antijoin). Measure: the join and a side
 ||| go.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -674,12 +740,16 @@ emptyDependentJoin : (q : Rel {r} renv cenv h) -> Contract EmptyDependentJoin q
 =======
 emptyDependentJoin : (q : Rel {r} renv cenv h) -> Contract EmptyDependentJoin q
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+emptyDependentJoin : (q : Rel {r} renv cenv h) -> Contract EmptyDependentJoin q
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 emptyDependentJoin (DJoin k left right out m) =
   if isEmpty left then toEmpty (DJoin k left right out m)
   else if not (isEmpty right) then NoRedex
   else case out of
     SemiOut      => toEmpty (DJoin k left right out m)
     InnerOut _ _ => toEmpty (DJoin k left right out m)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -697,6 +767,8 @@ hasKey (GroupAgg _ _ gs)  = hasKey gs
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- a mark keeps each left row: an empty right side marks it false
     MarkOut _ _  => NoRedex
     AntiOut      => case graded (relGrade right) of
@@ -724,6 +796,7 @@ groupingKeys (GroupKey e rest) = case groupingKeys rest of
   NoGroupKeys                    => HasGroupKeys (MkNonEmpty (MkGroupKeyTerm e) [])
   HasGroupKeys (MkNonEmpty k ks) => HasGroupKeys (MkNonEmpty (MkGroupKeyTerm e) (k :: ks))
 groupingKeys (GroupAgg _ _ _ rest) = groupingKeys rest
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -731,10 +804,13 @@ groupingKeys (GroupAgg _ _ _ rest) = groupingKeys rest
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| EmptyInput: an aggregation with a grouping term over an empty input has no group, and an order and limit over an
 ||| empty input keeps no row. Measure: the node and its input become the empty form.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -748,12 +824,15 @@ emptyInput (OrderLimit md input o lim m) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 emptyInput : (q : Rel {r} renv cenv h) -> Contract EmptyInput q
 emptyInput (GroupBy hd input g m) = case groupingKeys g of
   NoGroupKeys    => NoRedex
   HasGroupKeys _ => if isEmpty input then toEmpty (GroupBy hd input g m) else NoRedex
 emptyInput (OrderLimit input spec om) =
   if isEmpty input then toEmpty (OrderLimit input spec om) else NoRedex
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -761,11 +840,14 @@ emptyInput (OrderLimit input spec om) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 emptyInput _ = NoRedex
 
 ||| EmptyBinding: a let bound to the empty relation, which may not raise: every read of it is an atom of no row
 ||| (`replaceLetAtom`), which `EmptyRegion` then empties. Measure: the let and its bound term go.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -779,12 +861,15 @@ emptyBinding (Let (Join l atoms sel p sb m) body _) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 emptyBinding : (q : Rel {r} renv cenv h) -> Contract EmptyBinding q
 emptyBinding (Let (Join l atoms sel p sb m) body _) =
   if not (isEmpty (Join l atoms sel p sb m)) then NoRedex
   else case graded (relGrade (Join l atoms sel p sb m)) of
     IsTotal isTot => entailing (replaceLetAtom body (ClosedValues l [])) (EmptyBoundTotal isTot) (SameRows replaceLetAtomRows)
     MayRaises     => NoRedex
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -792,11 +877,14 @@ emptyBinding (Let (Join l atoms sel p sb m) body _) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 emptyBinding _ = NoRedex
 
 --------------------------------------------------------------------------------------------------------------------
 -- Lets
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -812,6 +900,8 @@ letDead (Let bound body _) = if mayRaise bound then NoRedex else case dropLet bo
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| LetDead: a let its body never reads, whose bound term is total, is its body (`dropLet` moves the body out of the
 ||| binding's environment). Measure: the let and its bound term go.
 export
@@ -824,6 +914,7 @@ letDead (Let bound body m) = case graded (relGrade bound) of
            -> Contract LetDead (Let bound body m)
     dropped isTot (Dropped b) eq = entailing b (DeadBoundTotal isTot) (SameRows (dropLetRows eq))
     dropped _     ReadsLet    _  = NoRedex
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -831,4 +922,6 @@ letDead (Let bound body m) = case graded (relGrade bound) of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 letDead _ = NoRedex

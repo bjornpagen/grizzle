@@ -7,6 +7,7 @@
 ||| `Grizzle.Refusal.Format`'s, shared by the engine and the Idris API. Codes are `GZ` and four digits, banded by area:
 ||| GZ00xx the engine's limits and its readers (`Grizzle.Json`), GZ01xx declarations and names, GZ02xx attributes and
 ||| types, GZ03xx keys and indexes, GZ04xx constraints, GZ05xx queries, GZ06xx writes, GZ07xx access, GZ08xx endpoints
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -23,10 +24,15 @@
 ||| and flows, GZ10xx migrations, GZ11xx reads across installations, GZ12xx the crossing of a v1 installation into Next; GZ09xx are the command line's alone
 ||| (`outsideCliBand`). GZ0101 to GZ0104 are the TypeScript writer's too, for the same refusals.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| and flows, GZ10xx migrations, GZ11xx reads across installations, GZ12xx the crossing of a v1 installation into Next; GZ09xx are the command line's alone
+||| (`outsideCliBand`). GZ0101 to GZ0104 are the TypeScript writer's too, for the same refusals.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 module Grizzle.Refusal
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -35,6 +41,8 @@ import Grizzle.Types
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.UserName
 import Grizzle.PgAxiom
 import Grizzle.TypeSpelling
@@ -42,6 +50,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Located
 import Grizzle.Encoding.Sha256
 import public Grizzle.Ice
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -49,6 +58,8 @@ import public Grizzle.Ice
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -58,6 +69,7 @@ data Nearest : Type where
   NearestName : String -> Nearest
   NoNearest : Nearest
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -71,6 +83,8 @@ data AttributePart : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The class of name a migration's authorization names: a relation, or an attribute of one.
 public export
 data TargetClass = ClassRelation | ClassAttribute
@@ -143,6 +157,7 @@ data AuthMalformed : Type where
   FillOfRelation : MigrationTarget ClassRelation -> AuthMalformed
   ||| A fill whose text holds NUL, which no text attribute stores.
   FillHoldsNul : MigrationTarget ClassAttribute -> AuthMalformed
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -150,6 +165,8 @@ data AuthMalformed : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Why a pattern is refused: ECMAScript (flag u) itself refuses it, or it is valid ECMAScript outside the regular
 ||| subset PostgreSQL's ARE shares.
@@ -182,6 +199,7 @@ data PatternReason : Type where
   WordBoundary : PatternReason
   NulCharacter : PatternReason
   LoneSurrogate : PatternReason
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -194,10 +212,13 @@ data PatternReason : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Where and why a pattern is refused: the construct as the author wrote it, by its first code point's offset and
 ||| its length in code points (Refusal.Format quotes it from the pattern's own source, so it is never respelled), and
 ||| the reason.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -205,10 +226,13 @@ data PatternReason : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record PatternFault where
   constructor MkPatternFault
   offset : Nat
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -222,6 +246,9 @@ record PatternFault where
 =======
   span : Nat
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  span : Nat
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   reason : PatternReason
 
 ||| Which row image of an update a policy's condition reads.
@@ -264,6 +291,7 @@ data ConflictSelectReason : Type where
   SelectDisclosed : ConflictSelectReason
   SelectOutsideLockGroup : ConflictSelectReason
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -289,12 +317,15 @@ data RowForeign : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| How a case's arms fail to be its sum's arms each once: an arm the sum has not, an arm named twice, or the sum's arms
 ||| no arm names.
 public export
 data CaseArmFault = UnknownArm String | RepeatedArm String | MissingArms (NonEmpty String)
 
 ||| Why an update program's expected conflict is no arm it can answer: the constraint is named by two entries; it is
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| no key or inclusion (a tuple check, a sequence, a fold, a proved or dense constraint is a refusal or holds by
@@ -309,6 +340,11 @@ data CaseArmFault = UnknownArm String | RepeatedArm String | MissingArms (NonEmp
 ||| its arm; an inclusion, an overlap key, a tuple check or any law stays its own refusal); no change of the program
 ||| writes where it can be met; or its arm also
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| no unique key (an expected conflict is a key's unique violation, 23505, which rolls the call back whole and answers
+||| its arm; an inclusion, an overlap key, a tuple check or any law stays its own refusal); no change of the program
+||| writes where it can be met; or its arm also
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| answers another constraint one change can meet beside it, so the arm would not say which was met.
 public export
 data ExpectedFault : Type where
@@ -337,11 +373,15 @@ data OutcomeFault : Type where
   ||| The arm is named `committed`, the tag of a call that commits stating no outcome arm.
   ArmNamedCommitted : OutcomeFault
   ||| A field of the arm is named as a read-back is: a call ending in the arm answers both, side by side.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   ArmFieldIsReadBack : (field : IdentName) -> OutcomeFault
 =======
   ArmFieldIsReadBack : (field : UserName) -> OutcomeFault
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ArmFieldIsReadBack : (field : UserName) -> OutcomeFault
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Why a program's lookup in a constant relation is refused: the relation it names is no constant (a derived relation
 ||| of a values body), its key is stated by another count of terms than the constant's key has attributes, or (for
@@ -502,12 +542,15 @@ data FamilyRule : Type where
   FoldStartNotIdentity : (attribute : Name) -> FamilyRule
   ||| A fold over a counted family names a running (before, after) pair: its members have no order to run in.
   FoldRunningOverCounted : FamilyRule
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A dense sequence its caller writes over an attribute that is neither a natural nor a refinement over natural written
   ||| by its caller.
   DenseSequenceMiswritten : (attribute : Name) -> FamilyRule
@@ -522,10 +565,13 @@ data FamilyRule : Type where
   ||| A hierarchy whose start, parent or position is no natural its caller writes, or whose count is no natural
   ||| accumulated from 0.
   HierarchySlotsMiswritten : FamilyRule
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Why a program of a role is refused by the access proofs.
 public export
@@ -538,6 +584,7 @@ data AccessReason : Type where
   ||| A write whose row image leaves the policy.
   ImageOutside : (relation : QualName) -> (image : WriteImage) -> (missingConditions : NonEmpty String) -> AccessReason
   AttributesOutside : (relation : QualName) -> (write : AttributeWrite) -> (attributes : NonEmpty String) -> AccessReason
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -549,12 +596,15 @@ data AccessReason : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A constraint whose refusal discloses a row's existence the role may not read. The fixes: a key leading with a
   ||| claim-bound attribute, an explicit SHA-256 digest over a claim, or declaring the disclosure.
   ExistenceChannel : (constraint : DeclPath) -> (relation : QualName) -> AccessReason
   ConflictSelectUnsafe : (constraint : DeclPath) -> (reason : ConflictSelectReason) -> AccessReason
   ||| An MCP endpoint whose apps may call only reads, with an app-callable tool whose program writes.
   AppToolWrites : (tool : DeclPath) -> AccessReason
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -577,6 +627,11 @@ data AccessReason : Type where
   ||| only from the claim (directly, or through the scope's mapping), so no caller states another subject's value.
   ParameterOfScope : (refinement : QualName) -> (param : Name) -> AccessReason
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| A program served under a scope with a parameter reaching the scope's refinement: the scoped attribute is pinned
+  ||| only from the claim (directly, or through the scope's mapping), so no caller states another subject's value.
+  ParameterOfScope : (refinement : QualName) -> (param : Name) -> AccessReason
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| How a route's path fails its program's parameters: a segment naming no parameter of the program, or a rows
 ||| parameter (which a body carries); a parameter bound twice; a GET leaving a parameter unbound (a GET has no body).
@@ -663,6 +718,7 @@ data PolicyFault : Type where
   ScopeTypeMismatch : (refinement : QualName) -> (by : ScopeValue) -> PolicyFault
   ||| An opened layer whose relation holds an attribute of one of the principal's scope refinements.
   OpenBesideScope : (layer : SchemaName) -> (refinement : QualName) -> PolicyFault
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -670,6 +726,8 @@ data PolicyFault : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Why a literal is invalid: an integer outside the safe range [-(2^53 - 1), 2^53 - 1], or a text that is not the
 ||| description's decimal spelling.
@@ -677,6 +735,7 @@ public export
 data LiteralFault : Type where
   IntegerOutsideSafeRange : Integer -> LiteralFault
   NotADecimal : String -> LiteralFault
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -718,6 +777,8 @@ data Reserved : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| An integer that must be at least 1 (a row bound, a count) and is not.
   NotPositive : Integer -> LiteralFault
 
@@ -978,19 +1039,25 @@ data Unimplemented : Type where
   OwnRowsOutsideRecursion : Unimplemented
   ScalarFunctionAsRows : (function : Name) -> Unimplemented
   DenseSequenceOverDerivedOrImported : Unimplemented
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A hierarchy over a relation other than an insert-only base relation (a mutable, derived or imported one).
   HierarchyOverOtherThanInsertOnly : Unimplemented
   ||| A hierarchy owning its positions (`g.positionWritten`): only one its caller writes.
   HierarchyPositionWritten : Unimplemented
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   DenialConstraintDeclared : Unimplemented
   ConstraintOtherThanKeyOrInclusion : Unimplemented
   SetWiseOverlapTerm : Unimplemented
@@ -1017,6 +1084,7 @@ data Unimplemented : Type where
   KeyOverVector : Unimplemented
   KeyOverUnboundedBytea : Unimplemented
   KeyOverSearchDocument : Unimplemented
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   KeyOverSum : Unimplemented
@@ -1024,6 +1092,8 @@ data Unimplemented : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   KeyOverSet : Unimplemented
   KeyOverUnfixedRange : Unimplemented
   ||| An inferred head attribute over a body other than rules of relation atoms (a recursive rule, values, a nested
@@ -1128,20 +1198,26 @@ data Unimplemented : Type where
   PlanChildReadsAncestor : Unimplemented
   PlanPagedRead : Unimplemented
   PlanBidirectionalPage : Unimplemented
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   PlanPositionedPage : Unimplemented
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A positioned page over a base relation a write program changes: its rank index's upkeep in the write function is
   ||| not lowered yet (a stored relation's maintenance keeps it, by its row hook), and a rank its writes do not keep would
   ||| place rows wrongly.
   PositionedPageOverWrites : Unimplemented
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   PageOfAtMostOneRow : Unimplemented
   PageOrderOfNoColumn : Unimplemented
   PageOrderAcrossRelations : Unimplemented
@@ -1169,6 +1245,7 @@ data Unimplemented : Type where
   ||| A derived relation's arrivals no one match region (under its existence tests) holds: a grouping, an order, a
   ||| lateral join.
   ProbeUnfusedDerivedArrivals : Unimplemented
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| A derived parent whose definition, bound by an arrival, is no union of arms each one relation's rows.
@@ -1176,16 +1253,21 @@ data Unimplemented : Type where
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A derived parent an arm of whose definition, bound by an arrival, has an order and limit, a recursion, a lateral join
   ||| or an aggregation not over one match region on the path to a paired column.
   ProbeJoinedDerivedParent : Unimplemented
   ||| A derived parent an aggregating arm of whose definition the probe binds by only part of its group key, naming the
   ||| group key columns no pair binds: the probe would read every group of the bound part, not one keyed group.
   ProbeGroupKeyUnbound : (relation : QualName) -> (unbound : NonEmpty AttrName) -> Unimplemented
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ProbeDerivedRowsOtherwise : Unimplemented
   ||| A tuple constraint over a derived relation whose rows a write makes arrive otherwise than by an insert into a
   ||| relation its definition reads positively: an update, a deletion under an antijoin, a change below an aggregation.
@@ -1211,6 +1293,7 @@ data Unimplemented : Type where
   SequenceDrawingPositions : Unimplemented
   ||| A put into a sequence's members.
   PutIntoSequenceMembers : Unimplemented
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   ||| A put into a relation holding a unique index beside its primary key: its ON CONFLICT names its key alone, so a row
   ||| meeting the other index would escape the write unnamed.
@@ -1220,6 +1303,8 @@ data Unimplemented : Type where
   UpdateBesideUniqueIndex : Unimplemented
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A removal of a sequence's member (its positions would leave a gap).
   RemovingSequenceMember : Unimplemented
   ||| A removal or an update of a member of a family a fold over reads a value of.
@@ -1253,6 +1338,7 @@ data Unimplemented : Type where
   ||| A COPY of a relation input's column whose value is no scalar (a sum, a composite, an array), by its kind and column.
   CopiedNonScalar : (kind : NonScalarWire) -> (column : String) -> Unimplemented
   FirstWriterWinsReadBack : Unimplemented
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   FoundingKeyUnbound : Unimplemented
@@ -1260,6 +1346,8 @@ data Unimplemented : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A read-back column whose SQL type is an array: a write function answers each read-back column as an array of its
   ||| values, and PostgreSQL holds no array of arrays.
   ArrayColumnReadBack : Unimplemented
@@ -1291,6 +1379,7 @@ data Unimplemented : Type where
   StatementOutsideTransaction : (why : UnsafeStatement) -> Unimplemented
   -- den flows
   DenSeatFieldUnheld : (root : Name) -> (field : Name) -> Unimplemented
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   DenIdleAtAdmission : (root : Name) -> Unimplemented
@@ -1298,6 +1387,8 @@ data Unimplemented : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   DenRetryOnce : (kind : Name) -> Unimplemented
   DenWaitsOnce : (kind : Name) -> Unimplemented
   DenReadOfNonUnion : (task : Name) -> (query : Name) -> Unimplemented
@@ -1312,7 +1403,10 @@ data Unimplemented : Type where
   DenGivenTaggedField : (root : Name) -> (field : Name) -> Unimplemented
   DenSequenceBinding : (kind : Name) -> (field : Name) -> Unimplemented
   DenInputTaggedField : (kind : Name) -> (field : Name) -> Unimplemented
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
   DenCommitThroughLoad : (kind : Name) -> (program : Name) -> Unimplemented
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   DenCommitStrata : (kind : Name) -> (program : Name) -> Unimplemented
   DenCommitParameterOfEnd : (kind : Name) -> (program : Name) -> (parameter : Name) -> Unimplemented
   DenCommitChangeReadsNoParameter : (kind : Name) -> (program : Name) -> (relation : Name) -> (parameter : Name) -> Unimplemented
@@ -1331,11 +1425,14 @@ data BesideFault : Type where
 
 ||| Why a query read as an atom of another rule (a bound query) is refused, at that atom's source: it must be a union
 ||| of rules over what the reader can bind (unfolded into a reader of terms, bound as a set where either aggregates).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Why a positioned page (a page addressed by its position, Plan.Catalogue) cannot be read in O(log n + k): a rank
 ||| index (Sql.Rank) counts one relation's rows in one order within the values its read binds by equality, so a position
 ||| is found by its counts only where the read is exactly that.
@@ -1351,10 +1448,13 @@ data PositionedFault : Type where
   ||| The read's order is not one direction of columns of its relation (two directions, a computed key).
   PositionedOrderOffRelation : PositionedFault
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 data BoundQueryFault : Type where
   ||| The bound query is a relation expression other than a union of rules or an order or take of one (a nesting, a
@@ -1455,6 +1555,7 @@ data Reserved : Type where
 ||| target, a side of an integrity constraint.
 public export
 data ImportUse = WrittenTo | Constrained
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1462,6 +1563,8 @@ data ImportUse = WrittenTo | Constrained
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The precondition a partial operation needs of an operand: what nothing in a read proved.
 public export
@@ -1477,6 +1580,7 @@ data PartialPrecondition : Type where
   ||| A value within the target's bounds, each as its literal (a narrowing cast).
   Within : (low : String) -> (high : String) -> PartialPrecondition
   ||| A text of the target's lexical form (a cast from text).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1515,6 +1619,8 @@ data AggregateKind = AggregateCount | AggregateSum | AggregateMean | AggregateMi
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   LexicalForm : (target : TypeSpelling) -> PartialPrecondition
 
 ||| A hard limit of PostgreSQL's a lowered statement can pass.
@@ -1580,6 +1686,7 @@ data CardinalityFault : Type where
   ||| The read's equalities contradict each other: it answers no row.
   NoRowEver : CardinalityFault
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1587,10 +1694,13 @@ data CardinalityFault : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 data RefusalKind : Type where
   -- GZ00xx: the engine's own limits
   ||| A construct this engine does not implement yet, refused at its node: never compiled to an unproved claim.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1605,12 +1715,15 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   NotImplemented : (construct : Unimplemented) -> RefusalKind
   -- GZ01xx: declarations and names
   ||| Nothing given where at least one is needed: an empty name, a key, heading or tool list with no member.
   NothingGiven : (what : EmptySubject) -> RefusalKind
   ||| A literal the schema description cannot hold.
   InvalidLiteral : (what : LiteralSite) -> (fault : LiteralFault) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1618,10 +1731,13 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A name no declaration of the kind declares.
   UnknownDeclaration : (kind : DeclKind) -> (name : String) -> (nearest : Nearest) -> RefusalKind
   ||| A name PostgreSQL cannot hold as an identifier: past NAMEDATALEN - 1 bytes.
   NameTooLong : (name : String) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1645,11 +1761,14 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A partial operation whose precondition nothing in the read proves.
   PartialOperation : (operation : String) -> (precondition : PartialPrecondition) -> RefusalKind
   ||| A name PostgreSQL reserves: a system column's, which no attribute may take. The engine never overwrites or
   ||| renames the author's declaration.
   ReservedName : (reserved : Reserved) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1672,12 +1791,17 @@ data RefusalKind : Type where
   PolicyTwice : (principal : QualName) -> (cover : PolicyCover) -> (covered : UserName) -> (first : SchemaName) -> RefusalKind
 >>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/core/src/Grizzle/Refusal.idr
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| An attribute the relation does not hold.
   UnknownAttribute : (relation : QualName) -> (attribute : String) -> (nearest : Nearest) -> RefusalKind
   ||| A name declared twice in one namespace; the refusal stands at the later declaration, and names the schema
   ||| layer of the first.
   DeclaredTwice : (kind : DeclKind) -> (name : QualName) -> (first : SchemaName) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| Two declarations of different kinds in one layer that would print one PostgreSQL type (a relation's row type, a
   ||| refinement's or an enumeration's domain, a sum's type): refused at the later, naming the kind of the first.
   TypeNameShared : (name : QualName) -> (first : DeclKind) -> (second : DeclKind) -> RefusalKind
@@ -1688,6 +1812,7 @@ data RefusalKind : Type where
   AccumulatorOwnership : (relation : QualName) -> (attribute : Name) -> (fault : AccumulatorFault) -> RefusalKind
   ||| A sequence or fold its family, sides or accumulators do not admit (FamilyRule): refused at its rule.
   FamilyRefused : (constraint : QualName) -> (rule : FamilyRule) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1695,10 +1820,13 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A schema layer extending a layer the description does not hold.
   UnknownBaseLayer : (base : String) -> RefusalKind
   ||| A layer the installation lists that its root does not reach through bases.
   UnreachableLayer : (layer : String) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1707,6 +1835,8 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A declared name outside the one naming rule, refused at its declaration.
   -- GZ11xx: reads across installations
   ||| A read of another installation's relation it does not publish: no installation reads another's private relation.
@@ -1741,6 +1871,7 @@ data RefusalKind : Type where
   ||| A name grizzle derives from a declaration's (its parts joined by `__`) past PostgreSQL's 63 bytes, refused at the
   ||| declaration: never truncated.
   DerivedNameTooLong : (declaration : String) -> (derived : String) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1748,12 +1879,15 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| Schema layers extending each other in a cycle, from the refused one back to it.
   LayerCycle : (cycle : NonEmpty SchemaName) -> RefusalKind
   -- GZ02xx: attributes and types
   DuplicateAttribute : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| An attribute a write gives that the caller does not write (computed, stamped, maintained or a position).
   AttributeNotCallerWritten : (relation : QualName) -> (attribute : String) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1768,10 +1902,13 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| An update or delete of an insert-only or derived relation.
   RelationNotMutable : (relation : QualName) -> RefusalKind
   ||| An expression of one type where another is required.
   TypeMismatch : (expected : TypeSpelling) -> (found : TypeSpelling) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1779,12 +1916,15 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A literal its refinement type's predicate or patterns refuse.
   LiteralOutsideRefinement : (refinement : QualName) -> (literal : String) -> RefusalKind
   ||| A literal text that is not in Unicode Normalization Form C (refused, never normalized).
   LiteralNotNfc : (literal : String) -> RefusalKind
   ||| A pattern outside grizzle's regular-expression grammar (the subset ECMAScript and PostgreSQL share).
   PatternRefused : (pattern : String) -> (fault : PatternFault) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1800,6 +1940,8 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| An attribute written as the transaction time whose declared type is no timestamp.
   TransactionTimeNotTimestamp : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| An attribute written as a stamp whose declared type is not a domain of microseconds since the Unix epoch:
@@ -1883,6 +2025,7 @@ data RefusalKind : Type where
   ||| A text's byte bound beside fields (keyTextBytes) that sizes no text: a field of no byte bound, or fields that
   ||| leave a text no byte of a B-tree entry.
   TextBesideRefused : (fault : BesideFault) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1890,10 +2033,13 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A key over a text of no byte bound; the fix is a byte bound, or an explicit SHA-256 digest attribute.
   UnboundedKeyText : (relation : QualName) -> (attribute : String) -> RefusalKind
   ||| A key naming an attribute twice.
   KeyRepeatsAttribute : (relation : QualName) -> (attribute : String) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1902,6 +2048,8 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A derived relation's declared key that its body proves no key of: a key of fewer attributes than its heading holds
   ||| only where the body proves it (a single aggregating rule's group-by columns); `candidates` are the keys it proves,
   ||| its whole heading always among them (a body is a set).
@@ -1909,6 +2057,7 @@ data RefusalKind : Type where
   ||| A tuple constraint over a derived relation whose rows are constants (value tuples, or rules over them only) one of
   ||| which its predicate rejects: no write changes them, so it never holds.
   TupleRefutedByBody : (constraint : QualName) -> (relation : QualName) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1916,11 +2065,14 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| More key attributes than an index holds.
   KeyTooManyAttributes : (relation : QualName) -> (count : Bits32) -> (limit : Bits32) -> (0 past : Lt32 limit count) -> RefusalKind
   ||| A read that binds a text of no byte bound by equality, binds no key, and whose relation declares no digest of
   ||| the text to seek by; the fix is a SHA-256 digest field beside it, read by it.
   UndigestedText : (relation : QualName) -> (attribute : String) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1931,6 +2083,8 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A program reading `relation` whole (no column of it bound: neither a key nor an index prefix, so every row is read)
   ||| that its description does not declare among its scans; the fix is to bind a key or an index prefix of it, or to
   ||| declare the scan, which states the read's cost.
@@ -1941,6 +2095,7 @@ data RefusalKind : Type where
   UnusedScan : (program : QualName) -> (relation : QualName) -> RefusalKind
   ||| A read claiming one row or at least one that the compiler cannot prove so, at the half `fault` names.
   CardinalityUnproved : (read : QualName) -> (cardinality : Cardinality) -> (fault : CardinalityFault) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1948,6 +2103,8 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   -- GZ04xx: constraints
   ||| An inclusion dependency whose referenced side no key or unique constraint covers.
   InclusionDependencyUnindexed : (from : QualName) -> (to : QualName) -> RefusalKind
@@ -1955,6 +2112,7 @@ data RefusalKind : Type where
   InclusionDependencyTypes : (from : QualName) -> (to : QualName) -> (attribute : String) -> RefusalKind
   ||| An inclusion dependency whose two sides name different numbers of attributes.
   InclusionDependencyArity : (from : Nat) -> (to : Nat) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1982,6 +2140,8 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A constraint whose violation query has no incremental form in the program (a recursion that loses rows).
   ConstraintCheckNotIncremental : (constraint : QualName) -> (program : DeclPath) -> RefusalKind
   ||| A tuple constraint's predicate reading what its own row does not hold.
@@ -1996,6 +2156,7 @@ data RefusalKind : Type where
   -- GZ05xx: queries
   ||| A query read as an atom of another rule, refused at that atom.
   BoundQueryRefused : (query : Name) -> (fault : BoundQueryFault) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -2006,6 +2167,10 @@ data RefusalKind : Type where
   ||| A positioned page its read cannot serve in O(log n + k), refused at the page (PositionedFault).
   PositionedUnbounded : (fault : PositionedFault) -> RefusalKind
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ||| A positioned page its read cannot serve in O(log n + k), refused at the page (PositionedFault).
+  PositionedUnbounded : (fault : PositionedFault) -> RefusalKind
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   -- GZ06xx: writes
   ||| Two members of one write over one relation's key.
   TwoMembersOneKey : (relation : QualName) -> RefusalKind
@@ -2016,15 +2181,20 @@ data RefusalKind : Type where
   ||| R: no statement of the call adds a tuple to R before the read, so the read names no rows.
   AddedNotInserted : (relation : QualName) -> RefusalKind
   ||| An update program's outcome arm (its `outcome` entry named `arm`) that cannot be one of its outcomes: see OutcomeFault.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   OutcomeArmRefused : (arm : IdentName) -> OutcomeFault -> RefusalKind
 =======
   OutcomeArmRefused : (arm : UserName) -> OutcomeFault -> RefusalKind
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  OutcomeArmRefused : (arm : UserName) -> OutcomeFault -> RefusalKind
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A change of several branches two of which (`first`, `second`, by their places) its selections do not prove
   ||| disjoint: some selection of one must be a semijoin and some selection of the other an antijoin of one closed source
   ||| under one binding, so no two branches write one key of `relation` in one call.
   BranchesMayOverlap : (relation : QualName) -> (first : Nat) -> (second : Nat) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -2032,6 +2202,8 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A catalogue of writes the engine cannot prove robust against READ COMMITTED.
   NotRobust : (writes : NonEmpty QualName) -> RefusalKind
   -- GZ07xx: access
@@ -2039,6 +2211,7 @@ data RefusalKind : Type where
   AccessRefused : (role : DeclPath) -> (program : DeclPath) -> (reason : AccessReason) -> RefusalKind
   ||| A policy reading a claim its claims declaration does not hold.
   ClaimNotDeclared : (claims : String) -> (claim : String) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -2052,6 +2225,8 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A policy or program reading claims its principal does not hold.
   ClaimsNotHeld : (holder : DeclPath) -> (claims : QualName) -> RefusalKind
   ||| A claims sum whose arms cannot be decoded as declared.
@@ -2073,6 +2248,7 @@ data RefusalKind : Type where
   ReleaseRefused : (principal : DeclPath) -> (relation : QualName) -> (fault : ReleaseFault) -> RefusalKind
   ||| A psql login's principal whose read of a relation is bound to a claim (`attribute = claims.field`). A psql caller's
   ||| claims are unverified (no token), so the surface never takes one as an argument: the entry is not generated.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:.jjconflict-side-0/compiler/core/src/Grizzle/Refusal.idr
   PsqlReadClaimBound : (principal : DeclPath) -> (relation : QualName) -> (claims : QualName) -> (field : UserName) -> RefusalKind
@@ -2086,10 +2262,14 @@ data RefusalKind : Type where
 =======
   PsqlReadClaimBound : (principal : DeclPath) -> (relation : QualName) -> (claims : QualName) -> (field : UserName) -> RefusalKind
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  PsqlReadClaimBound : (principal : DeclPath) -> (relation : QualName) -> (claims : QualName) -> (field : UserName) -> RefusalKind
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A route or tool calling a program its endpoint's principal does not name (no read or update entry of it).
   EndpointProgramOutsidePrincipal : (endpoint : DeclPath) -> (principal : DeclPath) -> (program : DeclPath) -> RefusalKind
   ||| An endpoint whose login role does not hold its principal.
   EndpointPrincipalNotInLogin : (endpoint : DeclPath) -> (principal : DeclPath) -> (login : DeclPath) -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -2124,6 +2304,8 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A route whose path does not bind its program's parameters as its method demands (Desc v7 RouteDesc.path).
   RoutePath : (endpoint : DeclPath) -> (program : DeclPath) -> (fault : PathFault) -> RefusalKind
   ||| An MCP endpoint whose tools or resources do not fit together (a view of no app resource, a confirmation field of
@@ -2170,17 +2352,22 @@ data RefusalKind : Type where
   RetireUnused : (declared : Nat) -> (why : RetireNeedless) -> RefusalKind
   ||| A data step naming no write program of this installation that its principal calls (a `--step` whose program is
   ||| a read or a load, another installation's, or not called by that principal).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
   StepUnserved : (program : Name) -> (principal : IdentName) -> RefusalKind
 =======
   StepUnserved : (program : Name) -> (principal : UserName) -> RefusalKind
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  StepUnserved : (program : Name) -> (principal : UserName) -> RefusalKind
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A data step whose arguments are not the program's parameters in number.
   StepArity : (program : Name) -> (expected : Nat) -> (given : Nat) -> RefusalKind
   ||| A data step every argument of which is an empty array: a call of no row, which changes nothing.
   StepEmpty : (program : Name) -> RefusalKind
   ||| A v1 installation the crossing into Next cannot carry as it stands (InSource, or InSnapshot for the Next side).
   CrossRefused : CrossFault -> RefusalKind
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -2188,12 +2375,15 @@ data RefusalKind : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Where a refusal stands: a node of the schema description (its path under `description`), a value of the
 ||| request's migration authorization (`--rename`, `--drop`, `--fill`), a node of the committed snapshot, or a
 ||| declaration of an Idris program.
 public export
 data RefusalAt : Type where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -2205,6 +2395,8 @@ data RefusalAt : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A node of the schema description, at its place (Grizzle.Desc.Located): its node and path by construction.
   InPlace : Placed -> RefusalAt
   InDescription : JsonPath -> RefusalAt
@@ -2212,6 +2404,7 @@ data RefusalAt : Type where
   InSnapshot : JsonPath -> RefusalAt
   ||| A node of a crossing's v1 source (the request's `source`).
   InSource : JsonPath -> RefusalAt
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -2219,6 +2412,8 @@ data RefusalAt : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| A declaration of an Idris program, refused while the Idris API builds its description, before any node of
   ||| it has a path.
   InDeclaration : DeclPath -> RefusalAt
@@ -2230,6 +2425,7 @@ record Refusal where
   at : RefusalAt
   kind : RefusalKind
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -2244,11 +2440,14 @@ record Ice where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A refusal of a node of the description, at its place: the one way a pass refuses what the description states, so
 ||| its node is one the description holds (census class B23).
 export
 refusePlaced : At x -> RefusalKind -> Refusal
 refusePlaced a k = MkRefusal (InPlace (placed a)) k
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -2256,12 +2455,15 @@ refusePlaced a k = MkRefusal (InPlace (placed a)) k
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A refusal code's number: four decimal digits.
 public export
 CodeNumber : Type
 CodeNumber = Below32 10000
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -2346,6 +2548,8 @@ refusalCodeNumber (AuthorizationMalformed _) = MkBelow32 1012 Refl
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A refusal code's owner: one tag per code, so per refusal kind, with each reason of AccessRefused its own.
 public export
 data RefusalTag : Type where
@@ -2469,6 +2673,7 @@ data RefusalTag : Type where
   TagClaimArmRefused : RefusalTag
   TagArmClaimOutsideConjunct : RefusalTag
   TagBoundQueryRefused : RefusalTag
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -2477,6 +2682,9 @@ data RefusalTag : Type where
 =======
   TagPositionedUnbounded : RefusalTag
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  TagPositionedUnbounded : RefusalTag
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   TagDropNotAuthorized : RefusalTag
   TagDropUnused : RefusalTag
   TagFillUnused : RefusalTag
@@ -2628,6 +2836,7 @@ tagCode TagArmClaimOutsideConjunct = MkBelow32 717 Refl
 tagCode TagPolicyRefused = MkBelow32 718 Refl
 tagCode TagParameterOfScope = MkBelow32 719 Refl
 tagCode TagBoundQueryRefused = MkBelow32 501 Refl
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -2636,6 +2845,9 @@ tagCode TagPositionedUnbounded = MkBelow32 502 Refl
 =======
 tagCode TagPositionedUnbounded = MkBelow32 502 Refl
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+tagCode TagPositionedUnbounded = MkBelow32 502 Refl
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
 tagCode TagDropUnused = MkBelow32 1003 Refl
 tagCode TagFillUnused = MkBelow32 1004 Refl
@@ -2763,6 +2975,7 @@ codeOwner 406 = OwnedBy TagConstraintCheckNotIncremental
 codeOwner 407 = OwnedBy TagTupleNotRowLocal
 codeOwner 408 = OwnedBy TagErasureRefused
 codeOwner 501 = OwnedBy TagBoundQueryRefused
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -2771,6 +2984,9 @@ codeOwner 502 = OwnedBy TagPositionedUnbounded
 =======
 codeOwner 502 = OwnedBy TagPositionedUnbounded
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+codeOwner 502 = OwnedBy TagPositionedUnbounded
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 codeOwner 601 = OwnedBy TagTwoMembersOneKey
 codeOwner 602 = OwnedBy TagNotRobust
 codeOwner 603 = OwnedBy TagExpectedConflictRefused
@@ -2952,6 +3168,7 @@ codesDistinct TagArmClaimOutsideConjunct = Refl
 codesDistinct TagPolicyRefused = Refl
 codesDistinct TagParameterOfScope = Refl
 codesDistinct TagBoundQueryRefused = Refl
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -2960,6 +3177,9 @@ codesDistinct TagPositionedUnbounded = Refl
 =======
 codesDistinct TagPositionedUnbounded = Refl
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+codesDistinct TagPositionedUnbounded = Refl
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 codesDistinct TagDropNotAuthorized = Refl
 codesDistinct TagDropUnused = Refl
 codesDistinct TagFillUnused = Refl
@@ -3115,6 +3335,7 @@ outsideCliBand TagArmClaimOutsideConjunct = Refl
 outsideCliBand TagPolicyRefused = Refl
 outsideCliBand TagParameterOfScope = Refl
 outsideCliBand TagBoundQueryRefused = Refl
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -3123,6 +3344,9 @@ outsideCliBand TagPositionedUnbounded = Refl
 =======
 outsideCliBand TagPositionedUnbounded = Refl
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+outsideCliBand TagPositionedUnbounded = Refl
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 outsideCliBand TagDropNotAuthorized = Refl
 outsideCliBand TagDropUnused = Refl
 outsideCliBand TagFillUnused = Refl
@@ -3159,10 +3383,13 @@ refusalTag (NothingGiven _) = TagNothingGiven
 refusalTag (InvalidLiteral _ _) = TagInvalidLiteral
 refusalTag (UnknownAttribute _ _ _) = TagUnknownAttribute
 refusalTag (DeclaredTwice _ _ _) = TagDeclaredTwice
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 refusalTag (PolicyTwice _ _ _ _) = TagDeclaredTwice
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 refusalTag (TypeNameShared _ _ _) = TagTypeNameShared
 refusalTag (PositionOwnership _ _) = TagPositionOwnership
 refusalTag (AccumulatorOwnership _ _ _) = TagAccumulatorOwnership
@@ -3279,6 +3506,7 @@ refusalTag (ClaimArmRefused _ _) = TagClaimArmRefused
 refusalTag (ArmClaimOutsideConjunct _ _) = TagArmClaimOutsideConjunct
 refusalTag (PolicyRefused _ _ _) = TagPolicyRefused
 refusalTag (BoundQueryRefused _ _) = TagBoundQueryRefused
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -3287,6 +3515,9 @@ refusalTag (PositionedUnbounded _) = TagPositionedUnbounded
 =======
 refusalTag (PositionedUnbounded _) = TagPositionedUnbounded
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+refusalTag (PositionedUnbounded _) = TagPositionedUnbounded
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 refusalTag (DropNotAuthorized _) = TagDropNotAuthorized
 refusalTag (DropUnused _) = TagDropUnused
 refusalTag (FillUnused _) = TagFillUnused
@@ -3319,6 +3550,7 @@ refusalTag (CrossRefused (CrossSchemaOverlap _)) = TagCrossSchemaOverlap
 export
 refusalCodeNumber : RefusalKind -> CodeNumber
 refusalCodeNumber k = tagCode (refusalTag k)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -3326,6 +3558,8 @@ refusalCodeNumber k = tagCode (refusalTag k)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 digitChar : Bits32 -> Char
 digitChar d = chr (cast d + 48)
@@ -3413,6 +3647,7 @@ both (Refused rs) (Done _) = Refused rs
 both (Done _) (Refused rs) = Refused rs
 both (Refused rs) (Refused ss) = Refused (rs <+> ss)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -3421,6 +3656,8 @@ both (Refused rs) (Refused ss) = Refused (rs <+> ss)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The refusals and internal errors of several checks, gathered: the one way to collect them. Nothing gathered, the
 ||| refusals gathered in order, or the first internal error, which wins: an internal error is never dropped because
 ||| another node was refused, and nothing gathers after it.
@@ -3462,6 +3699,7 @@ closeWith (GatheredIce i) _ = Internal i
 closeWith (GatheredRefusals rs) _ = Refused rs
 closeWith Clear k = k
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -3469,6 +3707,8 @@ closeWith Clear k = k
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A pass over every element: each runs (until an internal error, which wins), every refusal is gathered in order.
 export
 gatherAll : (a -> Outcome b) -> List a -> Outcome (List b)

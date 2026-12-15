@@ -15,6 +15,7 @@ import Grizzle.Analysis.Bounds.Term
 import Grizzle.Opt.Rewrite
 import Grizzle.Opt.Rules
 import Grizzle.Opt.Passes
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -49,6 +50,8 @@ env = MkRuleEnv bounds IgnoreBounds NoBindings
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Opt.Inclusion
 import OptTest
 
@@ -60,6 +63,7 @@ q = bagOverT
 
 q' : Rel {r = EmptyRoster} [] [] HeadT
 q' = falseOverT
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -67,12 +71,15 @@ q' = falseOverT
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- RESEARCH-A's forgery (RA-6-1, research/RESEARCH-A/forge/Forge.idr), verbatim: it compiled and ran at next 04b5a6cf13.
 failing "Undefined name applyRule"
   forgedThen : Integer
   forgedThen = let _ = applyRule SelectFalse q (Proposes (MkProposal q' FalseConjunct)) in 0
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -110,10 +117,16 @@ failing "MkOptimizing"
 failing "MkOptimizing"
   forgedOptimizing : Optimizing OptTest.noFacts ForgeControl.q
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+-- A relation's optimization is built only by Opt.Passes.
+failing "MkOptimizing"
+  forgedOptimizing : Optimizing OptTest.noFacts ForgeControl.q
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   forgedOptimizing = MkOptimizing q' NoPass
 
 -- So is a program's record of one.
 failing "MkOptimizedRel"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -124,6 +137,8 @@ failing "MkOptimizedRel"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   forgedRel : OptimizedRel EmptyRoster OptTest.noFacts
   forgedRel = MkOptimizedRel _ _ q q' NoPass
 
@@ -137,6 +152,7 @@ heldInstance c = MkInstance SelectFalse q q' c
 failing "Contraction"
   forgedInstance : Instance EmptyRoster
   forgedInstance = MkInstance SelectFalse q q'
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -144,3 +160,5 @@ failing "Contraction"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

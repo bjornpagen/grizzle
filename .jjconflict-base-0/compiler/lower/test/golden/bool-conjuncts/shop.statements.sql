@@ -3,6 +3,7 @@ SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Shop"."Product__pkey") NO_GATHER(
 SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Shop"."Product__pkey") NO_GATHER(g__0)'; PREPARE s__g66u7kgtejdbretidozpowlf2mxfg2oq6fousrf3gd3hyvndm4oa(bool, "Shop"."Sku") AS SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 WHERE g__0."sku" = $2::"Shop"."Sku" AND NOT $1::bool;
 SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Shop"."Product__pkey") NO_GATHER(g__0)'; PREPARE s__smvvpzejap63r6weiozokmujp3aujwxw7vq5z7am6fkjpae7ctra("Shop"."Sku") AS SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 WHERE g__0."onSale" AND g__0."sku" = $1::"Shop"."Sku";
 SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Shop"."Product__pkey") NO_GATHER(g__0)'; PREPARE s__gc4jd75vzin2suxxkehdklva3hzc6h455zhbiacyhxplkshgm4iq(bool, "Shop"."Sku") AS SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 WHERE g__0."sku" = $2::"Shop"."Sku" AND $1::bool;
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-base-0/compiler/lower/test/golden/bool-conjuncts/shop.statements.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -16,3 +17,6 @@ SET pg_plan_advice.advice = E''; PREPARE s__4ugeaviwox5l4zmocsidgz2jfrnzzsrkn4x3
 =======
 SET pg_plan_advice.advice = E''; PREPARE s__4ugeaviwox5l4zmocsidgz2jfrnzzsrkn4x3anill6jityjgixkq("__grizzle__Shop"."t__5gvbp3jbuqcqjyjnlb3xuzajbu6keqb4xuocuqbhnhb26berhyja"[]) AS SELECT * FROM "__grizzle__Shop".w__k623kotc2w3ey4g7qe7ewqzufoah2o3fms3zemkrkk65m7jhkdlq($1::"__grizzle__Shop".t__5gvbp3jbuqcqjyjnlb3xuzajbu6keqb4xuocuqbhnhb26berhyja[]) AS __c;
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+SET pg_plan_advice.advice = E''; PREPARE s__4ugeaviwox5l4zmocsidgz2jfrnzzsrkn4x3anill6jityjgixkq("__grizzle__Shop"."t__5gvbp3jbuqcqjyjnlb3xuzajbu6keqb4xuocuqbhnhb26berhyja"[]) AS SELECT * FROM "__grizzle__Shop".w__k623kotc2w3ey4g7qe7ewqzufoah2o3fms3zemkrkk65m7jhkdlq($1::"__grizzle__Shop".t__5gvbp3jbuqcqjyjnlb3xuzajbu6keqb4xuocuqbhnhb26berhyja[]) AS __c;
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

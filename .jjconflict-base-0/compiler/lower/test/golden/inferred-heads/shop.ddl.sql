@@ -111,6 +111,7 @@ CREATE SCHEMA "shop";
 CREATE DOMAIN "beats"."Micros" AS int8 NOT NULL;
 CREATE DOMAIN "shop"."LastBeacon" AS int8 NOT NULL;
 CREATE TABLE "beats"."Pulse" ("at" int8 CONSTRAINT "at__not_null" NOT NULL, "id" int8 CONSTRAINT "id__not_null" NOT NULL, "seen" int8 CONSTRAINT "seen__not_null" NOT NULL, CONSTRAINT "Pulse__pkey" PRIMARY KEY ("id")) USING heap;
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 CREATE TABLE "beats"."Beat" ("at" int8 CONSTRAINT "at__not_null" NOT NULL, "during" int8range CONSTRAINT "during__not_null" NOT NULL, "id" int8 CONSTRAINT "id__not_null" NOT NULL, "seconds" int4 CONSTRAINT "seconds__not_null" NOT NULL, CONSTRAINT "Beat__pkey" PRIMARY KEY ("id")) USING heap;
@@ -120,6 +121,9 @@ CREATE TABLE "beats"."Beat" ("at" int8 CONSTRAINT "at__not_null" NOT NULL, "duri
 =======
 CREATE TABLE "beats"."Beat" ("at" int8 CONSTRAINT "at__not_null" NOT NULL, "during" int8range CONSTRAINT "during__not_null" NOT NULL, "id" int8 CONSTRAINT "id__not_null" NOT NULL, "seconds" int4 CONSTRAINT "seconds__not_null" NOT NULL, CONSTRAINT "Beat__pkey" PRIMARY KEY ("id"), CONSTRAINT "during__bounded__check" CHECK (NOT pg_catalog.isempty("during") AND NOT pg_catalog.lower_inf("during") AND NOT pg_catalog.upper_inf("during"))) USING heap;
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+CREATE TABLE "beats"."Beat" ("at" int8 CONSTRAINT "at__not_null" NOT NULL, "during" int8range CONSTRAINT "during__not_null" NOT NULL, "id" int8 CONSTRAINT "id__not_null" NOT NULL, "seconds" int4 CONSTRAINT "seconds__not_null" NOT NULL, CONSTRAINT "Beat__pkey" PRIMARY KEY ("id"), CONSTRAINT "during__bounded__check" CHECK (NOT pg_catalog.isempty("during") AND NOT pg_catalog.lower_inf("during") AND NOT pg_catalog.upper_inf("during"))) USING heap;
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ALTER TABLE "beats"."Pulse" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "beats"."Beat" ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA "beats" TO "w__shop__pulser";
@@ -141,6 +145,7 @@ CREATE TYPE "__grizzle__shop".t__z3vt2zqijink6wtip7k3yoseppzbo7rrdb2fa7lqkekwfni
 GRANT USAGE ON SCHEMA "__grizzle__shop" TO "r__shop__pulser";
 GRANT "w__shop__pulser" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__shop" TO "w__shop__pulser";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-base-0/compiler/lower/test/golden/inferred-heads/shop.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -157,13 +162,18 @@ ALTER FUNCTION "__grizzle__shop".w__ubtbbmfqloufjsfqqu5qkn4uh4nxsrtb73yyfvo6bvfh
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__shop".w__eyqiqlgqkrluf5o2skvsgpbv4chix7lfgdwn3efa3ywnez3zw23a(p__1 "__grizzle__shop".t__z3vt2zqijink6wtip7k3yoseppzbo7rrdb2fa7lqkekwfninwgga[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "beats"."Pulse" AS g__1 ("at", "id", "seen") SELECT * FROM (SELECT pg_catalog.timestamptz_send(pg_catalog.now())::int8 + 946684800000000 AS "at", g__0."id" AS "id", (pg_catalog.timestamptz_send(pg_catalog.now())::int8 + 946684800000000)::"beats"."Micros" AS "seen" FROM unnest($1) AS g__0("id") ORDER BY g__0."id" OFFSET 0) AS q__2 ON CONFLICT ("id") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__shop".w__eyqiqlgqkrluf5o2skvsgpbv4chix7lfgdwn3efa3ywnez3zw23a("__grizzle__shop".t__z3vt2zqijink6wtip7k3yoseppzbo7rrdb2fa7lqkekwfninwgga[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__shop".w__eyqiqlgqkrluf5o2skvsgpbv4chix7lfgdwn3efa3ywnez3zw23a("__grizzle__shop".t__z3vt2zqijink6wtip7k3yoseppzbo7rrdb2fa7lqkekwfninwgga[]) TO "r__shop__pulser";
 ALTER FUNCTION "__grizzle__shop".w__eyqiqlgqkrluf5o2skvsgpbv4chix7lfgdwn3efa3ywnez3zw23a("__grizzle__shop".t__z3vt2zqijink6wtip7k3yoseppzbo7rrdb2fa7lqkekwfninwgga[]) OWNER TO "w__shop__pulser";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/inferred-heads/shop.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__shop" FROM "w__shop__pulser";
 REVOKE "w__shop__pulser" FROM CURRENT_USER;

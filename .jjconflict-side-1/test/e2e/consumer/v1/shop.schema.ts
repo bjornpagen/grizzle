@@ -1,5 +1,6 @@
 /** The end-to-end consumer's schema, version 1: one keyed relation, one read, one write, one principal and its login. */
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -33,6 +34,8 @@ export const Till = Shop.loginRole("till", [Clerk], 10, 1_000)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import * as g from "@bjornpagen/grizzle/schema"
 
 const Sku = g.refinement("Sku", g.str.bytes(32))
@@ -73,6 +76,7 @@ export const clerk = g.principal(
 	[]
 )
 export const till = g.loginRole("till", Shop, [clerk], 10, 1_000)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -80,3 +84,5 @@ export const till = g.loginRole("till", Shop, [clerk], 10, 1_000)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

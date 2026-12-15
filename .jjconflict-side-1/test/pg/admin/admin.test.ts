@@ -412,6 +412,7 @@ const onDatabase = <A>(member: PgMember, database: string, own: string, run: Eff
 const installed = (p: Printed, client: Pg.Client) =>
 	Effect.forEach(p.ddl, (sql) => rows(client, sql, [], `install: ${sql}`), { discard: true })
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -425,6 +426,8 @@ const loginSession = (member: PgMember, database: string) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** The installation's web login. */
 const web = "l__Shop__web"
 
@@ -433,6 +436,7 @@ const loginSession = (member: PgMember, database: string, user: string) =>
 	Effect.acquireRelease(
 		Effect.promise(() => {
 			const client = new Pg.Client({ ...superuser(member, database), user })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -440,6 +444,8 @@ const loginSession = (member: PgMember, database: string, user: string) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			return client.connect().then(() => client)
 		}),
 		(client) => Effect.promise(() => client.end())
@@ -553,6 +559,7 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 				"",
 				"the login connects again"
 			)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -570,6 +577,10 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 			const w = yield* loginSession(member, database, web)
 			const w2 = yield* loginSession(member, database, web)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			const w = yield* loginSession(member, database, web)
+			const w2 = yield* loginSession(member, database, web)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			yield* Effect.forEach(
 				p.vectors,
 				(v) =>
@@ -724,6 +735,7 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 							return `${cells[1] ?? ""}|${String(cells.length)}`
 						})[0] ?? ""
 				),
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -741,6 +753,10 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 				"Off|11",
 				"the handshake statement answers its eleven facts, the recorded mode Off"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				"Off|11",
+				"the handshake statement answers its eleven facts, the recorded mode Off"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			)
 			yield* is(
 				sh(w, stmt(p, "cacheProbeRead"), []),
@@ -904,6 +920,7 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 	)
 
 /** Bjorn's recovery sequence on its own database: only a rollback or the fixed retry leaves a committed Migrating. */
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -912,6 +929,8 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** Each form a call's transaction opens in (packages/run's beginOf): a write, a plain read, a snapshot read. */
 const callForms = [
 	["READ COMMITTED write", "BEGIN"],
@@ -1089,6 +1108,7 @@ const gateRace = (p: Printed, member: PgMember, database: string) =>
 		})
 	)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1096,6 +1116,8 @@ const gateRace = (p: Printed, member: PgMember, database: string) =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const recovery = (p: Printed, member: PgMember, database: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
@@ -1186,6 +1208,7 @@ const recovery = (p: Printed, member: PgMember, database: string) =>
 				"0|migrating|{A,C}",
 				"and it commits nothing"
 			)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1199,6 +1222,9 @@ const recovery = (p: Printed, member: PgMember, database: string) =>
 =======
 			const w = yield* loginSession(member, database, web)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			const w = yield* loginSession(member, database, web)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			yield* is(call(w, "fence", [memberOf(p, "C")]), "fails GZ001", "the fence stays")
 
 			yield* is(sh(c, stmt(p, "rollback"), []), "t", "rollback: Migrating to Ready")
@@ -1250,6 +1276,7 @@ export const internalsHold = property.exhaust(
 							`${clone.name}_recovery`,
 							recovery(p, clone.member, `${clone.name}_recovery`)
 						).pipe(Effect.ensuring(dropRoles(p, clone.member, clone.name)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1258,12 +1285,15 @@ export const internalsHold = property.exhaust(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 						yield* onDatabase(
 							clone.member,
 							clone.name,
 							`${clone.name}_gate`,
 							gateRace(p, clone.member, `${clone.name}_gate`)
 						).pipe(Effect.ensuring(dropRoles(p, clone.member, clone.name)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1271,6 +1301,8 @@ export const internalsHold = property.exhaust(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					})
 				),
 		oracle: { kind: "specification", name: "Grizzle.Migrate.Admin's and AdminFunctions' specs" },
@@ -1279,6 +1311,7 @@ export const internalsHold = property.exhaust(
 		kills: [
 			{
 				file: "compiler/ddl/test/golden/admin.Shop.sql",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1287,12 +1320,15 @@ export const internalsHold = property.exhaust(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				original: 'callGate\t\tLOCK TABLE "__grizzle__Shop".call_gate IN ACCESS SHARE MODE',
 				replacement: "callGate\t\tSHOW server_version",
 				why: "A call takes no gate before its snapshot: its fence answers a retired contract from a snapshot taken before the retirement committed."
 			},
 			{
 				file: "compiler/ddl/test/golden/admin.Shop.sql",
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1300,6 +1336,8 @@ export const internalsHold = property.exhaust(
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				original:
 					"WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0))) THEN",
 				replacement: "WHERE g__2.contract = g__1.contract AND (g__2.member = p__0))) THEN",

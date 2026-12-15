@@ -12,6 +12,7 @@
 ||| of databases that the observation tells apart (the refusal guards a real channel, seen by this evaluator).
 module AccessTest
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -21,10 +22,13 @@ import Data.List
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.UserName.Literal
 import Decidable.Equality
 import Data.List
 import Data.Vect
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -32,10 +36,13 @@ import Data.Vect
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import System
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -53,6 +60,8 @@ import Grizzle.Access.Terms
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Roster
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
@@ -83,6 +92,7 @@ classifiesEvery (ProvedTupleOf _) = [()]
 classifiesEvery (ProbedTupleOf _ _) = [()]
 classifiesEvery (SequenceOf _) = [()]
 classifiesEvery (FoldOf _) = [()]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
@@ -91,6 +101,9 @@ classifiesEvery (HierarchyOf _) = [()]
 =======
 classifiesEvery (HierarchyOf _) = [()]
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+classifiesEvery (HierarchyOf _) = [()]
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- bug B31 (control classifiesEvery): the error channel's hand-kept list of constraint kinds left out the overlap key (23P01), its channel unproved
 failing "forgetsOverlap is not covering"
@@ -99,12 +112,15 @@ failing "forgetsOverlap is not covering"
   forgetsOverlap (InclusionOf _ _) = [()]
   forgetsOverlap (TupleOf _ _) = [()]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- kill (control classifiesEvery): a classification of the constraint kinds written before hierarchies left out the
 -- hierarchy, whose slots' key (23505) and row law (23514) would reach no error channel
 failing "forgetsHierarchy is not covering"
@@ -121,10 +137,13 @@ failing "forgetsHierarchy is not covering"
   forgetsHierarchy (SequenceOf _) = [()]
   forgetsHierarchy (FoldOf _) = [()]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ------------------------------------------------------------------------------------------------------------------------
 -- Fixtures
 ------------------------------------------------------------------------------------------------------------------------
@@ -132,6 +151,7 @@ failing "forgetsHierarchy is not covering"
 qual : String -> QualName
 qual n = MkQualName (MkSchemaName "T") n
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -163,6 +183,8 @@ applied : ScalarFn -> (t : ScalarTy) -> List (AnyExpr ctx) -> Expr ctx t
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 hDoc : (Heading EmptyRoster)
 hDoc = MkHeading [MkAttribute (Authored (userNameLit "id")) TyInt8, MkAttribute (Authored (userNameLit "org")) TyInt8, MkAttribute (Authored (userNameLit "v")) TyInt8] Refl
 
@@ -186,6 +208,7 @@ col ctx r n = case lookupRow ctx r of
   RowMissing => ELit TyInt8 (LitInteger 99)
 
 applied : (ScalarFn EmptyRoster) -> (t : (ScalarTy EmptyRoster)) -> List (AnyExpr {r = EmptyRoster} ctx) -> Expr {r = EmptyRoster} ctx t
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -193,12 +216,15 @@ applied : (ScalarFn EmptyRoster) -> (t : (ScalarTy EmptyRoster)) -> List (AnyExp
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 applied f t args = case applyFn f args of
   Found x => case asTyped t x of
     IsTyped e => e
     NotTyped _ => ELit t (LitInteger 99)
   Missing => ELit t (LitInteger 99)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -234,6 +260,8 @@ bound : (cenv : List Heading) -> Expr (AccessTest.hDoc :: cenv) TyBool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 cmp : CmpOp -> Expr {r = EmptyRoster} ctx TyInt8 -> Expr {r = EmptyRoster} ctx TyInt8 -> Expr {r = EmptyRoster} ctx TyBool
 cmp op a b = applied (FnCompare op TyInt8) TyBool [MkAnyExpr TyInt8 a, MkAnyExpr TyInt8 b]
 
@@ -274,6 +302,7 @@ docTwo : (cenv : List (Heading EmptyRoster)) -> List (Expr {r = EmptyRoster} (Ac
 docTwo cenv sel a b = mkJoin hTwo oneDoc sel (ProjCons (col (hDoc :: cenv) 0 a) (ProjCons (col (hDoc :: cenv) 0 b) ProjNil)) BagHead
 
 bound : (cenv : List (Heading EmptyRoster)) -> Expr {r = EmptyRoster} (AccessTest.hDoc :: cenv) TyBool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -281,6 +310,8 @@ bound : (cenv : List (Heading EmptyRoster)) -> Expr {r = EmptyRoster} (AccessTes
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 bound cenv = cmp CmpEq (col (hDoc :: cenv) 0 "org") claim
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -300,6 +331,7 @@ record Env where
   p : Integer
 
 -- An erased-typed argument.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -312,10 +344,13 @@ argList : Args ctx ts -> List (Arg ctx)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data Arg : List (Heading EmptyRoster) -> Type where
   MkArg : {0 t : (ScalarTy EmptyRoster)} -> Expr {r = EmptyRoster} ctx t -> Arg ctx
 
 argList : Args {r = EmptyRoster} ctx ts -> List (Arg ctx)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -323,6 +358,8 @@ argList : Args {r = EmptyRoster} ctx ts -> List (Arg ctx)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 argList ArgNil = []
 argList (ArgCons x xs) = MkArg x :: argList xs
 
@@ -333,6 +370,7 @@ boolV : Bool -> Val
 boolV b = V (if b then 1 else 0)
 
 mutual
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -346,11 +384,15 @@ mutual
 =======
   eval : Env -> List Row -> Expr {r = EmptyRoster} ctx t -> Val
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  eval : Env -> List Row -> Expr {r = EmptyRoster} ctx t -> Val
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   eval _ rows (ECol r c) = case at (rowPos r) rows of
     Found row => case at (colPos c) row of
       Found x => V x
       Missing => Fails
     Missing => Fails
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -364,6 +406,9 @@ mutual
 =======
   eval _ _ (EClaim _) = V 1
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  eval _ _ (EClaim _) = V 1
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   eval e _ (EParam _ _) = V e.p
   eval _ _ (ELit _ (LitInteger i)) = V i
   eval _ _ (ELit _ (LitBool b)) = boolV b
@@ -379,6 +424,7 @@ mutual
   eval e rows (EApply (FnArith Div _) args) = case evalArgs e rows args of
     [V a, V b] => if b == 0 then Fails else V (div a b)
     _ => Fails
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -395,6 +441,8 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   eval e rows (EAnd x y ys) = andAll (eval e rows x :: eval e rows y :: evalList e rows ys)
   eval _ _ _ = Fails
 
@@ -403,6 +451,7 @@ mutual
   evalArgs e rows (ArgCons x xs) = eval e rows x :: evalArgs e rows xs
 
   evalList : Env -> List Row -> List (Expr {r = EmptyRoster} ctx t) -> List Val
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -410,6 +459,8 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   evalList _ _ [] = []
   evalList e rows (x :: xs) = eval e rows x :: evalList e rows xs
 
@@ -449,6 +500,7 @@ Eq Obs where
 failsOnly : Obs
 failsOnly = MkObs Missing True
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -462,6 +514,9 @@ projRow : Env -> List Row -> Proj {r = EmptyRoster} ctx fs -> List Val
 =======
 projRow : Env -> List Row -> Proj {r = EmptyRoster} ctx fs -> List Val
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+projRow : Env -> List Row -> Proj {r = EmptyRoster} ctx fs -> List Val
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 projRow _ _ ProjNil = []
 projRow e rows (ProjCons x rest) = eval e rows x :: projRow e rows rest
 
@@ -471,6 +526,7 @@ allVals (V x :: rest) = mapLookup (x ::) (allVals rest)
 allVals (Fails :: _) = Missing
 
 -- The atoms' candidate rows: the product of Doc's rows, in the context order (the last atom is row 0).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -491,6 +547,8 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 candidates : Env -> Atoms {r = EmptyRoster} [] cenv out -> List Row -> List (List Row)
 candidates _ AtomsNil outer = [outer]
 candidates e (AtomsSnoc rest (AtomRel _)) outer = [r :: c | c <- candidates e rest outer, r <- e.db]
@@ -504,6 +562,7 @@ conjunctList (x :: rest) = x :: conjunctList rest
 
 mutual
   evalRel : Env -> List Row -> Rel {r = EmptyRoster} [] cenv h -> Obs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -511,6 +570,8 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   evalRel e outer (Join _ atoms sel proj sb _) =
     let fates = map (\c => (c, fate (map (eval e c) (conjunctList sel)))) (candidates e atoms outer)
         mustFail = any (\(_, f) => case f of { MustFail => True; _ => False }) fates
@@ -529,6 +590,7 @@ mutual
   evalRel e outer (FacetUnion a b rest _) = unionObs (evalRel e outer a :: evalRel e outer b :: armsObs e outer rest)
   evalRel _ _ _ = failsOnly
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -542,11 +604,14 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   armsObs : Env -> List Row -> List (Rel {r = EmptyRoster} [] cenv h) -> List Obs
   armsObs _ _ [] = []
   armsObs e outer (a :: as) = evalRel e outer a :: armsObs e outer as
 
   dependent : Env -> List Row -> Bool -> Rel {r = EmptyRoster} [] cenv l -> Rel {r = EmptyRoster} [] (l :: cenv) r -> Obs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -554,6 +619,8 @@ mutual
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   dependent e outer keepIfAny left right = case evalRel e outer left of
     MkObs (Found rows) f =>
       let inner = map (\row => (row, evalRel e (row :: outer) right)) rows
@@ -609,6 +676,7 @@ colIndex "id" = 0
 colIndex "org" = 1
 colIndex _ = 2
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -626,6 +694,8 @@ viewOf (ReadGranted cols rows) db =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The view a grant gives of a database: the bag σ_rows Doc, every column (claims C.org = 1).
 viewOf : (ReadGrant EmptyRoster) -> List Row -> List Row
 viewOf NoRead _ = []
@@ -641,6 +711,7 @@ viewOf (ReadGranted rows) db =
     holds : (ViewRows EmptyRoster) -> Row -> Bool
     holds EveryRow _ = True
     holds (ClaimBound bs) r = all (\b => at (colIndex (attrNameText b.attribute)) r == Found 1) (neToList bs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -648,11 +719,14 @@ viewOf (ReadGranted rows) db =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Cases
 ------------------------------------------------------------------------------------------------------------------------
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -672,6 +746,8 @@ everyNoV = ReadGranted ["id", "org"] EveryRow
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- The org-bound rows (every row where the fixture's claim is no spec, which never holds: its names are names, and the
 -- cases expecting a refusal would then fail).
 orgBound : (ViewRows EmptyRoster)
@@ -684,6 +760,7 @@ tenantAll = ReadGranted orgBound
 
 everyRow : (ReadGrant EmptyRoster)
 everyRow = ReadGranted EveryRow
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -691,6 +768,8 @@ everyRow = ReadGranted EveryRow
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Admitted (and every view-equal pair observed alike); refused with a channel this evaluator shows; or refused for a
 ||| channel only PostgreSQL's physical layout shows (ties broken by heap order: research/RED-TEAM/probes/access-ties.sql),
@@ -700,6 +779,7 @@ data Expect = Admitted | RefusedWithChannel | RefusedByLayout
 record Case where
   constructor MkCase
   name : String
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -717,6 +797,8 @@ underLeft : List (Expr [AccessTest.hDoc, AccessTest.hOne] TyBool) -> Rel [] [Acc
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   grant : (ReadGrant EmptyRoster)
   term : (SomeRel EmptyRoster)
   expect : Expect
@@ -726,6 +808,7 @@ top {h} r = MkSomeRel [] [] h r
 
 -- The right side of a dependent join under Doc's left row (the left row's id at row 1 of the right region).
 underLeft : List (Expr {r = EmptyRoster} [AccessTest.hDoc, AccessTest.hOne] TyBool) -> Rel {r = EmptyRoster} [] [AccessTest.hOne] AccessTest.hOne
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -733,6 +816,8 @@ underLeft : List (Expr {r = EmptyRoster} [AccessTest.hDoc, AccessTest.hOne] TyBo
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 underLeft sel = docOne [hOne] sel "id"
 
 cases : List Case
@@ -743,6 +828,7 @@ cases =
   , MkCase "read without the binding" tenantAll (top (docTwo [] [cmp CmpEq (col [hDoc] 0 "id") param] "id" "v")) RefusedWithChannel
   , MkCase "a raising condition beside the binding" tenantAll
       (top (docOne [] [bound [], cmp CmpGt (divide (lit 1) (col [hDoc] 0 "id")) (lit 0)] "id")) RefusedWithChannel
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -759,11 +845,14 @@ cases =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   , MkCase "every row, every column" everyRow (top (docTwo [] [cmp CmpEq (col [hDoc] 0 "id") param] "id" "org")) Admitted
   , MkCase "count of the bound rows" tenantAll
       (top (mkGroupBy hOne (docOne [] [bound []] "id") (GroupAgg AggCount (lit 1) CountRows GroupNil))) Admitted
   , MkCase "count of all rows" tenantAll
       (top (mkGroupBy hOne (docOne [] [] "id") (GroupAgg AggCount (lit 1) CountRows GroupNil))) RefusedWithChannel
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -771,6 +860,8 @@ cases =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   , MkCase "semijoin, both sides bound" tenantAll
       (top (mkDJoin DSemi (docOne [] [bound []] "id")
               (underLeft [bound [hOne], cmp CmpNe (col [hDoc, hOne] 0 "id") (col [hDoc, hOne] 1 "x")]) SemiOut)) Admitted
@@ -783,6 +874,7 @@ cases =
   , MkCase "union of bound arms" tenantAll
       (top (mkFacetUnion (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "v") (lit 0)] "id") (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "id") param] "id") [])) Admitted
   , MkCase "ordered by every column, one row kept" tenantAll
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -802,6 +894,8 @@ cases =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       (top (mkOrderLimit (docTwo [] [bound []] "id" "v")
               (ExactOrder (MkOrderBy (MkOrderKey (col [hTwo] 0 "x") Asc) [MkOrderKey (col [hTwo] 0 "y") Asc])
               (LimitTo (lit 1))))) Admitted
@@ -811,6 +905,7 @@ cases =
   , MkCase "nearest first" tenantAll
       (top (mkOrderLimit (docTwo [] [bound []] "id" "v")
               (NearestFirst (MkOrderBy (MkOrderKey (col [hTwo] 0 "x") Asc) [MkOrderKey (col [hTwo] 0 "y") Asc]) (lit 1)))) RefusedByLayout
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -818,6 +913,8 @@ cases =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   , MkCase "union with an unbound arm" tenantAll
       (top (mkFacetUnion (docOne [] [bound []] "id") (docOne [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1)] "id") [])) RefusedWithChannel
   ]
@@ -830,6 +927,7 @@ site : Site
 site = MkSite (MkDeclPath DeclPrincipal (qual "P")) (MkDeclPath DeclQuery (qual "q")) []
 
 admitted : Case -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -843,11 +941,14 @@ observe : SomeRel -> List Row -> Integer -> Obs
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 admitted c = case readingWith site (refinementEqOf EmptyRoster) (\q => if q == qual "Doc" then c.grant else NoRead) [c.term] of
   Done _ => True
   _ => False
 
 observe : (SomeRel EmptyRoster) -> List Row -> Integer -> Obs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -855,6 +956,8 @@ observe : (SomeRel EmptyRoster) -> List Row -> Integer -> Obs
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 observe (MkSomeRel [] [] _ r) db p = evalRel (MkEnv db p) [] r
 observe _ _ _ = failsOnly
 
@@ -879,6 +982,7 @@ verdict c = case (c.expect, admitted c, leak c) of
   (RefusedByLayout, False, _) => []
   (RefusedByLayout, True, _) => ["admitted, expected refused (ties broken by layout): " ++ c.name]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -891,6 +995,8 @@ main = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Lock keys of claims: two claims that share a field name (Org.id, Team.id) are two keys; one claim is one key.
 claimKeyFailures : List String
 claimKeyFailures = case (claimOf "Org" "id", claimOf "Team" "id", claimOf "Org" "id") of
@@ -903,6 +1009,7 @@ covering
 main : IO ()
 main = do
   let failures = concatMap verdict cases ++ claimKeyFailures
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -910,6 +1017,8 @@ main = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   traverse_ putStrLn failures
   putStrLn ("access: " ++ show (length cases) ++ " cases over " ++ show (length databases) ++ " databases, "
             ++ show (length failures) ++ " failures")

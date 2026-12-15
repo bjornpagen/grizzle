@@ -10,6 +10,7 @@
 ||| rename whose two sides are equal, a name given twice in one member, a rename and a drop or fill of one name.
 module Grizzle.Migrate.Auth
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -20,10 +21,13 @@ import Data.List1
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Decidable.Equality
 import Data.String
 import Data.List1
 import Data.Vect
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -31,10 +35,13 @@ import Data.Vect
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Json
 import Grizzle.Refusal
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -64,6 +71,8 @@ qualifiedPart q = q.part
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Refusal.Format
 import Grizzle.Base.Collections
 import Grizzle.Name
@@ -73,6 +82,7 @@ import Grizzle.Desc.Ast
 
 %default total
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -80,11 +90,14 @@ import Grizzle.Desc.Ast
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A relation's names' text, "<schema>.<table>".
 export
 relationText : QualName -> String
 relationText r = r.schema.schemaText ++ "." ++ r.name
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -101,12 +114,15 @@ qualifiedText q =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A target's names' text, "<schema>.<table>[.<column>]", as the author wrote it: the key the authorization's
 ||| checks compare names by.
 export
 targetText : AnyTarget -> String
 targetText (MkTarget (RelTarget r)) = relationText r
 targetText (MkTarget (AttrTarget r a)) = relationText r ++ "." ++ a
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -114,10 +130,13 @@ targetText (MkTarget (AttrTarget r a)) = relationText r ++ "." ++ a
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Parse "<schema>.<table>" or "<schema>.<table>.<column>"; any other count of parts, or an empty part, is not a
 ||| name.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -133,6 +152,8 @@ parseQualifiedName s =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 parseTarget : String -> Lookup AnyTarget
 parseTarget s =
   case forget (split (== '.') s) of
@@ -140,6 +161,7 @@ parseTarget s =
                      then Found (MkTarget (RelTarget (MkQualName (MkSchemaName sc) t))) else Missing
     [sc, t, c] => if sc /= "" && t /= "" && c /= ""
                      then Found (MkTarget (AttrTarget (MkQualName (MkSchemaName sc) t) c)) else Missing
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -147,6 +169,8 @@ parseTarget s =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     _          => Missing
 
 ||| What a rename binds: a relation to its new name (another schema allowed), or a column of one relation to its new
@@ -156,6 +180,7 @@ data RenameTarget : Type where
   RenameRelationTo : (from : QualName) -> (to : QualName) -> RenameTarget
   RenameColumnTo   : (relation : QualName) -> (from : String) -> (to : String) -> RenameTarget
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -169,12 +194,15 @@ renameTexts (RenameColumnTo r f t) = (relationText r ++ "." ++ f, relationText r
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The binding's two names.
 export
 renameTargets : RenameTarget -> (AnyTarget, AnyTarget)
 renameTargets (RenameRelationTo f t) = (MkTarget (RelTarget f), MkTarget (RelTarget t))
 renameTargets (RenameColumnTo r f t) = (MkTarget (AttrTarget r f), MkTarget (AttrTarget r t))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -182,6 +210,8 @@ renameTargets (RenameColumnTo r f t) = (MkTarget (AttrTarget r f), MkTarget (Att
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 public export
 record RenameEntry where
@@ -194,6 +224,7 @@ public export
 record DropEntry where
   constructor MkDropEntry
   dropAt : JsonPath
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -207,6 +238,9 @@ record DropEntry where
 =======
   name   : AnyTarget
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  name   : AnyTarget
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| The value an added NOT NULL column takes in the rows a table already holds, in the column type's input form.
 public export
@@ -223,6 +257,7 @@ record FillEntry where
   column   : String
   value    : FillValue
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -237,6 +272,8 @@ fillColumnText f = relationText f.relation ++ "." ++ f.column
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The fill's column.
 export
 fillTarget : FillEntry -> MigrationTarget ClassAttribute
@@ -264,6 +301,7 @@ record DataStep where
 
 ||| A migration's authorization. Every member present (empty when the author states none); `retires` and `steps` are the
 ||| drafted installation's own declaration and data steps (Compile.Cli reads them from that installation's entry).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -271,12 +309,15 @@ record DataStep where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record MigrationAuth where
   constructor MkMigrationAuth
   renames : List RenameEntry
   drops   : List DropEntry
   fills   : List FillEntry
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -290,6 +331,8 @@ noAuthorization = MkMigrationAuth [] [] []
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   retires : RetireDeclaration
   steps   : List DataStep
 
@@ -297,6 +340,7 @@ noAuthorization = MkMigrationAuth [] [] []
 public export
 noAuthorization : MigrationAuth
 noAuthorization = MkMigrationAuth [] [] [] NoRetirement []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -304,12 +348,15 @@ noAuthorization = MkMigrationAuth [] [] [] NoRetirement []
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- Decoding the request's member
 
 refuse : JsonPath -> RefusalKind -> Outcome a
 refuse p k = Refused (MkNonEmpty (MkRefusal (InAuthorization p) k) [])
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -328,10 +375,16 @@ malformed : JsonPath -> AuthMalformed -> Outcome a
 malformed p m = refuse p (AuthorizationMalformed m)
 
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+malformed : JsonPath -> AuthMalformed -> Outcome a
+malformed p m = refuse p (AuthorizationMalformed m)
+
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 lookupMember : String -> List (String, Json) -> Lookup Json
 lookupMember _ [] = Missing
 lookupMember k ((n, v) :: ms) = if n == k then Found v else lookupMember k ms
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -356,6 +409,8 @@ stringAt p k ms =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Each key's value among the members, in the keys' order.
 valuesOf : List (String, Json) -> Vect n AuthKey -> Lookup (Vect n Json)
 valuesOf _ [] = Found []
@@ -379,6 +434,7 @@ stringAt : JsonPath -> AuthField -> Json -> Outcome String
 stringAt _ _ (JString s) = Done s
 stringAt p f _ = malformed (p ++ [AtKey (authKey (fieldKey f))]) (FieldNotString f)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -386,6 +442,8 @@ stringAt p f _ = malformed (p ++ [AtKey (authKey (fieldKey f))]) (FieldNotString
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Whether a name part is an author's name as Name spells one (letters, digits and '_', within PostgreSQL's
 ||| identifier length, no reserved prefix).
 identifierLike : String -> Bool
@@ -393,6 +451,7 @@ identifierLike s = case userName s of
   IsUserName _    => True
   NotUserName _ _ => False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -417,6 +476,8 @@ arrayAt p (JArray xs) = Done (indexed 0 xs)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 relationLike : QualName -> Bool
 relationLike r = identifierLike r.schema.schemaText && identifierLike r.name
 
@@ -432,6 +493,7 @@ nameAt p s =
 
 arrayAt : JsonPath -> AuthMember -> Json -> Outcome (List (JsonPath, Json))
 arrayAt p _ (JArray xs) = Done (indexed 0 xs)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -439,10 +501,13 @@ arrayAt p _ (JArray xs) = Done (indexed 0 xs)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     indexed : Nat -> List Json -> List (JsonPath, Json)
     indexed _ [] = []
     indexed i (x :: rest) = (p ++ [AtIndex i], x) :: indexed (S i) rest
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -475,6 +540,8 @@ fillValue p c (JString s) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 arrayAt p m _ = malformed p (MemberNotArray m)
 
 relationIsNotAttribute : Not (ClassRelation = ClassAttribute)
@@ -508,6 +575,7 @@ dropEntry (p, _) = malformed p DropNotString
 fillValue : JsonPath -> MigrationTarget ClassAttribute -> Json -> Outcome FillValue
 fillValue p c (JString s) =
   if any (== '\0') (unpack s) then malformed p (FillHoldsNul c)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -515,6 +583,8 @@ fillValue p c (JString s) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   else Done (FillText s)
 fillValue _ _ (JInt i)    = Done (FillInteger i)
 fillValue _ _ (JBool b)   = Done (FillBoolean b)
@@ -522,6 +592,7 @@ fillValue p c _           = refuse p (FillNotScalar c)
 
 fillEntry : (JsonPath, Json) -> Outcome FillEntry
 fillEntry (p, j) =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -547,6 +618,8 @@ twice member = go emptyMap
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   exactly p ShapeFill j `andThen` \vs => case vs of
     [column, v] =>
       let at = p ++ [AtKey (authKey KeyColumn)] in
@@ -571,6 +644,7 @@ twice member = go emptyMap
       if memberMap k seen
          then MkRefusal (InAuthorization p) (AuthorizationNameTwice member n) :: go seen rest
          else go (insertMap k () seen) rest
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -578,6 +652,8 @@ twice member = go emptyMap
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 setOf : List String -> TotalMap String ()
 setOf xs = mapFromList (map (\x => (x, ())) xs)
@@ -585,6 +661,7 @@ setOf xs = mapFromList (map (\x => (x, ())) xs)
 ||| Drops name the previous snapshot (a column by its table's previous name), fills the next, a relation rename one of
 ||| each, a column rename its table by the next name. Each name is carried into the space it is compared in: a
 ||| dropped column's table forward through the relation renames, so a column is never both dropped and filled or
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -596,11 +673,14 @@ setOf xs = mapFromList (map (\x => (x, ())) xs)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| renamed, and a column rename's table back to its previous name. They conflict when: a relation is both dropped and
 ||| renamed, or dropped while a column of it is renamed;
 ||| a column is dropped and renamed, or dropped and filled; a filled column is a column rename's `to`; a dropped
 ||| relation keeps a column dropped or filled (unless another relation is renamed to its name). O(n log n) in the
 ||| entries.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -608,6 +688,8 @@ setOf xs = mapFromList (map (\x => (x, ())) xs)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 conflicts : MigrationAuth -> List Refusal
 conflicts a =
   let relRenames = concatMap (\e => case e.target of
@@ -615,6 +697,7 @@ conflicts a =
                                       RenameColumnTo _ _ _ => []) a.renames
       forward = mapFromList relRenames
       fwd = \r => case lookupMap r forward of { Found t => t; Missing => r }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -630,6 +713,10 @@ conflicts a =
       backward = mapFromList (map (\(f, t) => (t, f)) relRenames)
       bwd = \r => case lookupMap r backward of { Found f => f; Missing => r }
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      backward = mapFromList (map (\(f, t) => (t, f)) relRenames)
+      bwd = \r => case lookupMap r backward of { Found f => f; Missing => r }
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       relFroms = setOf (map fst relRenames)
       relTos = setOf (map snd relRenames)
       colFroms = setOf (concatMap (\e => case e.target of
@@ -638,6 +725,7 @@ conflicts a =
       colTos = setOf (concatMap (\e => case e.target of
                                         RenameColumnTo r _ t => [relationText r ++ "." ++ t]
                                         RenameRelationTo _ _ => []) a.renames)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -679,6 +767,8 @@ memberArray p ms k =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       -- The previous names of the tables a column rename names by their next: a dropped relation is a previous name.
       colRenameTables = setOf (concatMap (\e => case e.target of
                                                  RenameColumnTo r _ _ => [bwd (relationText r)]
@@ -712,6 +802,7 @@ memberArray p ms k =
 ||| every member present. Refuses, each at its entry: a malformed member or name, a rename across classes (GZ1006) or
 ||| relations (GZ1014), a rename to itself, a non-scalar fill (GZ1008), a name twice within one member, a name both
 ||| renamed and dropped or filled.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -719,10 +810,13 @@ memberArray p ms k =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 export
 decodeAuthorization : Json -> Outcome MigrationAuth
 decodeAuthorization j =
   let p = the JsonPath [] in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -744,6 +838,8 @@ decodeAuthorization j =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   exactly p ShapeAuthorization j `andThen` \vs => case vs of
     [renames, drops, fills] =>
       both (arrayAt (p ++ [AtKey (authKey KeyRenames)]) AuthRenames renames `andThen` gatherAll renameEntry)
@@ -758,6 +854,7 @@ decodeAuthorization j =
       case problems of
         [] => Done a
         (r :: more) => Refused (MkNonEmpty r more)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -765,3 +862,5 @@ decodeAuthorization j =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

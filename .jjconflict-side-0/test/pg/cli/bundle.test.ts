@@ -314,6 +314,7 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 									Str.split(js, "\n"),
 									(line) =>
 										Str.includes('tag: "RoleRead", name: "zone"')(line) &&
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 										Str.includes('FROM \\"__grizzle__Web__imports\\".\\"visitor__Zone\\"')(line) &&
@@ -323,6 +324,9 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 =======
 										Str.includes('FROM \\"__grizzle__Web__imports\\".pb__')(line) &&
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+										Str.includes('FROM \\"__grizzle__Web__imports\\".pb__')(line) &&
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 										Str.includes('WHERE g__0.\\"id\\" = $1::int4')(line)
 								),
 								"the visitor's keyed read of Zone reads its own barrier view, its key bound"
@@ -418,6 +422,7 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								Str.includes(
 									`GRANT SELECT ("id") ON TABLE "__grizzle__Qti__published"."items" TO "Web__importer"`
 								)(texts("Web")) &&
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 									Str.includes(`CREATE VIEW "__grizzle__Web__imports"."visitor__Zone"`)(
@@ -429,6 +434,9 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 =======
 									Str.includes(`CREATE VIEW "__grizzle__Web__imports".pb__`)(texts("Web")),
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+									Str.includes(`CREATE VIEW "__grizzle__Web__imports".pb__`)(texts("Web")),
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 								"the consumer's folder takes its offer and creates its barrier view"
 							)
 							const committed = (root: string, text: string): Installed => ({

@@ -239,6 +239,7 @@ passStmts p =
 noneLeft : LoopExit 0
 noneLeft = MkLoopExit (EBinOp OpEq (var leftV) (int 0)) Refl
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- A text literal of a run-time text (no U+0000 in a constraint's name or a SQLSTATE: the lowering's own error).
@@ -247,16 +248,21 @@ textOf s = case textLit s of
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A witness's text, its SQLSTATE or its constraint's name, as a text literal (no U+0000 in either: the lowering's own
 -- error).
 data WitnessText = StateText SqlState | ConstraintText SqlIdent
 
 textOf : WitnessText -> Outcome (SqlExpr 0 NotNull)
 textOf w = case textLit (case w of { StateText s => pack (sqlstateChars s); ConstraintText c => identText c }) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   IsTextLit l => Done (ELit l)
   TextHasNul => ice (Unadmitted (AdmittedNul WholeInstallation))
 
@@ -265,6 +271,7 @@ textOf w = case textLit (case w of { StateText s => pack (sqlstateChars s); Cons
 -- unnest(ARRAY[laws], ARRAY[states], ARRAY[constraints]) AS w(…) ON w.law = u.law ORDER BY u.doc`.
 resultQuery : List Witness -> Outcome (SelectStmt 0)
 resultQuery ws =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   andThen (gatherAll (\w => textOf (pack (sqlstateChars w.state))) ws) $ \states =>
@@ -274,6 +281,9 @@ resultQuery ws =
 =======
   andThen (gatherAll (\w => textOf (StateText w.state)) ws) $ \states =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  andThen (gatherAll (\w => textOf (StateText w.state)) ws) $ \states =>
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   mapOutcome (\constraints =>
     let u = col aliasU
         w = col aliasW
@@ -287,6 +297,7 @@ resultQuery ws =
            , SelectExpr (u detailLabel) DerivedLabel])
       [FromJoin (InnerJoin (EBinOp OpEq (w lawLabel) (u lawLabel))) refusals witnesses]
       [MkOrderItem (u docLabel) SortAsc])
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     (gatherAll (\w => textOf (identText w.constraint)) ws)
@@ -296,6 +307,9 @@ resultQuery ws =
 =======
     (gatherAll (\w => textOf (ConstraintText w.constraint)) ws)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    (gatherAll (\w => textOf (ConstraintText w.constraint)) ws)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   where
     indices : List a -> List Nat
     indices = go 0

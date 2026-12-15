@@ -12,6 +12,7 @@ import Grizzle.Desc.Wire.Knot
 import Grizzle.Desc.Wire.Order
 import Grizzle.Desc.Wire.Spec
 import Grizzle.Encoding.Sha256
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 import Grizzle.Encoding.Text
@@ -21,6 +22,8 @@ import Grizzle.Base.Ascii
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -37,6 +40,7 @@ encodeLeaf LIntegerText t = JString t.text
 encodeLeaf LDecimalText d = JString d.text
 encodeLeaf LProjectPath p = JString p.text
 encodeLeaf LDigest d = JString (digestHex d)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 encodeLeaf LDocument d = JString (pack (asciiChars (base64 d.bytes)))
@@ -44,6 +48,8 @@ encodeLeaf LDocument d = JString (pack (asciiChars (base64 d.bytes)))
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 encodeLeaf LPatternFlags f = JArray (map JString (patternFlagTexts f))
 encodeLeaf LSeparator s = JString s.text
 encodeLeaf LNameSet s = JArray (map (\n => JString n.text) s.names)

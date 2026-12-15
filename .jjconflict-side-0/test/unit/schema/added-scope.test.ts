@@ -29,6 +29,7 @@ const visit = g
 const signDirect = g.transition(Ledger).changes((u) => [
 	u.insert(Sign, (r) => {
 		const { v } = r.vars({ v: g.added(Visit) })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		return r.atom(g.added(Visit), { stage: v.stage, at: v.at }).project({ stage: v.stage, at: v.at })
@@ -42,6 +43,11 @@ const signDirect = g.transition(Ledger).changes((u) => [
 			.atom(g.added(Visit), { stage: v.stage, at: v.at })
 			.project({ stage: v.stage, at: v.at })
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		return r
+			.atom(g.added(Visit), { stage: v.stage, at: v.at })
+			.project({ stage: v.stage, at: v.at })
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	})
 ])
 
@@ -66,12 +72,15 @@ type Case = (typeof cases)[number]
 const exportsOf: Readonly<Record<Case, () => Readonly<Record<string, unknown>>>> = {
 	"a later stratum reading g.added in its own changes": () => ({
 		Ledger,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		program: g.updateProgram("move", Ledger, g.call, g.sequential(visit, signDirect), [], [], () => [])
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		program: g.updateProgram(
 			"move",
 			Ledger,
@@ -81,10 +90,13 @@ const exportsOf: Readonly<Record<Case, () => Readonly<Record<string, unknown>>>>
 			[],
 			() => []
 		)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	}),
 	"a query reading g.added, exported": () => ({ Ledger, visitedAdded }),
 	"a query reading g.added, bound as a later stratum's rows": () => ({
@@ -106,6 +118,7 @@ const refusedAsAQuery = (described: ReturnType<typeof descOf>): boolean =>
 	described.kind === "refused" &&
 	Arr.some(
 		described.refusals,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 		(r) => r.code === "GZ0103" && Str.includes("read g.added in the later stratum's own changes")(r.message)
@@ -119,6 +132,11 @@ const refusedAsAQuery = (described: ReturnType<typeof descOf>): boolean =>
 			r.code === "GZ0103" &&
 			Str.includes("read g.added in the later stratum's own changes")(r.message)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		(r) =>
+			r.code === "GZ0103" &&
+			Str.includes("read g.added in the later stratum's own changes")(r.message)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	)
 
 export const onlyAStratumReadsTheTuplesTheCallAdded = property.exhaust(

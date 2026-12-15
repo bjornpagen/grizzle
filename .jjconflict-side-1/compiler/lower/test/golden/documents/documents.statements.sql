@@ -1,4 +1,5 @@
 SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Documents"."DocumentTotal__pkey") NO_GATHER(g__0)'; PREPARE s__gqjlmaqeq73j2bheogeg5wicev6v3qsjniufpk3qublef4sc4fsa("Documents"."DocumentRoot") AS SELECT g__0."live" AS "live" FROM "Documents"."DocumentTotal" AS g__0 WHERE g__0."kind" = $1::"Documents"."DocumentRoot";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339:.jjconflict-side-1/compiler/lower/test/golden/documents/documents.statements.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -20,3 +21,8 @@ SET pg_plan_advice.advice = E''; PREPARE s__y3ymsyke4dfsidltg2a6ypwow33qpnhu63gl
 SET pg_plan_advice.advice = E''; PREPARE s__nvdy7tqyxdm2hqxa3rhqymm427b5wg4hg7e57jssjewrf7w5zxba("__grizzle__Documents"."t__ikoqd7qz32ecvldlyj7eedcudbehesyfemxaq2jbwu2wcz3l3o4a"[]) AS SELECT * FROM "__grizzle__Documents".w__oz3jkgpu4ozojspbtiqpdpb7vcujn5gtbmphkd4f7fj7t5c4k2ga($1::"__grizzle__Documents".t__ikoqd7qz32ecvldlyj7eedcudbehesyfemxaq2jbwu2wcz3l3o4a[]) AS __c;
 SET pg_plan_advice.advice = E''; PREPARE s__qsez2r3ya5jiv2yin6imte3izifmz5sr4k2jumpgooxcsp6zexdq("__grizzle__Documents"."t__jq74pkqa4ybl3p6qrq2rsswxx3jzrp42moorp423cocpgojqmh4a"[]) AS SELECT * FROM "__grizzle__Documents".w__64xs75lh5cyc4aistx5s63xrj445wuvk3okmfnhxli6xokhyplva($1::"__grizzle__Documents".t__jq74pkqa4ybl3p6qrq2rsswxx3jzrp42moorp423cocpgojqmh4a[]) AS __c;
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+SET pg_plan_advice.advice = E''; PREPARE s__y3ymsyke4dfsidltg2a6ypwow33qpnhu63gle75cdipp3c7zi5ia("__grizzle__Documents"."t__u2fhwmfzbrclug2gpkh4ihmfy2poob3p2llec7jbkufvgua57p5q"[]) AS SELECT * FROM "__grizzle__Documents".w__dpyi2wegv3u537cq5e3hhqjglbzeodjjmdbt55wstlrznej5xqmq($1::"__grizzle__Documents".t__u2fhwmfzbrclug2gpkh4ihmfy2poob3p2llec7jbkufvgua57p5q[]) AS __c;
+SET pg_plan_advice.advice = E''; PREPARE s__z2bw43aloqgvmcpzfhex6gsf6ty7gjgzc2wz2b2n7dv2rpdcw6fa("__grizzle__Documents"."t__ikoqd7qz32ecvldlyj7eedcudbehesyfemxaq2jbwu2wcz3l3o4a"[]) AS SELECT * FROM "__grizzle__Documents".w__brg7rvayiexsae5agqaefxoa5koiwq5aduid37dzahbcwiwerv3a($1::"__grizzle__Documents".t__ikoqd7qz32ecvldlyj7eedcudbehesyfemxaq2jbwu2wcz3l3o4a[]) AS __c;
+SET pg_plan_advice.advice = E''; PREPARE s__cgtdbiznkx6giodcqzp2zmryagsevabc47qvljmmxxnnl235yh7a("__grizzle__Documents"."t__jq74pkqa4ybl3p6qrq2rsswxx3jzrp42moorp423cocpgojqmh4a"[]) AS SELECT * FROM "__grizzle__Documents".w__b7rzaqdezczwhqy36bsjrkfrovh7jpdwxkteusrfysspjgemzlaq($1::"__grizzle__Documents".t__jq74pkqa4ybl3p6qrq2rsswxx3jzrp42moorp423cocpgojqmh4a[]) AS __c;
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

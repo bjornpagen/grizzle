@@ -1,4 +1,5 @@
 ||| The stub of grizzle-compile's pipeline: it answers every request the protocol admits with what the engine can
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -20,6 +21,8 @@ import Grizzle.Base.Collections
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| already decide, until the whole pipeline lands (architecture v6 section 3).
 |||
 ||| One elaboration of each installation supplies both its checked declarations and their paths: the checker (Check.Schema)
@@ -46,6 +49,7 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Check.Catalogue
 import Grizzle.Roster
 import Grizzle.Schema.Env
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -53,10 +57,13 @@ import Grizzle.Schema.Env
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.Json
 import Grizzle.Refusal
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -272,6 +279,8 @@ locate d json root (MkNonEmpty r rs) = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Desc.Located
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
@@ -349,6 +358,7 @@ record Lowered where
   ||| module's migrationLocks states and `grizzle migrate` holds against the server's max_locks_per_transaction.
   migrationLocks : Nat
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- A request's imports, as each of its installations is lowered.
@@ -365,10 +375,15 @@ loweredOf : InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstalla
 export
 loweredOf : InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome (Publisher, Lowered)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+export
+loweredOf : InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome (Publisher, Lowered)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 loweredOf installer advice ks c =
   andThen (lower installer advice c ks) (\lp =>
     let objects = loweredObjects lp
         typed = objExtensions objects in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     mapOutcome (\crossing => MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
@@ -381,6 +396,10 @@ loweredOf installer advice ks c =
     mapOutcome (\crossing => (publisherOf c lp, MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
                                (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing)))))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    mapOutcome (\crossing => (publisherOf c lp, MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
+                               (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing)))))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) (loweredDerivedSources lp) ks.contracts))
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
@@ -426,7 +445,7 @@ modulesOf es den lw =
       Missing => m
     -- The manifests of the flows a module exports, each named by the flow's export (Den.Emit).
     manifestsIn : ProjectPath -> List (ProgramSpec ev) -> Outcome (List TsDecl)
-    manifestsIn mo ps = andThen (gatherAll (servedBy lw.logins) ps) $ \ss => gatherAll (\(e, fm) => manifestDecl ss e.exportName fm)
+    manifestsIn mo ps = andThen (gatherAll (servedBy lw.logins) ps) $ \ss => mapOutcome concat $ gatherAll (\(e, fm) => manifestDecl ss e.exportName fm)
       (concatMap (\fm => case flowExport fm of { Found e => if e.modulePath == mo then [(e, fm)] else []; Missing => [] }) den)
     -- A module's logins' endpoints exports (Emit.Http), each login's beside its value.
     endpointsIn : List LoginSpec -> Outcome (List TsDecl)
@@ -447,6 +466,7 @@ notYet path construct = MkRefusal (InDescription path) (NotImplemented construct
 refuseNotYet : JsonPath -> Unimplemented -> Outcome a
 refuseNotYet path construct = Refused (MkNonEmpty (notYet path construct) [])
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- What one installation generates: its schema modules' pairs, its admin module's text, its reports and its documents.
@@ -460,6 +480,8 @@ record Emitted where
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- An installation's publication pins: the text of `publications/<root>.json`, or none for an installation that publishes
 -- nothing.
 data PublicationPins : Type where
@@ -475,14 +497,18 @@ record Emitted where
   admin     : String
   documents : TotalMap DocumentKey Json
   publications : PublicationPins
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The documents, by file: each login's OpenAPI document (`openapi/<root>/<login>.json`), from its HTTP endpoints'
 -- routes, and its MCP catalogue (`mcp/<root>/<login>.json`), from its MCP endpoints (a login with none of either has
 -- no such document).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 documentsOf : Installation -> Lowered -> Outcome (TotalMap DocumentKey Json)
@@ -495,6 +521,8 @@ documentsOf i lw = mapOutcome (mapFromList . concat) (gatherAll document lw.endp
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 documentsOf : RootName -> Lowered -> Outcome (TotalMap DocumentKey Json)
 documentsOf root lw = mapOutcome (mapFromList . concat) (gatherAll document lw.endpoints)
   where
@@ -502,10 +530,13 @@ documentsOf root lw = mapOutcome (mapFromList . concat) (gatherAll document lw.e
     document e =
       mapOutcome (\ds => map (\d => (MkDocumentKey OpenApi root e.spec.login.declared, d)) ds
                        ++ map (\d => (MkDocumentKey Mcp root e.spec.login.declared, d)) (mcpCatalogue e.spec e.mcp))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         (openApiDocument e.spec e.spec.login.contractId e.http)
 
 -- Every export's value is in its module: a login role's module value is not computed yet (N-EMIT's LoginSpec), and a
@@ -514,6 +545,7 @@ documentsOf root lw = mapOutcome (mapFromList . concat) (gatherAll document lw.e
 exportsComputed : CheckedInstallation -> Lowered -> Outcome ()
 exportsComputed c lw = mapOutcome (const ()) (gatherAll (computed (installationSchema c)) (exports (installationSchema c)))
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     lowered : TotalMap (DeclKind, String) ()
@@ -529,6 +561,8 @@ exportsComputed c lw = mapOutcome (const ()) (gatherAll (computed (installationS
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     -- Each lowered program by its declaration; each lowered login by its declared name.
     programs : TotalMap DeclPath ()
     programs = foldl (\m, p => insertMap p.programPath () m) emptyMap lw.programs
@@ -540,10 +574,13 @@ exportsComputed c lw = mapOutcome (const ()) (gatherAll (computed (installationS
     computed s x = let (_ ** d) = x.decl
                        path = declPath (envOf s) d in
       if lowered path then Done () else refuseNotYet (declAt (envOf s) d) (LoweringExport path)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The committed snapshots of a history: each chain's current folder (Compile.Cli's historyOf reads the chain and
 -- proves its folders adjacent; the previous folder is never derived from the current one).
@@ -636,6 +673,7 @@ fenceOf b root =
       [] => Internal (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
       (x :: xs) => Done (x ::: xs))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- One publication's pin entry, by its layer-qualified name: its definition digest, its name and its relation's.
@@ -655,6 +693,8 @@ pinsOf : CheckedInstallation -> TotalMap String String
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- One publication's pin entry, by its layer-qualified name (whose order, schema then name, is its dotted text's: every
 -- name's characters follow '.'): its definition digest, its name and its relation's.
 pinEntry : (s : CheckedSchema) -> Decl (envOf s) KPublication -> (QualName, Json)
@@ -670,15 +710,19 @@ pinEntry s p =
 -- relation it projects and its definition digest (Check.Catalogue.publicationDefinition), exactly the pin an importer
 -- states and GZ1110 compares, so an importer copies it from this file.
 pinsOf : CheckedInstallation -> PublicationPins
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 pinsOf c =
   let s = installationSchema c
       e = envOf s
       entries = sortBy (\a, b => compare (fst a) (fst b)) (map (pinEntry s) (declarations (envOf s) KPublication)) in
   case entries of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     [] => emptyMap
@@ -691,20 +735,26 @@ pinsOf c =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     [] => NoPublications
     _ :: _ =>
       PinsText (printJson (JObject [ ("format", JString "grizzle.publications")
                                    , ("publications", JArray (map snd entries))
                                    , ("root", JString (userNameText (schemaRoot e)))
                                    , ("version", JInt 1) ]) ++ "\n")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- One installation's generated outputs, from its one check: the lowering, then the emitted modules, the admin module
 -- (its position in the bundle's apply order and its owner fence read off the bundle), the documents and every export's value, each decided on
 -- its own so every refusal is answered together.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 generatedOf : CheckedBundle -> Checked -> Outcome Emitted
@@ -718,6 +768,8 @@ generatedOf b (MkChecked i _ c den origin) =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 generatedOf : CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Emitted)
 generatedOf b ks (MkChecked i _ c den origin) =
   let root = schemaRoot (envOf (installationSchema c)) in
@@ -726,10 +778,13 @@ generatedOf b ks (MkChecked i _ c den origin) =
   mapOutcome (\(ms, (admin, (docs, ()))) => (pub, MkEmitted root ms admin docs (pinsOf c)))
     (both (modulesOf i.input.emit.exports den lw)
           (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b root))) (both (documentsOf root lw) (exportsComputed c lw))))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- A draft's answer: its folder's files by name and the snapshot after it. Its interface record is none: what an
 -- installation publishes stands in its snapshot's description, which the next migration re-checks as the committed bundle.
@@ -770,6 +825,7 @@ locate i (MkNonEmpty r rs) = do
       Left (MkIce InCompilePipeline (Unproduced ShapeRefusalOutside (SubjectNode d.path)))
     one _ []              = Left (MkIce InCompilePipeline (LengthsDiffer PairSourceNodes WholeInstallation))
     many : List Described -> List (Lookup Nat) -> Either Ice (List Located, List (Lookup Nat))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -777,12 +833,15 @@ locate i (MkNonEmpty r rs) = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     many []        ns = Right ([], ns)
     many (y :: ys) ns = do
       (l, after) <- one y ns
       (ls, rest) <- many ys after
       Right (l :: ls, rest)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -817,6 +876,8 @@ answer _ (Plan ps _)       = checkAll Planning (neMap (.installation) ps)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Each refusal where it stands, in order: one of the description at its node (locate, one walk for all of them), one of
 -- the installation's committed snapshot at its path there, one of the request's authorization at its path there. A
 -- refusal of a declaration of an Idris program stands nowhere in a request: an internal error.
@@ -884,11 +945,14 @@ decideAll inst f (MkNonEmpty i is) = do
         appendNE : NonEmpty Located -> List Located -> NonEmpty Located
         appendNE (MkNonEmpty l ls) more = MkNonEmpty l (ls ++ more)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Each installation lowered once, in the bundle's apply order (publishers before their importers), under the bundle's
 -- contracts and the installations lowered before it as their own lowerings left them (Lower.Publisher): no lowering
 -- plans another installation, so each refusal stands in the answer of the installation that made it, at that
@@ -931,10 +995,13 @@ lowerAll b inst rootOf f xs =
       ys <- traverse g as
       Right (MkNonEmpty y ys)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Each bundle refusal at the installation it names: a root the request does not hold is an internal error.
 bundleLocated : NonEmpty Checked -> NonEmpty BundleRefusal -> Either Ice (NonEmpty Located)
 bundleLocated ks (MkNonEmpty r rs) = do
@@ -943,6 +1010,7 @@ bundleLocated ks (MkNonEmpty r rs) = do
   Right (MkNonEmpty l (ls ++ concatMap neToList more))
   where
     at : BundleRefusal -> Either Ice (NonEmpty Located)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     at x = case filter (\k => installationRoot k.installation == userNameText x.installation) (neToList ks) of
@@ -952,6 +1020,9 @@ bundleLocated ks (MkNonEmpty r rs) = do
 =======
     at x = case filter (\k => (installationRoot k.installation).text == userNameText x.installation) (neToList ks) of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    at x = case filter (\k => (installationRoot k.installation).text == userNameText x.installation) (neToList ks) of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       k :: _ => locatedIn k.installation (MkNonEmpty x.refusal [])
       [] => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
 
@@ -1002,6 +1073,7 @@ outputsOf es = case shared (neToList es) emptyMap of
     add o (i, e) = do
       ms <- once o.modules (mapToList e.modules)
       ds <- once o.documents (mapToList e.documents)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       as <- once o.admin [(installationRoot i, e.admin)]
@@ -1018,6 +1090,11 @@ outputsOf es = case shared (neToList es) emptyMap of
       ps <- once o.publications (case e.publications of { PinsText t => [(e.root, t)]; NoPublications => [] })
       Right (MkOutputs ms ds as o.reports ps)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      as <- once o.admin [(e.root, e.admin)]
+      ps <- once o.publications (case e.publications of { PinsText t => [(e.root, t)]; NoPublications => [] })
+      Right (MkOutputs ms ds as o.reports ps)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- One installation's part of the bundle's coordinated migration, before the committed bundle is read: its check, its
 -- root and contract, the contracts it retains, and its target once its committed plan is known (the objects its
@@ -1034,6 +1111,7 @@ record Prepared where
 -- objects its lowering installs (each write function under its own plan, carried to the bundle's evidence) and its
 -- publications' and imports' objects, the catalogue and lock plan the lowering gives, the contracts its logins serve,
 -- its description's digest and the project's plan-advice switch.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 preparedOf : CheckedBundle -> Checked -> Outcome Prepared
@@ -1043,14 +1121,19 @@ preparedOf b k@(MkChecked i prev c _ _) =
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 preparedOf : CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Prepared)
 preparedOf b ks k@(MkChecked i prev c _ _) =
   let root = schemaRoot (envOf (installationSchema c)) in
   andThen (lower i.installer i.advice c ks) (\lp =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b)) (\crossing =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] MigrationWithoutLoginContract
@@ -1059,6 +1142,7 @@ preparedOf b ks k@(MkChecked i prev c _ _) =
       ContractIs bundle =>
         let retaining = predecessorOf (snapshotsOf prev) bundle
             objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing in
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         Done (MkPrepared k root bundle retaining
@@ -1068,6 +1152,9 @@ preparedOf b ks k@(MkChecked i prev c _ _) =
 =======
         Done (publisherOf c lp, MkPrepared k root bundle retaining
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        Done (publisherOf c lp, MkPrepared k root bundle retaining
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                (\committed => MkTarget root i.input.description i.advice bundle retaining objects (loweredCatalogue lp)
                                 (loweredRobust lp) committed (installationCodebook c)))))
 
@@ -1106,6 +1193,7 @@ unresolvedAt cs (MkNonEmpty r rs) = do
   where
     at : BundleRefusal -> Either Ice Located
     at x = case filter (\(_, (r, _)) => r == x.installation) (neToList cs) of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       (_, (r, _)) :: _ => Right (MkLocated (AtSnapshot (userNameText r) [AtKey "description"])
@@ -1115,6 +1203,9 @@ unresolvedAt cs (MkNonEmpty r rs) = do
 =======
       (i, _) :: _ => Right (MkLocated (AtSnapshot (installationRoot i) [AtKey "description"])
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      (i, _) :: _ => Right (MkLocated (AtSnapshot (installationRoot i) [AtKey "description"])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                        (MkRefusal (InSnapshot [AtKey "description"])
                          (SnapshotUnreadable "a committed description whose imports resolve against their publishers' committed publications")))
       [] => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
@@ -1132,6 +1223,7 @@ heldOf pg ps = case concatMap installed ps of
     Right (Right cs) => case checkBundle (neMap (\(_, (_, _, c)) => c) cs) of
       BundleIce ice => Left (AnswerIce ice)
       BundleRefused rs => Left (either AnswerIce AnswerRefused (unresolvedAt cs rs))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       Bundled b0 => case decideAll fst (planned b0) cs of
@@ -1141,6 +1233,9 @@ heldOf pg ps = case concatMap installed ps of
 =======
       Bundled b0 => case lowerAll b0 fst (\(_, (r, _, _)) => r) planned cs of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      Bundled b0 => case lowerAll b0 fst (\(_, (r, _, _)) => r) planned cs of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         Left ice => Left (AnswerIce ice)
         Right (Left rs) => Left (AnswerRefused rs)
         Right (Right plans) =>
@@ -1152,6 +1247,7 @@ heldOf pg ps = case concatMap installed ps of
     installed p = case p.checked.history of
       Fresh => []
       Installed h => [(p, h)]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     planned : CheckedBundle -> (Installation, (RootName, Chain, CheckedInstallation)) -> Outcome (RootName, Committed)
@@ -1167,6 +1263,11 @@ heldOf pg ps = case concatMap installed ps of
     planned ks (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c ks of
       Done lp => Done (publisherOf c lp, (r, CommittedPlan (loweredCatalogue lp) (loweredRobust lp)))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    planned : BundleImports -> (Installation, (RootName, Chain, CheckedInstallation)) -> Outcome (Publisher, (RootName, Committed))
+    planned ks (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c ks of
+      Done lp => Done (publisherOf c lp, (r, CommittedPlan (loweredCatalogue lp) (loweredRobust lp)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
                      (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
       Internal ice => Internal ice
@@ -1205,6 +1306,7 @@ partChanges ps parts = case decideAll (.checked.installation) changed ps of
     Right (Left rs) => AnswerRefused rs
     Right (Right cs) => AnswerMigrations (neMap (\(_, rc) => rc) cs)
   where
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     changed : Prepared -> Outcome (String, Change)
@@ -1220,6 +1322,11 @@ partChanges ps parts = case decideAll (.checked.installation) changed ps of
     changed p = case filter (\part => part.request.goal.root == p.root) parts of
       part :: _ => Done (p.root, changeOf part.draft)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    changed : Prepared -> Outcome (RootName, Change)
+    changed p = case filter (\part => part.request.goal.root == p.root) parts of
+      part :: _ => Done (p.root, changeOf part.draft)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       [] => Internal (MkIce InMigrateCoordinated (Rejected GenerationsDisagree WholeInstallation))
 
 -- The bundle's one coordinated migration (Migrate.Coordinated): every installation's request (its target and the
@@ -1239,6 +1346,7 @@ coordinatedOf pg auth b ps =
      Left ice => AnswerIce ice
      Right rqs => case coordinate pg inv held.generations rqs of
       Right c => partChanges ps (coordinatedParts c)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
       Left NothingToApply => AnswerMigrations (neMap (\p => (userNameText p.root, Unchanged)) ps)
@@ -1248,6 +1356,9 @@ coordinatedOf pg auth b ps =
 =======
       Left NothingToApply => AnswerMigrations (neMap (\p => (p.root, Unchanged)) ps)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+      Left NothingToApply => AnswerMigrations (neMap (\p => (p.root, Unchanged)) ps)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Left (Drafts (MkNonEmpty d ds)) => drafts (d :: ds)
       Left (Installations e) => refusedAt ps (transitionRoot firstRoot e) (MkNonEmpty BundleReadsUnresolved [])
       Left (ReadCycle (MkNonEmpty r _)) => refusedAt ps r (MkNonEmpty InstallationsReadEachOther [])
@@ -1273,6 +1384,7 @@ coordinatedOf pg auth b ps =
 -- A crossing's refusal where it stands: a node of its v1 source, or of the installation's committed snapshot.
 crossLocated : Name -> Refusal -> Located
 crossLocated root r = case r.at of
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   InSnapshot p => MkLocated (AtSnapshot root.text p) r
@@ -1282,6 +1394,9 @@ crossLocated root r = case r.at of
 =======
   InSnapshot p => MkLocated (AtSnapshot root p) r
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  InSnapshot p => MkLocated (AtSnapshot root p) r
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   InSource p => MkLocated (AtSource p) r
   _ => MkLocated (AtSource []) r
 
@@ -1298,6 +1413,7 @@ crossed pg x = case readSnapshot x.snapshot of
         Refused (MkNonEmpty r rs) => AnswerRefused (MkNonEmpty (crossLocated x.root r) (map (crossLocated x.root) rs))
         Done (Left []) => AnswerIce (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
         Done (Left (r :: rs)) => AnswerRefused (MkNonEmpty (crossLocated x.root r) (map (crossLocated x.root) rs))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
         Done (Right c) => AnswerMigrations (MkNonEmpty (x.root.text, Folder (mapFromList (crossingFiles c))
@@ -1307,6 +1423,9 @@ crossed pg x = case readSnapshot x.snapshot of
 =======
         Done (Right c) => AnswerMigrations (MkNonEmpty (snapshotRoot s, Folder (mapFromList (crossingFiles c))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+        Done (Right c) => AnswerMigrations (MkNonEmpty (snapshotRoot s, Folder (mapFromList (crossingFiles c))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
                                       (snapshotJson (nextOrdinal s)) NoExports) [])
   where
     -- The committed installation checked again under its own codebook (its clocks and founding tables are what the
@@ -1330,6 +1449,7 @@ answer : (0 pg : Pg19Assumed) -> Request -> Answer
 answer pg (Generate is) = case checkedAll pg is of
   Left ice => AnswerIce ice
   Right (Left rs) => AnswerRefused rs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   Right (Right (ks, b)) => case decideAll (.installation) (generatedOf b) ks of
@@ -1339,6 +1459,9 @@ answer pg (Generate is) = case checkedAll pg is of
 =======
   Right (Right (ks, b)) => case lowerAll b (.installation) (\k => schemaRoot (envOf (installationSchema k.checked))) (generatedOf b) ks of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  Right (Right (ks, b)) => case lowerAll b (.installation) (\k => schemaRoot (envOf (installationSchema k.checked))) (generatedOf b) ks of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     Left ice => AnswerIce ice
     Right (Left rs) => AnswerRefused rs
     Right (Right es) => case outputsOf es of
@@ -1356,6 +1479,7 @@ answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
   Done ma      => case checkedAll pg (neMap (.installation) ds) of
     Left ice => AnswerIce ice
     Right (Left rs) => AnswerRefused rs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
     Right (Right (ks, b)) => case decideAll (.installation) (preparedOf b) ks of
@@ -1365,6 +1489,9 @@ answer pg (MigrateNew ds auth) = case decodeAuthorization auth.value of
 =======
     Right (Right (ks, b)) => case lowerAll b (.installation) (\k => schemaRoot (envOf (installationSchema k.checked))) (preparedOf b) ks of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    Right (Right (ks, b)) => case lowerAll b (.installation) (\k => schemaRoot (envOf (installationSchema k.checked))) (preparedOf b) ks of
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       Left ice => AnswerIce ice
       Right (Left rs) => AnswerRefused rs
       Right (Right prepared) => coordinatedOf pg ma b (neMap snd prepared)
@@ -1381,6 +1508,7 @@ answer pg (Plan ps _) = case checkedAll pg ps of
     planned _ = refuseNotYet [] PlanCommand
 
 answer pg (Cross x) = crossed pg x
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1388,3 +1516,5 @@ answer pg (Cross x) = crossed pg x
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

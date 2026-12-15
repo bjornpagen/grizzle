@@ -1,6 +1,7 @@
 /**
  * The codec kit's round trips (packages/run/src/kit.ts, wire.ts): a transaction-time timestamp an encoder writes as ISO
  * text reads back, through the timestamp reader, as the same microseconds; a page cursor of key texts reads back as the
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -17,10 +18,15 @@
  * same texts, whatever quotes, commas, braces and backslashes they hold; a natural is an int8 of at least 0 to the
  * encoder, the JSON reader and the cell reader alike.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ * same texts, whatever quotes, commas, braces and backslashes they hold; a natural is an int8 of at least 0 to the
+ * encoder, the JSON reader and the cell reader alike.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  *
  * Oracle: a second implementation each way: the reader against the writer (and the writer's text against
  * JavaScript's Date for the whole-second part).
  *
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -38,6 +44,8 @@ import { Array as Arr, Effect, String as Str } from "effect"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * Features: a timestamp before 1970, a leap day, a fraction of a second, a cursor text holding a quote or a comma; a
  * natural at 0, at 2^63 - 1, below 0 and past 2^63 - 1.
  */
@@ -48,6 +56,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { array, element, finite, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -57,16 +66,21 @@ type Feature = "before 1970" | "a leap day" | "a fraction" | "a quote or a comma
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 type Feature = "before 1970" | "a leap day" | "a fraction" | "a quote or a comma"
 
 /** The characters an array literal's element quotes: a double quote, a brace, a comma and a backslash. */
 const ARRAY_SPECIALS: ReadonlyArray<string> = ['"', "{", "}", ",", "\\"]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** Seconds from 0001-01-01 to 9999-12-31, the years an ISO year field of four digits holds. */
 const earliestSeconds = -62_135_596_800
 const latestSeconds = 253_402_300_799
@@ -140,6 +154,7 @@ export const aTimestampWrittenAsIsoTextReadsBackAsItselfAndACursorsTextsReadBack
 		kept: [],
 		kills: []
 	})
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -148,6 +163,8 @@ export const aTimestampWrittenAsIsoTextReadsBackAsItselfAndACursorsTextsReadBack
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 type RowsFeature = "a repeated row" | "distinct rows" | "the repeat far from its first"
 
@@ -183,11 +200,15 @@ export const aRelationInputRefusesItsFirstRepeatedRowAndEncodesDistinctRows = pr
 					return true
 				})
 				const encoded = kit.encode(4096, (k) =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 					k.columns(rows, ["xs"], 1, (row, kk, p) => [kk.textNfc(row, 64, p)])
 =======
 					k.rows(rows, ["xs"], (row, kk, p) => [kk.textNfc(row, 64, p)])
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+					k.rows(rows, ["xs"], (row, kk, p) => [kk.textNfc(row, 64, p)])
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				)
 				const copied = kit.copy(
 					[rows, rows],
@@ -482,6 +503,7 @@ export const aReadBacksArraysInTheCallsRowReadBackAsItsRows = property.explore(b
 		Effect.sync(() => {
 			const column = (k: 0 | 1) => wire.arrayLiteral(Arr.map(rows, (row) => row[k]))
 			const answered = kit.back([["42", column(0), column(1)]], 1, 2)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 			assert.deepEqual(answered, Arr.map(rows, (row) => [row[0], row[1]]), "the read-back's rows")
@@ -498,6 +520,8 @@ export const aReadBacksArraysInTheCallsRowReadBackAsItsRows = property.explore(b
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			assert.deepEqual(
 				answered,
 				Arr.map(rows, (row) => [row[0], row[1]]),
@@ -519,7 +543,10 @@ export const aReadBacksArraysInTheCallsRowReadBackAsItsRows = property.explore(b
 	kept: [],
 	kills: []
 })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

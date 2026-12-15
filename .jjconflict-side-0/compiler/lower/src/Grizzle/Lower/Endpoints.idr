@@ -71,6 +71,7 @@ data Routable : CaseSpec ev k -> Type where
 routable : (c : CaseSpec ev k) -> Routable c
 routable (ReadCase _ _ _) = IsRoute RouteRead
 routable (RoleReadCase _) = IsRoute RouteRoleRead
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 routable (PageCase _ _) = IsRoute RoutePage
 routable (WriteCase _ _ _ _) = IsRoute RouteWrite
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
@@ -78,6 +79,11 @@ routable (LoadCase _ _ _ _) = IsLoad
 =======
 routable (LoadCase _ _ _) = IsLoad
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+routable (PageCase _) = IsRoute RoutePage
+routable (WriteCase _ _ _ _) = IsRoute RouteWrite
+routable (LoadCase _ _ _) = IsLoad
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 routable (SnapshotCase _) = IsSnapshot
 
 -- Whether an input member is the one a parameter is (admission and the lowering name both by the parameter).
@@ -120,7 +126,11 @@ routeOf s specs r =
   andThen (specOf specs prog) $ \spec => case (routable (shape spec), methodOf (routeCheckedPath r), shape spec) of
     (IsLoad, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented LoadServedByRoute)))
     (IsSnapshot, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented SnapshotServedByEndpoint)))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
     (IsRoute _, MethodGet, PageCase _ _) => Refused (neSingleton (MkRefusal at (NotImplemented PageServedByGet)))
+=======
+    (IsRoute _, MethodGet, PageCase _) => Refused (neSingleton (MkRefusal at (NotImplemented PageServedByGet)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     (IsRoute _, MethodGet, WriteCase _ _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
     (IsRoute ok, m, _) =>
       mapOutcome (\segs => MkRoute spec ok (Declared m segs))

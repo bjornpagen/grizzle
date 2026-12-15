@@ -6,6 +6,7 @@
  * another tool's output is never touched, wherever it lies. `generate` writes each answered file whose bytes changed
  * (atomically, by a rename), deletes each recorded file the answer no longer names, and rewrites the record, which
  * owns the union of both while it works, so an interrupted run leaves nothing on disk unowned; `check`
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -15,10 +16,13 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * writes nothing and refuses every such file. Both read committed snapshots and leave `migrations/` unchanged. A
  * listed package module's generated pair is written beside its `*.schema.ts` in the package that owns it (its runtime
  * imports it relatively), outside the manifest: the configuration's `modules` list is the closed set of those files,
  * and generate never writes a package module the list does not name.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -26,6 +30,8 @@
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  */
 
 import {
@@ -38,6 +44,7 @@ import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { Array as Arr, Effect, FileSystem, Order, Path, Predicate, String as Str } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
 import { isInsidePath, isOwnedSegment } from "#cli/config.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -53,6 +60,8 @@ import {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import { packageModuleFiles } from "#cli/describe.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
 import {
@@ -69,6 +78,7 @@ import {
 	installedOf,
 	installationsOf,
 	internal,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -76,6 +86,8 @@ import {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	refusedLines,
 	textOrder
 } from "#cli/installations.ts"
@@ -87,6 +99,7 @@ interface OutputFile {
 	readonly text: string
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -95,6 +108,8 @@ interface OutputFile {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * One file of a listed package module's generated pair, written beside the module inside the package that owns it
  * (its `*.schema.ts`'s directory): its absolute path, its path as the project shows it, and its whole text. The
@@ -112,6 +127,7 @@ interface Outputs {
 	readonly besides: ReadonlyArray<BesideFile>
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -119,11 +135,14 @@ interface Outputs {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
 	Predicate.isObject(v) && !Arr.isArray(v)
 
 const stemOf = (module: string): string => Str.slice(0, -".ts".length)(module)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -137,6 +156,8 @@ const filesOf = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /**
  * The files a generated answer writes, each member checked against the request: a project module's pair beside it in
  * the project; a listed package module's (describe names it by its file's path from the root, which leaves the root)
@@ -150,6 +171,7 @@ const filesOf = (
 	absoluteOf: (module: string) => string,
 	shownOf: (file: string) => string
 ): Effect.Effect<Outputs, CliError> =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -157,6 +179,8 @@ const filesOf = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	Effect.gen(function* () {
 		const emitted = new Set<string>()
 		for (const input of inputs.values()) {
@@ -165,6 +189,7 @@ const filesOf = (
 			}
 		}
 		const files: Array<OutputFile> = []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -177,12 +202,16 @@ const filesOf = (
 =======
 		const besides: Array<BesideFile> = []
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		const besides: Array<BesideFile> = []
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		for (const m of answer.modules) {
 			if (!emitted.has(m.module)) {
 				return yield* internal(
 					`the engine answered the module ${m.module}, which no installation emits`
 				)
 			}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -195,6 +224,8 @@ const filesOf = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			if (isInsidePath(m.module)) {
 				files.push(
 					{ path: `${stemOf(m.module)}.g.js`, text: m.js },
@@ -215,6 +246,7 @@ const filesOf = (
 				const pair = `${stemOf(file)}${extension}`
 				besides.push({ file: pair, shown: shownOf(pair), text })
 			}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -222,6 +254,8 @@ const filesOf = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		}
 		for (const d of answer.documents) {
 			if (!inputs.has(d.root) || !isOwnedSegment(d.name)) {
@@ -239,6 +273,7 @@ const filesOf = (
 			}
 			files.push({ path: `admin/${a.root}.ts`, text: a.text })
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -247,6 +282,8 @@ const filesOf = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		for (const p of answer.publications) {
 			if (!inputs.has(p.root)) {
 				return yield* internal(
@@ -255,6 +292,7 @@ const filesOf = (
 			}
 			files.push({ path: `publications/${p.root}.json`, text: p.text })
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -262,6 +300,8 @@ const filesOf = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		for (const r of answer.reports) {
 			if (!inputs.has(r.root) || !isOwnedSegment(r.name)) {
 				return yield* internal(
@@ -274,6 +314,7 @@ const filesOf = (
 		if (paths.size !== files.length) {
 			return yield* internal("the engine answered two files at one path")
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -290,6 +331,10 @@ const filesOf = (
 		const outputs: Outputs = { files, besides }
 		return outputs
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		const outputs: Outputs = { files, besides }
+		return outputs
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	})
 
 /**
@@ -300,6 +345,7 @@ const compile = (
 	project: Project,
 	engine: Engine
 ): Effect.Effect<
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -313,10 +359,14 @@ const compile = (
 =======
 	Outputs,
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	Outputs,
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	CliError,
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -331,6 +381,8 @@ const compile = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const path = yield* Path.Path
 		const installations = yield* installationsOf(project)
 		const packageFiles = new Set(
@@ -342,6 +394,7 @@ const compile = (
 		const answer = yield* exchange(
 			engine,
 			requestLine({ kind: "generate", installations: yield* installedOf(project, installations) })
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -349,6 +402,8 @@ const compile = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		)
 		switch (answer.kind) {
 			case "ice":
@@ -360,6 +415,7 @@ const compile = (
 			case "refused":
 				return yield* refusedLines(project, installations, () => undefined, answer.refusals)
 			case "generated": {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -373,6 +429,8 @@ const compile = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				const answered = yield* filesOf(
 					inputs,
 					answer,
@@ -388,6 +446,7 @@ const compile = (
 					besides: answered.besides
 				}
 				return outputs
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -395,6 +454,8 @@ const compile = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			}
 			case "migrations":
 			case "plans":
@@ -461,6 +522,7 @@ const contained = (
 			.realPath(path.join(project.root, prefix))
 			.pipe(Effect.mapError(fileFault(p)))
 		if (real !== path.join(root, prefix)) {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -477,6 +539,9 @@ const contained = (
 =======
 			return yield* cliError(new Symlinked({ path: p }))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			return yield* cliError(new Symlinked({ path: p }))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		}
 	})
 
@@ -507,6 +572,7 @@ const owned = (
 			new Set(paths).size !== paths.length ||
 			!Arr.every(paths, (p) => isOwnedPath(project, p))
 		) {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -523,6 +589,9 @@ const owned = (
 =======
 			return yield* cliError(new ManifestMalformed({ file: manifestFile }))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+			return yield* cliError(new ManifestMalformed({ file: manifestFile }))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		}
 		return paths
 	})
@@ -547,6 +616,7 @@ const drift = (
 				continue
 			}
 			if (f.path !== manifestFile && !recorded.has(f.path)) {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -563,6 +633,9 @@ const drift = (
 =======
 				return yield* cliError(new NotOwned({ path: f.path }))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+				return yield* cliError(new NotOwned({ path: f.path }))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			}
 			const onDisk = yield* fs.readFileString(abs).pipe(Effect.mapError(fileFault(f.path)))
 			if (onDisk !== f.text) {
@@ -598,6 +671,7 @@ export const check = (
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -609,6 +683,8 @@ export const check = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const { files, besides } = yield* compile(project, engine)
 		const drifted = yield* drift(project, files)
 		const besideDrifted = yield* besideDrift(besides)
@@ -616,6 +692,7 @@ export const check = (
 			...Arr.map(drifted, (d) => ({ path: d.path, staleness: stalenessOf(d) })),
 			...Arr.map(besideDrifted, (d) => ({ path: d.beside.shown, staleness: d.staleness }))
 		]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -623,6 +700,8 @@ export const check = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		if (Arr.isArrayNonEmpty(found)) {
 			return yield* cliError(new Stale({ files: found }))
 		}
@@ -638,6 +717,7 @@ export const generate = (
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -647,10 +727,13 @@ export const generate = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const { files, besides } = yield* compile(project, engine)
 		for (const d of yield* besideDrift(besides)) {
 			yield* writeAbsolute(d.beside.file, d.beside.shown, d.beside.text)
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -658,6 +741,8 @@ export const generate = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const drifted = yield* drift(project, files)
 		if (drifted.length === 0) {
 			return
@@ -685,6 +770,7 @@ export const generate = (
 		yield* writeFile(project, { path: manifestFile, text: manifestText(answered) })
 	})
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -698,10 +784,14 @@ export const generate = (
 =======
 /** Writes one file of the project atomically (writeAbsolute). */
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+/** Writes one file of the project atomically (writeAbsolute). */
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const writeFile = (
 	project: Project,
 	f: OutputFile
 ): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -719,6 +809,8 @@ const writeFile = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	Effect.flatMap(Path.Path, (path) =>
 		writeAbsolute(path.join(project.root, f.path), f.path, f.text)
 	)
@@ -763,6 +855,7 @@ const besideDrift = (
 			}
 		}
 		return found
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -770,6 +863,8 @@ const besideDrift = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	})
 
 const removeFile = (

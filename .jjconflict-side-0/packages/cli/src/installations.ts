@@ -1,5 +1,6 @@
 /**
  * What every engine request starts from: the project's installations, described by running its schema modules and
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -13,6 +14,9 @@
 =======
  * checked (each root a plain path segment, declared once; each emitting module local or a listed package's), ordered by root;
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ * checked (each root a plain path segment, declared once; each emitting module local or a listed package's), ordered by root;
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * each installation's committed history; and the diagnostic lines of an engine refusal, each at its location (a
  * description node at the TypeScript line that built it, a snapshot node at the snapshot, an authorization entry at the
  * argument it came from).
@@ -22,6 +26,7 @@ import {
 	compareText,
 	type EngineRefusal,
 	type HistoryText,
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -40,6 +45,8 @@ import type { Project } from "#cli/project.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	type Installed,
 	type NonEmpty
 } from "@bjornpagen/grizzle-engine/protocol"
@@ -75,6 +82,7 @@ import {
 import { type Location, locator } from "#cli/locate.ts"
 import type { Project } from "#cli/project.ts"
 import { readSnapshot } from "#cli/snapshot.ts"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -82,6 +90,8 @@ import { readSnapshot } from "#cli/snapshot.ts"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** An engine fault: the engine's bug, never the author's. */
 export const internal = (detail: string): CliError => cliError(new EngineFault({ detail }))
@@ -92,6 +102,7 @@ export const fileFault =
 	(cause: { readonly message: string }): CliError =>
 		cliError(new FileFault({ path, detail: cause.message }))
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -107,6 +118,8 @@ export const textOrder: Order.Order<string> = Order.make(compareText)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** The order of texts by their code points, which is the order of their UTF-8 bytes. */
 export const textOrder: Order.Order<string> = Order.make(compareText)
 
@@ -246,6 +259,7 @@ interface CommittedFolder {
 	readonly ordinal: bigint
 }
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -253,11 +267,14 @@ interface CommittedFolder {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 /** One installation: its root, its compile input and that input's canonical text. */
 export interface Installation {
 	readonly root: string
 	readonly input: CompileInput
 	readonly text: string
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -274,6 +291,8 @@ export const installationsOf = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 	readonly folders: ReadonlyArray<CommittedFolder>
 }
 
@@ -297,6 +316,7 @@ export const installationsOf = (
 				}
 			}
 		}
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -304,6 +324,8 @@ export const installationsOf = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const byRoot = Arr.sort(
 			described,
 			Order.mapInput(textOrder, (d: Described) => d.input.description.root)
@@ -313,6 +335,7 @@ export const installationsOf = (
 		for (const d of byRoot) {
 			const root = d.input.description.root
 			if (!isOwnedSegment(root) || seen.has(root)) {
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -376,6 +399,8 @@ export const historyOf = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 				return yield* cliError(new RootMalformed({ file: project.configFile, root }))
 			}
 			const [outside] = Arr.filter(
@@ -427,6 +452,7 @@ const historyOf = ({ folders }: Installation): HistoryText => {
 		? { kind: "installed", snapshot }
 		: { kind: "following", previous: previous.value.text, snapshot }
 }
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -434,6 +460,8 @@ const historyOf = ({ folders }: Installation): HistoryText => {
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 /** A located node's text: at its span, or, with no spanned ancestor, at the configuration with its path. */
 const nodeLine = (project: Project, root: string, at: Location, r: EngineRefusal): string =>
@@ -442,6 +470,7 @@ const nodeLine = (project: Project, root: string, at: Location, r: EngineRefusal
 		: `${project.configFile} ${r.code} ${r.message} (at ${root}: ${at.path})`
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -450,6 +479,8 @@ const nodeLine = (project: Project, root: string, at: Location, r: EngineRefusal
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * A refusal as this command line presents it: GZ1110's fix ends in the exact command that refreshes the publisher's
  * pin file, `grizzle generate` of the configuration this run read (the engine never learns its path).
  */
@@ -459,6 +490,7 @@ const presented = (project: Project, r: EngineRefusal): EngineRefusal =>
 		: r
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -466,6 +498,8 @@ const presented = (project: Project, r: EngineRefusal): EngineRefusal =>
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * The diagnostic lines of a refused answer, each at its location; `argumentAt` names the argument an authorization path
  * came from (none for a request that carries no authorization). A refusal naming nothing of the request is the
  * engine's fault.
@@ -478,6 +512,7 @@ export const refusedLines = (
 ): Effect.Effect<never, CliError> =>
 	Effect.gen(function* () {
 		const locators = new Map(Arr.map(installations, (i) => [i.root, locator(i.input)] as const))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -495,11 +530,16 @@ export const refusedLines = (
 		const lineOf = (refusal: EngineRefusal): Effect.Effect<string, CliError> => {
 			const r = presented(project, refusal)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+		const lineOf = (refusal: EngineRefusal): Effect.Effect<string, CliError> => {
+			const r = presented(project, refusal)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 			const at = r.at
 			switch (at.kind) {
 				case "node": {
 					const locate = locators.get(at.root)
 					const located = locate === undefined ? undefined : locate(at.node)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -537,6 +577,8 @@ export const refusedLines = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 					return located === undefined
 						? Effect.fail(internal(`a refusal names no node of the installation ${at.root}`))
 						: Effect.succeed(nodeLine(project, at.root, located, r))
@@ -582,6 +624,7 @@ export const installedOf = (
 			installer: project.installer
 		}))
 	)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -589,3 +632,5 @@ export const installedOf = (
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

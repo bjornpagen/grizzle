@@ -39,6 +39,7 @@ export const ownerMeets = g
 	})
 
 /**
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
  * Each live key whose owner at its owner change meets an `owner` clause: ownerMeets read as an atom. Its matches are
@@ -50,11 +51,16 @@ export const ownerMeets = g
  * Each live key whose owner at its owner change meets an `owner` clause: ownerMeets read as an atom, over its reader's
  * own clauses (`.over`, the one way to read a served query at the reader's parameters of its names). Its matches are
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+ * Each live key whose owner at its owner change meets an `owner` clause: ownerMeets read as an atom, over its reader's
+ * own clauses (`.over`, the one way to read a served query at the reader's parameters of its names). Its matches are
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
  * any number of keys, so it reads LiveEntry whole beside ownerMeets' whole read of DocumentOwner.
  */
 export const ownedMeeting = g
 	.query("ownedMeeting", FilterReads)
 	.scans(DocumentOwner, LiveEntry)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 	.params({ clauses: g.relationParam(textClause) })
@@ -68,6 +74,10 @@ export const ownedMeeting = g
 	.over([ownerMeets], {})
 	.rule((r, _p, [met]) => {
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+	.over([ownerMeets], {})
+	.rule((r, _p, [met]) => {
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		const { e, m } = r.vars({ e: LiveEntry, m: met })
 		return r
 			.atom(LiveEntry, { identifier: e.identifier, ownerSeq: e.ownerSeq })

@@ -3,6 +3,7 @@ module Grizzle.Scalar.Registry
 import Data.Vect
 import Data.List1
 import Data.String
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -14,6 +15,8 @@ import Grizzle.PgAxiom
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -25,6 +28,7 @@ import Grizzle.Base.Bytes
 import Grizzle.Encoding.Sha256
 import Grizzle.Scalar.Send
 import Grizzle.Scalar.Image
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -32,6 +36,8 @@ import Grizzle.Scalar.Image
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -58,6 +64,7 @@ data ArithOp
 ||| Text functions. Every text value grizzle holds is NFC (refused otherwise at the boundary and by the domain CHECK).
 public export
 data TextOp
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -71,6 +78,9 @@ data TextOp
 =======
   = CharLength | OctetLength | Utf16Length | Concat | StartsWith | EndsWith | Contains | Translate
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  = CharLength | OctetLength | Utf16Length | Concat | StartsWith | EndsWith | Contains | Translate
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   | LowerAscii | Lowercase | Collapse | ResolveReference | CutBefore | CutFrom | Trim | Replace | IsXsdPattern
   | ParseFloat8 | ParseNumeric | Utf8Text | FromBase64 | Sha256Text | Sha256Bytes
 
@@ -93,6 +103,7 @@ public export
 data NetTy = NetInet | NetCidr
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -106,6 +117,9 @@ netScalarTy : NetTy -> (ScalarTy r)
 =======
 netScalarTy : NetTy -> (ScalarTy r)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+netScalarTy : NetTy -> (ScalarTy r)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 netScalarTy NetInet = TyInet
 netScalarTy NetCidr = TyCidr
 
@@ -113,6 +127,7 @@ netScalarTy NetCidr = TyCidr
 public export
 data RangeOp = Lower | Upper | Width | PointIn | Allen
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -162,6 +177,8 @@ data ScalarFn : Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Time: a timestamptz's wall-clock reading in UTC, its whole milliseconds or microseconds since the Unix epoch (floored),
 ||| days since 1970-01-01, and back.
@@ -253,6 +270,7 @@ framedSha256 parts = sha256 (concatBytesList (concatMap (\p => [bytesFromList (l
 
     lengthFrame : Nat -> List Bits8
     lengthFrame n = bigEndian 8 (natToInteger n) []
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -260,10 +278,13 @@ framedSha256 parts = sha256 (concatBytesList (concatMap (\p => [bytesFromList (l
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Where PostgreSQL defines each function
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -277,11 +298,15 @@ isIntTy : (ScalarTy r) -> Bool
 =======
 isIntTy : (ScalarTy r) -> Bool
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+isIntTy : (ScalarTy r) -> Bool
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isIntTy TyInt2 = True
 isIntTy TyInt4 = True
 isIntTy TyInt8 = True
 isIntTy _ = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -295,11 +320,14 @@ isFloatTy : ScalarTy -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isNumericTy : (ScalarTy r) -> Bool
 isNumericTy (TyNumeric _) = True
 isNumericTy _ = False
 
 isFloatTy : (ScalarTy r) -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -307,10 +335,13 @@ isFloatTy : (ScalarTy r) -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isFloatTy TyFloat4 = True
 isFloatTy TyFloat8 = True
 isFloatTy _ = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -324,11 +355,14 @@ isMoney : ScalarTy -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isNatural : (ScalarTy r) -> Bool
 isNatural TyNatural = True
 isNatural _ = False
 
 isMoney : (ScalarTy r) -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -336,10 +370,13 @@ isMoney : (ScalarTy r) -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isMoney TyMoney = True
 isMoney _ = False
 
 -- Exact signed numbers: arithmetic on them is a ring short of overflow (int2, int4, int8, numeric, money).
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -353,6 +390,9 @@ isExactSigned : (ScalarTy r) -> Bool
 =======
 isExactSigned : (ScalarTy r) -> Bool
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+isExactSigned : (ScalarTy r) -> Bool
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isExactSigned t = orB (isIntTy t) (orB (isNumericTy t) (isMoney t))
 
 -- Types whose values a query may order (an unordered enumeration, a set, a sum, a search document and a vector have
@@ -360,6 +400,7 @@ isExactSigned t = orB (isIntTy t) (orB (isNumericTy t) (isMoney t))
 -- Every constructor decides, so a new type is classified where it is added. A range is not ordered: PostgreSQL's
 -- `<` on ranges is the btree operator class's (empty first, then lower bound, then upper bound), which a schema's `<` would read as
 -- precedence; interval relations are allen and pointIn.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -396,6 +437,8 @@ isRefinement : ScalarTy -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isOrderedTy : RosterSpell r -> ScalarTy r -> Bool
 isOrderedTy _ TyBool = True
 isOrderedTy _ TyInt2 = True
@@ -426,6 +469,7 @@ isOrderedTy _ (TySet _) = False
 isOrderedTy _ (TyPattern _) = False
 
 isRefinement : (ScalarTy r) -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -433,10 +477,13 @@ isRefinement : (ScalarTy r) -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isRefinement (TyRefinement _) = True
 isRefinement _ = False
 
 -- PostgreSQL 19's overloads of each arithmetic function.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -461,6 +508,8 @@ arithDefined : ArithOp -> ScalarTy -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 additive : (ScalarTy r) -> Bool
 additive t = orB (isIntTy t) (orB (isNumericTy t) (orB (isFloatTy t) (orB (isNatural t) (isMoney t))))
 
@@ -477,6 +526,7 @@ realTy : (ScalarTy r) -> Bool
 realTy t = orB (isNumericTy t) (case t of { TyFloat8 => True; _ => False })
 
 arithDefined : ArithOp -> (ScalarTy r) -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -484,6 +534,8 @@ arithDefined : ArithOp -> (ScalarTy r) -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 arithDefined Add t = additive t
 arithDefined Sub t = additive t
 arithDefined Mul t = multiplicative t
@@ -506,6 +558,7 @@ arithDefined MinScale t = isNumericTy t
 
 ||| Whether PostgreSQL 19 defines the function at its argument types; the checker refuses one it does not.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -526,6 +579,8 @@ fnDefined _ = True
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 fnDefined : RosterSpell r -> ScalarFn r -> Bool
 fnDefined sp (FnCompare CmpEq t) = not (isRefinement t)
 fnDefined sp (FnCompare CmpNe t) = not (isRefinement t)
@@ -658,6 +713,7 @@ comparisonMeet a b = firstMeet [b, a, TyNumeric NumericAny]
     firstMeet : List (ScalarTy r) -> Lookup (ScalarTy r)
     firstMeet [] = Missing
     firstMeet (t :: ts) = if reaches a t && reaches b t then Found t else firstMeet ts
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -665,11 +721,14 @@ comparisonMeet a b = firstMeet [b, a, TyNumeric NumericAny]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Signatures
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -685,6 +744,8 @@ paramList : ScalarSig n -> List ScalarTy
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 record ScalarSig (0 r : Roster) (n : Nat) where
   constructor MkScalarSig
   sigParams : Vect n (ScalarTy r)
@@ -692,6 +753,7 @@ record ScalarSig (0 r : Roster) (n : Nat) where
 
 public export
 paramList : (ScalarSig r) n -> List (ScalarTy r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -699,6 +761,8 @@ paramList : (ScalarSig r) n -> List (ScalarTy r)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 paramList s = toList (sigParams s)
 
 public export
@@ -752,6 +816,7 @@ rangeArity PointIn = 2
 rangeArity Allen = 3
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -765,6 +830,9 @@ fnArity : (ScalarFn r) -> Nat
 =======
 fnArity : (ScalarFn r) -> Nat
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+fnArity : (ScalarFn r) -> Nat
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 fnArity (FnCompare _ _) = 2
 fnArity (FnLeast _) = 2
 fnArity (FnGreatest _) = 2
@@ -772,6 +840,7 @@ fnArity (FnArith op _) = arithArity op
 fnArity (FnText op) = textArity op
 fnArity (FnSearch op _) = searchArity op
 fnArity (FnSet op _) = setArity op
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -785,11 +854,15 @@ fnArity (FnSingleton _) = 1
 =======
 fnArity (FnSingleton _) = 1
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+fnArity (FnSingleton _) = 1
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 fnArity (FnNet _ _ _) = 2
 fnArity (FnRange op _) = rangeArity op
 fnArity (FnTime PlusMillis) = 2
 fnArity (FnTime _) = 1
 fnArity FnFloatBits = 1
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -807,6 +880,8 @@ arithResult : ArithOp -> ScalarTy -> ScalarTy
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 fnArity (FnCosineDistance _ _) = 2
 fnArity (FnMatches _) = 2
 fnArity (FnCast _ _) = 1
@@ -862,6 +937,7 @@ fixedResult op p s =
 ||| int8, money divided by money is float8.
 public export
 arithResult : ArithOp -> (ScalarTy r) -> (ScalarTy r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -869,10 +945,13 @@ arithResult : ArithOp -> (ScalarTy r) -> (ScalarTy r)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- truncating division prints `(...)::int8` on every type (Scalar.Sql)
 arithResult Quot _ = TyInt8
 arithResult WidthBucket _ = TyInt4
 arithResult MinScale _ = TyInt4
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -885,6 +964,9 @@ arithResult op (TyNumeric (NumericFixed p s _)) = TyNumeric (fixedResult op p s)
 =======
 arithResult op (TyNumeric (NumericFixed p s _)) = TyNumeric (fixedResult op p s)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+arithResult op (TyNumeric (NumericFixed p s _)) = TyNumeric (fixedResult op p s)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 arithResult _ (TyNumeric _) = TyNumeric NumericAny
 arithResult Sub TyNatural = TyInt8
 arithResult Neg TyNatural = TyInt8
@@ -892,6 +974,7 @@ arithResult Div TyMoney = TyFloat8
 arithResult _ t = t
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -905,6 +988,9 @@ arithSig : (op : ArithOp) -> (ScalarTy r) -> (ScalarSig r) (arithArity op)
 =======
 arithSig : (op : ArithOp) -> (ScalarTy r) -> (ScalarSig r) (arithArity op)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+arithSig : (op : ArithOp) -> (ScalarTy r) -> (ScalarSig r) (arithArity op)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 arithSig Add t = MkScalarSig [t, t] (arithResult Add t)
 arithSig Sub t = MkScalarSig [t, t] (arithResult Sub t)
 arithSig Mul t = MkScalarSig [t, t] (arithResult Mul t)
@@ -926,6 +1012,7 @@ arithSig WidthBucket t = MkScalarSig [t, t, t, TyInt4] (arithResult WidthBucket 
 arithSig MinScale t = MkScalarSig [t] (arithResult MinScale t)
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -939,6 +1026,9 @@ textSig : (op : TextOp) -> (ScalarSig r) (textArity op)
 =======
 textSig : (op : TextOp) -> (ScalarSig r) (textArity op)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+textSig : (op : TextOp) -> (ScalarSig r) (textArity op)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 textSig CharLength = MkScalarSig [TyText] TyInt4
 textSig OctetLength = MkScalarSig [TyText] TyInt4
 textSig Utf16Length = MkScalarSig [TyText] TyInt4
@@ -946,6 +1036,7 @@ textSig Concat = MkScalarSig [TyText, TyText] TyText
 textSig StartsWith = MkScalarSig [TyText, TyText] TyBool
 textSig EndsWith = MkScalarSig [TyText, TyText] TyBool
 textSig Contains = MkScalarSig [TyText, TyText] TyBool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -956,6 +1047,8 @@ textSig Matches = MkScalarSig [TyText, TyText] TyBool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 textSig Translate = MkScalarSig [TyText, TyText, TyText] TyText
 textSig LowerAscii = MkScalarSig [TyText] TyText
 textSig Lowercase = MkScalarSig [TyText] TyText
@@ -974,6 +1067,7 @@ textSig Sha256Text = MkScalarSig [TyText] TySha256
 textSig Sha256Bytes = MkScalarSig [TyBytea] TySha256
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -987,6 +1081,9 @@ searchSig : (op : SearchOp) -> SearchConfig -> (ScalarSig r) (searchArity op)
 =======
 searchSig : (op : SearchOp) -> SearchConfig -> (ScalarSig r) (searchArity op)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+searchSig : (op : SearchOp) -> SearchConfig -> (ScalarSig r) (searchArity op)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 searchSig TextDocument c = MkScalarSig [TyText] (TySearch c)
 searchSig WebsearchMatches c = MkScalarSig [TySearch c, TyText] TyBool
 searchSig PlainMatches c = MkScalarSig [TySearch c, TyText] TyBool
@@ -996,6 +1093,7 @@ searchSig WebsearchRankCd c = MkScalarSig [TySearch c, TyText] TyFloat4
 searchSig PlainRankCd c = MkScalarSig [TySearch c, TyText] TyFloat4
 
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1009,6 +1107,9 @@ setSig : (op : SetOp) -> Slot r KEnum -> (ScalarSig r) (setArity op)
 =======
 setSig : (op : SetOp) -> Slot r KEnum -> (ScalarSig r) (setArity op)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+setSig : (op : SetOp) -> Slot r KEnum -> (ScalarSig r) (setArity op)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 setSig Union q = MkScalarSig [TySet q, TySet q] (TySet q)
 setSig Intersection q = MkScalarSig [TySet q, TySet q] (TySet q)
 setSig Difference q = MkScalarSig [TySet q, TySet q] (TySet q)
@@ -1018,6 +1119,7 @@ setSig Disjoint q = MkScalarSig [TySet q, TySet q] TyBool
 
 ||| A range's width, in its endpoint's difference type (date - date is int4). A tstzrange has none (`fnDefined`).
 public export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1044,6 +1146,8 @@ scalarSig : (fn : ScalarFn) -> ScalarSig (fnArity fn)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 widthTy : (RangeTy r) -> (ScalarTy r)
 widthTy o = case rangeBase o of
   RangeInt4 => TyInt4
@@ -1063,6 +1167,7 @@ rangeSig Allen e = MkScalarSig [TyRange e, TyInt4, TyRange e] TyBool
 ||| Each function's parameter types and result type.
 public export
 scalarSig : (fn : (ScalarFn r)) -> (ScalarSig r) (fnArity fn)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1070,6 +1175,8 @@ scalarSig : (fn : (ScalarFn r)) -> (ScalarSig r) (fnArity fn)
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 scalarSig (FnCompare _ t) = MkScalarSig [t, t] TyBool
 scalarSig (FnLeast t) = MkScalarSig [t, t] t
 scalarSig (FnGreatest t) = MkScalarSig [t, t] t
@@ -1077,6 +1184,7 @@ scalarSig (FnArith op t) = arithSig op t
 scalarSig (FnText op) = textSig op
 scalarSig (FnSearch op c) = searchSig op c
 scalarSig (FnSet op q) = setSig op q
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1089,11 +1197,14 @@ scalarSig (FnTime Wall) = MkScalarSig [TyTimestamp] TyTimestamp
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 scalarSig (FnSingleton q) = MkScalarSig [TyEnum q] (TySet q)
 scalarSig (FnNet _ l r) = MkScalarSig [netScalarTy l, netScalarTy r] TyBool
 scalarSig (FnRange op e) = rangeSig op e
 scalarSig (FnTime Wall) = MkScalarSig [TyTimestamp] TyTimestamp
 scalarSig (FnTime (Epoch _)) = MkScalarSig [TyTimestamp] TyInt8
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1101,11 +1212,14 @@ scalarSig (FnTime (Epoch _)) = MkScalarSig [TyTimestamp] TyInt8
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 scalarSig (FnTime EpochDay) = MkScalarSig [TyDate] TyInt4
 scalarSig (FnTime DateOfEpochDay) = MkScalarSig [TyInt4] TyDate
 scalarSig (FnTime PlusMillis) = MkScalarSig [TyTimestamp, TyInt8] TyTimestamp
 scalarSig (FnTime UtcHour) = MkScalarSig [TyTimestamp] TyInt4
 scalarSig FnFloatBits = MkScalarSig [TyFloat8] TyBytea
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1118,6 +1232,8 @@ scalarSig (FnShard _ args) = MkScalarSig (fromList (forget args)) TyInt4
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 scalarSig (FnCosineDistance d ok) = MkScalarSig [TyVector d ok, TyVector d ok] TyFloat8
 scalarSig (FnMatches m) = MkScalarSig [TyText, TyPattern m] TyBool
 scalarSig (FnCast from to) = MkScalarSig [from] to
@@ -1127,6 +1243,7 @@ scalarSig (FnFramedSha256 args) = MkScalarSig (map sendScalar (fromList (forget 
 scalarSig (FnShard _ _ args) = MkScalarSig (map sendScalar (fromList (forget args))) TyInt4
 scalarSig (FnSumDigest i) = MkScalarSig [TySum i.sum] TySha256
 scalarSig (FnHmacSha256 k m) = MkScalarSig [hmacInputTy k, hmacInputTy m] TyBytea
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1134,12 +1251,15 @@ scalarSig (FnHmacSha256 k m) = MkScalarSig [hmacInputTy k, hmacInputTy m] TyByte
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Preconditions: what an argument must satisfy for the function to answer a non-NULL value without an error
 -- (argument positions are 0-based). The checker discharges each from the argument's type, a literal, a domain's
 -- CHECK, or a guard the write states; one it cannot discharge is a refusal.
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| The bounds a range function reads: lower() needs a lower bound, upper() an upper, a width both.
@@ -1183,6 +1303,9 @@ public export
 =======
 public export
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+public export
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 data Precondition : (0 r : Roster) -> Type where
   NonZeroDivisor : (argIdx : Nat) -> (Precondition r)
   ||| The result fits its type (PostgreSQL raises 22003 on integer, money, float and bounded numeric overflow).
@@ -1199,6 +1322,7 @@ data Precondition : (0 r : Roster) -> Type where
   ValidBuckets : (Precondition r)
   ||| power's base and exponent are in its domain (no 0 to a negative power, no negative base to a fractional power).
   ValidPowerArgs : (Precondition r)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| The range is not empty and has the bounds named, so lower(), upper() or their difference is a value; a width
@@ -1208,6 +1332,8 @@ data Precondition : (0 r : Roster) -> Type where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| The numeric is finite (min_scale of NaN is NULL).
   FiniteNumeric : (argIdx : Nat) -> (Precondition r)
   ||| Neither vector is the zero vector (cosine distance would be NaN).
@@ -1216,6 +1342,7 @@ data Precondition : (0 r : Roster) -> Type where
 
 -- The types whose arithmetic PostgreSQL can overflow (raising 22003).
 canOverflow : (ScalarTy r) -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1223,6 +1350,8 @@ canOverflow : (ScalarTy r) -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 canOverflow TyInt2 = True
 canOverflow TyInt4 = True
 canOverflow TyInt8 = True
@@ -1234,6 +1363,7 @@ canOverflow TyFloat8 = True
 canOverflow (TyNumeric _) = True
 canOverflow _ = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1253,6 +1383,8 @@ arithPre Abs t = overflowOn t
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 overflowOn : (ScalarTy r) -> List (Precondition r)
 overflowOn t = if canOverflow t then [NoOverflow t] else []
 
@@ -1272,6 +1404,7 @@ arithPre Mul t = overflowAt Mul t
 arithPre Neg TyNatural = [NoOverflow TyInt8]
 arithPre Neg t = overflowAt Neg t
 arithPre Abs t = overflowAt Abs t
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1279,11 +1412,14 @@ arithPre Abs t = overflowAt Abs t
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 arithPre Div t = NonZeroDivisor 1 :: overflowOn t
 arithPre Mod _ = [NonZeroDivisor 1]
 arithPre Quot t = NonZeroDivisor 1 :: NoOverflow TyInt8 :: overflowOn t
 arithPre Round t = IntLiteralArg 1 :: overflowOn t
 arithPre Trunc t = IntLiteralArg 1 :: overflowOn t
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1297,11 +1433,14 @@ arithPre Gcd t = overflowOn t
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 arithPre Ceil t = overflowAt Ceil t
 arithPre Floor t = overflowAt Floor t
 arithPre Sqrt _ = [NonNegativeArg 0]
 arithPre Power t = ValidPowerArgs :: overflowOn t
 arithPre Gcd t = overflowAt Gcd t
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1309,11 +1448,14 @@ arithPre Gcd t = overflowAt Gcd t
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 arithPre Lcm t = overflowOn t
 arithPre WidthBucket _ = [ValidBuckets]
 arithPre MinScale _ = [FiniteNumeric 0]
 arithPre Sign _ = []
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1328,12 +1470,16 @@ textPre : TextOp -> List (Precondition r)
 =======
 textPre : TextOp -> List (Precondition r)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+textPre : TextOp -> List (Precondition r)
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 textPre ParseFloat8 = [ValidNumberText 0 TyFloat8]
 textPre ParseNumeric = [ValidNumberText 0 (TyNumeric NumericAny)]
 textPre FromBase64 = [ValidBase64Text 0]
 textPre Utf8Text = [ValidNfcUtf8 0]
 textPre _ = []
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1347,21 +1493,27 @@ rangePre Width e = BoundedNonEmptyRange NeedBoth 0 :: overflowOn (widthTy e)
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 rangePre : RangeOp -> (RangeTy r) -> List (Precondition r)
 -- Every range is bounded, non-empty and of finite endpoints (its type's CHECK, Ddl.Objects rangeShape), so lower,
 -- upper and their difference are always values: none of them has a precondition on the range.
 rangePre Lower _ = []
 rangePre Upper _ = []
 rangePre Width e = overflowOn (widthTy e)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 rangePre Allen _ = [IntLiteralArg 1]
 rangePre PointIn _ = []
 
 ||| The preconditions of a function, by argument position (0-based).
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1377,6 +1529,8 @@ fnPreconditions (FnCosineDistance _) = [NonZeroVectors, NoOverflow TyFloat8]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 fnPreconditions : (ScalarFn r) -> List (Precondition r)
 fnPreconditions (FnArith op t) = arithPre op t
 fnPreconditions (FnText op) = textPre op
@@ -1386,6 +1540,7 @@ fnPreconditions (FnTime (Epoch ResolutionMicros)) = [NoOverflow TyInt8]
 fnPreconditions (FnTime DateOfEpochDay) = [EpochDayInRange 0]
 fnPreconditions (FnTime PlusMillis) = [NoOverflow TyTimestamp]
 fnPreconditions (FnCosineDistance _ _) = [NonZeroVectors, NoOverflow TyFloat8]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1393,6 +1548,8 @@ fnPreconditions (FnCosineDistance _ _) = [NonZeroVectors, NoOverflow TyFloat8]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 fnPreconditions (FnCast from to) = [CastTotal from to]
 fnPreconditions _ = []
 
@@ -1413,6 +1570,7 @@ Eq AlgebraFlag where
   Extremum == Extremum = True
   _ == _ = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1426,11 +1584,15 @@ addFlags : (ScalarTy r) -> List AlgebraFlag
 =======
 addFlags : (ScalarTy r) -> List AlgebraFlag
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+addFlags : (ScalarTy r) -> List AlgebraFlag
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 addFlags TyNatural = [Linear, MonoidOp]
 addFlags t = if isExactSigned t then [Linear, GroupOp, MonoidOp] else []
 
 ||| The algebraic flags of a function.
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1444,6 +1606,9 @@ algebraFlags : (ScalarFn r) -> List AlgebraFlag
 =======
 algebraFlags : (ScalarFn r) -> List AlgebraFlag
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+algebraFlags : (ScalarFn r) -> List AlgebraFlag
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 algebraFlags (FnArith Add t) = addFlags t
 algebraFlags (FnArith Sub t) = if isExactSigned t then [Linear] else []
 algebraFlags (FnArith Neg t) = if isExactSigned t then [Linear] else []
@@ -1460,6 +1625,7 @@ hasFlag _ [] = False
 hasFlag f (x :: xs) = if f == x then True else hasFlag f xs
 
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1481,6 +1647,8 @@ isExtremum : ScalarFn -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isLinear : (ScalarFn r) -> Bool
 isLinear f = hasFlag Linear (algebraFlags f)
 
@@ -1494,6 +1662,7 @@ isMonoidOp f = hasFlag MonoidOp (algebraFlags f)
 
 export
 isExtremum : (ScalarFn r) -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1501,11 +1670,14 @@ isExtremum : (ScalarFn r) -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 isExtremum f = hasFlag Extremum (algebraFlags f)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Volatility and leakproofness, as pg_proc states them for the SQL each function prints to
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1530,6 +1702,8 @@ stableCast _ _ = False
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| A function's volatility as pg_proc states it: immutable, or stable as the built-in it is.
 public export
 data Volatility = Immutable | Stable StableBuiltin
@@ -1562,6 +1736,7 @@ castStability from TyMoney = IsStable (SCToMoney from)
 castStability (TyRange e) TyText = IsStable (SCRangeText e)
 castStability TyText (TyRange e) = IsStable (SCTextRange e)
 castStability _ _ = IsImmutable
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1569,11 +1744,14 @@ castStability _ _ = IsImmutable
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Every function here prints to IMMUTABLE SQL (text search under a fixed regconfig, Wall at UTC), except the casts
 ||| pg_proc marks STABLE (timestamptz, date, money and range to and from text, timestamptz to and from date, money to
 ||| and from numbers).
 export
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1585,6 +1763,8 @@ fnVolatility _ = Immutable
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 fnStability : ScalarFn r -> Stability r
 fnStability (FnCast from to) = castStability from to
 fnStability _ = IsImmutable
@@ -1609,6 +1789,7 @@ fnVolatility : (n : RosterSpell r) -> ScalarFn r -> Volatility
 fnVolatility n f = case fnStability f of
   IsImmutable => Immutable
   IsStable c => Stable (stableBuiltin n c)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1616,6 +1797,8 @@ fnVolatility n f = case fnStability f of
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| Whether a function maps arguments PostgreSQL's `=` equates to results its `=` equates (a = b implies
 ||| f(a) = f(b)), which congruence closure assumes of every function it relates. Some types' `=` is coarser than their
@@ -1628,6 +1811,7 @@ data Congruence = Congruent | ObservesRepresentation
 
 -- Whether `=` at a type is coarser than its value. A refinement or sum of one is decided by its base, which the
 -- registry does not see, so it counts as coarse.
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1642,6 +1826,8 @@ coarseEq (TyRange t) = coarseEq t
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 coarseEq : (ScalarTy r) -> Bool
 coarseEq (TyNumeric _) = True
 coarseEq TyFloat4 = True
@@ -1650,6 +1836,7 @@ coarseEq (TyVector _ _) = True
 coarseEq (TyRange (RangeBuiltin RangeNumeric)) = True
 coarseEq (TyRange (RangeBuiltin _)) = False
 coarseEq (TyRange (RangeRefined _ _ _)) = True
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1657,10 +1844,13 @@ coarseEq (TyRange (RangeRefined _ _ _)) = True
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 coarseEq (TyRefinement _) = True
 coarseEq (TySum _) = True
 coarseEq _ = False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1674,11 +1864,14 @@ fnCongruence : ScalarFn -> Congruence
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 observesOn : (ScalarTy r) -> Congruence
 observesOn t = if coarseEq t then ObservesRepresentation else Congruent
 
 export
 fnCongruence : (ScalarFn r) -> Congruence
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1686,12 +1879,15 @@ fnCongruence : (ScalarFn r) -> Congruence
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 fnCongruence FnFloatBits = ObservesRepresentation
 fnCongruence (FnCast from TyText) = observesOn from
 fnCongruence (FnArith Div t) = observesOn t
 fnCongruence (FnArith Power t) = observesOn t
 fnCongruence (FnArith Sqrt t) = observesOn t
 -- an argument's text is what the digest reads
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1702,10 +1898,13 @@ fnCongruence (FnShard _ args) = if any coarseEq (forget args) then ObservesRepre
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 fnCongruence (FnFramedSha256 args) = if any (coarseEq . sendScalar) (forget args) then ObservesRepresentation else Congruent
 fnCongruence (FnShard _ _ args) = if any (coarseEq . sendScalar) (forget args) then ObservesRepresentation else Congruent
 -- a float field's bits tell -0 from 0, which `=` equates
 fnCongruence (FnSumDigest _) = ObservesRepresentation
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1713,11 +1912,14 @@ fnCongruence (FnSumDigest _) = ObservesRepresentation
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 fnCongruence _ = Congruent
 
 public export
 data Leakproof = IsLeakproof | NotLeakproof
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1728,6 +1930,8 @@ leakproofCmp : ScalarTy -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| Whether each refinement's `=` is leakproof (the roster's, its base's).
 public export
 record RefinementEq (0 r : Roster) where
@@ -1742,6 +1946,7 @@ refinementEqOf r = MkRefinementEq (\d => index d.slotIx r.refinementEqLeakproof)
 ||| The built-in types whose comparison operators pg_proc marks leakproof.
 export
 leakproofCmp : (ScalarTy r) -> Bool
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1749,6 +1954,8 @@ leakproofCmp : (ScalarTy r) -> Bool
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 leakproofCmp TyBool = True
 leakproofCmp TyInt2 = True
 leakproofCmp TyInt4 = True
@@ -1765,6 +1972,7 @@ leakproofCmp TyDate = True
 leakproofCmp TyTimestamp = True
 leakproofCmp TyInet = True
 leakproofCmp TyCidr = True
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1790,6 +1998,8 @@ fnAxioms (FnText Matches) = [AxAreEngineLimits, AxBuiltinNullity]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 leakproofCmp (TyEnum _) = True
 leakproofCmp _ = False
 
@@ -1809,6 +2019,7 @@ fnAxioms (FnCompare _ TyText) = [AxCUtf8Order, AxBuiltinNullity]
 fnAxioms (FnLeast TyText) = [AxCUtf8Order, AxBuiltinNullity]
 fnAxioms (FnGreatest TyText) = [AxCUtf8Order, AxBuiltinNullity]
 fnAxioms (FnMatches _) = [AxAreEngineLimits, AxBuiltinNullity]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1816,6 +2027,8 @@ fnAxioms (FnMatches _) = [AxAreEngineLimits, AxBuiltinNullity]
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 fnAxioms _ = [AxBuiltinNullity]
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1825,6 +2038,7 @@ fnAxioms _ = [AxBuiltinNullity]
 framed : String -> String
 framed s = show (length s) ++ ":" ++ s
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1842,6 +2056,10 @@ tyKey n t = framed (spellingText (spellIn n t))
 tyKey : (n : RosterSpell r) -> ScalarTy r -> String
 tyKey n t = framed (spellingText (spellIn n t))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+tyKey : (n : RosterSpell r) -> ScalarTy r -> String
+tyKey n t = framed (spellingText (spellIn n t))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 cmpKey : CmpOp -> String
 cmpKey CmpEq = "eq"
@@ -1880,6 +2098,7 @@ textKey Concat = "concat"
 textKey StartsWith = "startsWith"
 textKey EndsWith = "endsWith"
 textKey Contains = "contains"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1890,6 +2109,8 @@ textKey Matches = "matches"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 textKey Translate = "translate"
 textKey LowerAscii = "lowerAscii"
 textKey Lowercase = "lowercase"
@@ -1950,6 +2171,7 @@ rangeKey Width = "width"
 rangeKey PointIn = "pointIn"
 rangeKey Allen = "allen"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -1967,10 +2189,13 @@ timeKey Wall = "wall"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 timeKey : TimeOp -> String
 timeKey Wall = "wall"
 timeKey (Epoch ResolutionMicros) = "epochMicros"
 timeKey (Epoch ResolutionMillis) = "epochMillis"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1978,6 +2203,8 @@ timeKey (Epoch ResolutionMillis) = "epochMillis"
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 timeKey EpochDay = "epochDay"
 timeKey DateOfEpochDay = "dateOfEpochDay"
 timeKey PlusMillis = "plusMillis"
@@ -1986,6 +2213,7 @@ timeKey UtcHour = "utcHour"
 qualKey : QualName -> String
 qualKey (MkQualName (MkSchemaName s) n) = framed s ++ framed n
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -2014,6 +2242,8 @@ fnKey (FnShard n args) = "shard(" ++ show n ++ ":" ++ concatMap tyKey (forget ar
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The function's canonical key: its name and every type argument (each TypeSpelling's spellingText, length-framed, typmods
 ||| included). Injective.
 export
@@ -2207,6 +2437,7 @@ Eq (ScalarFn r) where
 export
 Ord (ScalarFn r) where
   compare = fnCompare
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -2214,3 +2445,5 @@ Ord (ScalarFn r) where
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

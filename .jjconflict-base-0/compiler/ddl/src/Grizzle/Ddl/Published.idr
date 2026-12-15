@@ -127,6 +127,7 @@ sourceOf root s derived p =
 
 -- One import's offer and barrier views: its import role's USAGE and SELECT on the imported columns of its publisher's
 -- source view (the reach every barrier view's creation reads through), and one barrier view per principal it is
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 -- offered to, each read by that principal's read role alone. Each view's body reads the source view aliased by the
@@ -136,10 +137,14 @@ sourceOf root s derived p =
 =======
 -- offered to, named by its read edge (Check.Published.readViewName: never the import's local name), each read by that principal's read role alone. Each view's body reads the source view aliased by the
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+-- offered to, named by its read edge (Check.Published.readViewName: never the import's local name), each read by that principal's read role alone. Each view's body reads the source view aliased by the
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- barrier view's own name, so the subplan PostgreSQL plans the publisher's relation in is named by it (Plan.Project
 -- advises that scan as g__0 there).
 bindingsOf : ImportContract -> Outcome (List (DbObject ev))
 bindingsOf k =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   andThen (either Internal Done (barrierViews k)) (\views =>
@@ -149,6 +154,9 @@ bindingsOf k =
 =======
   let views = barrierViews k in
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  let views = barrierViews k in
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   andThen (admitted (NameOf (contractPublication k))) (\pub =>
   andThen (traverseO (admitted . AttributeOf (contractRelation k)) (contractHeading k)) (\cols =>
   case cols of
@@ -162,6 +170,7 @@ bindingsOf k =
             ++ concatMap (\(u ** v) =>
                  DbView (MkViewObj (barrierViewName v) ConsumerBarrierView (ImporterOwns owner offer) (projecting (barrierViewName v).name source columns))
                  :: granted (reading (barrierViewName v) columns (principalRole (principalRead (contractConsumer k) u))))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
                views))))
@@ -171,6 +180,9 @@ bindingsOf k =
 =======
                views)))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+               views)))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| An installation's cross-installation objects: its publications' source views (with its publisher role and published
 ||| schema), and for the bundle's contracts it consumes (`contracts`, every contract of the bundle; this installation's

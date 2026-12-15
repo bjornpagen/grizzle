@@ -107,6 +107,7 @@ CREATE SCHEMA "Owned";
 CREATE TABLE "Owned"."Entry" ("flagged" bool CONSTRAINT "flagged__not_null" NOT NULL, "identifier" text CONSTRAINT "identifier__not_null" NOT NULL, "kind" int8 CONSTRAINT "kind__not_null" NOT NULL, CONSTRAINT "Entry__pkey" PRIMARY KEY ("identifier"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 256), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED)) USING heap;
 CREATE TABLE "Owned"."EntryOwner" ("identifier" text CONSTRAINT "identifier__not_null" NOT NULL, "owner" text CONSTRAINT "owner__not_null" NOT NULL, CONSTRAINT "EntryOwner__pkey" PRIMARY KEY ("identifier"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 256), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED), CONSTRAINT "owner__bytes__check" CHECK (pg_catalog.octet_length("owner") <= 256), CONSTRAINT "owner__nfc__check" CHECK ("owner" IS NFC NORMALIZED)) USING heap;
 CREATE TABLE "Owned"."Blocked" ("identifier" text CONSTRAINT "identifier__not_null" NOT NULL, CONSTRAINT "Blocked__pkey" PRIMARY KEY ("identifier"), CONSTRAINT "identifier__bytes__check" CHECK (pg_catalog.octet_length("identifier") <= 256), CONSTRAINT "identifier__nfc__check" CHECK ("identifier" IS NFC NORMALIZED)) USING heap;
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 CREATE INDEX "Entry__flagged__idx" ON "Owned"."Entry" USING btree ("flagged");
@@ -118,6 +119,9 @@ CREATE INDEX "Entry__kind__idx" ON "Owned"."Entry" USING btree ("kind");
 =======
 CREATE INDEX "Entry__kind__idx" ON "Owned"."Entry" USING btree ("kind");
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+CREATE INDEX "Entry__kind__idx" ON "Owned"."Entry" USING btree ("kind");
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ALTER TABLE "Owned"."Blocked" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Owned"."Entry" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Owned"."EntryOwner" ENABLE ROW LEVEL SECURITY;
@@ -129,6 +133,7 @@ GRANT SELECT ("identifier") ON TABLE "Owned"."Entry" TO "r__Owned__owned_reader_
 GRANT SELECT ("kind") ON TABLE "Owned"."Entry" TO "r__Owned__owned_reader_app_reader";
 CREATE POLICY "owned_reader_app_reader__select__policy" ON "Owned"."Entry" AS PERMISSIVE FOR SELECT TO "r__Owned__owned_reader_app_reader" USING (true);
 GRANT SELECT ("identifier") ON TABLE "Owned"."EntryOwner" TO "r__Owned__owned_reader_app_reader";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 GRANT SELECT ("owner") ON TABLE "Owned"."EntryOwner" TO "r__Owned__owned_reader_app_reader";
@@ -136,4 +141,6 @@ GRANT SELECT ("owner") ON TABLE "Owned"."EntryOwner" TO "r__Owned__owned_reader_
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE POLICY "owned_reader_app_reader__select__policy" ON "Owned"."EntryOwner" AS PERMISSIVE FOR SELECT TO "r__Owned__owned_reader_app_reader" USING (true);

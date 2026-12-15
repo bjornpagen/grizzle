@@ -7,6 +7,7 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Encoding.Sha256
 import Grizzle.Types
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -18,6 +19,8 @@ import Grizzle.Desc.Interface
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.TypeSpelling
 import Grizzle.Name
 import Grizzle.Logical.Rel
@@ -30,6 +33,7 @@ import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Check.Installation
 import Grizzle.Check.Published
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -37,6 +41,8 @@ import Grizzle.Check.Published
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Migrate.Installation
 
 %default total
@@ -53,6 +59,7 @@ record Project where
 document : QualName
 document = MkQualName (MkSchemaName "Public") "Document"
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -63,6 +70,8 @@ domain s = TyRefinement (MkQualName (MkSchemaName s) "Score")
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- A published column: its name, its type as spelled, and its type definition's pin.
 col : (n : String) -> {auto 0 named : isUserName n = True} -> TypeSpelling -> String -> PublishedColumn
 col n t pin = MkPublishedColumn (Authored (userNameLit n)) t (sha256Utf8 pin)
@@ -70,6 +79,7 @@ col n t pin = MkPublishedColumn (Authored (userNameLit n)) t (sha256Utf8 pin)
 -- A refinement named by schema `s`, spelled alike under any definition.
 domain : String -> TypeSpelling
 domain s = SpellRefinement (MkQualName (MkSchemaName s) "Score")
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -77,10 +87,13 @@ domain s = SpellRefinement (MkQualName (MkSchemaName s) "Score")
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The demanded columns have a composite primary key in a different order from the canonical heading.
 plain : Project -> RootName -> PublishedRelation
 plain p r =
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -99,6 +112,10 @@ plain p r =
   let h = [col "id" SpellInt8 "int8", col "score" (domain "Points") "Points", col "tenant" SpellInt4 "int4"]
   in Publish r p.principal p.policy (MkPublishedRef document h (neSingleton (MkNonEmpty 2 [0])))
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  let h = [col "id" SpellInt8 "int8", col "score" (domain "Points") "Points", col "tenant" SpellInt4 "int4"]
+  in Publish r p.principal p.policy (MkPublishedRef document h (neSingleton (MkNonEmpty 2 [0])))
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 Edge : Type
 Edge = (RootName, RootName)
@@ -128,6 +145,7 @@ checkGraph p owners grants reads = case admit (graph p owners grants reads) of
     sort (map pair edges) == sort reads && all (removal p reads world) owners
   where
     pair : ReadEdge -> Edge
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -157,6 +175,8 @@ provider p c score more reversed =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     pair edge = withReadEdge edge (\c, o, _, _, _, _ => (c.root, o.root))
 
 -- The requested key refers to names. A new column before that key moves its positions. The other two axes change
@@ -177,6 +197,7 @@ provider p c score more reversed =
     column Same = [col "score" (domain "Points") "Points"]
     column DifferentDomain = [col "score" (domain "Percent") "Percent"]
     column OtherDefinition = [col "score" (domain "Points") "Points, redefined"]
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -184,6 +205,8 @@ provider p c score more reversed =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 checkChange : Project -> RootName -> RootName -> RootName -> Score -> Bool -> Bool -> Bool
 checkChange p owner reader other score more reversed =
@@ -200,6 +223,7 @@ checkChange p owner reader other score more reversed =
         (Omitted, _, Left (Incompatible _ _ _ (MissingColumn "score"))) => True
         (DifferentDomain, _, Left (Incompatible _ _ _ (ChangedType "score" from to))) =>
           from == domain "Points" && to == domain "Percent"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -214,6 +238,8 @@ checkChange p owner reader other score more reversed =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
         (OtherDefinition, _, Left (Incompatible _ _ _ (ChangedType "score" from to))) =>
           from == domain "Points" && to == domain "Points"
         (Same, True, Left (Incompatible _ _ _ ChangedKeys)) => True
@@ -222,6 +248,7 @@ checkChange p owner reader other score more reversed =
             [e] => withReadEdge e (\c, o, role, _, h, policy =>
               c.root == reader && o == versionOf changed && role == p.principal &&
               map (attrNameText . columnName) h == ["id", "score", "tenant"] && policy == p.policy)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -229,6 +256,8 @@ checkChange p owner reader other score more reversed =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
             _ => False
           _ => False
         _ => False
@@ -313,6 +342,7 @@ inventories p owners =
           Left (TargetRootsDiffer want got) => want == required && sort got == sort proposed && sort want /= sort got
           Left _ => False
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -321,6 +351,8 @@ inventories p owners =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Build real catalogues. The publisher offers two columns, the reader binds just its key.
 -- Obtain the definition from the checker, so no test holds a second spelling of the pin.
 checkedPair : (0 pg : Pg19Assumed) -> Name -> Name -> Either String CheckedBundle
@@ -387,6 +419,7 @@ sealedPair p b owner reader absent advanced =
     expected : RootName -> Version
     expected r = MkVersion r (if elem r advanced then 1 else 0) p.next
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -394,6 +427,8 @@ sealedPair p b owner reader absent advanced =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 assert : String -> Bool -> IO ()
 assert label True = putStrLn ("grizzle-ddl: holds: " ++ label)
 assert label False = do
@@ -404,6 +439,7 @@ export
 checkInstallations : IO ()
 checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics", userName "Analyst") of
   (IsUserName q, IsUserName m, IsUserName a, IsUserName role) => do
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -419,6 +455,8 @@ checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
     pg <- assumePg19
     Right b <- pure ((checkedPair pg) (MkName "QTI" Refl) (MkName "Analytics" Refl))
       | Left reason => assert reason False
@@ -431,6 +469,7 @@ checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics
       (all (\grants => all (checkGraph p owners grants) graphs) graphs)
     assert "only the current QTI projection can satisfy Analytics, irrespective of Metis or a retained QTI version"
       (all id [checkChange p q a m score more rev | score <- [Omitted, Same, DifferentDomain, OtherDefinition],
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -438,11 +477,14 @@ checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
            more <- [False, True], rev <- [False, True]])
     assert "one owner per installation, linked successors and permission for the requesting principal"
       (all id [checkIdentity p x y z | x <- owners, y <- owners, z <- owners, x /= y, y /= z, x /= z])
     assert "the installed roots and declared additions appear exactly once, including owners without reads"
       (inventories p owners)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -456,6 +498,9 @@ checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics
 =======
     putStrLn "grizzle-ddl: 5 installation checks hold"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+    putStrLn "grizzle-ddl: 5 installation checks hold"
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   _ => assert "valid installation and principal names" False
 
 main : IO ()

@@ -1,3 +1,4 @@
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -22,6 +23,8 @@ import Grizzle.Regex.Ir
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| The Idris API's layers and their members (the TypeScript API's schema.ts): named types (refinement, enumerated and
 ||| sum types, placed by reach), base, constant and derived relations with their keys, lock groups, functions and
 ||| claims, and the layers that list them (`schema`, `layer`). Every declaration carries its description
@@ -43,6 +46,7 @@ import Grizzle.Refusal
 import Grizzle.Ice
 import Grizzle.Desc.Ast
 import Grizzle.Edsl.Macro
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -50,10 +54,13 @@ import Grizzle.Edsl.Macro
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 import Grizzle.Edsl.Regex
 import Grizzle.Edsl.Type
 import Grizzle.Edsl.Expr
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -361,6 +368,8 @@ antijoin r bs = MkExpr (lift2 (\n, b => ExprAntijoin (SourceRelation n) b) (rela
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 %language ElabReflection
 %hide Language.Reflection.TT.Name
 %default total
@@ -1032,6 +1041,7 @@ public export
 layer :
   {sn : SchemaName} -> (bases : Bases) -> {auto 0 _ : NonEmptyBases bases} -> Relations sn -> Statements sn -> Layer sn
 layer bs rs ss = MkLayerDecl sn (basesList bs) (relationDecls rs ++ statementDecls ss)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -1039,3 +1049,5 @@ layer bs rs ss = MkLayerDecl sn (basesList bs) (relationDecls rs ++ statementDec
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

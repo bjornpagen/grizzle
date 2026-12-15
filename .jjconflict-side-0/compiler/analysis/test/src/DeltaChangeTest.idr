@@ -26,6 +26,7 @@ import Grizzle.Types
 import Grizzle.Analysis.Delta.Shape
 import Grizzle.Analysis.Delta.Term
 import Grizzle.Analysis.Delta
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -38,6 +39,9 @@ import Grizzle.Check.Schema.SetWise
 =======
 import Grizzle.Check.Schema.SetWise
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+import Grizzle.Check.Schema.SetWise
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 %default total
 
@@ -81,17 +85,23 @@ sch : SchemaName
 sch = MkSchemaName "t"
 
 relR : QualName
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 relR = MkQualName sch (userNameLit "R")
 
 relS : QualName
 relS = MkQualName sch (userNameLit "S")
 =======
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 relR = MkQualName sch "R"
 
 relS : QualName
 relS = MkQualName sch "S"
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 keys01 : NonEmpty (NonEmpty Col)
 keys01 = MkNonEmpty (MkNonEmpty 0 [1]) []
@@ -351,6 +361,7 @@ verdictOf db shape =
                    (if blocksAgree AllNew db shape d then 0 else 1)
                    (if blocksAgree LaterOld db shape d then 0 else 1)
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -359,6 +370,8 @@ verdictOf db shape =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Set-wise checks ------------------------------------------------------------------------------------------------
 
 ||| The set-wise checks searched: R ⊆ S on both columns, and R's second column into S's first.
@@ -402,6 +415,7 @@ declaredProbes rows =
 parentRowsOf : DB -> RowChange
 parentRowsOf db = if all (\p => elem p db.newS) db.oldS then OnlyArrive else ArriveAndLeave
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -409,6 +423,8 @@ parentRowsOf db = if all (\p => elem p db.newS) db.oldS then OnlyArrive else Arr
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 -- Shapes ------------------------------------------------------------------------------------------------------
 
 leafR : NodeId -> OpShape
@@ -435,6 +451,7 @@ shapes =
   , ("let x = R in x join x", Bind 0 (leafR 1) (Join 2 [[ref 3 1, ref 4 0]] [Use 3 0 [0, 1], Use 4 0 [0, 1]]))
   , ("let x = R in distinct of (x join S)'s first column",
       Bind 0 (leafR 1) (Distinct 2 [(0, [ref 3 0])] (Join 5 [[ref 3 1, ref 4 0]] [Use 3 0 [0, 1], leafS 4])))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -451,6 +468,10 @@ shapes =
   ] ++ map (\(n, pairs) => (n ++ ", its violation query",
                                setWiseViolation relR keys01 Unselected relS keys01 Unselected pairs)) inclusions
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ] ++ map (\(n, pairs) => (n ++ ", its violation query",
+                               setWiseViolation relR keys01 Unselected relS keys01 Unselected pairs)) inclusions
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 -- The search ------------------------------------------------------------------------------------------------
 
@@ -475,6 +496,7 @@ databases = do
 searchShape : OpShape -> Tally
 searchShape s = foldl (\t, db => addVerdict t (verdictOf db s)) (MkTally 0 0 0 0) databases
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -483,6 +505,8 @@ searchShape s = foldl (\t, db => addVerdict t (verdictOf db s)) (MkTally 0 0 0 0
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 ||| One set-wise check over every pair of states whose old state holds it: failures of the probes (a new violation they
 ||| miss, or one they report that is none), probes the program runs beyond what SetWise declares for its parent, and
 ||| each control (one probe dropped) that must miss a violation somewhere.
@@ -653,6 +677,7 @@ selectedCases =
   , MkSelectedCase "R[0] in S[1] where S[1] = 1 (a non-key target)" (MkNonEmpty (0, 1) []) False True
   ]
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -660,6 +685,8 @@ selectedCases =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 main : IO ()
 main = do
   results <- traverse (\e => do
@@ -673,6 +700,7 @@ main = do
       laterOldCaught = sum (map (.laterOld) results)
   putStrLn ("total equation failures " ++ show equationFailures ++ "; controls caught " ++ show allNewCaught ++ " and "
             ++ show laterOldCaught)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
@@ -682,6 +710,8 @@ main = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   probes <- traverse (\(n, pairs) => do
               let t = probeSearch pairs
               putStrLn (n ++ ": " ++ show t.cases ++ " state pairs holding it before, probe failures " ++ show t.failures
@@ -702,6 +732,7 @@ main = do
                 pure (andB (f == 0) (dropped > 0))) selectedCases
   let selectedOk = all id selected
   if equationFailures == 0 && allNewCaught > 0 && laterOldCaught > 0 && probesOk && predOk && selectedOk then exitSuccess else exitFailure
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
@@ -709,3 +740,5 @@ main = do
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

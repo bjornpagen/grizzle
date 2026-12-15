@@ -35,19 +35,25 @@ data ComputedReason : Type where
   ||| A distinct at its output would key each row's multiplicity by the whole row, too wide for an index entry.
   RowTooWideForMultiplicity : ComputedReason
   NotIncrementalIn : (program : DeclPath) -> NonEmpty Gap -> ComputedReason
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| Its definition reads an imported relation (directly or through a derived relation it reads): another
   ||| installation's writes change those rows, and no program of this installation could maintain a stored copy of
   ||| them, so it is read through its definition, inlined into each reader at that reader's own barrier view.
   ReadsImport : (relation : QualName) -> ComputedReason
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A stored relation's maintenance in one program.
 public export
@@ -225,10 +231,13 @@ decideOne input d shape =
     ReadNowhere => Elided NothingReads
     ReadSomewhere => case d.identity of
       SameAs t => Elided (EqualsRelation t)
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
       ItsOwn => case findFirst (\q => elem q input.imported) (map (.rel) (tableLeaves shape)) of
        Found q => Computed (ReadsImport q)
        Missing => case d.benefits shape of
@@ -240,6 +249,7 @@ decideOne input d shape =
              _ => case maintainable rep shape input.programs of
                Unbounded reason => Computed reason
                AllBounded deltas => Stored (MkStoredPlan d.at (MkNonEmpty b bs) rep d.keys (MkBoundedDeltaPlan deltas))
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
       ItsOwn => case d.benefits shape of
@@ -254,6 +264,8 @@ decideOne input d shape =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| How the definitions after a decision read the relation: its table, its definition inline, or, where it equals
 ||| another relation, however that one is read (a base relation's table, or a derived one's own reading, decided

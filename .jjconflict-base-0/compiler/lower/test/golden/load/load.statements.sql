@@ -1,5 +1,6 @@
 SET pg_plan_advice.advice = E'SEQ_SCAN(g__0) NO_GATHER(g__0)'; PREPARE s__cwnchrpciyluldukg32f3ojhw4ivn6sq4r72lmhofgnv2zxlsoqq AS SELECT g__0."dst" AS "dst", g__0."src" AS "src" FROM "Load"."Edge" AS g__0 ORDER BY g__0."dst", g__0."src";
 SET pg_plan_advice.advice = E'SEQ_SCAN(g__0) NO_GATHER(g__0)'; PREPARE s__qoxtgsoh37amvkhrc6fohu6tbfyaamapg2ybee6b62sv6s5zleqq AS SELECT g__0."code" AS "code", g__0."id" AS "id", g__0."label" AS "label", g__0."slug" AS "slug", g__0."validity" AS "validity" FROM "Load"."Node" AS g__0 ORDER BY g__0."code";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-base-0/compiler/lower/test/golden/load/load.statements.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -13,3 +14,6 @@ SET pg_plan_advice.advice = E''; PREPARE s__tq3ue2prw7yym4ecnogas2qtsqabcuzzy2ao
 =======
 SET pg_plan_advice.advice = E''; PREPARE s__tq3ue2prw7yym4ecnogas2qtsqabcuzzy2aozqpnm4g4fkp4zq3a("__grizzle__Load"."t__cpurqkufvbn5lchfpsw6g5q4alynrog3vjayczh4c3xeu6tceuxa"[], "__grizzle__Load"."t__bianvzgmfrkyhu7nq75hfmie2x6vigmzfqsj3ley4smdfrlwtb4q"[]) AS SELECT * FROM "__grizzle__Load".w__nxaijuc5ju7ibdtslkzs6q6ygur5odpkcwgr6x5uab3qfw3o7ylq($1::"__grizzle__Load".t__cpurqkufvbn5lchfpsw6g5q4alynrog3vjayczh4c3xeu6tceuxa[], $2::"__grizzle__Load".t__bianvzgmfrkyhu7nq75hfmie2x6vigmzfqsj3ley4smdfrlwtb4q[]) AS __c;
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+SET pg_plan_advice.advice = E''; PREPARE s__tq3ue2prw7yym4ecnogas2qtsqabcuzzy2aozqpnm4g4fkp4zq3a("__grizzle__Load"."t__cpurqkufvbn5lchfpsw6g5q4alynrog3vjayczh4c3xeu6tceuxa"[], "__grizzle__Load"."t__bianvzgmfrkyhu7nq75hfmie2x6vigmzfqsj3ley4smdfrlwtb4q"[]) AS SELECT * FROM "__grizzle__Load".w__nxaijuc5ju7ibdtslkzs6q6ygur5odpkcwgr6x5uab3qfw3o7ylq($1::"__grizzle__Load".t__cpurqkufvbn5lchfpsw6g5q4alynrog3vjayczh4c3xeu6tceuxa[], $2::"__grizzle__Load".t__bianvzgmfrkyhu7nq75hfmie2x6vigmzfqsj3ley4smdfrlwtb4q[]) AS __c;
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162

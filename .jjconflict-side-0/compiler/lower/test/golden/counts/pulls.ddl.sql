@@ -125,6 +125,7 @@ GRANT INSERT ("source") ON TABLE "Pulls"."Pull" TO "w__Pulls__loader";
 GRANT INSERT ("store") ON TABLE "Pulls"."Pull" TO "w__Pulls__loader";
 GRANT INSERT ("tests") ON TABLE "Pulls"."Pull" TO "w__Pulls__loader";
 CREATE POLICY "loader__insert__policy" ON "Pulls"."Pull" AS PERMISSIVE FOR INSERT TO "w__Pulls__loader" WITH CHECK (true);
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -136,6 +137,8 @@ CREATE POLICY "loader__update__policy" ON "Pulls"."Pull" AS PERMISSIVE FOR UPDAT
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 GRANT SELECT ("source") ON TABLE "Pulls"."PullDone" TO "w__Pulls__loader";
 GRANT SELECT ("store") ON TABLE "Pulls"."PullDone" TO "w__Pulls__loader";
 GRANT SELECT ("tests") ON TABLE "Pulls"."PullDone" TO "w__Pulls__loader";
@@ -166,6 +169,7 @@ GRANT INSERT ("digest") ON TABLE "Pulls"."Subject" TO "w__Pulls__loader";
 GRANT INSERT ("ran") ON TABLE "Pulls"."Subject" TO "w__Pulls__loader";
 GRANT INSERT ("runsHeld") ON TABLE "Pulls"."Subject" TO "w__Pulls__loader";
 CREATE POLICY "loader__insert__policy" ON "Pulls"."Subject" AS PERMISSIVE FOR INSERT TO "w__Pulls__loader" WITH CHECK (true);
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -177,6 +181,8 @@ CREATE POLICY "loader__update__policy" ON "Pulls"."Subject" AS PERMISSIVE FOR UP
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 GRANT SELECT ("store") ON TABLE "Pulls"."Pull" TO "w__Pulls__loader";
 GRANT SELECT ("source") ON TABLE "Pulls"."Pull" TO "w__Pulls__loader";
 GRANT SELECT ("tests") ON TABLE "Pulls"."Pull" TO "w__Pulls__loader";
@@ -195,6 +201,7 @@ CREATE POLICY "loader__append_select__policy" ON "Pulls"."Subject" AS PERMISSIVE
 CREATE POLICY "loader__append_select__policy" ON "Pulls"."Ran" AS PERMISSIVE FOR SELECT TO "w__Pulls__loader" USING (true);
 CREATE POLICY "loader__append__policy" ON "Pulls"."Pull" AS PERMISSIVE FOR UPDATE TO "w__Pulls__loader" USING (true) WITH CHECK (true);
 CREATE POLICY "loader__append__policy" ON "Pulls"."Subject" AS PERMISSIVE FOR UPDATE TO "w__Pulls__loader" USING (true) WITH CHECK (true);
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -202,21 +209,27 @@ CREATE POLICY "loader__append__policy" ON "Pulls"."Subject" AS PERMISSIVE FOR UP
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE TYPE "__grizzle__Pulls".t__x5kf77zhu74yok2kdexbuoomwh7glevsu2yuzjuqgfybr6dliw3a AS ("check" text, "digest" text);
 CREATE TYPE "__grizzle__Pulls".t__7ja3asgpwlp3n43qtng2zyzomfljuovd4ewch7ornvzw2fihi2ba AS ("source" int8, "store" text, "test" text);
 CREATE TYPE "__grizzle__Pulls".t__ylamfgo6ofjz4oihkxepulfpnjol7oi5rwgosi5r7coc52gxwuwq AS ("digest" text, "ran" int8);
 CREATE TYPE "__grizzle__Pulls".t__ojkcdvk3ndghutonlehu47yvxmqjepemobz4inwch2bxqbr4tixq AS ("source" int8, "store" text, "tests" int8);
 CREATE TYPE "__grizzle__Pulls".t__62dromn2ln3gf63p4rgpy3524etknn5pss7ti2dletaxnmh4jngq AS ("source" int8, "store" text);
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 GRANT "Pulls__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "Pulls__internals";
 CREATE FUNCTION "__grizzle__Pulls".j__sxgzyu5vvonefokp7k5p5tw5qc6zwfpjhjwr7log3cs4m4plqoqa(p__1 "__grizzle__Pulls".t__x5kf77zhu74yok2kdexbuoomwh7glevsu2yuzjuqgfybr6dliw3a[]) RETURNS text[] LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[];\nBEGIN\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v g__2@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Pulls"."Subject__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) INDEX_SCAN(g__2@__v "Pulls"."Subject__pkey") NO_GATHER(g__2@__v) NESTED_LOOP_PLAIN(g__2@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."digest")::text ORDER BY ROW(__v."digest")::text), ''{}'') INTO __keys FROM (SELECT g__1."digest" AS "digest" FROM unnest($1) AS g__0("check", "digest") JOIN "Pulls"."Subject" AS g__1 ON g__1."digest" = g__0."digest" WHERE NOT EXISTS (SELECT 1 FROM "Pulls"."Subject" AS g__2 WHERE g__2."digest" = g__1."digest" AND g__2."runsHeld" = g__1."ran") OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tRETURN __keys;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Pulls".j__sxgzyu5vvonefokp7k5p5tw5qc6zwfpjhjwr7log3cs4m4plqoqa("__grizzle__Pulls".t__x5kf77zhu74yok2kdexbuoomwh7glevsu2yuzjuqgfybr6dliw3a[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Pulls".j__sxgzyu5vvonefokp7k5p5tw5qc6zwfpjhjwr7log3cs4m4plqoqa("__grizzle__Pulls".t__x5kf77zhu74yok2kdexbuoomwh7glevsu2yuzjuqgfybr6dliw3a[]) TO "w__Pulls__loader";
 ALTER FUNCTION "__grizzle__Pulls".j__sxgzyu5vvonefokp7k5p5tw5qc6zwfpjhjwr7log3cs4m4plqoqa("__grizzle__Pulls".t__x5kf77zhu74yok2kdexbuoomwh7glevsu2yuzjuqgfybr6dliw3a[]) OWNER TO "Pulls__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 =======
 GRANT "Pulls__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
@@ -236,10 +249,13 @@ ALTER FUNCTION "__grizzle__Pulls".j__sxgzyu5vvonefokp7k5p5tw5qc6zwfpjhjwr7log3cs
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Pulls" FROM "Pulls__internals";
 REVOKE "Pulls__internals" FROM CURRENT_USER;
 GRANT "Pulls__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "Pulls__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -247,10 +263,13 @@ GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "Pulls__internals";
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Pulls".j__6jbgsbkpg4xiradxr2j57f5sn3jkxgytf5h5ftx2orq43i5k7cpa(p__1 "__grizzle__Pulls".t__7ja3asgpwlp3n43qtng2zyzomfljuovd4ewch7ornvzw2fihi2ba[]) RETURNS text[] LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[];\nBEGIN\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v g__2@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Pulls"."PullDone__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) INDEX_SCAN(g__2@__v "Pulls"."Pull__pkey") NO_GATHER(g__2@__v) NESTED_LOOP_PLAIN(g__2@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."source", __v."store")::text ORDER BY ROW(__v."source", __v."store")::text), ''{}'') INTO __keys FROM (SELECT g__1."source" AS "source", g__1."store" AS "store" FROM unnest($1) AS g__0("source", "store", "test") JOIN "Pulls"."PullDone" AS g__1 ON g__1."store" = g__0."store" AND g__1."source" = g__0."source" WHERE NOT EXISTS (SELECT 1 FROM "Pulls"."Pull" AS g__2 WHERE g__2."store" = g__1."store" AND g__2."source" = g__1."source" AND g__2."tests" = g__1."tests") OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tRETURN __keys;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Pulls".j__6jbgsbkpg4xiradxr2j57f5sn3jkxgytf5h5ftx2orq43i5k7cpa("__grizzle__Pulls".t__7ja3asgpwlp3n43qtng2zyzomfljuovd4ewch7ornvzw2fihi2ba[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Pulls".j__6jbgsbkpg4xiradxr2j57f5sn3jkxgytf5h5ftx2orq43i5k7cpa("__grizzle__Pulls".t__7ja3asgpwlp3n43qtng2zyzomfljuovd4ewch7ornvzw2fihi2ba[]) TO "w__Pulls__loader";
 ALTER FUNCTION "__grizzle__Pulls".j__6jbgsbkpg4xiradxr2j57f5sn3jkxgytf5h5ftx2orq43i5k7cpa("__grizzle__Pulls".t__7ja3asgpwlp3n43qtng2zyzomfljuovd4ewch7ornvzw2fihi2ba[]) OWNER TO "Pulls__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
@@ -263,10 +282,13 @@ ALTER FUNCTION "__grizzle__Pulls".j__z5gymgu6b5thwvquur2vqearkohlgsenavt53fcq64t
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Pulls" FROM "Pulls__internals";
 REVOKE "Pulls__internals" FROM CURRENT_USER;
 GRANT "Pulls__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "Pulls__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -274,10 +296,13 @@ GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "Pulls__internals";
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Pulls".j__wkcuap33pspmvdtbzdoa2l5codaeirgtjmja55ydx57xjyz6kh2a(p__2 "__grizzle__Pulls".t__ylamfgo6ofjz4oihkxepulfpnjol7oi5rwgosi5r7coc52gxwuwq[]) RETURNS text[] LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[];\nBEGIN\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) JOIN_ORDER(q__4@q__3 g__1@q__3) NESTED_LOOP_PLAIN(g__1@q__3) INDEX_SCAN(g__1@q__3 "Pulls"."Subject__pkey") NO_GATHER(q__4@q__3) NO_GATHER(g__1@q__3) JOIN_ORDER(g__5@__v g__7@__v) HASH_JOIN(g__7@__v) NO_GATHER(g__5@__v) NO_GATHER(g__7@__v) NO_GATHER(__v)'';\n\tWITH q__2 AS MATERIALIZED (SELECT g__0."digest" AS "digest", g__0."ran" AS "ran", 0::int8 AS "runsHeld" FROM unnest($1) AS g__0("digest", "ran")), q__3 AS MATERIALIZED (SELECT g__1."digest" AS "digest", g__1."runsHeld" AS "runsHeld" FROM (SELECT DISTINCT g__6."digest" AS "digest", g__6."ran" AS "ran" FROM q__2 AS g__6) AS q__4, "Pulls"."Subject" AS g__1 WHERE g__1."digest" = q__4."digest" AND g__1."runsHeld" = q__4."ran" ORDER BY g__1."digest" FOR SHARE OF g__1) SELECT coalesce(array_agg(DISTINCT ROW(__v."digest")::text ORDER BY ROW(__v."digest")::text), ''{}'') INTO __keys FROM (SELECT g__5."digest" AS "digest" FROM q__2 AS g__5 WHERE NOT EXISTS (SELECT 1 FROM q__3 AS g__7 WHERE g__7."digest" = g__5."digest" AND g__7."runsHeld" = g__5."ran") OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tRETURN __keys;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Pulls".j__wkcuap33pspmvdtbzdoa2l5codaeirgtjmja55ydx57xjyz6kh2a("__grizzle__Pulls".t__ylamfgo6ofjz4oihkxepulfpnjol7oi5rwgosi5r7coc52gxwuwq[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Pulls".j__wkcuap33pspmvdtbzdoa2l5codaeirgtjmja55ydx57xjyz6kh2a("__grizzle__Pulls".t__ylamfgo6ofjz4oihkxepulfpnjol7oi5rwgosi5r7coc52gxwuwq[]) TO "w__Pulls__loader";
 ALTER FUNCTION "__grizzle__Pulls".j__wkcuap33pspmvdtbzdoa2l5codaeirgtjmja55ydx57xjyz6kh2a("__grizzle__Pulls".t__ylamfgo6ofjz4oihkxepulfpnjol7oi5rwgosi5r7coc52gxwuwq[]) OWNER TO "Pulls__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
@@ -290,10 +315,13 @@ ALTER FUNCTION "__grizzle__Pulls".j__5emxratkmenb6gi7zwj4axgz6qwqyvjmskxz2vdzcpz
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Pulls" FROM "Pulls__internals";
 REVOKE "Pulls__internals" FROM CURRENT_USER;
 GRANT "Pulls__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "Pulls__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -301,10 +329,13 @@ GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "Pulls__internals";
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Pulls".j__zrg3i3rg5pgwnal26fw76tjz42mjb65dicqar77u3olianhh2b7q(p__1 "__grizzle__Pulls".t__ojkcdvk3ndghutonlehu47yvxmqjepemobz4inwch2bxqbr4tixq[]) RETURNS text[] LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[];\nBEGIN\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) JOIN_ORDER(q__4@q__3 g__1@q__3) NESTED_LOOP_PLAIN(g__1@q__3) INDEX_SCAN(g__1@q__3 "Pulls"."Pull__pkey") NO_GATHER(q__4@q__3) NO_GATHER(g__1@q__3) JOIN_ORDER(g__5@__v g__7@__v) HASH_JOIN(g__7@__v) NO_GATHER(g__5@__v) NO_GATHER(g__7@__v) NO_GATHER(__v)'';\n\tWITH q__2 AS MATERIALIZED (SELECT g__0."source" AS "source", g__0."store" AS "store", g__0."tests" AS "tests" FROM unnest($1) AS g__0("source", "store", "tests")), q__3 AS MATERIALIZED (SELECT g__1."store" AS "store", g__1."source" AS "source", g__1."tests" AS "tests" FROM (SELECT DISTINCT g__6."store" AS "store", g__6."source" AS "source", g__6."tests" AS "tests" FROM q__2 AS g__6) AS q__4, "Pulls"."Pull" AS g__1 WHERE g__1."store" = q__4."store" AND g__1."source" = q__4."source" AND g__1."tests" = q__4."tests" ORDER BY g__1."store", g__1."source" FOR SHARE OF g__1) SELECT coalesce(array_agg(DISTINCT ROW(__v."source", __v."store")::text ORDER BY ROW(__v."source", __v."store")::text), ''{}'') INTO __keys FROM (SELECT g__5."source" AS "source", g__5."store" AS "store" FROM q__2 AS g__5 WHERE NOT EXISTS (SELECT 1 FROM q__3 AS g__7 WHERE g__7."store" = g__5."store" AND g__7."source" = g__5."source" AND g__7."tests" = g__5."tests") OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tRETURN __keys;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Pulls".j__zrg3i3rg5pgwnal26fw76tjz42mjb65dicqar77u3olianhh2b7q("__grizzle__Pulls".t__ojkcdvk3ndghutonlehu47yvxmqjepemobz4inwch2bxqbr4tixq[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Pulls".j__zrg3i3rg5pgwnal26fw76tjz42mjb65dicqar77u3olianhh2b7q("__grizzle__Pulls".t__ojkcdvk3ndghutonlehu47yvxmqjepemobz4inwch2bxqbr4tixq[]) TO "w__Pulls__loader";
 ALTER FUNCTION "__grizzle__Pulls".j__zrg3i3rg5pgwnal26fw76tjz42mjb65dicqar77u3olianhh2b7q("__grizzle__Pulls".t__ojkcdvk3ndghutonlehu47yvxmqjepemobz4inwch2bxqbr4tixq[]) OWNER TO "Pulls__internals";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
@@ -325,6 +356,8 @@ ALTER FUNCTION "__grizzle__Pulls".j__c4hfaggzvebodk7itrli4hqsh2dinegci7pgfyykjrv
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Pulls" FROM "Pulls__internals";
 REVOKE "Pulls__internals" FROM CURRENT_USER;
 GRANT USAGE ON SCHEMA "Pulls" TO "Pulls__internals";
@@ -348,6 +381,7 @@ GRANT USAGE ON SCHEMA "__grizzle__Pulls" TO "w__Pulls__loader";
 GRANT USAGE ON SCHEMA "__grizzle__Pulls" TO "r__Pulls__loader";
 GRANT "w__Pulls__loader" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "w__Pulls__loader";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -355,10 +389,13 @@ GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "w__Pulls__loader";
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Pulls".w__sxku6hd7enoif4wlk5zvlapov7mxkr2lzk6ql72yw3nqnievfzba(p__1 "__grizzle__Pulls".t__x5kf77zhu74yok2kdexbuoomwh7glevsu2yuzjuqgfybr6dliw3a[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\n\t__constraint text;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tFOR __lock IN SELECT __d.__id, __d.__x, count(*) OVER () AS __ns FROM (SELECT DISTINCT ON (__k.__id) __k.__id, __k.__x FROM (SELECT __l.__id AS __id, true AS __x FROM (SELECT 6175890761820019502::int8) AS __l(__id)) AS __k ORDER BY __k.__id, __k.__x DESC) AS __d ORDER BY __d.__id LOOP\n\t\tIF __lock.__ns + 3 > current_setting(''max_locks_per_transaction'')::int4 THEN\n\t\t\tRAISE EXCEPTION USING ERRCODE = ''GZ005'', MESSAGE = ''grizzle: the call''''s locks pass its transaction''''s share of the lock table'', DETAIL = (__lock.__ns + 3)::text;\n\t\tEND IF;\n\t\tIF __lock.__x THEN PERFORM pg_advisory_xact_lock(__lock.__id); ELSE PERFORM pg_advisory_xact_lock_shared(__lock.__id); END IF;\n\tEND LOOP;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) JOIN_ORDER(q__3 g__1) NESTED_LOOP_PLAIN(g__1) INDEX_SCAN(g__1 "Pulls"."Subject__pkey") NO_GATHER(q__3) NO_GATHER(g__1)'';\n\tWITH q__2 AS MATERIALIZED (SELECT g__0."digest" AS "digest" FROM unnest($1) AS g__0("check", "digest")) UPDATE "Pulls"."Subject" AS g__1 SET "runsHeld" = g__1."runsHeld" FROM (SELECT g__4."digest" AS "digest" FROM q__2 AS g__4 GROUP BY g__4."digest" ORDER BY "digest") AS q__3 WHERE g__1."digest" = q__3."digest";\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@q__3 g__1@q__3) NO_GATHER(g__0@q__3) INDEX_SCAN(g__1@q__3 "Pulls"."Ran__pkey") NO_GATHER(g__1@q__3) NESTED_LOOP_PLAIN(g__1@q__3) JOIN_ORDER(q__4 g__2) NESTED_LOOP_PLAIN(g__2) INDEX_SCAN(g__2 "Pulls"."Subject__pkey") NO_GATHER(q__4) NO_GATHER(g__2)'';\n\tWITH q__3 AS MATERIALIZED (SELECT g__0."digest" AS "digest" FROM unnest($1) AS g__0("check", "digest") WHERE NOT EXISTS (SELECT 1 FROM "Pulls"."Ran" AS g__1 WHERE g__1."digest" = g__0."digest" AND g__1."check" = g__0."check")) UPDATE "Pulls"."Subject" AS g__2 SET "runsHeld" = g__2."runsHeld" + q__4.c__0 FROM (SELECT g__5."digest" AS "digest", count(*) AS c__0 FROM q__3 AS g__5 GROUP BY g__5."digest" ORDER BY "digest") AS q__4 WHERE g__2."digest" = q__4."digest";\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tBEGIN\n\t\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\t\tINSERT INTO "Pulls"."Ran" AS g__1 ("check", "digest") SELECT * FROM (SELECT g__0."check" AS "check", g__0."digest" AS "digest" FROM unnest($1) AS g__0("check", "digest") ORDER BY g__0."digest", g__0."check" OFFSET 0) AS q__2 ON CONFLICT ("digest", "check") DO NOTHING;\n\t\tSET LOCAL pg_plan_advice.advice = E'''';\n\tEXCEPTION WHEN foreign_key_violation THEN\n\t\tGET STACKED DIAGNOSTICS __constraint = CONSTRAINT_NAME;\n\t\tIF __constraint = E''subjectRuns'' THEN\n\t\t\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Pulls"."Subject__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\t\t\tSELECT coalesce(array_agg(DISTINCT ROW(__v."check", __v."digest")::text ORDER BY ROW(__v."check", __v."digest")::text), ''{}'') INTO __keys FROM (SELECT g__0."check" AS "check", g__0."digest" AS "digest" FROM unnest($1) AS g__0("check", "digest") WHERE NOT EXISTS (SELECT 1 FROM "Pulls"."Subject" AS g__1 WHERE g__1."digest" = g__0."digest") OFFSET 0) AS __v;\n\t\t\tSET LOCAL pg_plan_advice.advice = E'''';\n\t\t\tRAISE EXCEPTION USING ERRCODE = ''23503'', CONSTRAINT = E''subjectRuns'', MESSAGE = E''subjectRuns'', DETAIL = __keys::text;\n\t\tEND IF;\n\t\tRAISE;\n\tEND;\n\t__keys := "__grizzle__Pulls".j__sxgzyu5vvonefokp7k5p5tw5qc6zwfpjhjwr7log3cs4m4plqoqa($1);\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23514'', CONSTRAINT = E''ranHeld'', MESSAGE = E''ranHeld'', DETAIL = __keys::text;\n\tEND IF;\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Pulls".w__sxku6hd7enoif4wlk5zvlapov7mxkr2lzk6ql72yw3nqnievfzba("__grizzle__Pulls".t__x5kf77zhu74yok2kdexbuoomwh7glevsu2yuzjuqgfybr6dliw3a[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Pulls".w__sxku6hd7enoif4wlk5zvlapov7mxkr2lzk6ql72yw3nqnievfzba("__grizzle__Pulls".t__x5kf77zhu74yok2kdexbuoomwh7glevsu2yuzjuqgfybr6dliw3a[]) TO "r__Pulls__loader";
 ALTER FUNCTION "__grizzle__Pulls".w__sxku6hd7enoif4wlk5zvlapov7mxkr2lzk6ql72yw3nqnievfzba("__grizzle__Pulls".t__x5kf77zhu74yok2kdexbuoomwh7glevsu2yuzjuqgfybr6dliw3a[]) OWNER TO "w__Pulls__loader";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
@@ -371,10 +408,13 @@ ALTER FUNCTION "__grizzle__Pulls".w__rmrqif42otkrldafhv7onfzpi4l34qe6ugdmyc6zgwz
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Pulls" FROM "w__Pulls__loader";
 REVOKE "w__Pulls__loader" FROM CURRENT_USER;
 GRANT "w__Pulls__loader" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "w__Pulls__loader";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -382,10 +422,13 @@ GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "w__Pulls__loader";
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Pulls".w__7pktxx7kon7aucoac2yqmq3vtg62iozo4slqeqy5svymb6wwdfnq(p__1 "__grizzle__Pulls".t__7ja3asgpwlp3n43qtng2zyzomfljuovd4ewch7ornvzw2fihi2ba[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\n\t__constraint text;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tFOR __lock IN SELECT __d.__id, __d.__x, count(*) OVER () AS __ns FROM (SELECT DISTINCT ON (__k.__id) __k.__id, __k.__x FROM (SELECT __l.__id AS __id, true AS __x FROM (SELECT 7205280056604589137::int8) AS __l(__id) UNION ALL SELECT __l.__id AS __id, false AS __x FROM (SELECT (-2125510652758747845)::int8) AS __l(__id)) AS __k ORDER BY __k.__id, __k.__x DESC) AS __d ORDER BY __d.__id LOOP\n\t\tIF __lock.__ns + 3 > current_setting(''max_locks_per_transaction'')::int4 THEN\n\t\t\tRAISE EXCEPTION USING ERRCODE = ''GZ005'', MESSAGE = ''grizzle: the call''''s locks pass its transaction''''s share of the lock table'', DETAIL = (__lock.__ns + 3)::text;\n\t\tEND IF;\n\t\tIF __lock.__x THEN PERFORM pg_advisory_xact_lock(__lock.__id); ELSE PERFORM pg_advisory_xact_lock_shared(__lock.__id); END IF;\n\tEND LOOP;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) JOIN_ORDER(q__3 g__1) NESTED_LOOP_PLAIN(g__1) INDEX_SCAN(g__1 "Pulls"."Pull__pkey") NO_GATHER(q__3) NO_GATHER(g__1)'';\n\tWITH q__2 AS MATERIALIZED (SELECT g__0."source" AS "source", g__0."store" AS "store" FROM unnest($1) AS g__0("source", "store", "test")) UPDATE "Pulls"."Pull" AS g__1 SET "tests" = g__1."tests" FROM (SELECT g__4."store" AS "store", g__4."source" AS "source" FROM q__2 AS g__4 GROUP BY g__4."store", g__4."source" ORDER BY "store", "source") AS q__3 WHERE g__1."store" = q__3."store" AND g__1."source" = q__3."source";\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@q__3 g__1@q__3) NO_GATHER(g__0@q__3) INDEX_SCAN(g__1@q__3 "Pulls"."PullTest__pkey") NO_GATHER(g__1@q__3) NESTED_LOOP_PLAIN(g__1@q__3) JOIN_ORDER(q__4 g__2) NESTED_LOOP_PLAIN(g__2) INDEX_SCAN(g__2 "Pulls"."Pull__pkey") NO_GATHER(q__4) NO_GATHER(g__2)'';\n\tWITH q__3 AS MATERIALIZED (SELECT g__0."source" AS "source", g__0."store" AS "store" FROM unnest($1) AS g__0("source", "store", "test") WHERE NOT EXISTS (SELECT 1 FROM "Pulls"."PullTest" AS g__1 WHERE g__1."store" = g__0."store" AND g__1."source" = g__0."source" AND g__1."test" = g__0."test")) UPDATE "Pulls"."Pull" AS g__2 SET "tests" = g__2."tests" + q__4.c__0 FROM (SELECT g__5."store" AS "store", g__5."source" AS "source", count(*) AS c__0 FROM q__3 AS g__5 GROUP BY g__5."store", g__5."source" ORDER BY "store", "source") AS q__4 WHERE g__2."store" = q__4."store" AND g__2."source" = q__4."source";\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tBEGIN\n\t\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\t\tINSERT INTO "Pulls"."PullTest" AS g__1 ("source", "store", "test") SELECT * FROM (SELECT g__0."source" AS "source", g__0."store" AS "store", g__0."test" AS "test" FROM unnest($1) AS g__0("source", "store", "test") ORDER BY g__0."store", g__0."source", g__0."test" OFFSET 0) AS q__2 ON CONFLICT ("store", "source", "test") DO NOTHING;\n\t\tSET LOCAL pg_plan_advice.advice = E'''';\n\tEXCEPTION WHEN foreign_key_violation THEN\n\t\tGET STACKED DIAGNOSTICS __constraint = CONSTRAINT_NAME;\n\t\tIF __constraint = E''pullTests'' THEN\n\t\t\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Pulls"."Pull__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\t\t\tSELECT coalesce(array_agg(DISTINCT ROW(__v."source", __v."store", __v."test")::text ORDER BY ROW(__v."source", __v."store", __v."test")::text), ''{}'') INTO __keys FROM (SELECT g__0."source" AS "source", g__0."store" AS "store", g__0."test" AS "test" FROM unnest($1) AS g__0("source", "store", "test") WHERE NOT EXISTS (SELECT 1 FROM "Pulls"."Pull" AS g__1 WHERE g__1."store" = g__0."store" AND g__1."source" = g__0."source") OFFSET 0) AS __v;\n\t\t\tSET LOCAL pg_plan_advice.advice = E'''';\n\t\t\tRAISE EXCEPTION USING ERRCODE = ''23503'', CONSTRAINT = E''pullTests'', MESSAGE = E''pullTests'', DETAIL = __keys::text;\n\t\tEND IF;\n\t\tRAISE;\n\tEND;\n\t__keys := "__grizzle__Pulls".j__6jbgsbkpg4xiradxr2j57f5sn3jkxgytf5h5ftx2orq43i5k7cpa($1);\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23514'', CONSTRAINT = E''doneHeld'', MESSAGE = E''doneHeld'', DETAIL = __keys::text;\n\tEND IF;\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Pulls".w__7pktxx7kon7aucoac2yqmq3vtg62iozo4slqeqy5svymb6wwdfnq("__grizzle__Pulls".t__7ja3asgpwlp3n43qtng2zyzomfljuovd4ewch7ornvzw2fihi2ba[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Pulls".w__7pktxx7kon7aucoac2yqmq3vtg62iozo4slqeqy5svymb6wwdfnq("__grizzle__Pulls".t__7ja3asgpwlp3n43qtng2zyzomfljuovd4ewch7ornvzw2fihi2ba[]) TO "r__Pulls__loader";
 ALTER FUNCTION "__grizzle__Pulls".w__7pktxx7kon7aucoac2yqmq3vtg62iozo4slqeqy5svymb6wwdfnq("__grizzle__Pulls".t__7ja3asgpwlp3n43qtng2zyzomfljuovd4ewch7ornvzw2fihi2ba[]) OWNER TO "w__Pulls__loader";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
@@ -398,10 +441,13 @@ ALTER FUNCTION "__grizzle__Pulls".w__rmfy3q5kuv5aonil4m7eowqd3arzf525i2oujqnjzjs
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Pulls" FROM "w__Pulls__loader";
 REVOKE "w__Pulls__loader" FROM CURRENT_USER;
 GRANT "w__Pulls__loader" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "w__Pulls__loader";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -409,10 +455,13 @@ GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "w__Pulls__loader";
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Pulls".w__ofhaootj7gm33vqwvubal72q4bumeoxnpqi6qv2oxjeljnra6xva(p__1 "__grizzle__Pulls".t__x5kf77zhu74yok2kdexbuoomwh7glevsu2yuzjuqgfybr6dliw3a[], p__2 "__grizzle__Pulls".t__ylamfgo6ofjz4oihkxepulfpnjol7oi5rwgosi5r7coc52gxwuwq[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\n\t__constraint text;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__2), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__2) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tFOR __lock IN SELECT __d.__id, __d.__x, count(*) OVER () AS __ns FROM (SELECT DISTINCT ON (__k.__id) __k.__id, __k.__x FROM (SELECT __l.__id AS __id, true AS __x FROM (SELECT 6175890761820019502::int8) AS __l(__id)) AS __k ORDER BY __k.__id, __k.__x DESC) AS __d ORDER BY __d.__id LOOP\n\t\tIF __lock.__ns + 3 > current_setting(''max_locks_per_transaction'')::int4 THEN\n\t\t\tRAISE EXCEPTION USING ERRCODE = ''GZ005'', MESSAGE = ''grizzle: the call''''s locks pass its transaction''''s share of the lock table'', DETAIL = (__lock.__ns + 3)::text;\n\t\tEND IF;\n\t\tIF __lock.__x THEN PERFORM pg_advisory_xact_lock(__lock.__id); ELSE PERFORM pg_advisory_xact_lock_shared(__lock.__id); END IF;\n\tEND LOOP;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Pulls"."Subject" AS g__1 ("digest", "ran", "runsHeld") SELECT * FROM (SELECT g__0."digest" AS "digest", g__0."ran" AS "ran", 0::int8 AS "runsHeld" FROM unnest($2) AS g__0("digest", "ran") ORDER BY g__0."digest" OFFSET 0) AS q__2 ON CONFLICT ("digest") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) JOIN_ORDER(q__3 g__1) NESTED_LOOP_PLAIN(g__1) INDEX_SCAN(g__1 "Pulls"."Subject__pkey") NO_GATHER(q__3) NO_GATHER(g__1)'';\n\tWITH q__2 AS MATERIALIZED (SELECT g__0."digest" AS "digest" FROM unnest($1) AS g__0("check", "digest")) UPDATE "Pulls"."Subject" AS g__1 SET "runsHeld" = g__1."runsHeld" FROM (SELECT g__4."digest" AS "digest" FROM q__2 AS g__4 GROUP BY g__4."digest" ORDER BY "digest") AS q__3 WHERE g__1."digest" = q__3."digest";\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@q__3 g__1@q__3) NO_GATHER(g__0@q__3) INDEX_SCAN(g__1@q__3 "Pulls"."Ran__pkey") NO_GATHER(g__1@q__3) NESTED_LOOP_PLAIN(g__1@q__3) JOIN_ORDER(q__4 g__2) NESTED_LOOP_PLAIN(g__2) INDEX_SCAN(g__2 "Pulls"."Subject__pkey") NO_GATHER(q__4) NO_GATHER(g__2)'';\n\tWITH q__3 AS MATERIALIZED (SELECT g__0."digest" AS "digest" FROM unnest($1) AS g__0("check", "digest") WHERE NOT EXISTS (SELECT 1 FROM "Pulls"."Ran" AS g__1 WHERE g__1."digest" = g__0."digest" AND g__1."check" = g__0."check")) UPDATE "Pulls"."Subject" AS g__2 SET "runsHeld" = g__2."runsHeld" + q__4.c__0 FROM (SELECT g__5."digest" AS "digest", count(*) AS c__0 FROM q__3 AS g__5 GROUP BY g__5."digest" ORDER BY "digest") AS q__4 WHERE g__2."digest" = q__4."digest";\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tBEGIN\n\t\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\t\tINSERT INTO "Pulls"."Ran" AS g__1 ("check", "digest") SELECT * FROM (SELECT g__0."check" AS "check", g__0."digest" AS "digest" FROM unnest($1) AS g__0("check", "digest") ORDER BY g__0."digest", g__0."check" OFFSET 0) AS q__2 ON CONFLICT ("digest", "check") DO NOTHING;\n\t\tSET LOCAL pg_plan_advice.advice = E'''';\n\tEXCEPTION WHEN foreign_key_violation THEN\n\t\tGET STACKED DIAGNOSTICS __constraint = CONSTRAINT_NAME;\n\t\tIF __constraint = E''subjectRuns'' THEN\n\t\t\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Pulls"."Subject__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\t\t\tSELECT coalesce(array_agg(DISTINCT ROW(__v."check", __v."digest")::text ORDER BY ROW(__v."check", __v."digest")::text), ''{}'') INTO __keys FROM (SELECT g__0."check" AS "check", g__0."digest" AS "digest" FROM unnest($1) AS g__0("check", "digest") WHERE NOT EXISTS (SELECT 1 FROM "Pulls"."Subject" AS g__1 WHERE g__1."digest" = g__0."digest") OFFSET 0) AS __v;\n\t\t\tSET LOCAL pg_plan_advice.advice = E'''';\n\t\t\tRAISE EXCEPTION USING ERRCODE = ''23503'', CONSTRAINT = E''subjectRuns'', MESSAGE = E''subjectRuns'', DETAIL = __keys::text;\n\t\tEND IF;\n\t\tRAISE;\n\tEND;\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Pulls"."Subject__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."digest")::text ORDER BY ROW(__v."digest")::text), ''{}'') INTO __keys FROM (SELECT g__0."digest" AS "digest" FROM unnest($2) AS g__0("digest", "ran") JOIN "Pulls"."Subject" AS g__1 ON g__1."digest" = g__0."digest" AND g__1."ran" <> g__0."ran" OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Subject__pkey'', MESSAGE = E''Subject__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\t__keys := "__grizzle__Pulls".j__wkcuap33pspmvdtbzdoa2l5codaeirgtjmja55ydx57xjyz6kh2a($2);\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23514'', CONSTRAINT = E''ranHeld'', MESSAGE = E''ranHeld'', DETAIL = __keys::text;\n\tEND IF;\n\t__keys := "__grizzle__Pulls".j__sxgzyu5vvonefokp7k5p5tw5qc6zwfpjhjwr7log3cs4m4plqoqa($1);\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23514'', CONSTRAINT = E''ranHeld'', MESSAGE = E''ranHeld'', DETAIL = __keys::text;\n\tEND IF;\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Pulls".w__ofhaootj7gm33vqwvubal72q4bumeoxnpqi6qv2oxjeljnra6xva("__grizzle__Pulls".t__x5kf77zhu74yok2kdexbuoomwh7glevsu2yuzjuqgfybr6dliw3a[], "__grizzle__Pulls".t__ylamfgo6ofjz4oihkxepulfpnjol7oi5rwgosi5r7coc52gxwuwq[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Pulls".w__ofhaootj7gm33vqwvubal72q4bumeoxnpqi6qv2oxjeljnra6xva("__grizzle__Pulls".t__x5kf77zhu74yok2kdexbuoomwh7glevsu2yuzjuqgfybr6dliw3a[], "__grizzle__Pulls".t__ylamfgo6ofjz4oihkxepulfpnjol7oi5rwgosi5r7coc52gxwuwq[]) TO "r__Pulls__loader";
 ALTER FUNCTION "__grizzle__Pulls".w__ofhaootj7gm33vqwvubal72q4bumeoxnpqi6qv2oxjeljnra6xva("__grizzle__Pulls".t__x5kf77zhu74yok2kdexbuoomwh7glevsu2yuzjuqgfybr6dliw3a[], "__grizzle__Pulls".t__ylamfgo6ofjz4oihkxepulfpnjol7oi5rwgosi5r7coc52gxwuwq[]) OWNER TO "w__Pulls__loader";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
@@ -425,10 +474,13 @@ ALTER FUNCTION "__grizzle__Pulls".w__63gou2ewle5uhg2qeflfrzmbtaw7o4mfhv2r4vdyvnx
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Pulls" FROM "w__Pulls__loader";
 REVOKE "w__Pulls__loader" FROM CURRENT_USER;
 GRANT "w__Pulls__loader" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "w__Pulls__loader";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -436,10 +488,13 @@ GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "w__Pulls__loader";
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Pulls".w__wxo35timoseoxfzcjr3dnxpxcz65iblnqb7knkp2iqfurvnfhkna(p__1 "__grizzle__Pulls".t__ojkcdvk3ndghutonlehu47yvxmqjepemobz4inwch2bxqbr4tixq[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tFOR __lock IN SELECT __d.__id, __d.__x, count(*) OVER () AS __ns FROM (SELECT DISTINCT ON (__k.__id) __k.__id, __k.__x FROM (SELECT __l.__id AS __id, true AS __x FROM (SELECT 7205280056604589137::int8) AS __l(__id) UNION ALL SELECT __l.__id AS __id, true AS __x FROM (SELECT (-2125510652758747845)::int8) AS __l(__id)) AS __k ORDER BY __k.__id, __k.__x DESC) AS __d ORDER BY __d.__id LOOP\n\t\tIF __lock.__ns + 3 > current_setting(''max_locks_per_transaction'')::int4 THEN\n\t\t\tRAISE EXCEPTION USING ERRCODE = ''GZ005'', MESSAGE = ''grizzle: the call''''s locks pass its transaction''''s share of the lock table'', DETAIL = (__lock.__ns + 3)::text;\n\t\tEND IF;\n\t\tIF __lock.__x THEN PERFORM pg_advisory_xact_lock(__lock.__id); ELSE PERFORM pg_advisory_xact_lock_shared(__lock.__id); END IF;\n\tEND LOOP;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Pulls"."PullDone" AS g__1 ("source", "store", "tests") SELECT * FROM (SELECT g__0."source" AS "source", g__0."store" AS "store", g__0."tests" AS "tests" FROM unnest($1) AS g__0("source", "store", "tests") ORDER BY g__0."store", g__0."source" OFFSET 0) AS q__2 ON CONFLICT ("store", "source") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@__v g__1@__v) NO_GATHER(g__0@__v) INDEX_SCAN(g__1@__v "Pulls"."PullDone__pkey") NO_GATHER(g__1@__v) NESTED_LOOP_PLAIN(g__1@__v) NO_GATHER(__v)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."source", __v."store")::text ORDER BY ROW(__v."source", __v."store")::text), ''{}'') INTO __keys FROM (SELECT g__0."source" AS "source", g__0."store" AS "store" FROM unnest($1) AS g__0("source", "store", "tests") JOIN "Pulls"."PullDone" AS g__1 ON g__1."store" = g__0."store" AND g__1."source" = g__0."source" AND g__1."tests" <> g__0."tests" OFFSET 0) AS __v;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''PullDone__pkey'', MESSAGE = E''PullDone__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\t__keys := "__grizzle__Pulls".j__zrg3i3rg5pgwnal26fw76tjz42mjb65dicqar77u3olianhh2b7q($1);\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23514'', CONSTRAINT = E''doneHeld'', MESSAGE = E''doneHeld'', DETAIL = __keys::text;\n\tEND IF;\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Pulls".w__wxo35timoseoxfzcjr3dnxpxcz65iblnqb7knkp2iqfurvnfhkna("__grizzle__Pulls".t__ojkcdvk3ndghutonlehu47yvxmqjepemobz4inwch2bxqbr4tixq[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Pulls".w__wxo35timoseoxfzcjr3dnxpxcz65iblnqb7knkp2iqfurvnfhkna("__grizzle__Pulls".t__ojkcdvk3ndghutonlehu47yvxmqjepemobz4inwch2bxqbr4tixq[]) TO "r__Pulls__loader";
 ALTER FUNCTION "__grizzle__Pulls".w__wxo35timoseoxfzcjr3dnxpxcz65iblnqb7knkp2iqfurvnfhkna("__grizzle__Pulls".t__ojkcdvk3ndghutonlehu47yvxmqjepemobz4inwch2bxqbr4tixq[]) OWNER TO "w__Pulls__loader";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
@@ -452,10 +507,13 @@ ALTER FUNCTION "__grizzle__Pulls".w__h2k6n54hkb7h2jlv5s7xsdfcbhldtglvpahphzsf7hb
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Pulls" FROM "w__Pulls__loader";
 REVOKE "w__Pulls__loader" FROM CURRENT_USER;
 GRANT "w__Pulls__loader" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "w__Pulls__loader";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -463,10 +521,13 @@ GRANT CREATE ON SCHEMA "__grizzle__Pulls" TO "w__Pulls__loader";
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 CREATE FUNCTION "__grizzle__Pulls".w__cl2v6tmxzxgit54ilsf54mwbqpmzpuj2svbtprzqarvtuqgawgzq(p__1 "__grizzle__Pulls".t__62dromn2ln3gf63p4rgpy3524etknn5pss7ti2dletaxnmh4jngq[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tIF EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e WHERE NOT (__e IS NOT NULL)) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s rows are not one array of whole rows'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tFOR __lock IN SELECT __d.__id, __d.__x, count(*) OVER () AS __ns FROM (SELECT DISTINCT ON (__k.__id) __k.__id, __k.__x FROM (SELECT __l.__id AS __id, true AS __x FROM (SELECT 7205280056604589137::int8) AS __l(__id)) AS __k ORDER BY __k.__id, __k.__x DESC) AS __d ORDER BY __d.__id LOOP\n\t\tIF __lock.__ns + 3 > current_setting(''max_locks_per_transaction'')::int4 THEN\n\t\t\tRAISE EXCEPTION USING ERRCODE = ''GZ005'', MESSAGE = ''grizzle: the call''''s locks pass its transaction''''s share of the lock table'', DETAIL = (__lock.__ns + 3)::text;\n\t\tEND IF;\n\t\tIF __lock.__x THEN PERFORM pg_advisory_xact_lock(__lock.__id); ELSE PERFORM pg_advisory_xact_lock_shared(__lock.__id); END IF;\n\tEND LOOP;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0@q__2) NO_GATHER(q__2)'';\n\tINSERT INTO "Pulls"."Pull" AS g__1 ("source", "store", "tests") SELECT * FROM (SELECT g__0."source" AS "source", g__0."store" AS "store", 0::int8 AS "tests" FROM unnest($1) AS g__0("source", "store") ORDER BY g__0."store", g__0."source" OFFSET 0) AS q__2 ON CONFLICT ("store", "source") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Pulls".w__cl2v6tmxzxgit54ilsf54mwbqpmzpuj2svbtprzqarvtuqgawgzq("__grizzle__Pulls".t__62dromn2ln3gf63p4rgpy3524etknn5pss7ti2dletaxnmh4jngq[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Pulls".w__cl2v6tmxzxgit54ilsf54mwbqpmzpuj2svbtprzqarvtuqgawgzq("__grizzle__Pulls".t__62dromn2ln3gf63p4rgpy3524etknn5pss7ti2dletaxnmh4jngq[]) TO "r__Pulls__loader";
 ALTER FUNCTION "__grizzle__Pulls".w__cl2v6tmxzxgit54ilsf54mwbqpmzpuj2svbtprzqarvtuqgawgzq("__grizzle__Pulls".t__62dromn2ln3gf63p4rgpy3524etknn5pss7ti2dletaxnmh4jngq[]) OWNER TO "w__Pulls__loader";
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
@@ -479,5 +540,7 @@ ALTER FUNCTION "__grizzle__Pulls".w__tyzbmtz6y3wia7274kngmu23qu5u6ertootzujguont
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/counts/pulls.ddl.sql
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 REVOKE CREATE ON SCHEMA "__grizzle__Pulls" FROM "w__Pulls__loader";
 REVOKE "w__Pulls__loader" FROM CURRENT_USER;

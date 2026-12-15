@@ -27,6 +27,7 @@ public export
 Eq TypeSpelling where
   a == b = spellingText a == spellingText b
 
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 ||| A published column: its name and its type as the boundary spells it.
@@ -38,12 +39,17 @@ Eq TypeSpelling where
 ||| A published column: its name, its type as its own installation spells it (for messages: a named type's spelling
 ||| names the layer that lists it there), and its type's pin.
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+||| A published column: its name, its type as its own installation spells it (for messages: a named type's spelling
+||| names the layer that lists it there), and its type's pin.
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 public export
 record PublishedColumn where
   constructor MkPublishedColumn
   columnName : AttrName
   columnType : TypeSpelling
   ||| The type's pin (Check.Schema.Publication.domainPin): its definition's digest, so a type of one spelling and
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
   ||| another definition is another type.
@@ -55,6 +61,8 @@ Eq PublishedColumn where
 =======
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
   ||| another definition is another type. It is the type's whole identity across installations: a built-in type's pin
   ||| is its spelling, a declared domain's its definition, never the layer each installation lists it in.
   columnPin : Digest
@@ -65,10 +73,13 @@ Eq PublishedColumn where
 public export
 Eq PublishedColumn where
   a == b = a.columnName == b.columnName && a.columnPin == b.columnPin
+<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+>>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 
 ||| A heading's columns as published, in its order, each type spelled and pinned by its installation's.
 public export
