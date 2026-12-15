@@ -47,20 +47,34 @@ import Grizzle.Schema.Env
 import Grizzle.Analysis.Catalogue
 import Grizzle.Plan.Catalogue
 import Grizzle.Ddl.ConstraintName
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.Print
 
 %default total
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The stages and the witnesses
 
-||| One relation input's stage as its laws read it (Lower.LoadStage's): its table, and how a term over one of its rows
-||| under an alias is spelled (attribute i of the input's row its column, a sum its cell rebuilt from its tag and arm
-||| arrays; a parameter, a claim and the transaction time as the load's function binds them).
+||| How one input attribute is staged (Lower.LoadStage's), under an alias: a built-in value its staged column; a
+||| refinement's or an enumeration's value over a built-in base, staged at that base, with its domain (whose checks the
+||| prepass judges, Ddl.Object's DomainObj); a sum's cell, rebuilt from its staged tag and arm arrays, with its domain's
+||| checks in PostgreSQL's order (a nested sum's inner domain first), each over the staged base columns alone. No
+||| staged term casts into a domain, so judging a bad value raises nothing.
+public export
+data StagedAttr : Type where
+  StagedBuiltin : (cell : SqlExpr 0 NotNull) -> StagedAttr
+  StagedDomain : (cell : SqlExpr 0 NotNull) -> (domain : QualIdent) -> StagedAttr
+  StagedSum : (cell : SqlExpr 0 NotNull) -> (checks : List (SqlIdent, SqlExpr 0 NotNull)) -> StagedAttr
+
+||| One relation input's stage as its laws read it (Lower.LoadStage's): its table, how a term over one of its rows under
+||| an alias is spelled (attribute i of the input's row its staged attribute's cell; a parameter, a claim and the
+||| transaction time as the load's function binds them), and each input attribute as it is staged, in heading order.
 public export
 record Stage (0 r : Roster) where
   constructor MkStage
   table : QualIdent
   row : SqlIdent -> StatementSpelling r 0
+  attrs : SqlIdent -> List StagedAttr
 
 ||| A load's stages: one a relation input, by its parameter's name (Lower.LoadStage's stageOf: a name no input holds is
 ||| an internal error), every one holding a row's document and settled flag in the same two columns and its transaction
@@ -121,11 +135,13 @@ record Law (0 r : Roster) where
   witness : Witness
   shape : LawShape r
 
-||| A load program as its pass reads it: its inserts (at least one), in change order, and its laws, in the per-call
+||| A load program as its pass reads it: its relation inputs, by parameter name in its parameters' order (the order
+||| the per-call write binds and coerces them), its inserts (at least one), in change order, and its laws, in the per-call
 ||| write's order.
 public export
 record LoadProgram (0 r : Roster) where
   constructor MkLoadProgram
+  inputs : List1 String
   inserts : List1 (Ins r)
   laws : List (Law r)
 
@@ -210,10 +226,14 @@ loadLaws cs cat ins =
 export
 programLaws : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> WriteIR (rosterOf (envOf cs)) -> Outcome (LoadProgram (rosterOf (envOf cs)))
 programLaws cs cat w =
-  andThen (gatherAll (\(i, c) => loadInsertOf cs w.at i c) (numbered 0 (writeChanges w))) $ \ins => case ins of
-    [] => Refused (MkNonEmpty (MkRefusal (InDescription w.at) (NotImplemented LoadWrite)) [])
-    (i :: is) => mapOutcome (MkLoadProgram (i ::: is)) (loadLaws cs cat ins)
+  andThen (gatherAll (\(i, c) => loadInsertOf cs w.at i c) (numbered 0 (writeChanges w))) $ \ins => case (inputs w.params, ins) of
+    (n :: ns, i :: is) => mapOutcome (MkLoadProgram (n ::: ns) (i ::: is)) (loadLaws cs cat ins)
+    _ => Refused (MkNonEmpty (MkRefusal (InDescription w.at) (NotImplemented LoadWrite)) [])
   where
+    inputs : List (ParamSpec (rosterOf (envOf cs))) -> List String
+    inputs [] = []
+    inputs (RowsParam n _ :: ps) = n :: inputs ps
+    inputs (ScalarParam _ _ :: ps) = inputs ps
     numbered : Nat -> List a -> List (Nat, a)
     numbered _ [] = []
     numbered n (x :: xs) = (n, x) :: numbered (S n) xs
@@ -434,16 +454,20 @@ byKey =
         , SelectExpr (aggOf AggBoolOr (c certainLabel)) (Labelled certainLabel) ])
     [FromCte aliasV aliasV] NoWhere [c docLabel, c lawLabel, c keyLabel] NoHaving
 
--- A document's verdict at its law (`j`): refused when every key of the law is certain, and the keys' texts, distinct
--- and sorted, as one array's text (the per-call DETAIL, Print's keysInto).
-verdictItems : List1 (SelectItem 0)
-verdictItems =
+-- A DETAIL as the per-call write raises it: a law's keys of the document, distinct and sorted, as one array's text
+-- (Print's keysInto); a domain's coercion error has none (the empty text).
+keysDetail, noDetail : SqlExpr 0 NotNull
+keysDetail = ECast (EAggOfGroup (AggUnary AggArray AggDistinct (col aliasW keyLabel) [MkOrderItem (col aliasW keyLabel) SortAsc])) (TyBuiltin TText)
+noDetail = ECast (ELit (LitText (pgText ""))) (TyBuiltin TText)
+
+-- A document's verdict at its law (`j`): refused when every key of the law is certain, and its DETAIL.
+verdictItems : SqlExpr 0 NotNull -> List1 (SelectItem 0)
+verdictItems detail =
   let c = col aliasW in
   SelectExpr (c docLabel) (Labelled docLabel)
   ::: [ SelectExpr (c lawLabel) (Labelled lawLabel)
       , SelectExpr (aggOf AggBoolAnd (c certainLabel)) (Labelled refusedLabel)
-      , SelectExpr (ECast (EAggOfGroup (AggUnary AggArray AggDistinct (c keyLabel) [MkOrderItem (c keyLabel) SortAsc])) (TyBuiltin TText))
-                   (Labelled detailLabel) ]
+      , SelectExpr detail (Labelled detailLabel) ]
 
 -- One column of the verdicts `j` whose refused flag is `refused`, as an array in document order (each array of a
 -- statement row for row with the others): `ARRAY(SELECT j.<c> FROM j WHERE [NOT] j.refused ORDER BY j.doc)`.
@@ -473,6 +497,11 @@ record PassVars where
 ||| A load's pass, as N-SUMS2's apply function runs it until no unsettled document is left, each statement one row
 ||| its function reads with SELECT … INTO at top level (the judge settles through data-modifying WITH entries, which
 ||| PostgreSQL runs only in a statement's outermost WITH):
+||| - `prepass`, once before the first pass (counted in it): judges every staged value's domain checks over its staged
+|||   base columns, as the per-call write coerces its parameters (in parameter order, each attribute's base domain's
+|||   checks first, then its own by name), and answers three arrays: the documents a check refuses, each one's law and
+|||   DETAIL (empty, as a coercion error's); they leave every stage by `dropRefused` before the loop, so no later
+|||   statement casts a bad value into its domain;
 ||| - `judge` settles every unsettled document no law row names, in every stage, and answers five arrays, row for row
 |||   in document order: the refused documents, each one's law and DETAIL, then the documents whose first broken law is
 |||   a key (awaiting the key step) and that law;
@@ -485,6 +514,7 @@ public export
 record LoadPass (0 r : Roster) where
   constructor MkLoadPass
   witnesses : List Witness
+  prepass : SelectStmt 0
   judge : SelectStmt 0
   keyStep : SelectStmt 0
   dropRefused : List1 (DeleteStmt 0)
@@ -497,10 +527,6 @@ isKey _ = False
 numberedFrom : Nat -> List a -> List (Nat, a)
 numberedFrom _ [] = []
 numberedFrom n (x :: xs) = (n, x) :: numberedFrom (S n) xs
-
--- Each relation input a load reads, once, in its first insert's order.
-stageNames : List1 (Ins r) -> List1 String
-stageNames ins = let (n ::: ns) = map insRows ins in n ::: filter (/= n) (nub ns)
 
 -- The key step's documents, at the key law k each awaits.
 keyedAt : Stages r -> PassVars -> Nat -> List (Conjunct 0)
@@ -517,7 +543,7 @@ verdicts keyLaws =
         [] => aggOf AggBoolAnd (w certainLabel)
         (k :: ks) => EBinOp OpOr (aggOf AggBoolAnd (w certainLabel)) (EInList (w lawLabel) (map int4 (k ::: ks))) in
   MkSelectStmt []
-    (BodySingle (MkSelectCore SelectAll verdictItems
+    (BodySingle (MkSelectCore SelectAll (verdictItems keysDetail)
        [FromJoin (InnerJoin (EBinOp OpAnd (eq (w docLabel) (m docLabel)) (eq (w lawLabel) (m lawLabel))))
                  (FromCte aliasW aliasW) (FromCte aliasM aliasM)]
        NoWhere [w docLabel, w lawLabel] (HavingExpr refusedOrKeyed)))
@@ -552,7 +578,7 @@ keyStepOf rows =
   MkSelectStmt
     [ MkCte aliasV [] CteDefault (BodySelect rows)
     , MkCte aliasW [] CteDefault (BodySelect byKey)
-    , MkCte aliasJ [] CteDefault (BodySelect (selectOver verdictItems [FromCte aliasW aliasW] NoWhere [w docLabel, w lawLabel]
+    , MkCte aliasJ [] CteDefault (BodySelect (selectOver (verdictItems keysDetail) [FromCte aliasW aliasW] NoWhere [w docLabel, w lawLabel]
                                                           (HavingExpr (aggOf AggBoolAnd (w certainLabel))))) ]
     (BodySingle (MkSelectCore SelectAll refusedArrays [] NoWhere [] NoHaving))
     [] NoLimit NoOffset
@@ -573,15 +599,86 @@ unsettledOf sts (s ::: ss) =
     unsettledIn st = MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [FromTable (Named st.table) aliasX]
                        (WhereExpr (Holds (thisXact aliasX) ::: [Holds (notE (col aliasX sts.settled))])) [] NoHaving
 
-||| A load's pass over its stages, from its program (programLaws).
+------------------------------------------------------------------------------------------------------------------------
+-- The domain prepass
+
+||| One domain check of one staged value, as the per-call write's coercion of its parameter raises it (23514 under the
+||| check's name, no DETAIL): its relation input's stage and the check's holding over the staged base columns.
+record DomainLaw (0 r : Roster) where
+  constructor MkDomainLaw
+  witness : Witness
+  stage : Stage r
+  holds : SqlExpr 0 NotNull
+
+-- A domain's checks in the order PostgreSQL runs them (typcache's load_domaintype_info): its base domain's first, then
+-- its own sorted by name. A refinement over a refinement is not built (Ddl.Objects refuses it), so the chain is short;
+-- `fuel`, the domains' count, bounds it all the same.
+domainChecks : List DomainObj -> Nat -> QualIdent -> List NamedCheck
+domainChecks _ Z _ = []
+domainChecks doms (S fuel) q = case findFirst (\d => d.name == q) doms of
+  Missing => []
+  Found d => (case d.base of { TyNamed b => domainChecks doms fuel b; _ => [] })
+             ++ sortBy (\a, b => compare (identText a.name) (identText b.name)) d.checks
+
+-- Each domain check of a stage's values (under the judged row's alias), in heading order.
+stageDomainLaws : List DomainObj -> Stage r -> List (DomainLaw r)
+stageDomainLaws doms st = concatMap one (st.attrs aliasX)
+  where
+    one : StagedAttr -> List (DomainLaw r)
+    one (StagedBuiltin _) = []
+    one (StagedDomain cell q) = map (\c => MkDomainLaw (MkWitness SqlCheckViolation c.name) st (checkExpr cell c.pred)) (domainChecks doms (length doms) q)
+    one (StagedSum _ checks) = map (\(n, h) => MkDomainLaw (MkWitness SqlCheckViolation n) st h) checks
+
+-- The prepass: every domain law's violating staged rows (law k its place), each certain, judged by document at its
+-- first law, the refused documents' three arrays (DETAIL empty).
+prepassOf : Stages r -> List (Nat, DomainLaw r) -> SelectStmt 0
+prepassOf sts laws =
+  let w = col aliasW
+      firstLaw = selectOver (SelectExpr (w docLabel) (Labelled docLabel) ::: [SelectExpr (aggOf AggMin (w lawLabel)) (Labelled lawLabel)])
+                            [FromCte aliasW aliasW] NoWhere [w docLabel] NoHaving
+      m = col aliasM
+      refused = selectOver (verdictItems noDetail)
+                  [FromJoin (InnerJoin (EBinOp OpAnd (eq (w docLabel) (m docLabel)) (eq (w lawLabel) (m lawLabel))))
+                            (FromCte aliasW aliasW) (FromCte aliasM aliasM)]
+                  NoWhere [w docLabel, w lawLabel] NoHaving in
+  MkSelectStmt
+    [ MkCte aliasV [] CteDefault (BodySelect (MkSelectStmt [] (body (map core laws)) [] NoLimit NoOffset))
+    , MkCte aliasW [] CteDefault (BodySelect byKey)
+    , MkCte aliasM [] CteDefault (BodySelect firstLaw)
+    , MkCte aliasJ [] CteDefault (BodySelect refused) ]
+    (BodySingle (MkSelectCore SelectAll refusedArrays [] NoWhere [] NoHaving))
+    [] NoLimit NoOffset
+  where
+    core : (Nat, DomainLaw r) -> SelectCore 0
+    core (k, l) =
+      MkSelectCore SelectAll
+        ( SelectExpr (col aliasX sts.document) (Labelled docLabel)
+        ::: [ SelectExpr (int4 k) (Labelled lawLabel), SelectExpr noDetail (Labelled keyLabel), SelectExpr (ELit (LitBool True)) (Labelled certainLabel) ])
+        [FromTable (Named l.stage.table) aliasX]
+        (WhereExpr (Holds (thisXact aliasX) ::: [Holds (notE (col aliasX sts.settled)), Holds (notE l.holds)]))
+        [] NoHaving
+    none : SelectCore 0
+    none = MkSelectCore SelectAll
+      ( SelectExpr (int4 0) (Labelled docLabel)
+      ::: [ SelectExpr (int4 0) (Labelled lawLabel), SelectExpr noDetail (Labelled keyLabel), SelectExpr (ELit (LitBool True)) (Labelled certainLabel) ])
+      [] (whereHolds (ELit (LitBool False))) [] NoHaving
+    body : List (SelectCore 0) -> SelectBody 0
+    body [] = BodySingle none
+    body [c] = BodySingle c
+    body (c :: d :: ds) = BodyUnion UnionAll c (d ::: ds)
+
+||| A load's pass over its stages, from its program (programLaws) and the installation's domains (Ddl.Objects'
+||| SchemaObjects' `domains`): its laws numbered domain checks first (in its inputs' parameter order), then the
+||| program's, so a refused document's law indexes `witnesses`.
 export
-loadPass : Stages r -> PassVars -> LoadProgram r -> Outcome (LoadPass r)
-loadPass sts vars prog =
-  let numbered = numberedFrom 0 prog.laws
-      keyLaws = map fst (filter (isKey . snd) numbered)
-      (n ::: ns) = stageNames prog.inserts in
-  andThen (both (sts.stageOf n) (gatherAll sts.stageOf ns)) $ \(s, ss) =>
+loadPass : Stages r -> List DomainObj -> PassVars -> LoadProgram r -> Outcome (LoadPass r)
+loadPass sts doms vars prog =
+  andThen (both (sts.stageOf (head prog.inputs)) (gatherAll sts.stageOf (tail prog.inputs))) $ \(s, ss) =>
+  let stages = s ::: ss
+      domainLaws = concatMap (stageDomainLaws doms) (forget stages)
+      numbered = numberedFrom (length domainLaws) prog.laws
+      keyLaws = map fst (filter (isKey . snd) numbered) in
   andThen (lawRows sts numbered (const [])) $ \rows =>
   andThen (lawRows sts (filter (isKey . snd) numbered) (keyedAt sts vars)) $ \keyRows =>
-  Done (MkLoadPass (map (.witness) prog.laws) (judgeOf sts keyLaws rows (s ::: ss)) (keyStepOf keyRows)
-          (map (dropOf sts vars) (s ::: ss)) (unsettledOf sts (s ::: ss)))
+  Done (MkLoadPass (map (.witness) domainLaws ++ map (.witness) prog.laws) (prepassOf sts (numberedFrom 0 domainLaws))
+          (judgeOf sts keyLaws rows stages) (keyStepOf keyRows) (map (dropOf sts vars) stages) (unsettledOf sts stages))
