@@ -264,8 +264,8 @@ paramBy _ _ _ = ice (Missed (LookupMember MParameter WholeInstallation))
 
 -- The parameter stage's name and its key's, content-named by the program.
 paramsObj, paramsKeyObj : DeclPath -> Obj
-paramsObj p = Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("params\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name ++ "\n")))
-paramsKeyObj p = Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("params-key\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name ++ "\n")))
+paramsObj p = Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("params\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n")))
+paramsKeyObj p = Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("params-key\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n")))
 
 -- The parameter stage: its DDL (UNLOGGED, keyed by its transaction, a NOT NULL column a scalar parameter, of the
 -- write function's parameter's type), the stage its guards read (a parameter its column under the alias), and the

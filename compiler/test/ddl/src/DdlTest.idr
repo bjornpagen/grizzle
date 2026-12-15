@@ -69,7 +69,7 @@ book : Codebook
 book = MkCodebook [MkEnumCodes (MkQualName (MkSchemaName "s") (userNameLit "Mode")) Ordered [Live "draft", Retired, Live "live"]]
 
 built : IdentName -> List StoredObject -> SnapshotBuild
-built r os = mkSnapshot r testDesc AdviceOff 3 (installed "b") (KeepsPrevious (installed "a")) os book
+built r os = mkSnapshot r testDesc AdviceOff 3 (installed "b") (KeepsPrevious (installed "a")) os emptyRecorded book
 
 -- The accepted contracts' JSON with the first one's members replaced.
 withMembers : Json -> Json -> Json
@@ -144,10 +144,10 @@ snapshotChecks q z a = case built q [z, a] of
         refused (withMember "window" (JObject [("kind", JString "alone"), ("retires", JInt 0), ("why", JString "breaking")]) j))
     , ("a window of another shape is refused",
         refused (withMember "window" (JObject [("kind", JString "alone"), ("why", JString "breaking")]) j))
-    , ("a window its ordinal cannot hold is refused when built", case mkSnapshot q testDesc AdviceOff 3 (installed "a") (KeepsAlone AloneInitial) [z] emptyCodebook of
+    , ("a window its ordinal cannot hold is refused when built", case mkSnapshot q testDesc AdviceOff 3 (installed "a") (KeepsAlone AloneInitial) [z] emptyRecorded emptyCodebook of
         WindowUnheld _ _ => True
         _ => False)
-    , ("a repeated contract id is refused when built", case mkSnapshot q testDesc AdviceOff 1 (installed "a") (KeepsPrevious (installed "a")) [z] emptyCodebook of
+    , ("a repeated contract id is refused when built", case mkSnapshot q testDesc AdviceOff 1 (installed "a") (KeepsPrevious (installed "a")) [z] emptyRecorded emptyCodebook of
         DuplicateContract _ => True
         _ => False)
     , ("another format is refused", refused (withMember "format" (JString "grizzle.snapshot.v0") j))

@@ -9,6 +9,8 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Codec
+import Grizzle.Ddl.Law
+import Grizzle.Ddl.Object
 import Grizzle.Migrate.Crossing
 import Grizzle.Json
 import Grizzle.Desc.Ast
@@ -143,46 +145,63 @@ undeclared gen = case (readCatalogName "t", readCatalogName "s", readCatalogName
 -- verification and live pg_attribute attgenerated <> 's' check in 02-verify.sql.
 emittedSqlChecks : Lookup Bool
 emittedSqlChecks =
-  case (readCatalogName "ns", readCatalogName "outline", readCatalogName "v1s", readCatalogName "v1_outline",
-        readCatalogName "start", readCatalogName "parent", readCatalogName "children",
-        readCatalogName "empty_rel", readCatalogName "derived_rel", readCatalogName "v1_derived",
-        readCatalogName "kh_c", readCatalogName "fd_g",
-        textUserName "Outline", textUserName "EmptyRel", textUserName "DerivedRel") of
-    (Found ns, Found outT, Found v1s, Found v1OutT, Found stC, Found parC, Found cntC,
-     Found empT, Found drvT, Found v1DrvT, Found khT, Found fdT, Found outU, Found empU, Found drvU) =>
-      let int8 = V1Base (MkName "int8" Refl)
-          vSt = MkV1Column stC V1Plain int8
-          vPar = MkV1Column parC V1Plain int8
-          nextOut = MkNextRelation (MkQualName (MkSchemaName "ns") outU) (MkQualCatalog ns outT)
-                      (MkNonEmpty (MkStoredColumn stC "int8" stC FillSupplied)
-                                  [MkStoredColumn parC "int8" parC FillSupplied, MkStoredColumn cntC "int8" cntC FillSupplied])
-                      (MkNonEmpty stC [])
-          v1Out = MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "Outline" Refl) (MkQualCatalog v1s v1OutT) [vSt, vPar]
-          acc = MkAccumulating (MkQualCatalog v1s v1OutT) (Found (MkQualCatalog v1s v1OutT)) [(parC, stC)]
-                  (HierarchyMembers stC) FoldCount 0 (MkName "int8" Refl)
-          carryOut = MkCarry nextOut v1Out [Copied vSt Refl, Copied vPar Refl, Accumulated acc Refl]
-          empRel = MkNextRelation (MkQualName (MkSchemaName "ns") empU) (MkQualCatalog ns empT)
-                     (MkNonEmpty (MkStoredColumn stC "int8" stC FillSupplied) []) (MkNonEmpty stC [])
-          drvNext = MkNextRelation (MkQualName (MkSchemaName "ns") drvU) (MkQualCatalog ns drvT)
-                      (MkNonEmpty (MkStoredColumn stC "int8" stC FillSupplied) []) (MkNonEmpty stC [])
-          drvV1 = MkV1Relation [] InInternals (MkName "DerivedRel" Refl) (MkQualCatalog v1s v1DrvT) [vSt]
-          drvCheck = MkCarry drvNext drvV1 [Copied vSt Refl]
-          headSeed = MkHeadSeed (MkQualCatalog ns khT) (MkNonEmpty stC []) []
-          foundSeed = MkFoundSeed (MkQualCatalog ns fdT) (MkNonEmpty stC []) []
-          cr = MkCrossing C4 [carryOut] [empRel] [drvCheck] [] [] [headSeed] [foundSeed] (MkRebuilt [] [] []) [] in
-      case crossingFiles cr of
-        [("01-cross.sql", crossSql), ("02-verify.sql", verifySql)] =>
-          Found (isInfixOf "m.\"start\" > 0" crossSql
-                 && isInfixOf "\"ns\".\"empty_rel\"" crossSql
-                 && isInfixOf "\"ns\".\"kh_c\"" crossSql
-                 && isInfixOf "\"ns\".\"fd_g\"" crossSql
-                 && isInfixOf "pg_catalog.count(*)" verifySql
-                 && isInfixOf "\"ns\".\"derived_rel\"" verifySql
-                 && isInfixOf "\"v1s\".\"v1_derived\"" verifySql
-                 && isInfixOf "a.attgenerated <> 's'" verifySql
-                 && isInfixOf "\"ns\".\"empty_rel\"" verifySql)
-        _ => Found False
-    _ => Missing
+  withCat "ns" $ \ns =>
+  withCat "outline" $ \outT =>
+  withCat "v1s" $ \v1s =>
+  withCat "v1_outline" $ \v1OutT =>
+  withCat "start" $ \stC =>
+  withCat "parent" $ \parC =>
+  withCat "children" $ \cntC =>
+  withCat "empty_rel" $ \empT =>
+  withCat "derived_rel" $ \drvT =>
+  withCat "v1_derived" $ \v1DrvT =>
+  withCat "kh_c" $ \khT =>
+  withCat "fd_g" $ \fdT =>
+  withUser "Outline" $ \outU =>
+  withUser "EmptyRel" $ \empU =>
+  withUser "DerivedRel" $ \drvU =>
+    let int8 = V1Base (MkName "int8" Refl)
+        vSt = MkV1Column stC V1Plain int8
+        vPar = MkV1Column parC V1Plain int8
+        v1Out = MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "Outline" Refl) (MkQualCatalog v1s v1OutT) [vSt, vPar]
+        acc = MkAccumulating (MkQualCatalog v1s v1OutT) (Found (MkQualCatalog v1s v1OutT)) [(parC, stC)]
+                (HierarchyMembers stC) FoldCount 0 (MkName "int8" Refl)
+        carryOut = MkCarry (MkNextRelation (MkQualName (MkSchemaName "ns") outU) (MkQualCatalog ns outT)
+                              (MkNonEmpty (MkStoredColumn stC "int8" stC FillSupplied)
+                                          [MkStoredColumn parC "int8" parC FillSupplied, MkStoredColumn cntC "int8" cntC FillSupplied])
+                              (MkNonEmpty stC []))
+                           v1Out (Copied vSt Refl :: Copied vPar Refl :: Accumulated acc Refl :: Nil)
+        empRel = MkNextRelation (MkQualName (MkSchemaName "ns") empU) (MkQualCatalog ns empT)
+                   (MkNonEmpty (MkStoredColumn stC "int8" stC FillSupplied) []) (MkNonEmpty stC [])
+        drvV1 = MkV1Relation [] InInternals (MkName "DerivedRel" Refl) (MkQualCatalog v1s v1DrvT) [vSt]
+        drvCheck = MkCarry (MkNextRelation (MkQualName (MkSchemaName "ns") drvU) (MkQualCatalog ns drvT)
+                              (MkNonEmpty (MkStoredColumn stC "int8" stC FillSupplied) []) (MkNonEmpty stC []))
+                           drvV1 (Copied vSt Refl :: Nil)
+        headSeed = MkHeadSeed (MkQualCatalog ns khT) (MkNonEmpty stC []) []
+        foundSeed = MkFoundSeed (MkQualCatalog ns fdT) (MkNonEmpty stC []) []
+        cr = MkCrossing C4 [carryOut] [empRel] [drvCheck] [] [] [headSeed] [foundSeed] (MkRebuilt [] [] []) [] in
+    case crossingFiles cr of
+      [("01-cross.sql", crossSql), ("02-verify.sql", verifySql)] =>
+        Found (isInfixOf "m.\"start\" > 0" crossSql
+               && isInfixOf "\"ns\".\"empty_rel\"" crossSql
+               && isInfixOf "\"ns\".\"kh_c\"" crossSql
+               && isInfixOf "\"ns\".\"fd_g\"" crossSql
+               && isInfixOf "pg_catalog.count(*)" verifySql
+               && isInfixOf "\"ns\".\"derived_rel\"" verifySql
+               && isInfixOf "\"v1s\".\"v1_derived\"" verifySql
+               && isInfixOf "a.attgenerated <> 's'" verifySql
+               && isInfixOf "\"ns\".\"empty_rel\"" verifySql)
+      _ => Found False
+  where
+    withCat : String -> (CatalogName -> Lookup a) -> Lookup a
+    withCat s f = case readCatalogName s of
+      Found x => f x
+      Missing => Missing
+
+    withUser : String -> (UserName -> Lookup a) -> Lookup a
+    withUser s f = case textUserName s of
+      Found x => f x
+      Missing => Missing
 
 main : IO ()
 main = do
@@ -194,13 +213,15 @@ main = do
       accepted = filter (either (const False) (const True) . readSource) malformed
       generation = (undeclared V1Generated, undeclared V1Plain)
       emitted = emittedSqlChecks
-  case (badSpell, badDecl, badPairs, accepted, declarationsRead, generation, emitted) of
-    ([], [], [], [], True, (Found True, Found False), Found True) =>
+      listsOk = null badSpell && null badDecl && null badPairs && null accepted
+      checksOk = declarationsRead && generation == (Found True, Found False) && emitted == Found True
+  if listsOk && checksOk
+    then
       putStrLn ("crossing: " ++ show (length spellings) ++ " spellings, " ++ show (length declared) ++ " formats, "
                 ++ show (length pairs) ++ " namespaces, " ++ show (length malformed) ++ " malformed sources, "
                 ++ "derivedPairs/emptyNext read, undeclared generated column skipped & plain refused, "
                 ++ "hierarchy/empty-dest/derived-verify/attgenerated SQL checked")
-    _ => do
+    else do
       traverse_ (\(n, want) => putStrLn ("v1Spelled " ++ n ++ " = " ++ v1Spelled n ++ ", not " ++ want)) badSpell
       traverse_ (\(f, _) => putStrLn ("readFormat " ++ printJson f ++ " decided wrong")) badDecl
       traverse_ (\p => putStrLn ("incorrect placement or conflict for " ++ show p)) badPairs

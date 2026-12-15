@@ -112,11 +112,11 @@ checkChange p owner reader other score more reversed =
     (Right a, Right pub) =>
       let changed = MkGeneration (Following parent) p.next [pub] [] in
       case (score, reversed, admit (world changed)) of
-        (Omitted, _, Left (Incompatible _ _ _ (MissingColumn "score"))) => True
-        (DifferentDomain, _, Left (Incompatible _ _ _ (ChangedType "score" from to))) =>
-          from == domain "Points" && to == domain "Percent"
-        (OtherDefinition, _, Left (Incompatible _ _ _ (ChangedType "score" from to))) =>
-          from == domain "Points" && to == domain "Points"
+        (Omitted, _, Left (Incompatible _ _ _ (MissingColumn c))) => attrNameText c == "score"
+        (DifferentDomain, _, Left (Incompatible _ _ _ (ChangedType c from to))) =>
+          attrNameText c == "score" && from == domain "Points" && to == domain "Percent"
+        (OtherDefinition, _, Left (Incompatible _ _ _ (ChangedType c from to))) =>
+          attrNameText c == "score" && from == domain "Points" && to == domain "Points"
         (Same, True, Left (Incompatible _ _ _ ChangedKeys)) => True
         (Same, False, Right b) => case (checkTransition a b, checkTransition b a) of
           (Right t, Left (NotAdjacent _ _)) => case readDependencies (after t) of
