@@ -96,7 +96,14 @@ export const shelves = g
 		const { s } = r.vars({ s: Shelf })
 		return r.atom(Shelf, { book: s.book, name: s.name }).project({ book: s.book, name: s.name })
 	})
-export const reader = g.principal("reader", Cdb, [], [shelves], [], [], [], [], [], [])
+export const shelf = g
+	.query("shelf", Cdb)
+	.params({ book: g.int4 })
+	.rule((r, p) => {
+		const { s } = r.vars({ s: Shelf })
+		return r.atom(Shelf, { book: p.book, name: s.name }).project({ book: p.book, name: s.name })
+	})
+export const reader = g.principal("reader", Cdb, [], [shelves, shelf], [], [], [], [], [], [])
 export const reader_app = g.loginRole("reader_app", Cdb, [reader], 4, 10_000)
 ${stranger ? `export const stranger = g.principal("stranger", Cdb, [], [shelves], [], [], [], [], [], [])\nexport const stranger_app = g.loginRole("stranger_app", Cdb, [stranger], 4, 10_000)\n` : ""}`
 
@@ -143,6 +150,53 @@ const stringAfter = (text: string, from: string, key: string): string => {
 		? value.value
 		: assert.fail(`${key}: ${literal[0]}`)
 }
+
+/**
+ * A program of the generated module planned under its generated advice (a statement of parameters as its generic
+ * plan): each advice item matched, and every relation PostgreSQL planned named in it. Its plan's lines.
+ */
+const advised = (client: Pg.Client, module: string, program: string) =>
+	Effect.gen(function* () {
+		const text = stringAfter(module, `name: "${program}"`, "text")
+		const advice = stringAfter(module, `name: "${program}"`, "advice")
+		yield* Effect.promise(() =>
+			client.query({
+				text: "SELECT pg_catalog.set_config('pg_plan_advice.advice', $1, false)",
+				values: [advice]
+			})
+		)
+		const explained = yield* Effect.promise(() =>
+			client.query({
+				text: `EXPLAIN (COSTS OFF, GENERIC_PLAN, PLAN_ADVICE) ${text}`,
+				rowMode: "array"
+			})
+		)
+		const lines = Arr.map(explained.rows, (r: ReadonlyArray<unknown>) => String(r[0]))
+		const supplied = Arr.filter(lines, Str.includes("/*"))
+		assert.ok(
+			supplied.length > 0,
+			`${program} is planned under its advice: ${Arr.join(lines, "\n")}`
+		)
+		assert.ok(
+			Arr.every(supplied, (l) => Str.includes("/* matched */")(l)),
+			`${program}: every advice item matched, none failed: ${Arr.join(lines, "\n")}`
+		)
+		const generatedAt = Arr.findFirstIndex(lines, Str.includes("Generated Plan Advice"))
+		assert.ok(generatedAt._tag === "Some", "PostgreSQL states the plan's advice")
+		// every relation PostgreSQL planned is named in its generated NO_GATHER, each one the advice must state too
+		const generatedText = Arr.join(Arr.map(Arr.drop(lines, generatedAt.value + 1), Str.trim), " ")
+		const planned = /NO_GATHER\(([^)]*)\)/u.exec(generatedText)
+		assert.ok(planned !== null, `PostgreSQL names the relations it planned: ${generatedText}`)
+		const suppliedText = Arr.join(Arr.map(supplied, Str.trim), " ")
+		assert.ok(
+			Arr.every(
+				Arr.filter(Str.split(" ")(planned[1] ?? ""), (w) => w !== ""),
+				(w) => Str.includes(`NO_GATHER(${w})`)(suppliedText)
+			),
+			`${program}: nothing PostgreSQL planned is unadvised: ${Arr.join(lines, "\n")}`
+		)
+		return lines
+	})
 
 const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.scoped(
@@ -211,42 +265,15 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			const module = Arr.findFirst(texts, Str.includes('name: "shelves"'))
 			assert.ok(module._tag === "Some", "a generated module holds shelves")
-			const text = stringAfter(module.value, 'name: "shelves"', "text")
-			const advice = stringAfter(module.value, 'name: "shelves"', "advice")
 			yield* Effect.promise(() => client.query(`LOAD 'pg_plan_advice'`))
-			yield* Effect.promise(() =>
-				client.query({
-					text: "SELECT pg_catalog.set_config('pg_plan_advice.advice', $1, false)",
-					values: [advice]
-				})
-			)
-			const explained = yield* Effect.promise(() =>
-				client.query({ text: `EXPLAIN (COSTS OFF, PLAN_ADVICE) ${text}`, rowMode: "array" })
-			)
-			const lines = Arr.map(explained.rows, (r: ReadonlyArray<unknown>) => String(r[0]))
-			const supplied = Arr.filter(lines, Str.includes("/*"))
+			const shelves = yield* advised(client, module.value, "shelves")
+			const shelf = yield* advised(client, module.value, "shelf")
 			assert.ok(
-				supplied.length > 0,
-				`the statement is planned under its advice: ${Arr.join(lines, "\n")}`
+				Arr.some(shelf, (l) => Str.includes('Index Scan using "Book__pkey"')(l)) &&
+					Arr.some(shelf, (l) => Str.includes("Index Cond")(l)),
+				`the keyed read seeks Book's key index: ${Arr.join(shelf, "\n")}`
 			)
-			assert.ok(
-				Arr.every(supplied, (l) => Str.includes("/* matched */")(l)),
-				`every advice item matched, none failed: ${Arr.join(lines, "\n")}`
-			)
-			const generatedAt = Arr.findFirstIndex(lines, Str.includes("Generated Plan Advice"))
-			assert.ok(generatedAt._tag === "Some", "PostgreSQL states the plan's advice")
-			// every relation PostgreSQL planned is named in its generated NO_GATHER, each one the advice must state too
-			const generatedText = Arr.join(Arr.map(Arr.drop(lines, generatedAt.value + 1), Str.trim), " ")
-			const planned = /NO_GATHER\(([^)]*)\)/u.exec(generatedText)
-			assert.ok(planned !== null, `PostgreSQL names the relations it planned: ${generatedText}`)
-			const suppliedText = Arr.join(Arr.map(supplied, Str.trim), " ")
-			assert.ok(
-				Arr.every(
-					Arr.filter(Str.split(" ")(planned[1] ?? ""), (w) => w !== ""),
-					(w) => Str.includes(`NO_GATHER(${w})`)(suppliedText)
-				),
-				`nothing PostgreSQL planned is unadvised: ${Arr.join(lines, "\n")}`
-			)
+			assert.ok(shelves.length > 0, "the whole read is planned")
 
 			yield* fs.writeFileString(`${dir}/consumer.schema.ts`, consumer(true))
 			const refused = yield* run(["generate", "grizzle.config.ts"])

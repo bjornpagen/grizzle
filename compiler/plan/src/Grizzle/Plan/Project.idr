@@ -926,6 +926,7 @@ nodeItems {r} rg tgt (Scan k ak) =
         -- a derived publication's source view body flattens into the barrier view's body subplan, its relations under
         -- their own aliases there: its publisher's advice, its outermost targets re-rooted into that subplan
         DerivedImport items _ => NoGatherItem view :: map (rerootItem v.name) items
+        KeyedDerivedImport items => NoGatherItem view :: map (rerootItem v.name) items
     importItems _ _ = []
     scanItem : AdviceTarget -> ScanFor {r} ip source -> List AdviceItem
     scanItem t (IndexScan ts) = [IndexScanItem t ts.spelled]

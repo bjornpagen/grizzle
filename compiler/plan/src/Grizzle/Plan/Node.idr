@@ -450,6 +450,9 @@ data ImportRead : (0 relation : QualName) -> Type where
   ||| A publication of a derived relation, read whole under the program's declared scan: its publisher's planned read's
   ||| advice (Plan.Catalogue's publication read), each target re-rooted under the barrier view's body subplan.
   DerivedImport : (advice : List AdviceItem) -> (0 declared : ScanDeclared relation) -> ImportRead relation
+  ||| A publication of a derived relation read at its declared key: its publisher's planned keyed read's advice, re-rooted
+  ||| as a whole read's is.
+  KeyedDerivedImport : (advice : List AdviceItem) -> ImportRead relation
 
 ||| What a region's relation reads: a table, rows read as column arrays (`unnest` of a relation parameter's arrays, as
 ||| its statement binds them, or of a values list's constants), or a write function's captured

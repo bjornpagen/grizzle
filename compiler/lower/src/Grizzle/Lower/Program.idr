@@ -1518,14 +1518,19 @@ mutual
         Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
       -- a derived publication's planned read, planned in its publisher's own catalogue, its advice re-rootable: one
       -- naming a subplan of its own is refused
-      derivedPlan : ImportContract -> CheckedInstallation -> Outcome ImportPlan
-      derivedPlan k pi = case fuel of
+      -- an import binding the derived relation's declared key (`bindsKey`) takes its keyed read's advice beside its whole one
+      derivedPlan : ImportContract -> CheckedInstallation -> Bool -> Outcome ImportPlan
+      derivedPlan k pi bindsKey = case fuel of
         Z => ice (Missed (LookupMember MInstallation WholeInstallation))
         S f => planWith f pi b (\_, _, _, _, pc =>
-          case findFirst (\d => (derivedReadPublication d).publication == contractPublication k) (plannedPublicationReads pc) of
-            Missing => ice (Missed (LookupDecl (MkDeclPath DeclPublication (contractPublication k))))
-            Found d => let items = (derivedReadAdvice d).items in
-              if any namesSubplan items then notYet [] DerivedImportWithSubplans else Done (ReadsDerived items))
+          let pub = contractPublication k in
+          case (findFirst (\d => (derivedReadPublication d).publication == pub) (plannedPublicationReads pc),
+                findFirst (\a => fst a == pub) (plannedPublicationKeyAdvice pc)) of
+            (Found d, Found (_, keyed)) =>
+              let whole = (derivedReadAdvice d).items in
+              if any namesSubplan (whole ++ keyed.items) then notYet [] DerivedImportWithSubplans
+              else Done (if bindsKey then SeeksDerived whole keyed.items else ReadsDerived whole)
+            _ => ice (Missed (LookupDecl (MkDeclPath DeclPublication pub))))
       -- how the publisher holds the publication's rows
       planOf : ImportContract -> Outcome ImportPlan
       planOf k =
@@ -1540,7 +1545,9 @@ mutual
                 let rel = publicationRelation ps p
                     named = \key => map (\c => userNameText (columnName ps c)) (neToList key) in
                 case definition ps rel of
-                  DerivedBody _ => derivedPlan k pi
+                  DerivedBody _ =>
+                    let declared = map (\c => userNameText (columnName ps c)) (neToList (primaryKey ps rel)) in
+                    derivedPlan k pi (andB (all (\n => elem n bound) declared) (length declared == length bound))
                   _ => case findFirst (\key => andB (all (\n => elem n bound) (named key)) (length (named key) == length bound)) (neToList (publicationKeys ps p)) of
                     Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
                     Found key => case findFirst (\ix => ix.indexRel == rel && map columnPos (neToList ix.indexCols) == map columnPos (neToList key)) (keyIndexesOf ps) of

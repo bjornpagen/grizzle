@@ -59,9 +59,13 @@ sameDirection Desc Desc = True
 sameDirection _ _ = False
 
 ||| How an import's publisher holds its rows: a table, sought by the key index the import binds (as the publisher's DDL
-||| spells it); or a derived relation's planned read, its advice the publisher's (Plan.Catalogue's publication read).
+||| spells it); a derived relation whose declared key the import binds, its whole planned read's advice and its keyed
+||| read's (Plan.Catalogue's publication reads); or one whose key the import does not bind, its whole read's alone.
 public export
-data ImportPlan = SeeksKey QualIdent | ReadsDerived (List AdviceItem)
+data ImportPlan : Type where
+  SeeksKey : QualIdent -> ImportPlan
+  SeeksDerived : (whole : List AdviceItem) -> (keyed : List AdviceItem) -> ImportPlan
+  ReadsDerived : List AdviceItem -> ImportPlan
 
 ||| An imported relation as a principal's statement reads it: that principal's barrier view, how its publisher holds its
 ||| rows, and the import's declared key's positions in its heading.
@@ -1210,8 +1214,11 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit sizes tests =
             SeeksKey ix => if keyed then draft (KeyedImport ix) else case scanDecision inp.scans rel of
               Declared declared => draft (WholeImport declared)
               Undeclared => Left (SeekNotPlanned i)
-            -- a derived publication is read whole, as its publisher planned it: a read binding its key would need the
-            -- publisher's keyed plan of the derived relation, not planned yet
+            -- a derived publication bound at its key is read as its publisher planned that keyed read
+            SeeksDerived whole keyedItems => if keyed then draft (KeyedDerivedImport keyedItems) else case scanDecision inp.scans rel of
+              Declared declared => draft (DerivedImport whole declared)
+              Undeclared => Left (SeekNotPlanned i)
+            -- one whose key the import does not bind is read whole, as its publisher planned it
             ReadsDerived items => case scanDecision inp.scans rel of
               Declared declared => draft (DerivedImport items declared)
               Undeclared => Left (FormNotPlanned KeyedReadOfDerivedImport)
