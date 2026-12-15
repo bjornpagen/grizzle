@@ -106,7 +106,8 @@ export const moduleText = (checkout: string, file: string) => fileText(joinPath(
  * The String-typed positions each module of the compiler holds, measured at next 113b0dd4 on 2026-12-14, which the
  * refactor lanes cut to zero, the core (Types, Desc, Logical, Check, Plan, Sql, Scalar) first. A bound only ever goes
  * down, and a landing that cuts sites lowers its module's bound in the same commit; a module absent holds none, and at
- * zero its entry goes. A module renamed takes its entry with it.
+ * zero its entry goes. A module renamed takes its entry with it. A bound may stand as a floor where the lead rules the
+ * module a printer of text: Lower/Prepared's 3, the psql proof script's lines from Stmt's own text (15 Dec).
  *
  * Refusal.idr's bound rose with Unimplemented (R7 UNIMPL): its arms name what the sites still hold only as String,
  * boundary names awaiting SCHEMA-ENV's indices: an attribute (KeyOverFloat: KeySize; ComputedTypeInDerived: Edsl.Rule),
@@ -249,6 +250,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/lower/src/Grizzle/Emit/OpenApi.idr", 5],
 	["compiler/lower/src/Grizzle/Lower/Locks.idr", 5],
 	["compiler/lower/src/Grizzle/Lower/Login.idr", 2],
+	["compiler/lower/src/Grizzle/Lower/Prepared.idr", 3],
 	["compiler/lower/src/Grizzle/Lower/Program.idr", 17],
 	["compiler/plan/src/Grizzle/Opt/Passes.idr", 4],
 	["compiler/plan/src/Grizzle/Plan/Catalogue.idr", 1],
