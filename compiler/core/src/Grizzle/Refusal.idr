@@ -741,6 +741,9 @@ data Unimplemented : Type where
   ||| A predecessor term of a set-wise inclusion one of whose sides is a derived relation (its probes are the sides'
   ||| definitions' deltas, which read no predecessor yet).
   PredecessorOverDerivedSide : Unimplemented
+  ||| A set-wise inclusion whose child side holds an accumulator its family's appends move: its rows arrive anew at
+  ||| each append, which no arrival probe reads yet.
+  AccumulatorOnChildSide : Unimplemented
   SetWiseSelectionReadsNothing : Unimplemented
   PredecessorBesideOverlap : Unimplemented
   TemporalSideWithoutOverlap : Unimplemented

@@ -547,6 +547,70 @@ if required "$g/docs.ddl.sql"; then
 	accepted "$k versions of one document in one call" "$out" $k
 	echo "pg19-qti: gapless versions: a family in one call, an append onto its predecessor and $k versions at once are accepted, each probe seeking Version__pkey ($(sed -n 's/^seeks //p' <<<"$out") seeks for $k rows, no scan); a gap is refused whole under versionsGapless naming its row; a head seeks its successor, refused under headHasNext where none is stored"
 fi
+# Stated-equals-stored count laws (lane QTI-E1, qti-pie checks' closed-pull and sealed-subject laws; fixture
+# counts.desc): Pull's `tests` and Subject's `runsHeld` are counted families' accumulators (g.counted), kept by the writes
+# that insert PullTest and Ran, one keyed update of each owner a write appends under. PullDone[store, source, tests] ⊆
+# Pull[store, source, tests] holds a close to its pull's count; Subject[digest, ran] ⊆ Subject[digest, runsHeld] seals a
+# subject's stated runs. The parent's paired accumulator moves with each append, so each law is probed both ways: a close
+# (or a subject) arriving locks its parent row by key as an append does, then seeks it by its pair; an append's
+# advanced owners' children are sought by the owner's key, then the parent again. Each is a keyed seek per row or per
+# advanced owner, never a count: a close that miscounts, a page after its pull's close and a run after its subject are
+# each refused whole, 23514 under the law's name, the child's key in DETAIL.
+g="$here/golden/counts"
+if required "$g/pulls.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install counts "$g/pulls.ddl.sql"
+	# the PREPARE line of the write function inserting into <relation> (and not into <other>, where two do)
+	count_write() {
+		local fn
+		for fn in $(grep "^CREATE FUNCTION \"__grizzle__Pulls\".w__.*INSERT INTO \"Pulls\".\"$1\"" "$g/pulls.ddl.sql" | sed -n 's/^CREATE FUNCTION "__grizzle__Pulls".\(w__[a-z0-9]*\)(.*/\1/p'); do
+			if [ -z "${2:-}" ] || ! grep "^CREATE FUNCTION \"__grizzle__Pulls\".$fn(" "$g/pulls.ddl.sql" | grep -q "INSERT INTO \"Pulls\".\"$2\""; then
+				grep "$fn(" "$g/pulls.statements.sql"
+			fi
+		done
+	}
+	count_call() { # count_call <write PREPARE line> <args>
+		local name
+		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+			-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+			-c 'SET ROLE "l__Pulls__loader_app"' -c 'SET ROLE "r__Pulls__loader"' -c "SET grizzle_r.claims = '{}'" -c "$1" -c "EXECUTE $name($2)" 2>&1
+	}
+	count_refused() { # count_refused <what> <out> <constraint> <detail>
+		if ! grep -q "ERROR:  23514:" <<<"$2" || ! grep -q "CONSTRAINT NAME:  $3\$" <<<"$2" || ! grep -qF "DETAIL:  $4" <<<"$2"; then
+			printf 'pg19-qti: %s was not refused 23514 %s with DETAIL %s:\n%s\n' "$1" "$3" "$4" "$2" >&2
+			exit 1
+		fi
+	}
+	count_accepted() { # count_accepted <what> <out>: no error, and no statement of the call scans a table
+		if grep -q "ERROR" <<<"$2" || grep -q "Seq Scan" <<<"$2"; then
+			printf 'pg19-qti: %s was not accepted without a scan:\n%s\n' "$1" "$2" >&2
+			exit 1
+		fi
+	}
+	open=$(count_write Pull); tests=$(count_write PullTest); close=$(count_write PullDone)
+	subjects=$(count_write Subject); runs=$(count_write Ran Subject)
+	count_accepted "two pulls opened" "$(count_call "$open" "'{1,2}', '{\"s\",\"s\"}'")"
+	count_accepted "three tests of pull 1" "$(count_call "$tests" "'{1,1,1}', '{\"s\",\"s\",\"s\"}', '{\"a\",\"b\",\"c\"}'")"
+	[ "$(run "$d" -c "SELECT tests FROM \"Pulls\".\"Pull\" ORDER BY source" | paste -sd' ')" = "3 0" ] \
+		|| { echo "pg19-qti: the pulls do not hold their tests' counts" >&2; exit 1; }
+	out=$(count_call "$close" "'{1}', '{\"s\"}', '{3}'")
+	count_accepted "pull 1 closed at its 3 tests" "$out"
+	grep -q 'Index.*Scan using "\{0,1\}Pull__pkey"\{0,1\} on "\{0,1\}Pull"\{0,1\} ' <<<"$out" \
+		|| { printf 'pg19-qti: the close does not seek Pull by its key:\n%s\n' "$out" >&2; exit 1; }
+	count_refused "pull 2 closed at 1 test it does not hold" "$(count_call "$close" "'{2}', '{\"s\"}', '{1}'" || true)" doneHeld '{"(2,s)"}'
+	out=$(count_call "$tests" "'{1}', '{\"s\"}', '{\"d\"}'" || true)
+	count_refused "a test of pull 1 after its close" "$out" doneHeld '{"(1,s)"}'
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Pulls\".\"PullTest\"")" = 3 ] && [ "$(run "$d" -c "SELECT tests FROM \"Pulls\".\"Pull\" WHERE source = 1")" = 3 ] \
+		|| { echo "pg19-qti: the refused late test left rows behind" >&2; exit 1; }
+	count_accepted "a subject stating its 2 runs, with them" "$(count_call "$subjects" "'{\"c1\",\"c2\"}', '{\"x\",\"x\"}', '{\"x\"}', '{2}'")"
+	count_refused "a subject stating 1 run, with 2" "$(count_call "$subjects" "'{\"c1\",\"c2\"}', '{\"y\",\"y\"}', '{\"y\"}', '{1}'" || true)" ranHeld '{(y)}'
+	out=$(count_call "$runs" "'{\"c3\"}', '{\"x\"}'" || true)
+	count_refused "a run of a sealed subject" "$out" ranHeld '{(x)}'
+	grep -q 'Index.*Scan using "\{0,1\}Subject__pkey"\{0,1\} on "\{0,1\}Subject"\{0,1\} ' <<<"$out" \
+		|| { printf 'pg19-qti: the late run does not seek Subject by its key:\n%s\n' "$out" >&2; exit 1; }
+	echo "pg19-qti: stated-equals-stored counts: a close at its pull's count and a subject with its stated runs are accepted; a miscounted close, a page after its close and a run after its subject are refused whole, each probe a keyed seek"
+fi
 # A derived relation read and probed through its definition (lane N-DERIVED2; fixture derived-probes.desc). reviewers
 # reads the derived Reviewer: its statement reads Review (no Reviewer table exists) and answers the body's rows.
 # reviewerNotAnon, a tuple constraint over Reviewer its body does not prove, and ReviewedName's key (sku) over Review,

@@ -75,6 +75,9 @@ public export
 data Obligation : Type where
   ProbeArrivals : Obligation
   ProbeBothWays : (lock : ParentLock) -> Obligation
+  ||| An insert-only parent whose paired accumulator an append moves: arrivals sought plainly, and the child rows of each
+  ||| owner the write's appends advanced sought again (Check.Schema.SetWise.ProbeAdvances).
+  ProbeAdvances : Obligation
   ProbeThroughDefinitions : Obligation
 
 ||| One checked set-wise check over one checked catalogue. Its constructor is private.
@@ -154,6 +157,7 @@ rowsOf s r (Filtered sel reads) = mapOutcome (PickedRows sel) (neOutcome (\(n, _
 obligationOf : Probes -> Obligation
 obligationOf (ProbeArrivals _) = ProbeArrivals
 obligationOf (ProbeBothWays _ _ lock) = ProbeBothWays lock
+obligationOf (ProbeAdvances _ _) = ProbeAdvances
 obligationOf ProbeDefinitions = ProbeThroughDefinitions
 
 -- The checker's set-wise inclusion of constraint `k` out of `c` onto `p` as its one checked value.

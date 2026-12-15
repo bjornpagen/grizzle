@@ -364,6 +364,7 @@ probesFind pairs db ps =
 probesOf : Probes -> List SetWiseProbe
 probesOf (ProbeArrivals _) = [SeekParentOfArrivals]
 probesOf (ProbeBothWays _ _ _) = [SeekParentOfArrivals, SeekChildrenOfLeavers]
+probesOf (ProbeAdvances _ _) = [SeekParentOfArrivals, SeekChildrenOfLeavers]
 probesOf ProbeDefinitions = [SeekParentOfArrivals, SeekChildrenOfLeavers]
 
 declaredProbes : RowChange -> List SetWiseProbe

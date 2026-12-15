@@ -80,6 +80,10 @@ data RowChange : Type where
   OnlyArrive : RowChange
   ||| A mutable base relation: rows arrive, leave, and have their paired columns updated.
   ArriveAndLeave : RowChange
+  ||| An insert-only base relation whose side holds an accumulator (Check.Schema.Fold: a counted family's or a fold's,
+  ||| written by the programs appending the family's members): rows only arrive, and an append moves the accumulator, so
+  ||| the row's paired values move with it.
+  AccumulatorMoves : RowChange
   ||| A derived relation: its rows arrive and leave as the relations its definition reads change, decided per write
   ||| over the definition's logical IR.
   AsDefined : RowChange
@@ -88,6 +92,7 @@ export
 Eq RowChange where
   OnlyArrive == OnlyArrive = True
   ArriveAndLeave == ArriveAndLeave = True
+  AccumulatorMoves == AccumulatorMoves = True
   AsDefined == AsDefined = True
   _ == _ = False
 
@@ -129,6 +134,11 @@ data Probes : Type where
   ||| and each parent row the transaction made leave is sought in the child (its old paired values), each child
   ||| row found sought in the parent again, locked the same way.
   ProbeBothWays : (parent : IndexDemand) -> (child : IndexDemand) -> (lock : ParentLock) -> Probes
+  ||| The parent is insert-only, but an append moves an accumulator among its paired columns (AccumulatorMoves): each
+  ||| arriving child row is sought in the parent, and each child row of an owner the write's appends advanced is sought
+  ||| in it again (the owner's old pair left). Both read the parent plainly: the catalogue's lock plan
+  ||| (Analysis.Robust) serializes a probe against the append it races, as it does any two conflicting calls.
+  ProbeAdvances : (parent : IndexDemand) -> (child : IndexDemand) -> Probes
   ||| A side is derived: each write's probes are the violation query's delta over the sides' definitions, restricted to
   ||| what the write changed and read by the definitions' relations' own keyed seeks; no index of either side is asked
   ||| here (a derived relation is a view; a base side's index is the planner's demand like any other).
@@ -138,6 +148,7 @@ export
 Eq Probes where
   ProbeArrivals p == ProbeArrivals q = p == q
   ProbeBothWays p c l == ProbeBothWays q d m = andB (p == q) (andB (c == d) (l == m))
+  ProbeAdvances p c == ProbeAdvances q d = andB (p == q) (c == d)
   ProbeDefinitions == ProbeDefinitions = True
   _ == _ = False
 
@@ -188,10 +199,25 @@ record SetWiseInclusion where
   parentChange : RowChange
   probes : Probes
 
--- What the writes the schema allows can do to a side's rows; a derived side's, as its definition's relations change.
-rowChange : JsonPath -> RelationDesc -> Verdict RowChange
-rowChange rule r = case r.definition of
-  DefinitionBase _ (WriteInsertOnly _) _ => Accepted OnlyArrive
+||| Whether a side's columns hold an accumulator (Check.Schema.Fold): a base relation's attribute written as accumulated,
+||| which the programs appending its family's members move. An inclusion onto one is set-wise (Check.Schema routes it
+||| here, never to a native FOREIGN KEY, which PostgreSQL checks at the insert, before the write's appends move it).
+export
+holdsAccumulator : ResolvedSide -> Bool
+holdsAccumulator s = case s.desc.definition of
+  DefinitionBase _ _ attrs => any (\c => any (\a => andB (a.name.text == c.attribute) (accumulated a.writing)) (neToList attrs)) (neToList s.columns)
+  DefinitionDerived _ _ _ _ => False
+  DefinitionImported _ _ _ => False
+  where
+    accumulated : WritingDesc -> Bool
+    accumulated (WritingAccumulated _) = True
+    accumulated _ = False
+
+-- What the writes the schema allows can do to a side's rows; a derived side's, as its definition's relations change. An
+-- insert-only side holding an accumulator among its columns moves with each append (AccumulatorMoves).
+rowChange : JsonPath -> ResolvedSide -> Verdict RowChange
+rowChange rule s = case s.desc.definition of
+  DefinitionBase _ (WriteInsertOnly _) _ => Accepted (if holdsAccumulator s then AccumulatorMoves else OnlyArrive)
   DefinitionBase _ (WriteMutable _) _ => Accepted ArriveAndLeave
   DefinitionDerived _ _ _ _ => Accepted AsDefined
   DefinitionImported _ _ _ => declinedAt rule (NotImplemented ConstraintSideOverImported)
@@ -239,6 +265,7 @@ export
 probesOfChange : RowChange -> ParentLock -> (parent : IndexDemand) -> (child : IndexDemand) -> Probes
 probesOfChange OnlyArrive _ p _ = ProbeArrivals p
 probesOfChange ArriveAndLeave l p c = ProbeBothWays p c l
+probesOfChange AccumulatorMoves _ p c = ProbeAdvances p c
 probesOfChange AsDefined _ _ _ = ProbeDefinitions
 
 -- A relation's attributes by name with their heading positions (a base relation's declared attributes, a derived
@@ -293,11 +320,13 @@ readsAPredecessor rs = any (\r => case r of { AsPredecessor => True; AsValue => 
 ||| predecessor pairs its column with the other side's by that reading (each probe seeks the other side's column at the
 ||| value the reading gives, a key equality like any other); a predecessor over a derived side is refused, its probes
 ||| being its definition's deltas.
+||| A parent side holding an accumulator its family's appends move (AccumulatorMoves) is probed both ways (ProbeAdvances);
+||| a child side holding one is refused (AccumulatorOnChildSide).
 export
 checkSetWise : (0 kl : KeyLimits) -> (constraint : DeclPath) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (from : ResolvedSide)
             -> (to : ResolvedSide) -> Verdict SetWiseInclusion
 checkSetWise kl k refs rule c p =
-  case both (rowChange rule c.desc) (rowChange rule p.desc) of
+  case both (rowChange rule c) (rowChange rule p) of
     Declined (MkNonEmpty r _) => Declined (MkNonEmpty r [])
     Accepted (cc, pc) => case (sideReads c, sideReads p) of
       -- an overlap term first (the child's, then the parent's)
@@ -314,10 +343,14 @@ checkSetWise kl k refs rule c p =
             childDemand = case pc of
               OnlyArrive => Accepted (indexDemandOf c.relation (neMap (.position) c.columns))
               ArriveAndLeave => demandOf kl refs (rule ++ [AtKey "from"]) c.relation p.relation c
+              AccumulatorMoves => demandOf kl refs (rule ++ [AtKey "from"]) c.relation p.relation c
               AsDefined => Accepted (indexDemandOf c.relation (neMap (.position) c.columns))
             filters = both (sideFilter (rule ++ [AtKey "from"]) c) (sideFilter (rule ++ [AtKey "to"]) p)
             paired = zipNe (zipNe (neMap (.attribute) c.columns) cr) (zipNe (neMap (.attribute) p.columns) pr)
-        in case predecessorRefusals of
+            -- a child side whose accumulator moves arrives anew at each append: no probe of it is planned yet
+            childMoves : List Refusal
+            childMoves = if cc == AccumulatorMoves then [refuseAt (rule ++ [AtKey "from"]) (NotImplemented AccumulatorOnChildSide)] else []
+        in case predecessorRefusals ++ childMoves of
              (x :: xs) => Declined (MkNonEmpty x xs)
              [] => case both filters (both parentDemand childDemand) of
                Accepted ((cf, pf), (pd, cd)) =>

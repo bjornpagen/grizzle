@@ -3315,7 +3315,8 @@ checkConstraint kl declared layers refs keyed sequences l p k =
                                sideCheck declared layers (MkQualName l k.name.text) (rp ++ [AtKey "to"]) t) of
       (SideOk fs, SideOk ts) =>
         let aligned = sidesAlignRefusals refs rp fs ts in
-        if andB (andB (plainSide fs) (insertOnlyBase fs.desc)) (andB (plainSide ts) (insertOnlyBase ts.desc))
+        -- a parent whose paired accumulator an append moves is probed set-wise, after the write's appends
+        if andB (andB (plainSide fs) (insertOnlyBase fs.desc)) (andB (andB (plainSide ts) (insertOnlyBase ts.desc)) (not (holdsAccumulator ts)))
           then nativeInclusion kl refs keyed rp fs ts aligned
           else case aligned of
             -- into a constant parent: the child's own CHECK (its members known at compile time), no probe

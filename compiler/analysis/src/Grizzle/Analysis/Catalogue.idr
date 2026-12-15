@@ -1508,6 +1508,7 @@ parentKeyings s d = concatMap keying
           _ => []
       ProbeArrivals => []
       ProbeBothWays _ => []
+      ProbeAdvances => []
 
 -- The check's key bound at a key, where one is found.
 keyBinding : ConstraintRef -> Lookup GroupKey -> List GroupBinding
@@ -1629,9 +1630,28 @@ changeEffects c = case c.op of
       (p :: ps) => [Updates (MkNonEmpty p ps)]
       [] => []
 
--- What a write's changes do, by relation.
-effectsOf : List (Write.Change r) -> Effects
-effectsOf changes = MkEffects (foldl (\m, c => insertWithMap (++) (relRefName c.target) (changeEffects c) m) emptyMap changes)
+-- What a write's changes do, by relation: each change's own, and each family owner's accumulators (a sequence's or counted
+-- family's count, a fold's end) updated where a change inserts or deletes the family's members (Check.Schema.Fold: the
+-- programs appending members write them).
+effectsOf : (s : CheckedSchema) -> List (Write.Change (rosterOf (envOf s))) -> Effects
+effectsOf s changes =
+  MkEffects (foldl (\m, c => foldl (\m', (q, es) => insertWithMap (++) q es m') m ((relRefName c.target, changeEffects c) :: advances c)) emptyMap changes)
+  where
+    -- the accumulators of the owners a change's members advance, by owner
+    accumulators : QualName -> List (QualName, Nat)
+    accumulators member = concatMap (\k => case constraintRole s k of
+        SequenceOf q => if declName (envOf s) q.member == member then [(declName (envOf s) q.owner, columnPos q.count)] else []
+        FoldOf f => if declName (envOf s) f.member == member then [(declName (envOf s) f.owner, columnPos f.end)] else []
+        _ => []) (declarations (envOf s) KConstraint)
+    movesMembers : Write.Change r -> Bool
+    movesMembers c = case c.op of
+      InsertOp _ => True
+      PutOp => True
+      DeleteOp => True
+      DeleteUnderOp => True
+      UpdateOp => False
+    advances : Write.Change (rosterOf (envOf s)) -> List (QualName, List WriteEffect)
+    advances c = if movesMembers c then map (\(o, p) => (o, [Updates (MkNonEmpty p [])])) (accumulators (relRefName c.target)) else []
 
 ||| How a set-wise check's probes read the parent: a plain read (its rows never leave), or a locking read in a mode.
 public export
@@ -1641,6 +1661,9 @@ parentReadOf : Obligation -> ParentRead
 parentReadOf ProbeArrivals = PlainRead
 parentReadOf (ProbeBothWays KeyShareLock) = LockingProbe ForKeyShare
 parentReadOf (ProbeBothWays ShareLock) = LockingProbe ForShare
+-- the write that makes a child arrive locks its parent rows as an append locks its owners (Plan.Catalogue's owner lock,
+-- FOR NO KEY UPDATE held to commit) before the probe reads them
+parentReadOf ProbeAdvances = PlainRead
 parentReadOf ProbeThroughDefinitions = PlainRead
 
 -- A probe of the parent at its paired positions, its selection stated: by its primary key, one row; else a predicate.
@@ -1907,7 +1930,7 @@ probesFor s d effects founded checks tuples keys =
 export
 commitProbesOf : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> (founded : List (Founded s))
               -> WriteIR (rosterOf (envOf s)) -> List (CommitProbe s)
-commitProbesOf d checks founded w = probesFor s d (effectsOf (writeChanges w)) founded checks (derivedTupleChecks s) (derivedKeyChecks s)
+commitProbesOf d checks founded w = probesFor s d (effectsOf s (writeChanges w)) founded checks (derivedTupleChecks s) (derivedKeyChecks s)
 
 -- A probe through derived relations' definitions: one statement reading each relation they read, every attribute (the
 -- relations its planned probe seeks, Plan.Catalogue), never a derived relation's own name, which no write touches; each
