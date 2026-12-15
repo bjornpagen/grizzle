@@ -102,6 +102,41 @@ const NO_POLICIES: ReadonlySet<string> = new Set(["student", "presence"])
 
 const NON_IDENTIFIER = regex("[^\\w$]", "gu")
 const NON_WORD_RUN = regex("[^\\w]+", "gu")
+/** PostgreSQL's longest name, NAMEDATALEN - 1 bytes: a law's name the codemod derives fits it whole. */
+const NAME_BYTES = 63
+/** A word of a relation's name in CamelCase: an upper-case run with its lower-case tail, or a digit run. */
+const NAME_WORD = regex("[A-Z]+[a-z]*|[a-z]+|[0-9]+", "gu")
+
+/** A name as a law's name spells it: each run of non-word characters one underscore, none at the edges. */
+const wordOf = (text: string): string =>
+	text.replaceAll(NON_WORD_RUN, "_").replaceAll(EDGE_UNDERSCORES, "")
+
+/** A name's words (`AdaptivePoolItem`: Adaptive, Pool, Item), each `_`-part's CamelCase words. */
+const wordsOf = (name: string): ReadonlyArray<string> => [...name.matchAll(NAME_WORD)].map((m) => m[0])
+
+/** `name` with each of its words cut to its first `letters` letters (`AdaptivePoolItem`, 3: `AdaPooIte`). */
+const abbreviatedTo = (name: string, letters: number): string =>
+	name
+		.split("_")
+		.map((part) => wordsOf(part).map((w) => w.slice(0, letters)).join(""))
+		.join("_")
+
+/**
+ * The abbreviations of names, longest first: each word of every name cut to the same number of letters, from one fewer
+ * than the longest word down to one, so the first that fits keeps the most of each word.
+ */
+const abbreviations = (names: ReadonlyArray<string>, spell: (abbreviated: ReadonlyArray<string>) => string): ReadonlyArray<string> => {
+	const longest = Math.max(0, ...names.flatMap((n) => wordsOf(n).map((w) => w.length)))
+	return Array.from({ length: Math.max(0, longest - 1) }, (_, i) =>
+		spell(names.map((n) => abbreviatedTo(n, longest - 1 - i)))
+	)
+}
+
+/** A constraint side's relation and attributes, as its derived name spells them. */
+interface Side {
+	readonly relation: string
+	readonly attributes: string
+}
 const EDGE_UNDERSCORES = regex("^_+|_+$", "gu")
 const FIRST_CHARACTER = regex("^.", "u")
 
@@ -2318,7 +2353,7 @@ export const rewrite = (
 	}
 
 	/** The relation a side reads, by its text, and its attributes, to name a constraint. */
-	const sideName = (stated: AstNode | undefined): string | undefined => {
+	const sideOf = (stated: AstNode | undefined): Side | undefined => {
 		const id = identName(stated)
 		const side =
 			id === undefined || stated === undefined
@@ -2339,11 +2374,9 @@ export const rewrite = (
 		const attributes = terms.map((t) => {
 			const shifted =
 				t.type === "CallExpression" ? stringValue(childList(t, "arguments")[0]) : undefined
-			return stringValue(t) ?? (shifted === undefined ? original(t) : `pred_${shifted}`)
+			return wordOf(stringValue(t) ?? (shifted === undefined ? original(t) : `pred_${shifted}`))
 		})
-		return `${relation}_${attributes.join("_")}`
-			.replaceAll(NON_WORD_RUN, "_")
-			.replaceAll(EDGE_UNDERSCORES, "")
+		return { relation: wordOf(relation), attributes: attributes.join("_") }
 	}
 
 	/** The names given in this module, so a derived constraint name is used once. */
@@ -2354,13 +2387,51 @@ export const rewrite = (
 		return seen === 0 ? base : `${base}_${seen + 1}`
 	}
 
+	/**
+	 * A derived law name PostgreSQL holds whole: the first of `candidates` (each shorter than the one before, every one
+	 * read off the source) whose name in this module, its repeat numbered, fits NAME_BYTES; undefined where none does, a
+	 * gap, never a hashed or cut name.
+	 */
+	const fittedName = (candidates: ReadonlyArray<string>): string | undefined => {
+		const base = candidates.find((c) => {
+			const seen = usedNames.get(c) ?? 0
+			return Buffer.byteLength(seen === 0 ? c : `${c}_${seen + 1}`) <= NAME_BYTES
+		})
+		return base === undefined ? undefined : uniqueName(base)
+	}
+
+	/**
+	 * An inclusion's name, from its sides: `From_a_b_in_To_c_d`; where that does not fit, the target's attributes
+	 * dropped when they repeat the source's, then both attribute lists, then each relation's words abbreviated, keeping the most letters that fit.
+	 */
 	const inclusionName = (
 		from: AstNode | undefined,
 		to: AstNode | undefined
 	): string | undefined => {
-		const f = sideName(from)
-		const t = sideName(to)
-		return f === undefined || t === undefined ? undefined : uniqueName(`${f}_in_${t}`)
+		const f = sideOf(from)
+		const t = sideOf(to)
+		if (f === undefined || t === undefined) {
+			return undefined
+		}
+		const joined = (...parts: ReadonlyArray<string>): string => parts.filter((x) => x !== "").join("_")
+		return fittedName([
+			joined(f.relation, f.attributes, "in", t.relation, t.attributes),
+			...(f.attributes === t.attributes ? [joined(f.relation, f.attributes, "in", t.relation)] : []),
+			joined(f.relation, "in", t.relation),
+			...abbreviations([f.relation, t.relation], ([a = "", b = ""]) => joined(a, "in", b))
+		])
+	}
+
+	/** A key's name, from its side: `R_a_b_key`; where that does not fit, `R_key`, then R's words abbreviated. */
+	const keyName = (stated: AstNode | undefined): string | undefined => {
+		const side = sideOf(stated)
+		return side === undefined
+			? undefined
+			: fittedName([
+					[side.relation, side.attributes, "key"].filter((x) => x !== "").join("_"),
+					`${side.relation}_key`,
+					...abbreviations([side.relation], ([a = ""]) => `${a}_key`)
+				])
 	}
 
 	/** The program a factory returns: its expression body, or its body's last return. */
@@ -3260,11 +3331,19 @@ export const rewrite = (
 					? childList(fin, "arguments")[0]
 					: undefined
 			if (memberOf !== undefined && at !== undefined && owner !== undefined) {
+				const memberWord = wordOf(original(memberOf))
+				const ownerWord = wordOf(original(owner))
+				const name = fittedName([
+					`${memberWord}_${wordOf(at)}_in_${ownerWord}`,
+					`${memberWord}_in_${ownerWord}`,
+					...abbreviations([memberWord, ownerWord], ([a = "", b = ""]) => `${a}_in_${b}`)
+				])
+				if (name === undefined) {
+					gap(call, "g.series.name")
+					return true
+				}
 				visit(member, scope)
 				visit(fin, scope)
-				const name = uniqueName(
-					`${original(memberOf)}_${at}_in_${original(owner)}`.replaceAll(NON_WORD_RUN, "_")
-				)
 				ms.overwrite(
 					call.start,
 					call.end,
@@ -3558,15 +3637,12 @@ export const rewrite = (
 			return true
 		}
 		if (key === "key" && args.length === 1 && args[0] !== undefined) {
-			const name = sideName(args[0])
+			const name = lawNames.get(call) ?? keyName(args[0])
 			if (name === undefined) {
 				gap(call, "g.key")
 				return true
 			}
-			ms.appendLeft(
-				args[0].start,
-				`${JSON.stringify(lawNames.get(call) ?? uniqueName(`${name}_key`))}, ${G}.hidden, `
-			)
+			ms.appendLeft(args[0].start, `${JSON.stringify(name)}, ${G}.hidden, `)
 			visitArgs()
 			return true
 		}

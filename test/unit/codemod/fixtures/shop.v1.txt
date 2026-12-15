@@ -186,3 +186,12 @@ export const restockAndRetire = g.ChangeSet.sequence(
 	g.ChangeSet.union(restock, retireOf()),
 	g.ChangeSet.empty(Shop).insert(Order, [])
 )
+
+/** Names past PostgreSQL's 63 bytes: an inclusion whose derived name drops its attributes, then abbreviates to fit. */
+export const AdaptivePoolItemPlacementHistory = g.relation("AdaptivePoolItemPlacementHistory", { pkg: Sku, section: Sku }, ["pkg", "section"])
+export const AdaptiveSectionPlacementRowHistory = g.relation("AdaptiveSectionPlacementRowHistory", { pkg: Sku, section: Sku }, ["pkg", "section"])
+export const Placements = g.schema(
+	"Placements",
+	[AdaptivePoolItemPlacementHistory, AdaptiveSectionPlacementRowHistory],
+	[g.contained(g.on(AdaptivePoolItemPlacementHistory, "pkg", "section"), g.on(AdaptiveSectionPlacementRowHistory, "pkg", "section"))]
+)

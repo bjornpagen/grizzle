@@ -30,7 +30,8 @@ const fixtures = `${repoRoot}test/unit/codemod/fixtures/`
 const FIXTURE_LAYERS: ReadonlyMap<string, string> = new Map([
 	["Shop", "shop"],
 	["Till", "till"],
-	["Ledger", "ledger"]
+	["Ledger", "ledger"],
+	["Placements", "placements"]
 ])
 
 /** The cases: each v1 module of fixtures/, by its name. */

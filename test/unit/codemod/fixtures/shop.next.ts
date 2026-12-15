@@ -174,3 +174,12 @@ export const restockAndRetire = g.updateProgram("restockAndRetire", Shop, g.call
 	g.parallel(restock, retireOf()),
 	g.transition(Shop).params({ order: g.tuplesOf(Order) }).changes((u, p) => [u.insert(Order, p.order)])
 ), [], [], () => [])
+
+/** Names past PostgreSQL's 63 bytes: an inclusion whose derived name drops its attributes, then abbreviates to fit. */
+export const AdaptivePoolItemPlacementHistory = g.relation("AdaptivePoolItemPlacementHistory", { pkg: Sku, section: Sku }, (r) => [r.pkg, r.section])
+export const AdaptiveSectionPlacementRowHistory = g.relation("AdaptiveSectionPlacementRowHistory", { pkg: Sku, section: Sku }, (r) => [r.pkg, r.section])
+export const Placements = g.schema(
+	"placements",
+	[AdaptivePoolItemPlacementHistory, AdaptiveSectionPlacementRowHistory],
+	[g.inclusion("AdaptiPoolItemPlacemHistor_in_AdaptiSectioPlacemRowHistor", g.hidden, g.on(AdaptivePoolItemPlacementHistory, (x) => [x.pkg, x.section]), g.on(AdaptiveSectionPlacementRowHistory, (x) => [x.pkg, x.section]))]
+)
