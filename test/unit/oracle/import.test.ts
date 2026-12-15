@@ -1146,19 +1146,19 @@ export const everyLoginRoleIsCarriedOrNamed = property.exhaust(
 					assert.deepEqual(roleGaps, [], "no gap of the role")
 					assert.deepEqual(
 						Arr.map(roles, (l) => [l.name, new Set(l.principals)]),
-						[["app", new Set(["app_other", "app_user"])]],
+						[["app", new Set(["other", "user"])]],
 						"the role is carried with both principals"
 					)
 					return
 				}
 				assert.deepEqual(
 					Arr.map(roleGaps, (g) => g.construct),
-					["a principal left out (app_user)"],
+					["a principal left out (user)"],
 					"the left-out principal is named in a gap of its role"
 				)
 				assert.deepEqual(
 					Arr.map(roles, (l) => [l.name, l.principals]),
-					[["app", ["app_other"]]],
+					[["app", ["other"]]],
 					"the role is carried with its kept principal"
 				)
 			}),
@@ -1728,8 +1728,8 @@ const sharing = {
 			["admin", "query"]
 		],
 		programs: [
-			["app_user", ["p"]],
-			["app_admin", ["p"]]
+			["user", ["p"]],
+			["admin", ["p"]]
 		],
 		routes: [
 			["app", "user", "p"],
@@ -1743,8 +1743,8 @@ const sharing = {
 			["admin", "insert"]
 		],
 		programs: [
-			["app_user", ["p"]],
-			["app_admin", ["p"]]
+			["user", ["p"]],
+			["admin", ["p"]]
 		],
 		routes: [
 			["app", "user", "p"],
@@ -1758,14 +1758,14 @@ const sharing = {
 			["admin", "insert"]
 		],
 		programs: [
-			["app_user", ["p"]],
-			["app_admin", []]
+			["user", ["p"]],
+			["admin", []]
 		],
 		routes: [["app", "user", "p"]],
 		gaps: [
 			[
 				"program p",
-				"the v1 program p, stated by app_admin's workload as another program than its declaration"
+				"the v1 program p, stated by admin's workload as another program than its declaration"
 			]
 		]
 	},
@@ -1775,8 +1775,8 @@ const sharing = {
 			["admin", "unboundQuery"]
 		],
 		programs: [
-			["app_user", []],
-			["app_admin", []]
+			["user", []],
+			["admin", []]
 		],
 		routes: [],
 		gaps: [["query p", "a variable no atom binds (x)"]]
@@ -1787,11 +1787,11 @@ const sharing = {
 			["user", "query"]
 		],
 		programs: [
-			["app_user", ["p"]],
-			["app_admin", []]
+			["user", ["p"]],
+			["admin", []]
 		],
 		routes: [["app", "user", "p"]],
-		gaps: [["program p", "the v1 program p, stated twice by app_user's workloads"]]
+		gaps: [["program p", "the v1 program p, stated twice by user's workloads"]]
 	}
 } as const
 
@@ -1917,7 +1917,7 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 				)
 				const layer = imported.input.description.schemas[0]
 				const principal = defined(layer.principals[0], "the role is a principal")
-				assert.equal(principal.name, "app_user")
+				assert.equal(principal.name, "user")
 				if (p === "unboundQuery") {
 					assert.deepEqual(
 						Arr.map(imported.gaps, (g) => [g.declaration, g.construct]),
@@ -1947,7 +1947,7 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 						: []
 				assert.deepEqual(routes, [["POST", "/app/user/p", "p"]])
 				assert.deepEqual(layer.loginRoles, [
-					{ name: "app", principals: ["app_user"], connections: 4, slaMillis: 500 }
+					{ name: "app", principals: ["user"], connections: 4, slaMillis: 500 }
 				])
 				if (p === "insert") {
 					const program = defined(layer.updatePrograms[0], "the change set is an update program")

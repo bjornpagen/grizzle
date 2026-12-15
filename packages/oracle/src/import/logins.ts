@@ -268,8 +268,8 @@ const claimsOf = (g: Gather, named: Named, context: Json): Option.Option<Claims>
 }
 
 /**
- * The names the logins declare, decided in one pass before anything is imported: each principal by its login's and its
- * role's ordinals in the dump, each program by its own v1 name, declared once (Codex's F2): the first workload stating a
+ * The names the logins declare, decided in one pass before anything is imported: each principal by its v1 role's own
+ * name (recorded by its login's and its role's ordinals in the dump), each program by its own v1 name, declared once (Codex's F2): the first workload stating a
  * program declares it, and every later one stating the same v1 program under that name shares it, so the one
  * declaration is read or called by every principal whose workload states it. A later workload stating another program
  * under a taken name is a gap, as is one principal's workloads stating one program twice, and a name already in the
@@ -321,7 +321,10 @@ export const nameLogins = (
 		const workloads = listAt(entry, "workloads")
 		for (const [ri, role] of listAt(at(entry, "login"), "roles").entries()) {
 			const roleName = textAt(role, "name")
-			const principal = `${loginName}_${roleName}`
+			// A principal is its v1 role, by the role's own name: a login's name prefixed would repeat what the role's name
+			// already says (analytics_authoring_analytics_authoring_writer) and push its generated roles, r__ and w__ under
+			// the installation, past PostgreSQL's 63 bytes. A role two logins name is one name taken twice, a gap.
+			const principal = roleName
 			if (!take(within(top, `principal ${principal}`), principal)) {
 				continue
 			}
