@@ -68,8 +68,8 @@ export const aDerivedRelationOfSeveralRulesIsTheirUnion = property.exhaust(
 			{
 				file: "packages/schema/src/schema.ts",
 				original:
-					"rule: (body) => derivedValue<N, Tags, K>(span, name, [...arms, runRule(noParams.scope, body)], key)",
-				replacement: "rule: (body) => derivedValue<N, Tags, K>(span, name, arms, key)",
+					"derivedValue<N, Tags, K>(span, name, [...arms, runRule(noParams.scope, body)], key)",
+				replacement: "derivedValue<N, Tags, K>(span, name, arms, key)",
 				why: "A further rule is dropped: the relation is its first rule alone."
 			}
 		],

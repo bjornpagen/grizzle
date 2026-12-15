@@ -12,7 +12,11 @@ import { SurfaceRefusal, parameterNames, surfaced } from "@bjornpagen/grizzle-sc
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
+
+/** A class declaration's source: a function that is a class takes no call. */
+const classSource = regex("^class[\\s{]", "u")
 
 const guardedSurface = surfaced(g)
 
@@ -22,7 +26,7 @@ const every: ReadonlyArray<readonly [string, number, string]> = Arr.flatMap(
 	([name, value]) =>
 		typeof value === "function" &&
 		value.length > 0 &&
-		!/^class[\s{]/.test(Function.prototype.toString.call(value))
+		!classSource.test(Function.prototype.toString.call(value))
 			? Arr.map(
 					Arr.take(parameterNames(value), value.length),
 					(p, i): readonly [string, number, string] => [name, i, p]

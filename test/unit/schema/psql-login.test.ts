@@ -73,8 +73,8 @@ export const aPsqlLoginIsDescribedByItsPrincipals = property.exhaust(
 			},
 			{
 				file: "packages/schema/src/desc-of.ts",
-				original: '\t"watch",\n\t"psqlLogin"\n',
-				replacement: '\t"watch"\n',
+				original: '\t"psqlLogin",\n',
+				replacement: "",
 				why: "A psql login is named in the emit map, a kind the engine's emit map has no slot for."
 			}
 		]

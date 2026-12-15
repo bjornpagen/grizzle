@@ -91,8 +91,8 @@ export const aProgramsDeclaredScansAreWrittenByName = property.exhaust(
 		kills: [
 			{
 				file: "packages/schema/src/program.ts",
-				original: "\t\t\t\t\t\t\t\tscans: scans.map((r) => l.ref(r))\n",
-				replacement: "\t\t\t\t\t\t\t\tscans: []\n",
+				original: "\t\t\t\t\t\t\t\tscans: scans.map((r) => l.ref(r)),\n",
+				replacement: "\t\t\t\t\t\t\t\tscans: [],\n",
 				why: "A query's declared scans are dropped, so Next refuses the whole read its author declared."
 			},
 			{

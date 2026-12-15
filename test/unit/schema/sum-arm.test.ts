@@ -77,20 +77,18 @@ export const anArmIsASourceOfItsCellsArm = property.exhaust(
 				)
 				const query = Option.getOrElse(Arr.head(layer.queries), () => assert.fail("the query"))
 				assert.ok(query.body.kind === "rules", "a union of rules")
-				if (query.body.kind === "rules") {
-					const atom = Option.getOrElse(Arr.get(query.body.arms[0].atoms, 1), () =>
-						assert.fail("the arm's atom")
-					)
-					assert.deepEqual(
-						atom.source,
-						{
-							kind: "sumArm",
-							cell: { atom: 0, attribute: "value", kind: "attribute" },
-							tag: "pair"
-						},
-						"the arm's atom reads the cell's arm pair"
-					)
-				}
+				const atom = Option.getOrElse(Arr.get(query.body.arms[0].atoms, 1), () =>
+					assert.fail("the arm's atom")
+				)
+				assert.deepEqual(
+					atom.source,
+					{
+						kind: "sumArm",
+						cell: { atom: 0, attribute: "value", kind: "attribute" },
+						tag: "pair"
+					},
+					"the arm's atom reads the cell's arm pair"
+				)
 			}),
 		oracle: { kind: "specification", name: "Sum.arm's JSDoc and desc.ts's Source sumArm" },
 		box: "a rule reading a cell's pair arm, and a JavaScript caller's tag of no arm",

@@ -147,40 +147,36 @@ export const aFoldIsDescribedByItsFamilyMonoidAndSides = property.exhaust(
 					() => assert.fail("the fold lineTotal")
 				)
 				assert.ok(fold.rule.kind === "fold", "the fold is a fold")
-				if (fold.rule.kind === "fold") {
-					assert.deepEqual<FoldShape>(
-						{
-							family: fold.rule.family,
-							monoid: fold.rule.monoid,
-							step: [fold.rule.step.relation, ...Arr.map(fold.rule.step.terms, termName)],
-							end: [fold.rule.end.relation, ...Arr.map(fold.rule.end.terms, termName)]
-						},
-						expected[monoid],
-						"its family, monoid and sides"
-					)
-				}
+				assert.deepEqual<FoldShape>(
+					{
+						family: fold.rule.family,
+						monoid: fold.rule.monoid,
+						step: [fold.rule.step.relation, ...Arr.map(fold.rule.step.terms, termName)],
+						end: [fold.rule.end.relation, ...Arr.map(fold.rule.end.terms, termName)]
+					},
+					expected[monoid],
+					"its family, monoid and sides"
+				)
 				const bag = Option.getOrElse(
 					Arr.findFirst(layer.relations, (r) => r.name === "Bag"),
 					() => assert.fail("the owner Bag")
 				)
 				assert.ok(bag.definition.kind === "base", "Bag is a base relation")
-				if (bag.definition.kind === "base") {
-					assert.deepEqual(
-						Arr.map(bag.definition.attributes, (a) => [a.name, a.writing]),
+				assert.deepEqual(
+					Arr.map(bag.definition.attributes, (a) => [a.name, a.writing]),
+					[
+						["bag", { kind: "caller" }],
+						["n", { kind: "accumulated", start: { kind: "integer", integer: "0" } }],
 						[
-							["bag", { kind: "caller" }],
-							["n", { kind: "accumulated", start: { kind: "integer", integer: "0" } }],
-							[
-								"total",
-								{
-									kind: "accumulated",
-									start: { kind: "integer", integer: monoid === "max" ? "-2147483648" : "0" }
-								}
-							]
-						],
-						"its accumulators, each from its monoid's identity"
-					)
-				}
+							"total",
+							{
+								kind: "accumulated",
+								start: { kind: "integer", integer: monoid === "max" ? "-2147483648" : "0" }
+							}
+						]
+					],
+					"its accumulators, each from its monoid's identity"
+				)
 			}),
 		oracle: {
 			kind: "specification",

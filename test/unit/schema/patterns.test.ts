@@ -146,8 +146,8 @@ export const aPatternIsDescribedAsItsTypeAndItsMatch = property.exhaust(
 			},
 			{
 				file: "packages/schema/src/index.ts",
-				original: 'valued(patternTy, () => ({ kind: "typed", type, text: source }), [',
-				replacement: 'valued(patternTy, () => ({ kind: "text", text: source }), [',
+				original: '() => ({ kind: "typed", type, text: source })',
+				replacement: '() => ({ kind: "text", text: source })',
 				why: "A pattern literal lowers as a text: its flags are lost."
 			}
 		]

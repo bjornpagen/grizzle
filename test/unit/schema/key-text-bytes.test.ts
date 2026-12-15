@@ -63,21 +63,19 @@ export const aKeyTextIsBoundedBesideItsFields = property.exhaust(
 					() => assert.fail("Code")
 				)
 				assert.ok(code.base.kind === "text", "Code is a text")
-				if (code.base.kind === "text") {
-					assert.deepEqual(
-						code.base.bytes,
-						c === "a count of bytes"
-							? { kind: "atMost", bytes: 77 }
-							: {
-									kind: "beside",
-									fields: [
-										{ kind: "refinement", name: "ReleaseId" },
-										{ kind: "refinement", name: "KgId" }
-									]
-								},
-						"its bound as stated: the fields' types, in order, or the count"
-					)
-				}
+				assert.deepEqual(
+					code.base.bytes,
+					c === "a count of bytes"
+						? { kind: "atMost", bytes: 77 }
+						: {
+								kind: "beside",
+								fields: [
+									{ kind: "refinement", name: "ReleaseId" },
+									{ kind: "refinement", name: "KgId" }
+								]
+							},
+					"its bound as stated: the fields' types, in order, or the count"
+				)
 			}),
 		oracle: { kind: "specification", name: "keyTextBytes's JSDoc and desc.ts's ByteBound" },
 		box: "a key text bounded beside its release and id, and one bounded by a count",

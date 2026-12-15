@@ -13,6 +13,7 @@ import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, Option } from "effect"
 import { repoRoot } from "#test/support/files.ts"
 
@@ -29,7 +30,7 @@ const rootOf: Readonly<Record<Case, readonly [string, string]>> = {
 }
 
 /** A path the engine admits as a project path: Desc.Ast's isProjectPath, as a pattern. */
-const projectPath = /^(\.\.\/)*(?!\.\.?(\/|$))[^/]+(\/(?!\.\.?(\/|$))[^/]+)*$/
+const projectPath = regex("^(\\.\\./)*(?!\\.\\.?(/|$))[^/]+(/(?!\\.\\.?(/|$))[^/]+)*$", "u")
 
 export const aSpanFileIsAPathFromTheProjectRoot = property.exhaust(
 	finite((source) => source.draw(element(cases))),

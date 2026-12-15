@@ -112,14 +112,14 @@ export const aHostLiteralBindsAsItsTypesLiteral = property.exhaust(
 		kills: [
 			{
 				file: "packages/schema/src/schema.ts",
-				original: "\t\t\tof: member\n",
-				replacement: "\t\t\tof: () => member(first)\n",
+				original: "\t\t\tof: member\n\t\t},\n\t\tonly:",
+				replacement: "\t\t\tof: (v: Vs) => member(values[0] ?? v)\n\t\t},\n\t\tonly:",
 				why: "Every name binds the type's first value, so a read of extended-text parts reads choice parts."
 			},
 			{
 				file: "packages/schema/src/schema.ts",
-				original: "refusedWhen(!values.includes(v), ",
-				replacement: "refusedWhen(false, ",
+				original: "\t\t\t\t!values.includes(v),\n",
+				replacement: "\t\t\t\tfalse,\n",
 				why: "A name of no value is written as a literal the database refuses at install, not where the rule is built."
 			}
 		]

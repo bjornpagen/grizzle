@@ -91,28 +91,34 @@ export const literalTuplesAreValues = property.exhaust(
 				)
 				const tuples = program.strata[0].changes[0].branches[0].tuples
 				assert.ok(tuples.kind === "expr" && tuples.body.kind === "values", "the tuples are values")
-				if (tuples.kind === "expr" && tuples.body.kind === "values") {
-					assert.deepEqual(
-						{
-							heading: Arr.map(tuples.body.heading, (a) => a.name),
-							tuples: tuples.body.tuples
-						},
-						{
-							heading: ["level", "points"],
-							tuples: [
-								[
-									{ kind: "typed", text: "a", type: { kind: "enum", name: "Level", only: { kind: "every" } } },
-									{ kind: "integer", integer: "4" }
-								],
-								[
-									{ kind: "typed", text: "b", type: { kind: "enum", name: "Level", only: { kind: "every" } } },
-									{ kind: "integer", integer: "3" }
-								]
+				assert.deepEqual(
+					{
+						heading: Arr.map(tuples.body.heading, (a) => a.name),
+						tuples: tuples.body.tuples
+					},
+					{
+						heading: ["level", "points"],
+						tuples: [
+							[
+								{
+									kind: "typed",
+									text: "a",
+									type: { kind: "enum", name: "Level", only: { kind: "every" } }
+								},
+								{ kind: "integer", integer: "4" }
+							],
+							[
+								{
+									kind: "typed",
+									text: "b",
+									type: { kind: "enum", name: "Level", only: { kind: "every" } }
+								},
+								{ kind: "integer", integer: "3" }
 							]
-						},
-						"the caller's attributes in canonical order, each tuple's values in it"
-					)
-				}
+						]
+					},
+					"the caller's attributes in canonical order, each tuple's values in it"
+				)
 			}),
 		oracle: { kind: "specification", name: "g.tuples' JSDoc and desc.ts's values RelationExpr" },
 		box: "two literal tuples, in and out of canonical order, and one stated twice",
@@ -121,14 +127,14 @@ export const literalTuplesAreValues = property.exhaust(
 			{
 				file: "packages/schema/src/program.ts",
 				original:
-					"\t\t\t.filter(([, spec]) => !isBaseField(spec))\n\t\t\t.toSorted(([a], [b]) => compareCodePoints(a, b))",
-				replacement: "\t\t\t.filter(([, spec]) => !isBaseField(spec))",
+					"\t\t.filter(([, spec]) => !isBaseField(spec))\n\t\t.toSorted(([a], [b]) => compareCodePoints(a, b))",
+				replacement: "\t\t.filter(([, spec]) => !isBaseField(spec))",
 				why: "The heading is written in its declared order, not the set's canonical one, so the description is no canonical text."
 			},
 			{
 				file: "packages/schema/src/program.ts",
-				original: "\t\t\t.filter(([, spec]) => !isBaseField(spec))\n\t\t\t.toSorted(",
-				replacement: "\t\t\t.toSorted(",
+				original: "\t\t.filter(([, spec]) => !isBaseField(spec))\n\t\t.toSorted(",
+				replacement: "\t\t.toSorted(",
 				why: "A tuple states an attribute the database writes, which the engine refuses."
 			}
 		]

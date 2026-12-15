@@ -78,57 +78,71 @@ export const ModulePath = g.relation(
 const files = g.select(MediaAddress, (a) => g.eq(a.verdict, MediaVerdict.value.file))
 const absences = g.select(MediaAddress, (a) => g.eq(a.verdict, MediaVerdict.value.absent))
 
+/** schema.ts:2938 "Media address": a file's address is a file verdict's. */
+const cInMediaUrl108 = g.inclusion(
+	"TimebackStored_in_MediaUrl_108",
+	g.hidden,
+	g.on(MediaUrl, (u) => [u.urlDigest]),
+	g.on(files, (a) => [a.urlDigest])
+)
+
+/** schema.ts:2938 "Media address": a file verdict's address is a file's. */
+const cInMediaAddress109 = g.inclusion(
+	"TimebackStored_in_MediaAddress_109",
+	g.hidden,
+	g.on(files, (a) => [a.urlDigest]),
+	g.on(MediaUrl, (u) => [u.urlDigest])
+)
+
+/** schema.ts:2948 "Media content name": a content name is an address's. */
+const cInMediaContentName110 = g.inclusion(
+	"TimebackStored_in_MediaContentName_110",
+	g.hidden,
+	g.on(MediaContentName, (c) => [c.urlDigest]),
+	g.on(MediaAddress, (a) => [a.urlDigest])
+)
+
+/** schema.ts:2950 "Media content name": a name's addresses, by the candidate key. */
+const cKeyMediaContentName111 = g.key(
+	"TimebackStored_key_MediaContentName_111",
+	g.hidden,
+	g.on(MediaContentName, (c) => [c.contentName, c.urlDigest])
+)
+
+/** schema.ts:2953 "Module path": a module resolution file is a stored media file. */
+const cInModulePath112 = g.inclusion(
+	"TimebackStored_in_ModulePath_112",
+	g.hidden,
+	g.on(ModulePath, (m) => [m.configDigest]),
+	g.on(MediaFile, (f) => [f.mediaDigest])
+)
+
+/** schema.ts:2957 "Media absent": an absence's address is an absent verdict's. */
+const cInMediaAbsent113 = g.inclusion(
+	"TimebackStored_in_MediaAbsent_113",
+	g.hidden,
+	g.on(MediaAbsent, (a) => [a.urlDigest]),
+	g.on(absences, (a) => [a.urlDigest])
+)
+
+/** schema.ts:2957 "Media absent": an absent verdict's address is an absence's. */
+const cInMediaAddress114 = g.inclusion(
+	"TimebackStored_in_MediaAddress_114",
+	g.hidden,
+	g.on(absences, (a) => [a.urlDigest]),
+	g.on(MediaAbsent, (a) => [a.urlDigest])
+)
+
 export const TimebackStored = g.schema(
 	"TimebackStored",
 	[MediaAddress, MediaUrl, MediaAbsent, MediaContentName, MediaFile, ModulePath],
 	[
-		/** schema.ts:2938 "Media address": a file's address is a file verdict's. */
-		g.inclusion(
-			"TimebackStored_in_MediaUrl_108",
-			g.hidden,
-			g.on(MediaUrl, (u) => [u.urlDigest]),
-			g.on(files, (a) => [a.urlDigest])
-		),
-		/** schema.ts:2938 "Media address": a file verdict's address is a file's. */
-		g.inclusion(
-			"TimebackStored_in_MediaAddress_109",
-			g.hidden,
-			g.on(files, (a) => [a.urlDigest]),
-			g.on(MediaUrl, (u) => [u.urlDigest])
-		),
-		/** schema.ts:2948 "Media content name": a content name is an address's. */
-		g.inclusion(
-			"TimebackStored_in_MediaContentName_110",
-			g.hidden,
-			g.on(MediaContentName, (c) => [c.urlDigest]),
-			g.on(MediaAddress, (a) => [a.urlDigest])
-		),
-		/** schema.ts:2950 "Media content name": a name's addresses, by the candidate key. */
-		g.key(
-			"TimebackStored_key_MediaContentName_111",
-			g.hidden,
-			g.on(MediaContentName, (c) => [c.contentName, c.urlDigest])
-		),
-		/** schema.ts:2953 "Module path": a module resolution file is a stored media file. */
-		g.inclusion(
-			"TimebackStored_in_ModulePath_112",
-			g.hidden,
-			g.on(ModulePath, (m) => [m.configDigest]),
-			g.on(MediaFile, (f) => [f.mediaDigest])
-		),
-		/** schema.ts:2957 "Media absent": an absence's address is an absent verdict's. */
-		g.inclusion(
-			"TimebackStored_in_MediaAbsent_113",
-			g.hidden,
-			g.on(MediaAbsent, (a) => [a.urlDigest]),
-			g.on(absences, (a) => [a.urlDigest])
-		),
-		/** schema.ts:2957 "Media absent": an absent verdict's address is an absence's. */
-		g.inclusion(
-			"TimebackStored_in_MediaAddress_114",
-			g.hidden,
-			g.on(absences, (a) => [a.urlDigest]),
-			g.on(MediaAbsent, (a) => [a.urlDigest])
-		)
+		cInMediaUrl108,
+		cInMediaAddress109,
+		cInMediaContentName110,
+		cKeyMediaContentName111,
+		cInModulePath112,
+		cInMediaAbsent113,
+		cInMediaAddress114
 	]
 )

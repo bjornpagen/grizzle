@@ -91,10 +91,8 @@ export const aStatedBoundIsTheDescribedBound = property.exhaust(
 		kills: [
 			{
 				file: "packages/schema/src/index.ts",
-				original:
-					"): Typed<Text, V> & Within<B> => ({ ...textType(patterns, textBound(bytes, span), of), within: bytes })",
-				replacement:
-					"): Typed<Text, V> & Within<B> => ({ ...textType(patterns, textBound(1, span), of), within: bytes })",
+				original: "\t...textType(patterns, textBound(bytes, span), of),\n\twithin: bytes\n",
+				replacement: "\t...textType(patterns, textBound(1, span), of),\n\twithin: bytes\n",
 				why: "The description's bound is not the bound the type states."
 			}
 		]

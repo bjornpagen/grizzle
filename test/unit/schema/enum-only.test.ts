@@ -69,23 +69,21 @@ export const aNarrowedEnumerationIsSomeOfItsValues = property.exhaust(
 				)
 				const admin = Option.getOrElse(Arr.head(layer.relations), () => assert.fail("Admin"))
 				assert.ok(admin.definition.kind === "base", "Admin is a base relation")
-				if (admin.definition.kind === "base") {
-					assert.deepEqual(
-						Arr.map(admin.definition.attributes, (a) => a.type),
-						[
-							{ kind: "int8" },
-							{
-								kind: "enum",
-								name: "StaffRole",
-								only: {
-									kind: "some",
-									values: c === "admin alone" ? ["admin"] : ["editor", "viewer"]
-								}
+				assert.deepEqual(
+					Arr.map(admin.definition.attributes, (a) => a.type),
+					[
+						{ kind: "int8" },
+						{
+							kind: "enum",
+							name: "StaffRole",
+							only: {
+								kind: "some",
+								values: c === "admin alone" ? ["admin"] : ["editor", "viewer"]
 							}
-						],
-						"its role of the values kept: admin alone, or every value but admin in declared order"
-					)
-				}
+						}
+					],
+					"its role of the values kept: admin alone, or every value but admin in declared order"
+				)
 			}),
 		oracle: { kind: "specification", name: "Enumeration.only's JSDoc and desc.ts's EnumSubset" },
 		box: "an enumeration narrowed to one value, to every value but one, to none, and to a value of no value",

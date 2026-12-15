@@ -47,22 +47,18 @@ export const aTextOfTwoPatternsHoldsBoth = property.exhaust(
 				)
 				const tag = Option.getOrElse(Arr.head(layer.relations), () => assert.fail("Tag"))
 				assert.ok(tag.definition.kind === "base", "Tag is a base relation")
-				if (tag.definition.kind === "base") {
-					const type = Option.getOrElse(Arr.head(tag.definition.attributes), () =>
-						assert.fail("id")
-					).type
-					assert.ok(type.kind === "text", "id is a text")
-					if (type.kind === "text") {
-						assert.deepEqual(
-							{ patterns: Arr.map(type.patterns, (p) => p.source), bytes: type.bytes },
-							{
-								patterns: ["-v1$", "^tag-"],
-								bytes: c === "unbounded" ? { kind: "unbounded" } : { kind: "atMost", bytes: 16 }
-							},
-							"both patterns, a set in canonical order, and the bound"
-						)
-					}
-				}
+				const type = Option.getOrElse(Arr.head(tag.definition.attributes), () =>
+					assert.fail("id")
+				).type
+				assert.ok(type.kind === "text", "id is a text")
+				assert.deepEqual(
+					{ patterns: Arr.map(type.patterns, (p) => p.source), bytes: type.bytes },
+					{
+						patterns: ["-v1$", "^tag-"],
+						bytes: c === "unbounded" ? { kind: "unbounded" } : { kind: "atMost", bytes: 16 }
+					},
+					"both patterns, a set in canonical order, and the bound"
+				)
 			}),
 		oracle: { kind: "specification", name: "g.str's JSDoc and desc.ts's text Type" },
 		box: "a text of two patterns, unbounded and within 16 bytes",

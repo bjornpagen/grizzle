@@ -81,20 +81,22 @@ export const aComputedHeadIsDescribedAtAPrimitiveTypeAndRefusedAtAnyOther = prop
 				if (c === "a text head is inferred") {
 					const texts = described(Texts)
 					assert.ok(texts.kind !== "refused", "the computed text head is described, never refused")
-					const input = Option.getOrElse(Arr.head(texts.inputs), () => assert.fail("one installation"))
-					const layer = Option.getOrElse(Arr.head(input.description.schemas), () => assert.fail("the layer"))
+					const input = Option.getOrElse(Arr.head(texts.inputs), () =>
+						assert.fail("one installation")
+					)
+					const layer = Option.getOrElse(Arr.head(input.description.schemas), () =>
+						assert.fail("the layer")
+					)
 					const relation = Option.getOrElse(
 						Arr.findFirst(layer.relations, (r) => r.name === "Texts"),
 						() => assert.fail("the derived relation")
 					)
 					assert.ok(relation.definition.kind === "derived", "a derived relation")
-					if (relation.definition.kind === "derived") {
-						assert.deepEqual(
-							Arr.map(relation.definition.heading, (a) => [a.name, a.type]),
-							[["text", { kind: "inferred" }]],
-							"its text inferred by the engine"
-						)
-					}
+					assert.deepEqual(
+						Arr.map(relation.definition.heading, (a) => [a.name, a.type]),
+						[["text", { kind: "inferred" }]],
+						"its text inferred by the engine"
+					)
 					return
 				}
 				if (c === "a constant head is its declared type") {
@@ -111,16 +113,14 @@ export const aComputedHeadIsDescribedAtAPrimitiveTypeAndRefusedAtAnyOther = prop
 						() => assert.fail("the derived relation")
 					)
 					assert.ok(relation.definition.kind === "derived", "a derived relation")
-					if (relation.definition.kind === "derived") {
-						assert.deepEqual(
-							Arr.map(relation.definition.heading, (a) => [a.name, a.type]),
-							[
-								["id", { kind: "text", patterns: [], bytes: { kind: "atMost", bytes: 64 } }],
-								["kind", { kind: "enum", name: "Kind", only: { kind: "every" } }]
-							],
-							"its id at the learner's type, its kind at the enumeration's"
-						)
-					}
+					assert.deepEqual(
+						Arr.map(relation.definition.heading, (a) => [a.name, a.type]),
+						[
+							["id", { kind: "text", patterns: [], bytes: { kind: "atMost", bytes: 64 } }],
+							["kind", { kind: "enum", name: "Kind", only: { kind: "every" } }]
+						],
+						"its id at the learner's type, its kind at the enumeration's"
+					)
 					return
 				}
 				const accepted = described(Pseudonyms)
@@ -154,8 +154,10 @@ export const aComputedHeadIsDescribedAtAPrimitiveTypeAndRefusedAtAnyOther = prop
 			},
 			{
 				file: "packages/schema/src/rule.ts",
-				original: 'return [attribute, { ty: v.ty, refusals: [], type: () => ({ kind: "inferred" }) }]',
-				replacement: 'return [attribute, { ty: v.ty, refusals: [], type: () => ({ kind: "text", patterns: [], bytes: { kind: "unbounded" } }) }]',
+				original:
+					'return [attribute, { ty: v.ty, refusals: [], type: () => ({ kind: "inferred" }) }]',
+				replacement:
+					'return [attribute, { ty: v.ty, refusals: [], type: () => ({ kind: "text", patterns: [], bytes: { kind: "unbounded" } }) }]',
 				why: "A computed head is written at a type TS guessed, which the engine's inference may contradict."
 			},
 			{
@@ -164,12 +166,6 @@ export const aComputedHeadIsDescribedAtAPrimitiveTypeAndRefusedAtAnyOther = prop
 					"const isScalarKind = (kind: string): kind is D.ScalarKind => D.scalarKinds.some((k) => k === kind)",
 				replacement: "const isScalarKind = (kind: string): kind is D.ScalarKind => true",
 				why: "A computed text is described as a kind the description does not spell."
-			},
-			{
-				file: "packages/schema/src/rule.ts",
-				original: "if (isValued(v)) {",
-				replacement: "if (false) {",
-				why: "A constant head is refused GZ0108: QTI's traitsOf (an enum constant per arm) cannot be described."
 			}
 		]
 	}

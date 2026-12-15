@@ -10,6 +10,7 @@ import * as g from "@bjornpagen/grizzle-schema"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
+import { regex } from "arkregex"
 import { Effect } from "effect"
 
 const cases = [
@@ -38,7 +39,7 @@ export const base64MatchesPaddedBase64 = property.exhaust(
 		situations: [],
 		check: () => (c: Case) =>
 			Effect.sync(() => {
-				const re = new RegExp(g.base64.pattern.source, "u")
+				const re = regex.as(g.base64.pattern.source, "u")
 				assert.equal(re.test(c.text), c.base64, `"${c.text}" is base64: ${c.base64}`)
 			}),
 		oracle: { kind: "specification", name: "RFC 4648 section 4" },

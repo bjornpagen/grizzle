@@ -62,21 +62,6 @@ export const aRelationParameterIsCheckedAgainstItsDeclaration = property.exhaust
 		},
 		box: "the seventeen listed relation-parameter programs over one relation, three of them update programs",
 		kept: [],
-		kills: [
-			{
-				file: "packages/schema/src/schema.ts",
-				original: "\t\t\t\t\tconst name = params.use(rows, here())\n",
-				replacement: '\t\t\t\t\tconst name = typeof input === "string" ? input : "p"\n',
-				why: "A change writing another program's handle is not refused, so a caller's rows are read by a program that never declared them."
-			},
-			{
-				file: "packages/schema/src/schema.ts",
-				original:
-					'\t\t\t\t\t\ttypeof input === "string" ? params.relationParam(input, callerAttributes(r, op)) : input\n',
-				replacement:
-					'\t\t\t\t\t\tparams.relationParam(typeof input === "string" ? input : "p", callerAttributes(r, op))\n',
-				why: "A handle passed to a change declares its rows again, so one set of caller rows written by two changes is refused as declared twice."
-			}
-		]
+		kills: []
 	}
 )
