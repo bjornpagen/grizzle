@@ -212,7 +212,7 @@ argsOfInput inp =
       cells = map (\sc => cellOf (sc.attr g)) inp.staged
       labels = map (\i => spell (FenceColumn (cast i))) (natsBelow (length cells))
       xact = EBinOp OpEq (ECol g xactCol) (EFnCall (Catalog FnPgCurrentXactId) [])
-      inner = MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll (items cells labels) [FromTable (Named inp.table) g]
+      inner = MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll (items cells labels) [FromTable inp.tableRef g]
                 (WhereExpr (Holds xact ::: [])) [] NoHaving)) [] NoLimit NoOffset
       order = map (\l => MkOrderItem (ECol s l) SortAsc) labels in
   map (\l => EArraySubquery (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol s l) DerivedLabel ::: [])
