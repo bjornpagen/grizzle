@@ -167,38 +167,17 @@ principalRead s = concatMap one (declarations (envOf s) KPrincipal)
 attrNames : (s : CheckedSchema) -> Decl (envOf s) KRelation -> List String
 attrNames s d = map (\f => case attributeName f of { Authored u => userNameText u; _ => "" }) (attributes (heading (envOf s) d))
 
-mutual
-  -- Each table leaf's keys, by its node.
-  leafKeys : OpShape -> List (NodeId, NonEmpty (NonEmpty Col))
-  leafKeys (Leaf n (Table _ ks) _ _) = [(n, ks)]
-  leafKeys (Leaf _ Constant _ _) = []
-  leafKeys (Join _ _ inputs) = leafKeysList inputs
-  leafKeys (Union _ arms) = leafKeysList arms
-  leafKeys (Semi _ _ l r) = leafKeys l ++ leafKeys r
-  leafKeys (Anti _ _ l r) = leafKeys l ++ leafKeys r
-  leafKeys (Distinct _ _ input) = leafKeys input
-  leafKeys (Aggregate _ _ _ input) = leafKeys input
-  leafKeys (TopK _ _ _ input) = leafKeys input
-  leafKeys (Recursive _ _ body) = leafKeys body
-  leafKeys (Bind _ bound body) = leafKeys bound ++ leafKeys body
-  leafKeys (Use _ _ _) = []
-  leafKeys (Inline _ _ _ definition) = leafKeys definition
-
-  leafKeysList : List OpShape -> List (NodeId, NonEmpty (NonEmpty Col))
-  leafKeysList [] = []
-  leafKeysList (s :: ss) = leafKeys s ++ leafKeysList ss
-
 -- Whether a read seeks the relation where its unfolded definition cannot: it is ordered (a page, an order, a take or
--- a nearest walks the relation in its order, which no source's index holds), or it pins attributes that, in some arm
--- of the definition, lead no key of the relation they come from (lineage), so unfolded it would read that arm's
--- sources whole.
+-- a nearest walks the relation in its order, which no source's index holds), or it pins attributes none of which, in
+-- some arm of the definition, is a column of a relation that arm reads (lineage: a pinned column of a source is a seek
+-- of it, by an index the index plan demands of it), so unfolded that arm would read its sources whole.
 seeks : List String -> Shaped -> RuleRead -> Bool
 seeks names sh rd = orB rd.ordered (case rd.pins of
   [] => False
   pins => not (all (servedIn pins) (map fst (numbered arms))))
   where
-    keys : List (NodeId, NonEmpty (NonEmpty Col))
-    keys = leafKeys sh.shape
+    tables : List NodeId
+    tables = map (.nid) (tableLeaves sh.shape)
     arms : List ColRef
     arms = case sh.outputs of { ((_, refs) :: _) => refs; [] => [] }
     sourceIn : Nat -> String -> List ColRef
@@ -207,10 +186,10 @@ seeks names sh rd = orB rd.ordered (case rd.pins of
         Found refs => take 1 (drop arm refs)
         Missing => []
       Missing => []
-    leads : ColRef -> Bool
-    leads ref = any (\(n, ks) => andB (n == ref.node) (any (\(MkNonEmpty c _) => c == ref.col) (neToList ks))) keys
+    onTable : ColRef -> Bool
+    onTable ref = elem ref.node tables
     servedIn : List String -> Nat -> Bool
-    servedIn ps arm = any leads (concatMap (sourceIn arm) ps)
+    servedIn ps arm = any onTable (concatMap (sourceIn arm) ps)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Write programs' effects, read off their changes
@@ -289,6 +268,12 @@ storageInput s adm rowFit shaped =
           benefits = nub (map fst (filter (\(_, rd) => seeks names sh rd) rs)) in
       MkDerivedInput q (declAt (envOf s) d.decl) sh.shape sh.outputs (keyPositions s d.decl) (rowFit q) readers ItsOwn
                      (\_ => map ReaderSeeks benefits)
+
+||| The plan in which no derived relation is stored, every one read through its definition: what the decision reads the
+||| definitions under (a definition's shape names the derived relations it reads; the decision resolves each).
+export
+nothingStored : StoragePlan
+nothingStored = MkStoragePlan [] []
 
 ||| A checked constraint no write can check within the bound, refused at its node.
 refusalOf : CheckRefusal -> Refusal

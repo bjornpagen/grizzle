@@ -252,10 +252,10 @@ positioningOf s r = case concatMap one (neToList (columns s r)) of
 ||| One relation from its slot: a base relation's write mode, position and tuple checks (each typed once by the
 ||| check), or a derived relation's body built over its heading. A tuple constraint over a derived relation is
 ||| refused by the check, so a derived relation carries none here.
-buildRelation : (s : CheckedSchema) -> NameTable (envOf s) -> Decl (envOf s) KRelation -> Outcome (List (RelationIR s))
-buildRelation s nt r = case definition s r of
+buildRelation : (s : CheckedSchema) -> NameTable (envOf s) -> ProgramQueries -> Decl (envOf s) KRelation -> Outcome (List (RelationIR s))
+buildRelation s nt qs r = case definition s r of
   DerivedBody d =>
-    let env = declEnv s nt (DerivedRule NotRecursive) (declName (envOf s) r).schema (declAt (envOf s) r) in
+    let env = declEnv s nt (DerivedRule NotRecursive qs) (declName (envOf s) r).schema (declAt (envOf s) r) in
     andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared (declName (envOf s) r) (heading (envOf s) r)) d.body) (\sh =>
       andThen (flatRel sh) (\o => case atHeading (heading (envOf s) r) o of
         Found rel => Done [MkRelationIR r (Intensional rel) []]
@@ -436,11 +436,12 @@ servingOf s = foldl add emptyMap (concatMap one (declarations (envOf s) KPrincip
     add m (k, v) = insertWithMap (++) k [v] m
 
 ||| Every relation of a checked schema in logical IR, its derived relations' bodies resolved through the admission's name
-||| table: built before any program is checked (a definition reads no program), so the storage plan is decided over
-||| them first.
+||| table, a named query each reads as an atom unfolded as a program's rule unfolds it, a derived relation the plan stores
+||| read as its table: built before any program is checked (a definition reads no program), first under `nothingStored`
+||| for the decision, then under the decided plan.
 export
-buildRelations : (s : CheckedSchema) -> Admission s -> Outcome (List (RelationIR s))
-buildRelations s adm = mapOutcome concat (gatherAll (buildRelation s (admissionNames adm)) (declarations (envOf s) KRelation))
+buildRelations : (s : CheckedSchema) -> Admission s -> StoragePlan -> Outcome (List (RelationIR s))
+buildRelations s adm sp = mapOutcome concat (gatherAll (buildRelation s (admissionNames adm) (programQueries s adm sp)) (declarations (envOf s) KRelation))
 
 ||| The derived relations' definitions, as the storage decision reads them.
 export

@@ -57,14 +57,16 @@ rowFitOf pg d q =
     _ => RowTooWide
 
 ||| A checked schema's relations in logical IR and its one storage plan (Analysis.Storage), decided before any program is
-||| checked: each derived definition built first (it reads no program), then the decision over them and the programs'
-||| descriptions.
+||| checked: each derived definition built first, reading every derived relation through its definition (it reads no
+||| program), then the decision over them and the programs' descriptions, then the relations again, each definition
+||| reading a stored relation as its table.
 export
 planStorage : (0 pg : Pg19Assumed) -> SemanticDesc -> (s : CheckedSchema) -> Admission s
            -> Outcome (List (RelationIR s), StoragePlan)
 planStorage pg d s adm =
-  andThen (buildRelations s adm) (\rels =>
-    mapOutcome (\sp => (rels, sp)) (decideStorage s adm (rowFitOf pg d) (derivedDefinitions rels)))
+  andThen (buildRelations s adm nothingStored) (\unstored =>
+  andThen (decideStorage s adm (rowFitOf pg d) (derivedDefinitions unstored)) (\sp =>
+    mapOutcome (\rels => (rels, sp)) (buildRelations s adm sp)))
 
 ||| Every refusal of the installation, or the installation checked, given its history. Policies, programs and the
 ||| codebook carried from the history are decided side by side, so no refusal of one hides another's; bindings and
