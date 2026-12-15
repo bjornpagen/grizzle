@@ -124,7 +124,7 @@ END $$ SECURITY DEFINER SET search_path = pg_catalog;
 ALTER FUNCTION "__grizzle_qti".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq("__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]) OWNER TO w_qti_author;
 
 CREATE FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()
-RETURNS TABLE (l_document int4, l_pass int4, l_sqlstate text, l_constraint text, l_detail text) LANGUAGE plpgsql AS $$
+RETURNS TABLE (l_document int4, l_pass int4, l_sqlstate text, l_schema text, l_domain text, l_constraint text, l_detail text) LANGUAGE plpgsql AS $$
 DECLARE
 	doc int4;
 BEGIN
@@ -139,7 +139,15 @@ BEGIN
 		EXCEPTION WHEN unique_violation OR check_violation THEN
 			l_document := doc;
 			l_pass := 1;
-			GET STACKED DIAGNOSTICS l_sqlstate = RETURNED_SQLSTATE, l_constraint = CONSTRAINT_NAME, l_detail = PG_EXCEPTION_DETAIL;
+			GET STACKED DIAGNOSTICS
+				l_sqlstate = RETURNED_SQLSTATE,
+				l_schema = SCHEMA_NAME,
+				l_domain = PG_DATATYPE_NAME,
+				l_constraint = CONSTRAINT_NAME,
+				l_detail = PG_EXCEPTION_DETAIL;
+			IF l_domain = '' THEN
+				l_schema := '';
+			END IF;
 			RETURN NEXT;
 		END;
 	END LOOP;

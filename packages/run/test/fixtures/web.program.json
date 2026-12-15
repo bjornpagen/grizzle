@@ -205,6 +205,8 @@
 							{ "name": "l_document", "type": "int4" },
 							{ "name": "l_pass", "type": "int4" },
 							{ "name": "l_sqlstate", "type": "text" },
+							{ "name": "l_schema", "type": "text" },
+							{ "name": "l_domain", "type": "text" },
 							{ "name": "l_constraint", "type": "text" },
 							{ "name": "l_detail", "type": "text" }
 						],

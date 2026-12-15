@@ -1405,7 +1405,7 @@ const statementsAs = <I, O, L extends string, R extends string>(
 /** Runs a read as `who`. */
 export const read = <I, O, L extends string, R extends string, P extends L>(
 	program: Read<I, O, L, R> | RoleRead<I, O, L, R>,
-	input: I,
+	input: NoInfer<I>,
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<O, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
@@ -1482,7 +1482,7 @@ export const admittedAll = <P extends string, R extends string>(
  */
 export const readAtSnapshot = <I, O, L extends string, R extends string, P extends L>(
 	program: Read<I, O, L, R>,
-	input: I,
+	input: NoInfer<I>,
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<
 	{ readonly out: O; readonly snapshot: string },
@@ -1521,7 +1521,7 @@ export const readMeasured = <I, O, L extends string, R extends string>(
  */
 export const snapshot = <I, O, L extends string, R extends string, P extends L>(
 	program: Snapshot<I, O, L, R>,
-	input: I,
+	input: NoInfer<I>,
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<O, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
@@ -1601,7 +1601,7 @@ export const page = <
 	P extends L
 >(
 	program: Page<I, Row, F, L, R>,
-	call: PageRequest<I, F>,
+	call: PageRequest<NoInfer<I>, F>,
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<PageOf<Row>, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
@@ -1930,8 +1930,8 @@ export const load = <
 	P extends L
 >(
 	program: Load<S, D, A, Ks, L, R>,
-	params: S,
-	documents: ReadonlyArray<D>,
+	params: NoInfer<S>,
+	documents: ReadonlyArray<NoInfer<D>>,
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<LoadOutcome<Ks, A>, WriteError<Ks>, CopyDb<P> | Deadline> =>
 	Effect.gen(function* () {
