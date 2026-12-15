@@ -69,6 +69,7 @@ import Grizzle.Analysis.SummaryGraph
 import Grizzle.Lower.Locks
 import Grizzle.Lower.Founding
 import Grizzle.Lower.Login
+import Grizzle.Lower.LoadApply
 import Grizzle.Check.Access
 import Grizzle.Check.Installation
 import Grizzle.Sql.PlPgSql
@@ -502,12 +503,6 @@ readSent (p :: ps) = case sentOrFilled p of
 byPlan : (a : Advice) -> (0 by : PlanAdvised b a) -> Advised (installationEvidence rp) b
 byPlan a by = Planned a by
 
--- A statement the compiler writes over no relation (a gate call of the internals schema): no plan has a choice to
--- make, decided over its body, so it runs under no advice; one naming a relation is the lowering's own error.
-noRelation : (b : SqlBody ar) -> Outcome (Advised (installationEvidence rp) b)
-noRelation b with (relationsNamed b) proof none
-  _ | [] = Done (Internal none)
-  _ | (_ :: _) = ice (Unproduced ShapeNotProjecting WholeInstallation)
 
 ||| One statement of a read prepared over its program's input members `ms` (a read's, a page's or a snapshot body's):
 ||| its parameters' SQL types, each bound as its input member or its own parameter, its advice the plan's, its text

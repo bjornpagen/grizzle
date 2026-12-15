@@ -185,6 +185,14 @@ record SplitFill (0 ev : Evidence) (ar : Nat) where
   0 plain : isPlainRead query = True
   into : List1 (Fin ar)
 
+||| How a loop leaves: `EXIT WHEN test`, its test over the function's own variables and literals, naming no relation
+||| (by its form, the walk's), so it plans nothing and runs under no advice.
+public export
+record LoopExit (ar : Nat) where
+  constructor MkLoopExit
+  test : SqlExpr ar NotNull
+  0 none : (wExpr test).relations = []
+
 ||| A body statement after the lock statement (a write, a maintenance statement, a capture).
 public export
 data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
@@ -210,6 +218,10 @@ data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
   ||| A split read's fill run as a statement after the lock statement (where the plan's lock point is the first
   ||| statement), before every statement reading its locals.
   PlFill : SplitFill ev ar -> PlStmt ev ar
+  ||| A loop to a fixpoint (a load's passes): `LOOP <head> EXIT WHEN <exit>; <tail> END LOOP`, the head's statements,
+  ||| then the exit's test, then the tail's, again until the test holds. What ends it is its statements' (a load's pass
+  ||| decides at least one document while any is left, Lower.LoadLaws), so the loop holds no count of its own.
+  PlLoop : (head : List1 (PlStmt ev ar)) -> (exit : LoopExit ar) -> (tail : List (PlStmt ev ar)) -> PlStmt ev ar
 
 ||| The lock statement every write and apply function has, with its erased proof. `ev.locks` is fixed by the pipeline
 ||| to the installation's lock order (Analysis.Robust's InstallationLocks), indexed by the function's own path, so a
@@ -233,6 +245,13 @@ record LockStatement (0 ev : Evidence) (path : DeclPath) where
   advice : Advice
   0 ordered : ev.locks path keys advice
 
+||| A column a function returns as a table: its name and type.
+public export
+record ResultColumn where
+  constructor MkResultColumn
+  name : SqlIdent
+  type : SqlType
+
 ||| What a function answers. Its RETURNS clause is derived from this, so the two cannot disagree.
 public export
 data PlResult : (0 ev : Evidence) -> (ar : Nat) -> Type where
@@ -240,8 +259,9 @@ data PlResult : (0 ev : Evidence) -> (ar : Nat) -> Type where
   ||| `RETURN ROW(vars…, pg_current_xact_id())::type`: the read-back and the commit mark, one NOT NULL composite.
   ReturnsRow : List SqlIdent -> (type : QualIdent) -> PlResult ev ar
   ReturnsValue : SqlExpr ar NotNull -> SqlType -> PlResult ev ar
-  ||| `RETURN QUERY`, a SETOF the composite type.
-  ReturnsQuery : (q : SelectStmt ar) -> Advised ev (BodySelect q) -> (type : QualIdent) -> PlResult ev ar
+  ||| `RETURN QUERY q; RETURN;`: a function RETURNS TABLE of `columns`, the query's select list in their order. The columns are
+  ||| the function's OUT parameters, so no body statement names a column or a variable by one of their names unqualified.
+  ReturnsTable : (columns : List1 ResultColumn) -> (q : SelectStmt ar) -> Advised ev (BodySelect q) -> PlResult ev ar
 
 ||| A relation parameter's attribute arrays, in heading order. They are read together by a many-argument unnest, which
 ||| pads a shorter array with NULLs, and the function is callable directly by its read role, so the body checks
@@ -310,7 +330,7 @@ data BodyParam : (args : Nat) -> Type where
 
 ||| What a function's RETURNS clause states, derived from its body's result so the two cannot disagree.
 public export
-data FnReturns = ReturnsVoid | Returns SqlType | ReturnsSetOf QualIdent
+data FnReturns = ReturnsVoid | Returns SqlType | ReturnsTableOf (List1 ResultColumn)
 
 export
 fnReturns : FnBody ev dp ar -> FnReturns
@@ -318,7 +338,7 @@ fnReturns b = case result b of
   ReturnsNothing => ReturnsVoid
   ReturnsRow _ t => Returns (TyNamed t)
   ReturnsValue _ t => Returns t
-  ReturnsQuery _ _ t => ReturnsSetOf t
+  ReturnsTable cs _ _ => ReturnsTableOf cs
 
 ||| A generated function: its kind, the program's path (its lock proof is that program's), its content-addressed name
 ||| in the internals schema, its parameters (the call's
@@ -368,20 +388,26 @@ carryNative c (MkNativeRefusal cond k key probe adv) = MkNativeRefusal cond k ke
 carryFill : (0 c : Carry a b) -> SplitFill a ar -> SplitFill b ar
 carryFill c (MkSplitFill q adv plain into) = MkSplitFill q (carryAdvised c adv) plain into
 
-carryStmt : (0 c : Carry a b) -> PlStmt a ar -> PlStmt b ar
-carryStmt c (PlRun q adv cap) = PlRun q (carryAdvised c adv) cap
-carryStmt c (PlUpdateOldNew u adv m o p n) = PlUpdateOldNew u (carryAdvised c adv) m o p n
-carryStmt _ (PlAssign v e) = PlAssign v e
-carryStmt c (PlNative q adv cap rs) = PlNative q (carryAdvised c adv) cap (map (carryNative c) rs)
-carryStmt c (PlCheck k) = PlCheck (carryCheck c k)
-carryStmt c (PlKeyed q adv r ks k) = PlKeyed q (carryAdvised c adv) r ks k
-carryStmt c (PlFill fill) = PlFill (carryFill c fill)
+mutual
+  carryStmt : (0 c : Carry a b) -> PlStmt a ar -> PlStmt b ar
+  carryStmt c (PlRun q adv cap) = PlRun q (carryAdvised c adv) cap
+  carryStmt c (PlUpdateOldNew u adv m o p n) = PlUpdateOldNew u (carryAdvised c adv) m o p n
+  carryStmt _ (PlAssign v e) = PlAssign v e
+  carryStmt c (PlNative q adv cap rs) = PlNative q (carryAdvised c adv) cap (map (carryNative c) rs)
+  carryStmt c (PlCheck k) = PlCheck (carryCheck c k)
+  carryStmt c (PlKeyed q adv r ks k) = PlKeyed q (carryAdvised c adv) r ks k
+  carryStmt c (PlFill fill) = PlFill (carryFill c fill)
+  carryStmt c (PlLoop (h ::: hs) x t) = PlLoop (carryStmt c h ::: carryStmts c hs) x (carryStmts c t)
+
+  carryStmts : (0 c : Carry a b) -> List (PlStmt a ar) -> List (PlStmt b ar)
+  carryStmts _ [] = []
+  carryStmts c (s :: ss) = carryStmt c s :: carryStmts c ss
 
 carryResult : (0 c : Carry a b) -> PlResult a ar -> PlResult b ar
 carryResult _ ReturnsNothing = ReturnsNothing
 carryResult _ (ReturnsRow vs t) = ReturnsRow vs t
 carryResult _ (ReturnsValue e t) = ReturnsValue e t
-carryResult c (ReturnsQuery q adv t) = ReturnsQuery q (carryAdvised c adv) t
+carryResult c (ReturnsTable cs q adv) = ReturnsTable cs q (carryAdvised c adv)
 
 ||| A function spec carried to another evidence (Carry): every statement, check, fill, result and its lock statement
 ||| as they are, each proof carried.
@@ -389,7 +415,7 @@ export
 carrySpec : (0 c : Carry a b) -> FnSpec a -> FnSpec b
 carrySpec c (MkFnSpec k p n ps fit binds (MkFnBody d g gs pg be (MkLockStatement ks res adv o) ss cs r)) =
   MkFnSpec k p n ps fit binds
-    (MkFnBody d g gs pg (map (carryFill c) be) (MkLockStatement ks res adv (c.locks o)) (map (carryStmt c) ss) (map (carryCheck c) cs)
+    (MkFnBody d g gs pg (map (carryFill c) be) (MkLockStatement ks res adv (c.locks o)) (carryStmts c ss) (map (carryCheck c) cs)
        (carryResult c r))
 
 -- Installation functions ------------------------------------------------------------------------------------------

@@ -1649,6 +1649,16 @@ fillLines pr f =
          <~> kw KInto <~> commaSep vs
          <~> kw KFrom <~> parens (bodyWith pr (core l)) <~> kw KAs <~> local LocalC <+> parens (commaSep vs) <+> semi)
 
+-- Whether any statement, inside a loop too, is of a kind (natively checked, by key): its body declares that kind's locals.
+mutual
+  anyStmt : (PlStmt ev ar -> Bool) -> List (PlStmt ev ar) -> Bool
+  anyStmt _ [] = False
+  anyStmt p (s :: ss) = anyIn p s || anyStmt p ss
+
+  anyIn : (PlStmt ev ar -> Bool) -> PlStmt ev ar -> Bool
+  anyIn p s@(PlLoop (h ::: hs) _ t) = p s || anyIn p h || anyStmt p hs || anyStmt p t
+  anyIn p s = p s
+
 isNative : PlStmt ev ar -> Bool
 isNative (PlNative _ _ _ _) = True
 isNative _ = False
@@ -1687,19 +1697,28 @@ nativeLines pr run (r ::: rs) =
     arm k (MkNativeRefusal cond c ks v a) =
       deeper (line (kw k <~> assign (local LocalConstraint) (esc (EscIdent c)) <~> kw KThen))
         ++ deeper (deeper (keysInto pr ks v (adviceOf a) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
-stmtLines : (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
-stmtLines pr (PlRun s a c) = adviceLine (adviceOf a) ++ runLines pr s c
-stmtLines pr (PlUpdateOldNew u a m o p n) =
-  let l = lift (BodyUpdate u)
-      col = \x => kw KArray <+> parens (kw KSelect <~> local LocalC <+> pu PDot <+> ident x <~> kw KFrom <~> local LocalC) in
-  adviceLine (adviceOf a)
-    ++ line (withLifted pr l [asC pr l] <+> kw KSelect <~> commaSep [ident m <~> op OpConcat <~> col o, ident p <~> op OpConcat <~> col n]
-      <~> kw KInto <~> commaSep [ident m, ident p] <+> semi)
-stmtLines pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
-stmtLines pr (PlNative s a c rs) = nativeLines pr (adviceLine (adviceOf a) ++ runLines pr s c) rs
-stmtLines pr (PlCheck c) = checkLines pr c
-stmtLines pr (PlKeyed b a r ks c) = adviceLine (adviceOf a) ++ keyedLines pr b r ks c
-stmtLines pr (PlFill f) = fillLines pr f
+mutual
+  stmtLines : (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
+  stmtLines pr (PlRun s a c) = adviceLine (adviceOf a) ++ runLines pr s c
+  stmtLines pr (PlUpdateOldNew u a m o p n) =
+    let l = lift (BodyUpdate u)
+        col = \x => kw KArray <+> parens (kw KSelect <~> local LocalC <+> pu PDot <+> ident x <~> kw KFrom <~> local LocalC) in
+    adviceLine (adviceOf a)
+      ++ line (withLifted pr l [asC pr l] <+> kw KSelect <~> commaSep [ident m <~> op OpConcat <~> col o, ident p <~> op OpConcat <~> col n]
+        <~> kw KInto <~> commaSep [ident m, ident p] <+> semi)
+  stmtLines pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
+  stmtLines pr (PlNative s a c rs) = nativeLines pr (adviceLine (adviceOf a) ++ runLines pr s c) rs
+  stmtLines pr (PlCheck c) = checkLines pr c
+  stmtLines pr (PlKeyed b a r ks c) = adviceLine (adviceOf a) ++ keyedLines pr b r ks c
+  stmtLines pr (PlFill f) = fillLines pr f
+  stmtLines pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
+    line (kw KLoop)
+      ++ deeper (stmtLines pr h ++ stmtsLines pr hs ++ line (kws [KExit, KWhen] <~> exprSql pr x <+> semi) ++ stmtsLines pr t)
+      ++ line (kws [KEnd, KLoop] <+> semi)
+
+  stmtsLines : (pr : Fin ar -> (Sql, SqlPrec)) -> List (PlStmt ev ar) -> List Line
+  stmtsLines _ [] = []
+  stmtsLines pr (s :: ss) = stmtLines pr s ++ stmtsLines pr ss
 
 modeFlag : AdvisoryMode -> Sql
 modeFlag LockExclusive = kw KTrue
@@ -1752,7 +1771,7 @@ resultLines _ (ReturnsRow vs t) =
   line (kw KReturn <~> castTo (kw KRow <+> parens (commaSep (map ident vs ++ [catalogFn FnPgCurrentXactId <+> parens neutral])))
     (TyNamed t) <+> semi)
 resultLines pr (ReturnsValue e _) = line (kw KReturn <~> exprSql pr e <+> semi)
-resultLines pr (ReturnsQuery q a _) =
+resultLines pr (ReturnsTable _ q a) =
   adviceLine (adviceOf a) ++ line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi) ++ line (kw KReturn <+> semi)
 
 -- One relation parameter's arrays checked: dimensions first (array_position refuses a multidimensional array with its
@@ -1845,9 +1864,9 @@ fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
       ++ line (local LocalLock <~> kw KRecord <+> semi) ++ line (local LocalDiscard <~> kw KBigint <+> semi)
-      ++ (if any isNative ss then line (local LocalConstraint <~> builtin TText <+> semi) else [])
+      ++ (if anyStmt isNative ss then line (local LocalConstraint <~> builtin TText <+> semi) else [])
       ++ (if any eachSource pgs then line (local LocalX <~> builtin TText <+> semi) else [])
-      ++ (if any isKeyed ss then line (local LocalTwice <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi) else [])
+      ++ (if anyStmt isKeyed ss then line (local LocalTwice <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi) else [])
       ++ concatMap declLines ds ++ localDecls binds)
     <+> kw KBegin <+> nl
     <+> block (line (kw KPerform <~> kw KSetConfig
@@ -1863,7 +1882,7 @@ fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
       ++ concatMap patternLines pgs
       ++ concatMap (fillLines pr) rs
       ++ lockLines lk
-      ++ concatMap (stmtLines pr) ss
+      ++ stmtsLines pr ss
       ++ concatMap (checkLines pr) cs
       ++ resultLines pr res)
     <+> kw KEnd

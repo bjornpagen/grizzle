@@ -333,7 +333,7 @@ resultWords (ResultTable fs) = kws [KReturns, KTable] <~> parens (commaSep (map 
 returnsWords : FnReturns -> Sql
 returnsWords ReturnsVoid      = kws [KReturns, KVoid]
 returnsWords (Returns t)      = kw KReturns <~> sqlType t
-returnsWords (ReturnsSetOf q) = kws [KReturns, KSetof] <~> qual q
+returnsWords (ReturnsTableOf cs) = kws [KReturns, KTable] <~> parens (commaSep (map (\c => ident c.name <~> sqlType c.type) (forget cs)))
 
 export
 signature : QualIdent -> List FnParam -> Sql

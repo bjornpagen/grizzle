@@ -114,7 +114,7 @@ resultRefs (ResultTable fs) acc = fieldsRefs (neToList fs) acc
 returnsRefs : FnReturns -> Acc
 returnsRefs ReturnsVoid      acc = acc
 returnsRefs (Returns t)      acc = typeRefs t acc
-returnsRefs (ReturnsSetOf q) acc = OnObject (typeRelKey q) :: acc
+returnsRefs (ReturnsTableOf cs) acc = foldr typeRefs acc (map (.type) (forget cs))
 
 -- A SQL body is analyzed at CREATE FUNCTION (check_function_bodies), so its references are dependencies. A declared
 -- body is its author's text, which grizzle does not parse: functions come after every type, relation and index by

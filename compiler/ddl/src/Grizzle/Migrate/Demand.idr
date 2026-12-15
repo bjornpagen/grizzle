@@ -322,7 +322,7 @@ resultTypes (ResultTable fs) = map (.type) (neToList fs)
 returnsTypes : FnReturns -> List SqlType
 returnsTypes ReturnsVoid = []
 returnsTypes (Returns t) = [t]
-returnsTypes (ReturnsSetOf q) = [TyNamed q]
+returnsTypes (ReturnsTableOf cs) = map (.type) (forget cs)
 
 isPlPgSql : FnSource n -> Bool
 isPlPgSql (SqlSource _ _) = False

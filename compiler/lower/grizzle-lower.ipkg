@@ -25,5 +25,6 @@ modules = Grizzle.Emit.Codecs
         , Grizzle.Lower.Prepared
         , Grizzle.Lower.LoadLaws
         , Grizzle.Lower.LoadStage
+        , Grizzle.Lower.LoadApply
         , Grizzle.Lower.Login
         , Grizzle.Emit.LoginData

@@ -220,7 +220,7 @@ data Setting
   | ServerVersionNum | MaxLocksPerTransaction | MaxConnections | AutovacuumWorkerSlots | MaxWorkerProcesses
   | MaxWalSenders | MaxPreparedTransactions | Jit | Geqo | GeqoThreshold | JoinCollapseLimit | FromCollapseLimit | StashName
   | TransactionIsolation | TimeZone | DateStyle | IntervalStyle | ExtraFloatDigits | DefaultTransactionReadOnly
-  | TransactionReadOnly
+  | TransactionReadOnly | LoadPasses
 
 export
 settingName : Setting -> String
@@ -255,6 +255,8 @@ settingName IntervalStyle = "IntervalStyle"
 settingName ExtraFloatDigits = "extra_float_digits"
 settingName DefaultTransactionReadOnly = "default_transaction_read_only"
 settingName TransactionReadOnly = "transaction_read_only"
+-- a load's pass count, set by its apply function for its transaction (Lower.LoadApply)
+settingName LoadPasses = "grizzle_l.passes"
 
 ||| The settings a statement may assign (`set_config(…, true)`, `SET LOCAL`). The rest are read only.
 public export
@@ -266,6 +268,7 @@ data Assignable : Setting -> Type where
   AssignClaimsWrite : Assignable ClaimsWrite
   AssignPlanAdvice : Assignable PlanAdvice
   AssignAlwaysStoreAdviceDetails : Assignable AlwaysStoreAdviceDetails
+  AssignLoadPasses : Assignable LoadPasses
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Literals: constants of the statement's own shape (a setting's name, a CHECK's pattern, the verifier's typed
