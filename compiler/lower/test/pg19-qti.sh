@@ -2315,5 +2315,40 @@ if required "$g/dl.ddl.sql"; then
 	derived_refused "a score orphaning a cite" "$out" Cited_in_Listed '{"(rob,c,s1)"}'
 	[ "$(run "$d" -c "SELECT string_agg(\"path\", ',' ORDER BY \"path\") FROM \"dl\".\"Score\"")" = "b,z" ] \
 		|| { echo "pg19-qti: a refused score left rows behind" >&2; exit 1; }
+	# Keyed locks (ParentKeying, the check's key at the paired values, for the table child Claim and the derived child
+	# Cited alike): session X scores doc d1 and holds its transaction open. Meanwhile a call claiming and citing doc d2
+	# commits under a 5 s lock_timeout, never waiting on X; a claim and a cite of d1 each wait on X's key lock (refused
+	# 55P03 under a 1 s lock_timeout). No relation lock serializes writes at disjoint values.
+	run "$d" -c "INSERT INTO \"dl\".\"Doc\" VALUES ('d1', 's1'), ('d2', 's1')"
+	claims=$(grep "PREPARE $(jq -r '.addClaims[0]' "$g/dl.programs.json")(" "$g/dl.statements.sql")
+	cites=$(grep "PREPARE $(jq -r '.addCites[0]' "$g/dl.programs.json")(" "$g/dl.statements.sql")
+	sname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$scores"); cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$claims")
+	tname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$cites")
+	as_writer="LOAD 'pg_plan_advice'; SET ROLE \"l__dl__writer_app\"; SET ROLE \"r__dl__writer\"; SET grizzle_r.claims = '{}';"
+	race=$(mktemp -d)
+	coproc X { psql -X -q -A -t -d "$d" -v VERBOSITY=verbose >"$race/X" 2>&1; }
+	echo "BEGIN; $as_writer $scores; EXECUTE $sname($(rows_of '{"d1"}' '{"s1"}')); SELECT 'X holds';" >&"${X[1]}"
+	for _ in $(seq 100); do grep -q "X holds" "$race/X" && break; sleep 0.1; done
+	if ! grep -q "X holds" "$race/X"; then
+		echo '\q' >&"${X[1]}"; wait
+		printf 'pg19-qti: session X did not reach its end:\n%s\n' "$(cat "$race/X")" >&2; exit 1
+	fi
+	writer() { # writer <lock_timeout> <psql args>...: one transaction as the writer
+		local t=$1; shift
+		timeout 20 psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "SET lock_timeout = '$t'" -c "BEGIN" \
+			-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__dl__writer_app"' -c 'SET ROLE "r__dl__writer"' -c "SET grizzle_r.claims = '{}'" "$@" 2>&1
+	}
+	other=$(writer 5s -c "$claims" -c "EXECUTE $cname($(rows_of '{"bob"}' '{"d2"}' '{"s1"}'))" -c "$cites" \
+		-c "EXECUTE $tname($(rows_of '{"rob"}' '{"d2"}' '{"s1"}'))" -c "COMMIT" -c "SELECT 'Y done'") || true
+	claimed=$(writer 1s -c "$claims" -c "EXECUTE $cname($(rows_of '{"bob"}' '{"d1"}' '{"s1"}'))") || true
+	cited=$(writer 1s -c "$cites" -c "EXECUTE $tname($(rows_of '{"rob"}' '{"d1"}' '{"s1"}'))") || true
+	echo "COMMIT;" >&"${X[1]}"; echo '\q' >&"${X[1]}"
+	wait
+	rm -rf "$race"
+	grep -q "Y done" <<<"$other" || { printf 'pg19-qti: a claim and a cite of another doc waited on a held score, or failed:\n%s\n' "$other" >&2; exit 1; }
+	for o in "$claimed" "$cited"; do
+		grep -q "55P03" <<<"$o" || { printf 'pg19-qti: a claim or cite of the held score'"'"'s doc did not wait on its key lock:\n%s\n' "$o" >&2; exit 1; }
+	done
+	echo "pg19-qti: a derived parent's leavers lock its key at the scored docs alone: writes at other docs commit beside them, writes at the same doc wait"
 	echo "pg19-qti: a derived parent's leavers' children are probed by key from the write's rows: a pinned doc's claim stays, orphaning scores are refused"
 fi
