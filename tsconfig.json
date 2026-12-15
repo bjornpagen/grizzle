@@ -263,6 +263,7 @@
 		"test",
 		"packages/cli/src/config-module.d.ts",
 		"packages/cli/src/schemas-module.d.ts",
+		"packages/cli/src/step-module.d.ts",
 		"scripts/gen",
 		"scripts/dev",
 		"scripts/codemod",

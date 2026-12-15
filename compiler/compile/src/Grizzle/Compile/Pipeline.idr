@@ -679,7 +679,7 @@ coordinatedOf pg auth b ps =
                         (concatMap (\p => case p.checked.history of { Fresh => [p.root]; Installed _ => [] }) all) in
   case heldOf pg all of
     Left a => a
-    Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal (planOf held p.root)) ({ retires := p.checked.installation.retires } auth)) (successorOf b p)) all of
+    Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal (planOf held p.root)) ({ retires := p.checked.installation.retires, steps := p.checked.installation.steps } auth)) (successorOf b p)) all of
      Left ice => AnswerIce ice
      Right rqs => case coordinate pg inv held.generations rqs of
       Right c => partChanges ps (coordinatedParts c)

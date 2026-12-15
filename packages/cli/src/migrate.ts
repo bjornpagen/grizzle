@@ -18,7 +18,14 @@ import type { ChildProcessSpawner } from "effect/process"
 import { argumentAt, type Declared } from "#cli/command.ts"
 import { isOwnedSegment } from "#cli/config.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
-import { Breaking, type CliError, cliError, ConfigMalformed, FolderExists } from "#cli/errors.ts"
+import {
+	ArgumentsMalformed,
+	Breaking,
+	type CliError,
+	cliError,
+	ConfigMalformed,
+	FolderExists
+} from "#cli/errors.ts"
 import {
 	fileFault,
 	installedOf,
@@ -29,6 +36,7 @@ import {
 	refusedLines
 } from "#cli/installations.ts"
 import type { Project } from "#cli/project.ts"
+import { loadStep, type StepArgument } from "#cli/step.ts"
 
 type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 
@@ -174,17 +182,33 @@ export const migrateNew = (
 	project: Project,
 	engine: Engine,
 	name: string,
-	declared: Declared
+	declared: Declared,
+	steps: ReadonlyArray<StepArgument>
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
 		const installed = yield* installedOf(project, installations)
 		yield* strayRetirement(project, installations)
+		const stray = Arr.findFirst(steps, (s) => !Arr.some(installations, (i) => i.root === s.root))
+		if (stray._tag === "Some") {
+			return yield* cliError(
+				new ArgumentsMalformed({
+					detail: `--step ${stray.value.root}=${stray.value.module}: ${jsonString(stray.value.root)} is no installation of this project`
+				})
+			)
+		}
+		const loaded = yield* Effect.forEach(steps, (s) =>
+			Effect.map(loadStep(project.root, s.module), (step) => ({ root: s.root, step }))
+		)
 		const drafted = Arr.map(Arr.zip(installations, installed), ([i, inst]) => ({
 			installed: inst,
 			ordinal: i.folders.length,
 			folder: nextFolder(i, name),
-			retirePredecessor: retirementOf(project, i.root)
+			retirePredecessor: retirementOf(project, i.root),
+			steps: Arr.map(
+				Arr.filter(loaded, (l) => l.root === i.root),
+				(l) => l.step
+			)
 		}))
 		const request = requestLine({
 			kind: "migrateNew",

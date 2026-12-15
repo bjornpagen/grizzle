@@ -134,6 +134,7 @@ opKindOf (AlterDomainValidate _ _)      = ValidateDomainCheck
 opKindOf (AlterDomainDropCheck _ _)     = DropDomainCheck
 opKindOf (AlterLoginLimit _ _)          = AlterRole
 opKindOf (InstallExtensions _)          = CreateExtension
+opKindOf (CallProgram _ _ _ _ _)        = UpdateRows
 
 ||| The relations an object's definition reads (a view's query, a policy's expressions, a SQL body), its own table apart.
 public export
@@ -254,6 +255,7 @@ subjectsOf (AlterDomainValidate _ _)    = []
 subjectsOf (AlterDomainDropCheck _ _)   = []
 subjectsOf (AlterLoginLimit _ _)        = []
 subjectsOf (InstallExtensions _)         = []
+subjectsOf (CallProgram _ _ _ ws rs)     = map (\t => (Target, typeRelKey t)) ws ++ map (\t => (Source, typeRelKey t)) rs
 
 ||| Whether a change creates a relation: no other session sees it before its transaction commits.
 public export
@@ -588,6 +590,7 @@ inTransaction (AlterDomainValidate _ _) = Refl
 inTransaction (AlterDomainDropCheck _ _) = Refl
 inTransaction (AlterLoginLimit _ _) = Refl
 inTransaction (InstallExtensions _) = Refl
+inTransaction (CallProgram _ _ _ _ _) = Refl
 
 ||| Changes in a transaction block, each by inTransaction.
 export

@@ -41,6 +41,7 @@ import Grizzle.Ddl.Graph
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Alter
+import Grizzle.Ddl.Outcomes
 import public Grizzle.Ddl.Snapshot
 import public Grizzle.Desc.Ast
 import public Grizzle.Desc.History
@@ -53,6 +54,7 @@ import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Kinds
 import Grizzle.Migrate.Sequence
 import Grizzle.Migrate.Sequencing
+import Grizzle.Migrate.Steps
 
 %default total
 
@@ -368,13 +370,14 @@ ofDroppedTable gone o = case o.kind of
   KForeignKey => ownerIn gone o
   _           => False
 
--- The transaction's changes: every creation in install order, every login altered in place, then every drop,
+-- The transaction's changes: every creation in install order, every login altered in place, every data step in the
+-- order the author gave them (each calls a function the target installs, over the target's tables), then every drop,
 -- dependents first.
 changes : (drops : List StoredObject) -> (creates : List (DbObject ev)) -> (alters : List (DdlChange ev))
-       -> List (DdlChange ev)
-changes drops creates alters =
+       -> (steps : List (DdlChange ev)) -> List (DdlChange ev)
+changes drops creates alters steps =
   let gone = mapFromList (map (\o => (o.key, ())) (filter (\o => case o.kind of { KTable => True; _ => False }) drops)) in
-  map createChange creates ++ alters ++ map DropStored (filter (not . ofDroppedTable gone) drops)
+  map createChange creates ++ alters ++ steps ++ map DropStored (filter (not . ofDroppedTable gone) drops)
 
 -- The next snapshot at an ordinal, keeping this window, or the engine's own fault (a contract id or an object key given
 -- twice, or a window the ordinal cannot hold).
@@ -399,8 +402,8 @@ committedKeeps s = case snapshotWindow s of
     c :: _ => Done (KeepsPrevious c)
     [] => Internal (MkIce InMigrateDraft (Rejected WindowMisplaced WholeInstallation))
 
--- The next snapshot: the committed one itself when the target changes nothing (no new generation; it keeps its exact
--- window), or the next generation's under the window this draft decided, one ordinal past the committed one's (0 for a
+-- The next snapshot: the committed one itself when the target changes nothing and the folder runs no data step (no new
+-- generation; it keeps its exact window), or the next generation's under the window this draft decided, one ordinal past the committed one's (0 for a
 -- fresh installation's first folder).
 data NextSnapshot = SnapshotUnchanged Snapshot | SnapshotAdvanced Snapshot
 
@@ -412,10 +415,10 @@ nextOf (SnapshotAdvanced s) = s
 -- committed one's (Snapshot holds no other equality). Only a target serving the committed contract can be it: one
 -- serving another (back to the committed window's previous contract included, which the committed window cannot hold
 -- beside itself) advances.
-nextSnapshot : History Snapshot -> Target ev -> Keeps -> Outcome NextSnapshot
-nextSnapshot Fresh t keeps = mapOutcome SnapshotAdvanced (snapshotAt 0 keeps Fresh t)
-nextSnapshot prior@(Installed s) t keeps =
-  if contractId t.contract /= (snapshotGeneration s).contract
+nextSnapshot : History Snapshot -> Target ev -> Keeps -> (steps : List (DdlChange ev)) -> Outcome NextSnapshot
+nextSnapshot Fresh t keeps _ = mapOutcome SnapshotAdvanced (snapshotAt 0 keeps Fresh t)
+nextSnapshot prior@(Installed s) t keeps steps =
+  if contractId t.contract /= (snapshotGeneration s).contract || not (null steps)
     then mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) keeps prior t) else
   andThen (committedKeeps s) (\kept =>
   andThen (snapshotAt (committedOrdinal prior) kept prior t) (\same =>
@@ -493,7 +496,8 @@ place (Installed s) t retires =
       Apart cs _ => retireRefusal (RetireUndeclared n (neMap besideConflict cs)))
 
 ||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
-||| installs, under the author's authorization. O((n + m) log (n + m)) in the previous and next objects, plus the
+||| installs, under the author's authorization, its data steps run after every creation and before every drop (a folder
+||| running a step advances the generation even where nothing else changes). O((n + m) log (n + m)) in the previous and next objects, plus the
 ||| gate's.
 export
 draft : (0 pg : Pg19Assumed) -> (previous : History Snapshot) -> (target : Target ev) -> MigrationAuth
@@ -504,7 +508,8 @@ draft pg previous target auth =
     then Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
     else
   andThen (place previous target auth.retires) (\(keeps, admitted) =>
-  andThen (nextSnapshot previous target keeps) (\decided =>
+  andThen (traverseO (stepCall target.root (targetObjects target) target.catalogue) auth.steps) (\steps =>
+  andThen (nextSnapshot previous target keeps steps) (\decided =>
   let next = nextOf decided
       olds = previousObjects previous
       news = snapshotObjects next in
@@ -529,10 +534,10 @@ draft pg previous target auth =
       refusedOr refusals (
         andThen (ordered (.key) (.deps) (dropped ++ revoked)) (\dropOrder =>
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
-        case neFromList (changes (reverse dropOrder) createOrder alters) of
+        case neFromList (changes (reverse dropOrder) createOrder alters steps) of
           EmptyList => case sequenced {ev} (previousObjects previous) (nextObjects previous target) [] of
             EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
             EffectsInOrder settled =>
               Done (case decided of { SnapshotUnchanged _ => Unchanged {settled}; SnapshotAdvanced s => Restamped {admitted} {settled} s })
           HasElements (MkNonEmpty c cs) => let plan = MkNonEmpty (InstallExtensions (objExtensions (targetObjects target))) (c :: cs) in
-            verified pg previous target admitted plan (allInTransaction (neToList plan)) next)))))
+            verified pg previous target admitted plan (allInTransaction (neToList plan)) next))))))

@@ -42,6 +42,7 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Migrate.RoleCatalog
         , Grizzle.Migrate.ViewIdentity
         , Grizzle.Migrate.Verified
+        , Grizzle.Migrate.Steps
         , Grizzle.Migrate.Draft
         , Grizzle.Migrate.Coordinated
         , Grizzle.Migrate.Admin

@@ -87,6 +87,7 @@ export type Request =
 				readonly installed: Installed
 				readonly folder: string
 				readonly retirePredecessor: RetireDeclaration
+				readonly steps: ReadonlyArray<DataStep>
 			}>
 			readonly authorization: Authorization
 	  }
@@ -104,6 +105,21 @@ export type Request =
 			readonly snapshot: string
 			readonly source: CrossSource
 	  }
+
+/**
+ * A data step of a `migrateNew` installation (its `steps`, in the author's order): a call of the write program named
+ * `program` as the principal `principal`, under its claims' canonical JSON (`claims`, as the role's writer prints
+ * them), on `args`, each parameter in its type's text input form, in the program's parameter order (the call's encoder
+ * answers them: a string as itself, bytes as `\x` and their hex). The engine prints it as one call in the folder's
+ * transaction; it refuses a program the principal does not call (GZ1019), arguments not the program's in number
+ * (GZ1020) and a step whose every argument is an empty array (GZ1021).
+ */
+export interface DataStep {
+	readonly program: string
+	readonly principal: string
+	readonly claims: string
+	readonly args: ReadonlyArray<string>
+}
 
 /**
  * An installation's declared retirement of its committed generation (`retirePredecessor`, stated on every `migrateNew` and
@@ -839,6 +855,9 @@ const installedMembers = (i: Installed): string =>
 const retireText = (r: RetireDeclaration): string =>
 	r.kind === "none" ? `{"kind":"none"}` : `{"kind":"predecessor","ordinal":${String(r.ordinal)}}`
 
+const stepText = (s: DataStep): string =>
+	`{"args":[${s.args.map(jsonString).join(",")}],"claims":${jsonString(s.claims)},"principal":${jsonString(s.principal)},"program":${jsonString(s.program)}}`
+
 const historyText = (h: HistoryText): string => {
 	switch (h.kind) {
 		case "fresh":
@@ -877,7 +896,7 @@ export const requestLine = (request: Request): string => {
 				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
 					.map(
 						(i) =>
-							`{"folder":${jsonString(i.folder)},${installedMembers(i.installed)},"retirePredecessor":${retireText(i.retirePredecessor)}}`
+							`{"folder":${jsonString(i.folder)},${installedMembers(i.installed)},"retirePredecessor":${retireText(i.retirePredecessor)},"steps":[${i.steps.map(stepText).join(",")}]}`
 					)
 					.join(",")}],"kind":"migrateNew"}`
 			case "plan":

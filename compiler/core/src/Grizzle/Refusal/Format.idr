@@ -1300,6 +1300,12 @@ refusalDoc (RetireUnused d ServesCommittedContract) =
 refusalDoc (RetireUnused d GenerationsRunTogether) =
   "this installation's retirements entry names generation " <+> numNat d
     <+> ", but this generation's write functions serve beside the committed ones, so both stay accepted; remove the entry"
+refusalDoc (StepUnserved p u) =
+  "the step calls " <+> quoted p.text <+> " as " <+> quoted u.userNameText <+> ", but no write program of this installation by that name is called by that principal; name a write program the principal calls"
+refusalDoc (StepArity p n k) =
+  "the step gives " <+> quoted p.text <+> " " <+> numNat k <+> " arguments, but it takes " <+> numNat n <+> "; encode the step's input by the program's own codec"
+refusalDoc (StepEmpty p) =
+  "the step calls " <+> quoted p.text <+> " on no row, which changes nothing; remove the step"
 refusalDoc (AuthorizationNameTwice m t) =
   anyTarget (memberTarget m t) <+> " is given twice among the " <+> keyDoc (memberKey m) <+> "; give it once"
 refusalDoc (AuthorizationConflict c) = conflictDoc c

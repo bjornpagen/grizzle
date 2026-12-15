@@ -65,7 +65,7 @@ holds pg left right = case mapOutcome fst ((checkSchema pg) (unspanned (descript
      (hd ** ref) =>
       let atoms = the (Atoms {r = rosterOf (envOf cs)} [] [] [hd]) (AtomsSnoc AtomsNil (AtomRel ref)) in
       case decompose (mkJoin hd atoms [] (identityProj {ctx = []} hd) SetHead) of
-        Done (MkRegions [MkRegionEntry _ _ (Consistent fs) _]) =>
+        Done (MkRegions [MkRegionEntry _ _ (Consistent fs) _ _]) =>
           agrees hd fs (userNameLit "id") True && agrees hd fs (userNameLit "code") (globallyUnique left) && agrees hd fs (userNameLit "tag") (globallyUnique right)
         _ => False
     Missing => False

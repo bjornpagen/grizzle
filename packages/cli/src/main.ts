@@ -69,7 +69,9 @@ export const runCliWith = <R>(
 				yield* Effect.flatMap(engine, (e) => check(project, e))
 				break
 			case "migrateNew":
-				yield* Effect.flatMap(engine, (e) => migrateNew(project, e, command.name, command.declared))
+				yield* Effect.flatMap(engine, (e) =>
+					migrateNew(project, e, command.name, command.declared, command.steps)
+				)
 				break
 			case "plan":
 				yield* Effect.flatMap(engine, (e) => plan(project, e, command.declared))

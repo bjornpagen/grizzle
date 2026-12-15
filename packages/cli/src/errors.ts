@@ -172,6 +172,19 @@ export class RetirementBusy extends Data.TaggedError("RetirementBusy")<{
 	readonly contracts: Arr.NonEmptyReadonlyArray<string>
 }> {}
 
+/** migrate new: a `--step` module is missing, does not load, or its default export is no call of a write program (GZ0932). */
+export class StepUnloaded extends Data.TaggedError("StepUnloaded")<{
+	readonly file: string
+	readonly detail: string
+}> {}
+
+/** migrate new: the program's own encoder refused a `--step` module's input at `path`, nothing drafted (GZ0933). */
+export class StepRefused extends Data.TaggedError("StepRefused")<{
+	readonly file: string
+	readonly path: ReadonlyArray<string>
+	readonly fault: string
+}> {}
+
 /** The installer may not grant CONNECT on the database, which a first folder's logins need (GZ0919). */
 export class ConnectNotGrantable extends Data.TaggedError("ConnectNotGrantable")<{
 	readonly at: string
@@ -290,6 +303,8 @@ export type CliReason =
 	| Diverged
 	| Leased
 	| RetirementBusy
+	| StepUnloaded
+	| StepRefused
 	| ConnectNotGrantable
 	| OwnerBridges
 	| ExtensionsAbsent
@@ -352,7 +367,9 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * the database stores large objects, each named with its owner and the lo_unlink the operator runs; none removed (1);
  * GZ0929 migrate: planned under plan advice On, the database's sessions load no pg_plan_advice, naming the ALTER
  * DATABASE the operator runs (1); GZ0930 migrate: a first install's lock demand passes the server's whole lock table (1);
- * GZ0931 migrate: a call holds the call gate while a folder retires contracts, nothing applied (1).
+ * GZ0931 migrate: a call holds the call gate while a folder retires contracts, nothing applied (1); GZ0932 migrate new: a
+ * --step module is missing, does not load, or exports no call of a write program (2); GZ0933 migrate new: the program's
+ * encoder refused a --step module's input, nothing drafted (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -481,6 +498,18 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			return {
 				lines: [
 					`${reason.at} GZ0931 a call holds the call gate while this folder retires ${Arr.join(reason.contracts, ", ")}: nothing was applied; migrate again once the call ends`
+				],
+				status: 1
+			}
+		case "StepUnloaded":
+			return {
+				lines: [`${reason.file} GZ0932 ${reason.detail}`],
+				status: 2
+			}
+		case "StepRefused":
+			return {
+				lines: [
+					`${reason.file} GZ0933 the program's encoder refuses the step's input at ${jsonString(Arr.join(reason.path, "."))}: ${reason.fault}; nothing was drafted`
 				],
 				status: 1
 			}

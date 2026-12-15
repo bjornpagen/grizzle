@@ -371,12 +371,14 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 										{
 											installed: installed(qti),
 											folder: "1_init",
-											retirePredecessor: { kind: "none" }
+											retirePredecessor: { kind: "none" },
+											steps: []
 										},
 										{
 											installed: installed(consumer),
 											folder: "1_init",
-											retirePredecessor: { kind: "none" }
+											retirePredecessor: { kind: "none" },
+											steps: []
 										}
 									],
 									authorization: { renames: [], drops: [], fills: [] }
@@ -437,12 +439,14 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 										{
 											installed: committed("Qti", qti),
 											folder: "2_again",
-											retirePredecessor: { kind: "none" }
+											retirePredecessor: { kind: "none" },
+											steps: []
 										},
 										{
 											installed: committed("Web", consumer),
 											folder: "2_again",
-											retirePredecessor: { kind: "none" }
+											retirePredecessor: { kind: "none" },
+											steps: []
 										}
 									],
 									authorization: { renames: [], drops: [], fills: [] }
@@ -487,12 +491,14 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 										{
 											installed: at(qti, q0),
 											folder: "2_site2",
-											retirePredecessor: { kind: "none" }
+											retirePredecessor: { kind: "none" },
+											steps: []
 										},
 										{
 											installed: at(site2, w0),
 											folder: "2_site2",
-											retirePredecessor: { kind: "none" }
+											retirePredecessor: { kind: "none" },
+											steps: []
 										}
 									],
 									authorization: auth
@@ -555,12 +561,14 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 										{
 											installed: at(moved, q0),
 											folder: "2_extra",
-											retirePredecessor: { kind: "none" }
+											retirePredecessor: { kind: "none" },
+											steps: []
 										},
 										{
 											installed: following(site2, w0, windowed(w0, w1)),
 											folder: "3_held",
-											retirePredecessor: { kind: "none" }
+											retirePredecessor: { kind: "none" },
+											steps: []
 										}
 									],
 									authorization: auth
@@ -581,12 +589,14 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 										{
 											installed: at(qti, q0),
 											folder: "2_site3",
-											retirePredecessor: { kind: "none" }
+											retirePredecessor: { kind: "none" },
+											steps: []
 										},
 										{
 											installed: following(site3, w0, w1),
 											folder: "3_site3",
-											retirePredecessor: { kind: "none" }
+											retirePredecessor: { kind: "none" },
+											steps: []
 										}
 									],
 									authorization: auth
@@ -601,12 +611,14 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 											{
 												installed: at(qti, q0),
 												folder: "2_again",
-												retirePredecessor: { kind: "none" }
+												retirePredecessor: { kind: "none" },
+												steps: []
 											},
 											{
 												installed: following(site3, previous, current),
 												folder: "4_again",
-												retirePredecessor: { kind: "none" }
+												retirePredecessor: { kind: "none" },
+												steps: []
 											}
 										],
 										authorization: auth

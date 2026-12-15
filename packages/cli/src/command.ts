@@ -13,6 +13,7 @@ import {
 	setElements
 } from "@bjornpagen/grizzle-engine/protocol"
 import { Array as Arr, String as Str } from "effect"
+import type { StepArgument } from "#cli/step.ts"
 
 /**
  * The renames, drops and fills a command declares, with the argument each entry came from by the entry's canonical
@@ -32,6 +33,7 @@ export type Command =
 			readonly config: string
 			readonly name: string
 			readonly declared: Declared
+			readonly steps: ReadonlyArray<StepArgument>
 	  }
 	| { readonly kind: "plan"; readonly config: string; readonly declared: Declared }
 	| { readonly kind: "migrate"; readonly config: string; readonly lockWait: LockWait }
@@ -67,11 +69,14 @@ export const usage = `Usage:
   grizzle check <config>
       the same compile, writing nothing: exit 1 if a generated file is missing, differs or is no longer
       answered.
-  grizzle migrate new <config> <name> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]...
+  grizzle migrate new <config> <name> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]... [--step <key>=<module>]...
       draft each changed installation's next migration as migrations/<key>/<n>_<name>/, containing its
       snapshot.json and any interface.json; an existing folder is never rewritten. <name> is lowercase letters
       and digits in words joined by _ or -. A rename keeps its class (<schema>.<relation> or
       <schema>.<relation>.<attribute>); a fill's <value> is a JSON literal.
+      Each --step runs one call of a write program in the installation <key>'s folder, in the order given: <module>,
+      from the project root, default-exports { program, principal, input }, a write program of the installation's
+      generated module, a principal of one of its roles and the program's input, encoded by the program's own encoder.
   grizzle plan <config> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]...
       whether applying the drafts keeps every object a running binding still uses: one line per
       installation, compatible or breaking with the objects it would break; exit 1 if any is breaking.
@@ -336,12 +341,22 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 					"grizzle migrate new takes its configuration file and the migration's name (lowercase letters and digits in words joined by _ or -)"
 				)
 			}
-			const read = readDeclared(words, flags)
+			const stepped = readSteps(flags)
+			if (stepped.kind === "malformed") {
+				return stepped
+			}
+			const read = readDeclared(words, stepped.rest)
 			return read.kind === "malformed"
 				? read
 				: {
 						kind: "command",
-						command: { kind: "migrateNew", config, name: migration, declared: read.declared }
+						command: {
+							kind: "migrateNew",
+							config,
+							name: migration,
+							declared: read.declared,
+							steps: stepped.steps
+						}
 					}
 		}
 		case "migrate": {
@@ -394,4 +409,41 @@ const readCross = (config: string, args: ReadonlyArray<string>): Parsed => {
 		;(named === "--rename" ? renames : logins).push({ from: split.left, to: split.right })
 	}
 	return { kind: "command", command: { kind: "migrateCross", config, root, from, renames, logins } }
+}
+
+/**
+ * `migrate new`'s `--step <key>=<module>` flags (`--step value` or `--step=value`), in the order written, each an
+ * installation's key and a module path, and the other arguments, in order, for readDeclared.
+ */
+const readSteps = (
+	args: ReadonlyArray<string>
+):
+	| {
+			readonly kind: "read"
+			readonly steps: ReadonlyArray<StepArgument>
+			readonly rest: ReadonlyArray<string>
+	  }
+	| Malformed => {
+	const steps: Array<StepArgument> = []
+	const rest: Array<string> = []
+	let left: ReadonlyArray<string> = args
+	while (Arr.isReadonlyArrayNonEmpty(left)) {
+		const [arg, ...after] = left
+		const split = splitAt(arg, "=")
+		const inline = split.kind === "split" && split.left === "--step"
+		if (arg !== "--step" && !inline) {
+			rest.push(arg)
+			left = after
+			continue
+		}
+		const [next, ...more] = after
+		const value = inline ? split.right : next
+		left = inline ? after : more
+		const pair = value === undefined ? { kind: "whole" as const } : splitAt(value, "=")
+		if (pair.kind === "whole" || pair.left === "" || pair.right === "") {
+			return malformed("--step takes <key>=<module>")
+		}
+		steps.push({ root: pair.left, module: pair.right })
+	}
+	return { kind: "read", steps, rest }
 }

@@ -26,6 +26,8 @@ import Grizzle.Migrate.Installation
 import Grizzle.Migrate.Auth
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.UserName
 import public Grizzle.Desc.History
 
 %default total
@@ -54,6 +56,8 @@ record Installation where
   ||| The installation's declared retirement of its committed generation (its entry's `retirePredecessor`, which
   ||| `migrateNew` and `plan` entries state and a `generate` entry never does: none there).
   retires : RetireDeclaration
+  ||| The installation's data steps (its `migrateNew` entry's `steps`; none for `generate` and `plan`).
+  steps : List DataStep
 
 ||| An installation of `migrateNew`: the installation and the folder its draft is written as (`<n>_<name>`).
 public export
@@ -315,9 +319,9 @@ rawRoot (JObject ms) = case member descriptionMember ms of
 rawRoot _ = Missing
 
 -- An input at its path: its root held against the installation before it, then decoded where it stands.
-readInput : After -> Nat -> JsonPath -> History Folders -> InstallerPrivilege -> AdviceMode -> RetireDeclaration -> Json
+readInput : After -> Nat -> JsonPath -> History Folders -> InstallerPrivilege -> AdviceMode -> RetireDeclaration -> List DataStep -> Json
          -> Reading Installation
-readInput after i at hist installer advice retires raw@(JObject ms) = do
+readInput after i at hist installer advice retires steps raw@(JObject ms) = do
   case rawRoot raw of
     Found r =>
       if follows after r then Ok ()
@@ -328,8 +332,8 @@ readInput after i at hist installer advice retires raw@(JObject ms) = do
     NotDecoded (MkUnreadable code path message) => Stop (MkUnreadable code (at ++ path) message)
     Decoded decoded => do
       src <- required at descriptionMember ms
-      Ok (MkInstallation i at decoded (sourceNodes src) hist installer advice retires)
-readInput _ _ at _ _ _ _ _ = nonCanonical at "not a compile input: an object"
+      Ok (MkInstallation i at decoded (sourceNodes src) hist installer advice retires steps)
+readInput _ _ at _ _ _ _ _ _ = nonCanonical at "not a compile input: an object"
 
 -- The elements of a request's sequence of installations, each read by `one` (given the order so far, its ordinal and
 -- its path), each after the one before it by root.
@@ -370,34 +374,75 @@ readRetires at (JObject [("kind", JString "predecessor"), ("ordinal", JInt n)]) 
     else nonCanonical (at ++ [AtKey "ordinal"]) "not a generation ordinal: a whole number, 0 or more"
 readRetires at _ = nonCanonical at "not a retirePredecessor: {kind: \"none\"} or {kind: \"predecessor\", ordinal}"
 
+-- A text PostgreSQL can hold, a step's claims or argument: no U+0000.
+readPgText : JsonPath -> Json -> Reading PgText
+readPgText at (JString s) = case textLit s of
+  IsTextLit (LitText t) => Ok t
+  _ => nonCanonical at "a text holding U+0000, which no PostgreSQL text holds"
+readPgText at _ = nonCanonical at "not a string"
+
+-- The elements of an array, each read by `one` at its index.
+readEach : JsonPath -> (JsonPath -> Json -> Reading a) -> Json -> Reading (List a)
+readEach at one (JArray xs) = go 0 xs
+  where
+    go : Nat -> List Json -> Reading (List a)
+    go _ [] = Ok []
+    go i (y :: ys) = do
+      v <- one (at ++ [AtIndex i]) y
+      vs <- go (S i) ys
+      Ok (v :: vs)
+readEach at _ _ = nonCanonical at "not an array"
+
+-- A principal's name, as its role's name stands.
+readPrincipal : JsonPath -> Json -> Reading UserName
+readPrincipal at (JString t) = case userName t of
+  IsUserName u => Ok u
+  NotUserName _ _ => nonCanonical at "not a principal's name"
+readPrincipal at _ = nonCanonical at "not a string"
+
+-- An installation's data steps (its entry's `steps`), in the author's order: each `{args, claims, principal, program}`,
+-- its arguments each parameter's text input form, as `grizzle migrate new --step` encoded them by the program's codec.
+readSteps : JsonPath -> Json -> Reading (List DataStep)
+readSteps at = readEach at step
+  where
+    step : JsonPath -> Json -> Reading DataStep
+    step p (JObject [("args", as), ("claims", c), ("principal", u), ("program", g)]) = do
+      args <- readEach (p ++ [AtKey "args"]) readPgText as
+      claims <- readPgText (p ++ [AtKey "claims"]) c
+      principal <- readPrincipal (p ++ [AtKey "principal"]) u
+      program <- readName (p ++ [AtKey "program"]) g
+      Ok (MkDataStep program principal claims args)
+    step p _ = nonCanonical p "not a data step: {args, claims, principal, program}"
+
 -- An installation's members beside its input, each read at its path, then its input.
-installedWith : After -> Nat -> JsonPath -> Json -> Json -> Json -> Json -> RetireDeclaration -> Reading Installation
-installedWith after i at h raw ins p retires = do
+installedWith : After -> Nat -> JsonPath -> Json -> Json -> Json -> Json -> RetireDeclaration -> List DataStep -> Reading Installation
+installedWith after i at h raw ins p retires steps = do
   hist <- readHistory (at ++ [AtKey "history"]) h
   installer <- readInstaller (at ++ [AtKey "installer"]) ins
   advice <- readAdvice (at ++ [AtKey "planAdvice"]) p
-  readInput after i (at ++ [AtKey "input"]) hist installer advice retires raw
+  readInput after i (at ++ [AtKey "input"]) hist installer advice retires steps raw
 
 -- An installation as `generate` carries it: its history, input, installer and plan-advice switch, no retirement.
 installed : After -> Nat -> JsonPath -> Json -> Reading Installation
 installed after i at (JObject [("history", h), ("input", raw), ("installer", ins), ("planAdvice", p)]) =
-  installedWith after i at h raw ins p NoRetirement
+  installedWith after i at h raw ins p NoRetirement []
 installed _ _ at _ = nonCanonical at "not an installation: {history, input, installer, planAdvice}"
 
 -- An installation as `plan` carries it: `generate`'s members and its declared retirement.
 planned : After -> Nat -> JsonPath -> Json -> Reading Installation
 planned after i at (JObject [("history", h), ("input", raw), ("installer", ins), ("planAdvice", p), ("retirePredecessor", r)]) = do
   retires <- readRetires (at ++ [AtKey "retirePredecessor"]) r
-  installedWith after i at h raw ins p retires
+  installedWith after i at h raw ins p retires []
 planned _ _ at _ = nonCanonical at "not an installation: {history, input, installer, planAdvice, retirePredecessor}"
 
 drafting : After -> Nat -> JsonPath -> Json -> Reading Drafting
-drafting after i at (JObject [("folder", f), ("history", h), ("input", raw), ("installer", ins), ("planAdvice", p), ("retirePredecessor", r)]) = do
+drafting after i at (JObject [("folder", f), ("history", h), ("input", raw), ("installer", ins), ("planAdvice", p), ("retirePredecessor", r), ("steps", st)]) = do
   folder <- readText (at ++ [AtKey "folder"]) f
   retires <- readRetires (at ++ [AtKey "retirePredecessor"]) r
-  inst <- installedWith after i at h raw ins p retires
+  steps <- readSteps (at ++ [AtKey "steps"]) st
+  inst <- installedWith after i at h raw ins p retires steps
   Ok (MkDrafting inst folder)
-drafting _ _ at _ = nonCanonical at "not an installation: {folder, history, input, installer, planAdvice, retirePredecessor}"
+drafting _ _ at _ = nonCanonical at "not an installation: {folder, history, input, installer, planAdvice, retirePredecessor, steps}"
 
 -- The request's body, by its kind (read first: it decides the body's other members).
 body : Json -> Reading Request

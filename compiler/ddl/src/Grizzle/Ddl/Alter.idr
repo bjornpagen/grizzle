@@ -9,6 +9,7 @@ module Grizzle.Ddl.Alter
 -- table: a column's type changes by expand and contract. RENAME and SET SCHEMA take ACCESS EXCLUSIVE briefly, no scan.
 
 import Data.List
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Name
@@ -139,6 +140,14 @@ data DdlChange : (0 ev : Evidence) -> Type where
   ||| extension exists once per database, so the first installation's migration needing it creates it and every later
   ||| one's finds it standing (IF NOT EXISTS); no uninstall drops it.
   InstallExtensions        : (typed : List Extension) -> DdlChange ev
+  ||| A data step (Migrate.Auth.DataStep): a call of a write function as the read role that calls it, under the
+  ||| principal's claims, on one text of each of its parameters, read by that parameter's type, so the arguments are
+  ||| the function's in number by construction. The installer takes the read role for SET alone and gives it back, as it
+  ||| does to create a view as its owner. `writes` and `reads` are the tables its program writes or locks and the tables
+  ||| it reads (Analysis.Catalogue), the statement's lock subjects: the call takes its program's own row locks, never a
+  ||| table lock that stops a read.
+  CallProgram              : (fn : WriteFunctionObj ev) -> (claims : PgText) -> (args : Vect (writeSpec fn).arity PgText)
+                          -> (writes : List QualIdent) -> (reads : List QualIdent) -> DdlChange ev
 
 -- `ALTER TABLE <t> <rest>`
 alterTable : QualIdent -> Sql -> Sql
@@ -191,6 +200,14 @@ printChange (AlterPolicy (MkRlsPolicyObj n t _ _ _ r cl)) =
 printChange (AlterDomainAddNotValid d c) = one (notValid (kws [KAlter, KDomain] <~> qual d <~> kw KAdd <~> domainCheck c))
 printChange (AlterDomainValidate d n)   = one (kws [KAlter, KDomain] <~> qual d <~> kws [KValidate, KConstraint] <~> ident n)
 printChange (AlterDomainDropCheck d n)  = one (kws [KAlter, KDomain] <~> qual d <~> kws [KDrop, KConstraint] <~> ident n)
+printChange (CallProgram w claims args _ _) =
+  let r = writeCaller w in
+  MkNonEmpty (render (kw KGrant <~> ident r <~> kws [KTo, KCurrentUser] <~> commaSep [kws [KWith, KInherit, KFalseWord], kws [KSet, KTrueWord]]))
+    [ render (kws [KSet, KLocal, KRole] <~> ident r)
+    , render (kw KSelect <~> exprOf {p = 0} (ESetConfig ClaimsRead AssignClaimsRead (ELit (LitText claims))))
+    , render (kw KSelect <~> qual (writeSpec w).name <+> parens (commaSep (toList (zipWith (\p, t => exprOf {p = 0} (ELit (LitTyped p.type t))) (writeSpec w).params args))))
+    , render (kws [KReset, KRole])
+    , render (kw KRevoke <~> ident r <~> kws [KFrom, KCurrentUser]) ]
 printChange (InstallExtensions es)      =
   let schema = ident (spell (Fixed ExtensionsSchema)) in
   MkNonEmpty (render (kws [KCreate, KSchema, KIf, KNot, KExists] <~> schema))

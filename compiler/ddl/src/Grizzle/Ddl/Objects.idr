@@ -683,7 +683,8 @@ record SchemaObjects where
   foreignKeys : List ForeignKeyObj
   indexes     : List IndexObj
 
--- A relation's table as DDL spells it.
+||| A relation's table as DDL spells it.
+export
 tableIdentOf : QualName -> Outcome QualIdent
 tableIdentOf q = andThen (user (schemaText q.schema)) (\l => mapOutcome (\t => spellIn (UserSchema l) (UserRelation t)) (user q.name))
 

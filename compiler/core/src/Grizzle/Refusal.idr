@@ -1521,6 +1521,13 @@ data RefusalKind : Type where
   RetireStale : (declared : Nat) -> (committed : Nat) -> RefusalKind
   ||| A retirePredecessor the draft has no use for.
   RetireUnused : (declared : Nat) -> (why : RetireNeedless) -> RefusalKind
+  ||| A data step naming no write program of this installation that its principal calls (a `--step` whose program is
+  ||| a read or a load, another installation's, or not called by that principal).
+  StepUnserved : (program : Name) -> (principal : UserName) -> RefusalKind
+  ||| A data step whose arguments are not the program's parameters in number.
+  StepArity : (program : Name) -> (expected : Nat) -> (given : Nat) -> RefusalKind
+  ||| A data step every argument of which is an empty array: a call of no row, which changes nothing.
+  StepEmpty : (program : Name) -> RefusalKind
   ||| A v1 installation the crossing into Next cannot carry as it stands (InSource, or InSnapshot for the Next side).
   CrossRefused : CrossFault -> RefusalKind
 
@@ -1689,6 +1696,9 @@ data RefusalTag : Type where
   TagRetireUndeclared : RefusalTag
   TagRetireStale : RefusalTag
   TagRetireUnused : RefusalTag
+  TagStepUnserved : RefusalTag
+  TagStepArity : RefusalTag
+  TagStepEmpty : RefusalTag
   TagFillNotScalar : RefusalTag
   TagAuthorizationNameTwice : RefusalTag
   TagAuthorizationConflict : RefusalTag
@@ -1836,6 +1846,9 @@ tagCode TagSchemaModuleShared = MkBelow32 1015 Refl
 tagCode TagRetireUndeclared = MkBelow32 1016 Refl
 tagCode TagRetireStale = MkBelow32 1017 Refl
 tagCode TagRetireUnused = MkBelow32 1018 Refl
+tagCode TagStepUnserved = MkBelow32 1019 Refl
+tagCode TagStepArity = MkBelow32 1020 Refl
+tagCode TagStepEmpty = MkBelow32 1021 Refl
 tagCode TagFillNotScalar = MkBelow32 1008 Refl
 tagCode TagAuthorizationNameTwice = MkBelow32 1009 Refl
 tagCode TagAuthorizationConflict = MkBelow32 1010 Refl
@@ -1995,6 +2008,9 @@ codeOwner 1015 = OwnedBy TagSchemaModuleShared
 codeOwner 1016 = OwnedBy TagRetireUndeclared
 codeOwner 1017 = OwnedBy TagRetireStale
 codeOwner 1018 = OwnedBy TagRetireUnused
+codeOwner 1019 = OwnedBy TagStepUnserved
+codeOwner 1020 = OwnedBy TagStepArity
+codeOwner 1021 = OwnedBy TagStepEmpty
 codeOwner 1201 = OwnedBy TagCrossSourceUndeclared
 codeOwner 1202 = OwnedBy TagCrossRenameUnheld
 codeOwner 1203 = OwnedBy TagCrossSourceTwice
@@ -2136,6 +2152,9 @@ codesDistinct TagSchemaModuleShared = Refl
 codesDistinct TagRetireUndeclared = Refl
 codesDistinct TagRetireStale = Refl
 codesDistinct TagRetireUnused = Refl
+codesDistinct TagStepUnserved = Refl
+codesDistinct TagStepArity = Refl
+codesDistinct TagStepEmpty = Refl
 codesDistinct TagFillNotScalar = Refl
 codesDistinct TagAuthorizationNameTwice = Refl
 codesDistinct TagAuthorizationConflict = Refl
@@ -2287,6 +2306,9 @@ outsideCliBand TagSchemaModuleShared = Refl
 outsideCliBand TagRetireUndeclared = Refl
 outsideCliBand TagRetireStale = Refl
 outsideCliBand TagRetireUnused = Refl
+outsideCliBand TagStepUnserved = Refl
+outsideCliBand TagStepArity = Refl
+outsideCliBand TagStepEmpty = Refl
 outsideCliBand TagFillNotScalar = Refl
 outsideCliBand TagAuthorizationNameTwice = Refl
 outsideCliBand TagAuthorizationConflict = Refl
@@ -2435,6 +2457,9 @@ refusalTag (SchemaModuleShared _ _ _) = TagSchemaModuleShared
 refusalTag (RetireUndeclared _ _) = TagRetireUndeclared
 refusalTag (RetireStale _ _) = TagRetireStale
 refusalTag (RetireUnused _ _) = TagRetireUnused
+refusalTag (StepUnserved _ _) = TagStepUnserved
+refusalTag (StepArity _ _ _) = TagStepArity
+refusalTag (StepEmpty _) = TagStepEmpty
 refusalTag (FillNotScalar _) = TagFillNotScalar
 refusalTag (AuthorizationNameTwice _ _) = TagAuthorizationNameTwice
 refusalTag (AuthorizationConflict _) = TagAuthorizationConflict

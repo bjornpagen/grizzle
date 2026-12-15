@@ -21,6 +21,9 @@ import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Base.Collections
 import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.UserName
+import Grizzle.Desc.Ast
 
 %default total
 
@@ -101,8 +104,22 @@ fillTarget f = AttrTarget f.relation f.column
 public export
 data RetireDeclaration = NoRetirement | RetiresPredecessor Nat
 
-||| A migration's authorization. Every member present (empty when the author states none); `retires` is the drafted
-||| installation's own declaration (Compile.Cli reads it from that installation's entry).
+||| One data step of a migration, as its installation's request entry states it (`grizzle migrate new --step`, its
+||| input encoded by the program's own codec, so a malformed row is refused before the engine is asked): a call of the
+||| write function of the program named `program` that `principal` calls, under the principal's claims (their canonical
+||| JSON, as the role's writer prints them), on `args`, each parameter in its type's text input form, in the function's
+||| parameter order. A step is a call of a declared program, so it states no SQL and checks no relation whole: it takes
+||| the program's own keyed locks and runs its own checks, as a served call does.
+public export
+record DataStep where
+  constructor MkDataStep
+  program   : Name
+  principal : UserName
+  claims    : PgText
+  args      : List PgText
+
+||| A migration's authorization. Every member present (empty when the author states none); `retires` and `steps` are the
+||| drafted installation's own declaration and data steps (Compile.Cli reads them from that installation's entry).
 public export
 record MigrationAuth where
   constructor MkMigrationAuth
@@ -110,11 +127,12 @@ record MigrationAuth where
   drops   : List DropEntry
   fills   : List FillEntry
   retires : RetireDeclaration
+  steps   : List DataStep
 
-||| An authorization stating nothing (every member empty, no retirement).
+||| An authorization stating nothing (every member empty, no retirement, no step).
 public export
 noAuthorization : MigrationAuth
-noAuthorization = MkMigrationAuth [] [] [] NoRetirement
+noAuthorization = MkMigrationAuth [] [] [] NoRetirement []
 
 -- Decoding the request's member
 
@@ -312,7 +330,7 @@ decodeAuthorization j =
       both (arrayAt (p ++ [AtKey (authKey KeyRenames)]) AuthRenames renames `andThen` gatherAll renameEntry)
            (both (arrayAt (p ++ [AtKey (authKey KeyDrops)]) AuthDrops drops `andThen` gatherAll dropEntry)
                  (arrayAt (p ++ [AtKey (authKey KeyFills)]) AuthFills fills `andThen` gatherAll fillEntry)) `andThen` \(rs, (ds, fs)) =>
-      let a = MkMigrationAuth rs ds fs NoRetirement
+      let a = MkMigrationAuth rs ds fs NoRetirement []
           problems = twice AuthRenames (map (\e => (e.renameAt ++ [AtKey "from"], fst (renameTargets e.target))) rs)
                      ++ twice AuthRenames (map (\e => (e.renameAt ++ [AtKey "to"], snd (renameTargets e.target))) rs)
                      ++ twice AuthDrops (map (\d => (d.dropAt, d.name)) ds)

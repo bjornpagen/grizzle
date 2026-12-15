@@ -75,7 +75,7 @@ export const composed = (pinned: boolean, shape: "separate" | "direct" | "transi
 			const fs = yield* FileSystem.FileSystem
 			const shop = folder(project, "1_init/snapshot.json")
 			if (pinned) {
-				yield* migrateNew(project, engine("generate"), "init", declaredOf([]))
+				yield* migrateNew(project, engine("generate"), "init", declaredOf([]), [])
 			} else {
 				yield* fs.makeDirectory(folder(project, ""), { recursive: true })
 			}
@@ -95,7 +95,7 @@ export const Top = ${top}
 				...project,
 				inputs: { kind: "modules", modules: ["app.schema.ts", "top.schema.ts"] }
 			}
-			const draft = migrateNew(next, engine("generate"), "compose", declaredOf([]))
+			const draft = migrateNew(next, engine("generate"), "compose", declaredOf([]), [])
 			const absorbed = pinned && shape !== "separate"
 			const result = yield* Effect.result(draft)
 			assert.equal(result._tag, absorbed ? "Failure" : "Success", "only a pin prevents composition")
@@ -130,7 +130,7 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 			c.note(d)
 			if (d === "a drop naming nothing") {
 				const { reason } = yield* Effect.flip(
-					migrateNew(project, engine("generate"), "init", declaredOf(["--drop", "Nope"]))
+					migrateNew(project, engine("generate"), "init", declaredOf(["--drop", "Nope"]), [])
 				)
 				assert.equal(reason._tag, "Refused", "the refusal is the author's")
 				if (reason._tag === "Refused") {
@@ -145,16 +145,16 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 				assert.equal(written, false, "and nothing is written")
 				return
 			}
-			yield* migrateNew(project, engine("generate"), "init", declaredOf([]))
+			yield* migrateNew(project, engine("generate"), "init", declaredOf([]), [])
 			const sql = yield* fs.readFileString(folder(project, "1_init/1.sql"))
 			assert.equal(sql, "CREATE SCHEMA Shop;\n", "the folder holds the engine's file")
 			const snapshot = yield* fs.readFileString(folder(project, "1_init/snapshot.json"))
 			if (d === "a restamp without SQL" || d === "a gap" || d === "a misplaced snapshot") {
 				const on: Project = { ...project, planAdvice: "on" }
-				yield* migrateNew(on, engine("generate"), "enable", declaredOf([]))
+				yield* migrateNew(on, engine("generate"), "enable", declaredOf([]), [])
 				const files = yield* fs.readDirectory(folder(project, "2_enable"))
 				assert.deepEqual(files, ["snapshot.json"], "a folder with no SQL is still committed")
-				yield* migrateNew(project, engine("generate"), "restore", declaredOf([]))
+				yield* migrateNew(project, engine("generate"), "restore", declaredOf([]), [])
 				const latest = folder(project, "3_restore/snapshot.json")
 				const restored = yield* fs.exists(latest)
 				assert.equal(restored, true, "restoring the initial mode follows the second folder")
@@ -172,7 +172,7 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 						)(line),
 						"the engine receives exactly the last two folders, even when neither wrote SQL"
 					)
-					yield* migrateNew(project, engine("generate"), "repeat", declaredOf([]))
+					yield* migrateNew(project, engine("generate"), "repeat", declaredOf([]), [])
 					const repeated = yield* fs.exists(folder(project, "4_repeat"))
 					assert.equal(repeated, false, "the last folder supplies the committed mode")
 					return
@@ -183,7 +183,7 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 					yield* fs.writeFileString(latest, snapshot)
 				}
 				const { reason } = yield* Effect.flip(
-					migrateNew(project, engine("generate"), "again", declaredOf([]))
+					migrateNew(project, engine("generate"), "again", declaredOf([]), [])
 				)
 				assert.equal(
 					reason._tag,
@@ -196,7 +196,7 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 				const { stray, line } = strays[d]
 				yield* fs.makeDirectory(folder(project, stray))
 				const { reason } = yield* Effect.flip(
-					migrateNew(project, engine("generate"), "again", declaredOf([]))
+					migrateNew(project, engine("generate"), "again", declaredOf([]), [])
 				)
 				assert.deepEqual(
 					diagnosticOf(reason),
@@ -206,7 +206,7 @@ export const drafted = (d: Draft, c: Case<Draft>) =>
 				return
 			}
 			if (d === "a draft with nothing changed") {
-				yield* migrateNew(project, engine("generate"), "again", declaredOf([]))
+				yield* migrateNew(project, engine("generate"), "again", declaredOf([]), [])
 				const entries = yield* fs.readDirectory(joinPath(project.root, "migrations/Shop"))
 				assert.equal(entries.length, 1, "no second folder or loose snapshot")
 				assert.equal(Arr.contains(entries, "1_init"), true, "the first folder")
@@ -221,7 +221,9 @@ export const refusedDraft = (mode: string) =>
 	inScratch((project) =>
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
-			const result = yield* Effect.result(migrateNew(project, engine(mode), "init", declaredOf([])))
+			const result = yield* Effect.result(
+				migrateNew(project, engine(mode), "init", declaredOf([]), [])
+			)
 			const written = yield* fs.exists(joinPath(project.root, "migrations"))
 			assert.equal(written, false, "nothing was published")
 			if (result._tag === "Success") {

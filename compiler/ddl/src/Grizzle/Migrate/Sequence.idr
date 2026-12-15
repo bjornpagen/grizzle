@@ -435,6 +435,7 @@ effectOf (AlterDomainValidate d _)             = Requires [typeRelKey d]
 effectOf c@(AlterDomainDropCheck _ _)          = Unmodeled (opKindOf c)
 effectOf (AlterLoginLimit r _)                 = Requires [roleKey r.name]
 effectOf (InstallExtensions _)                 = Requires []
+effectOf (CallProgram w _ _ _ _)               = Requires [fnKey (writeSpec w).name, roleKey (writeCaller w)]
 
 ||| A plan in order from one catalog to another: each change's effect steps the catalog, and the last leaves `next`.
 public export
