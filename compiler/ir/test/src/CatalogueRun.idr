@@ -521,6 +521,12 @@ refusedOnce pg text p code = case (refusedAt pg) text of
   Right [(q, c)] => andB (q == p) (c == code)
   _ => False
 
+-- Refused, every refusal at `p`.
+allRefusedAt : (0 pg : Pg19Assumed) -> String -> JsonPath -> Bool
+allRefusedAt pg text p = case (refusedAt pg) text of
+  Right qs@(_ :: _) => all (\(q, _) => q == p) qs
+  _ => False
+
 -- Some refusal of `code` at `p`, among others.
 refusedWith : (0 pg : Pg19Assumed) -> String -> JsonPath -> String -> Bool
 refusedWith pg text p code = case (refusedAt pg) text of
@@ -560,11 +566,18 @@ main = do
   -- identity widened, so its value would outlive its learner's erase (Note sorts first among its relations)
   Right widened <- readFile "erasure/learner-widened.desc"
     | Left e => do putStrLn ("FAIL the widened erase fixture is unreadable: " ++ show e); exitFailure
+  -- Outer reads Middle reads Inner, each head inferred, and Inner's head refused (`not` of a text): each heading is
+  -- inferred at its own relation's node, so the refusal stands at Inner's term, never under a source reading it (qti-pie's
+  -- ClockReach: a path under `source.body`, which no producer makes, was an internal error)
+  Right nested <- readFile "derived/nested-inferred.desc"
+    | Left e => do putStrLn ("FAIL the nested inferred fixture is unreadable: " ++ show e); exitFailure
   let fixture = case (checked pg) text of
         Right (s ** adm) => fixtureChecks s adm
         Left e => [("the e2e fixture is admitted (" ++ e ++ ")", False)]
       edits =
-        [ ("a bool written as the transaction time is refused GZ0216 at its attribute",
+        [ ("a refusal in a derived relation's inferred head that other inferred heads read stands at its own term, wherever it is read",
+            allRefusedAt pg (trim nested) (webAt "relations" 3 ++ [AtKey "definition", AtKey "body", AtKey "arms", AtIndex 0, AtKey "projection", AtIndex 0, AtKey "head", AtKey "value", AtKey "arg"]))
+        , ("a bool written as the transaction time is refused GZ0216 at its attribute",
             (refusedOnce pg) (replaceFirst itemAttributes (withAt "{\"kind\":\"bool\"}" "transactionTime") text) atAttribute "GZ0216")
         , ("a timestamp written as the transaction time is its transaction time",
             (roleOfAt pg) (replaceFirst itemAttributes (withAt "{\"kind\":\"timestamp\"}" "transactionTime") text) == "transactionTime")
