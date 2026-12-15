@@ -1697,16 +1697,14 @@ bindingOf s rows c r = case definition s r of
 
 ||| A set-wise check whose probes lock its parent's rows (Plan.Catalogue's locking probe: ProbeBothWays, a table parent
 ||| that may lose rows), neither side selected, every pair read as its value on both sides and typed alike: `pairs`
-||| holds each pair's child and parent positions, `slots` their types. Every access of the check's cross terms (an
-||| insert into the child, a delete of the parent, the arrivals' and the leavers' probes) binds the check's key
-||| (`ConstraintKey`) at the paired values it touches, and each probe its relation's declared lock group where the
-||| paired columns give its key, so two calls meet at the values both touch: a keyed lock, never the relation's.
+||| holds each pair's child and parent positions. Each of the check's probes binds its relation's declared lock group
+||| where the paired columns give its key, so two calls meet at the values both touch: a keyed lock, never the
+||| relation's. The check's own key binds nothing: the row lock its probes take holds the law (RowLockEPQ).
 record LockedKeying where
   constructor MkLockedKeying
   ref : ConstraintRef
   child : QualName
   parent : QualName
-  slots : NonEmpty TypeSpelling
   pairs : NonEmpty (Nat, Nat)
 
 ||| The checks of a schema whose probes lock their parent's rows at their paired values (`LockedKeying`).
@@ -1728,7 +1726,7 @@ lockedKeyings s = concatMap keying
       case (neFound (slotAt (checkParent k) . snd) pairs, neFound (slotAt (checkChild k) . fst) pairs) of
         (Found ps, Found cs) =>
           if andB (neToList ps == neToList cs) (all byValue (neToList (probePairs k)))
-            then [MkLockedKeying (setWiseRef k) (declName (envOf s) (checkChild k)) (declName (envOf s) (checkParent k)) ps pairs]
+            then [MkLockedKeying (setWiseRef k) (declName (envOf s) (checkChild k)) (declName (envOf s) (checkParent k)) pairs]
             else []
         _ => []
 
@@ -1736,26 +1734,6 @@ lockedKeyings s = concatMap keying
     keying k = case (checkObligation k, sideReads (checkChildRows k), sideReads (checkParentRows k)) of
       (ProbeBothWays _, [], []) => keyed k
       _ => []
-
-||| A locked check's key a change binds: an insert into its child at the terms it writes the child's paired columns from,
-||| a delete of its parent at the terms its key is written from at the parent's paired columns (a value it removes); any
-||| other change none (an update of the parent's paired columns is refused at plan, PlanChildrenProbe).
-lockedChangeKey : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> InputRows -> Write.Change (rosterOf (envOf s)) ls -> LockedKeying -> Outcome (Lookup GroupKey)
-lockedChangeKey s rows c k =
-  if relRefName c.target == k.child
-    then case c.op of
-      InsertOp _ => keyAt s rows c k.slots (neMap fst k.pairs)
-      _ => Done Missing
-    else if relRefName c.target == k.parent
-      then case c.op of
-        DeleteOp => keyAt s rows c k.slots (neMap snd k.pairs)
-        DeleteUnderOp => keyAt s rows c k.slots (neMap snd k.pairs)
-        _ => Done Missing
-      else Done Missing
-
-||| The locked checks' keys a change binds (lockedChangeKey).
-lockedBindings : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List LockedKeying -> InputRows -> Write.Change (rosterOf (envOf s)) ls -> Outcome (List GroupBinding)
-lockedBindings s keyings rows c = mapOutcome concat (gatherAll (\k => mapOutcome (keyBinding k.ref) (lockedChangeKey s rows c k)) keyings)
 
 ||| The declared lock group a probe's relation `r` lies in at the paired values, read off the change `c` that brings them:
 ||| `r` a mutable relation whose group's key columns are each paired (`at` maps a position of `r` to the position of `c`'s
@@ -2369,24 +2347,22 @@ writeFacts s defs checks keyings lockeds w =
         _ => []
 
     -- a locked check's probes' bindings (LockedKeying), each kind read off the change bringing its values: the arrivals'
-    -- off the write's one insert into the child (the check's key, and the parent's declared group the paired values
-    -- key); the leavers' off its one delete of the parent (the check's key, the parent's group and the child's group the
-    -- removed values key). A kind with no such change, or several, binds nothing.
+    -- off the write's one insert into the child (the parent's declared group the paired values key); the leavers' off its
+    -- one delete of the parent (the parent's group and the child's group the removed values key). A kind with no such
+    -- change, or several, binds nothing. No probe binds the check's own key: the row lock its probe takes holds the law
+    -- (Confluence's RowLockEPQ), so an advisory lock of it would lock a second time what the row lock holds.
     probeBinds : List (InputRows, Write.Change (rosterOf (envOf s)) w.letEnv) -> LockedKeying
               -> Outcome (ConstraintRef, List GroupBinding, List GroupBinding)
     probeBinds cs k = case (relationNamed s k.child, relationNamed s k.parent) of
       (Found child, Found parent) =>
         andThen (case filter (\(_, c) => andB (relRefName c.target == k.child) (inserts (changeEffects c))) cs of
-                   [(rows, c)] =>
-                     andThen (keyAt s rows c k.slots (neMap fst k.pairs)) (\key =>
-                       mapOutcome (\g => keyBinding k.ref key ++ g) (pairedGroupOf s rows c parent (pairedWith snd fst)))
+                   [(rows, c)] => pairedGroupOf s rows c parent (pairedWith snd fst)
                    _ => Done []) (\arrive =>
         mapOutcome (\leave => (k.ref, arrive, leave))
           (case filter (\(_, c) => andB (relRefName c.target == k.parent) (removing c.op)) cs of
              [(rows, c)] =>
-               andThen (keyAt s rows c k.slots (neMap snd k.pairs)) (\key =>
                andThen (bindingOf s rows c parent) (\pg =>
-                 mapOutcome (\cg => keyBinding k.ref key ++ pg ++ cg) (pairedGroupOf s rows c child (pairedWith fst snd))))
+                 mapOutcome (\cg => pg ++ cg) (pairedGroupOf s rows c child (pairedWith fst snd)))
              _ => Done []))
       _ => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation k.parent))))
       where
@@ -2413,10 +2389,9 @@ writeFacts s defs checks keyings lockeds w =
     changeStatement rows c =
       case relationNamed s (relRefName c.target) of
         Found r => andThen (bindingOf s rows c r) (\bs =>
-                    andThen (lockedBindings s lockeds rows c) (\ls =>
-                    mapOutcome (\ks => let MkNonEmpty a as = targetAccesses s checks r (bs ++ ls ++ ks) c in
+                    mapOutcome (\ks => let MkNonEmpty a as = targetAccesses s checks r (bs ++ ks) c in
                                        MkStatement (MkNonEmpty a (as ++ foreignKeyChecks s r c)))
-                               (parentBindings s keyings rows c)))
+                               (parentBindings s keyings rows c))
         Missing => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
 
     -- the read-backs' one statement: their reads of the catalogue at one snapshot, where they read any
