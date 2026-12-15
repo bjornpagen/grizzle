@@ -44,10 +44,18 @@ export type Described =
 	| { readonly kind: "described"; readonly inputs: ReadonlyArray<D.CompileInput> }
 	| { readonly kind: "refused"; readonly refusals: ReadonlyArray<Located> }
 
-/** `file` (as the runtime names it, a path) as a path from `root`, `/`-separated. */
+/**
+ * `file` (as the runtime names it, an absolute path) as a path from `root`, `/`-separated: the project path the
+ * description holds (Desc.Ast's isProjectPath), `..` segments first for a module outside `root`'s directory (another
+ * package of the workspace), so every module has exactly one path, as the CLI names its modules (path.relative).
+ */
 const fromRoot = (root: string, file: string): string => {
-	const base = root.endsWith("/") ? root : `${root}/`
-	return file.startsWith(base) ? file.slice(base.length) : file
+	const segments = (p: string): ReadonlyArray<string> => p.split("/").filter((s) => s.length > 0)
+	const r = segments(root)
+	const f = segments(file)
+	const shared = r.findIndex((s, i) => f[i] !== s)
+	const common = Math.min(shared === -1 ? r.length : shared, f.length - 1)
+	return [...r.slice(common).map(() => ".."), ...f.slice(common)].join("/")
 }
 
 const located = (root: string, r: Refusal): Located => ({
