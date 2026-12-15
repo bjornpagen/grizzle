@@ -48,7 +48,7 @@ import type {
 	AnyRelation,
 	Claims,
 	Constraint,
-	HoldsRelations,
+	RelationsOf,
 	Refinement,
 	Relation,
 	TagTy,
@@ -797,14 +797,11 @@ export type CallerRow<R> =
 		: never
 
 /** `g.CallerRows<typeof Qti>`: each relation a layer (and its bases) holds that its caller writes, by name, its CallerRow. */
-export type CallerRows<L> =
-	L extends HoldsRelations<infer R>
-		? {
-				readonly [
-					Q in R as Q extends Relation<string, Heading, Writable> ? Q["name"] : never
-				]: CallerRow<Q>
-			}
-		: never
+export type CallerRows<L> = {
+	readonly [
+		Q in RelationsOf<L> as Q extends Relation<string, Heading, Writable> ? Q["name"] : never
+	]: CallerRow<Q>
+}
 
 /** A change's literal tuples (`g.tuples(R, [...])`): at least one, written as the description's `values`. */
 export interface LiteralTuples<H extends Heading> {
@@ -898,6 +895,14 @@ export interface Update<N extends string, P> {
 		r: Target<N, H, Writable>,
 		tuples: Tuples<N, P, H>
 	) => GuardedChange<N, H>
+	/**
+	 * `...u.insertEach(relations, p)`: an insert of each relation from its own relation parameter of
+	 * `g.tuplesOfEach(relations)`, by its name, so a transition generic over its relations reads none by name.
+	 */
+	readonly insertEach: <const Rs extends ReadonlyArray<Target<N, Heading, Writable>>>(
+		relations: Rs,
+		rows: ParamsOf<TuplesOfEach<Rs>>
+	) => ReadonlyArray<GuardedChange<N, Heading>>
 	readonly put: <H extends Heading>(
 		r: Target<N, H, Writable>,
 		tuples: Tuples<N, P, H>
@@ -948,7 +953,7 @@ const relationGiven = <H extends Heading>(
 	held(r)
 		? param()
 		: {
-				relationParam: recordAs<H>({}),
+				...relationParam(recordAs<H>({})),
 				refusals: [
 					{
 						code: "GZ0102",
@@ -972,6 +977,19 @@ export const tuplesOf = <H extends Heading>(
 			)
 		)
 	)
+
+/** Each relation's caller tuples as a relation parameter, under the relation's name (`g.tuplesOfEach`). */
+export type TuplesOfEach<Rs extends ReadonlyArray<Target<string, Heading, Writable>>> = {
+	readonly [R in Rs[number] as R["name"]]: RelationParamType<CallerHeading<R["heading"]>>
+}
+
+/**
+ * `g.transition(L).params(g.tuplesOfEach([Package, Item])).changes((u, p) => [...u.insertEach([Package, Item], p)])`:
+ * each relation's caller tuples as a relation parameter under the relation's name, its `g.tuplesOf`.
+ */
+export const tuplesOfEach = <const Rs extends ReadonlyArray<Target<string, Heading, Writable>>>(
+	relations: Rs
+): TuplesOfEach<Rs> => recordAs(Object.fromEntries(relations.map((r) => [r.name, tuplesOf(r)])))
 
 /** `g.keysOf(Product)`: a relation parameter of the keys a delete removes from `r`. */
 export const keysOf = <H extends Heading>(
@@ -1060,8 +1078,16 @@ const updateOf = <N extends string, P>(scope: ReadScope<P>): Update<N, P> => {
 			})
 			return guarded([], [])
 		}
+	const insert = changeOf("insert")
 	return {
-		insert: changeOf("insert"),
+		insert,
+		insertEach: (relations, rows) => {
+			const byName = recordAs<Readonly<Record<string, RelationParam<Heading>>>>(rows)
+			return relations.flatMap((r) => {
+				const tuples = byName[r.name]
+				return tuples === undefined ? [] : [insert(r, tuples)]
+			})
+		},
 		put: changeOf("put"),
 		update: changeOf("update"),
 		delete: changeOf("delete"),

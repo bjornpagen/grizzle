@@ -100,7 +100,9 @@ export interface Locking<K extends string> {
 }
 export const keyed: Locking<never> = { locking: { kind: "keyed" }, grain: [] }
 /** A bulk group's grain: the key attributes a batch write locks by, one lock per value it writes. */
-export const bulk = <const K extends string>(grain: { readonly by: D.NonEmpty<K> }): Locking<K> => ({
+export const bulk = <const K extends string>(grain: {
+	readonly by: D.NonEmpty<K>
+}): Locking<K> => ({
 	locking: { kind: "bulk", by: grain.by },
 	grain: grain.by
 })
@@ -346,7 +348,11 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 	const member = (v: Vs): Valued<readonly ["enum", N, O]> =>
 		valued(
 			{ ty, type: (l) => ({ kind: "enum", name: l.ref(ref), only: { kind: "every" } }) },
-			(l) => ({ kind: "typed", text: v, type: { kind: "enum", name: l.ref(ref), only: { kind: "every" } } }),
+			(l) => ({
+				kind: "typed",
+				text: v,
+				type: { kind: "enum", name: l.ref(ref), only: { kind: "every" } }
+			}),
 			refusedWhen(
 				!values.includes(v),
 				"GZ0102",
@@ -2096,21 +2102,28 @@ export type NamesOf<Rs extends ReadonlyArray<AnyRelation>> = Rs[number]["name"]
  */
 export type Layer<N extends string> = ReadLayer<N>
 
-/** A layer as its relations: each relation it and its bases hold, at its type (what `CallerRows` reads). */
-export interface HoldsRelations<R extends AnyRelation> {
-	readonly relations: ReadonlyArray<R>
+/** Relations by name: each under its own name, at its type. */
+export type RelationsByName<R extends AnyRelation> = { readonly [X in R as X["name"]]: X }
+
+/**
+ * A layer as its relations: each relation it and its bases hold, under its name, at its type (`Qti.relations.Item`,
+ * what `CallerRows` reads). A factory generic over a layer bounds it by the record it requires
+ * (`L extends g.Layer<string> & g.HoldsRelations<{ readonly Package: typeof Package }>`).
+ */
+export interface HoldsRelations<M extends Readonly<Record<string, AnyRelation>>> {
+	readonly relations: M
 }
 
-/** The relations a layer holds, by its type: `never` for a layer that holds none. */
-type RelationsOf<L> = L extends HoldsRelations<infer R> ? R : never
+/** The relations a layer holds, as their union: `never` for a layer that holds none. */
+export type RelationsOf<L> = L extends HoldsRelations<infer M> ? M[keyof M] : never
 
 const layerValue = <N extends string, R extends AnyRelation>(
 	name: string,
-	bases: ReadonlyArray<Layer<string> & HoldsRelations<R>>,
+	bases: ReadonlyArray<Layer<string> & HoldsRelations<Readonly<Record<string, R>>>>,
 	relations: ReadonlyArray<R>,
 	statements: ReadonlyArray<Member>,
 	relationNames: ReadonlyArray<N>
-): Layer<N> & HoldsRelations<R> => {
+): Layer<N> & HoldsRelations<RelationsByName<R>> => {
 	const span = here()
 	const info: SchemaInfo = {
 		name,
@@ -2121,7 +2134,11 @@ const layerValue = <N extends string, R extends AnyRelation>(
 	return {
 		info,
 		relationNames,
-		relations: [...relations, ...bases.flatMap((b) => b.relations)],
+		relations: recordAs<RelationsByName<R>>(
+			Object.fromEntries(
+				[...bases.flatMap((b) => Object.values(b.relations)), ...relations].map((r) => [r.name, r])
+			)
+		),
 		decl: declInfo("schema", { kind: "layer", info }, name, span, [], refusedLowering)
 	}
 }
@@ -2131,7 +2148,7 @@ export const schema = <const Rs extends ReadonlyArray<AnyRelation>>(
 	name: string,
 	relations: Rs,
 	statements: ReadonlyArray<Member>
-): Layer<NamesOf<Rs>> & HoldsRelations<Rs[number]> =>
+): Layer<NamesOf<Rs>> & HoldsRelations<RelationsByName<Rs[number]>> =>
 	layerValue<NamesOf<Rs>, Rs[number]>(
 		name,
 		[],
@@ -2143,8 +2160,8 @@ export const schema = <const Rs extends ReadonlyArray<AnyRelation>>(
 /** A layer over `bases` (at least one): its rules read its own relations and every base's. */
 export const layer = <
 	const Bs extends readonly [
-		Layer<string> & HoldsRelations<AnyRelation>,
-		...Array<Layer<string> & HoldsRelations<AnyRelation>>
+		Layer<string> & HoldsRelations<Readonly<Record<string, AnyRelation>>>,
+		...Array<Layer<string> & HoldsRelations<Readonly<Record<string, AnyRelation>>>>
 	],
 	const Rs extends ReadonlyArray<AnyRelation>
 >(
@@ -2153,7 +2170,7 @@ export const layer = <
 	relations: Rs,
 	statements: ReadonlyArray<Member>
 ): Layer<NamesOf<Rs> | Bs[number]["relationNames"][number]> &
-	HoldsRelations<Rs[number] | RelationsOf<Bs[number]>> =>
+	HoldsRelations<RelationsByName<Rs[number] | RelationsOf<Bs[number]>>> =>
 	layerValue<
 		NamesOf<Rs> | Bs[number]["relationNames"][number],
 		Rs[number] | RelationsOf<Bs[number]>

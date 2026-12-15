@@ -51,12 +51,25 @@ import {
 /** A relation parameter's declaration: the heading of the tuples the caller sends. */
 export interface RelationParamType<H extends Heading> extends Refused {
 	readonly relationParam: H
+	/** `g.tuplesOf(R).without("package")`: the parameter of its heading less those attributes. */
+	readonly without: <const K extends keyof H & string>(
+		first: K,
+		...rest: ReadonlyArray<K>
+	) => RelationParamType<Omit<H, K>>
 }
 
 /** `g.relationParam({ configDigest: g.sha256 })`: a parameter that is a set of tuples of this heading. */
 export const relationParam = <const H extends Heading>(heading: H): RelationParamType<H> => ({
 	relationParam: { ...heading },
-	refusals: Object.values(heading).flatMap((t) => t.refusals)
+	refusals: Object.values(heading).flatMap((t) => t.refusals),
+	without: (first, ...rest) => {
+		const dropped = new Set<string>([first, ...rest])
+		return relationParam(
+			recordAs<Omit<H, typeof first>>(
+				Object.fromEntries(Object.entries(heading).filter(([a]) => !dropped.has(a)))
+			)
+		)
+	}
 })
 
 export type ParamSpec = FieldType<Ty> | RelationParamType<Heading>
