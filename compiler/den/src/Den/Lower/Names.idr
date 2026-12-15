@@ -559,11 +559,11 @@ public export
 leaseLostChannel : Name
 leaseLostChannel = MkName "leaseLost" Refl
 
-||| The lock group of every root's graph, one per installation (not under a stem): keyed by the root, written once a
-||| key (a retired root's graph never recurs).
-public export
-rootLockGroup : Name
-rootLockGroup = MkName "DenRoot" Refl
+||| The word of a flow's lock group of its roots' graphs, `<stem>RootLock`: keyed by the root, written once a key (a
+||| retired root's graph never recurs). Each flow declares its own beside its relations, so flows in layers that stand
+||| on none of each other's never declare one name twice.
+rootLockWord : String
+rootLockWord = "RootLock"
 
 ||| PostgreSQL's longest identifier, NAMEDATALEN - 1 bytes.
 nameBytes : Nat
@@ -588,6 +588,8 @@ record FlowNames where
   enumerationOf: DenEnumeration -> Name
   constraintOf: DenConstraint -> Name
   programOf   : DenProgram -> Name
+  ||| The flow's lock group of its roots' graphs (`<stem>RootLock`).
+  rootLockOf  : Name
 
 -- Each sum's names, minted once over its census list and handed out by the constructor's membership in that list
 -- (`inRelations` and the others), so no lookup can miss and no minting is hand-wired per constructor.
@@ -623,8 +625,8 @@ programNames at s = mintAll (\p => mint at s (programWord p)) denPrograms `andTh
 export
 mintNames : (at : JsonPath) -> (stem : Name) -> Outcome FlowNames
 mintNames at s =
-  both (both (relationNames at s) (enumerationNames at s)) (both (constraintNames at s) (programNames at s))
-  `andThen` \((r, e), (c, p)) => Done (MkFlowNames r e c p)
+  both (both (relationNames at s) (enumerationNames at s)) (both (both (constraintNames at s) (programNames at s)) (mint at s rootLockWord))
+  `andThen` \((r, e), ((c, p), l)) => Done (MkFlowNames r e c p l)
 
 export
 (.relation) : FlowNames -> DenRelation -> Name
@@ -641,6 +643,10 @@ export
 export
 (.program) : FlowNames -> DenProgram -> Name
 (.program) = programOf
+
+export
+(.rootLock) : FlowNames -> Name
+(.rootLock) = rootLockOf
 
 -- Composed names ------------------------------------------------------------------------------------------------------
 

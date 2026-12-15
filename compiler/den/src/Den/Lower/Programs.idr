@@ -976,7 +976,7 @@ record FlowDecls where
   ||| An app program of the layer with the stratum that marks each request it writes pending (Request.withPending), for
   ||| each request relation of the flow.
   pending      : UpdateProgramDesc -> UpdateProgramDesc
-  ||| The flow's own lock groups (its pause targets').
+  ||| The flow's own lock groups: its roots' graphs' and its pause targets'.
   lockGroups   : List LockGroupDesc
 
 ||| Every relation and program name den minted for a flow is distinct, as PostgreSQL compares an unquoted identifier
@@ -1050,8 +1050,8 @@ appended i sec base adds = go (length base) base adds []
       let here = map (\d => (sectionPath i sec d, at)) (rangeFrom k (length ys)) in
       go (k + length ys) (acc ++ ys) rest (origin ++ here)
 
-||| A schema layer with its flows' declarations appended (after the author's, so no author's node moves), the root
-||| lock group declared once if the layer holds a flow, and each flow's writer granted its requests.
+||| A schema layer with its flows' declarations appended (after the author's, so no author's node moves), each flow's
+||| lock groups its own, and each flow's writer granted its requests.
 expandLayer : Nat -> SchemaDesc -> List FlowDecls -> Outcome (SchemaDesc, List (JsonPath, JsonPath))
 expandLayer _ s [] = Done (s, [])
 expandLayer i s (f :: fs) =
@@ -1063,7 +1063,7 @@ expandLayer i s (f :: fs) =
       (qrs, o7) = appended i SecQueries s.queries (map (\d => (d.at, d.queries)) ds)
       (sns, o8) = appended i SecSnapshots s.snapshots (map (\d => (d.at, d.snapshots)) ds)
       (qs, o5) = appended i SecPolicies s.policies (map (\d => (d.at, d.policies)) ds)
-      (ls, o6) = appended i SecLockGroups s.lockGroups ((f.at, [rootLockGroupDesc]) :: map (\d => (d.at, d.lockGroups)) ds) in
+      (ls, o6) = appended i SecLockGroups s.lockGroups (map (\d => (d.at, d.lockGroups)) ds) in
   grant s.principals ds `andThen` \pr =>
   Done ({ enumerations := es, relations := rs, constraints := cs, updatePrograms := ps, policies := qs
         , lockGroups := ls, principals := pr, queries := qrs, snapshots := sns } s, o1 ++ o2 ++ o3 ++ o4 ++ o5 ++ o6 ++ o7 ++ o8)
@@ -1089,8 +1089,7 @@ appendedIn k es fs = go (drop k es) fs
     go xs (((_ ** fa), n) :: rest) = map (\(x ** xa) => insertion {x} xa fa) (take n xs) ++ go (drop n xs) rest
 
 -- Every declaration den inserted into the expanded description `e` of the author's `d`, each layer's flows' in the
--- order expandLayer appended them (one FlowDecls per flow of the layer, in flow order; the root lock group once, the
--- layer's first flow's).
+-- order expandLayer appended them (one FlowDecls per flow of the layer, in flow order).
 insertionsOf : (d : SemanticDesc) -> (e : SemanticDesc) -> List (List FlowDecls) -> List Insertion
 insertionsOf d e perLayer =
   concat (zipWith3 layerOf (neToList (withPlaces1 _ (places1 (descriptionSchemas (rootAt d)))))
@@ -1101,7 +1100,7 @@ insertionsOf d e perLayer =
       let flows = withPlaces _ (places (schemaFlows sa))
           counts : (FlowDecls -> Nat) -> List ((f : FlowDesc ** At f), Nat)
           counts n = zip flows (map n fds)
-          lockCounts = zip flows (case fds of { [] => []; (d :: rest) => (S (length d.lockGroups)) :: map (\x => length x.lockGroups) rest }) in
+          lockCounts = zip flows (map (\x => length x.lockGroups) fds) in
       appendedIn (length s.enumerations) (withPlaces _ (places (schemaEnumerations xa))) (counts (\f => length f.enumerations))
         ++ appendedIn (length s.relations) (withPlaces _ (places (schemaRelations xa))) (counts (\f => length f.relations))
         ++ appendedIn (length s.constraints) (withPlaces _ (places (schemaConstraints xa))) (counts (\f => length f.constraints))

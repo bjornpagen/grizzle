@@ -2,21 +2,21 @@
 ||| attempt of a task is one claim, ended at most once, and a task has at most one result, by keys, not by care:
 |||
 |||   <P>Root(root, kind, at)                     key (root)                insert-only: a root is never forgotten
-|||   <P>Task(root, task, kind, due)              key (root, task)          in DenRoot
-|||   <P>Claim(root, task, attempt, holder, at, until) key (root, task, attempt) in DenRoot: holder names its caller
-|||   <P>AttemptEnd(root, task, attempt, how, at) key (root, task, attempt) in DenRoot: an attempt ends once
-|||   <P>Lease(root, task, attempt, kind,     key (root, task, attempt) mutable in DenRoot: a live claim, written by
+|||   <P>Task(root, task, kind, due)              key (root, task)          in <P>RootLock
+|||   <P>Claim(root, task, attempt, holder, at, until) key (root, task, attempt) in <P>RootLock: holder names its caller
+|||   <P>AttemptEnd(root, task, attempt, how, at) key (root, task, attempt) in <P>RootLock: an attempt ends once
+|||   <P>Lease(root, task, attempt, kind,     key (root, task, attempt) mutable in <P>RootLock: a live claim, written by
 |||     holder, until)                        the claim's statement and deleted by its end's, so the claims whose lease
 |||                                           passed are an index walk by (kind, until), never a scan of the history;
 |||                                           its claim's (LeaseOfClaim), of its task's kind (LeaseKind)
-|||   <P>Result(root, task, attempt, outcome, kind) key (root, task)        in DenRoot: a task has one result; its kind
+|||   <P>Result(root, task, attempt, outcome, kind) key (root, task)        in <P>RootLock: a task has one result; its kind
 |||                                               the task's (ResultKind), so a value beside it is held by kind
-|||   <P>Requeue(root, task, attempt, kind, next, due)  key (root, task, attempt) in DenRoot: an attempt's one successor, its task's kind (RequeueKind), and
+|||   <P>Requeue(root, task, attempt, kind, next, due)  key (root, task, attempt) in <P>RootLock: an attempt's one successor, its task's kind (RequeueKind), and
 |||                                               its due; next = framedSha256(attempt), computed in the row
-|||   <P>Group(root, group, kind, parent, finish) key (root, group)        in DenRoot: a root's group (group = parent =
+|||   <P>Group(root, group, kind, parent, finish) key (root, group)        in <P>RootLock: a root's group (group = parent =
 |||                                               root) or a group's (spawned in its parent); finish =
 |||                                               framedSha256(group, kind), computed in the row: its finish task
-|||   <P>Member(root, task, group)                key (root, task)          in DenRoot: the group a task was spawned in
+|||   <P>Member(root, task, group)                key (root, task)          in <P>RootLock: the group a task was spawned in
 |||   <P>Pending(root, group)                     key (every attribute)     derived: a group with a member of no result,
 |||                                               or a child group whose finish has no result
 |||   <P>ReadyFirst(root, task, kind, due)    key (root, task)          derived: a task never claimed, of no result
@@ -37,7 +37,7 @@
 ||| A result is an end whose `how` is its outcome (ResultOfEnd), a requeue an end that is not a result
 ||| (RequeueOfEnd), and a claim other than the first is the attempt a requeue queued (ClaimAfterEnd), so a commit concurrent with a
 ||| lapse of the same attempt meets on AttemptEnd's key: one ends it, the other's end is refused by the key and read
-||| back as AlreadyEnded. Every relation of a root's graph leads its key with the root, under the lock group DenRoot
+||| back as AlreadyEnded. Every relation of a root's graph leads its key with the root, under the flow's lock group <P>RootLock
 ||| (written once a key), so every program of one root serializes on its lock and decides on what committed before.
 module Den.Lower.Schema
 
@@ -455,8 +455,8 @@ composed s n k w h fs =
 ||| is probed only for arrivals, locking nothing. Lease alone is mutable in the group: the live claims, a row deleted
 ||| by the end of its attempt.
 export
-inRoot : WriteModeDesc
-inRoot = WriteInsertOnly (ClockUnderGroup rootLockGroup)
+inRoot : FlowNames -> WriteModeDesc
+inRoot ns = WriteInsertOnly (ClockUnderGroup ns.rootLock)
 
 ||| The kinds of den's enumerations of kinds: a task kind (each finish's among them), a root kind, a group kind.
 public export
@@ -544,16 +544,16 @@ relations ns =
       sha : {0 s : RelShape} -> ColSpec s
       sha = Caller sha256 in
   [ base ns RRoot rootKey (WriteInsertOnly ClockOwnRows) (MkHeading sha (enum ERootKind :+ Stamped :+ HNil))
-  , base ns RTask taskKey inRoot (MkHeading sha (sha :+ enum ETaskKind :+ Caller timestamp :+ HNil))
-  , base ns RClaim attemptKey inRoot (MkHeading sha (sha :+ sha :+ sha :+ Stamped :+ Caller timestamp :+ HNil))
-  , base ns RAttemptEnd attemptKey inRoot (MkHeading sha (sha :+ sha :+ enum EHow :+ Stamped :+ HNil))
-  , base ns RLease attemptKey (WriteMutable rootLockGroup) (MkHeading sha (sha :+ sha :+ enum ETaskKind :+ sha :+ Caller timestamp :+ HNil))
-  , base ns RResult taskKey inRoot (MkHeading sha (sha :+ sha :+ Caller (outcomeType ns) :+ enum ETaskKind :+ HNil))
-  , base ns RRequeue attemptKey inRoot (MkHeading sha (sha :+ sha :+ enum ETaskKind :+ Caller timestamp :+ FramedOf (MkNonEmpty (MkCol ColAttempt) []) [] :+ HNil))
+  , base ns RTask taskKey (inRoot ns) (MkHeading sha (sha :+ enum ETaskKind :+ Caller timestamp :+ HNil))
+  , base ns RClaim attemptKey (inRoot ns) (MkHeading sha (sha :+ sha :+ sha :+ Stamped :+ Caller timestamp :+ HNil))
+  , base ns RAttemptEnd attemptKey (inRoot ns) (MkHeading sha (sha :+ sha :+ enum EHow :+ Stamped :+ HNil))
+  , base ns RLease attemptKey (WriteMutable ns.rootLock) (MkHeading sha (sha :+ sha :+ enum ETaskKind :+ sha :+ Caller timestamp :+ HNil))
+  , base ns RResult taskKey (inRoot ns) (MkHeading sha (sha :+ sha :+ Caller (outcomeType ns) :+ enum ETaskKind :+ HNil))
+  , base ns RRequeue attemptKey (inRoot ns) (MkHeading sha (sha :+ sha :+ enum ETaskKind :+ Caller timestamp :+ FramedOf (MkNonEmpty (MkCol ColAttempt) []) [] :+ HNil))
   , base ns RAdmission rootKey (WriteInsertOnly ClockOwnRows) (MkHeading sha (enum EAdmission :+ Stamped :+ HNil))
-  , base ns RGroup (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) inRoot
+  , base ns RGroup (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) (inRoot ns)
       (MkHeading sha (sha :+ enum EGroupKind :+ sha :+ FramedOf (MkNonEmpty (MkCol ColGroup) [MkCol ColKind]) [] :+ HNil))
-  , base ns RMember taskKey inRoot (MkHeading sha (sha :+ sha :+ HNil))
+  , base ns RMember taskKey (inRoot ns) (MkHeading sha (sha :+ sha :+ HNil))
   , derived ns RPending (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) (MkHeading sha256 (sha256 :+ HNil))
       (MkNonEmpty
         (rule [MkAtom (SourceRelation (ns.relation RMember)) []]
@@ -878,7 +878,7 @@ holdRelations ns f =
   [ MkRelation (ns.relation RSlot) (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (colName ColResource) [colName ColSlot]))
       (MkNonEmpty (MkAttribute (colName ColResource) resourceTy) [MkAttribute (colName ColSlot) turnType])
       (RelValues (MkNonEmpty (MkAttribute (colName ColResource) resourceTy) [MkAttribute (colName ColSlot) turnType]) Refl slots) [])
-  , base ns RHold (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColAttempt, MkCol ColResource]) (WriteInsertOnly (ClockUnderGroup rootLockGroup))
+  , base ns RHold (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColAttempt, MkCol ColResource]) (WriteInsertOnly (ClockUnderGroup ns.rootLock))
       (MkHeading sha (sha :+ sha :+ resource :+ Caller turnType :+ Caller turnType :+ Stamped :+ HNil))
   , base ns RHoldRelease (MkNonEmpty (MkCol ColResource) [MkCol ColSlot, MkCol ColTurn]) (WriteInsertOnly ClockOwnRows)
       (MkHeading resource (Caller turnType :+ Caller turnType :+ Caller turnType :+ HNil))
@@ -958,12 +958,18 @@ record DenModule (f : Flow) where
   constraints  : List ConstraintDesc
   lockGroups   : List LockGroupDesc
 
+||| The flow's lock group of its roots' graphs, `<stem>RootLock`, declared with the flow's relations: keyed by the root,
+||| its first insert of a key any statement's (a root's graph grows after its founding; that a root is founded once is
+||| <P>Root's key).
+rootLockGroupDesc : FlowNames -> LockGroupDesc
+rootLockGroupDesc ns = MkLockGroup ns.rootLock (MkNonEmpty (MkAttribute (colName ColRoot) sha256) []) FirstInsertAny LockingKeyed RetentionKept
+
 export
 lowerAttempts : (at : JsonPath) -> (c : CheckedFlow) -> Outcome (DenModule c.flow)
 lowerAttempts at c = mintNames at c.flow.stem `andThen` \ns => mintComposed at c.flow.stem c.flow.sigs PauseLock `andThen` \lock =>
   Done (MkDenModule ns (enumerations ns c.flow) (relations ns ++ seated (seatRelations ns) ++ pauseRelations ns lock c.flow ++ bounded (holdRelations ns c.flow))
     (constraints ns ++ seated (seatConstraints ns) ++ pauseConstraints ns ++ bounded (holdConstraints ns))
-    [MkLockGroup lock (MkNonEmpty (MkAttribute (colName ColTarget) (TypeEnum (ns.enumeration EPauseTarget) SubsetEvery)) []) FirstInsertAny LockingKeyed RetentionKept])
+    [rootLockGroupDesc ns, MkLockGroup lock (MkNonEmpty (MkAttribute (colName ColTarget) (TypeEnum (ns.enumeration EPauseTarget) SubsetEvery)) []) FirstInsertAny LockingKeyed RetentionKept])
   where
     bounded : List a -> List a
     bounded xs = case boundingOf c.flow of
@@ -990,7 +996,7 @@ export
 moduleConstraints : DenModule f -> List ConstraintDesc
 moduleConstraints = (.constraints)
 
-||| The flow's own lock groups (its pause targets'), beside the installation's DenRoot.
+||| The flow's own lock groups: its roots' graphs' (`<stem>RootLock`) and its pause targets'.
 export
 moduleLockGroups : DenModule f -> List LockGroupDesc
 moduleLockGroups = (.lockGroups)
@@ -1002,9 +1008,3 @@ expected : FlowNames -> (c : DenConstraint) -> {auto 0 ok : listed (namedConflic
         -> ExpectedDesc
 expected ns c {ok} = MkExpected (ns.constraint c) (conflictName (found (namedConflict c (neToList Schema.conflictTable)) ok))
 
-||| The installation's one lock group of root graphs, declared in each schema layer that holds a flow: keyed by the
-||| root, its first insert of a key any statement's (a root's graph grows after its founding; that a root is founded
-||| once is <P>Root's key).
-export
-rootLockGroupDesc : LockGroupDesc
-rootLockGroupDesc = MkLockGroup rootLockGroup (MkNonEmpty (MkAttribute (colName ColRoot) sha256) []) FirstInsertAny LockingKeyed RetentionKept
