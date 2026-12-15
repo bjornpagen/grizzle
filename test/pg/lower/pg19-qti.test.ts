@@ -216,10 +216,13 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 				why: "A founding check that refuses its own founder refuses every write to a write-once group."
 			},
 			{
+<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27
 <<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3
 <<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 =======
 >>>>>>> 2704090b39281813e613957ec388bf65ccd99f35
+=======
+>>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3
 				file: "compiler/lower/test/golden/founded/shelves.ddl.sql",
 				original: '(SELECT DISTINCT g__0."shelf" AS "shelf" FROM unnest(p__3) AS g__0("shelf")) AS g__2',
 				replacement: '(SELECT DISTINCT g__0."shelf" AS "shelf" FROM unnest(p__1) AS g__0("shelf")) AS g__2',

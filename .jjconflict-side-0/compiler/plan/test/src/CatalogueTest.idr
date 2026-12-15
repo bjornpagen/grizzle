@@ -302,7 +302,11 @@ occurrenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++
 paramText : (StmtParam r) -> String
 paramText (ScalarArg n _) = n
 paramText (RowsArg n _) = n
+<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 paramText (ReachedColumn a) = "reached." ++ attrNameText a.attributeName
+=======
+paramText (ColumnOf m a) = (case m of { ReachedKeys => "reached"; RemovedCaptured => "#removed"; AddedCaptured => "#added" }) ++ "." ++ attrNameText a.attributeName
+>>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/plan/test/src/CatalogueTest.idr
 paramText (SplitColumn k a) = show k ++ "." ++ attrNameText a.attributeName
 paramText (AddedColumn q a) = "added." ++ q.name ++ "." ++ attrNameText a.attributeName
 paramText (ParentField a) = "parent." ++ attrNameText a.attributeName

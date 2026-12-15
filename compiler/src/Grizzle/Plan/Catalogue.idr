@@ -857,16 +857,23 @@ closeChange : (ls : List (Heading r)) -> Vect (length ls) Nat -> Change r ls -> 
 closeChange ls ns (MkChange op th tref ih input gs asg) = MkChange op th tref ih (closeLets ls ns input) gs asg
 
 ||| The name of a stored relation's maintenance function's keys parameter: the reached keys, one array per key attribute
+<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 ||| (ColumnOf).
 =======
 ||| (ReachedColumn).
 >>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+||| (ColumnOf).
+>>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 export
 reachedParam : String
 reachedParam = "reached"
 
+<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
+=======
+>>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 ||| The rows a stored relation's maintenance captured, as a dependent's maintenance reads them: the rows its kernels
 ||| removed (an update's rows before it), and those they added (after it), each one array a captured column, each a rows
 ||| parameter of a name no author's parameter can spell (`#` is no name character).
@@ -878,8 +885,11 @@ Show CapturedRows where
   show RemovedRows = "#removed"
   show AddedRows = "#added"
 
+<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Plan/Catalogue.idr
 =======
 >>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+>>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 -- The $n of each binding, by its position in the statement's parameters: a scalar parameter's one slot, of the type
 -- its term states; a relation parameter's one array per field, exactly its heading's fields in its heading's order.
 -- A name the statement does not bind, or binds at another type or heading, is an internal error: its terms are its
@@ -921,11 +931,15 @@ paramAt {r} ps key (ParamRows h) = case rowArg ps of
     go (SplitColumn rg a :: rest) = if ByName (show (MkSplitRows rg)) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (AddedColumn q a :: rest) = if AddedKey q == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (ParentField a :: rest) = if ParentKey == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
     go (ColumnOf m a :: rest) = if ByName (case m of { ReachedKeys => reachedParam; RemovedCaptured => show RemovedRows; AddedCaptured => show AddedRows }) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
 =======
     go (ReachedColumn a :: rest) = if ByName reachedParam == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
 >>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+    go (ColumnOf m a :: rest) = if ByName (case m of { ReachedKeys => reachedParam; RemovedCaptured => show RemovedRows; AddedCaptured => show AddedRows }) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+>>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/plan/src/Grizzle/Plan/Catalogue.idr
     go (_ :: rest) = map (map FS) (go rest)
 
 -- A statement's spelling over its parameters: the program's claims and stamp (the lowering's), each parameter the
@@ -3470,6 +3484,7 @@ callDemands : List (CallReady {r} cs) -> List (SeekDemand cs) -> List (SeekDeman
 callDemands [] ws = ws
 callDemands (c :: cs') ws = c.reached.demands ++ callDemands cs' ws
 
+<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< d3278432a690083642d463489923da74387f5268:compiler/src/Grizzle/Plan/Catalogue.idr
 ||| A maintenance function's statement parameters: the reached keys' arrays, then the captured rows' (each captured
 ||| attribute's removed array, then its added one, in `captured`'s order: the function's locals).
@@ -3521,6 +3536,15 @@ maintenanceParams kh captured =
 >>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 =======
                             Found a => [RowsField (show RemovedRows) a, RowsField (show AddedRows) a]
+=======
+||| A maintenance function's statement parameters: the reached keys' arrays, then the captured rows' (each captured
+||| column's removed array, then its added one, in `hooked`'s order: the function's locals).
+maintenanceParams : (kh : Heading r) -> (hd : Heading r) -> (hooked : List Nat) -> List (StmtParam r)
+maintenanceParams kh hd hooked =
+  map (ColumnOf ReachedKeys) (attributes kh)
+    ++ concatMap (\pos => case indexList pos (attributes hd) of
+                            Found a => [ColumnOf RemovedCaptured a, ColumnOf AddedCaptured a]
+>>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                             Missing => []) hooked
 >>>>>>> 699f8eeef1b016f7e9152333eeb8a0a16f6e768e:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 =======
@@ -4218,6 +4242,7 @@ planInsert names sp sz w params ir ss =
     -- of): those columns, in the parameters' order, as the function captures them (a skipped conflict's row, and a
     -- put's identical replay, are no row it adds, and no row RETURNING answers)
     returned : List SqlIdent
+<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
     returned =
       if any (\p => case p of { AddedColumn q _ => q == ir.target; _ => False }) params
@@ -4227,6 +4252,9 @@ planInsert names sp sz w params ir ss =
 =======
     returned = map (\a => catAttribute sp.catalogue a.attributeName) (addedOf params)
 >>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+    returned = map (\a => catAttribute sp.catalogue a.attributeName) (addedOf params)
+>>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/plan/src/Grizzle/Plan/Catalogue.idr
     keyIdents : (Heading (rosterOf (envOf cs))) -> List Nat -> Outcome (List1 SqlIdent)
     keyIdents h ks = case everyFound (\k => mapLookup (\a => catAttribute sp.catalogue a.attributeName) (indexList k h.attributes)) ks of
       Found (k :: more) => Done (k ::: more)
@@ -4683,11 +4711,19 @@ planMaintenances names sp sz fns (m :: ms) ss =
 >>>>>>> 539d3811a4eae278981575e98561d0b54a9f75e0:compiler/plan/src/Grizzle/Plan/Catalogue.idr
   andThen (planKernels names sp sz site params hookedIdents m.kernels ss) $ \(sts, afterKernels) =>
   andThen (planCallStmts names sp sz site params fns m.cascades afterKernels) $ \(cascades, rest) =>
+<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/src/Grizzle/Plan/Catalogue.idr
   andThen (paramAt params (ByName reachedParam) (ParamRows m.keys)) $ \arrays =>
 <<<<<<< d3278432a690083642d463489923da74387f5268:compiler/src/Grizzle/Plan/Catalogue.idr
 >>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 =======
 >>>>>>> 699f8eeef1b016f7e9152333eeb8a0a16f6e768e:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+  andThen (paramAt params (ByName reachedParam) (ParamRows m.keys)) $ \bound =>
+  -- the reached keys are the function's own column arrays (ColumnOf), never a caller's row array
+  andThen (case bound of
+             ColumnArrays as => Done as
+             RowArray _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation m.relation))))) $ \arrays =>
+>>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/plan/src/Grizzle/Plan/Catalogue.idr
   case map (\a => catAttribute sp.catalogue a.attributeName) (attributes m.keys) of
    [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation m.relation)))
    (k :: ks) => case maintenanceLock m.relation (k ::: ks) arrays of

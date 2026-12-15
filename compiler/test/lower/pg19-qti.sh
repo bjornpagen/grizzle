@@ -1141,6 +1141,7 @@ if required "$g/shop.ddl.sql"; then
 	[ "$(run "$d" -c "SELECT author FROM \"Shop\".\"Review\" ORDER BY 1")" = "ann" ] \
 		|| { echo "pg19-qti: a refused review left rows behind" >&2; exit 1; }
 	echo "pg19-qti: a founding Product write probes no law over its fresh sku; the Review write keeps reviewerNotAnon's probe, refusing anon; an exact replay and a replay beside a new sku are accepted, another payload refused 23505"
+<<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27:compiler/test/lower/pg19-qti.sh
 fi
 # An uninhabited enumeration (lane EMPTY-ENUMS; fixture empty-enum.desc, derived-probes' schema with Review's verdict a
 # Nothing, an enumeration of no value). Nothing's domain admits no code, so Review is proved empty: the write into it
@@ -1200,6 +1201,8 @@ if required "$g/shop.ddl.sql"; then
 	done
 	echo "pg19-qti: a bounded range column refuses an empty or unbounded range, and its lower and upper bounds are computed columns of it"
 	echo "pg19-qti: rangeOf writes [lo, hi) where lo is proved below hi, never an empty range: windows of the signs whose end passes their start, a span of every sign"
+=======
+>>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3:compiler/lower/test/pg19-qti.sh
 fi
 # A derived relation of two rules (fixture derived-union.desc, QTI-service's A2): Named is Product's names and Review's
 # product names; namesOf(sku) reads it as the union of its two rules, each a seek of its relation by sku.
