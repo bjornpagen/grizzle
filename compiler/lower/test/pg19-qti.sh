@@ -1545,6 +1545,73 @@ if required "$g/jobs.ddl.sql"; then
 		grep -q "Index.*Scan using \"\{0,1\}${rel}__pkey\"\{0,1\} on \"\{0,1\}$rel\"\{0,1\} " <<<"$seen" || { printf 'pg19-qti: no maintenance statement sought %s by its key:\n%s\n' "$rel" "$seen" >&2; exit 1; }
 	done
 	echo "pg19-qti: den's writes keep the stored ReadyFirst and ReadyAgain equal to their definitions, every maintenance statement a seek"
+	# R6c4's pause, kept by maintenance by restriction (lane B1-HALFB): ReadyFirst's and ReadyAgain's arms each test
+	# Paused at a constant target (their root kind's), so SweepsPause, inserting the target's Paused row, reaches the
+	# stored rows those arms hold constant (their kind), sought by each relation's (kind, due) index, and deletes them:
+	# every root paused, Due answers nothing and walks no more than its bound. SweepsResume, deleting the row, reaches
+	# each arm read again under the target, which refills exactly its definition's rows. Each call keeps both relations
+	# equal to their definitions and scans no table.
+	pause=$(jobs_prepare SweepsPause); resume=$(jobs_prepare SweepsResume)
+	[ -n "$pause" ] && [ -n "$resume" ] || { echo "pg19-qti: den-due's pause and resume are missing from the goldens" >&2; exit 1; }
+	before=$(run "$d" -c "SELECT (SELECT count(*) FROM \"Jobs\".\"SweepsReadyFirst\") || '|' || (SELECT count(*) FROM \"Jobs\".\"SweepsReadyAgain\")")
+	[ "$before" != "0|0" ] || { echo "pg19-qti: den-due holds no ready rows to pause" >&2; exit 1; }
+	# the pause's advisory locks, counted inside its transaction and rolled back: each Ready relation's arm group,
+	# exclusive, and its own write's, never one a reached key
+	pname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$pause")
+	pause_locks() {
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Jobs__worker"' -c 'SET ROLE "r__Jobs__app"' -c "SET grizzle_r.claims = '{}'" \
+			-c "BEGIN" -c "$pause" -c "SET LOCAL statement_timeout = '10s'" -c "EXECUTE $pname(0)" \
+			-c "SELECT count(*) || ' ' || count(*) FILTER (WHERE mode = 'ExclusiveLock') FROM pg_catalog.pg_locks WHERE locktype = 'advisory' AND pid = pg_catalog.pg_backend_pid()" -c "ROLLBACK" 2>&1 | tail -1
+	}
+	held=$(pause_locks)
+	jobs_call "the flow's target paused" "$pause" "0"
+	[ "$(run "$d" -c "SELECT (SELECT count(*) FROM \"Jobs\".\"SweepsReadyFirst\") + (SELECT count(*) FROM \"Jobs\".\"SweepsReadyAgain\")")" = 0 ] \
+		|| { echo "pg19-qti: a paused root's tasks are still ready" >&2; exit 1; }
+	held_none=$(pause_locks)
+	due_bound "over paused roots" ""
+	[ -z "$(run "$d" -c "LOAD 'pg_plan_advice'" -c "$prepare" -c "EXECUTE $name($limit)")" ] || { echo "pg19-qti: Due answered a task of a paused root" >&2; exit 1; }
+	jobs_call "the flow's target resumed" "$resume" "0"
+	[ "$(run "$d" -c "SELECT (SELECT count(*) FROM \"Jobs\".\"SweepsReadyFirst\") || '|' || (SELECT count(*) FROM \"Jobs\".\"SweepsReadyAgain\")")" = "$before" ] \
+		|| { echo "pg19-qti: resuming did not restore every ready row" >&2; exit 1; }
+	for rel in SweepsReadyFirst SweepsReadyAgain; do
+		grep -q "Index.*Scan using \"\{0,1\}${rel}__kind__due__idx\"\{0,1\} on \"\{0,1\}$rel\"\{0,1\} " <<<"$seen" || { printf 'pg19-qti: the pause did not seek %s by its (kind, due) index:\n%s\n' "$rel" "$seen" >&2; exit 1; }
+	done
+	echo "pg19-qti: den's pause deletes every ready row of the paused root kind by Ready's (kind, due) index and its resume refills exactly the definition, Due walking within its bound while paused"
+	# the pause's locks are its groups', never its rows': over 200k ready rows of the kind it holds exactly the locks it
+	# holds over none (each Ready relation's group exclusive, its own write's), O(groups)
+	read -r locks exclusive <<<"$held"
+	[ "$held" = "$held_none" ] && [ "$exclusive" -ge 2 ] \
+		|| { printf 'pg19-qti: the pause held %s advisory locks (all, exclusive) over 200k ready rows, %s over none\n' "$held" "$held_none" >&2; exit 1; }
+	# a pause racing a claim of a task of the paused kind: the claim's maintenance holds each Ready group shared (and its
+	# keys), the pause's holds them exclusive; whichever locks first, the other waits for its commit, and after both each
+	# Ready relation is exactly its definition: no row lost, none doubled
+	cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$claims"); rname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$resume")
+	as_app=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Jobs__worker"' -c 'SET ROLE "r__Jobs__app"' -c "SET grizzle_r.claims = '{}'")
+	race() { # race <what> <first prepare> <first call> <second prepare> <second call>: the second waits on an advisory lock until the first commits
+		local waited
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 "${as_app[@]}" -c "BEGIN" -c "$2" -c "$3" -c "SELECT pg_catalog.pg_sleep(2)" -c "COMMIT" >/dev/null 2>"$race_err.1" &
+		local first=$!
+		sleep 0.5
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 "${as_app[@]}" -c "BEGIN" -c "$4" -c "$5" -c "COMMIT" >/dev/null 2>"$race_err.2" &
+		local second=$!
+		sleep 0.7
+		waited=$(run "$d" -c "SELECT count(*) FROM pg_catalog.pg_locks WHERE locktype = 'advisory' AND NOT granted")
+		wait "$first" && wait "$second" || { printf 'pg19-qti: %s failed:\n%s\n%s\n' "$1" "$(cat "$race_err.1")" "$(cat "$race_err.2")" >&2; exit 1; }
+		[ "$waited" -ge 1 ] || { printf 'pg19-qti: in %s the second write did not wait on the first'"'"'s lock\n' "$1" >&2; exit 1; }
+		ready_equal "$1"
+	}
+	race_err=$(mktemp)
+	rt=$(run "$d" -c "SELECT encode(sha256('b1-race-a'), 'hex'), encode(sha256('b1-race-b'), 'hex')")
+	IFS='|' read -r ra rb <<<"$rt"
+	jobs_call "two racing tasks arriving" "$tasks" "ARRAY[now() - interval '2 hours', now() - interval '2 hours'], '{0,0}', ARRAY[$(hex "$rh"), $(hex "$rh")], ARRAY[$(hex "$ra"), $(hex "$rb")]"
+	ca=$(run "$d" -c "SELECT encode($(framed "$(hex "$rh")" "$(hex "$ra")"), 'hex')"); cb=$(run "$d" -c "SELECT encode($(framed "$(hex "$rh")" "$(hex "$rb")"), 'hex')")
+	race "a claim, then a pause" "$claims" "EXECUTE $cname($(arr "$ca"), $(arr "$hh"), $(arr "$rh"), $(arr "$ra"), ARRAY[now() + interval '1 minute'])" "$pause" "EXECUTE $pname(0)"
+	jobs_call "the target resumed after the race" "$resume" "0"
+	race "a pause, then a claim" "$pause" "EXECUTE $pname(0)" "$claims" "EXECUTE $cname($(arr "$cb"), $(arr "$hh"), $(arr "$rh"), $(arr "$rb"), ARRAY[now() + interval '1 minute'])"
+	jobs_call "the target resumed after the second race" "$resume" "0"
+	[ -z "$(run "$d" -c "SELECT 1 FROM \"Jobs\".\"SweepsReadyFirst\" WHERE task IN ($(hex "$ra"), $(hex "$rb"))")" ] || { echo "pg19-qti: a task claimed in a race is still ready" >&2; exit 1; }
+	rm -f "$race_err" "$race_err.1" "$race_err.2"
+	echo "pg19-qti: den's pause holds its groups' locks alone ($locks advisory locks over 200k ready rows as over none), and a pause racing a claim of the kind waits for it, or makes it wait, either order leaving Ready exactly its definition"
 fi
 
 # A stored derived relation and its fill (fixture stored-fill.desc, B1 Half A): Listed, the products not named 'hidden',
@@ -1715,10 +1782,10 @@ if required "$g/shop.ddl.sql"; then
 	[ -z "$(run "$d" -c "SELECT sku FROM \"Shop\".\"Listed\" WHERE sku = 's4'")" ] || { echo "pg19-qti: maintenance read the writer's view, not the definition's rows" >&2; exit 1; }
 	echo "pg19-qti: a writer that cannot read the names Listed selects by still keeps Listed (its maintenance is the internals role's)"
 	# the function called directly: no reader may; a writer may, gets nothing back, and can make Listed state nothing but its definition
-	out=$(run "$d" -c 'SET ROLE "r__Shop__clerk"' -c "SELECT \"__grizzle__Shop\".$maint(ARRAY['s4']::\"Shop\".\"Sku\"[])" 2>&1 || true)
+	out=$(run "$d" -c 'SET ROLE "r__Shop__clerk"' -c "SELECT \"__grizzle__Shop\".$maint(ARRAY['s4']::\"Shop\".\"Sku\"[], '{}'::int4[])" 2>&1 || true)
 	grep -q "permission denied for function $maint" <<<"$out" || { printf 'pg19-qti: a read role called the maintenance function:\n%s\n' "$out" >&2; exit 1; }
 	run "$d" -c "DELETE FROM \"Shop\".\"Listed\" WHERE sku = 's2'"
-	out=$(run "$d" -c 'SET ROLE "w__Shop__clerk"' -c "SELECT \"__grizzle__Shop\".$maint(ARRAY['s4', 's2', 's404']::\"Shop\".\"Sku\"[])" 2>&1)
+	out=$(run "$d" -c 'SET ROLE "w__Shop__clerk"' -c "SELECT \"__grizzle__Shop\".$maint(ARRAY['s4', 's2', 's404']::\"Shop\".\"Sku\"[], '{}'::int4[])" 2>&1)
 	[ -z "$out" ] || { printf 'pg19-qti: a direct call answered:\n%s\n' "$out" >&2; exit 1; }
 	listed_equal "a direct call over keys the writer cannot see"
 	echo "pg19-qti: a direct call returns nothing and sets only what the definition says at its keys"
