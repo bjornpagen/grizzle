@@ -231,7 +231,7 @@ rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
 ||| heading's i-th attribute): a table CHECK's predicate, a generated column's term.
 export
 rowTermSql : (CatalogRender r) -> (h : (Heading r)) -> (e : Expr {r} [h] t) -> (0 local : RowLocal e) -> Outcome (SqlExpr 0 NotNull)
-rowTermSql cat h e local = rowTermSqlOver cat h EUnqualCol e local
+rowTermSql cat h e local = rowTermSqlOver (definitional cat) h EUnqualCol e local
 
 ||| A tuple check as SQL, each of its row's columns spelled by `column`: a refinement's predicate over VALUE, its one
 ||| attribute spelled EDomainValue (a domain CHECK, or a column's CHECK that the printer reads VALUE as the column).
@@ -243,4 +243,4 @@ tupleCheckSqlOver cat h column c = rowTermSqlOver cat h column c.checkPred c.che
 ||| A tuple check as the CHECK's SQL.
 export
 tupleCheckSql : (CatalogRender r) -> (h : (Heading r)) -> TupleCheck h -> Outcome (SqlExpr 0 NotNull)
-tupleCheckSql cat h c = tupleCheckSqlOver cat h EUnqualCol c
+tupleCheckSql cat h c = tupleCheckSqlOver (definitional cat) h EUnqualCol c

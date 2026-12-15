@@ -1788,8 +1788,9 @@ fi
 # the page walks LiveEntry's (kind, createdAt, identifier) index, never sorting. LiveFacetSubject (QTI's LiveFacet arm,
 # stored over LiveEntry's table ⋈ MetadataFacet, valueDigest = sha256(value)) is kept by LiveEntry's own maintenance,
 # its cascade over the rows LiveEntry's kernels removed and added, so a change of a document keeps both. Every write runs
-# under pg_plan_advice's feedback warnings: no item of the advice LiveEntry's capturing kernels, its cascade call and
-# LiveFacetSubject's maintenance run under is left unmatched or failed, and no statement scans a table.
+# under pg_plan_advice's feedback warnings: no item of the advice LiveEntry's capturing kernels, its cascade call,
+# LiveFacetSubject's maintenance and VersionDigest's run under is left unmatched or failed, and no statement scans a
+# table.
 g="$here/golden/live-entry"
 if required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
@@ -1816,9 +1817,10 @@ if required "$g/shop.ddl.sql"; then
 		out=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
 			-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
 			-c "SET pg_plan_advice.feedback_warnings = on" -c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' -c "SET grizzle_r.claims = '{}'" -c "$2" -c "EXECUTE $name($3)" 2>&1 || true)
-		# the advice the cascade's statements run under (LiveEntry's capturing kernels and its call of LiveFacetSubject's
-		# maintenance, LiveFacetSubject's own) matched item for item: no feedback warning names them
-		unmatched=$(awk '/^WARNING:  01000: supplied plan advice was not enforced/{w=1; next} w && /^(DETAIL|advice) /{print; next} {w=0}' <<<"$out" | grep 'LiveEntry\|LiveFacetSubject\|@__c' || true)
+		# the advice the maintenance statements run under (LiveEntry's capturing kernels and its call of LiveFacetSubject's
+		# maintenance, LiveFacetSubject's own, VersionDigest's, whose digest reads its text by convert_to in the statement,
+		# never a helper query planned under the statement's advice) matched item for item: no feedback warning names them
+		unmatched=$(awk '/^WARNING:  01000: supplied plan advice was not enforced/{w=1; next} w && /^(DETAIL|advice) /{print; next} {w=0}' <<<"$out" | grep 'LiveEntry\|LiveFacetSubject\|VersionDigest\|VersionListing\|@__c' || true)
 		if grep -q "ERROR" <<<"$out" || grep -q "Seq Scan" <<<"$out" || [ -n "$unmatched" ]; then printf 'pg19-qti: %s failed, scanned a table or left an advice item of the cascade unmatched:\n%s\n%s\n' "$1" "$unmatched" "$out" >&2; exit 1; fi
 		[ "$(run "$d" -c "SELECT count(*) FROM (($stored EXCEPT $defined) UNION ALL ($defined EXCEPT $stored)) x")" = 0 ] \
 			|| { printf 'pg19-qti: after %s LiveEntry differs from its definition:\n%s\n' "$1" "$(run "$d" -c "$stored")" >&2; exit 1; }

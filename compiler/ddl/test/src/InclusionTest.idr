@@ -88,7 +88,7 @@ checkedOf pg ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
 
 -- The installation's names under its root.
 names : RootName -> Codebook -> SqlNames
-names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book)
+names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book) InStatement
 
 -- A described schema's objects, built over its checked catalogue as Pipeline builds them.
 inputObjects : (0 pg : Pg19Assumed) -> String -> String -> Outcome SchemaObjects

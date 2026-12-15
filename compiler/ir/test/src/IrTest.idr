@@ -237,12 +237,12 @@ spellR : RosterSpell EmptyRoster
 spellR = emptySpell
 
 qtiNames : SqlNames
-qtiNames = MkSqlNames (user "qti") (\_ => spellIn (UserSchema (user "qti")) (UserRelation (user "Item"))) (\_, _ => Missing)
+qtiNames = MkSqlNames (user "qti") (\_ => spellIn (UserSchema (user "qti")) (UserRelation (user "Item"))) (\_, _ => Missing) InStatement
 
 printerGoldens : List (String, String, String)
 printerGoldens =
   [ ("a shard frames each argument and reads its digest",
-      printO (scalarSql spellR qtiNames (FnShard 4 Refl (SendText ::: [SendInt4])) [ELit (LitText (pgText "a")), ELit (LitInt 7)]),
+      printO (scalarSql spellR ({ site := InDefinition } qtiNames) (FnShard 4 Refl (SendText ::: [SendInt4])) [ELit (LitText (pgText "a")), ELit (LitInt 7)]),
       "\"__grizzle__qti\".shard_of(4, pg_catalog.sha256(pg_catalog.int8send(pg_catalog.octet_length(\"__grizzle__qti\".utf8_bytes(E'a'))::int8) || \"__grizzle__qti\".utf8_bytes(E'a') || (pg_catalog.int8send(pg_catalog.octet_length(pg_catalog.int4send(7))::int8) || pg_catalog.int4send(7))))")
   , ("a digest frames each argument's binary send form, never its text: numeric by trim_scale, a timestamp by its send",
       printO (scalarSql spellR qtiNames (FnFramedSha256 (SendNumeric NumericAny ::: [SendTimestamp])) [p 0, p 1]),
@@ -250,9 +250,12 @@ printerGoldens =
   , ("pgvector's type and operator are qualified by their schema",
       printE (EBinOp OpCosineDistance (ECast (p 0) (TyVector 3)) (ECast (p 1) (TyVector 3))),
       "$1::__grizzle__shared__extensions.vector(3) OPERATOR(__grizzle__shared__extensions.<=>) $2::__grizzle__shared__extensions.vector(3)")
-  , ("a text digest reads the UTF-8 bytes through the installed helper",
-      printO (scalarSql spellR qtiNames (FnText Sha256Text) (the (Vect 1 (SqlExpr 3 NotNull)) [ELit (LitText (pgText "a"))])),
+  , ("in a definition, a text digest reads the UTF-8 bytes through the installed IMMUTABLE helper",
+      printO (scalarSql spellR ({ site := InDefinition } qtiNames) (FnText Sha256Text) (the (Vect 1 (SqlExpr 3 NotNull)) [ELit (LitText (pgText "a"))])),
       "pg_catalog.sha256(\"__grizzle__qti\".utf8_bytes(E'a'))")
+  , ("in a statement, a text digest reads the UTF-8 bytes by convert_to, inside the statement's plan",
+      printO (scalarSql spellR qtiNames (FnText Sha256Text) (the (Vect 1 (SqlExpr 3 NotNull)) [ELit (LitText (pgText "a"))])),
+      "pg_catalog.sha256(pg_catalog.convert_to(E'a', E'UTF8'))")
   , ("OR under AND", printE (EBinOp OpAnd (EBinOp OpOr (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "(g__0.\"a1\" OR g__0.\"x\") AND g__0.\"ZZ\"")
   , ("AND under OR", printE (EBinOp OpOr (EBinOp OpAnd (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "g__0.\"a1\" AND g__0.\"x\" OR g__0.\"ZZ\"")
   , ("right subtraction", printE (EBinOp OpSub (p 0) (EBinOp OpSub (p 1) (p 2))), "$1 - ($2 - $3)")
