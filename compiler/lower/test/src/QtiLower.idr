@@ -128,7 +128,8 @@ cases =
   , MkCase "fixtures/bulk.desc" "golden/bulk/" "bulk"
   , MkCase "fixtures/added.desc" "golden/added/" "shop"
   , MkCase "fixtures/added-strata.desc" "golden/added-strata/" "shop"
-  , MkCase "fixtures/branches.desc" "golden/branches/" "branches" ]
+  , MkCase "fixtures/branches.desc" "golden/branches/" "branches"
+  , MkCase "fixtures/union-literal-first.desc" "golden/union-literal-first/" "shop" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)

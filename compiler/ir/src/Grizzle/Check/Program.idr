@@ -1844,6 +1844,24 @@ record StatedRows where
 numberedArms : NonEmpty a -> NonEmpty (Nat, a)
 numberedArms (MkNonEmpty x xs) = MkNonEmpty (Z, x) (map (\(i, y) => (S i, y)) (indexed xs))
 
+||| Whether a rule's head states a bare literal, one of no type of its own (an integer, a decimal, a text, a boolean),
+||| which takes its type from the heading it is read at.
+bareLiteralHead : RuleDesc -> Bool
+bareLiteralHead r = any bare (neToList r.projection)
+  where
+    bare : ProjectedDesc -> Bool
+    bare (MkProjected _ (HeadTerm (ExprLiteral (ValueTyped _ _)))) = False
+    bare (MkProjected _ (HeadTerm (ExprLiteral _))) = True
+    bare _ = False
+
+||| A union's arms with the first whose head states no bare literal first, the one its heading is inferred from, so a
+||| literal of another arm takes that heading's type (metis's nextPlace: 0 where the series is empty, beside last + 1 as a
+||| natural); a union is a set, its arms in no order of meaning. Arms all of bare literals keep their order.
+headingFirst : (a -> RuleDesc) -> NonEmpty a -> NonEmpty a
+headingFirst f (MkNonEmpty x xs) = case break (\y => not (bareLiteralHead (f y))) (x :: xs) of
+  (before, y :: after) => MkNonEmpty y (before ++ after)
+  (_, []) => MkNonEmpty x xs
+
 -- Each let once, none `seen` already names.
 distinctStated : List String -> List StatedRows -> List StatedRows
 distinctStated _ [] = []
@@ -2381,20 +2399,28 @@ mutual
         andThen (andThen (neGather (\t => finishRegion at renv [] (Declared subject hq) t) regions) (unionOfSets at)) (\(MkSetOut h set) =>
           andThen (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey) (placedSet cenv args rows)))))
 
-  ||| A union of rules as a set, each rule at its own node, every later one at the first one's heading. A union of rules
+  ||| A union of rules as a set, each rule at its own node, every other one at the heading of the first whose head states no
+  ||| bare literal (headingFirst). A union of rules
   ||| is a set union: its rows are deduplicated by `=`, sound only where `=` is value identity.
   rulesUnion : {s : CheckedSchema} -> (fuel : Nat) -> Mode -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s)))
             -> NonEmpty (Env s, RuleDesc) -> Outcome (SetOut renv cenv)
-  rulesUnion fuel mode env renv cenv target (MkNonEmpty (e0, r) rs) =
-    andThen (buildRule fuel mode [] e0 renv cenv target r) (\(MkNonEmpty first more0) =>
+  rulesUnion fuel mode env renv cenv target arms0@(MkNonEmpty (e0, r) rs) =
+    andThen unionTarget (\target' =>
+    andThen (buildRule fuel mode [] e0 renv cenv target' r) (\(MkNonEmpty first more0) =>
       andThen (atHead first.setHeading e0 more0) (\firsts =>
       andThen (others first.setHeading rs) (\more => case firsts ++ more of
         [] => Done first
         (b :: bs) =>
           if all (\a => eqIdentity env.term.resolver (attributeTy a)) (attributes first.setHeading)
             then Done (MkSetOut first.setHeading (MkSetRel (mkFacetUnion first.setOut.setRel b bs) Refl))
-            else notYet env UnionBeyondValueIdentity)))
+            else notYet env UnionBeyondValueIdentity))))
     where
+      -- the target the first arm is built at: its own, unless its head states a bare literal and another arm's does not,
+      -- whose heading it then is built at (headingFirst), the arms kept in their order
+      unionTarget : Outcome (Target (rosterOf (envOf s)))
+      unionTarget = if not (bareLiteralHead r) then Done target else case headingFirst snd arms0 of
+        MkNonEmpty (eh, rh) _ => if bareLiteralHead rh then Done target
+          else mapOutcome (\(MkNonEmpty o _) => Declared (targetName target) o.setHeading) (buildRule fuel mode [] eh renv cenv target rh)
       atHead : (h : (Heading (rosterOf (envOf s)))) -> (Env s) -> List (SetOut {r = rosterOf (envOf s)} renv cenv) -> Outcome (List (Rel {r = rosterOf (envOf s)} renv cenv h))
       atHead h e os = gatherAll (\o => case atHeading h (asRelOut o) of
                                          Found r' => Done r'
@@ -2539,14 +2565,22 @@ mutual
   ||| heads' types, which fix the query's heading, every later one at that heading.
   checkedCallee : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List String) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
                -> Name -> List ArgumentDesc -> Checked s -> NonEmpty RuleDesc -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
-  checkedCallee fuel visited at renv qn scalars c (MkNonEmpty a as) =
+  checkedCallee fuel visited at renv qn scalars c arms0@(MkNonEmpty a as) =
       let q = nameText qn
           subject = MkQualName c.checkedQuery.layer q
-          qenv = queryEnv at c in
-      andThen (both (rowsArgsOf at renv c.checkedSources) (typeRegion fuel Unfolds (q :: visited) (under qenv [AtIndex Z]) renv [] (Inferred subject) a)) (\(rows, first) =>
-        andThen (regionHeading (Inferred subject) first.neHead) (\hq =>
+          qenv = queryEnv at c
+          -- the first arm typed at its own heads, unless it states a bare literal and another arm does not, whose
+          -- heading it is then typed at (headingFirst)
+          firstTarget : Outcome (Target (rosterOf (envOf s)))
+          firstTarget = if not (bareLiteralHead a) then Done (Inferred subject) else case headingFirst snd (numberedArms arms0) of
+            MkNonEmpty (k, x) _ => if bareLiteralHead x then Done (Inferred subject)
+              else andThen (typeRegion fuel Unfolds (q :: visited) (under qenv [AtIndex k]) renv [] (Inferred subject) x) (\xs =>
+                     mapOutcome (Declared subject) (regionHeading (Inferred subject) xs.neHead)) in
+      andThen firstTarget (\t0 =>
+      andThen (both (rowsArgsOf at renv c.checkedSources) (typeRegion fuel Unfolds (q :: visited) (under qenv [AtIndex Z]) renv [] t0 a)) (\(rows, first) =>
+        andThen (regionHeading t0 first.neHead) (\hq =>
           mapOutcome (\rest => MkCalleeRegions hq (neConcat (MkNonEmpty first rest)) (scalarArgs c.checkedScalars scalars) rows qn subject)
-            (gatherAll (\(j, x) => typeRegion fuel Unfolds (q :: visited) (under qenv [AtIndex (S j)]) renv [] (Declared subject hq) x) (indexed as))))
+            (gatherAll (\(j, x) => typeRegion fuel Unfolds (q :: visited) (under qenv [AtIndex (S j)]) renv [] (Declared subject hq) x) (indexed as)))))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Relation expressions: nested-relational normal form
