@@ -29,7 +29,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
 
 /** The printer the Idris gate builds, run from the checkout under test. */
-const printer = new URL("../../../compiler/test/build/tools/grizzle-uri-probes", import.meta.url)
+const printer = new URL("../../../compiler/test/build/tools/ir/grizzle-uri-probes", import.meta.url)
 	.pathname
 
 const textOf = (value: Json, key: string): string => {

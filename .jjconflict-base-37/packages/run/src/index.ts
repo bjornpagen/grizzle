@@ -46,6 +46,7 @@ export {
 } from "#run/sqlstate.ts"
 export {
 	type DocumentOutcome,
+	type LoadOutcome,
 	admittedAll,
 	type Verdict,
 	load,

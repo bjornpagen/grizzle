@@ -1,0 +1,11 @@
+package grizzle-computed-test
+
+-- A computed attribute's term typed under its guards (Logical.Typing's cond arms, Logical.Computed's guardsOf), run:
+-- `idris2 --build grizzle-computed-test.ipkg && build/exec/grizzle-computed-test` (in compiler/ir/test); exits 1 on
+-- any failure.
+depends = grizzle-core, grizzle-ir
+opts = "--total"
+sourcedir = "src"
+main = ComputedRun
+executable = grizzle-computed-test
+modules = ComputedRun

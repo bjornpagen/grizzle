@@ -1,0 +1,11 @@
+package grizzle-claims-test
+
+-- The principal contract (Check.Claims), run: `idris2 --build grizzle-claims-test.ipkg && build/exec/grizzle-claims-test`
+-- (in compiler/ir/test); exits 1 on any failure. Its negative controls are Idris `failing` blocks: each must fail to
+-- elaborate, so the package builds only while every one is refused.
+depends = grizzle-core, grizzle-ir
+opts = "--total"
+sourcedir = "src"
+main = ClaimsRun
+executable = grizzle-claims-test
+modules = ClaimsRun

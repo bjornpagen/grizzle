@@ -1422,7 +1422,10 @@ const positionOf = (from: BidirectionalFrom): bigint =>
 				)
 			)
 
-const pagePrepared = <I, Row>(form: PageForm<I, Row>, from: BidirectionalFrom): Prepared<PageCall<I>> => {
+const pagePrepared = <I, Row>(
+	form: PageForm<I, Row>,
+	from: BidirectionalFrom
+): Prepared<PageCall<I>> => {
 	if (form.tag === "Positioned") {
 		return form.at
 	}
@@ -1688,30 +1691,57 @@ class LoadEnded extends Data.TaggedError("LoadEnded")<{
 	readonly atCommit: boolean
 }> {}
 
-/** A document's outcome in a load: Applied, or Refused in pass `pass` with the refusal its own call would have met. */
-export type DocumentOutcome<Ks extends RefusalKeys> =
+/**
+ * A document's outcome in a load: Applied; Refused in pass `pass` with the refusal its own call would have met; or
+ * Expected in pass `pass`, its own call having met one of the load's expected keys, with that key's answer.
+ */
+export type DocumentOutcome<Ks extends RefusalKeys, A> =
 	| { readonly tag: "Applied" }
 	| {
 			readonly tag: "Refused"
 			readonly pass: number
 			readonly refusal: RefusedFor<Ks> | DomainRefused | InputRefused
 	  }
+	| { readonly tag: "Expected"; readonly pass: number; readonly answer: A }
+
+/**
+ * A load's outcome: committed, with each document's outcome in document order, or an expected arm's answer, the apply
+ * call having raised that key's unique violation, which rolled the whole load back (no arm is named `committed`).
+ */
+export type LoadOutcome<Ks extends RefusalKeys, A> =
+	| { readonly tag: "committed"; readonly documents: ReadonlyArray<DocumentOutcome<Ks, A>> }
+	| A
 
 /**
  * A refused document's witness (the per-call write's error for its first broken law, kit.settled) as the error its own
- * call would have answered: a refusal of the program's with its violating keys (from the DETAIL, or read over the
- * document), a domain's (its constraint one of the login's domains'), or a caller pattern's. Any other witness is no
- * document's refusal and fails the load as the call would have failed.
+ * call, over the load's scalars and that document, would have answered: a refusal of the program's with its violating
+ * keys (from the DETAIL, or read over the call's input), a domain's (its constraint one of the login's domains'), or a
+ * caller pattern's. Any other witness is no document's refusal and fails the load as the call would have failed.
  */
-const documentRefusal = <I, Ks extends RefusalKeys>(
+const documentRefusal = <S, D, A, Ks extends RefusalKeys>(
 	session: Session,
 	who: Principal<string, string>,
-	program: Load<I, Ks, string, string>,
-	document: I,
+	program: Load<S, D, A, Ks, string, string>,
+	failure: Failure,
+	input: S & D
+): Effect.Effect<RefusedFor<Ks> | DomainRefused | InputRefused, WriteError<Ks>, Deadline> =>
+	Effect.flip(
+		failedWrite(session, who, program.refusals, program.patterns, failure, [input], false)
+	).pipe(
+		Effect.filterOrFail(
+			(e): e is RefusedFor<Ks> | DomainRefused | InputRefused =>
+				e._tag === "Refused" || e._tag === "DomainRefused" || e._tag === "InputRefused",
+			(e) => e
+		)
+	)
+
+/** A settled document's witness as the server failure its own call would have raised. */
+const witnessFailure = (
+	session: Session,
 	witness: { readonly sqlstate: string; readonly constraint: string; readonly detail: string }
-): Effect.Effect<RefusedFor<Ks> | DomainRefused | InputRefused, WriteError<Ks>, Deadline> => {
+): Failure => {
 	const domain = Arr.findFirst(session.login.domains, (d) => d.constraint === witness.constraint)
-	const failure: Failure = {
+	return {
 		tag: "Server",
 		code: sqlStateOf(witness.sqlstate),
 		target: Option.match(domain, {
@@ -1726,32 +1756,34 @@ const documentRefusal = <I, Ks extends RefusalKeys>(
 		detail: witness.detail,
 		message: `${witness.sqlstate} ${witness.constraint}`
 	}
-	return Effect.flip(
-		failedWrite(session, who, program.refusals, program.patterns, failure, [document], false)
-	).pipe(
-		Effect.filterOrFail(
-			(e): e is RefusedFor<Ks> | DomainRefused | InputRefused =>
-				e._tag === "Refused" || e._tag === "DomainRefused" || e._tag === "InputRefused",
-			(e) => e
-		)
-	)
 }
 
 /**
- * Runs a load of `documents` (each one call's input) as `who` on a client out of pipeline mode: `BEGIN`, the prologue,
- * each staging table's COPY of every document, the apply call, `COMMIT`, each awaited. Each document is Applied exactly
- * where its own call, run in document order, would have applied it, and otherwise Refused with that call's refusal
- * (`documentRefusal`, paired by its ordinal). Before COMMIT is sent every failure rolled back (retry safe), the whole
- * load refused; after it, silence or a lost connection is CommitUnknown.
+ * Runs a load as `who` on a client out of pipeline mode: `BEGIN`, the prologue, each staging table's COPY of every
+ * document, the apply call binding `params` once, `COMMIT`, each awaited. Each document is Applied exactly where its own
+ * call (over `params` and that document), run in document order, would have applied it; otherwise it is Expected, where
+ * that call met an expected key, or Refused with that call's refusal (paired by its ordinal). An expected key's
+ * violation the apply call raises rolls the whole load back and answers its arm. Before COMMIT is sent every failure
+ * rolled back (retry safe), the whole load refused; after it, silence or a lost connection is CommitUnknown.
  */
-export const load = <I, Ks extends RefusalKeys, L extends string, R extends string, P extends L>(
-	program: Load<I, Ks, L, R>,
-	documents: ReadonlyArray<I>,
+export const load = <
+	S,
+	D,
+	A,
+	Ks extends RefusalKeys,
+	L extends string,
+	R extends string,
+	P extends L
+>(
+	program: Load<S, D, A, Ks, L, R>,
+	params: S,
+	documents: ReadonlyArray<D>,
 	who: Principal<P, NoInfer<R>>
-): Effect.Effect<ReadonlyArray<DocumentOutcome<Ks>>, WriteError<Ks>, CopyDb<P> | Deadline> =>
+): Effect.Effect<LoadOutcome<Ks, A>, WriteError<Ks>, CopyDb<P> | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* CopyDb.of(who.login)
 		const call = program.calls[who.role]
+		const bound = yield* encoded(call.encode(params))
 		const streams = yield* Effect.forEach(program.stagingTables, (stagingTable) =>
 			encoded(stagingTable.encode(documents))
 		)
@@ -1759,7 +1791,7 @@ export const load = <I, Ks extends RefusalKeys, L extends string, R extends stri
 		yield* admitDocuments(program.footprint, facts.lockShare, documents)
 		const prologue = yield* prologueParams(session, who, call.statement.advice)
 		yield* notPast
-		const rows = yield* leased(session, (lease) =>
+		const ran = yield* leased(session, (lease) =>
 			Effect.gen(function* () {
 				const c = lease.connection
 				const beforeCommit = (
@@ -1791,7 +1823,7 @@ export const load = <I, Ks extends RefusalKeys, L extends string, R extends stri
 					yield* Effect.flatMap(c.copyIn(stagingTable.copy, chunks).pipe(copied), beforeCommit)
 				}
 				const [applied] = yield* Effect.flatMap(
-					awaited(c.statement(call.statement.name, call.statement.text, [])),
+					awaited(c.statement(call.statement.name, call.statement.text, bound)),
 					beforeCommit
 				)
 				const committed = yield* awaited(c.utility("COMMIT"))
@@ -1805,27 +1837,44 @@ export const load = <I, Ks extends RefusalKeys, L extends string, R extends stri
 					case "Failed":
 						return yield* new LoadEnded({ failure: committed.failure, atCommit: true })
 				}
-			})
+			}).pipe(Effect.map((rows) => ({ tag: "Settled" as const, rows })))
 		).pipe(
 			Effect.catchTag("LoadEnded", (ended) =>
-				failedWrite(
-					session,
-					who,
-					program.refusals,
-					program.patterns,
-					ended.failure,
-					documents,
-					ended.atCommit
-				)
+				Option.match(expectedOf(program.expected, ended.failure), {
+					onSome: (answer) => Effect.succeed({ tag: "Expected" as const, answer }),
+					onNone: () =>
+						failedWrite(
+							session,
+							who,
+							program.refusals,
+							program.patterns,
+							ended.failure,
+							Arr.map(documents, (document) => ({ ...params, ...document })),
+							ended.atCommit
+						)
+				})
 			)
 		)
-		const outcomes = yield* decoded(() => kit.settled(documents.length, rows))
-		return yield* Effect.forEach(Arr.zip(documents, outcomes), ([document, outcome]) =>
-			outcome.tag === "Applied"
-				? Effect.succeed<DocumentOutcome<Ks>>(outcome)
-				: Effect.map(
-						documentRefusal(session, who, program, document, outcome),
-						(refusal): DocumentOutcome<Ks> => ({ tag: "Refused", pass: outcome.pass, refusal })
-					)
+		if (ran.tag === "Expected") {
+			return ran.answer
+		}
+		const outcomes = yield* decoded(() => kit.settled(documents.length, ran.rows))
+		const settled = yield* Effect.forEach(
+			Arr.zip(documents, outcomes),
+			([document, outcome]): Effect.Effect<DocumentOutcome<Ks, A>, WriteError<Ks>, Deadline> => {
+				if (outcome.tag === "Applied") {
+					return Effect.succeed(outcome)
+				}
+				const failure = witnessFailure(session, outcome)
+				return Option.match(expectedOf(program.expected, failure), {
+					onSome: (answer) => Effect.succeed({ tag: "Expected", pass: outcome.pass, answer }),
+					onNone: () =>
+						Effect.map(
+							documentRefusal(session, who, program, failure, { ...params, ...document }),
+							(refusal) => ({ tag: "Refused", pass: outcome.pass, refusal })
+						)
+				})
+			}
 		)
+		return { tag: "committed", documents: settled }
 	})

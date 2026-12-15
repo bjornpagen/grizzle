@@ -19,6 +19,7 @@ import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Refusal
+import Grizzle.Ice
 import Grizzle.Sql.Advice
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Index
@@ -73,6 +74,7 @@ data PlanRefusal
   = FenceUnbuilt FenceRefusal
   | ProblemMalformed (List1 ProblemFault)
   | NoCompletePlan ProblemSpot
+  | NoJoinPlan ProblemSpot (List RegionMember) (List RegionEdge)
   | PlanInvalid ProblemSpot (List1 Mismatch)
   | FormNotPlanned Unimplemented
   | PositionedNotBounded PositionedFault
@@ -255,9 +257,25 @@ export
 planAlternatives : {n : Nat} -> ProblemSpot -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> Either PlanRefusal (List1 (Alternative {r} rg))
 planAlternatives {r} spot rg fits fenceAlts =
   case finishedFrontier rg (dphyp rg fits fenceAlts) of
-    [] => Left (NoCompletePlan spot)
+    [] => Left (NoJoinPlan spot (map member (everyRel n)) (map edgeOf' rg.edges))
     (c :: cs) => realizeAll (c ::: cs)
   where
+    -- the region as the internal error states it (NoJoinPlan)
+    member : Fin n -> RegionMember
+    member i =
+      let rr = index i rg.rels
+          occ = \o : OccId => cast {to = Integer} o.occNumber
+          src = case rr.source of
+                  TableRel o q _ => SourceTable (occ o) q
+                  ArrayRows o _ => SourceRows (occ o)
+                  DeltaRows o _ => SourceRows (occ o)
+                  FencedRel _ f => SourceFence (finToNat f)
+                  BuiltinRows o _ => SourceBuiltin (occ o)
+                  ImportView o q _ _ => SourceImport (occ o) q
+       in MkRegionMember (finToNat i) src (map (\a => map finToNat (members a.needs)) (neToList rr.accesses))
+    edgeOf' : Edge {r} n -> RegionEdge
+    edgeOf' e = MkRegionEdge (case e.kind of { JoinInner => EdgeInner; JoinSemi => EdgeSemi; JoinAnti => EdgeAnti })
+                             (map finToNat (members e.left)) (map finToNat (members e.right))
     realize : (Cand {r} rg, PlanCost) -> Either PlanRefusal (Alternative {r} rg)
     realize (picked, _) =
       case candOf rg fenceAlts picked.fenceChoice picked.plan of

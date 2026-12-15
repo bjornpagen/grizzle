@@ -1,0 +1,213 @@
+/** A shop: products, their stock and the orders placed for them. */
+
+import * as g from "@bjornpagen/grizzle"
+
+const Sku = g.str.regex("^[A-Z0-9]{3,12}$", "u")
+const Kind = g.closed.unordered("Kind", ["book", "toy"])
+
+export const Product = g.relation(
+	"Product",
+	{ sku: Sku, name: g.str.bytes(120), kind: g.closedId(Kind), price: g.int8 },
+	["sku"]
+)
+export const Stock = g.relation("Stock", { sku: Sku, count: g.natural }, ["sku"])
+export const Order = g.relation("Order", { sku: Sku, at: g.natural }, ["sku", "at"])
+export const Discontinued = g.relation("Discontinued", { sku: Sku }, ["sku"])
+
+export const Shop = g.schema(
+	"Shop",
+	[Product, Stock, Order, Discontinued],
+	[
+		g.unit("Product", { sku: Sku }, "keyed"),
+		g.mutable(Stock),
+		g.law({ name: "stockedProduct", source: "the catalog" }, g.contained(g.on(Stock, "sku"), g.on(Product, "sku"))),
+		g.contained(g.on(Order, "sku", g.pred("at")), g.on(Order, "sku", "at")),
+		g.key(g.on(Product, "name")),
+		g.check("PricePositive", Product, (p) => g.Logic.gt(p.price, g.Numeric.of("0"))),
+		g.mirrors(g.on(Discontinued, "sku"), g.on(g.select(Stock, (s) => g.Logic.eq(s.count, 0n)), "sku"))
+	]
+)
+
+/** The kind a read asks for. */
+const kindParam = g.param("kind", g.closedId(Kind))
+
+/** Each product in stock of a kind, cheapest first, with its orders. */
+export const inStock = g
+	.query(Shop)
+	.rule((r) => {
+		const { sku, name, price } = g.v(Product, "product")
+		const { count } = g.v(Stock, "stock")
+		return r
+			.match(Product, { sku, name, kind: kindParam, price })
+			.match(Stock, { sku, count })
+			.where(g.Logic.and([g.Logic.gt(count, 0n), r.not(Discontinued, { sku })]))
+			.find({ sku, name, price })
+	})
+	.attach(
+		"orders",
+		(product) =>
+			g.query(Shop).rule((r) => {
+				const { at } = g.v(Order, "order")
+				return r.match(Order, { sku: product.sku, at }).find({ at })
+			}),
+		"array"
+	)
+	.orderBy(["price", "asc"], ["sku", "desc"])
+
+/** Every product, read once, with its name's digest. */
+export const products = g.answered(
+	g.query(Shop).rule((r) => {
+		const { sku, name, price } = g.v(Product, "product")
+		return r.match(Product, { sku, name, price }).find({
+			sku,
+			name,
+			digest: g.Crypto.sha256(name)
+		})
+	})
+)
+
+/** Places the caller's orders and restocks a product as another stands, answering with its stock. */
+export const placeOrders = g.ChangeSet.empty(Shop)
+	.insert(Order, [])
+	.update(
+		Stock,
+		g.query(Shop).rule((r) => {
+			const { sku, count } = g.v(Stock, "stock")
+			return r.match(Stock, { sku: g.param("like", Sku), count }).match(Stock, { sku }).find({ sku, count })
+		})
+	)
+	.read("stock", () =>
+		g.query(Shop).rule((r) => {
+			const { sku, count } = g.v(Stock, "stock")
+			return r.match(Stock, { sku, count }).find({ sku, count })
+		})
+	)
+
+/** A read built by a factory, named where it is called. */
+const stockOf = () =>
+	g.query(Shop).rule((r) => {
+		const { sku, count } = g.v(Stock, "stock")
+		return r.match(Stock, { sku, count }).find({ sku, count })
+	})
+export const stockNow = stockOf()
+
+/** A child read an attachment names: a read of its own, bound to the parent attributes it reads. */
+const ordersOf = (product: { readonly sku: unknown }) =>
+	g.query(Shop).rule((r) => {
+		const { at } = g.v(Order, "order")
+		return r.match(Order, { sku: product.sku, at }).find({ at })
+	})
+export const productOrders = g
+	.query(Shop)
+	.rule((r) => {
+		const { sku, name } = g.v(Product, "product")
+		return r.match(Product, { sku, name }).find({ sku, name })
+	})
+	.attach("orders", ordersOf, "array")
+
+/** A note: a bounded text of a pattern. */
+const Note = g.str.and(g.str.bytes(200), g.str.regex("^.+$", "su"))
+export const ProductNote = g.relation("ProductNote", { sku: Sku, note: Note }, ["sku"])
+
+/** A derived relation over a read declared beside it. */
+const stocked = g.query(Shop).rule((r) => {
+	const { sku, count } = g.v(Stock, "stock")
+	return r.match(Stock, { sku, count }).find({ sku, count })
+})
+export const Stocked = g.derived("Stocked", stocked)
+
+/** Several reads of one snapshot: a product's stock and its orders. */
+export const shelf = g.query(Shop).reads({
+	stock: g.query(Shop).rule((r) => {
+		const { count } = g.v(Stock, "stock")
+		return r.match(Stock, { sku: g.param("sku", Sku), count }).find({ count })
+	}),
+	orders: g.query(Shop).rule((r) => {
+		const { at } = g.v(Order, "order")
+		return r.match(Order, { sku: g.param("sku", Sku), at }).find({ at })
+	})
+})
+
+/** A derived relation over a union: every sku stocked or ordered. */
+export const Known = g.derived(
+	"Known",
+	g
+		.query(Shop)
+		.rule((r) => {
+			const { sku } = g.v(Stock, "stock")
+			return r.match(Stock, { sku }).find({ sku })
+		})
+		.rule((r) => {
+			const { sku } = g.v(Order, "order")
+			return r.match(Order, { sku }).find({ sku })
+		})
+)
+
+/** A load of the caller's rows of several relations. */
+export const loadOrders = g.ChangeSet.empty(Shop).insertAll({ Order: [], Discontinued: [] })
+
+/** A child read of the parent row and a constant, its parameter typed by the column it is compared to. */
+const ordersAt = (product: { readonly sku: unknown }, when: bigint) =>
+	g.query(Shop).rule((r) => {
+		const { at } = g.v(Order, "order")
+		return r.match(Order, { sku: product.sku, at }).where(g.Logic.ge(at, when)).find({ at })
+	})
+export const productFirstOrders = g
+	.query(Shop)
+	.rule((r) => {
+		const { sku, name } = g.v(Product, "product")
+		return r.match(Product, { sku, name }).find({ sku, name })
+	})
+	.attach("first", (product) => ordersAt(product, 0n), "array")
+
+/** A read declared beside, with a child: a read of its own over it. */
+const listedProducts = g.query(Shop).rule((r) => {
+	const { sku, name } = g.v(Product, "product")
+	return r.match(Product, { sku, name }).find({ sku, name })
+})
+export const listedWithOrders = listedProducts.attach("orders", ordersOf, "array")
+
+/** A sum type: an order's source, a shop or a reseller, its arms the tags of an enumeration. */
+const SourceKind = g.closed.unordered("SourceKind", ["shop", "reseller"])
+export const OrderSource = g.variant("OrderSource", SourceKind, { shop: {}, reseller: { sku: Sku } })
+
+/** A source's host value, the shop's source made, the shop's tag and every tag. */
+export type OrderSourceValue = g.VariantValueOf<typeof OrderSource.arms>
+export const resold = OrderSource.make("shop", {})
+export const shopTag = SourceKind.handle("shop")
+export const sourceTags = SourceKind.handles
+export type SourceTags = typeof SourceKind.handles
+
+/** Change sets composed: a restock beside a discontinuation, then an order of the same call. */
+const restock = g.ChangeSet.empty(Shop).insert(Stock, [])
+const retireOf = () => g.ChangeSet.empty(Shop).insert(Discontinued, [])
+export const restockAndRetire = g.ChangeSet.sequence(
+	g.ChangeSet.union(restock, retireOf()),
+	g.ChangeSet.empty(Shop).insert(Order, [])
+)
+
+/** Names past PostgreSQL's 63 bytes: an inclusion whose derived name drops its attributes, then abbreviates to fit. */
+export const AdaptivePoolItemPlacementHistory = g.relation("AdaptivePoolItemPlacementHistory", { pkg: Sku, section: Sku }, ["pkg", "section"])
+export const AdaptiveSectionPlacementRowHistory = g.relation("AdaptiveSectionPlacementRowHistory", { pkg: Sku, section: Sku }, ["pkg", "section"])
+export const Placements = g.schema(
+	"Placements",
+	[AdaptivePoolItemPlacementHistory, AdaptiveSectionPlacementRowHistory],
+	[g.contained(g.on(AdaptivePoolItemPlacementHistory, "pkg", "section"), g.on(AdaptiveSectionPlacementRowHistory, "pkg", "section"))]
+)
+
+/** A source's digest, by the sum's own SHA-256 image. */
+export const sourceDigest = OrderSource.digest(resold)
+
+/** A text type of a byte bound and a pattern a const holds, and an empty disjunction and the numeric zero. */
+const SKU_PATTERN = "^[A-Z]+$"
+export const SkuShape = g.Text.pattern(SKU_PATTERN)
+export const ShortSku = g.str.and(g.str.bytes(12), g.str.matches(SkuShape))
+export const nothing = g.Logic.or([])
+export const none = g.Numeric.zero
+
+/** A change set deleting a read's whole rows: the read's head is its relation's attributes. */
+const stockRows = g.query(Shop).rule((r) => {
+	const row = g.v(Stock, "row")
+	return r.match(Stock, row).find(row)
+})
+export const clearStock = g.ChangeSet.empty(Shop).delete(Stock, stockRows)

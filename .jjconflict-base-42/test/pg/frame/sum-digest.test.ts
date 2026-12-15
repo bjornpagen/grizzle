@@ -47,7 +47,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
 
 /** The printer the Idris gate builds, run from the checkout under test. */
-const printer = new URL("../../../compiler/test/build/tools/grizzle-digest-probes", import.meta.url)
+const printer = new URL("../../../compiler/test/build/tools/ir/grizzle-digest-probes", import.meta.url)
 	.pathname
 
 /** One printed case: an arm, its fields' types in order, and the SELECT of its cell's digest as hex over $1..$n. */

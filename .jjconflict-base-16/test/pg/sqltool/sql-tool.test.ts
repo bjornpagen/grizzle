@@ -57,7 +57,7 @@ import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
 const templateBudgetMillis = 30_000
 
 /** The driver the Idris gate builds (compiler/test/tests.list: built), and the description it prints the DDL of. */
-const driver = new URL("../../../compiler/test/build/tools/grizzle-ddl-sqltool", import.meta.url)
+const driver = new URL("../../../compiler/test/build/tools/ddl/grizzle-ddl-sqltool", import.meta.url)
 	.pathname
 const fixture = new URL("../../../compiler/ddl/test/sqltool/review.desc", import.meta.url).pathname
 

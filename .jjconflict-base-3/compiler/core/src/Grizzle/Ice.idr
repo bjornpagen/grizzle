@@ -326,6 +326,37 @@ data IceEmpty : Type where
   ||| A refusal decided with no refusal in it.
   NoRefusal : IceEmpty
 
+||| What a join region's relation reads, as the planner held it: a table, rows given (a relation parameter's, a values
+||| list's, a delta's), an earlier fence of its statement, a set-returning builtin's rows, or an imported relation.
+public export
+data RegionSource : Type where
+  SourceTable : (occurrence : Integer) -> QualName -> RegionSource
+  SourceRows : (occurrence : Integer) -> RegionSource
+  SourceFence : Nat -> RegionSource
+  SourceBuiltin : (occurrence : Integer) -> RegionSource
+  SourceImport : (occurrence : Integer) -> QualName -> RegionSource
+
+||| One relation of a join region: its position there, what it reads (with its occurrence), and each of its planned accesses'
+||| needs (the positions of the relations whose columns bind that access).
+public export
+record RegionMember where
+  constructor MkRegionMember
+  position : Nat
+  source : RegionSource
+  needs : List (List Nat)
+
+||| The join an edge of a join region makes.
+public export
+data EdgeJoin = EdgeInner | EdgeSemi | EdgeAnti
+
+||| One edge of a join region: its join and its two sides, as relation positions.
+public export
+record RegionEdge where
+  constructor MkRegionEdge
+  join : EdgeJoin
+  left : List Nat
+  right : List Nat
+
 ||| An impossible case: what failed, about what.
 public export
 data Fault : Type where
@@ -351,6 +382,9 @@ data Fault : Type where
   FuelRanOut : IceFuel -> Fault
   ||| Two producers of one fact disagreeing.
   Disagreed : IceContract -> Subject -> Fault
+  ||| A join region no join plan completes: every candidate leaves an access without the row that binds it. The
+  ||| region, as its relations and edges, is the diagnosis.
+  NoJoinPlan : List RegionMember -> List RegionEdge -> Subject -> Fault
 
 ||| An internal compiler error: the pass that met it, and what failed.
 public export
@@ -597,6 +631,28 @@ faultDoc (Mistyping m) = mistypedDoc m
 faultDoc (Rejected v s) = verdictDoc v <+> ", in " <+> subjectDoc s
 faultDoc (FuelRanOut f) = "the pass ran out of " <+> fuelDoc f
 faultDoc (Disagreed c s) = contractDoc c <+> ", over " <+> subjectDoc s
+faultDoc (NoJoinPlan ms es s) =
+  "no join plan binds every relation of a region in " <+> subjectDoc s <+> ": relations "
+    <+> joinDocs "; " (map memberDoc' ms) <+> "; edges " <+> joinDocs "; " (map edgeDoc es)
+  where
+    positions : List Nat -> Doc
+    positions ps = "{" <+> joinDocs ", " (map (Numeral . natToInteger) ps) <+> "}"
+    occ : Integer -> Doc
+    occ o = " occurrence " <+> Numeral o
+    sourceDoc : RegionSource -> Doc
+    sourceDoc (SourceTable o q) = Quote (QQual q) <+> occ o
+    sourceDoc (SourceRows o) = "given rows" <+> occ o
+    sourceDoc (SourceFence f) = "fence " <+> Numeral (natToInteger f)
+    sourceDoc (SourceBuiltin o) = "a builtin's rows" <+> occ o
+    sourceDoc (SourceImport o q) = "import " <+> Quote (QQual q) <+> occ o
+    memberDoc' : RegionMember -> Doc
+    memberDoc' m = Numeral (natToInteger m.position) <+> " " <+> sourceDoc m.source <+> " needing " <+> joinDocs " or " (map positions m.needs)
+    joinWord : EdgeJoin -> Doc
+    joinWord EdgeInner = "inner"
+    joinWord EdgeSemi = "semi"
+    joinWord EdgeAnti = "anti"
+    edgeDoc : RegionEdge -> Doc
+    edgeDoc e = joinWord e.join <+> " " <+> positions e.left <+> " to " <+> positions e.right
 
 ||| An internal compiler error's message: the pass, then what failed.
 export

@@ -1,0 +1,1 @@
+GZ0810 $.schemas[0].flows[0] the flow `Sweeps`: the commit of `Scan` binds "when" to the clock, which `recordScan` declares as no scalar parameter

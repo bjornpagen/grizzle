@@ -98,6 +98,7 @@ export const aMeasuredCallReportsWhatItDidAndChangesNothing = property.exhaust(
 						const scenario = Effect.gen(function* () {
 							yield* load(
 								loadItems,
+								{},
 								[{ items: [{ id: "i_a", title: "t_i_a", standard: "S.1" }] }],
 								who
 							).pipe(within, Effect.orDie)

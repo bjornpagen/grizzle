@@ -1,0 +1,219 @@
+{
+	"version": 1,
+	"source": "qti-pie generated v1 · 565d1915",
+	"encoding": "All byte arrays are hex, including URL bytes. Compare relation outputs as unordered rows.",
+	"input": {
+		"MediaAbsent": [
+			{
+				"status": "http404",
+				"urlDigest": "e2d71a301716de3b250698697a02049e07385e8a987aec50e44833bbfb65fd52"
+			}
+		],
+		"MediaAddress": [
+			{
+				"url": "68747470733a2f2f6578616d706c652e696e76616c69642f696d672f616464613631626535376236656431646432623233356332383561666265376533323137366138392e706e67",
+				"verdict": "file"
+			},
+			{
+				"url": "68747470733a2f2f6578616d706c652e696e76616c69642f616273656e742f616464613631626535376236656431646432623233356332383561666265376533323137366138392e706e67",
+				"verdict": "absent"
+			}
+		],
+		"MediaContentName": [
+			{
+				"contentName": "example.invalid/adda61be57b6ed1dd2b235c285afbe7e32176a89.png",
+				"urlDigest": "06efadbf4d448352b48e3e00978f2aa9a627a5d2b010fb5547e7a1224947b7e2"
+			},
+			{
+				"contentName": "example.invalid/adda61be57b6ed1dd2b235c285afbe7e32176a89.png",
+				"urlDigest": "e2d71a301716de3b250698697a02049e07385e8a987aec50e44833bbfb65fd52"
+			}
+		],
+		"MediaFile": [
+			{
+				"extension": "json",
+				"mediaDigest": "8a04a133cd4237051dc5042aa5848a5ebbc9d3d43a1ba67b19faeebdb53f1b04"
+			},
+			{
+				"extension": "json",
+				"mediaDigest": "15b3e2909857d0137221ac813a183cec749e45089b4003de7ad1ed85c0553f0e"
+			},
+			{
+				"extension": "json",
+				"mediaDigest": "9e82fcdbb948c0f2553406dfab8ef5b3ada5079b6a17961605b0e72b11f4e06b"
+			}
+		],
+		"MediaUrl": [
+			{
+				"extension": "png",
+				"mediaDigest": "adda61be57b6ed1dd2b235c285afbe7e32176a89815c5872b8935b98f94b7933",
+				"urlDigest": "06efadbf4d448352b48e3e00978f2aa9a627a5d2b010fb5547e7a1224947b7e2"
+			}
+		],
+		"ModulePath": [
+			{
+				"configDigest": "8a04a133cd4237051dc5042aa5848a5ebbc9d3d43a1ba67b19faeebdb53f1b04",
+				"module": "graph",
+				"path": "modules/graph"
+			},
+			{
+				"configDigest": "8a04a133cd4237051dc5042aa5848a5ebbc9d3d43a1ba67b19faeebdb53f1b04",
+				"module": "equation",
+				"path": "modules/equation"
+			},
+			{
+				"configDigest": "9e82fcdbb948c0f2553406dfab8ef5b3ada5079b6a17961605b0e72b11f4e06b",
+				"module": "unrequested",
+				"path": "hidden-by-filter"
+			}
+		]
+	},
+	"request": [
+		"8a04a133cd4237051dc5042aa5848a5ebbc9d3d43a1ba67b19faeebdb53f1b04",
+		"15b3e2909857d0137221ac813a183cec749e45089b4003de7ad1ed85c0553f0e",
+		"89326937382fd3d7381f47affd6e84fec00713322cf0dc0b06620a6fa5358f4c",
+		"204e7c2c6fc7de1951f4b6e531b4db7629dfd60238e89af1015128d7aa5892e4"
+	],
+	"unrequested": "9e82fcdbb948c0f2553406dfab8ef5b3ada5079b6a17961605b0e72b11f4e06b",
+	"expected": {
+		"paths": [
+			[
+				"8a04a133cd4237051dc5042aa5848a5ebbc9d3d43a1ba67b19faeebdb53f1b04",
+				"equation",
+				"modules/equation"
+			],
+			["8a04a133cd4237051dc5042aa5848a5ebbc9d3d43a1ba67b19faeebdb53f1b04", "graph", "modules/graph"]
+		],
+		"extensions": [
+			["15b3e2909857d0137221ac813a183cec749e45089b4003de7ad1ed85c0553f0e", "json"],
+			["8a04a133cd4237051dc5042aa5848a5ebbc9d3d43a1ba67b19faeebdb53f1b04", "json"]
+		],
+		"write": "accepted",
+		"replay": "unchanged"
+	},
+	"failures": [
+		{
+			"input": {
+				"MediaAbsent": [
+					{
+						"status": "http404",
+						"urlDigest": "e2d71a301716de3b250698697a02049e07385e8a987aec50e44833bbfb65fd52"
+					}
+				],
+				"MediaAddress": [
+					{
+						"url": "68747470733a2f2f6578616d706c652e696e76616c69642f696d672f616464613631626535376236656431646432623233356332383561666265376533323137366138392e706e67",
+						"verdict": "file"
+					},
+					{
+						"url": "68747470733a2f2f6578616d706c652e696e76616c69642f616273656e742f616464613631626535376236656431646432623233356332383561666265376533323137366138392e706e67",
+						"verdict": "absent"
+					}
+				],
+				"MediaContentName": [
+					{
+						"contentName": "example.invalid/adda61be57b6ed1dd2b235c285afbe7e32176a89.png",
+						"urlDigest": "06efadbf4d448352b48e3e00978f2aa9a627a5d2b010fb5547e7a1224947b7e2"
+					},
+					{
+						"contentName": "example.invalid/adda61be57b6ed1dd2b235c285afbe7e32176a89.png",
+						"urlDigest": "e2d71a301716de3b250698697a02049e07385e8a987aec50e44833bbfb65fd52"
+					}
+				],
+				"MediaFile": [
+					{
+						"extension": "json",
+						"mediaDigest": "8a04a133cd4237051dc5042aa5848a5ebbc9d3d43a1ba67b19faeebdb53f1b04"
+					},
+					{
+						"extension": "json",
+						"mediaDigest": "204e7c2c6fc7de1951f4b6e531b4db7629dfd60238e89af1015128d7aa5892e4"
+					}
+				],
+				"MediaUrl": [
+					{
+						"extension": "png",
+						"mediaDigest": "adda61be57b6ed1dd2b235c285afbe7e32176a89815c5872b8935b98f94b7933",
+						"urlDigest": "06efadbf4d448352b48e3e00978f2aa9a627a5d2b010fb5547e7a1224947b7e2"
+					}
+				],
+				"ModulePath": [
+					{
+						"configDigest": "8a04a133cd4237051dc5042aa5848a5ebbc9d3d43a1ba67b19faeebdb53f1b04",
+						"module": "graph",
+						"path": "unexpected"
+					},
+					{
+						"configDigest": "204e7c2c6fc7de1951f4b6e531b4db7629dfd60238e89af1015128d7aa5892e4",
+						"module": "bad",
+						"path": "modules/bad"
+					}
+				]
+			},
+			"law": "primaryKey",
+			"key": {
+				"kind": "key",
+				"relation": "ModulePath",
+				"values": {
+					"configDigest": "8a04a133cd4237051dc5042aa5848a5ebbc9d3d43a1ba67b19faeebdb53f1b04",
+					"module": "graph"
+				}
+			}
+		},
+		{
+			"input": {
+				"MediaAbsent": [
+					{
+						"status": "http404",
+						"urlDigest": "e2d71a301716de3b250698697a02049e07385e8a987aec50e44833bbfb65fd52"
+					}
+				],
+				"MediaAddress": [
+					{
+						"url": "68747470733a2f2f6578616d706c652e696e76616c69642f696d672f616464613631626535376236656431646432623233356332383561666265376533323137366138392e706e67",
+						"verdict": "file"
+					},
+					{
+						"url": "68747470733a2f2f6578616d706c652e696e76616c69642f616273656e742f616464613631626535376236656431646432623233356332383561666265376533323137366138392e706e67",
+						"verdict": "absent"
+					}
+				],
+				"MediaContentName": [
+					{
+						"contentName": "example.invalid/adda61be57b6ed1dd2b235c285afbe7e32176a89.png",
+						"urlDigest": "06efadbf4d448352b48e3e00978f2aa9a627a5d2b010fb5547e7a1224947b7e2"
+					},
+					{
+						"contentName": "example.invalid/adda61be57b6ed1dd2b235c285afbe7e32176a89.png",
+						"urlDigest": "e2d71a301716de3b250698697a02049e07385e8a987aec50e44833bbfb65fd52"
+					}
+				],
+				"MediaFile": [],
+				"MediaUrl": [
+					{
+						"extension": "png",
+						"mediaDigest": "adda61be57b6ed1dd2b235c285afbe7e32176a89815c5872b8935b98f94b7933",
+						"urlDigest": "06efadbf4d448352b48e3e00978f2aa9a627a5d2b010fb5547e7a1224947b7e2"
+					}
+				],
+				"ModulePath": [
+					{
+						"configDigest": "204e7c2c6fc7de1951f4b6e531b4db7629dfd60238e89af1015128d7aa5892e4",
+						"module": "missing",
+						"path": "modules/missing"
+					}
+				]
+			},
+			"law": "contained",
+			"key": {
+				"kind": "key",
+				"relation": "ModulePath",
+				"values": {
+					"configDigest": "204e7c2c6fc7de1951f4b6e531b4db7629dfd60238e89af1015128d7aa5892e4",
+					"module": "missing"
+				}
+			}
+		}
+	],
+	"postcondition": "The same read on reader and writer gives exactly expected rows after both failures. Probe all input tables separately for partial writes."
+}

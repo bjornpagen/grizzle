@@ -1,0 +1,373 @@
+#!/bin/bash
+# Lane KILLS' negative controls of the compiler: each control breaks one real claim, either a claim a green
+# compiler/test/build.sh is taken to make (the engine exists, every test executable ran and passed) or a claim of the
+# compiler itself (a premise's timing, a lock, a check, a bag weight, a join's mixed delta, a merge's order, an output
+# column, the byte boundary's UTF-8). It applies the break to a copy of this checkout's compiler/ (a fresh git
+# repository of its own, so the copy's build.sh keys it exactly as it keys the checkout), runs the copy's own build.sh,
+# then every independent observer: each test executable of compiler/*/test, core's acceptance run
+# (compiler/core/test/run.sh) and each of lane KILLS' observers (compiler/test/kills/<name>/, by observe.sh). A red
+# observer is one that exits non-zero or prints a line starting FAIL.
+#
+# First the baseline (no break): the observers red there are named. Then each control, one after another: KILLED when
+# the gate (build.sh) fails, naming its failing line; else SURVIVED, with the observers that detect it: those reporting
+# a failure the baseline did not (verdict's signature). A SURVIVED control is a hole in the gate; one no observer detects is a claim nothing checks.
+# An observer that detects no control another observer misses adds no distinct detection: the census names each.
+# A census, not a gate: land-push does not run it. It exits 1 while any control survives the gate.
+#
+#   compiler/test/kills/gate.sh [control...]     every control, or those named
+#
+# The copies live under ${XDG_CACHE_HOME:-~/.cache}/grizzle/kills-gate (each control's log beside it) and are deleted.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+compiler=$(cd "$here/../.." && pwd)
+scratch="${XDG_CACHE_HOME:-$HOME/.cache}/grizzle/kills-gate"
+mkdir -p "$scratch"
+
+controls=(engine-absent engine-main-broken test-import-missing library-import-missing test-fails test-package-deleted
+	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
+	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
+	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max
+	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned fenced-let-inlined)
+
+# edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
+edit() {
+	sed -i "$2" "$1"
+	grep -qF -- "$3" "$1"
+}
+
+# --- The gate's claims ---------------------------------------------------------------------------------------------
+
+# The engine executable never built: grizzle-compile's manifest names no executable. Its observer:
+# build/exec/grizzle-compile exists.
+mutate_engine-absent() {
+	edit "$1/compiler/compile/grizzle-compile.ipkg" '/^executable[ \t]*=/d;/^main[ \t]*=/d' 'package grizzle-compile'
+	! grep -q '^executable' "$1/compiler/compile/grizzle-compile.ipkg"
+}
+expect_engine-absent() { [ -x "$1/compiler/compile/build/exec/grizzle-compile" ]; }
+
+# The engine's Main does not type-check.
+mutate_engine-main-broken() {
+	mkdir -p "$1/compiler/compile/src"
+	printf 'module Main\n\nmain : IO ()\nmain = the Nat "not a number"\n' > "$1/compiler/compile/src/Main.idr"
+}
+
+# A test module imports a module that does not exist (idris2 --check exits 0 on it; --build, which the gate runs, 1).
+mutate_test-import-missing() {
+	edit "$1/compiler/ir/test/src/LogicalTest.idr" 's/^import Data.List$/import Data.List\nimport Grizzle.Kills.NoSuchModule/' NoSuchModule
+}
+
+# The same in a library module.
+mutate_library-import-missing() {
+	edit "$1/compiler/oracle/src/Grizzle/Oracle/Semantics.idr" '0,/^import /s//import Grizzle.Kills.NoSuchModule\nimport /' NoSuchModule
+}
+
+# A test executable fails (OptTest exits 1 before any check).
+mutate_test-fails() {
+	edit "$1/compiler/plan/test/src/OptTest.idr" 's/^main = case allChecks of$/main = exitFailure >> case allChecks of/' 'exitFailure >>'
+}
+
+# A test package deleted outright.
+mutate_test-package-deleted() { rm -r "$1/compiler/plan/test"; }
+
+# A test prints a failure and exits 0 (LogicalTest's failing arm returned `pure ()` at f381f9ad).
+mutate_printed-failure-exit-0() {
+	edit "$1/compiler/ir/test/src/LogicalTest.idr" 's/^  let failures = maskFailures/  let failures = [MkFailure "kills" "a check made to fail"] ++ maskFailures/' '"kills"'
+}
+# Its observer: the executable's exit status alone (a FAIL line under exit 0 is the hole).
+expect_printed-failure-exit-0() { (cd "$1/compiler/ir/test" && ./build/exec/grizzle-logical-test); }
+
+# The Idris API's counterpart schema no longer type-checks.
+mutate_edsl-counterpart-broken() { printf '\nbroken : Nat\nbroken = "kills"\n' >> "$1/compiler/test/edsl/src/Counterpart/Qti.idr"; }
+
+# A library package's module list emptied (grizzle-oracle; grizzle-oracle-test imports it, so the gate kills it).
+mutate_package-emptied() {
+	awk '/^modules[ \t]*=/{skip=1; next} skip && /^[ \t]*,/{next} {skip=0; print}' "$1/compiler/oracle/grizzle-oracle.ipkg" > "$1/ipkg"
+	mv "$1/ipkg" "$1/compiler/oracle/grizzle-oracle.ipkg"
+	! grep -q '^modules' "$1/compiler/oracle/grizzle-oracle.ipkg"
+}
+
+# The same with its test package deleted: the gate's synthetic empty binary directory installs a package of no modules.
+mutate_package-emptied-untested() { mutate_package-emptied "$1" && rm -r "$1/compiler/oracle/test"; }
+
+# A checkout copy that is not a git repository (an export): build.sh's key lists sources by git ls-files, which then
+# lists none, so every key is source-free. A first gate of the unbroken copy stores its builds under those keys; then a
+# test module imports a missing module, and the gate takes the stored build of its test package, which it never
+# rebuilds on a cache hit (a library package is reinstalled, so Idris rechecks its changed module: K-GATE-13, found by
+# C-PLAN).
+mutate_keys-degenerate() {
+	rm -rf "$1/.git"
+	"$1/compiler/test/build.sh" > /dev/null 2>&1 || true
+	mutate_test-import-missing "$1"
+}
+
+# --- The compiler's claims -----------------------------------------------------------------------------------------
+
+# Move a premise past its timing boundary: a statement-time goal is asked at the transaction's end, so a deferred
+# declaration becomes its premise (Analysis.Cover's boundaryOf; a Premise StatementEnd of a deferred declaration has no
+# value, so this is the well-typed form of the break).
+mutate_premise-timing-ignored() {
+	edit "$1/compiler/analysis/src/Grizzle/Analysis/Cover.idr" \
+		's/^boundaryOf Immediate = StatementEnd$/boundaryOf Immediate = TransactionEnd/' 'boundaryOf Immediate = TransactionEnd'
+}
+
+# Erase a lock the robustness planner adds: a counterflow link inside a dangerous cycle takes no lock
+# (Analysis.Robust's serveLink).
+mutate_lock-erase-plan() {
+	edit "$1/compiler/analysis/src/Grizzle/Analysis/Robust.idr" 's/^  (s :: _) => addNeed (MkLockNeed l.linkTo.*$/  (s :: _) => ns/' '  (s :: _) => ns'
+}
+
+# Erase the locks a write function's lock statement takes (Lower.Locks' lockStatement): its keys are indexed by the
+# robust plan, so the type should refuse this.
+mutate_lock-erase-emit() {
+	edit "$1/compiler/lower/src/Grizzle/Lower/Locks.idr" \
+		's/LocksOrdered keys ordered => Right (MkLockStatement keys ordered noAdvice)/LocksOrdered keys ordered => Right (MkLockStatement [] ordered noAdvice)/' \
+		'MkLockStatement [] ordered'
+}
+
+# Erase the check: checkPlan accepts a plan with a dangerous cycle (Analysis.Robust's checkPlan).
+mutate_check-erase-plan() {
+	edit "$1/compiler/analysis/src/Grizzle/Analysis/Robust.idr" 's/(c :: _) => NotRobust c$/(c :: _) => PlanHolds MkRobustRC MkDeadlockFree/' \
+		'(c :: _) => PlanHolds MkRobustRC MkDeadlockFree'
+}
+
+# Change a bag weight: bag union keeps the left multiplicity (Oracle.Semantics' multPlus).
+mutate_bag-weight() {
+	edit "$1/compiler/oracle/src/Grizzle/Oracle/Semantics.idr" 's/^multPlus a b = MkMultiplicity (S (a.predecessor + b.predecessor))$/multPlus a b = a/' \
+		'multPlus a b = a'
+}
+
+# Drop a join's mixed delta: both sides' terms read the other side old, so ΔA ⋈ ΔB is in no term
+# (Analysis.Delta's product).
+mutate_mixed-delta-dropped() {
+	edit "$1/compiler/analysis/src/Grizzle/Analysis/Delta.idr" \
+		's/^         (a.terms ++ map (withOld (changedOf a.positions)) b.terms)$/         (map (withOld (changedOf b.positions)) a.terms ++ map (withOld (changedOf a.positions)) b.terms)/' \
+		'(map (withOld (changedOf b.positions)) a.terms'
+}
+
+# Refuse a let read inside an existence test: innerAtoms reads a test's let atom no longer as its fence (InnerLet), so a
+# test whose inner side is itself a tested query over stated rows (plan-test's self-joined-test.desc, QTI's filterFacet
+# matchAll) is refused ExistenceOverOtherTerm, as before the nested and fenced existence tests.
+mutate_nested-let-test-refused() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" '/^innerAtoms (AtomsSnoc rest (AtomLet h ix)) =$/,+1d' 'innerAtoms (AtomsSnoc _ _) = Left (FormNotPlanned ExistenceOverOtherTerm)'
+	! grep -qF 'innerAtoms (AtomsSnoc rest (AtomLet h ix))' "$1/compiler/plan/src/Grizzle/Plan/Rel.idr"
+}
+
+# Refuse a bare chain of existence tests: planShape reads `B ▷ T` with no reader over it as a dependent join again, so an
+# aggregation over an antijoin chain (plan-test's nested-antijoin-grouped.desc, qti-pie's pullRefusedCounts) is refused
+# DependentJoinPlanned.
+mutate_bare-chain-refused() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" '/^planShape inp base facts vs want q@(DJoin DAnti _ _ AntiOut _) = planChain/d' 'planShape inp base facts vs want q@(DJoin DSemi _ _ SemiOut _) = planChain'
+	! grep -qF 'planShape inp base facts vs want q@(DJoin DAnti' "$1/compiler/plan/src/Grizzle/Plan/Rel.idr"
+}
+
+# Reach every outer row from any join: paramsReachable admits a composite PostgreSQL reads unparameterized, so
+# pullRefusedCounts (nested-antijoin-grouped.desc) goes bushy, PullTest inside a composite whose (store, source) seek
+# PostgreSQL never parameterizes (it walks PullTest whole under every PullDone row).
+mutate_composite-params-reached() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Node.idr" 's/^paramsReachable rg s p =$/paramsReachable rg s p = True\nparamsReachableUnused : JoinRegion {r} ip fv n -> (s : RelSet n) -> (p : RelSet n) -> Bool\nparamsReachableUnused rg s p =/' 'paramsReachable rg s p = True'
+}
+
+# Walk the first unreached atom whatever the inclusions say: wholeReads names the larger side of an inclusion over the
+# smaller's key as the walk, so pullRefusedCounts (nested-antijoin-grouped.desc, its scan PullDone) is refused
+# UndeclaredScan for Pull, walked over every pull not yet done.
+mutate_walk-not-smallest() {
+	edit "$1/compiler/analysis/src/Grizzle/Analysis/Index.idr" 's/^    walked un@(first :: _) = case filter/    walked un@(first :: _) = Found first\n    walkedUnused : List (AtomAt {r} q at) -> Lookup (AtomAt {r} q at)\n    walkedUnused [] = Missing\n    walkedUnused un@(first :: _) = case filter/' 'walked un@(first :: _) = Found first'
+}
+
+# Fence an existence test's whole inner side as before: buildFence never takes the tested form, so a region past
+# joinProblemCap materializes each test's side, whose relations are keyed by the outer row and so have no access inside
+# it (NoAccessInsideFence): qti-pie's currentRefusedCounts and currentPassCounts (plan-test's current-counts.desc) fail
+# as an internal error.
+mutate_tested-fence-materialized() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^        Found (j, outer, p) => TestedForm j outer p$/        Found (j, outer, p) => probed [e]/' 'Found (j, outer, p) => probed [e]'
+}
+
+# Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered
+# orders unread (Plan.Node's methodViable, which both the enumeration and validatePlan read).
+mutate_merge-unordered() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Node.idr" 's/^      ordered = any (inKeyOrderOf r o i (relsOf o)) .*$/      ordered = mergeOk/' '      ordered = mergeOk'
+}
+
+# Erase an output column: every printed SELECT block drops its first select-list item (Sql.Print's core).
+mutate_output-column-erased() {
+	edit "$1/compiler/ir/src/Grizzle/Sql/Print.idr" 's/"SELECT " ++ distinctText d ++ commaSep (items1 is)/"SELECT " ++ distinctText d ++ commaSep (drop 1 (items1 is))/' 'drop 1 (items1 is)'
+}
+
+# Feed invalid UTF-8 to the engine: the byte boundary's decoder accepts encoded surrogates (ED A0..BF ..)
+# (Base.Bytes' decodeOne, which Json.readCanonical runs first on every request).
+mutate_utf8-surrogate() {
+	edit "$1/compiler/core/src/Grizzle/Base/Bytes.idr" 's/hi : Bits8 = if b0 == 0xED then 0x9F else 0xBF/hi : Bits8 = if b0 == 0xED then 0xBF else 0xBF/' \
+		'if b0 == 0xED then 0xBF'
+}
+
+# The same with overlong two-byte forms (C0 and C1 leads).
+mutate_utf8-overlong() {
+	edit "$1/compiler/core/src/Grizzle/Base/Bytes.idr" 's/else if b0 < 0xC2 then IllFormed/else if b0 < 0xC0 then IllFormed/' 'b0 < 0xC0 then IllFormed'
+}
+
+# The same with four-byte leads past F4 (code points above U+10FFFF).
+mutate_utf8-beyond-max() {
+	edit "$1/compiler/core/src/Grizzle/Base/Bytes.idr" 's/else if b0 < 0xF5 then case rest of/else if b0 < 0xF8 then case rest of/' 'b0 < 0xF8 then case rest of'
+}
+
+# A test over a derived relation of values (den's PausedKind over KindUses) reads its literal rows inside the test:
+# Plan.Rel's inner sides refuse a one-row list of values (ExistenceOverOtherTerm). Its observer: plan-test's
+# derived-write contract (claimTasks, claimRoots).
+mutate_values-inner-refused() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^innerAtoms (AtomsSnoc rest (AtomValues h rows)) =$/innerAtoms (AtomsSnoc rest (AtomValues h rows@(_ :: _ :: _))) =/' 'rows@(_ :: _ :: _)'
+}
+
+# A test whose inner atoms meet by no predicate (a one-row values list detached into literals between them) gets no
+# cross edge inside its EXISTS: no plan joins its inner side (the planner failed a read). Its observers: plan-test's
+# derived-write (freeRoots) and den-standing (SweepsDueScan) contracts.
+mutate_inner-cross-dropped() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/inner = innerCrosses found in Right/inner = the (List (Edge {r} (length ds))) [] in Right/' 'inner = the (List'
+}
+
+# A test reading no row of its binding over several relations (den's PausedRoot by its root parameter) is never planned
+# as a statement of its own: planRel's closedSides finds no closed side, and the test is refused ExistenceOverOtherTerm.
+# Its observer: plan-test's derived-write contract (claimLit, claimByRoot).
+mutate_closed-side-unplanned() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^closedSide (FacetUnion _ _ _ _) = False$/closedSide _ = False\nclosedSide (FacetUnion _ _ _ _) = False/' 'closedSide _ = False'
+}
+
+# A let that is no tested binding read by its body alone (a set around a tested binding: den's SweepsSpendAttempt arm,
+# den's goldens) read as one, so its region meets the let and refuses it (planShape's LetBindingPlanned). Its observer:
+# den-request (every den golden at SweepsSpendAttempt).
+mutate_fenced-let-inlined() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^letForm _ _ = FencedLet$/letForm _ _ = InlinedLet/' 'letForm _ _ = InlinedLet'
+}
+
+# --- Running -------------------------------------------------------------------------------------------------------
+
+# observers <root>: each independent observer of the copy, one line `<name> green|red`, its output in <root>.observers
+# and its signature in <root>.sig/<name>.
+observers() {
+	local root=$1 ipkg dir exe name args out status
+	: > "$root.observers"
+	mkdir -p "$root.sig"
+	for ipkg in "$root"/compiler/*/test/*.ipkg; do
+		dir=$(dirname "$ipkg")
+		exe=$(sed -n 's/^executable[ \t]*=[ \t]*//p' "$ipkg")
+		# A test package of compile-time proofs alone (no executable) is observed by the gate's build of it.
+		[ -n "$exe" ] || continue
+		name=$exe
+		args=()
+		[ "$exe" = grizzle-core-desc-test ] && args=(desc-corpus)
+		status=0
+		out=$(cd "$dir" && timeout 600 "./build/exec/$exe" "${args[@]}" 2>&1) || status=$?
+		verdict "$name" "$status" "$out" "$root"
+	done
+	if [ -x "$root/compiler/core/test/run.sh" ]; then
+		status=0
+		out=$(timeout 1200 "$root/compiler/core/test/run.sh" "$root/compiler/test/idris2.sh" 2>&1) || status=$?
+		verdict core-acceptance "$status" "$out" "$root"
+	fi
+	for ipkg in "$root"/compiler/test/kills/*/*.ipkg; do
+		[ -e "$ipkg" ] || continue
+		name=kills-$(basename "$(dirname "$ipkg")")
+		status=0
+		out=$(timeout 1200 "$root/compiler/test/kills/observe.sh" "$(basename "$(dirname "$ipkg")")" 2>&1) || status=$?
+		verdict "$name" "$status" "$out" "$root"
+	done
+}
+
+# verdict <name> <status> <output> <root>: red when the status is non-zero or a line starts FAIL. Its signature is the
+# set of what it reported: `exit non-zero` when it did, and each FAIL line with its digits read as # (a measured
+# number is no new failure). A control is detected by an observer whose signature under it holds a line the baseline's
+# does not, so an observer already red at the baseline (a budget over its bound) still detects a new failure.
+verdict() {
+	{
+		echo "=== $1 exit $2"
+		grep '^FAIL' <<< "$3" | head -n 40
+		echo "$3" | tail -n 20
+	} >> "$4.observers"
+	{
+		[ "$2" = 0 ] || echo "exit non-zero"
+		grep '^FAIL' <<< "$3" | sed 's/[0-9][0-9]*/#/g' || true
+	} | sort -u > "$4.sig/$1"
+	if [ "$2" != 0 ] || grep -q '^FAIL' <<< "$3"; then echo "$1 red"; else echo "$1 green"; fi
+}
+
+# copy <name>: a fresh copy of the checkout's compiler/, its root printed.
+copy() {
+	local dir
+	dir=$(mktemp -d "$scratch/$1.XXXXXX")
+	mkdir -p "$dir/compiler"
+	(cd "$compiler" && git ls-files -co --exclude-standard -z . | tar --null --ignore-failed-read -T - -cf - 2> /dev/null) | tar -xf - -C "$dir/compiler"
+	git -C "$dir" init -q
+	cp "$compiler/../.gitignore" "$dir/.gitignore" 2> /dev/null || true
+	echo "$dir"
+}
+
+# run <control>: the control's verdict line; 1 when it survives the gate. The baseline keeps its observers'
+# signatures in $scratch/baseline.sig, which each control's are read against.
+run() {
+	local name=$1 dir log status observed o detected
+	dir=$(copy "$name")
+	log="$dir.log"
+	if [ "$name" != baseline ] && ! "mutate_$name" "$dir" > "$log" 2>&1; then
+		echo "$name UNAPPLIED (the mutation did not apply: the control is stale), log $log"
+		rm -rf "$dir"
+		return 2
+	fi
+	status=0
+	"$dir/compiler/test/build.sh" >> "$log" 2>&1 || status=$?
+	if [ "$status" != 0 ]; then
+		rm -rf "$dir"
+		echo "$name KILLED by the gate (build.sh exit $status: $(grep -v -e '^Installing' -e '^ *[0-9]* |' -e '^ *\^' -e '^$' "$log" | tail -n 1 | cut -c1-140)), log $log"
+		return 0
+	fi
+	observed=$(observers "$dir")
+	cat "$dir.observers" >> "$log"
+	rm -f "$dir.observers"
+	if [ "$name" = baseline ]; then
+		rm -rf "$scratch/baseline.sig"
+		mv "$dir.sig" "$scratch/baseline.sig"
+		rm -rf "$dir"
+		echo "baseline gate passes; observers red without any break: $(awk '$2 == "red" {printf "%s ", $1}' <<< "$observed")(green: $(awk '$2 == "green" {printf "%s ", $1}' <<< "$observed")), log $log"
+		return 0
+	fi
+	detected=
+	for o in $(awk '{print $1}' <<< "$observed"); do
+		if [ -n "$(comm -13 "$scratch/baseline.sig/$o" "$dir.sig/$o" 2> /dev/null || cat "$dir.sig/$o")" ]; then
+			detected="$detected$o "
+		fi
+	done
+	rm -rf "$dir.sig"
+	if declare -F "expect_$name" > /dev/null; then
+		echo "--- observer expect_$name" >> "$log"
+		"expect_$name" "$dir" >> "$log" 2>&1 || detected="${detected}expect_$name "
+	fi
+	rm -rf "$dir"
+	echo "$name SURVIVED the gate (build.sh exit 0); detected by: ${detected:-no observer}, log $log"
+	return 1
+}
+
+selected=("$@")
+((${#selected[@]})) || selected=("${controls[@]}")
+for name in "${selected[@]}"; do
+	declare -F "mutate_$name" > /dev/null || {
+		echo "gate.sh: no control $name (${controls[*]})" >&2
+		exit 2
+	}
+done
+run baseline
+# The controls run one after another: a census is read once, never waited on, so it takes no more of the machine than
+# one gate does.
+survived=0
+for name in "${selected[@]}"; do
+	run "$name" > "$scratch/$name.verdict" || survived=1
+	cat "$scratch/$name.verdict"
+done
+# Each observer's distinct detections: the controls it alone detects. An observer with none adds no distinct detection
+# over this census (a retirement candidate once the census holds every claim the observer was written for).
+for name in "${selected[@]}"; do cat "$scratch/$name.verdict"; done | awk '
+	/detected by: / {
+		line = $0; sub(/.*detected by: /, "", line); sub(/, log .*/, "", line)
+		n = split(line, os, " "); real = 0
+		for (i = 1; i <= n; i++) if (os[i] != "" && os[i] != "no" && os[i] != "observer") { seen[os[i]] = 1; real++ }
+		if (real == 1) for (i = 1; i <= n; i++) if (os[i] != "") alone[os[i]]++
+	}
+	END { for (o in seen) printf "observer %s: %d control(s) it alone detects\n", o, alone[o] + 0 }'
+exit $survived

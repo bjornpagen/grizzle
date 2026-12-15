@@ -14,14 +14,17 @@
 # whose key has a complete build under ~/.cache/grizzle/idris-ttc/<key> takes that build, exactly this source's; any
 # other is built from its snapshot with the checkout's build (its binaries of modules no longer listed deleted,
 # those of changed sources too), so Idris re-checks only the modules whose source or imports changed, and its build is
-# then stored under its key by one rename (compiler/test/snapshot.sh; snapshot-store.sh holds it). The gate stays
-# complete: every listed module of exactly this source has its .ttc, built --total, and no package cycle.
+# then stored under its key by one rename and sealed (compiler/test/snapshot.sh; snapshot-store.sh and, with the
+# pinned Idris, snapshot-idris.sh hold it). A sealed hit launches no Idris: its install is the copy Idris makes and its
+# executable the sealed one; every test still runs. The gate stays complete: every listed module of exactly this source
+# has its .ttc, built --total, and no package cycle.
 #
 # The Idris 2 it runs is the pinned one (compiler/test/idris2.sh).
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 "$compiler/test/structure.sh"
 "$compiler/test/negatives.sh"
 "$compiler/test/snapshot-store.sh"
+"$compiler/test/snapshot-idris.sh" "$idris2"
 "$compiler/test/edsl/counterparts-loud.sh"
 # Totality is every manifest's own option (`opts = "--total"`), never a flag of this script (a package's options
 # cannot be overridden from the command line): a manifest without it fails here.
@@ -55,12 +58,22 @@ held_tests=$(
 )
 build_engine
 # An executable test package's executable, kept out of its directory's build, which the next test package of that
-# directory replaces: the gate's own compiler/test/build/tools/<exe> (its launcher and its _app), what a test outside
-# compiler/ runs (a run test's too: test/pg/watch runs grizzle-watch-test's print-hub).
+# directory replaces: the gate's own compiler/test/build/tools/<package>/<exe> (its launcher and its _app), what a test
+# outside compiler/ runs (a run test's too: test/pg/watch runs grizzle-watch-test's print-hub). Kept by package and
+# name, so two packages' programs of one name (ir's and analysis's grizzle-catalogue-test) are two tools, and a second
+# test package of one package keeping a name already kept fails the gate, never replacing the first's.
+declare -A kept
 keep_tool() {
-	mkdir -p "$compiler/test/build/tools"
-	rm -rf "$compiler/test/build/tools/$1" "$compiler/test/build/tools/${1}_app"
-	cp -a "$snap/build/exec/$1" "$snap/build/exec/${1}_app" "$compiler/test/build/tools/"
+	local package=${test#"$compiler"/}
+	package=${package%%/*}
+	if [ -n "${kept[$package/$1]:-}" ]; then
+		echo "idris: $test and ${kept[$package/$1]} both build $package's $1: name one of them otherwise" >&2
+		exit 1
+	fi
+	kept[$package/$1]=$test
+	mkdir -p "$compiler/test/build/tools/$package"
+	rm -rf "$compiler/test/build/tools/$package/$1" "$compiler/test/build/tools/$package/${1}_app"
+	cp -a "$snap/build/exec/$1" "$snap/build/exec/${1}_app" "$compiler/test/build/tools/$package/"
 }
 # The list is read on its own descriptor, so no test reads it as its input; every test's input is empty.
 while read -r test how <&3 || [ -n "${test:-}" ]; do

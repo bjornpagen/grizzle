@@ -332,15 +332,21 @@ const ran = (
 		case "Load":
 			return load(
 				loadItems,
+				{},
 				Arr.map(call.documents, (items) => ({ items })),
 				who
 			).pipe(
-				Effect.map((outcomes) =>
-					Arr.map(outcomes, (o): Verdict =>
-						o.tag === "Applied"
-							? { tag: "Applied" }
-							: { tag: "Refused", error: o.refusal._tag, detail: detailOf(o.refusal) }
-					)
+				Effect.map((outcome) =>
+					Arr.map(outcome.documents, (o): Verdict => {
+						switch (o.tag) {
+							case "Applied":
+								return { tag: "Applied" }
+							case "Refused":
+								return { tag: "Refused", error: o.refusal._tag, detail: detailOf(o.refusal) }
+							case "Expected":
+								return o.answer
+						}
+					})
 				),
 				within,
 				outcomeOf

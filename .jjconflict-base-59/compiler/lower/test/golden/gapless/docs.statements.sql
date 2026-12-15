@@ -1,0 +1,3 @@
+SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Docs"."Version__pkey") NO_GATHER(g__0)'; PREPARE s__etfmczri5rpymnaakojed5ihaimcdzc4wca2mh6wlhqiuw4wtzeq(text) AS SELECT g__0."number" AS "number" FROM "Docs"."Version" AS g__0 WHERE g__0."doc" = $1::text ORDER BY g__0."number";
+SET pg_plan_advice.advice = E''; PREPARE s__ucwj2hiag7kbq64d4w4aph2a2s7qrao7u66qjdcczaon7y22e5ra(int8[], text[]) AS SELECT "__grizzle__Docs".w__hthwc7stprpfvylekpp6w7t6fdr3pc3tjlvqtv6z766gyxetv7uq($1::int8[], $2::text[]);
+SET pg_plan_advice.advice = E''; PREPARE s__x3miq56xrlitnzuyzsr5eiuuk34jlywujycdwe77rkk62r63pi5a(text[], int8[]) AS SELECT "__grizzle__Docs".w__xvezvn7h4orfykwomz46camzm5qfhuxapzs446f7sctpr57plgea($1::text[], $2::int8[]);

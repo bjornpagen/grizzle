@@ -63,7 +63,7 @@ const templateBudgetMillis = 30_000
  * and schemas apart from Web's on a shared cluster), and one declaring no psql login, otherwise the same; and
  * web-reader.desc, whose psql login `ops` serves `visitor` itself, refused at generate (GZ0715).
  */
-const driver = new URL("../../../compiler/test/build/tools/grizzle-ddl-reader", import.meta.url)
+const driver = new URL("../../../compiler/test/build/tools/ddl/grizzle-ddl-reader", import.meta.url)
 	.pathname
 const fixtures = {
 	psql: new URL("../../../compiler/ddl/test/reader/web-reader-auditor.desc", import.meta.url)

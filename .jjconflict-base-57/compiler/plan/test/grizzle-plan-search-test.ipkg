@@ -1,0 +1,9 @@
+package grizzle-plan-search-test
+
+-- The planner's search against exhaustive enumeration: `idris2 --build grizzle-plan-search-test.ipkg && build/exec/grizzle-plan-search-test`.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-plan
+opts = "--total"
+sourcedir = "src"
+main = PlanSearchTest
+executable = grizzle-plan-search-test
+modules = PlanSearchTest
