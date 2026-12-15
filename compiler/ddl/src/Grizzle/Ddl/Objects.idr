@@ -310,11 +310,11 @@ resolve s _ render p (TyRange (RangeRefined sl rb _)) _ =
     b = rangeBuiltin rb
     -- An interval bound as the range of its base it states, in PostgreSQL's range input syntax.
     boundText : IntervalBound -> String
-    boundText (AtLeast c) = "[" ++ c ++ ",)"
-    boundText (Above c) = "(" ++ c ++ ",)"
-    boundText (AtMost c) = "(," ++ c ++ "]"
-    boundText (Below c) = "(," ++ c ++ ")"
-    boundText (Exactly c) = "[" ++ c ++ "," ++ c ++ "]"
+    boundText (AtLeast c) = "[" ++ boundLiteralText c ++ ",)"
+    boundText (Above c) = "(" ++ boundLiteralText c ++ ",)"
+    boundText (AtMost c) = "(," ++ boundLiteralText c ++ "]"
+    boundText (Below c) = "(," ++ boundLiteralText c ++ ")"
+    boundText (Exactly c) = "[" ++ boundLiteralText c ++ "," ++ boundLiteralText c ++ "]"
 
     within : QualName -> BuiltinType -> IntervalBound -> Outcome (SqlExpr 0 NotNull)
     within q b x = case typedLit (TyBuiltin b) (boundText x) of

@@ -213,22 +213,33 @@ plainTyped t = MkTyped t NoByteBound NoFacts
 -- The header record: every slot's identity, and the refinements a column's type and stamp domain name
 --------------------------------------------------------------------------------
 
-||| One bound of an interval of a refinement's values, its literal's text as the predicate states it: `value >= c`,
+||| A bound's literal, as the predicate states it: an integer or a decimal (each its description's checked text).
+public export
+data BoundLiteral = BoundInteger IntegerText | BoundDecimal DecimalText
+
+||| A bound's literal as the predicate spelled it, for the range input a DDL check prints.
+export
+boundLiteralText : BoundLiteral -> String
+boundLiteralText (BoundInteger i) = i.text
+boundLiteralText (BoundDecimal d) = d.text
+
+||| One bound of an interval of a refinement's values, its literal as the predicate states it: `value >= c`,
 ||| `value > c`, `value <= c`, `value < c`, `value = c`.
 public export
-data IntervalBound = AtLeast String | Above String | AtMost String | Below String | Exactly String
+data IntervalBound = AtLeast BoundLiteral | Above BoundLiteral | AtMost BoundLiteral | Below BoundLiteral
+                   | Exactly BoundLiteral
 
 ||| Whether a predicate is an interval of its value: the conjunction of the bounds it states, each against an integer or
 ||| decimal literal (a range holds exactly its members between its bounds only over an interval), or no interval.
 public export
 data IntervalShape = IsInterval (NonEmpty IntervalBound) | NotInterval
 
--- A number literal's text, or a term that is none.
-data NumberText = IsNumber String | NotNumber
+-- A number literal, or a term that is none.
+data NumberText = IsNumber BoundLiteral | NotNumber
 
 numberText : ExprDesc -> NumberText
-numberText (ExprLiteral (ValueInteger i)) = IsNumber i.text
-numberText (ExprLiteral (ValueDecimal d)) = IsNumber d.text
+numberText (ExprLiteral (ValueInteger i)) = IsNumber (BoundInteger i)
+numberText (ExprLiteral (ValueDecimal d)) = IsNumber (BoundDecimal d)
 numberText _ = NotNumber
 
 -- `value op c`: the bound it states against an integer or decimal literal.
@@ -268,17 +279,18 @@ intervalOf (ExprAnd (MkNonEmpty x xs)) = conjunction (intervalOf x) xs
     conjunction acc (y :: ys) = conjunction (bothBounds acc (intervalOf y)) ys
 intervalOf _ = NotInterval
 
--- An interval shape's integer interval over an integral base's: each bound narrows the base's interval, a bound whose
--- text is no integer leaves no interval stated.
+-- An interval shape's integer interval over an integral base's: each bound narrows the base's interval, a decimal
+-- bound leaves no interval stated.
 integerInterval : Scalar.Interval.Interval -> NonEmpty IntervalBound -> Lookup Scalar.Interval.Interval
 integerInterval base (MkNonEmpty b bs) = foldl step (one base b) bs
   where
     narrow : IntervalBound -> Scalar.Interval.Interval -> Lookup Scalar.Interval.Interval
-    narrow (AtLeast c) i = if isIntegerText c then Found (narrowAtLeast (cast c) i) else Missing
-    narrow (Above c) i = if isIntegerText c then Found (narrowAtLeast (cast c + 1) i) else Missing
-    narrow (AtMost c) i = if isIntegerText c then Found (narrowAtMost (cast c) i) else Missing
-    narrow (Below c) i = if isIntegerText c then Found (narrowAtMost (cast c - 1) i) else Missing
-    narrow (Exactly c) i = if isIntegerText c then Found (narrowExactly (cast c) i) else Missing
+    narrow (AtLeast (BoundInteger c)) i = Found (narrowAtLeast (cast c.text) i)
+    narrow (Above (BoundInteger c)) i = Found (narrowAtLeast (cast c.text + 1) i)
+    narrow (AtMost (BoundInteger c)) i = Found (narrowAtMost (cast c.text) i)
+    narrow (Below (BoundInteger c)) i = Found (narrowAtMost (cast c.text - 1) i)
+    narrow (Exactly (BoundInteger c)) i = Found (narrowExactly (cast c.text) i)
+    narrow _ _ = Missing
     one : Scalar.Interval.Interval -> IntervalBound -> Lookup Scalar.Interval.Interval
     one i x = narrow x i
     step : Lookup Scalar.Interval.Interval -> IntervalBound -> Lookup Scalar.Interval.Interval
@@ -1808,19 +1820,19 @@ layered field f layers =
 -- Names: the one naming rule, and every name derived from a declared one within PostgreSQL's 63 bytes
 --------------------------------------------------------------------------------
 
-userNameAt : JsonPath -> String -> List Refusal
-userNameAt p n = case userName n of
+userNameAt : JsonPath -> Name -> List Refusal
+userNameAt p n = case userName n.text of
   IsUserName _ => []
-  NotUserName _ (NameTooManyBytes _) => [refuseAt p (NameTooLong n)]
-  NotUserName _ f => [refuseAt p (NotAUserName n f)]
+  NotUserName _ (NameTooManyBytes _) => [refuseAt p (NameTooLong n.text)]
+  NotUserName _ f => [refuseAt p (NotAUserName n.text f)]
 
 asUser : String -> Lookup UserName
 asUser n = case userName n of { IsUserName u => Found u; NotUserName _ _ => Missing }
 
-nameRuleAt : JsonPath -> String -> List Refusal
-nameRuleAt p n = case nameRule n of
+nameRuleAt : JsonPath -> Name -> List Refusal
+nameRuleAt p n = case nameRule n.text of
   FollowsNameRule => []
-  BreaksNameRule f => [refuseAt p (NotAUserName n f)]
+  BreaksNameRule f => [refuseAt p (NotAUserName n.text f)]
 
 derivedAt : (0 _ : Holds AxNameDataLen) -> JsonPath -> String -> List Obj -> List Refusal
 derivedAt _ p n = concatMap (\o => let t = identText (spell o) in
@@ -1851,7 +1863,7 @@ nameRefusals ax root layers =
     attributeNames : JsonPath -> Lookup UserName -> List (Nat, Name) -> List Refusal
     attributeNames at t as = concatMap (\(j, a) =>
       let p = at ++ [AtIndex j] in
-      userNameAt p a.text
+      userNameAt p a
       ++ (case (t, asUser a.text) of
             (Found tu, Found au) => derivedAt ax p a.text [TableConstraint tu (NotNullOf au)]
             _ => [])) as
@@ -1862,10 +1874,10 @@ nameRefusals ax root layers =
           at : String -> Nat -> JsonPath
           at member j = lp ++ [AtKey member, AtIndex j]
           held : String -> List (Nat, Name) -> List Refusal
-          held member xs = concatMap (\(j, n) => userNameAt (at member j) n.text) xs
+          held member xs = concatMap (\(j, n) => userNameAt (at member j) n) xs
           spelledByContent : String -> List (Nat, Name) -> List Refusal
-          spelledByContent member xs = concatMap (\(j, n) => nameRuleAt (at member j) n.text) xs
-      in userNameAt lp s.name.text
+          spelledByContent member xs = concatMap (\(j, n) => nameRuleAt (at member j) n) xs
+      in userNameAt lp s.name
          ++ typeNameCollisions s.name
               (map (\(j, x) => (DeclRelation, x.name, at "relations" j)) (indexed s.relations)
                ++ map (\(j, x) => (DeclRefinement, x.name, at "refinements" j)) (indexed s.refinements)
@@ -1877,7 +1889,7 @@ nameRefusals ax root layers =
          ++ concatMap (\(j, r) =>
               let p = at "relations" j
                   t = asUser r.name.text
-              in userNameAt p r.name.text
+              in userNameAt p r.name
                  ++ (case t of { Found tu => derivedAt ax p r.name.text [Derived PrimaryKeyName (OnUser tu [])]; Missing => [] })
                  ++ (case r.definition of
                        DefinitionBase _ _ attrs =>
@@ -1886,55 +1898,55 @@ nameRefusals ax root layers =
                          attributeNames (p ++ [AtKey "definition", AtKey "heading"]) t (indexed (map (\a => a.name) (neToList hd)))
                        DefinitionImported _ src hd =>
                          attributeNames (p ++ [AtKey "definition", AtKey "heading"]) t (indexed (map (\a => a.name) (neToList hd)))
-                         ++ userNameAt (p ++ [AtKey "definition", AtKey "source", AtKey "installation"]) src.installation.text
-                         ++ userNameAt (p ++ [AtKey "definition", AtKey "source", AtKey "publicationSchema"]) src.publicationSchema.text
-                         ++ userNameAt (p ++ [AtKey "definition", AtKey "source", AtKey "publication"]) src.publication.text))
+                         ++ userNameAt (p ++ [AtKey "definition", AtKey "source", AtKey "installation"]) src.installation
+                         ++ userNameAt (p ++ [AtKey "definition", AtKey "source", AtKey "publicationSchema"]) src.publicationSchema
+                         ++ userNameAt (p ++ [AtKey "definition", AtKey "source", AtKey "publication"]) src.publication))
               (indexed s.relations)
          ++ concatMap (\(j, c) =>
               let p = at "constraints" j
                   k = asUser c.name.text
-              in userNameAt p c.name.text
+              in userNameAt p c.name
                  ++ (case (c.rule, k) of
                        (RuleKey side, Found ku) => case asUser side.relation.text of
                          Found tu => derivedAt ax p c.name.text [Derived UniqueName (OnUser tu [ku])]
                          Missing => []
                        _ => []))
               (indexed s.constraints)
-         ++ concatMap (\(j, g) => userNameAt (at "lockGroups" j) g.name.text
-              ++ concatMap (\(k, a) => userNameAt (at "lockGroups" j ++ [AtKey "key", AtIndex k]) a.name.text) (neIndexed g.key))
+         ++ concatMap (\(j, g) => userNameAt (at "lockGroups" j) g.name
+              ++ concatMap (\(k, a) => userNameAt (at "lockGroups" j ++ [AtKey "key", AtIndex k]) a.name) (neIndexed g.key))
               (indexed s.lockGroups)
          ++ held "functions" (map (\(j, x) => (j, x.name)) (indexed s.functions))
-         ++ concatMap (\(j, c) => userNameAt (at "claims" j) c.name.text
+         ++ concatMap (\(j, c) => userNameAt (at "claims" j) c.name
               ++ concatMap (\(k, a) => let fp = at "claims" j ++ [AtKey "attributes", AtIndex k] in
-                   userNameAt fp a.name.text
+                   userNameAt fp a.name
                    ++ (case (asUser c.name.text, asUser a.name.text) of
                          (Found cu, Found fu) => derivedAt ax fp a.name.text [ClaimAccessor ReaderClaims cu fu, ClaimAccessor WriterClaims cu fu, ClaimDomain cu fu]
                          _ => []))
                    (neIndexed c.attributes))
               (indexed s.claims)
          ++ concatMap (\(j, x) => let p = at "principals" j in
-              userNameAt p x.name.text
+              userNameAt p x.name
               ++ (case (root, asUser x.name.text) of
                     (Found r, Found u) => derivedAt ax p x.name.text [ReadRole r u, WriterRole r u]
                     _ => []))
               (indexed s.principals)
          ++ concatMap (\(j, x) => let p = at "loginRoles" j in
-              userNameAt p x.name.text
+              userNameAt p x.name
               ++ (case (root, asUser x.name.text) of
                     (Found r, Found u) => derivedAt ax p x.name.text [LoginRole r u]
                     _ => []))
               (indexed s.loginRoles)
          ++ concatMap (\(j, x) => let p = at "psqlLogins" j in
-              userNameAt p x.name.text
+              userNameAt p x.name
               ++ (case (root, asUser x.name.text) of
                     (Found r, Found u) => derivedAt ax p x.name.text [PsqlLoginRole r u]
                     _ => []))
               (indexed s.psqlLogins)
          ++ concatMap (\(j, x) => let p = at "publications" j in
-              userNameAt p x.name.text
+              userNameAt p x.name
               ++ concatMap (\(k, rc) => let rp = p ++ [AtKey "recipients", AtIndex k] in
-                   userNameAt (rp ++ [AtKey "installation"]) rc.installation.text
-                   ++ userNameAt (rp ++ [AtKey "principal"]) rc.principal.text)
+                   userNameAt (rp ++ [AtKey "installation"]) rc.installation
+                   ++ userNameAt (rp ++ [AtKey "principal"]) rc.principal)
                    (neIndexed x.recipients))
               (indexed s.publications)
          ++ spelledByContent "queries" (map (\(j, x) => (j, x.name)) (indexed s.queries))
@@ -2680,8 +2692,8 @@ ctxRelations : Ctx h -> Relations
 ctxRelations cx n = mapLookup (.lDesc) (cx.relationsAt n)
 
 -- A relation's slot by its name.
-relationSlot : (h : EnvBase) -> Declarations -> String -> Outcome (Fin h.roster.counts.nRelations)
-relationSlot h ds n = case lookupKind DeclRelation n ds of
+relationSlot : (h : EnvBase) -> Declarations -> QualName -> Outcome (Fin h.roster.counts.nRelations)
+relationSlot h ds n = case lookupKind DeclRelation n.name ds of
   Found d => finOf h.roster.counts.nRelations d.dSlot
   Missing => ice (Missed (LookupKind DeclRelation))
 
@@ -3316,25 +3328,25 @@ zipNe (MkNonEmpty a as) (MkNonEmpty b bs) = MkNonEmpty (a, b) (zip as bs)
 -- UNIQUE on exactly its target can be built: at most pgIndexMaxKeys columns whose btree entry fits). Every other
 -- admitted construct is refused until its typed payload lands.
 data Decided : (0 r : Roster) -> Type where
-  DKey : (relation : String) -> (columns : NonEmpty String) -> KeyHold -> (Decided r)
+  DKey : (relation : QualName) -> (columns : NonEmpty String) -> KeyHold -> (Decided r)
   ||| A declared key whose last term is an overlap: its equality columns and its range column.
-  DOverlapKey : (relation : String) -> (equal : NonEmpty String) -> (period : String) -> (Decided r)
-  DNative : (child : String) -> (parent : String) -> (pairs : NonEmpty (String, String)) -> (unique : Bool) -> (Decided r)
+  DOverlapKey : (relation : QualName) -> (equal : NonEmpty String) -> (period : String) -> (Decided r)
+  DNative : (child : QualName) -> (parent : QualName) -> (pairs : NonEmpty (String, String)) -> (unique : Bool) -> (Decided r)
   ||| A set-wise inclusion, as Check.Schema.SetWise admitted it.
-  DSetWise : (child : String) -> (parent : String) -> SetWiseInclusion -> (Decided r)
+  DSetWise : (child : QualName) -> (parent : QualName) -> SetWiseInclusion -> (Decided r)
   ||| A tuple constraint over a base relation, its predicate row-local, typed over the relation's heading once its
   ||| slots exist.
-  DTuple : (relation : String) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> (Decided r)
+  DTuple : (relation : QualName) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> (Decided r)
   ||| A dense sequence owning its relation's position attribute.
   DDenseSequence : (relation : QualName) -> (attribute : Name) -> (Decided r)
   ||| A tuple constraint over a derived relation its body proves.
   DProvedTuple : (relation : QualName) -> (Decided r)
   ||| A tuple constraint over a derived relation its body does not prove, its predicate row-local, typed over the
   ||| relation's heading once its slots exist, probed at commit.
-  DProbedTuple : (relation : String) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> (Decided r)
+  DProbedTuple : (relation : QualName) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> (Decided r)
   ||| A declared key over selected rows of a base relation: its columns in its order, and its selection's conjuncts at
   ||| their `where` node, typed once over the relation's heading once its slots exist.
-  DPartialKey : (relation : String) -> (columns : NonEmpty String) -> (constraint : QualName) -> (at : JsonPath)
+  DPartialKey : (relation : QualName) -> (columns : NonEmpty String) -> (constraint : QualName) -> (at : JsonPath)
              -> (selection : NonEmpty ExprDesc) -> (Decided r)
   ||| A sequence (an ordered family): its member's group onto its owner's key, a native inclusion, and its drawn slots.
   DSequence : SequenceAt -> (Decided r)
@@ -3410,11 +3422,11 @@ checkKeyConstraint kl keys declared layers refs c p s =
       case declaredKey kl refs rp over side of
         Accepted cols => case side.terms of
           WithOverlap _ => case splitLast (neMap (.attribute) cols) of
-            SplitAt eq p => Done (DOverlapKey side.relation.name eq p)
+            SplitAt eq p => Done (DOverlapKey side.relation eq p)
             NoSplit => ice (Unproduced ShapeOverlapOfOne (SubjectDecl (MkDeclPath DeclConstraint c)))
           _ => case side.rows of
-            SelectedRows sel => Done (DPartialKey side.relation.name (neMap (.attribute) cols) c sel.at (neMap rowTerm sel.conjuncts))
-            AllRows => Done (DKey side.relation.name (neMap (.attribute) cols) (holdOf over))
+            SelectedRows sel => Done (DPartialKey side.relation (neMap (.attribute) cols) c sel.at (neMap rowTerm sel.conjuncts))
+            AllRows => Done (DKey side.relation (neMap (.attribute) cols) (holdOf over))
         Declined rs => Refused rs
 
 ||| An inclusion dependency's two sides agree: as many attributes, and each child attribute's values within its parent
@@ -3461,7 +3473,7 @@ sidesAlignRefusals refs rp f t =
       else refuseAt rp (InclusionDependencyTypes f.relation t.relation fa) :: go rest
 
 -- The admitted declared keys, by relation, as names in each key's order.
-keyedOf : List (Decided r) -> String -> List (Keyed String ())
+keyedOf : List (Decided r) -> QualName -> List (Keyed String ())
 keyedOf ds rel = concatMap (\d => case d of
   DKey r cols _ => if r == rel then [MkKeyed () cols] else []
   _ => []) ds
@@ -3476,7 +3488,7 @@ nativeInclusion kl refs keyed rp f t aligned =
   let tts = map (.type) (neToList t.columns)
       fits = probeIndexFits kl refs tts
       unique = andB (cast (neLength t.columns) <= pgIndexMaxKeys) fits
-      onKey = case targetKeyOf (neMap (.text) (definedKey t.desc)) (keyedOf keyed t.relation.name) (neMap (.attribute) t.columns) of
+      onKey = case targetKeyOf (neMap (.text) (definedKey t.desc)) (keyedOf keyed t.relation) (neMap (.attribute) t.columns) of
                 NoKey => False
                 OntoPrimary _ => True
                 OntoDeclared _ _ _ => True
@@ -3486,7 +3498,7 @@ nativeInclusion kl refs keyed rp f t aligned =
       unindexed = if orB (neLength f.columns /= neLength t.columns) (orB onKey fits) then []
                   else [refuseAt (rp ++ [AtKey "to"]) (InclusionDependencyUnindexed f.relation t.relation)]
   in case aligned ++ unindexed of
-       [] => Done (DNative f.relation.name t.relation.name (zipNe (neMap (.attribute) f.columns) (neMap (.attribute) t.columns)) unique)
+       [] => Done (DNative f.relation t.relation (zipNe (neMap (.attribute) f.columns) (neMap (.attribute) t.columns)) unique)
        (x :: xs) => Refused (MkNonEmpty x xs)
 
 -- Whether a dense sequence its caller writes may number by an attribute of this writing and type: one its caller
@@ -3520,9 +3532,9 @@ checkConstraint kl keys declared layers refs keyed sequences l p k =
           else case aligned of
             -- into a constant parent: the child's own CHECK (its members known at compile time), no probe
             [] => case memberOfConstant fs ts of
-              Found member => Done (DTuple fs.relation.name (MkQualName l k.name.text) rp member)
+              Found member => Done (DTuple fs.relation (MkQualName l k.name.text) rp member)
               Missing => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l k.name.text)) refs rp fs ts of
-                Accepted sw => Done (DSetWise fs.relation.name ts.relation.name sw)
+                Accepted sw => Done (DSetWise fs.relation ts.relation sw)
                 Declined rs => Refused rs
             rs => refuse rs
       (x, y) => refuse (sideRefusals x ++ sideRefusals y)
@@ -3534,11 +3546,11 @@ checkConstraint kl keys declared layers refs keyed sequences l p k =
           case checkDerivedTuple declared (\n => mapLookup snd (relationIn layers n.text)) (MkDeclPath DeclConstraint c) rel hd body rp pr of
             Declined rs => Refused rs
             Accepted ProvedByBody => Done (DProvedTuple rel)
-            Accepted ProbedAtCommit => Done (DProbedTuple rel.name c (rp ++ [AtKey "predicate"]) pr)
+            Accepted ProbedAtCommit => Done (DProbedTuple rel c (rp ++ [AtKey "predicate"]) pr)
         DefinitionBase _ _ _ =>
           let c = MkQualName l k.name.text in
           case rowLocalRefusals declared c rel (map fst (headingIn rd)) (rp ++ [AtKey "predicate"]) pr of
-            [] => Done (DTuple rel.name c (rp ++ [AtKey "predicate"]) pr)
+            [] => Done (DTuple rel c (rp ++ [AtKey "predicate"]) pr)
             rs => refuse rs
         DefinitionImported _ _ _ => ice (Unproduced ShapeImportedColumn (SubjectNode p))
     RuleDenial _ => refuse [refuseAt rp (NotImplemented DenialConstraintDeclared)]
@@ -3565,7 +3577,7 @@ checkConstraint kl keys declared layers refs keyed sequences l p k =
             then refuse [refuseAt (rp ++ [AtKey "attribute"]) (FamilyRefused (MkQualName l k.name.text) (DenseSequenceMiswritten a))]
             else
               let c = MkQualName l k.name.text
-                  keyedAlone = any (\ks => neToList ks == [a.text]) (neMap (.text) (definedKey rd) :: map (.columns) (keyedOf keyed rel.name))
+                  keyedAlone = any (\ks => neToList ks == [a.text]) (neMap (.text) (definedKey rd) :: map (.columns) (keyedOf keyed rel))
               in if not keyedAlone then refuse [refuseAt (rp ++ [AtKey "attribute"]) (FamilyRefused c (DenseSequenceUnkeyed a))]
                  else
                    let pos = the Bits32 (cast j)
@@ -3574,7 +3586,7 @@ checkConstraint kl keys declared layers refs keyed sequences l p k =
                                  (WithPredecessor (MkPredecessorSide (MkNonEmpty (ReadsPredecessor a.text pos) []) Refl))
                        parent = MkResolvedSide rel rd (MkNonEmpty number []) AllRows AttributesOnly
                    in case checkSetWise kl (MkDeclPath DeclConstraint c) refs rp child parent of
-                        Accepted sw => Done (DSetWise rel.name rel.name sw)
+                        Accepted sw => Done (DSetWise rel rel sw)
                         Declined rs => Refused rs
         _ => refuse [refuseAt (rp ++ [AtKey "relation"]) (NotImplemented DenseSequenceOverDerivedOrImported)]
     RuleSequence m slots w => case checkSequence typeEq layers (MkQualName l k.name.text) rp m slots w of
@@ -3743,7 +3755,7 @@ record DecidedAt (h : EnvBase) where
   disclosure : Disclosure
 
 -- A relation's declared keys over its slots, in declaration order, each with its enforcing index.
-declaredOf : (h : EnvBase) -> List (DecidedAt h) -> (name : String) -> (d : RelDraft h)
+declaredOf : (h : EnvBase) -> List (DecidedAt h) -> (name : QualName) -> (d : RelDraft h)
           -> Outcome (List (Keyed (Fin (Arity d.heading)) (Fin h.roster.counts.nConstraints), Enforcer (Fin h.roster.counts.nConstraints)))
 declaredOf h decided name d =
   mapOutcome (enforcersOf d.primary)
@@ -3752,7 +3764,7 @@ declaredOf h decided name d =
        _ => []) decided))
 
 -- A relation's declared keys whose last term is an overlap, over its slots, in declaration order.
-overlapKeysOf : (h : EnvBase) -> List (DecidedAt h) -> (name : String) -> (d : RelDraft h)
+overlapKeysOf : (h : EnvBase) -> List (DecidedAt h) -> (name : QualName) -> (d : RelDraft h)
              -> Outcome (List (OverlapKeyed (Fin (Arity d.heading)) (Fin h.roster.counts.nConstraints)))
 overlapKeysOf h decided name d =
   outcomes (concatMap (\x => case x.decided of
@@ -3788,7 +3800,7 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DFold _ => []
       -- a sequence's member group onto its owner's primary key: a native inclusion onto a key
       DSequence sq =>
-        [andThen (relationSlot h ds sq.member.name) (\ci => andThen (relationSlot h ds sq.owner.name) (\pi =>
+        [andThen (relationSlot h ds sq.member) (\ci => andThen (relationSlot h ds sq.owner) (\pi =>
            mapOutcome (\ps => MkNativeAt x.slot ci pi ps True) (pairsAt ci pi sq.group)))]
       DNative c p pairs unique =>
         [andThen (relationSlot h ds c) (\ci => andThen (relationSlot h ds p) (\pi =>
@@ -3819,7 +3831,7 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
     -- a tuple constraint's entry, its predicate typed over its relation's heading: a table's CHECK, or a derived
     -- relation's commit-time probe
     tupleEntry : ((ri : Fin h.roster.counts.nRelations) -> TupleCheck (index ri rels).heading -> RawConstraint h rels us)
-              -> Disclosure -> String -> QualName -> JsonPath -> ExprDesc -> Outcome (ConstraintEntry h rels us)
+              -> Disclosure -> QualName -> QualName -> JsonPath -> ExprDesc -> Outcome (ConstraintEntry h rels us)
     tupleEntry raw dis r c at pr = andThen (relationSlot h ds r) (\ri =>
       mapOutcome (\t => MkConstraintEntry (raw ri t) dis)
         (typeRowPredicate res (MkTermFaults (\a => UnknownAttribute (relQ ri) a NoNearest) (TupleNotRowLocal c)) (relQ ri)
@@ -3841,9 +3853,9 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
       DSetWise c p sw => andThen (relationSlot h ds c) (\ci => andThen (relationSlot h ds p) (\pi =>
         Done (MkConstraintEntry (RInclusion (RSetWise ci pi sw)) x.disclosure)))
       DTuple r c at pr => tupleEntry RTuple x.disclosure r c at pr
-      DDenseSequence r a => andThen (relationSlot h ds r.name) (\ri =>
+      DDenseSequence r a => andThen (relationSlot h ds r) (\ri =>
         mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a.text))
-      DProvedTuple r => mapOutcome (\ri => MkConstraintEntry (RProvedTuple ri) x.disclosure) (relationSlot h ds r.name)
+      DProvedTuple r => mapOutcome (\ri => MkConstraintEntry (RProvedTuple ri) x.disclosure) (relationSlot h ds r)
       DProbedTuple r c at pr => tupleEntry RProbedTuple x.disclosure r c at pr
       DPartialKey r cols c at sel => andThen (relationSlot h ds r) (\ri =>
         andThen (slotsOfNames (index ri rels).heading cols) (\cs =>
@@ -3862,7 +3874,7 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
       DFold fd => case lookupKind DeclConstraint fd.family ds of
         Missing => ice (Missed (LookupKind DeclConstraint))
         Found fam => andThen (finOf h.roster.counts.nConstraints fam.dSlot) (\fi =>
-          andThen (relationSlot h ds fd.sequence.member.name) (\mi => andThen (relationSlot h ds fd.sequence.owner.name) (\oi =>
+          andThen (relationSlot h ds fd.sequence.member) (\mi => andThen (relationSlot h ds fd.sequence.owner) (\oi =>
           andThen (stepAt (index mi rels) fd.plane fd.step) (\st =>
           andThen (pairAt (index mi rels) fd.plane fd.pair) (\pr =>
           mapOutcome (\e => MkConstraintEntry (RFold fi mi oi fd.monoid fd.plane fd.admits st pr e) x.disclosure)
@@ -3928,7 +3940,7 @@ functionSigOf tn x =
        ReturnsScalar t => mapOutcome (\r => MkFunctionSig as (ReturnsScalarTy r.ty)) (typeOf tn (p ++ [AtKey "returns", AtKey "type"]) t)
        ReturnsRelation hd _ =>
          let hp = p ++ [AtKey "returns", AtKey "heading"]
-             names = concatMap (\(j, a) => userNameAt (hp ++ [AtIndex j, AtKey "name"]) a.name.text) (neIndexed hd)
+             names = concatMap (\(j, a) => userNameAt (hp ++ [AtIndex j, AtKey "name"]) a.name) (neIndexed hd)
          in closeWith (refusing names) (andThen (outcomes (map (typedAt [AtKey "returns", AtKey "heading"]) (neIndexed hd))) (\hs =>
               case mapLookup (.attrs) (attributesNamed hs) of
                 Found attrs => case mkHeading attrs of
@@ -4208,7 +4220,7 @@ namedOf : List (Layered a) -> (a -> Name) -> List Named
 namedOf xs nm = map (\x => MkNamed (MkQualName x.lLayer (nm x.lDesc).text) x.lPath) xs
 
 -- The relations as one vector over the header, each with its declared keys.
-relationsOf : (h : EnvBase) -> List (DecidedAt h) -> List (String, RelDraft h) -> Outcome (Vect h.roster.counts.nRelations (RelEntry h))
+relationsOf : (h : EnvBase) -> List (DecidedAt h) -> List (QualName, RelDraft h) -> Outcome (Vect h.roster.counts.nRelations (RelEntry h))
 relationsOf h decided drafts =
   andThen (outcomes (map (\(n, d) => andThen (declaredOf h decided n d) (\ks =>
                                       mapOutcome (\os => MkRelEntry d.heading d.authored d.stored d.cols d.inhabited d.written d.primary ks os d.definition)
@@ -4317,7 +4329,7 @@ checkSchema pg input =
       top = bindRoot names.layers
       rootName = mapLookup boundName top
       first = reverse idx.refusals ++ nameRefusals (axiomHolds pg AxNameDataLen) rootName layers
-              ++ (case rootName of { Found _ => []; Missing => userNameAt [AtKey "root"] (rootLayer d).name.text })
+              ++ (case rootName of { Found _ => []; Missing => userNameAt [AtKey "root"] (rootLayer d).name })
   in case top of
     Missing => closeWith (refusing first) (ice (Unadmitted (AdmittedName WholeInstallation)))
     Found bound =>
@@ -4356,7 +4368,7 @@ checkSchema pg input =
          psqls = map (psqlLoginOf h.roster.counts ds) lPsqls
          watched = map (watchOf h.roster.counts ds) lWatches
          exported = map (exportOf h.roster.counts ds) (input.emit.exports ++ eraseExports (layerList d) input.emit.exports)
-         relations = map (\r => mapOutcome (\dr => (r.lDesc.name.text, dr)) (checkRelation h cx r)) lRels
+         relations = map (\r => mapOutcome (\dr => (MkQualName r.lLayer r.lDesc.name.text, dr)) (checkRelation h cx r)) lRels
          checked = concatMap gathered relations
                    <+> refusing (concatMap (publicationRefusals layers (boundName h.top)) lPubs)
                    <+> refusing (importRefusals (boundName h.top) lRels lPrincipals)
