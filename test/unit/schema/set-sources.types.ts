@@ -134,10 +134,12 @@ export const refused = {
 	noSuchAttribute: g.query("q", L).rule((r) => {
 		const { f } = r.vars({ f: Line })
 		const rest = r.rest(f.text, "a")
-		// @ts-expect-error a rest's heading is {rest} alone
-		return r
-			.atom(Line, { ...f })
-			.atom(rest, { piece: f.text })
-			.project({ id: f.id })
+		return (
+			r
+				.atom(Line, { ...f })
+				// @ts-expect-error a rest's heading is {rest} alone
+				.atom(rest, { piece: f.text })
+				.project({ id: f.id })
+		)
 	})
 }
