@@ -40,7 +40,7 @@ import Grizzle.Schema.Env
 import Grizzle.Check.Resolve
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Check.Schema.SetWise
-import Grizzle.Check.Unfold
+import Grizzle.Check.Reads
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write

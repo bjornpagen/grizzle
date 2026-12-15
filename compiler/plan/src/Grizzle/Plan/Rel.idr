@@ -138,7 +138,7 @@ data AtomRead : (0 r : Roster) -> Type where
 export
 atomRead : Atom {r} renv cenv h -> (AtomRead r)
 atomRead (AtomRel ref) = TableRead ref
--- a derived relation has no table: a program reads its body unfolded into its own rule (Check.Unfold), so one read by
+-- a derived relation has no table: a program reads its definition's arms placed into its own rule (Check.Program), so one read by
 -- name here is refused, never printed as a table
 atomRead (AtomDerived _) = OtherRead DerivedReadByName
 atomRead (AtomRows p hd) = RowsRead p hd

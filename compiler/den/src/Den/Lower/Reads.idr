@@ -11,7 +11,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
-import Grizzle.Check.Unfold
+import Den.Lower.Bind
 import Den.Flow
 import Den.Lower.Names
 import Den.Lower.Payload
@@ -83,7 +83,7 @@ readQuery at stem s i app input r = let t = taskAt s i in case findFirst (\q => 
 
 ||| One read of task kind `t` of an app snapshot, as a snapshot of den's, `<stem>Read<Task><Read>(root, task)`: each body
 ||| the app's, its every rule (at every depth) reading the task's input row first and the snapshot's parameters bound from
-||| it (Check.Unfold.boundRule, the bound query's binder), so every body reads one snapshot of the task's call. A
+||| it (Den.Lower.Bind.boundRule, the caller binder), so every body reads one snapshot of the task's call. A
 ||| parameter the read leaves unbound is refused (DenSnapshotParameterUnbound), and a take or a search counted by a
 ||| parameter (DenSnapshotCountParam): a parameter's bound term is no count.
 readSnapshot : JsonPath -> Name -> (s : FlowSigs) -> Fin s.nTasks -> SnapshotDesc -> NodeInput o v -> Read -> Outcome SnapshotDesc
