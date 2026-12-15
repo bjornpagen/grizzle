@@ -179,6 +179,10 @@ problemFaults {r} p sql =
       topFaults = regionFaults statementFence TopRegion p.top
       reads = concatMap (\f => case regionOf f.item of { Found (_ ** rg) => map (\x => snd (snd x)) (fenceReads rg) ++ probeReads rg; Missing => [] }) fences
               ++ map (\x => snd (snd x)) (fenceReads p.top) ++ probeReads p.top
+              -- a mark over a closed side reads its sublink fence from the select list, by the fence's plan name
+              ++ concatMap (\m => case m of
+                                    MarkByFence nm => map fst (filter (\kf => (snd kf).item.name == nm) (zip (natsBelow p.fenceCount) fences))
+                                    MarkBySeek _ _ => []) sql.marks
       counts = concatMap (\k => let c = length (filter (== k) reads) in if c == 1 then [] else [FenceReadCount k c])
                          (natsBelow p.fenceCount)
       names = map (\f => f.item.name) fences

@@ -1297,6 +1297,7 @@ letTestedChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "tagged
 markedChecks : Planned -> List String
 markedChecks (MkPlannedReads rs _ _) =
   mark "ownedMark" 1 ++ mark "unblockedMark" 1 ++ mark "twoMarks" 3
+  ++ closedMark "anyHeld"
   ++ exact "ownedMark" "CASE WHEN EXISTS (SELECT 1 FROM \"Owned\".\"EntryOwner\" AS g__1 WHERE g__1.\"identifier\" = g__0.\"identifier\" OFFSET 0) THEN true ELSE false END AS \"owned\""
   ++ exact "unblockedMark" "CASE WHEN NOT EXISTS (SELECT 1 FROM \"Owned\".\"Blocked\" AS g__1 WHERE g__1.\"identifier\" = g__0.\"identifier\" OFFSET 0) THEN g__0.\"flagged\" ELSE false END AS \"open\""
   where
@@ -1323,6 +1324,21 @@ markedChecks (MkPlannedReads rs _ _) =
     -- the relations a problem scans
     scanned : ProblemFacts -> List String
     scanned p = map (\s : ScanFacts => s.relation) p.scans
+
+    -- a closed mark (heldOf, a union of two rules of two relations each, tested by parameters alone): one statement under
+    -- its sublink fence, `EXISTS (SELECT 1 FROM (<the union> OFFSET 0) AS q_f)`, an InitPlan exists_1 advised NO_GATHER
+    -- of q_f, its arms' relations advised under q_f, Entry alone in the read's own problem
+    closedMark : String -> List String
+    closedMark suffix = case filter (\rg => isSuffixOf suffix rg.name) rs of
+      [rg] =>
+        (if isInfixOf "CASE WHEN EXISTS (SELECT 1 FROM (" rg.sql && isInfixOf " UNION " rg.sql && isInfixOf " OFFSET 0) AS q__" rg.sql then []
+         else [suffix ++ ": does not mark by its union's sublink fence: " ++ rg.sql])
+        ++ (if isInfixOf "EXISTS" (whereOf rg.sql) then [suffix ++ ": tests in its WHERE: " ++ rg.sql] else [])
+        ++ (if any (\i => isPrefixOf "NO_GATHER(q__" i && isInfixOf "@exists_1)" i) rg.items then []
+            else [suffix ++ ": its fence is not advised under exists_1: " ++ rg.advice])
+        ++ (if any (\i => isPrefixOf "INDEX_SCAN(" i && isInfixOf "@q__" i) rg.items then []
+            else [suffix ++ ": its union's relations are not advised under its fence: " ++ rg.advice])
+      _ => [suffix ++ " is not planned once: " ++ show (map (.name) rs)]
 
     -- 1 .. n
     marksBelow : Nat -> List Nat
