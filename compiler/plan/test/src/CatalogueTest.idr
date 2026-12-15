@@ -2050,6 +2050,23 @@ indexUseFailures pg file absent = do
         sought ++ kill ++ concatMap (\n => if elem n created then [file ++ ": creates " ++ n ++ ", which no statement seeks"] else []) absent)
         (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) [])
 
+-- PostgreSQL's own check of each native foreign key into an erasable relation, run as an erase deletes the parent's
+-- rows: the checker admits such an inclusion only from a relation of the group equating the group's key (erase-fk.desc
+-- is refused for one that is not), and every relation of the group leads its key by the group's, so the check binds the
+-- child's columns equated to the parent's group-key lead, which the child's primary key's index serves. A native foreign
+-- key into a parent no write deletes from asks no check (native inclusions join insert-only relations alone). Each check
+-- as a seek demand, to be found served by the installation's key indexes.
+erasureChecks : (cs : CheckedSchema) -> List (SeekDemand cs)
+erasureChecks cs = concatMap (\rg => concatMap one (inclusionsOut cs rg)) (declarations (envOf cs) KRelation)
+  where
+    one : CheckedInclusion cs -> List (SeekDemand cs)
+    one (NativeInclusion i) = case (erasableGroupOf cs (nativeParent i), definition cs (nativeParent i)) of
+      (Found _, BaseInsertOnly (ClockedUnder _ lead)) =>
+        [MkSeekDemand (nativeChild i) (map (.childColumn) (filter (\p => elem p.parentColumn (neToList lead)) (neToList (nativePairs i))))
+           NoRange [] TargetRow (declPath (envOf cs) (nativePath i)) (declAt (envOf cs) (nativePath i)) []]
+      _ => []
+    one (SetWise _) = []
+
 -- Every lowering fixture's descriptions (Lower's QTI lowering cases, compiler/lower/test/src/QtiLower.idr).
 loweringFixtures : List String
 loweringFixtures = ["../../lower/test/fixtures/pantry-packageOf.desc", "../../lower/test/fixtures/qti-modulePathsOf.desc", "../../lower/test/fixtures/shop.desc", "../../lower/test/fixtures/lock-pair.desc", "../../lower/test/fixtures/erase.desc", "../../lower/test/fixtures/founded.desc", "../../lower/test/fixtures/qti-media.desc", "../../lower/test/fixtures/qti-media-whole.desc", "../../lower/test/fixtures/qti-media-given.desc", "../../lower/test/fixtures/guard.desc", "../../lower/test/fixtures/put.desc", "../../lower/test/fixtures/helper.desc", "../../lower/test/fixtures/keyed.desc", "../../lower/test/fixtures/bags.desc", "../../lower/test/fixtures/documents.desc", "../../lower/test/fixtures/den-due.desc", "../../lower/test/fixtures/parent-derived.desc", "../../lower/test/fixtures/derived-probes.desc", "../../lower/test/fixtures/derived-keys.desc", "../../lower/test/fixtures/derived-shaped.desc", "../../lower/test/fixtures/founded-law.desc", "../../lower/test/fixtures/pull-tally.desc", "../../lower/test/fixtures/derived-union.desc", "../../lower/test/fixtures/child-derived.desc", "../../lower/test/fixtures/owner-page.desc", "../../lower/test/fixtures/owner-positioned.desc", "../../lower/test/fixtures/owner-positioned-range.desc", "../../lower/test/fixtures/owner-positioned-range-desc.desc", "../../lower/test/fixtures/constant-parent.desc", "../../lower/test/fixtures/gated.desc", "../../lower/test/fixtures/sums.desc", "../../lower/test/fixtures/ruled-correlated.desc", "../../lower/test/fixtures/scan.desc", "../../lower/test/fixtures/door.desc", "../../lower/test/fixtures/owner-whole.desc", "../../lower/test/fixtures/partial-key.desc", "../../lower/test/fixtures/values.desc", "../../lower/test/fixtures/claims-arms.desc", "../../lower/test/fixtures/strata.desc", "../../lower/test/fixtures/load.desc", "../../lower/test/fixtures/self-joined-test.desc", "../../lower/test/fixtures/nested-antijoin-grouped.desc", "../../lower/test/fixtures/current-counts.desc", "../../lower/test/fixtures/fence-scope.desc", "../../lower/test/fixtures/load-sets.desc", "../../lower/test/fixtures/derived-query.desc", "../../lower/test/fixtures/owned-setwise.desc", "../../lower/test/fixtures/gapless.desc", "../../lower/test/fixtures/dense-sequence.desc", "../../lower/test/fixtures/hierarchy.desc", "../../lower/test/fixtures/bool-conjuncts.desc", "../../lower/test/fixtures/inferred-heads.desc", "../../lower/test/fixtures/counts.desc", "../../lower/test/fixtures/mutable-cycle.desc", "../../lower/test/fixtures/stored-derived.desc", "../../lower/test/fixtures/stored-fill.desc", "../../lower/test/fixtures/stored-positioned.desc", "../../lower/test/fixtures/live-entry.desc", "../../lower/test/fixtures/greatest.desc", "../../lower/test/fixtures/greatest-correlated.desc", "../../lower/test/fixtures/derived-write.desc", "../../lower/test/fixtures/marks.desc", "../../lower/test/fixtures/lets.desc", "../../lower/test/fixtures/bulk.desc", "../../lower/test/fixtures/added.desc", "../../lower/test/fixtures/added-strata.desc", "../../lower/test/fixtures/branches.desc", "../../lower/test/fixtures/union-literal-first.desc", "../../lower/test/fixtures/added-param.desc", "../../lower/test/fixtures/unserved-reads.desc", "../../lower/test/fixtures/exists-any.desc"]
@@ -2059,20 +2076,21 @@ loweringFixtures = ["../../lower/test/fixtures/pantry-packageOf.desc", "../../lo
 -- minimal cover: a planned index stands only for a seek no key's index serves, Analysis.Index.plannedFor). A fixture
 -- the plan-test pipeline refuses (an import it cannot resolve alone) is counted, never silently passed.
 covering
-budgetFailures : (0 pg : Pg19Assumed) -> List String -> IO (List String, Nat)
-budgetFailures pg [] = pure ([], 0)
+budgetFailures : (0 pg : Pg19Assumed) -> List String -> IO (List String, Nat, Nat)
+budgetFailures pg [] = pure ([], 0, 0)
 budgetFailures pg (file :: files) = do
-  (rest, skipped) <- budgetFailures pg files
+  (rest, skipped, checked) <- budgetFailures pg files
   Right text <- readFile file
-    | Left e => pure ((file ++ " is unreadable: " ++ show e) :: rest, skipped)
+    | Left e => pure ((file ++ " is unreadable: " ++ show e) :: rest, skipped, checked)
   pure (case decodeInputBytes (bytesFromUtf8 (trim text)) of
-    NotDecoded u => ((file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message) :: rest, skipped)
+    NotDecoded u => ((file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message) :: rest, skipped, checked)
     Decoded i => case judged i.description of
-      Done fs => (fs ++ rest, skipped)
-      Refused _ => (rest, S skipped)
-      Internal ice => (("internal: " ++ file ++ ": " ++ renderDoc (iceDoc ice)) :: rest, skipped))
+      Done (fs, n) => (fs ++ rest, skipped, n + checked)
+      Refused _ => (rest, S skipped, checked)
+      Internal ice => (("internal: " ++ file ++ ": " ++ renderDoc (iceDoc ice)) :: rest, skipped, checked))
   where
-    judged : SemanticDesc -> Outcome (List String)
+    -- the budget's failures, and how many native foreign key checks (a deletable parent's RI seeks) it held covered
+    judged : SemanticDesc -> Outcome (List String, Nat)
     judged d =
       andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
       let ls = installationLogical ci in
@@ -2085,12 +2103,16 @@ budgetFailures pg (file :: files) = do
             sought = catalogueSeekIndexes pc
             rels = nub (map (\ix => declName (envOf (schemaOf ls)) ix.indexRel) plan)
             on = \q, ixs => filter (\ix => declName (envOf (schemaOf ls)) ix.indexRel == q) ixs
-         in concatMap (\q =>
+            natives = erasureChecks (schemaOf ls)
+            keyPlan = MkIndexPlan (keyIndexesOf (schemaOf ls))
+            uncovered = concatMap (\nd => if isNil nd.eqCols then [file ++ ": the foreign key " ++ nd.origin.declName.name ++ " into an erasable relation equates none of its group's key"]
+                                          else if coveredByPlan keyPlan nd then [] else [file ++ ": the erase's check of the foreign key " ++ nd.origin.declName.name ++ " is served by no key's index"]) natives
+         in (uncovered ++ concatMap (\q =>
               let maintained = length (on q plan)
                   keys = length (filter isKeyIndex (on q plan))
                   planned = length (nub (filter (not . isKeyIndex) (on q sought))) in
               if maintained == keys + planned then []
-                else [file ++ ": " ++ q.name ++ " maintains " ++ show maintained ++ " indexes, its cover is " ++ show keys ++ " keys' and " ++ show planned ++ " sought"]) rels)
+                else [file ++ ": " ++ q.name ++ " maintains " ++ show maintained ++ " indexes, its cover is " ++ show keys ++ " keys' and " ++ show planned ++ " sought"]) rels, length natives))
         (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) [])
 
 -- One fixture's description under checks of its own.
@@ -2240,8 +2262,13 @@ catalogueFailures = do
   -- which its selection implies: no planned index beside the keys
   iu <- map (iu ++) ((indexUseFailures pg) "../../lower/test/fixtures/hierarchy.desc" ["Outline__at__framework__parent__release__start__idx"])
   -- every lowering fixture's indexes are its keys' and the sought planned ones, relation by relation
-  (bu, skipped) <- budgetFailures pg loweringFixtures
-  iu <- pure (iu ++ bu ++ (if skipped * 2 > length loweringFixtures then ["the index budget planned fewer than half the lowering fixtures (" ++ show skipped ++ " refused)"] else []))
+  -- an inclusion into an erasable group's relation from outside the group (off its key) is refused: every native
+  -- foreign key check an erase runs is then bounded by the group's key, which a key's index serves (budgetFailures)
+  nc <- (refusalFailures pg) "fixtures/erase-fk.desc" ["reaches a relation of the erasable lock group `Learning.Learners` from outside it or off its key"]
+  iu <- pure (iu ++ nc)
+  (bu, skipped, natives) <- budgetFailures pg loweringFixtures
+  iu <- pure (iu ++ bu ++ (if skipped * 2 > length loweringFixtures then ["the index budget planned fewer than half the lowering fixtures (" ++ show skipped ++ " refused)"] else [])
+                ++ (if natives == 0 then ["no lowering fixture holds a native foreign key into an erasable relation"] else []))
   -- a principal two of the door's logins hold (the caller's claims choose a principal, never a pool): refused
   dr2 <- (refusalFailures pg) "fixtures/door-two-logins.desc" ["under two logins"]
   -- a tool whose program no login's principal serves: refused at the tool
