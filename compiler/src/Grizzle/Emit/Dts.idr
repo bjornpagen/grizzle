@@ -1,5 +1,6 @@
 ||| The declarations of a generated module (`<m>.schema.g.d.ts`, docs/generated-module.md "The declarations"):
-||| named, exact, monomorphic types, every member readonly and present. Per program `<Prog>Input` and `<Prog>Row`
+||| named, exact, monomorphic types, every member readonly and present. Per program `<Prog>Input` and `<Prog>Row` (a
+||| load's `<Prog>Params` and `<Prog>Document`)
 ||| interfaces; per login and role a `<Login><Role>Claims` interface; per refinement type its alias, the arkregex
 ||| type of its pattern (`R.Pattern<"^...$">`, so tsc checks a literal against the pattern and PostgreSQL's domain
 ||| CHECK checks every value) or, with no pattern, its base type. No generic helper, conditional, mapped or `infer`
@@ -49,10 +50,18 @@ namedRecord n [] = DTypeAlias n (TRecord [])
 namedRecord n fs = DInterface n fs
 
 programInterfaces : (ProgramSpec ev) -> List TsDecl
-programInterfaces p =
-  [ namedRecord (inputTypeName p) (fieldTypes (inputFields (input p)))
-  , namedRecord (rowTypeName p) (rowFields (shape p)) ]
+programInterfaces p = case shape p of
+  -- a load: its scalars, which a call binds once, and one document, its relation inputs (`R.Load<P, D, ...>`)
+  LoadCase _ _ _ _ =>
+    [ namedRecord (paramsTypeName p) (fieldTypes (inputFields (filter isField (input p))))
+    , namedRecord (documentTypeName p) (fieldTypes (inputFields (filter (not . isField) (input p)))) ]
+  sh =>
+    [ namedRecord (inputTypeName p) (fieldTypes (inputFields (input p)))
+    , namedRecord (rowTypeName p) (rowFields sh) ]
   where
+    isField : InputMember -> Bool
+    isField (FieldInput _ _) = True
+    isField (RowsInput _ _) = False
     -- A read's children are fields of its row (a Many child an array of its rows, a One child its row); a snapshot's
     -- row is its bodies' results, each delivered as its read's.
     rowFields : CaseSpec ev k -> List TsField

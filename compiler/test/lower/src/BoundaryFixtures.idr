@@ -35,6 +35,7 @@ import Grizzle.Emit.Dts
 import Grizzle.Program
 import Data.Fin
 import Grizzle.Name
+import Grizzle.UserName
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 
@@ -203,9 +204,10 @@ byKind =
 
 ||| A load: one stage streamed by COPY from its documents' relation input, a refinement staged at its base, an
 ||| enumeration at its code and a sum at its tag's code and its arm fields' arrays (Lower.LoadStage's layout), then the
-||| apply call, which binds nothing and answers each refused document by position.
+||| apply call, which binds the load's scalar `release` once (its field members, the relation input bound by none) and
+||| answers each refused document by position; a conflict on its expected key answers the arm `itemTaken`.
 loadInput : List InputMember
-loadInput = [RowsInput "items" [("id", itemIdWire), ("rank", Scalar WNatural), ("kind", kind), ("shape", shape)]]
+loadInput = [RowsInput "items" [("id", itemIdWire), ("rank", Scalar WNatural), ("kind", kind), ("shape", shape)], FieldInput "release" (text 64)]
 
 loadItems : Outcome (ProgramSpec NoBodies)
 loadItems =
@@ -216,8 +218,14 @@ loadItems =
       refused = [col "document" (TyBuiltin TInt4), col "pass" (TyBuiltin TInt4), col "sqlstate" tText, col "constraint" tText, col "detail" tText]
   in mapOutcome (\apply => MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
     [("document", Scalar WInt4), ("pass", Scalar WInt4), ("sqlstate", text 5), ("constraint", text 63), ("detail", text 4096)]
+<<<<<<< d948c57c90a577196ab04d6c250f0aabf2617d8a:compiler/test/lower/src/BoundaryFixtures.idr
     Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap (userNameLit "author") apply) Ungated Open)
        (applyCallOf (mkStmt selectOne (Planned noAdvice ()) [] refused))
+=======
+    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)]) [MkExpectedArmSpec (ident "items_pkey") (userNameLit "itemTaken")])
+    (singletonMap "author" apply) Ungated Open)
+       (prepared [tText] refused loadInput (fieldMembers loadInput))
+>>>>>>> f82796458ea80a16b08b2c0d5ece4f05b5174b86:compiler/lower/test/src/BoundaryFixtures.idr
 
 programs : Outcome (List (ProgramSpec NoBodies))
 programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]

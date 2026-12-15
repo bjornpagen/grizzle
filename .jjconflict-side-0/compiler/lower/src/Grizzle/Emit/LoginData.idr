@@ -104,9 +104,9 @@ programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _ g _) = JObject (header
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs fp _) calls _ _) =
   JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
                                , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs fp) calls _ _) =
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs fp _) calls _ _) =
   JObject (header "Load" p ++ [ ("stagingTables", JArray (map stagingTableJson (forget cs)))
-                              , ("calls", JObject (map (\(r, a) => (r, JObject [("statement", statementJson a.statement)])) (mapToList calls)))
+                              , ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
                               , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (SnapshotCase bs) _ _ _) =
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

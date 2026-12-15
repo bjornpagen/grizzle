@@ -93,7 +93,7 @@ switch (command) {
 			frameworkStandards: [],
 			loaded
 		}
-		print({ command, value: await run(loader, load(commitRelease, input, theLoader)) })
+		print({ command, value: await run(loader, load(commitRelease, {}, [input], theLoader)) })
 		break
 	}
 	case "cutOver": {

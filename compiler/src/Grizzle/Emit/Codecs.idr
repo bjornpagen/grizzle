@@ -37,9 +37,9 @@ import Grizzle.Encoding.Sha256
 -- ---------------------------------------------------------------------------------------------------------------
 -- Names
 
-||| Which of a program's types a name derives: its input's or its row's.
+||| Which of a program's types a name derives: its input's, its row's, or a load's scalars' and one document's.
 public export
-data ProgramPart = PartInput | PartRow
+data ProgramPart = PartInput | PartRow | PartParams | PartDocument
 
 ||| A TypeScript declaration a module derives from declared names, a closed set: a program's input and row types (by
 ||| its export name), a role's claims type (by its login's export name and the role's name), a pattern refinement
@@ -58,6 +58,8 @@ public export
 derivedText : DerivedName -> String
 derivedText (ProgramType p PartInput) = p ++ "$Input"
 derivedText (ProgramType p PartRow) = p ++ "$Row"
+derivedText (ProgramType p PartParams) = p ++ "$Params"
+derivedText (ProgramType p PartDocument) = p ++ "$Document"
 derivedText (RoleClaims l r) = l ++ "$" ++ r ++ "$Claims"
 derivedText (DomainGuard d) = d ++ "$Guard"
 
@@ -588,7 +590,22 @@ everyMember ms = map FromInput (allFins ms)
     allFins [] = []
     allFins (_ :: xs) = FZ :: map FS (allFins xs)
 
+<<<<<<< d948c57c90a577196ab04d6c250f0aabf2617d8a:compiler/src/Grizzle/Emit/Codecs.idr
 ||| A parameter's writers (`c.rows`, a relation input's one array of its row type; `c.limit`,
+=======
+||| An input's field members in order, each its statement's next `$n`, its relation inputs bound by none: a load's
+||| apply call's parameters, its scalars, which its call binds once beside the documents it stages.
+export
+fieldMembers : (ms : List InputMember) -> List (RootParam (length ms) root)
+fieldMembers ms = map FromInput (fieldsOf ms)
+  where
+    fieldsOf : (xs : List InputMember) -> List (Fin (length xs))
+    fieldsOf [] = []
+    fieldsOf (FieldInput _ _ :: xs) = FZ :: map FS (fieldsOf xs)
+    fieldsOf (RowsInput _ _ :: xs) = map FS (fieldsOf xs)
+
+||| A parameter's writers (`c.columns`, a relation input's one array a field, spread in their order; `c.limit`,
+>>>>>>> f82796458ea80a16b08b2c0d5ece4f05b5174b86:compiler/lower/src/Grizzle/Emit/Codecs.idr
 ||| `c.after`, `c.position`): the server resolves each one's type from the statement's or function's signature.
 export
 paramExpr : {root : InputRoot} -> (ms : List InputMember) -> RootParam (length ms) root -> ParamItem
@@ -1095,33 +1112,19 @@ data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
   ||| A write: its refusals, its read-backs and its lock footprint (each role's call of its own write function is the
   ||| program's `roles`, `CallOf`).
   WriteCase : List (RefusalSpec ev k) -> List ReadBackSpec -> CallFootprint k -> List ExpectedArmSpec -> CaseSpec ev k
-  ||| A load: its COPYs, its refusals and its lock footprint (each role's call of its own apply function is the program's
-  ||| `roles`).
-  LoadCase  : List1 (CopySpec k) -> List (RefusalSpec ev k) -> CallFootprint k -> CaseSpec ev k
+  ||| A load: its COPYs, its refusals, its lock footprint and the expected conflicts it answers itself (each role's call of
+  ||| its own apply function is the program's `roles`, `CallOf`: a prepared call binding the load's scalars once, its
+  ||| field members in order (`fieldMembers`), and no relation input, which its COPYs stage).
+  LoadCase  : List1 (CopySpec k) -> List (RefusalSpec ev k) -> CallFootprint k -> List ExpectedArmSpec -> CaseSpec ev k
   ||| A snapshot: its bodies, each a read, every one run in one READ ONLY REPEATABLE READ transaction.
   SnapshotCase : List1 (BodySpec ev k) -> CaseSpec ev k
-
-||| A load's apply call: its statement (`SELECT * FROM a__…()`), which binds no parameter, its function reading this
-||| transaction's stages, and answers one row per refused document (packages/run's kit.settled reads them by position).
-public export
-record ApplyCall (0 ev : Evidence) where
-  constructor MkApplyCall
-  statement : Stmt ev
-  0 bindsNothing : stmtParams statement = []
-
-||| A statement as a load's apply call: one that binds a parameter is no apply call (an internal error of its producer).
-export
-applyCallOf : Stmt ev -> Outcome (ApplyCall ev)
-applyCallOf s with (stmtParams s) proof eq
-  _ | [] = Done (MkApplyCall s eq)
-  _ | (_ :: _) = Internal (MkIce InEmitCodecs (LengthsDiffer PairStatementParameters WholeInstallation))
 
 ||| What a role holds in a program of a case: a write's or a load's role its call of its own function (the role's
 ||| writer owns it), any other case's role nothing.
 public export
 CallOf : {k : Nat} -> CaseSpec ev k -> Type
 CallOf (WriteCase _ _ _ _)  = PreparedSpec ev k WholeInput
-CallOf (LoadCase _ _ _) = ApplyCall ev
+CallOf (LoadCase _ _ _ _) = PreparedSpec ev k WholeInput
 CallOf (ReadCase _ _ _) = ()
 CallOf (RoleReadCase _) = PreparedSpec ev k WholeInput
 CallOf (PageCase _)    = ()
@@ -1339,7 +1342,7 @@ loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims l.roleAdmissio
 public export
 caseWrites : CaseSpec ev k -> Bool
 caseWrites (WriteCase _ _ _ _)  = True
-caseWrites (LoadCase _ _ _) = True
+caseWrites (LoadCase _ _ _ _) = True
 caseWrites _                = False
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -1355,6 +1358,15 @@ export
 rowTypeName : (ProgramSpec ev) -> TsName
 rowTypeName p = derivedName (ProgramType (exportName p) PartRow)
 
+||| A load's `<prog>$Params`, its scalars, which a call binds once, and `<prog>$Document`, one document's relation inputs.
+export
+paramsTypeName : (ProgramSpec ev) -> TsName
+paramsTypeName p = derivedName (ProgramType (exportName p) PartParams)
+
+export
+documentTypeName : (ProgramSpec ev) -> TsName
+documentTypeName p = derivedName (ProgramType (exportName p) PartDocument)
+
 export
 claimsTypeName : LoginSpec -> (role : UserName) -> TsName
 claimsTypeName l r = derivedName (RoleClaims (loginExport l) r.userNameText)
@@ -1363,7 +1375,8 @@ named : TsName -> TsType
 named n = TRef n []
 
 ||| The type of a program's export: `R.Read<I, O, L, R>`, `R.Page<I, Row, F, L, R>`, `R.Write<I, O, Ks, L, R>`,
-||| `R.Load<I, Ks, L, R>` (I one document, Ks each refusal's constraint id with its key's type), `R.Snapshot<I, O, L, R>`, L the logins
+||| `R.Load<P, D, A, Ks, L, R>` (P its scalars, D one document, A its expected arms' answers, Ks each refusal's constraint
+||| id with its key's type), `R.Snapshot<I, O, L, R>`, L the logins
 ||| that serve it, by name (O its bodies' results by
 ||| name, its Row), with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
 ||| a readonly array of rows by cardinality, a write's `O` the read-back row.
@@ -1394,12 +1407,18 @@ programType p logins =
                                   ::: map (\x => TRecord [MkTsField (propKey "tag") (TLitString x.arm)]) (a :: as))
 >>>>>>> a1762eb58b0cb7d69194d5d2fa06ab4b3ff399e7:compiler/lower/src/Grizzle/Emit/Codecs.idr
                       , refusalKeys refusals, ls, rs]
-       LoadCase _ refusals _  => TRun TyLoad [i, refusalKeys refusals, ls, rs]
+       -- a load: its scalars, one document, each expected arm's answer (`never` when none) and its refusals
+       LoadCase _ refusals _ arms =>
+         TRun TyLoad [named (paramsTypeName p), named (documentTypeName p), armAnswers arms, refusalKeys refusals, ls, rs]
        SnapshotCase _         => TRun TySnapshot [i, row, ls, rs]
   where
     -- Each refusal's constraint id with its key's type: `{ readonly "<id>": { readonly <column>: <type>; ... }; ... }`.
     refusalKeys : List (RefusalSpec ev k) -> TsType
     refusalKeys rs = TRecord (map (\r => MkTsField (propKey r.constraintId) (TRecord (map (\(c, w) => MkTsField c (wireType w)) (forget r.key)))) rs)
+    -- Each expected arm's answer, `{ readonly tag: "<arm>" }`, a union; `never` for a load answering none.
+    armAnswers : List ExpectedArmSpec -> TsType
+    armAnswers [] = TNever
+    armAnswers (a :: as) = TUnion (map (\x => TRecord [MkTsField (propKey "tag") (TLitString (userNameText x.arm))]) (a ::: as))
 
 ||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"name", "role", <Login><Role>Claims>; ... }>`.
 export

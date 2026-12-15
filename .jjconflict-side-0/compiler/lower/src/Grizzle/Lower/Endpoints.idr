@@ -73,7 +73,7 @@ routable (ReadCase _ _ _) = IsRoute RouteRead
 routable (RoleReadCase _) = IsRoute RouteRoleRead
 routable (PageCase _) = IsRoute RoutePage
 routable (WriteCase _ _ _ _) = IsRoute RouteWrite
-routable (LoadCase _ _ _) = IsLoad
+routable (LoadCase _ _ _ _) = IsLoad
 routable (SnapshotCase _) = IsSnapshot
 
 -- Whether an input member is the one a parameter is (admission and the lowering name both by the parameter).

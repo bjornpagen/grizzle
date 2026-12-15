@@ -271,8 +271,9 @@ programValue p logins = valueOf (shape p) (roles p)
           [ ("calls", byRole calls), ("outcome", writeOutcome backs)
 >>>>>>> feb016ac8199f681edb5fd4ce415c43ef61a088e:compiler/lower/src/Grizzle/Emit/Js.idr
           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
-    valueOf (LoadCase copies refusals fp) calls =
+    valueOf (LoadCase copies refusals fp arms) calls =
       mapOutcome
+<<<<<<< d948c57c90a577196ab04d6c250f0aabf2617d8a:compiler/src/Grizzle/Emit/Js.idr
         (\tables => EObject (common (EString "Load") ++
            [ ("stagingTables", EArray tables), ("calls", EObject (map applyCall (mapToList calls)))
            , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
@@ -281,6 +282,13 @@ programValue p logins = valueOf (shape p) (roles p)
         -- a role's apply call `{ statement }`, which binds nothing (ApplyCall)
         applyCall : (UserName, ApplyCall ev) -> (PropKey, TsExpr)
         applyCall (r, a) = (propKey r.userNameText, EObject [("statement", jsonExpr (statementJson a.statement))])
+=======
+        (\tables => EObject (common "Load" ++
+           [ ("stagingTables", EArray tables), ("calls", byRole calls)
+           , ("expected", EArray (map expectedArm arms))
+           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
+        (gatherAll copyTable (forget copies))
+>>>>>>> f82796458ea80a16b08b2c0d5ece4f05b5174b86:compiler/lower/src/Grizzle/Emit/Js.idr
     valueOf (SnapshotCase bodies) _ =
       Done (EObject (common (EString "Snapshot") ++
         [ ("bodies", EArray (map body (forget bodies)))
