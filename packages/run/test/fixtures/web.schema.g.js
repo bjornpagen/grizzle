@@ -445,6 +445,7 @@ export const itemsPage = Object.freeze({
 		}),
 		cursorOf: (row) => row.id
 	}),
+	children: Object.freeze([]),
 	decode: (cells) => Object.freeze({ id: text(cells[0]), title: text(cells[1]) })
 })
 

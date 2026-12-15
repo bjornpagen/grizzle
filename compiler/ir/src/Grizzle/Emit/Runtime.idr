@@ -101,8 +101,9 @@ data RMember : Nat -> Type where
   KitNarrow       : RMember 2
   ||| `R.kit.one(rows, decode)`: the one row of a read of cardinality One.
   KitOne          : RMember 2
-  ||| `R.kit.back(rows, at, width)`: the rows of a write's read-back, its `width` arrays from column `at` of the call's row.
-  KitBack         : RMember 3
+  ||| `R.kit.backRead(rows, at, shape, decode)`: a write's read-back as a read's level, its rows and its children's from
+  ||| column `at` of the call's row as `shape` lays them out, decoded.
+  KitBackRead     : RMember 4
   ||| `R.kit.body(levels, name, decode)`: the level of a snapshot's body `name`, answered in the snapshot's pipeline,
   ||| decoded (a body it did not answer is a defect).
   KitBody         : RMember 3
@@ -176,7 +177,7 @@ memberRef Frozen          = (Runtime, ["frozen"])
 memberRef KitAt           = (Runtime, ["kit", "at"])
 memberRef KitNarrow       = (Runtime, ["kit", "narrow"])
 memberRef KitOne          = (Runtime, ["kit", "one"])
-memberRef KitBack         = (Runtime, ["kit", "back"])
+memberRef KitBackRead     = (Runtime, ["kit", "backRead"])
 memberRef KitBody         = (Runtime, ["kit", "body"])
 memberRef KitMany         = (Runtime, ["kit", "many"])
 memberRef KitSingle       = (Runtime, ["kit", "single"])
@@ -466,7 +467,7 @@ copyScalars = go allFixed
 export
 allMembers : List SurfaceEntry
 allMembers =
-  [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBack, member KitBody, member KitMany, member KitSingle, member KitNonEmpty, member KitSome, member KitSum, member KitComposite
+  [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBackRead, member KitBody, member KitMany, member KitSingle, member KitNonEmpty, member KitSome, member KitSum, member KitComposite
   , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonCanonicalArm, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys ]

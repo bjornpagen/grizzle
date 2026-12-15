@@ -652,13 +652,15 @@ lowerRead cs admitted env root cr pr =
             KeysetPage after cursor =>
               andThen (preparedFor members cols pageRoot (readParams pr) (readPrinted pr)) (\first =>
               andThen (preparedFor members cols pageRoot (afterParams after) (afterPrinted after)) (\next =>
-              mapOutcome (\wires => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
-                                      (PageCase (KeysetSpec first next wires)) roles gate adm, imports))
-                (cursorWires outs cursor)))
+              andThen (cursorWires outs cursor) (\wires =>
+              mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
+                                      (PageCase (KeysetSpec first next wires) kids) roles gate adm, imports))
+                (childrenOf members (readChildren pr)))))
             PositionedPage _ _ =>
-              mapOutcome (\at => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
-                                      (PageCase (PositionedSpec at)) roles gate adm, imports))
-                (preparedFor members cols pageRoot (readParams pr) (readPrinted pr)))))
+              andThen (preparedFor members cols pageRoot (readParams pr) (readPrinted pr)) (\at =>
+              mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
+                                      (PageCase (PositionedSpec at) kids) roles gate adm, imports))
+                (childrenOf members (readChildren pr))))))
       (_, Missing) => ice (Missed (LookupDecl path))
   where
     -- The read's call gate and admission: none for an ungated read, else its gates' conjunction over the read side's
@@ -1396,7 +1398,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                                      (constraintIdent cs (MkDecl e.constraint))) ir.expected) (\arms =>
                 mapOutcome (\roles =>
                   (MkProgramSpec path (writeRef w).digest path.declName.name members
-                     (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
+                     (map (\b => (b.readKey, Array (Record (b.output ++ childWires b.children)))) backs) Columns varlenaMax
                      (WriteCase refusals backs footprint arms) roles Ungated adm, map (.object) calls, concatMap snd judged))
                   (rolesMap (map (\c => (c.principal, c.call)) calls)))
               LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls adm))))))))))))))))))))
@@ -1487,27 +1489,75 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           SelectExpr _ (Labelled x) => Done x
           _ => ice (Unproduced ShapeNotProjecting (SubjectDecl (writeRef w).path))) (forget items)
 
+    -- A statement's answered columns, each its label in its select list, its OUT array (numbered from `k` on) and its
+    -- element type, `lead`'s types first (a child's parent-row ordinal), then each attribute's; and the next number.
+    answeredColumns : {0 ar' : Nat} -> Bits32 -> List SqlType -> SelectStmt ar' -> List (Attribute (rosterOf (envOf cs)))
+                   -> Outcome (List1 (SqlIdent, SqlIdent, SqlType), Bits32)
+    answeredColumns k lead q as =
+      let ns = sqlNamesOf root env.codebook
+          at = (writeIR w).at in
+      andThen (selectLabels q) (\labels =>
+      andThen (traverseO (\a => case sqlTypeOf env.speller ns a.attributeTy of
+                                  TyArray _ => notYet at ArrayColumnReadBack
+                                  t => Done t) as) (\own =>
+      let tys = lead ++ own in
+      case zip3 labels (map (\j => spell (OutColumn (k + cast j))) [0 .. length tys]) tys of
+        (c :: more) =>
+          if length labels /= length tys then ice (LengthsDiffer PairStatementParameters (SubjectDecl (writeRef w).path))
+          else Done (c ::: more, k + cast (length tys))
+        [] => ice (WasEmpty (EmptyOf MColumn) (SubjectDecl (writeRef w).path))))
+
+    -- A read-back's children, each run in the function after its parent's rows, its OUT parameters numbered from `k` on
+    -- (its parent-row ordinal, then its columns), then its own children's, depth first: its statement's parameters bound
+    -- to the function's own (each found among the write's) and to its parent's OUT arrays (`parent`, its parent's
+    -- columns' arrays in its parent's result order, each it is sent at its position there), within PostgreSQL's
+    -- limits. Each child's shape (its field, cardinality, rows' wires and children) and the next number beside.
+    childrenBack : Bits32 -> List SqlIdent -> List (PlannedChild {r = rosterOf (envOf cs)} p)
+                -> Outcome (List (BackChild (installationEvidence rp) (length (writeParams w))), List ChildShape, Bits32)
+    childrenBack k _ [] = Done ([], [], k)
+    childrenBack k parent (MkPlannedChild name card sent positions ps printed _ hd _ grand :: more) =
+      let ns = sqlNamesOf root env.codebook
+          at = (writeIR w).at in
+      andThen (withinLimits at (StmtSelect printed.statement)) (\_ =>
+      andThen (bindsOf ps) (\binds =>
+      andThen (answeredColumns k [sqlTypeOf env.speller ns TyInt8] printed.statement hd.attributes) (\(cols, k') =>
+      andThen (headingWires env at (map (\a => (a, NoWireFacts)) hd.attributes)) (\out =>
+      andThen (childrenBack k' (drop 1 (map (\(_, v, _) => v) (forget cols))) grand) (\(grandkids, grandShapes, k'') =>
+      mapOutcome (\(others, shapes, k''') =>
+                    ( MkBackChild (length ps) printed.statement (byPlan printed.advice printed.advised) binds cols grandkids :: others
+                    , MkChildShape (propKey name) card out grandShapes :: shapes, k''' ))
+        (childrenBack k'' parent more))))))
+      where
+        missing : Outcome a
+        missing = ice (Missed (LookupMember MParameter (SubjectDecl (writeRef w).path)))
+        -- a parameter of the write's, by its position among them
+        ownAt : (qs : List (StmtParam (rosterOf (envOf cs)))) -> StmtParam (rosterOf (envOf cs)) -> Outcome (Fin (length qs))
+        ownAt [] _ = missing
+        ownAt (q :: qs) x = if q == x then Done FZ else mapOutcome FS (ownAt qs x)
+        -- a column the child is sent: its parent's OUT array at the column's position in its parent's result
+        sentAt : List (Attribute (rosterOf (envOf cs)), Nat) -> Attribute (rosterOf (envOf cs)) -> Outcome SqlIdent
+        sentAt [] _ = missing
+        sentAt ((b, j) :: bs) a = if a == b then (case indexList j parent of { Found v => Done v; Missing => missing }) else sentAt bs a
+        bindsOf : (xs : List (StmtParam (rosterOf (envOf cs)))) -> Outcome (Vect (length xs) (ChildBind (length (writeParams w))))
+        bindsOf [] = Done []
+        bindsOf (ParentField a :: xs) = andThen (sentAt (zip sent.attributes positions) a) (\v => mapOutcome (ParentArray v ::) (bindsOf xs))
+        bindsOf (x :: xs) = andThen (ownAt (writeParams w) x) (\i => mapOutcome (OwnParam i ::) (bindsOf xs))
+
     -- Each read-back the function answers, its OUT parameters numbered from `k` on (`o_0` is the commit mark): its
-    -- SELECT's columns, each its label, its OUT array and its element type, and its rows' wires as the module decodes
-    -- them from those arrays, from its result's wire facts recorded at admission. A column of an array type has no
-    -- array of its own (PostgreSQL holds no array of arrays): refused until a read-back answers it another way.
+    -- SELECT's columns, each its label, its OUT array and its element type, then its children's (childrenBack), and
+    -- its rows' wires as the module decodes them from those arrays, from its result's wire facts recorded at
+    -- admission, each child at its field (a Many or AtLeastOne child an array of its rows, a One child its row). A
+    -- column of an array type has no array of its own (PostgreSQL holds no array of arrays): refused until a read-back
+    -- answers it another way.
     backsOf : Bits32 -> List (PlannedReadBack {r = rosterOf (envOf cs)} p (length (writeParams w)), List (Attribute (rosterOf (envOf cs)), WireFacts))
            -> Outcome (List (BackOut (installationEvidence rp) (length (writeParams w)), ReadBackSpec))
     backsOf _ [] = Done []
     backsOf k ((rb, facts) :: rest) =
-      let ns = sqlNamesOf root env.codebook
-          at = (writeIR w).at in
-      andThen (headingWires env at facts) (\outs =>
-      andThen (selectLabels rb.statement) (\labels =>
-      andThen (traverseO (\a => case sqlTypeOf env.speller ns a.attributeTy of
-                                  TyArray _ => notYet at ArrayColumnReadBack
-                                  t => Done t) rb.head.attributes) (\tys =>
-      case zip3 labels (map (\j => spell (OutColumn (k + cast j))) [0 .. length tys]) tys of
-        (c :: more) =>
-          if length labels /= length tys then ice (LengthsDiffer PairStatementParameters (SubjectDecl (writeRef w).path))
-          else mapOutcome (\bs => (MkBackOut rb.statement (byPlan rb.advice rb.advised) (c ::: more), MkReadBackSpec (propKey (userNameText rb.name)) outs) :: bs)
-                 (backsOf (k + cast (length tys)) rest)
-        [] => ice (WasEmpty (EmptyOf MColumn) (SubjectDecl (writeRef w).path)))))
+      andThen (headingWires env (writeIR w).at facts) (\outs =>
+      andThen (answeredColumns k [] rb.statement rb.head.attributes) (\(cols, k') =>
+      andThen (childrenBack k' (map (\(_, v, _) => v) (forget cols)) rb.children) (\(kids, shapes, k'') =>
+      mapOutcome (\bs => (MkBackOut rb.statement (byPlan rb.advice rb.advised) cols kids, MkReadBackSpec (propKey (userNameText rb.name)) outs shapes) :: bs)
+        (backsOf k'' rest))))
 
     perRole : {args : Nat} -> (members : List InputMember) -> List (RootParam (length members) WholeInput)
            -> Vect args FnParam -> Vect (length (writeParams w)) (BodyParam args)

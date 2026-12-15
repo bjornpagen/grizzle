@@ -1016,10 +1016,14 @@ interface Filling {
 	readonly kids: Array<Nest>
 }
 
-/** A child statement still to run: the child, and the level whose rows are its parents, at the child's position. */
+/**
+ * A child statement still to run: the child, the level its nest is filled into, at the child's position, and its parent
+ * rows (that level's rows, or a page's first `size` of them).
+ */
 interface Pending<I> {
 	readonly child: Child<I>
 	readonly parent: Filling
+	readonly parents: ReadonlyArray<Cells>
 	readonly at: number
 }
 
@@ -1029,12 +1033,21 @@ interface ReadTree {
 	readonly tail: ReadonlyArray<Answer>
 }
 
-/** A root of a call's statements: its name (a snapshot's body's, or the read's own), its statement and its children. */
-interface Root<I> {
+/**
+ * A root of a call's statements: its name (a snapshot's body's, or the read's own), its statement over the root input
+ * `X` (a read's input, a page's call), its children over the call's input `I`, and the rows of its statement its
+ * children are sent as their parents (a read's every row; a page's first `size`, never the row past them its statement
+ * reads to learn whether more follow).
+ */
+interface Root<X, I> {
 	readonly name: string
-	readonly prepared: Prepared<I>
+	readonly prepared: Prepared<X>
 	readonly children: ReadonlyArray<Child<I>>
+	readonly parents: (rows: ReadonlyArray<Cells>) => ReadonlyArray<Cells>
 }
+
+/** Every row of a statement: a read's children's parents. */
+const everyRow = (rows: ReadonlyArray<Cells>): ReadonlyArray<Cells> => rows
 
 /** Each root's rows with its children's, by the root's name, and the answers after the last statement. */
 interface Forest {
@@ -1058,19 +1071,20 @@ interface Sent<A> {
  * rows another's snapshot did not hold. The round trips are 1 + its depth, whatever the rows; each child's rows are
  * grouped under its parents in O(rows). Every answer is read from its own statement's promise.
  */
-const readForest = <I>(
+const readForest = <X, I>(
 	session: Session,
 	who: Principal<string, string>,
-	roots: NonEmpty<Root<I>>,
+	roots: NonEmpty<Root<X, I>>,
 	gate: Gate,
 	patterns: ReadonlyArray<PatternInput>,
+	rootInput: X,
 	input: I,
 	snapshot: boolean,
 	end: "Commit" | "Measure"
 ): Effect.Effect<Forest, ReadError, Deadline> =>
 	Effect.gen(function* () {
 		const bound = yield* Effect.forEach(roots, (root) =>
-			Effect.map(encoded(root.prepared.encode(input)), (values) => ({ root, values }))
+			Effect.map(encoded(root.prepared.encode(rootInput)), (values) => ({ root, values }))
 		)
 		const [, prologue] = yield* Effect.zip(
 			factsOf(session),
@@ -1103,7 +1117,7 @@ const readForest = <I>(
 					const s = root.prepared.statement
 					return {
 						advised: k === 0 ? [] : [c.statement("", childAdvice, [s.advice])],
-						sent: { of: root, answer: c.statement(s.name, s.text, values) } satisfies Sent<Root<I>>
+						sent: { of: root, answer: c.statement(s.name, s.text, values) } satisfies Sent<Root<X, I>>
 					}
 				})
 				let closed = depth === 0 ? closing() : []
@@ -1123,12 +1137,17 @@ const readForest = <I>(
 					}))
 				)
 				let pending: ReadonlyArray<Pending<I>> = Arr.flatMap(filled, ({ root, filling }) =>
-					Arr.map(root.children, (child, at) => ({ child, parent: filling, at }))
+					Arr.map(root.children, (child, at) => ({
+						child,
+						parent: filling,
+						parents: root.parents(filling.rows),
+						at
+					}))
 				)
 				for (let d = 1; d <= depth; d++) {
 					const kids = yield* Effect.forEach(pending, (q) =>
 						Effect.map(
-							encoded(q.child.prepared.encode({ input, parents: q.parent.rows })),
+							encoded(q.child.prepared.encode({ input, parents: q.parents })),
 							(values): Sent<Pending<I>> & { readonly advised: Promise<Answer> } => {
 								const s = q.child.prepared.statement
 								return {
@@ -1144,11 +1163,11 @@ const readForest = <I>(
 					const next: Array<Pending<I>> = []
 					for (const { of: q, answer } of kids) {
 						const rows = (yield* answerOf(answer)).rows
-						const g = yield* decoded(() => kit.grouped(q.parent.rows.length, rows))
+						const g = yield* decoded(() => kit.grouped(q.parents.length, rows))
 						const level: Filling = { rows: g.rows, kids: [] }
 						q.parent.kids[q.at] = { starts: g.starts, level }
 						for (const [at, child] of q.child.children.entries()) {
-							next.push({ child, parent: level, at })
+							next.push({ child, parent: level, parents: level.rows, at })
 						}
 					}
 					pending = next
@@ -1213,9 +1232,10 @@ const readTree = <I>(
 		readForest(
 			session,
 			who,
-			[{ name: "", prepared: program.prepared, children: program.children }],
+			[{ name: "", prepared: program.prepared, children: program.children, parents: everyRow }],
 			program.gate,
 			program.patterns,
+			input,
 			input,
 			snapshot,
 			end
@@ -1369,9 +1389,10 @@ export const snapshot = <I, O, L extends string, R extends string, P extends L>(
 		const forest = yield* readForest(
 			session,
 			who,
-			program.bodies,
+			Arr.map(program.bodies, (body) => ({ ...body, parents: everyRow })),
 			ungated,
 			program.patterns,
+			input,
 			input,
 			false,
 			"Commit"
@@ -1434,23 +1455,36 @@ export const page = <
 		const session = yield* QueryDb.of(who.login)
 		const form: PageForm<I, Row> = program.form
 		const prepared = pagePrepared(form, call.from)
-		const params = yield* encoded(prepared.encode(call))
-		const rows = yield* readRows(
+		// the page's rows in its statement's order, its children's parents the first `size` of them
+		const forest = yield* readForest(
 			session,
 			who,
+			[
+				{
+					name: "",
+					prepared,
+					children: program.children,
+					parents: (rows) => rows.slice(0, call.size)
+				}
+			],
 			program.gate,
 			program.patterns,
-			prepared.statement,
-			params
+			call,
+			call.input,
+			false,
+			"Commit"
 		)
-		const decodedRows = yield* decoded(() => Arr.map(rows, (row) => program.decode(row)))
+		const level = kit.body(forest.levels, "", (l) => l)
+		const rows = level.rows
+		const kept = yield* decoded(() =>
+			Arr.map(rows.slice(0, call.size), (row, n) => program.decode(row, n, level))
+		)
 		const backward = call.from.tag === "Last" || call.from.tag === "Before"
-		const kept = decodedRows.slice(0, call.size)
 		const inOrder = backward ? Arr.reverse(kept) : kept
 		// a positioned page's next page starts after its last row: its first position and its size
 		const start = form.tag === "Positioned" ? yield* decoded(() => positionOf(call.from)) : 0n
 		const beyond: Edge =
-			decodedRows.length <= call.size
+			rows.length <= call.size
 				? { tag: "End" }
 				: form.tag === "Positioned"
 					? { tag: "More", cursor: kit.nextPosition(start + BigInt(call.size) - 1n) }

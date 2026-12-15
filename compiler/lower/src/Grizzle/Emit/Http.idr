@@ -111,7 +111,7 @@ public export
 data RouteCase : CaseSpec ev k -> Type where
   RouteRead  : RouteCase (ReadCase c ps kids)
   RouteRoleRead : RouteCase (RoleReadCase c)
-  RoutePage  : RouteCase (PageCase f)
+  RoutePage  : RouteCase (PageCase f kids)
   RouteWrite : RouteCase (WriteCase rs bs fp es)
 
 ||| A segment of a route's path over its program's input of `k` members: a literal, or a member the path binds, by
@@ -200,7 +200,7 @@ pageRequestDecoder form maxBytes fs =
 export
 inputSchemaOf : (ProgramSpec ev) -> Json
 inputSchemaOf p = case shape p of
-  PageCase f =>
+  PageCase f _ =>
     obj [ ("type", JString "object")
         , ("properties", obj [ ("input", objectSchema (inputFields (input p)))
                              , ("size", obj [("type", JString "integer"), ("minimum", JInt 1)])
@@ -249,9 +249,9 @@ outputSchemaOf p = case shape p of
   RoleReadCase One => objectSchema (output p)
   RoleReadCase Many => obj [("type", JString "array"), ("items", objectSchema (output p))]
   RoleReadCase AtLeastOne => obj [("type", JString "array"), ("items", objectSchema (output p))]
-  PageCase _      =>
+  PageCase _ kids =>
     obj [ ("type", JString "object")
-        , ("properties", obj [ ("rows", obj [("type", JString "array"), ("items", objectSchema (output p))])
+        , ("properties", obj [ ("rows", obj [("type", JString "array"), ("items", nestedSchema (output p) kids)])
                              , ("before", edgeSchema), ("after", edgeSchema) ])
         , ("required", JArray [JString "rows", JString "before", JString "after"])
         , ("additionalProperties", JBool False) ]
@@ -303,9 +303,9 @@ authorizeOf l role p routable = go (shape p) routable
       ERun AuthorizeRead
         [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
         , EArrow [param POut] (ERun JsonList [EMap (local POut) rowOut]) ]
-    go (PageCase f) RoutePage =
+    go (PageCase f kids) RoutePage =
       ERun AuthorizePage
-        [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (inputFields (input p)), ERun JsonPage [rowOut]]
+        [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (inputFields (input p)), ERun JsonPage [readOut kids]]
     go (WriteCase _ _ _ _) RouteWrite =
       ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
 
@@ -315,7 +315,7 @@ authorizeOf l role p routable = go (shape p) routable
 export
 bodyBytesOf : (ProgramSpec ev) -> Bits64
 bodyBytesOf p = case shape p of
-  PageCase f => maxBodyBytes (maxInputBytes p) (inputFields (input p)) (pageEnvelopeBytes (cursorOf f))
+  PageCase f _ => maxBodyBytes (maxInputBytes p) (inputFields (input p)) (pageEnvelopeBytes (cursorOf f))
   _ => maxBodyBytes (maxInputBytes p) (inputFields (input p)) 0
   where
     cursorOf : PageSpec ev k -> List (PropKey, ScalarWire)

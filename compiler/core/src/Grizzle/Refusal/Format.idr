@@ -782,7 +782,6 @@ unimplementedDoc UnionBeyondValueIdentity = "a rule union whose output equality 
 unimplementedDoc RulesOfDifferentHeadings = "rules with different result headings"
 unimplementedDoc PlanUnclosedSelection = "planning a read whose selection admits no row"
 unimplementedDoc PlanUngroundedFence = "planning a join of more than eight relations part of which is read only by seeks of relations outside it"
-unimplementedDoc PlanPagedNestedRead = "planning a paged read with nested children"
 unimplementedDoc PlanChildBelowTop = "planning a nested child that reads its parent rows under a grouping, a union or a fence"
 unimplementedDoc PlanChildReadsAncestor = "planning a nested child that reads a row above its parent"
 unimplementedDoc PlanPagedRead = "planning a paged read"
@@ -793,7 +792,6 @@ unimplementedDoc PageOrderOfNoColumn = "a page whose order is no column of its r
 unimplementedDoc PageOrderAcrossRelations = "a page whose order spans two relations, two directions or a computed column"
 unimplementedDoc PageOrderedByComputed = "a page ordered by a computed column"
 unimplementedDoc (PageOrderOfNonScalar k) = "a page whose order reads a " <+> nonScalarDoc k <+> " column"
-unimplementedDoc PlanNestedReadBack = "planning a nested read-back"
 unimplementedDoc PlanFirstWriterWins = "planning a first-writer-wins insert"
 unimplementedDoc PlanInsertOtherFill =
   "planning an insert into a relation with a filled attribute other than a computed one or a timestamp transaction time"

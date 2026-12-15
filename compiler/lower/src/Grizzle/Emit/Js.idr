@@ -223,11 +223,26 @@ programValue p logins = valueOf (shape p) (roles p)
         answer : List ExpectedArmSpec -> TsExpr -> TsExpr
         answer [] row = row
         answer (_ :: _) row = EObject [("tag", str "committed"), ("row", row)]
+        -- a level's shape in the call's row, `{ width, kids }`: its own columns' count and each child's shape (a child's
+        -- columns are its parent row's ordinal, then its own), and every column it and its children take
+        shapeOf : Nat -> List ChildShape -> (TsExpr, Nat)
+        shapeOf width kids =
+          let ks = kidShapes kids in
+          (EObject [("width", EInteger (natToInteger width)), ("kids", EArray (map fst ks))], width + sum (map snd ks))
+          where
+            kidShapes : List ChildShape -> List (TsExpr, Nat)
+            kidShapes [] = []
+            kidShapes (MkChildShape _ _ out grand :: more) =
+              let gs = kidShapes grand
+                  w = length out in
+              (EObject [("width", EInteger (natToInteger w)), ("kids", EArray (map fst gs))], S w + sum (map snd gs)) :: kidShapes more
+        -- each read-back's level read from the call's row from column `at` on and decoded as a Many read's is, its
+        -- children by their cardinalities
         fields : Integer -> List ReadBackSpec -> List (PropKey, TsExpr)
         fields _ [] = []
         fields at (b :: rest) =
-          let width = natToInteger (length b.output) in
-          (b.readKey, EMap (ERun KitBack [local PRows, EInteger at, EInteger width]) (rowDecoder Columns b.output)) :: fields (at + width) rest
+          let (shape, width) = shapeOf (length b.output) b.children in
+          (b.readKey, ERun KitBackRead [local PRows, EInteger at, shape, readDecoder Many b.output b.children]) :: fields (at + natToInteger width) rest
 
     ||| A read's or page's gate: `{ tag: "Ungated" }`, or `{ tag: "Gated", statement }`, the statement its call runs
     ||| after the prologue, before its own.
@@ -248,12 +263,12 @@ programValue p logins = valueOf (shape p) (roles p)
     valueOf (ReadCase card ps kids) _ =
       Done (EObject (common "Read" ++
         [ ("prepared", prepared m ms ps), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("children", children kids)
-        , ("decode", readDecoder card out kids) ]))
+        , ("decode", readDecoder card out (shapesOf kids)) ]))
     valueOf (RoleReadCase card) calls =
       Done (EObject (common "RoleRead" ++
         [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))]))
-    valueOf (PageCase form) _ =
-      Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out)]))
+    valueOf (PageCase form kids) _ =
+      Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("children", children kids), ("decode", pageDecoder src out (shapesOf kids))]))
     valueOf (WriteCase refusals backs fp arms) calls =
       Done (EObject (common "Write" ++
           [ ("calls", byRole calls), ("outcome", writeOutcome arms backs)
@@ -281,7 +296,7 @@ programValue p logins = valueOf (shape p) (roles p)
                          , ("cardinality", str (cardinalityText b.cardinality)), ("children", children b.children) ]
         ||| A body's field of the result: its level decoded as a read's (`R.kit.body(levels, name, decode)`).
         decodeBody : BodySpec ev (length (input p)) -> (PropKey, TsExpr)
-        decodeBody b = (b.bodyKey, ERun KitBody [local PLevels, str (keyText b.bodyKey), readDecoder b.cardinality b.output b.children])
+        decodeBody b = (b.bodyKey, ERun KitBody [local PLevels, str (keyText b.bodyKey), readDecoder b.cardinality b.output (shapesOf b.children)])
 
 export
 programDecl : Served ev -> Outcome TsDecl

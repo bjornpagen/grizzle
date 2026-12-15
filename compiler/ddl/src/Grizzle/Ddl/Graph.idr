@@ -217,8 +217,12 @@ writeBodyRefs (MkFnSpec _ _ _ _ _ _ b) acc =
       stmtsRefs : List (PlStmt ev' ar) -> Acc
       stmtsRefs [] a = a
       stmtsRefs (x :: xs) a = stmtRefs x (stmtsRefs xs a)
+    -- a read-back reads its query's relations and its children's
+    childrenRefs : List (BackChild ev' ar) -> Acc
+    childrenRefs [] a = a
+    childrenRefs (MkBackChild _ q _ _ _ kids :: ks) a = selectRefs q (childrenRefs kids (childrenRefs ks a))
     resultRefs' : PlResult ev' ar -> Acc
-    resultRefs' (ReturnsOut bs) a = foldr (\b => selectRefs b.query) a bs
+    resultRefs' (ReturnsOut bs) a = foldr (\b => selectRefs b.query . childrenRefs b.children) a bs
     resultRefs' (ReturnsTable _ q _) a = selectRefs q a
 
 ||| The installed functions a generated function's body calls: for a SQL function its source's references (Ddl.Graph's
