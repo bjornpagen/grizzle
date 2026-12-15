@@ -1,5 +1,4 @@
 import * as R from "@bjornpagen/grizzle-run"
-import type { Json } from "@bjornpagen/grizzle-text/json"
 import {
 	Array as Arr,
 	Context,
@@ -199,9 +198,9 @@ type Bound<X> = R.Deadline | R.SqlToolDb | X
  * Login L's sessions, provided to a call: its QueryDb and CopyDb (keyed by L's name, the only sessions a principal of
  * L is served by), needing the host's `X` (a Worker's request).
  */
-type SessionsOf<L extends string, X> = (
-	self: Effect.Effect<Json, CallError, Query<L>>
-) => Effect.Effect<Json, CallError, Bound<X>>
+type SessionsOf<L extends string, X> = <A>(
+	self: Effect.Effect<A, CallError, Query<L>>
+) => Effect.Effect<A, CallError, Bound<X>>
 
 /** A call bound to its login's sessions: every run of it provided them, and nothing else. */
 const boundCall = <L extends string, X, C extends ToolCall<Query<L>>>(
@@ -216,6 +215,7 @@ const boundCall = <L extends string, X, C extends ToolCall<Query<L>>>(
 			: {
 					tag: "Encoded",
 					value: {
+						admitted: sessions(authorized.value.admitted),
 						input: (json) => {
 							const prepared = authorized.value.input(json)
 							return prepared.tag === "InputRefused"

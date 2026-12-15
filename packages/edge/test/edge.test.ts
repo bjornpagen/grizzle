@@ -109,8 +109,8 @@ export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = pro
 			},
 			{
 				file: "packages/edge/src/mcp.ts",
-				original: "const parts = new Set(Arr.filter(door.parts, (part) => decodes(part, payload)))",
-				replacement: "const parts = new Set(door.parts)",
+				original: "return tools.size + sqlTools.size === 0",
+				replacement: "return tools.size + sqlTools.size < 0",
 				why: "An MCP endpoint lists its tools and resources to a session its principal's claims refuse (metis's Blueprint Builder endpoint: a session of no editor or admin role reaches nothing): the tools/list and resources/list cases of such a session answer 200."
 			},
 			{

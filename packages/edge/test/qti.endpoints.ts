@@ -220,11 +220,24 @@ export interface Runs<S> {
 
 /** The author's authorization of a call: the claims decoded, then the call, its principal fixed. */
 const authorized =
-	<S>(call: (who: R.Principal<"web", "author">) => EndpointCall<S>) =>
+	<S>(call: (who: R.Principal<"web", "author">) => Pick<EndpointCall<S>, "input">) =>
 	(payload: JsonObject): R.Encoded<EndpointCall<S>> => {
 		const claims = author.claims(payload)
-		return claims.tag === "Encoded" ? encoded(call(R.principal(author, claims.value))) : claims
+		return claims.tag === "Encoded"
+			? encoded({
+					admitted: Effect.succeed(authorAdmitted),
+					...call(R.principal(author, claims.value))
+				})
+			: claims
 	}
+
+/** The author's verdicts: every program it serves is open (ungated), so every one admits it. */
+const authorAdmitted: ReadonlyMap<string, R.Verdict> = new Map(
+	Arr.map(
+		["Item.list", "Item.insert", "Item.publish"],
+		(name) => [name, { tag: "Admitted" }] as const
+	)
+)
 
 /** The list's input: none. */
 export const encodedEmpty: R.Encoded<Record<string, never>> = encoded({})

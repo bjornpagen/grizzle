@@ -24,7 +24,7 @@ import {
 	formElicitation
 } from "#edge/confirm.ts"
 import { type CallError, RequestRefused, errorJson, statusOf } from "#edge/errors.ts"
-import type { McpSqlTool } from "#edge/generated.ts"
+import type { EndpointCall, McpSqlTool } from "#edge/generated.ts"
 import { type ChallengeError, challenge, type ProtectedResource } from "#edge/oauth/resource.ts"
 import {
 	callEndpoint,
@@ -343,9 +343,11 @@ export type Runner<S> = <A, E>(
 
 /**
  * What one caller is admitted to at an MCP endpoint, decided once per request before its body is read, and the only
- * thing tools/list, tools/call, resources/list, resources/read and a confirmation read: the tools and SQL tools of
- * each part whose role's claims the caller's payload decodes; the app resources an admitted tool renders; the text
- * resources of a part with an admitted tool. A tool outside it is answered as no tool at all.
+ * thing tools/list, tools/call, resources/list, resources/read and a confirmation read: of each part whose role's
+ * claims the caller's payload decodes, the tools whose program, and the SQL tools whose audit, the caller's verdicts
+ * admit (R.admittedAll: the gates evaluated on the database, under its clock, never on the host); the app resources an
+ * admitted tool renders; the text resources of a part with an admitted tool. A tool outside it is answered as no tool at
+ * all, so a confirmation is asked only of a caller its gates admit.
  */
 export interface Admitted<S> {
 	readonly tools: ReadonlyMap<string, DoorTool<S>>
@@ -353,43 +355,74 @@ export interface Admitted<S> {
 	readonly resources: ReadonlyMap<string, DoorResource<S>>
 }
 
-/** Whether a part's role's claims decode from a verified payload. */
-const decodes = <S>(part: DoorPart<S>, payload: JsonObject): boolean =>
-	part.admission.authorize(payload).tag === "Encoded"
+/** The parts whose role's claims a verified payload decodes, each with its authorized call. */
+const decoded = <S>(
+	door: McpRoute<S>,
+	payload: JsonObject
+): ReadonlyArray<readonly [DoorPart<S>, EndpointCall<S>]> =>
+	Arr.flatMap(door.parts, (part) => {
+		const call = part.admission.authorize(payload)
+		return call.tag === "Encoded" ? [[part, call.value] as const] : []
+	})
 
 /**
- * What a verified payload is admitted to at an MCP endpoint (Admitted), or `forbidden` when it is admitted to nothing,
- * so a caller no principal of the endpoint admits learns not even its tools.
+ * What a verified payload is admitted to at an MCP endpoint (Admitted): each decoded part's verdicts read once, its
+ * login's admission statement on its login's session within its login's SLA, every part at once; or `forbidden` when it
+ * is admitted to nothing, so a caller no principal's gates admit learns not even its tools.
  */
 export const admittedOf = <S>(
 	door: McpRoute<S>,
-	payload: JsonObject
-): Effect.Effect<Admitted<S>, RequestRefused> => {
-	const parts = new Set(Arr.filter(door.parts, (part) => decodes(part, payload)))
-	const tools = new Map(Arr.filter(Arr.fromIterable(door.tools), ([, t]) => parts.has(t.part)))
-	const sqlTools = new Map(
-		Arr.filter(Arr.fromIterable(door.sqlTools), ([, t]) => parts.has(t.part))
-	)
-	const rendered = new Set(
-		Arr.flatMap(Arr.fromIterable(tools.values()), ({ part, tool }) =>
-			tool.ui.kind === "app" ? [`ui://${part.login}/${tool.ui.resource}`] : []
+	payload: JsonObject,
+	run: Runner<S>
+): Effect.Effect<Admitted<S>, RequestRefused | CallError> =>
+	Effect.gen(function* () {
+		const verdicts = new Map(
+			yield* Effect.forEach(
+				decoded(door, payload),
+				([part, call]) => Effect.map(run(call.admitted, part.slaMillis), (v) => [part, v] as const),
+				{ concurrency: "unbounded" }
+			)
 		)
-	)
-	const serving = new Set(Arr.map([...tools.values(), ...sqlTools.values()], (t) => t.part))
-	const resources = new Map(
-		Arr.filter(Arr.fromIterable(door.resources), ([uri, { part, resource }]) =>
-			resource.kind === "app" ? rendered.has(uri) : serving.has(part)
+		const admits = (part: DoorPart<S>, program: string): Effect.Effect<boolean> => {
+			const of = verdicts.get(part)
+			if (of === undefined) {
+				return Effect.succeed(false)
+			}
+			const verdict = of.get(program)
+			return verdict === undefined
+				? Effect.die(
+						`grizzle-edge: role ${part.role}'s admission states no verdict of its program ${program}`
+					)
+				: Effect.succeed(verdict.tag === "Admitted")
+		}
+		const tools = new Map(
+			yield* Effect.filter(Arr.fromIterable(door.tools), ([, t]) =>
+				admits(t.part, t.tool.call.program.name)
+			)
 		)
-	)
-	return tools.size + sqlTools.size === 0
-		? Effect.fail(
-				new RequestRefused({
+		const sqlTools = new Map(
+			yield* Effect.filter(Arr.fromIterable(door.sqlTools), ([, t]) =>
+				admits(t.part, t.tool.audit.program.name)
+			)
+		)
+		const rendered = new Set(
+			Arr.flatMap(Arr.fromIterable(tools.values()), ({ part, tool }) =>
+				tool.ui.kind === "app" ? [`ui://${part.login}/${tool.ui.resource}`] : []
+			)
+		)
+		const serving = new Set(Arr.map([...tools.values(), ...sqlTools.values()], (t) => t.part))
+		const resources = new Map(
+			Arr.filter(Arr.fromIterable(door.resources), ([uri, { part, resource }]) =>
+				resource.kind === "app" ? rendered.has(uri) : serving.has(part)
+			)
+		)
+		return tools.size + sqlTools.size === 0
+			? yield* new RequestRefused({
 					kind: "forbidden",
 					detail: `the session's claims admit no tool of MCP endpoint ${door.name}`
 				})
-			)
-		: Effect.succeed({ tools, sqlTools, resources })
-}
+			: { tools, sqlTools, resources }
+	})
 
 const capabilities = (): JsonObject =>
 	jsonObject([
@@ -415,7 +448,7 @@ export const answerMcp = <S>(
 	run: Runner<S | R.SqlToolDb>
 ): Effect.Effect<Answer> =>
 	Effect.gen(function* () {
-		const admitted = yield* admittedOf(route, payload)
+		const admitted = yield* admittedOf(route, payload, run)
 		const header = request.headers.get("mcp-protocol-version")
 		const body = yield* requestJson(request, route.maxRequestBytes)
 		const message = messageOf(body)
@@ -453,7 +486,9 @@ export const answerMcp = <S>(
 		}
 		return yield* answerRequest(route, admitted, payload, era, message, run)
 	}).pipe(
-		Effect.catch((refused: RequestRefused) => refused.pipe(refusalAnswer(plain), Effect.succeed))
+		Effect.catch((refused: RequestRefused | CallError) =>
+			refused.pipe(refusalAnswer(plain), Effect.succeed)
+		)
 	)
 
 /** A JSON-RPC request's answer. */

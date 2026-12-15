@@ -68,10 +68,14 @@ export type PathSegment =
 	  }
 
 /**
- * An authorized call of an endpoint: its body's JSON decoded into the program's input (refused with the member's
- * path, before anything runs), and then, decoded, the call itself: the program run, its output as JSON.
+ * An authorized call of an endpoint: the caller's admission (`admitted`: every program its role serves, by name, with
+ * whether the caller's claims meet the program's gates, R.admittedAll: one read-only statement on the database, under
+ * the database's clock, each column the term the program's own call is gated by), and its body's JSON decoded into
+ * the program's input (refused with the member's path, before anything runs), and then, decoded, the call itself: the
+ * program run, its output as JSON.
  */
 export interface EndpointCall<S> {
+	readonly admitted: Effect.Effect<ReadonlyMap<string, R.Verdict>, CallError, S>
 	readonly input: (json: Json) => R.Encoded<PreparedCall<S>>
 }
 
