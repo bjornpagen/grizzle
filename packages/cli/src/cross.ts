@@ -143,7 +143,9 @@ export const migrateCross = (
 	root: string,
 	from: string,
 	declared: CrossSource["renames"],
-	logins: CrossSource["logins"]
+	logins: CrossSource["logins"],
+	emptyNext: CrossSource["emptyNext"],
+	derivedPairs: CrossSource["derivedPairs"]
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
 		const renames = yield* Effect.fromResult(layerRenames(declared))
@@ -180,6 +182,8 @@ export const migrateCross = (
 			})
 		)
 		const source: CrossSource = {
+			derivedPairs,
+			emptyNext,
 			format: v1.format,
 			layers: v1.layers,
 			logins,

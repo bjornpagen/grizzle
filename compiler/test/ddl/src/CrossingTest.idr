@@ -1,6 +1,7 @@
 module CrossingTest
 
 import Data.List
+import Data.String
 import System
 import Data.List.Quantifiers
 import Grizzle.Base.Prelude
@@ -58,14 +59,18 @@ isDeclared FormatUndeclared = False
 layer : String -> String -> Json
 layer n s = JObject [("name", JString n), ("schema", JString s)]
 
-source : List Json -> String -> List (String, Json) -> Json
-source ls s extras =
+sourceWith : List Json -> List Json -> List Json -> String -> List (String, Json) -> Json
+sourceWith derivedPairs emptyNext ls s extras =
   let stored = JObject [("base", JString "int4"), ("kind", JString "base")]
-      col = JObject [("column", JString "id"), ("stored", stored)]
+      col = JObject [("column", JString "id"), ("generation", JString "plain"), ("stored", stored)]
       rel = JObject ([("columns", JArray [col])] ++ extras ++
                      [("relation", JString "Item"), ("schema", JString s), ("table", JString "item")]) in
-  JObject [("format", c4), ("layers", JArray ls), ("logins", JArray []), ("relations", JArray [rel]),
-           ("renames", JArray []), ("rosters", JArray [])]
+  JObject [ ("derivedPairs", JArray derivedPairs), ("emptyNext", JArray emptyNext), ("format", c4)
+          , ("layers", JArray ls), ("logins", JArray []), ("relations", JArray [rel])
+          , ("renames", JArray []), ("rosters", JArray []) ]
+
+source : List Json -> String -> List (String, Json) -> Json
+source = sourceWith [] []
 
 -- Move the one table between both layers and internals. The other layer still owns its schema.
 namespaces : String -> String -> Bool
@@ -99,6 +104,86 @@ malformed =
                                            n == "History" || s == "qti_history"] ++
   [source [JString "History"] "qti_history" [], source [l] "qti_history" [("placement", old)]]
 
+-- Explicit emptyNext and derivedPairs round-trip cleanly through readSource.
+declarationsRead : Bool
+declarationsRead =
+  let dp = JObject [ ("nextSchema", JString "qti_item_traits"), ("nextTable", JString "ItemTrait")
+                   , ("v1Schema", JString "__grizzle_qti"), ("v1Table", JString "stored_b7lpi43anj") ]
+      em = JObject [("layer", JString "qti"), ("relation", JString "MetadataObjective")]
+      ls = [layer "History" "qti_history"] in
+  case readSource (sourceWith [dp] [em] ls "qti_history" []) of
+    Right src =>
+      case (src.derivedPairs, src.emptyNext) of
+        ([p], [e]) =>
+          catalogText p.v1.schema == "__grizzle_qti"
+          && catalogText p.v1.name == "stored_b7lpi43anj"
+          && catalogText p.next.schema == "qti_item_traits"
+          && catalogText p.next.name == "ItemTrait"
+          && e.layer.text == "qti"
+          && e.relation.text == "MetadataObjective"
+        _ => False
+    Left _ => False
+
+-- A v1 relation of one key column `id` beside one column Next does not declare (`__pred_id`), of the given generation,
+-- held against Next's relation of `id` alone: a generated column is skipped (its data the row's other columns
+-- determine), a plain one refuses CrossColumnsDiffer whatever its name. Missing where a name does not read.
+undeclared : V1Generation -> Lookup Bool
+undeclared gen = case (readCatalogName "t", readCatalogName "s", readCatalogName "id", readCatalogName "__pred_id", textUserName "t") of
+  (Found t, Found sc, Found idc, Found pred, Found tu) =>
+    let int8 = V1Base (MkName "int8" Refl)
+        nr = MkNextRelation (MkQualName (MkSchemaName "s") tu) (MkQualCatalog sc t) (MkNonEmpty (MkStoredColumn idc "int8" idc FillSupplied) [])
+                            (MkNonEmpty idc [])
+        vr = MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "T" Refl) (MkQualCatalog sc t)
+                          [MkV1Column idc V1Plain int8, MkV1Column pred gen int8] in
+    Found (either (const False) (const True) (columnsCheck nr vr (const Missing)))
+  _ => Missing
+
+-- crossingFiles emits: (a) HierarchyMembers `m."start" > 0` in 01-cross.sql (excluding root self-count), (b) empty
+-- guards for emptyTargets, heads and foundings in 01-cross.sql, and (c) row-count guard, paired derivedChecks
+-- verification and live pg_attribute attgenerated <> 's' check in 02-verify.sql.
+emittedSqlChecks : Lookup Bool
+emittedSqlChecks =
+  case (readCatalogName "ns", readCatalogName "outline", readCatalogName "v1s", readCatalogName "v1_outline",
+        readCatalogName "start", readCatalogName "parent", readCatalogName "children",
+        readCatalogName "empty_rel", readCatalogName "derived_rel", readCatalogName "v1_derived",
+        readCatalogName "kh_c", readCatalogName "fd_g",
+        textUserName "Outline", textUserName "EmptyRel", textUserName "DerivedRel") of
+    (Found ns, Found outT, Found v1s, Found v1OutT, Found stC, Found parC, Found cntC,
+     Found empT, Found drvT, Found v1DrvT, Found khT, Found fdT, Found outU, Found empU, Found drvU) =>
+      let int8 = V1Base (MkName "int8" Refl)
+          vSt = MkV1Column stC V1Plain int8
+          vPar = MkV1Column parC V1Plain int8
+          nextOut = MkNextRelation (MkQualName (MkSchemaName "ns") outU) (MkQualCatalog ns outT)
+                      (MkNonEmpty (MkStoredColumn stC "int8" stC FillSupplied)
+                                  [MkStoredColumn parC "int8" parC FillSupplied, MkStoredColumn cntC "int8" cntC FillSupplied])
+                      (MkNonEmpty stC [])
+          v1Out = MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "Outline" Refl) (MkQualCatalog v1s v1OutT) [vSt, vPar]
+          acc = MkAccumulating (MkQualCatalog v1s v1OutT) (Found (MkQualCatalog v1s v1OutT)) [(parC, stC)]
+                  (HierarchyMembers stC) FoldCount 0 (MkName "int8" Refl)
+          carryOut = MkCarry nextOut v1Out [Copied vSt Refl, Copied vPar Refl, Accumulated acc Refl]
+          empRel = MkNextRelation (MkQualName (MkSchemaName "ns") empU) (MkQualCatalog ns empT)
+                     (MkNonEmpty (MkStoredColumn stC "int8" stC FillSupplied) []) (MkNonEmpty stC [])
+          drvNext = MkNextRelation (MkQualName (MkSchemaName "ns") drvU) (MkQualCatalog ns drvT)
+                      (MkNonEmpty (MkStoredColumn stC "int8" stC FillSupplied) []) (MkNonEmpty stC [])
+          drvV1 = MkV1Relation [] InInternals (MkName "DerivedRel" Refl) (MkQualCatalog v1s v1DrvT) [vSt]
+          drvCheck = MkCarry drvNext drvV1 [Copied vSt Refl]
+          headSeed = MkHeadSeed (MkQualCatalog ns khT) (MkNonEmpty stC []) []
+          foundSeed = MkFoundSeed (MkQualCatalog ns fdT) (MkNonEmpty stC []) []
+          cr = MkCrossing C4 [carryOut] [empRel] [drvCheck] [] [] [headSeed] [foundSeed] (MkRebuilt [] [] []) [] in
+      case crossingFiles cr of
+        [("01-cross.sql", crossSql), ("02-verify.sql", verifySql)] =>
+          Found (isInfixOf "m.\"start\" > 0" crossSql
+                 && isInfixOf "\"ns\".\"empty_rel\"" crossSql
+                 && isInfixOf "\"ns\".\"kh_c\"" crossSql
+                 && isInfixOf "\"ns\".\"fd_g\"" crossSql
+                 && isInfixOf "pg_catalog.count(*)" verifySql
+                 && isInfixOf "\"ns\".\"derived_rel\"" verifySql
+                 && isInfixOf "\"v1s\".\"v1_derived\"" verifySql
+                 && isInfixOf "a.attgenerated <> 's'" verifySql
+                 && isInfixOf "\"ns\".\"empty_rel\"" verifySql)
+        _ => Found False
+    _ => Missing
+
 main : IO ()
 main = do
   let badSpell = filter (\(n, want) => v1Spelled n /= want) spellings
@@ -107,12 +192,24 @@ main = do
                         t <- ["History", "Archive", "qti_history", "qti_archive", "__grizzle_qti", "fresh"]]
       badPairs = filter (not . uncurry namespaces) pairs
       accepted = filter (either (const False) (const True) . readSource) malformed
-  case (badSpell, badDecl, badPairs, accepted) of
-    ([], [], [], []) => putStrLn ("crossing: " ++ show (length spellings) ++ " spellings, " ++ show (length declared) ++ " formats, "
-                                   ++ show (length pairs) ++ " namespaces, " ++ show (length malformed) ++ " malformed sources")
+      generation = (undeclared V1Generated, undeclared V1Plain)
+      emitted = emittedSqlChecks
+  case (badSpell, badDecl, badPairs, accepted, declarationsRead, generation, emitted) of
+    ([], [], [], [], True, (Found True, Found False), Found True) =>
+      putStrLn ("crossing: " ++ show (length spellings) ++ " spellings, " ++ show (length declared) ++ " formats, "
+                ++ show (length pairs) ++ " namespaces, " ++ show (length malformed) ++ " malformed sources, "
+                ++ "derivedPairs/emptyNext read, undeclared generated column skipped & plain refused, "
+                ++ "hierarchy/empty-dest/derived-verify/attgenerated SQL checked")
     _ => do
       traverse_ (\(n, want) => putStrLn ("v1Spelled " ++ n ++ " = " ++ v1Spelled n ++ ", not " ++ want)) badSpell
       traverse_ (\(f, _) => putStrLn ("readFormat " ++ printJson f ++ " decided wrong")) badDecl
       traverse_ (\p => putStrLn ("incorrect placement or conflict for " ++ show p)) badPairs
       traverse_ (\s => putStrLn ("read malformed source " ++ printJson s)) accepted
+      if not declarationsRead then putStrLn "derivedPairs/emptyNext declaration parsing failed" else pure ()
+      putStrLn ("undeclared v1 columns (generated carried past, plain refused): " ++ showLookup (fst generation) ++ " " ++ showLookup (snd generation))
+      putStrLn ("emitted crossing SQL checks: " ++ showLookup emitted)
       exitFailure
+  where
+    showLookup : Lookup Bool -> String
+    showLookup (Found b) = "Found " ++ show b
+    showLookup Missing = "Missing"

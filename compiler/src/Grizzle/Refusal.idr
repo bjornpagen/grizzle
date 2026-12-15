@@ -1164,9 +1164,11 @@ data Reserved : Type where
   SystemColumn : PgSystemColumn -> Reserved
 
 ||| A use only a relation the installation holds may be put to, which an imported relation is refused: a write's
-||| target, a side of an integrity constraint.
+||| target, a side of an integrity constraint other than an inclusion of a local relation into it; or the inclusion
+||| into it that names other than its key, or whose publisher's relation is no closed base relation (a row it names
+||| could leave it).
 public export
-data ImportUse = WrittenTo | Constrained
+data ImportUse = WrittenTo | Constrained | ReferencedOffKey | ReferencedOpen
 
 ||| The precondition a partial operation needs of an operand: what nothing in a read proved.
 public export
@@ -1198,7 +1200,7 @@ data ResourceKind : Type where
 
 ||| Why a Next relation is not carried yet.
 public export
-data CrossGap = ClockFilled Name | StoredDerived
+data CrossGap = ClockFilled Name
 
 ||| What a v1 installation holds that the crossing into Next (Migrate.Crossing) cannot carry as it stands: each arm
 ||| names what to migrate first, at v1 or in the Next schema. The crossing never drops or rewrites a row instead.
@@ -1218,13 +1220,18 @@ data CrossFault : Type where
   CrossTypeDiffers : (relation : QualName) -> (attribute : Name) -> (v1 : Name) -> (next : Name) -> CrossFault
   ||| A v1 enumeration handle the Next codebook holds no live code for.
   CrossHandleUnheld : (enumeration : Name) -> (handle : Name) -> CrossFault
-  ||| A Next relation the crossing does not fill yet: one whose attribute the database clock fills, a stored derived
-  ||| relation, or a cycle of foreign keys among the carried relations (none is deferrable).
+  ||| A Next relation the crossing does not fill yet: one whose attribute the database clock fills.
   CrossNotCarried : (relation : QualName) -> (why : CrossGap) -> CrossFault
   ||| A declared replacement naming a login role the installation's contract does not hold.
   CrossLoginUnheld : (login : Name) -> CrossFault
   ||| Both installations would occupy the same physical PostgreSQL schema during an offline copy.
   CrossSchemaOverlap : (schema : Name) -> CrossFault
+  ||| A Next base relation with no v1 source and no explicit newly-empty declaration.
+  CrossSourceMissing : (relation : QualName) -> CrossFault
+  ||| A newly-empty declaration naming no Next base relation, naming one that has a v1 source, or declared twice.
+  CrossEmptyUnheld : (relation : Name) -> CrossFault
+  ||| A derived-table verification pair naming a v1 table or Next stored derived table not held by the source or snapshot.
+  CrossDerivedPairUnheld : (table : Name) -> CrossFault
 
 ||| Every refusal of an author's schema description.
 ||| The half of a read's cardinality the compiler could not prove: at least one rests on a row the call holds
@@ -1764,6 +1771,9 @@ data RefusalTag : Type where
   TagCrossNotCarried : RefusalTag
   TagCrossLoginUnheld : RefusalTag
   TagCrossSchemaOverlap : RefusalTag
+  TagCrossSourceMissing : RefusalTag
+  TagCrossEmptyUnheld : RefusalTag
+  TagCrossDerivedPairUnheld : RefusalTag
 
 ||| Each tag's code number.
 public export
@@ -1917,6 +1927,9 @@ tagCode TagCrossHandleUnheld = MkBelow32 1206 Refl
 tagCode TagCrossNotCarried = MkBelow32 1207 Refl
 tagCode TagCrossLoginUnheld = MkBelow32 1208 Refl
 tagCode TagCrossSchemaOverlap = MkBelow32 1209 Refl
+tagCode TagCrossSourceMissing = MkBelow32 1210 Refl
+tagCode TagCrossEmptyUnheld = MkBelow32 1211 Refl
+tagCode TagCrossDerivedPairUnheld = MkBelow32 1212 Refl
 
 ||| What a code number names: the tag owning it, or no tag.
 public export
@@ -2076,6 +2089,9 @@ codeOwner 1206 = OwnedBy TagCrossHandleUnheld
 codeOwner 1207 = OwnedBy TagCrossNotCarried
 codeOwner 1208 = OwnedBy TagCrossLoginUnheld
 codeOwner 1209 = OwnedBy TagCrossSchemaOverlap
+codeOwner 1210 = OwnedBy TagCrossSourceMissing
+codeOwner 1211 = OwnedBy TagCrossEmptyUnheld
+codeOwner 1212 = OwnedBy TagCrossDerivedPairUnheld
 codeOwner _ = Ownerless
 
 ||| Every tag's code reads back as that tag, so tagCode is injective: no two tags share a code.
@@ -2229,6 +2245,9 @@ codesDistinct TagCrossHandleUnheld = Refl
 codesDistinct TagCrossNotCarried = Refl
 codesDistinct TagCrossLoginUnheld = Refl
 codesDistinct TagCrossSchemaOverlap = Refl
+codesDistinct TagCrossSourceMissing = Refl
+codesDistinct TagCrossEmptyUnheld = Refl
+codesDistinct TagCrossDerivedPairUnheld = Refl
 
 ||| Whether a code lies outside the command line's band, GZ0900 to GZ0999, which packages/cli alone allocates.
 public export
@@ -2386,6 +2405,9 @@ outsideCliBand TagCrossHandleUnheld = Refl
 outsideCliBand TagCrossNotCarried = Refl
 outsideCliBand TagCrossLoginUnheld = Refl
 outsideCliBand TagCrossSchemaOverlap = Refl
+outsideCliBand TagCrossSourceMissing = Refl
+outsideCliBand TagCrossEmptyUnheld = Refl
+outsideCliBand TagCrossDerivedPairUnheld = Refl
 
 ||| A refusal kind's tag.
 export
@@ -2541,6 +2563,9 @@ refusalTag (CrossRefused (CrossHandleUnheld _ _)) = TagCrossHandleUnheld
 refusalTag (CrossRefused (CrossNotCarried _ _)) = TagCrossNotCarried
 refusalTag (CrossRefused (CrossLoginUnheld _)) = TagCrossLoginUnheld
 refusalTag (CrossRefused (CrossSchemaOverlap _)) = TagCrossSchemaOverlap
+refusalTag (CrossRefused (CrossSourceMissing _)) = TagCrossSourceMissing
+refusalTag (CrossRefused (CrossEmptyUnheld _)) = TagCrossEmptyUnheld
+refusalTag (CrossRefused (CrossDerivedPairUnheld _)) = TagCrossDerivedPairUnheld
 
 ||| A refusal's code number: `GZ` and these four digits.
 export
@@ -2692,3 +2717,45 @@ gatherAll f xs = done xs []
       Done z => done ys (z :: acc)
       Refused (MkNonEmpty r rs) => refused ys r (reverse rs)
       Internal i => Internal i
+
+||| What a pass over independent subjects decided: the refusals of the subjects it refused (or its internal error),
+||| and what the subjects it decided gave, which alone a later pass reads. A subject this pass refused has nothing here,
+||| so a later pass cannot read it: its refusal stops its own later passes and no other subject's.
+public export
+record Sifted a where
+  constructor MkSifted
+  refusedSoFar : Gathered
+  kept : a
+
+||| Every subject decided on its own: each runs (until an internal error, which wins), every refusal is gathered in
+||| order, and the results of the subjects it decided are kept, in order.
+export
+sifted : (a -> Outcome b) -> List a -> Sifted (List b)
+sifted f xs = go xs Clear []
+  where
+    go : List a -> Gathered -> List b -> Sifted (List b)
+    go [] g acc = MkSifted g (reverse acc)
+    go _ (GatheredIce i) acc = MkSifted (GatheredIce i) (reverse acc)
+    go (y :: ys) g acc = case f y of
+      Done z => go ys g (z :: acc)
+      o => go ys (g <+> gathered o) acc
+
+||| A sifted pass carried on: the later pass runs over what it kept, and every refusal of both is answered, the earlier
+||| pass's first; an internal error of either wins.
+export
+carryOn : Sifted a -> (a -> Outcome b) -> Outcome b
+carryOn (MkSifted (GatheredIce i) _) _ = Internal i
+carryOn (MkSifted g x) k = let o = k x in closeWith (g <+> gathered o) o
+
+||| A pass over independent subjects whose later pass reads only what this one decided (sifted, then carryOn): a
+||| subject this pass refused reaches `k` as nothing at all, so its refusal hides no other subject's.
+export
+siftAll : (a -> Outcome b) -> List a -> (List b -> Outcome c) -> Outcome c
+siftAll f xs k = carryOn (sifted f xs) k
+
+||| One more subject's outcome before a sifted rest: its value kept in front of the rest's when decided, else its
+||| refusals gathered before the rest's.
+export
+siftCons : Outcome b -> Sifted (List b, s) -> Sifted (List b, s)
+siftCons (Done x) (MkSifted g (xs, s)) = MkSifted g (x :: xs, s)
+siftCons o (MkSifted g v) = MkSifted (gathered o <+> g) v

@@ -78,7 +78,16 @@ export const runCliWith = <R>(
 				break
 			case "migrateCross":
 				yield* Effect.flatMap(engine, (e) =>
-					migrateCross(project, e, command.root, command.from, command.renames, command.logins)
+					migrateCross(
+						project,
+						e,
+						command.root,
+						command.from,
+						command.renames,
+						command.logins,
+						command.emptyNext,
+						command.derivedPairs
+					)
 				)
 				break
 			case "migrate":

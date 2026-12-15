@@ -3,12 +3,4 @@ SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Shop"."Product__pkey") NO_GATHER(
 SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Shop"."Product__pkey") NO_GATHER(g__0)'; PREPARE s__g66u7kgtejdbretidozpowlf2mxfg2oq6fousrf3gd3hyvndm4oa(bool, "Shop"."Sku") AS SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 WHERE g__0."sku" = $2::"Shop"."Sku" AND NOT $1::bool;
 SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Shop"."Product__pkey") NO_GATHER(g__0)'; PREPARE s__smvvpzejap63r6weiozokmujp3aujwxw7vq5z7am6fkjpae7ctra("Shop"."Sku") AS SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 WHERE g__0."onSale" AND g__0."sku" = $1::"Shop"."Sku";
 SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Shop"."Product__pkey") NO_GATHER(g__0)'; PREPARE s__gc4jd75vzin2suxxkehdklva3hzc6h455zhbiacyhxplkshgm4iq(bool, "Shop"."Sku") AS SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 WHERE g__0."sku" = $2::"Shop"."Sku" AND $1::bool;
-<<<<<<< b2786255986217be40918c801099ad0c28f91159:compiler/test/lower/golden/bool-conjuncts/shop.statements.sql
-<<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:compiler/test/lower/golden/bool-conjuncts/shop.statements.sql
-SET pg_plan_advice.advice = E''; PREPARE s__4ugeaviwox5l4zmocsidgz2jfrnzzsrkn4x3anill6jityjgixkq("__grizzle__Shop"."t__5gvbp3jbuqcqjyjnlb3xuzajbu6keqb4xuocuqbhnhb26berhyja"[]) AS SELECT * FROM "__grizzle__Shop".w__k623kotc2w3ey4g7qe7ewqzufoah2o3fms3zemkrkk65m7jhkdlq($1::"__grizzle__Shop".t__5gvbp3jbuqcqjyjnlb3xuzajbu6keqb4xuocuqbhnhb26berhyja[]) AS __c;
-=======
-SET pg_plan_advice.advice = E''; PREPARE s__dihgebsyarngtfiyzfv2mcga7ass33psgfleniezets4ovs2d4ha(text[], bool[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__m3vfinqtk4ei2rzodohz7u7mxeoiyp4vr5ls57acbspthkcuvlaa($1::text[], $2::bool[], $3::"Shop"."Sku"[]) AS __c;
->>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/lower/test/golden/bool-conjuncts/shop.statements.sql
-=======
 SET pg_plan_advice.advice = E''; PREPARE s__sei37xwevvpi3tp36pyzwq5j5aiudjnvr44pfhmsgz5xi4b7doyq("__grizzle__Shop"."t__5gvbp3jbuqcqjyjnlb3xuzajbu6keqb4xuocuqbhnhb26berhyja"[]) AS SELECT * FROM "__grizzle__Shop".w__u6frogpqbdb5ggewfghmpnt6lkiczmczz4e5ucvyxa3zy546qiga($1::"__grizzle__Shop".t__5gvbp3jbuqcqjyjnlb3xuzajbu6keqb4xuocuqbhnhb26berhyja[]) AS __c;
->>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86:compiler/lower/test/golden/bool-conjuncts/shop.statements.sql

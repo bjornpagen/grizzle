@@ -1237,7 +1237,7 @@ loadPlansOf ls cb sp =
     one : TypeObjects -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls) -> Outcome (LoadPlan (schemaOf ls))
     one types checks w =
       andThen (programLaws ls sp.catalogue checks w) $ \prog =>
-      andThen (loadStagesOf (schemaOf ls) sp.catalogue types (guardsOverParams prog) w) $ \stages =>
+      andThen (loadStagesOf (schemaOf ls) sp.catalogue (rowTypeIdent sp.catalogue.catSpell sp.catalogue.sqlNames) types (guardsOverParams prog) w) $ \stages =>
       mapOutcome (MkLoadPlan w.path stages prog) (loadLawCores (schemaOf ls) stages.stages types.domains prog)
 
 ||| One principal's write function as its program uses it: the program's call of it, its object, its content and name
@@ -2406,6 +2406,20 @@ lower installer advice i imports =
   andThen (derivedSourcesOf pc) (\derived =>
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived (publisherPlansOf pc))
     (loginEndpointsOf (installationLogical i) proofs ps.programs logins)))))))
+
+||| Plans only the derived publications of a checked installation so that, when an unrelated read or write of this
+||| publisher refuses during lowering, its importers can still be planned and checked in the same run (never silently
+||| skipped behind the publisher's refusal). Only used for diagnostic refusal gathering after a publisher has refused;
+||| normal lowering uses `publisherOf` from the full `lower`.
+export
+publisherOnly : (i : CheckedInstallation) -> Outcome Publisher
+publisherOnly i =
+  andThen (entailConstraints (schemaOf (installationLogical i)) (installationLogical i)) (\plans =>
+  let sp = storagePlanOf (installationLogical i) in
+  andThen (proveAccess plans sp (installationLogical i)) (\proofs =>
+  andThen (spellingOf i) (\spelling =>
+  mapOutcome (\(reads, prefixes) => MkPublisher i (MkPublisherPlans reads prefixes))
+    (planPublicationsOnly (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i)))))))
 
 ||| The DDL of an installation, one statement per object, in its order.
 export

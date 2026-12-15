@@ -427,6 +427,24 @@ const phases: ReadonlyArray<Phase> = [
 				}
 				const drift = yield* r.source.drift(r)
 				r.v1Drift.value = drift.stdout
+				if (r.source.name === "C4") {
+					const nonGenerated = yield* rows(
+						r.member,
+						r.database,
+						`SELECT n.nspname || '.' || c.relname || '.' || a.attname || '=' || a.attgenerated::text
+						   FROM pg_catalog.pg_class c
+						   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+						   JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+						  WHERE c.relkind IN ('r', 'p')
+						    AND n.nspname IN ('qti_content', 'qti_traits', 'qti_rubrics', 'qti_history', 'qti_current', 'qti_lists')
+						    AND a.attname LIKE '\\_\\_%' ESCAPE '\\'
+						    AND a.attgenerated <> 's'
+						  ORDER BY 1`
+					)
+					if (nonGenerated.length > 0) {
+						return failed(`C4 internal columns without attgenerated='s': ${Arr.join(nonGenerated, ", ")}`)
+					}
+				}
 				return drift.exit === 0 && (r.source.name !== "T1" || Str.includes(t1Head)(drift.stdout))
 					? held
 					: failed(ranText(drift))
@@ -506,7 +524,35 @@ const phases: ReadonlyArray<Phase> = [
 			})
 	},
 	{
-		name: "5c. the verification refuses a carried relation that lost a row, gained one, or had a field changed after the copy, naming the relation (the folder's two files run by hand as the superuser in one rolled-back transaction, each tamper between them)",
+		name: "5b2. a non-empty Next destination table (MediaFile) refuses the crossing in its transaction, naming it, and rolls back",
+		run: (r) =>
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const folder = `${r.project}/migrations/${root}/2_crossing`
+				const cross = yield* fs.readFileString(`${folder}/01-cross.sql`).pipe(Effect.orDie)
+				const seedDest = `INSERT INTO "TimebackStored"."MediaFile" ("extension", "mediaDigest") VALUES ('png', pg_catalog.sha256(convert_to('preexisting', 'UTF8')));`
+				const ran = yield* Effect.exit(
+					rows(
+						r.member,
+						r.database,
+						`${seedDest}\n${cross}\nDO $$ BEGIN RAISE EXCEPTION 'the non-empty destination was not refused'; END $$`
+					)
+				)
+				const text = Exit.isFailure(ran) ? Cause.pretty(ran.cause) : "(no error)"
+				const left = yield* rows(
+					r.member,
+					r.database,
+					`SELECT count(*) FROM "TimebackStored"."MediaFile"`
+				)
+				return Str.includes("MediaFile")(text) &&
+					Str.includes("already holds rows")(text) &&
+					Arr.join(left, "") === "0"
+					? held
+					: failed(`empty-destination refusal: ${text}; MediaFile rows after: ${Arr.join(left, "")}`)
+			})
+	},
+	{
+		name: "5c. the verification refuses a carried relation that lost a row, gained one, had a field changed, or gained an undeclared plain v1 column after the copy, naming the relation (the folder's two files run by hand as the superuser in one rolled-back transaction, each tamper between them)",
 		run: (r) =>
 			Effect.gen(function* () {
 				const fs = yield* FileSystem.FileSystem
@@ -521,24 +567,32 @@ const phases: ReadonlyArray<Phase> = [
 				 */
 				const tampered = (sql: string): string =>
 					`${cross}\n${sql};\n${verify}\nDO $$ BEGIN RAISE EXCEPTION 'the tamper was not refused'; END $$`
-				const tampers: ReadonlyArray<readonly [string, string]> = [
-					["a lost row", `DELETE FROM ${url} WHERE ctid = ${one}`],
+				const tampers: ReadonlyArray<readonly [string, string, string, string]> = [
+					["a lost row", `DELETE FROM ${url} WHERE ctid = ${one}`, "MediaUrl", "does not hold exactly the rows"],
 					[
 						"an invented row",
-						`INSERT INTO ${url} ("extension", "mediaDigest", "urlDigest") SELECT "extension", "mediaDigest", pg_catalog.sha256("urlDigest") FROM ${url} WHERE ctid = ${one}`
+						`INSERT INTO ${url} ("extension", "mediaDigest", "urlDigest") SELECT "extension", "mediaDigest", pg_catalog.sha256("urlDigest") FROM ${url} WHERE ctid = ${one}`,
+						"MediaUrl",
+						"does not hold exactly the rows"
 					],
 					[
 						"a changed field",
-						`UPDATE ${url} SET "mediaDigest" = pg_catalog.sha256("mediaDigest") WHERE ctid = ${one}`
+						`UPDATE ${url} SET "mediaDigest" = pg_catalog.sha256("mediaDigest") WHERE ctid = ${one}`,
+						"MediaUrl",
+						"does not hold exactly the rows"
+					],
+					[
+						"an undeclared plain v1 column",
+						`ALTER TABLE ${r.source.media}.media_url ADD COLUMN stray_plain int4 NOT NULL DEFAULT 0`,
+						"media_url",
+						"undeclared non-generated columns"
 					]
 				]
 				const missed: Array<string> = []
-				for (const [what, sql] of tampers) {
+				for (const [what, sql, expectTable, expectPhrase] of tampers) {
 					const ran = yield* Effect.exit(rows(r.member, r.database, tampered(sql)))
 					const text = Exit.isFailure(ran) ? Cause.pretty(ran.cause) : "(no error)"
-					if (!(
-						Str.includes("MediaUrl")(text) && Str.includes("does not hold exactly the rows")(text)
-					)) {
+					if (!(Str.includes(expectTable)(text) && Str.includes(expectPhrase)(text))) {
 						missed.push(`${what}: ${text}`)
 					}
 				}

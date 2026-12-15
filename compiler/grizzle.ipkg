@@ -18,6 +18,9 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Doc
         , Grizzle.Doc.Prose
         , Grizzle.Ice
+        , Grizzle.PgText
+        , Grizzle.Regex.Source
+        , Grizzle.Regex.Ir
         , Grizzle.Refusal
         , Grizzle.Refusal.Format
         , Grizzle.UserName
@@ -43,6 +46,8 @@ modules = Grizzle.Base.Ascii
 -- layer ir
         , Grizzle.Name
         , Grizzle.Sql.Ast
+        , Grizzle.Sql.Scope
+        , Grizzle.Sql.Reparam
         , Grizzle.Sql.Advice
         , Grizzle.Sql.PlPgSql
         , Grizzle.Scalar.Send
@@ -53,7 +58,9 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Scalar.Helpers
         , Grizzle.Scalar.Helpers.Uri
         , Grizzle.Scalar.Helpers.Xsd
+        , Grizzle.Sql.Rank
         , Grizzle.Sql.Print
+        , Grizzle.Sql.RankName
         , Grizzle.CallGate
         , Grizzle.Program
         , Grizzle.Emit.Contract
@@ -64,6 +71,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Schema.Env
         , Grizzle.Logical.Expr
         , Grizzle.Logical.Rel
+        , Grizzle.Logical.KeyedGroups
         , Grizzle.Desc.Interface
         , Grizzle.Logical.Scan
         , Grizzle.Logical.Arm
@@ -79,7 +87,6 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Ddl.Role
         , Grizzle.Ddl.Function
         , Grizzle.Ddl.Object
-        , Grizzle.Regex.Ir
         , Grizzle.Regex.Automata
         , Grizzle.Regex.Product
         , Grizzle.Regex.Are
@@ -180,8 +187,11 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Plan.Dml
         , Grizzle.Plan.Statement
         , Grizzle.Plan.WriteFacts
+        , Grizzle.Plan.Positioned
         , Grizzle.Plan.Catalogue
 -- layer ddl
+        , Grizzle.Ddl.Law
+        , Grizzle.Migrate.Footprint
         , Grizzle.Migrate.Auth
         , Grizzle.Migrate.Crossing
         , Grizzle.Ddl.Computed
@@ -197,6 +207,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Ddl.Key
         , Grizzle.Ddl.Graph
         , Grizzle.Ddl.Print
+        , Grizzle.Ddl.Rank
         , Grizzle.Ddl.Functions
         , Grizzle.Ddl.Claims
         , Grizzle.Ddl.Codec
@@ -230,6 +241,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Emit.OpenApi
         , Grizzle.Lower.Locks
         , Grizzle.Lower.Founding
+        , Grizzle.Lower.LawCheck
         , Grizzle.Lower.Endpoints
         , Grizzle.Lower.Program
         , Grizzle.Lower.Prepared

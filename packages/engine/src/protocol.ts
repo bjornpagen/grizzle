@@ -1045,9 +1045,19 @@ export const readV1Snapshot = (text: string): Read<V1Snapshot> => {
 
 /**
  * A crossing's v1 source (Grizzle.Migrate.Crossing): the v1 snapshot's format (which declared source it is), its
- * relations with the catalogue's columns, its rosters, and the author's renames of v1 layers to Next ones.
+ * relations with the catalogue's columns, its rosters, the author's renames of v1 layers to Next ones, explicit
+ * newly-empty Next base relations, and explicit v1-to-Next stored derived pairings.
  */
 export interface CrossSource extends Pick<V1Snapshot, "format" | "layers" | "rosters"> {
+	/** Explicitly paired v1 stored table and Next stored derived table verified equal in 02-verify.sql. */
+	readonly derivedPairs: ReadonlyArray<{
+		readonly nextSchema: string
+		readonly nextTable: string
+		readonly v1Schema: string
+		readonly v1Table: string
+	}>
+	/** Next base relations explicitly declared newly empty (no v1 source). */
+	readonly emptyNext: ReadonlyArray<{ readonly layer: string; readonly relation: string }>
 	/** Each Next login and the v1 login it replaces, by role name: the crossing proves the v1 login can no longer reach the moved data. */
 	readonly logins: ReadonlyArray<{ readonly from: string; readonly to: string }>
 	readonly relations: ReadonlyArray<V1Relation>
@@ -1061,7 +1071,14 @@ const storedText = (s: V1Stored): string =>
 
 /** A crossing source's canonical text. */
 export const crossSourceText = (s: CrossSource): string =>
-	`{"format":${jsonString(s.format)},"layers":[${[...s.layers].map(([schema, name]) => `{"name":${jsonString(name)},"schema":${jsonString(schema)}}`).join(",")}],"logins":[${s.logins.map(renameText).join(",")}],"relations":[${s.relations
+	`{"derivedPairs":[${s.derivedPairs
+		.map(
+			(p) =>
+				`{"nextSchema":${jsonString(p.nextSchema)},"nextTable":${jsonString(p.nextTable)},"v1Schema":${jsonString(p.v1Schema)},"v1Table":${jsonString(p.v1Table)}}`
+		)
+		.join(",")}],"emptyNext":[${s.emptyNext
+		.map((e) => `{"layer":${jsonString(e.layer)},"relation":${jsonString(e.relation)}}`)
+		.join(",")}],"format":${jsonString(s.format)},"layers":[${[...s.layers].map(([schema, name]) => `{"name":${jsonString(name)},"schema":${jsonString(schema)}}`).join(",")}],"logins":[${s.logins.map(renameText).join(",")}],"relations":[${s.relations
 		.map(
 			(r) =>
 				`{"columns":[${r.columns.map((c) => `{"column":${jsonString(c.column)},"generation":${jsonString(c.generation)},"stored":${storedText(c.stored)}}`).join(",")}],"relation":${jsonString(r.relation)},"schema":${jsonString(r.schema)},"table":${jsonString(r.table)}}`

@@ -207,6 +207,8 @@ export const crossingPreservesV1Levels = property.exhaust(
 					const { tables, layers, ...contract } = parsed.value
 					const source = crossSourceText({
 						...contract,
+						derivedPairs: [],
+						emptyNext: [],
 						layers,
 						logins: [],
 						relations: Arr.map(tables, (t) => ({ ...t, columns })),
@@ -216,6 +218,8 @@ export const crossingPreservesV1Levels = property.exhaust(
 						source,
 						textOf({
 							...contract,
+							derivedPairs: [],
+							emptyNext: [],
 							layers: [
 								{ name: "Z", schema: "z" },
 								{ name: "A", schema: "a" }

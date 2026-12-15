@@ -469,7 +469,7 @@ aliasU : SqlIdent
 aliasU = spell (LowerAlias 32)
 
 rankAlias : Nat -> SqlIdent
-rankAlias i = spell (LowerAlias (100 + cast i))
+rankAlias i = spell (LowerAlias (100 + 2 * cast i))
 
 -- The holder of a primary key before a row (z), and each document's first rank and first law (m2, m3).
 aliasZ, aliasM2, aliasM3 : SqlIdent
@@ -477,8 +477,10 @@ aliasZ = spell (LowerAlias 9)
 aliasM2 = spell (LowerAlias 30)
 aliasM3 = spell (LowerAlias 31)
 
+-- Each stage's settling CTE alias: odd numbers >= 101, disjoint from fixed CTE aliases (30..32) and rankAlias (even >= 100)
+-- for any number of stages.
 settleAlias : Nat -> SqlIdent
-settleAlias i = spell (LowerAlias (20 + cast i))
+settleAlias i = spell (LowerAlias (101 + 2 * cast i))
 
 ||| The columns of a law's rows and of a document's verdict: its document, its law (its place in the law list), a key
 ||| row's text and whether it is certain; refused (every row of its first law certain) and DETAIL (that law's keys of the

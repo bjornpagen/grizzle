@@ -5,29 +5,34 @@
 |||
 ||| Its inputs are the Next installation's committed snapshot (its description, objects and codebook; the folder that
 ||| installed it fresh, 1_init, came before) and the v1 source the command line read: the v1 snapshot's format, its
-||| relations each with the table and the columns the restored catalogue holds for it, its enumerations' rosters, and
-||| the author's renames of v1 layers to Next ones. The source is one of the declared ones (`V1Layout`, each pinned by
-||| the format text its v1 snapshot states): T1 (grizzle 2248ec04, QTI's folder 2_f) and C4 (grizzle 644629db, QTI's
-||| renamed layout 3_crossing + 4_v1). Any other is refused, naming what to migrate to first.
+||| relations each with the table and the columns the restored catalogue holds for it, its enumerations' rosters, the
+||| author's renames of v1 layers to Next ones, explicit newly-empty Next base relations, and explicit v1-to-Next stored
+||| derived pairings. The source is one of the declared ones (`V1Layout`, each pinned by the format text its v1 snapshot
+||| states): T1 (grizzle 2248ec04, QTI's folder 2_f) and C4 (grizzle 644629db, QTI's renamed layout 3_crossing + 4_v1).
+||| Any other is refused, naming what to migrate to first.
 |||
 ||| It derives, for every Next base relation, either a carry from exactly one v1 relation, each of its columns moved
 ||| (`Move`, indexed by the Next column: copied at the same base type, recoded from v1's enumeration codes to Next's by
-||| their handles, or recomputed by Next where the column is generated, then held equal), or nothing to carry (a
-||| relation v1 does not hold); every v1 relation Next holds no relation for must be empty, checked in the folder's
-||| transaction. Or it refuses, with every refusal at once: a v1 relation whose columns are not exactly the Next
-||| attributes, a type that differs, a v1 handle Next has no code for, a relation it does not fill yet. It never drops,
-||| truncates or rewrites a row: v1's tables are read and left as they are.
+||| their handles, recomputed by Next where the column is generated and then held equal, or accumulated from carried
+||| members), or an explicitly declared newly-empty relation; every unmatched Next base relation not declared empty is
+||| refused, and every v1 relation Next holds no relation for must be empty, checked in the folder's transaction. Or it
+||| refuses, with every refusal at once: a v1 relation whose columns are not exactly the Next attributes, a type that
+||| differs, a v1 handle Next has no code for, a relation it does not fill yet. It never drops, truncates or rewrites a
+||| row: v1's tables are read and left as they are.
 |||
 ||| The folder is two files, run in one transaction (v1's writers stopped: the crossing is offline): `01-cross.sql`
-||| refuses (raising) when a v1 relation without a Next counterpart holds rows or a carried Next relation already holds any, then copies
-||| each carried relation set-wise (`INSERT INTO next SELECT ... FROM v1`, no row leaving the server) into tables whose
-||| secondary indexes and foreign keys it dropped first and makes again after (Rebuilt: each index one sort, each foreign
-||| key one validating pass, the catalogue left the install's); `02-verify.sql` holds each carried relation equal to its
-||| v1 source by a FULL JOIN on its key (verifyOf), every column compared at v1's type (so a cast that loses anything is
-||| refused) and each recoded column at Next's codes. After them, no declared v1 login the installation's logins replace
-||| may still WRITE a moved table, or the crossing is refused with the REVOKE statements v1's owner runs (loginsEnded): a
-||| login that only reads keeps reading v1 until the readers move; the crossing carries no secret and revokes nothing
-||| itself.
+||| refuses (raising) when a v1 relation without a Next counterpart holds rows or any destination table (carried base,
+||| newly-empty base, refilled stored derived, clock head or founding table) already holds any, then copies each carried
+||| relation set-wise (`INSERT INTO next SELECT ... FROM v1`, no row leaving the server) into tables whose secondary
+||| indexes and foreign keys it dropped first and makes again after (Rebuilt: each index one sort, each foreign key one
+||| validating pass, the catalogue left the install's), seeds clocks and foundings, and refills stored derived tables in
+||| dependency order; `02-verify.sql` holds each carried base relation and each explicitly paired stored derived relation
+||| equal to its v1 source by row count and a FULL JOIN on its key (verifyOf), every column compared at v1's type (so a
+||| cast that loses anything is refused) and each recoded column at Next's codes, verifies every undeclared live v1 column
+||| has attgenerated = 's', verifies every non-FK law (Lower.LawCheck), newly-empty target and clock head. After them, no
+||| declared v1 login the installation's logins replace may still WRITE a moved table, or the crossing is refused with the
+||| REVOKE statements v1's owner runs (loginsEnded): a login that only reads keeps reading v1 until the readers move; the
+||| crossing carries no secret and revokes nothing itself.
 module Grizzle.Migrate.Crossing
 
 import Data.List
@@ -52,7 +57,10 @@ import Grizzle.Ddl.Objects
 import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Schema.Stamp
+import Grizzle.Check.Schema.Fold
 import Grizzle.Logical.Write
+import Grizzle.Ddl.Law
+import Grizzle.Sql.Print
 
 %default total
 
@@ -94,10 +102,16 @@ v1BaseOf : V1Stored -> Name
 v1BaseOf (V1Base b) = b
 v1BaseOf (V1Domain _ b) = b
 
+||| Whether v1's catalogue generates a column (pg_attribute.attgenerated = 's'): its data is a function of the row's
+||| other columns, so a generated column the v1 snapshot does not declare loses nothing when the crossing leaves it.
+public export
+data V1Generation = V1Plain | V1Generated
+
 public export
 record V1Column where
   constructor MkV1Column
   column : CatalogName
+  generation : V1Generation
   stored : V1Stored
 
 ||| Where v1 stores a relation: in its layer's schema, or in the installation's internals schema (C4's `__grizzle_qti`,
@@ -137,6 +151,22 @@ record Rename where
   from : Name
   to : Name
 
+||| A Next base relation declared newly empty by design (no v1 source).
+public export
+record EmptyTarget where
+  constructor MkEmptyTarget
+  at : JsonPath
+  layer : Name
+  relation : Name
+
+||| An explicit pairing of a v1 stored table with a Next stored derived table, verified equal in 02-verify.sql.
+public export
+record DerivedPair where
+  constructor MkDerivedPair
+  at : JsonPath
+  v1 : QualCatalog
+  next : QualCatalog
+
 ||| One binding for every declared layer, including layers that hold only views.
 public export
 record V1Layer where
@@ -149,6 +179,8 @@ record V1Layer where
 public export
 record SourceRead where
   constructor MkSourceRead
+  derivedPairs : List DerivedPair
+  emptyNext : List EmptyTarget
   format : V1Format
   layers : List V1Layer
   logins : List Rename
@@ -201,9 +233,11 @@ readStored p (JObject [("base", b), ("kind", JString "domain"), ("name", n), ("s
 readStored p _ = bad p "{base, kind: base} or {base, kind: domain, name, schema}"
 
 readColumn : JsonPath -> Json -> Reading V1Column
-readColumn p (JObject [("column", c), ("stored", s)]) =
-  [| MkV1Column (readCatalog (p ++ [AtKey "column"]) c) (readStored (p ++ [AtKey "stored"]) s) |]
-readColumn p _ = bad p "{column, stored}"
+readColumn p (JObject [("column", c), ("generation", JString "plain"), ("stored", s)]) =
+  [| MkV1Column (readCatalog (p ++ [AtKey "column"]) c) (pure V1Plain) (readStored (p ++ [AtKey "stored"]) s) |]
+readColumn p (JObject [("column", c), ("generation", JString "generated"), ("stored", s)]) =
+  [| MkV1Column (readCatalog (p ++ [AtKey "column"]) c) (pure V1Generated) (readStored (p ++ [AtKey "stored"]) s) |]
+readColumn p _ = bad p "{column, generation: plain | generated, stored}"
 
 readLayer : JsonPath -> Json -> Reading V1Layer
 readLayer p (JObject [("name", n), ("schema", s)]) =
@@ -235,6 +269,22 @@ readRename p (JObject [("from", f), ("to", t)]) = do
   Right (MkRename p from to)
 readRename p _ = bad p "{from, to}"
 
+readEmptyTarget : JsonPath -> Json -> Reading EmptyTarget
+readEmptyTarget p (JObject [("layer", l), ("relation", r)]) = do
+  layer <- readName (p ++ [AtKey "layer"]) l
+  relation <- readName (p ++ [AtKey "relation"]) r
+  Right (MkEmptyTarget p layer relation)
+readEmptyTarget p _ = bad p "{layer, relation}"
+
+readDerivedPair : JsonPath -> Json -> Reading DerivedPair
+readDerivedPair p (JObject [("nextSchema", ns), ("nextTable", nt), ("v1Schema", vs), ("v1Table", vt)]) = do
+  nextSchema <- readCatalog (p ++ [AtKey "nextSchema"]) ns
+  nextTable <- readCatalog (p ++ [AtKey "nextTable"]) nt
+  v1Schema <- readCatalog (p ++ [AtKey "v1Schema"]) vs
+  v1Table <- readCatalog (p ++ [AtKey "v1Table"]) vt
+  Right (MkDerivedPair p (MkQualCatalog v1Schema v1Table) (MkQualCatalog nextSchema nextTable))
+readDerivedPair p _ = bad p "{nextSchema, nextTable, v1Schema, v1Table}"
+
 readSlot : JsonPath -> Json -> Reading V1Slot
 readSlot p (JObject [("handle", h), ("kind", JString "live")]) = map V1Live (readName (p ++ [AtKey "handle"]) h)
 readSlot p (JObject [("handle", h), ("kind", JString "retired")]) = map V1Retired (readName (p ++ [AtKey "handle"]) h)
@@ -245,16 +295,20 @@ readRoster p (JObject [("name", n), ("slots", ss)]) =
   [| MkV1Roster (readName (p ++ [AtKey "name"]) n) (readEach (p ++ [AtKey "slots"]) readSlot ss) |]
 readRoster p _ = bad p "{name, slots}"
 
-||| The request's `source`, its paths from the source's root: `{format, layers, logins, relations, renames, rosters}`;
+||| The request's `source`, its paths from the source's root:
+||| `{derivedPairs, emptyNext, format, layers, logins, relations, renames, rosters}`;
 ||| a login is a `{from, to}` pair: the v1 login role `from` that the installation's login role `to` replaces.
 export
 readSource : Json -> Either SourceUnreadable SourceRead
-readSource (JObject [("format", f), ("layers", ls), ("logins", gs), ("relations", rs), ("renames", ns), ("rosters", os)]) = do
+readSource (JObject [("derivedPairs", dps), ("emptyNext", ems), ("format", f), ("layers", ls), ("logins", gs), ("relations", rs), ("renames", ns), ("rosters", os)]) = do
+  derivedPairs <- readEach [AtKey "derivedPairs"] readDerivedPair dps
+  emptyNext <- readEach [AtKey "emptyNext"] readEmptyTarget ems
   layers <- readEach [AtKey "layers"] readLayer ls
   uniqueLayers layers
-  [| MkSourceRead (pure (readFormat f)) (pure layers) (readEach [AtKey "logins"] readRename gs) (readEach [AtKey "relations"] (readRelation layers) rs)
+  [| MkSourceRead (pure derivedPairs) (pure emptyNext) (pure (readFormat f)) (pure layers)
+                  (readEach [AtKey "logins"] readRename gs) (readEach [AtKey "relations"] (readRelation layers) rs)
                   (readEach [AtKey "renames"] readRename ns) (readEach [AtKey "rosters"] readRoster os) |]
-readSource _ = bad [] "a crossing source: {format, layers, logins, relations, renames, rosters}"
+readSource _ = bad [] "a crossing source: {derivedPairs, emptyNext, format, layers, logins, relations, renames, rosters}"
 
 -- v1's spelling of a name -------------------------------------------------------------------------------------------
 
@@ -309,8 +363,8 @@ nextBaseOf : NextStored -> Name
 nextBaseOf (NextEnum _) = MkName "int2" Refl
 nextBaseOf (NextBase b) = b
 
-||| A Next base relation the snapshot installs as a table: its name, its table, its columns and its key's columns (every Next relation has one, so each side of a crossing is a set: the
-||| verification joins the two on it).
+||| A Next relation the snapshot installs as a table: its name, its table, its columns and its key's columns (every Next
+||| relation has one, so each side of a crossing is a set: the verification joins the two on it).
 public export
 record NextRelation where
   constructor MkNextRelation
@@ -362,13 +416,19 @@ nextStoredOf cb os c = case findFirst (\e => enumSpelled e == c.type) (codebookE
   Found e => NextEnum e
   Missing => NextBase (textName (lookupOr c.type (domainBase os c.type)))
 
+-- Every pair's two columns found, or Missing.
+allFound : List (Lookup CatalogName, Lookup CatalogName) -> Lookup (List (CatalogName, CatalogName))
+allFound [] = Found []
+allFound ((Found a, Found b) :: rest) = mapLookup ((a, b) ::) (allFound rest)
+allFound _ = Missing
+
 keyIn : QualCatalog -> List (QualCatalog, NonEmpty CatalogName) -> Lookup (NonEmpty CatalogName)
 keyIn q ks = case findFirst (\(t, _) => t == q) ks of
   Found (_, k) => Found k
   Missing => Missing
 
 ||| The snapshot's base relations that are tables, each found by its table (so a base relation is carried only through
-||| the table the snapshot installs for it), with the content-named stored tables (stored derived relations) apart.
+||| the table the snapshot installs for it), with stored derived tables apart.
 nextRelationsOf : Snapshot -> List (QualCatalog, NonEmpty CatalogName) -> List NextRelation
 nextRelationsOf s keys = concatMap one (snapshotObjects s)
   where
@@ -381,21 +441,27 @@ nextRelationsOf s keys = concatMap one (snapshotObjects s)
       -- Its key is the checked installation's (CarryFacts.keys): every base relation's table has one, so the
       -- relations it keeps are exactly the base relations' tables.
       if Prelude.any (\(l', r', b) => b && l'.text == l && r'.text == r) bases
-        then (case keyIn q keys of
-                Found k => case textUserName r of
-                  Found u => [MkNextRelation (MkQualName (MkSchemaName l) u) q cols k]
-                  Missing => []
-                Missing => [])
+        then (case (keyIn q keys, textUserName r) of
+                (Found k, Found u) => [MkNextRelation (MkQualName (MkSchemaName l) u) q cols k]
+                _ => [])
         else []
     one _ = []
 
-||| The stored derived relations' tables (content-named `d_…` of the internals schema): the crossing does not fill them.
-storedDerived : Snapshot -> List QualCatalog
-storedDerived s = concatMap one (snapshotObjects s)
+||| The snapshot's stored derived relations that are filled tables, each with its primary key from CarryFacts.keys.
+storedDerivedOf : Snapshot -> List (QualCatalog, NonEmpty CatalogName) -> List NextRelation
+storedDerivedOf s keys = concatMap one (snapshotObjects s)
   where
-    one : StoredObject -> List QualCatalog
-    one (MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ ContentNamed _) =
-      if isPrefixOf (contentPrefix StoredTable ++ "_") (catalogText q.name) then [q] else []
+    rels : List (Name, Name, Bool)
+    rels = relationsOf (snapshotDesc s)
+    one : StoredObject -> List NextRelation
+    one (MkStoredObject (TypeRelKey q) KTable _ _ _ (TableParts _ cols _ _ (TableFilled _)) _ AuthorNamed _) =
+      let l = catalogText q.schema
+          r = catalogText q.name in
+      if Prelude.any (\(l', r', b) => not b && l'.text == l && r'.text == r) rels
+        then (case (keyIn q keys, textUserName r) of
+                (Found k, Found u) => [MkNextRelation (MkQualName (MkSchemaName l) u) q cols k]
+                _ => [])
+        else []
     one _ = []
 
 -- The moves ----------------------------------------------------------------------------------------------------------
@@ -405,19 +471,43 @@ public export
 data IsGenerated : StoredFill -> Type where
   ItIsGenerated : IsGenerated (FillGenerated e)
 
+||| How an owner's accumulated column is folded from its members: one each (a count), or the sum or greatest of a
+||| member column (its v1 column).
+public export
+data AccFold = FoldCount | FoldSum CatalogName | FoldMax CatalogName
+
+||| Which member rows an owner's accumulator folds: every row of the member relation (sequences and folds), or a
+||| hierarchy's non-root members (rows whose start column is above 0, excluding the root where start = parent = 0).
+public export
+data MemberScope = AllMembers | HierarchyMembers CatalogName
+
+||| An owner's accumulated column, as the crossing fills it: the family's monoid folded over the member's v1 rows the
+||| owner's key pairs with (each pair a member column and the owner column it lands on, both v1's), restricted by
+||| `scope`, the monoid's identity where it has none; the member's v1 table Missing where Next's member relation is
+||| declared newly empty (every owner then holds the identity). Read at the column's base type by the verification.
+public export
+record Accumulating where
+  constructor MkAccumulating
+  owner : QualCatalog
+  member : Lookup QualCatalog
+  on : List (CatalogName, CatalogName)
+  scope : MemberScope
+  fold : AccFold
+  identity : Integer
+  base : Name
+
 ||| How one Next column is filled from its v1 column, indexed by the Next column: copied at the same base type, recoded
-||| from v1's codes to Next's by each live handle (the list maps each v1 code to its Next code), or recomputed by Next's
-||| generation expression (and then held equal to v1's). A column the database clock fills has no move: it is refused.
+||| from v1's codes to Next's by each live handle (the list maps each v1 code to its Next code), recomputed by Next's
+||| generation expression (and then held equal to v1's), or accumulated from carried members. A column the database
+||| clock fills has no move: it is refused.
 public export
 data Move : StoredColumn -> Type where
   Copied : (from : V1Column) -> (0 supplied : c.fill = FillSupplied) -> Move c
   Recoded : (from : V1Column) -> (codes : List (Nat, Nat)) -> (0 supplied : c.fill = FillSupplied) -> Move c
   Recomputed : (from : V1Column) -> (0 generated : IsGenerated c.fill) -> Move c
-
-moveFrom : Move c -> V1Column
-moveFrom (Copied v _) = v
-moveFrom (Recoded v _ _) = v
-moveFrom (Recomputed v _) = v
+  ||| An accumulator no v1 column holds: folded from the carried members (the family's facts, from the checked
+  ||| installation), so the laws stating it hold at the crossing's commit.
+  Accumulated : (acc : Accumulating) -> (0 supplied : c.fill = FillSupplied) -> Move c
 
 ||| A carried relation: its Next relation, its one v1 source and a move for each of its columns, in the table's order.
 public export
@@ -456,32 +546,58 @@ record FoundSeed where
   keys : NonEmpty CatalogName
   members : List (QualCatalog, NonEmpty CatalogName)
 
+||| An owner's accumulated column as the checked installation states it, every name Next's: the owner's table and
+||| column, the member's table, the family's pairs (member column, owner column), its member scope, the fold and its
+||| identity.
+public export
+record Accumulation where
+  constructor MkAccumulation
+  owner : QualCatalog
+  column : CatalogName
+  member : QualCatalog
+  on : NonEmpty (CatalogName, CatalogName)
+  scope : MemberScope
+  fold : AccFold
+  identity : Integer
+
 ||| What the checked installation states that the snapshot's objects do not: the clocks' heads and the founding tables
-||| the carried rows bind, and each base relation's table with its key's columns.
+||| the carried rows bind, each relation's table with its key's columns, and every owner's accumulated column.
 public export
 record CarryFacts where
   constructor MkCarryFacts
   heads : List HeadSeed
   foundings : List FoundSeed
   keys : List (QualCatalog, NonEmpty CatalogName)
+  ||| Each owner's accumulated column (a sequence's count, a hierarchy's count, a fold's end), with its member's table,
+  ||| the pairs of its family (member column, owner column), its member scope and its monoid, all Next's.
+  accumulations : List Accumulation
 
-||| The carried tables' secondary indexes and every foreign key that holds or names one of them, as the snapshot
-||| installs them: the crossing drops them before its copy and makes them again after it, each from its own stored
-||| statements, so the rows land in tables that maintain nothing but their keys, each index is built once by one sort,
-||| and each foreign key is checked once by one validating pass; the catalogue it leaves is the install's.
+||| The carried tables' secondary indexes, every foreign key that holds or names one of them, and every filled table
+||| (stored derived relations and rank node tables, excluding watch_floor), in dependency order: the crossing drops
+||| indexes and foreign keys before its copy, makes them again after it, seeds clocks/foundings, then refills each
+||| filled table after every table it reads.
 public export
 record Rebuilt where
   constructor MkRebuilt
   indexes : List StoredObject
   foreignKeys : List StoredObject
+  ||| Every refilled table (stored derived relation or rank node table, excluding watch_floor), topologically ordered
+  ||| so each table runs after every table its fill reads.
+  fills : List StoredObject
 
-||| A drafted crossing: the carries (in any order: no foreign key stands during the copy), and the v1
-||| relations that must be empty (Next holds no relation for them), and the v1 logins the installation's logins replace.
+||| A drafted crossing: the carries (in any order: no foreign key stands during the copy), the newly-empty Next base
+||| relations, the explicitly paired stored derived verifications, the v1 relations that must be empty (Next holds no
+||| relation for them), the v1 logins the installation's logins replace, the clock/founding seeds, rebuilt objects, and
+||| every non-FK law over the carried and refilled tables.
 public export
 record Crossing where
   constructor MkCrossing
   layout : V1Layout
   carries : List Carry
+  ||| Next base relations explicitly declared newly empty (guarded empty in 01-cross.sql and verified empty in 02-verify.sql).
+  emptyTargets : List NextRelation
+  ||| Explicitly paired refilled stored derived tables verified equal to their v1 counterparts in 02-verify.sql.
+  derivedChecks : List Carry
   empty : List V1Relation
   ||| Each declared replacement: the v1 login, and the installation's login (held in its contract) that replaces it.
   logins : List Rename
@@ -489,6 +605,9 @@ record Crossing where
   heads : List HeadSeed
   foundings : List FoundSeed
   rebuilt : Rebuilt
+  ||| Every law no FOREIGN KEY checks (Lower.LawCheck) whose child or parent is a carried or refilled table: the copy
+  ||| wrote rows no program's probe saw, so the verification holds each law over them.
+  laws : List LawCheck
 
 -- Deciding -----------------------------------------------------------------------------------------------------------
 
@@ -562,34 +681,55 @@ moveOf rosters nr vr os cb c v with (c.fill) proof fill
           else Left [differs nr vr c v (textName (enumSpelled e))]
       _ => Left [differs nr vr c v (textName (enumSpelled e))]
 
--- The moves of every column, in the table's order.
-movesOf : List V1Roster -> NextRelation -> V1Relation -> List StoredObject -> Codebook -> (cs : List StoredColumn)
-       -> CrossDecided (All Move cs)
-movesOf _ _ _ _ _ [] = Right []
-movesOf rosters nr vr os cb (c :: cs) =
-  case (findFirst (\v => catalogText v.column == v1Spelled (catalogText c.name)) vr.columns) of
-    Missing => Left [cross vr.at (CrossColumnsDiffer nr.name [] [textName (v1Spelled (catalogText c.name))])]
-    Found v => case (moveOf rosters nr vr os cb c v, movesOf rosters nr vr os cb cs) of
-      (Right m, Right ms) => Right (m :: ms)
-      (Left a, Left b) => Left (a ++ b)
-      (Left a, Right _) => Left a
-      (Right _, Left b) => Left b
+-- A column no v1 column holds: an accumulator the family folds from its members, a supplied column, or none.
+accumulatedMove : (c : StoredColumn) -> Lookup Accumulating -> Lookup (Move c)
+accumulatedMove c Missing = Missing
+accumulatedMove c (Found a) with (c.fill) proof fill
+  _ | FillSupplied = Found (Accumulated a fill)
+  _ | _ = Missing
+
+-- The moves of every column, in the table's order: an accumulated column is folded from its members before looking up v1
+-- (consistent with columnsCheck excluding accumulated columns from `wanted`).
+movesOf : List V1Roster -> NextRelation -> V1Relation -> List StoredObject -> Codebook -> (StoredColumn -> Lookup Accumulating)
+       -> (cs : List StoredColumn) -> CrossDecided (All Move cs)
+movesOf _ _ _ _ _ _ [] = Right []
+movesOf rosters nr vr os cb acc (c :: cs) =
+  case accumulatedMove c (acc c) of
+    Found m => case movesOf rosters nr vr os cb acc cs of
+      Right ms => Right (m :: ms)
+      Left b => Left b
+    Missing => case findFirst (\v => catalogText v.column == v1Spelled (catalogText c.name)) vr.columns of
+      Missing => Left [cross vr.at (CrossColumnsDiffer nr.name [] [textName (v1Spelled (catalogText c.name))])]
+      Found v => case (moveOf rosters nr vr os cb c v, movesOf rosters nr vr os cb acc cs) of
+        (Right m, Right ms) => Right (m :: ms)
+        (Left a, Left b) => Left (a ++ b)
+        (Left a, Right _) => Left a
+        (Right _, Left b) => Left b
 
 ||| The columns check: v1's columns are exactly the Next attributes as v1 spells them.
-columnsCheck : NextRelation -> V1Relation -> CrossDecided ()
-columnsCheck nr vr =
-  let wanted = map (\c => v1Spelled (catalogText c.name)) (neToList nr.columns)
+plain : V1Generation -> Bool
+plain V1Plain = True
+plain V1Generated = False
+
+export
+columnsCheck : NextRelation -> V1Relation -> (StoredColumn -> Lookup Accumulating) -> CrossDecided ()
+columnsCheck nr vr acc =
+  -- an accumulator no v1 column holds is filled from its members (accumulatedMove), never asked of v1
+  let wanted = map (\c => v1Spelled (catalogText c.name)) (filter (\c => isMissing (acc c)) (neToList nr.columns))
       held = map (\v => catalogText v.column) vr.columns
-      v1Only = filter (\h => not (elem h wanted)) held
+      -- a v1 column Next does not declare refuses the crossing, but one v1's catalogue generates (its data the row's
+      -- other columns determine: C4's `__pred_…`, `__floor_…`, `__identifier_…`), which is neither carried nor compared
+      v1Only = map (\v => catalogText v.column) (filter (\v => plain v.generation && not (elem (catalogText v.column) wanted)) vr.columns)
       nextOnly = filter (\w => not (elem w held)) wanted in
   case (v1Only, nextOnly) of
     ([], []) => Right ()
     _ => Left [cross vr.at (CrossColumnsDiffer nr.name (map textName v1Only) (map textName nextOnly))]
 
-carryOf : List V1Roster -> List StoredObject -> Codebook -> NextRelation -> V1Relation -> CrossDecided Carry
-carryOf rosters os cb nr vr = case columnsCheck nr vr of
+carryOf : List V1Roster -> List StoredObject -> Codebook -> (StoredColumn -> Lookup Accumulating) -> NextRelation -> V1Relation
+       -> CrossDecided Carry
+carryOf rosters os cb acc nr vr = case columnsCheck nr vr acc of
   Left rs => Left rs
-  Right () => case movesOf rosters nr vr os cb (neToList nr.columns) of
+  Right () => case movesOf rosters nr vr os cb acc (neToList nr.columns) of
     Right ms => Right (MkCarry nr vr ms)
     Left rs => Left rs
 
@@ -609,22 +749,49 @@ ownClock : StampSource s r c clk key -> Bool
 ownClock (OwnClock _) = True
 ownClock (Reference _ _ _ _) = False
 
-||| Every clock's head seed and every write-once group's founding seed of the checked installation `root`, named as its
-||| lowering names them (Ddl.Objects), or the stamped relation whose table it cannot name (a refusal: its clock).
+||| Every clock's head seed, every write-once group's founding seed, every relation's key and every owner accumulator
+||| (sequences, hierarchies and folds) of the checked installation `root`, named as its lowering names them
+||| (Ddl.Objects), or the relation whose table it cannot name.
 export
 seedsOf : RootName -> (cs : CheckedSchema) -> CheckedStamps cs -> CrossDecided CarryFacts
-seedsOf root cs stamps = case (allOf (map head (clockHeads stamps)), allOf (map founding (writeOnceGroups cs))) of
-  (Right hs, Right fs) => Right (MkCarryFacts (concat hs) (concat fs) keys)
-  (Left a, Left b) => Left (a ++ b)
-  (Left a, _) => Left a
-  (_, Left b) => Left b
+seedsOf root cs stamps =
+  case (allOf (map head (clockHeads stamps)), allOf (map founding (writeOnceGroups cs)), allOf (map keyOf (declarations (envOf cs) KRelation)), allOf (map hierarchyAcc (checkedHierarchies cs))) of
+    (Right hs, Right fs, Right ks, Right hAccs) => Right (MkCarryFacts (concat hs) (concat fs) (concat ks) (seqAndFoldAccs ++ concat hAccs))
+    (a, b, k, c) => Left (either id (const []) a ++ either id (const []) b ++ either id (const []) k ++ either id (const []) c)
   where
-    keys : List (QualCatalog, NonEmpty CatalogName)
-    keys = concatMap (\r => case tableOf cs r of
-                               Found t => [(t, neMap (columnIn cs) (primaryKey cs r))]
-                               Missing => []) (declarations (envOf cs) KRelation)
     unnamed : Decl (envOf cs) KRelation -> Refusal
     unnamed r = let q = declName (envOf cs) r in cross [] (CrossNotCarried q (ClockFilled (textName q.name.userNameText)))
+    keyOf : Decl (envOf cs) KRelation -> CrossDecided (List (QualCatalog, NonEmpty CatalogName))
+    keyOf r = case tableOf cs r of
+      Found t => Right [(t, neMap (columnIn cs) (primaryKey cs r))]
+      Missing => Left [unnamed r]
+    familyOn : ResolvedInclusion cs -> NonEmpty (CatalogName, CatalogName)
+    familyOn i = neMap (\pr => (columnIn cs pr.childColumn, columnIn cs pr.parentColumn)) (nativePairs i)
+    owned : (o : Decl (envOf cs) KRelation) -> Decl (envOf cs) KRelation -> ResolvedInclusion cs -> Column cs o -> AccFold
+         -> Integer -> List Accumulation
+    owned o m inc col f z = case (tableOf cs o, tableOf cs m) of
+      (Found ot, Found mt) => [MkAccumulation ot (columnIn cs col) mt (familyOn inc) AllMembers f z]
+      _ => []
+    foldOf : CheckedFold cs -> AccFold
+    foldOf (MkCheckedFold _ _ _ MonoidCount _ _ _ _ _) = FoldCount
+    foldOf (MkCheckedFold _ _ _ MonoidSum _ _ (StepOf _ c) _ _) = FoldSum (columnIn cs c)
+    foldOf (MkCheckedFold _ _ _ MonoidMax _ _ (StepOf _ c) _ _) = FoldMax (columnIn cs c)
+    seqAndFoldAccs : List Accumulation
+    seqAndFoldAccs =
+      concatMap (\q => owned q.owner q.member q.inclusion q.count FoldCount 0) (checkedSequences cs)
+      ++ concatMap (\f => case findFirst (\q => nativePath q.inclusion == f.family) (checkedSequences cs) of
+                             Found q => owned f.owner f.member q.inclusion f.end (foldOf f) (identity f.admits)
+                             Missing => []) (checkedFolds cs)
+    -- A hierarchy's group ends with (parent, start), the unique pair whose child and parent columns differ; start > 0
+    -- picks non-root members so the root row (start = 0, parent = 0) never counts itself.
+    hierarchyAcc : CheckedHierarchy cs -> CrossDecided (List Accumulation)
+    hierarchyAcc q =
+      let startCol = findFirst (\pr => columnPos pr.childColumn /= columnPos pr.parentColumn) (neToList q.group) in
+      case (tableOf cs q.relation, startCol) of
+        (Found t, Found pr) =>
+          let pairs = neMap (\p => (columnIn cs p.childColumn, columnIn cs p.parentColumn)) q.group in
+          Right [MkAccumulation t (columnIn cs q.count) t pairs (HierarchyMembers (columnIn cs pr.parentColumn)) FoldCount 0]
+        _ => Left [unnamed q.relation]
     stampFrom : Stamped cs -> CrossDecided (List StampFrom)
     stampFrom st = if not (ownClock (stampSource st)) then Right [] else
       case tableOf cs (stampRelation st) of
@@ -649,16 +816,30 @@ seedsOf root cs stamps = case (allOf (map head (clockHeads stamps)), allOf (map 
                                          Missing => Left [unnamed r]) ms))
       _ => Right []
 
+-- Topological sort of filled tables by their snapshot dependencies (`o.deps`), so a stored derived table reading
+-- another stored derived table runs after it regardless of ObjKey alphabetical order.
+orderedFills : List StoredObject -> List StoredObject
+orderedFills fs =
+  let keys = map (.key) fs
+      edges = concatMap (\o => map (\d => (d, o.key)) (filter (\d => d /= o.key && elem d keys) o.deps)) fs in
+  case topoSort (graphFromEdges keys edges) of
+    Grizzle.Base.Collections.Ordered ks => concatMap (\k => filter (\o => o.key == k) fs) ks
+    Cyclic _ => fs
+
 ||| The crossing of the source into the installation the snapshot holds, or every refusal.
 export
-crossingOf : Snapshot -> CarryFacts -> SourceRead -> CrossDecided Crossing
-crossingOf s facts src = case src.format of
+crossingOf : Snapshot -> CarryFacts -> List LawCheck -> SourceRead -> CrossDecided Crossing
+crossingOf s facts laws src = case src.format of
   FormatUndeclared => Left [cross [AtKey "format"] CrossSourceUndeclared]
   FormatOf layout =>
-    case (namespaceConflicts schemas src ++ renameFaults ++ derivedFaults ++ twice ++ loginFaults, allOf (map carriedOf next)) of
-      ([], Right cs) => map (\o => MkCrossing layout o (filter mustBeEmpty src.relations) src.logins facts.heads facts.foundings (bulkOf o)) (Right (concat cs))
-      (rs, Left more) => Left (rs ++ more)
-      (rs, Right _) => Left rs
+    let staticFaults = namespaceConflicts schemas src ++ renameFaults ++ emptyNextFaults ++ twice ++ derivedPairTwice ++ loginFaults in
+    case (staticFaults, allOf (map carriedOf next), allOf (map derivedCheckOf src.derivedPairs)) of
+      ([], Right cs, Right dcs) =>
+        let carries = concat cs
+            rebuilt = bulkOf carries in
+        Right (MkCrossing layout carries (filter isDeclaredEmpty next) (concat dcs) (filter mustBeEmpty src.relations)
+                          src.logins facts.heads facts.foundings rebuilt (touching carries rebuilt.fills))
+      (rs, cRes, dRes) => Left (rs ++ either id (const []) cRes ++ either id (const []) dRes)
   where
     schemas : List CatalogName
     -- The database-wide extension schema is installed outside the per-root snapshot.
@@ -666,9 +847,26 @@ crossingOf s facts src = case src.format of
               mapMaybe (\o => case o.key of { SchemaKey n => Just n; _ => Nothing }) (snapshotObjects s)
     next : List NextRelation
     next = nextRelationsOf s facts.keys
+    storedDerived : List NextRelation
+    storedDerived = storedDerivedOf s facts.keys
+    physicalTables : List QualCatalog
+    physicalTables = mapMaybe (\o => case o of
+                                       MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _ => Just q
+                                       MkStoredObject (TypeRelKey q) KView _ _ _ _ _ _ _ => Just q
+                                       _ => Nothing) (snapshotObjects s)
+    watchFloorKey : ObjKey
+    watchFloorKey = TypeRelKey (catalogQual (spellIn (InternalsSchema (snapshotRoot s)) (Fixed WatchFloorTable)))
     onAny : List QualCatalog -> ObjKey -> Bool
     onAny ts (TypeRelKey q) = elem q ts
     onAny _ _ = False
+    fillTables : List StoredObject -> List QualCatalog
+    fillTables = mapMaybe (\o => case o.key of { TypeRelKey q => Just q; _ => Nothing })
+    touching : List Carry -> List StoredObject -> List LawCheck
+    touching cs fills =
+      let ts = map (\c => c.next.table) cs ++ fillTables fills in
+      filter (\l => (elem (catalogQual l.child) ts || elem (catalogQual l.parent) ts)
+                    && elem (catalogQual l.child) physicalTables
+                    && elem (catalogQual l.parent) physicalTables) laws
     bulkOf : List Carry -> Rebuilt
     bulkOf cs =
       let ts = map (\c => c.next.table) cs
@@ -677,8 +875,13 @@ crossingOf s facts src = case src.format of
           index _ = False
           foreignKey : StoredObject -> Bool
           foreignKey (MkStoredObject _ KForeignKey deps _ _ _ (OwnedBy _ owner) _ _) = onAny ts owner || any (onAny ts) deps
-          foreignKey _ = False in
+          foreignKey _ = False
+          -- Exclude watch_floor (populated once by 1_init with pg_current_xact_id(), reading no carried table).
+          filled : StoredObject -> Bool
+          filled (MkStoredObject k KTable _ _ _ (TableParts _ _ _ _ (TableFilled _)) _ _ _) = k /= watchFloorKey
+          filled _ = False in
       MkRebuilt (filter index (snapshotObjects s)) (filter foreignKey (snapshotObjects s))
+                (orderedFills (filter filled (snapshotObjects s)))
     relations : List (Name, Name, Bool)
     relations = relationsOf (snapshotDesc s)
     -- The Next relation a v1 relation of a layer lands on (its layer renamed); one of the internals lands on none.
@@ -690,17 +893,27 @@ crossingOf s facts src = case src.format of
     named n = (textName n.name.schema.schemaText, textName n.name.name.userNameText)
     sourcesOf : NextRelation -> List V1Relation
     sourcesOf n = filter (\v => target v == Found (named n)) src.relations
+    matchesEmpty : EmptyTarget -> NextRelation -> Bool
+    matchesEmpty e n = e.layer.text == n.name.schema.schemaText && e.relation.text == n.name.name.userNameText
+    isDeclaredEmpty : NextRelation -> Bool
+    isDeclaredEmpty n = any (\e => matchesEmpty e n) src.emptyNext
     renameFaults : List Refusal
     renameFaults =
       concatMap (\r => (if any (\l => r.from == l.name) src.layers then [] else [cross r.at (CrossRenameUnheld r.from)])
                        ++ (if elem r.to (layerNames (snapshotDesc s)) then [] else [cross r.at (CrossRenameUnheld r.to)]))
                 src.renames
-    derivedFaults : List Refusal
-    derivedFaults =
-      concatMap (\q => case textUserName (catalogText q.name) of
-                         Found u => [cross [] (CrossNotCarried (MkQualName (MkSchemaName (catalogText q.schema)) u) StoredDerived)]
-                         Missing => [])
-          (storedDerived s)
+    emptyNextFaults : List Refusal
+    emptyNextFaults = go [] src.emptyNext
+      where
+        go : List (Name, Name) -> List EmptyTarget -> List Refusal
+        go _ [] = []
+        go seen (e :: es) =
+          let key = (e.layer, e.relation)
+              label = textName (e.layer.text ++ "." ++ e.relation.text)
+              badEntry = elem key seen || case findFirst (matchesEmpty e) next of
+                           Missing => True
+                           Found n => not (null (sourcesOf n)) in
+          (if badEntry then [cross e.at (CrossEmptyUnheld label)] else []) ++ go (key :: seen) es
     -- A replacement login must belong to the contract that survives this crossing.
     contractLogins : List CatalogName
     contractLogins = map (.login) (forget (contractMembers (snapshotCurrent s)))
@@ -708,10 +921,62 @@ crossingOf s facts src = case src.format of
     loginFaults = concatMap (\g => if any (\l => catalogText l == g.to.text) contractLogins then [] else [cross g.at (CrossLoginUnheld g.to)]) src.logins
     twice : List Refusal
     twice = concatMap (\n => case sourcesOf n of { (_ :: v :: _) => [cross v.at (CrossSourceTwice n.name)]; _ => [] }) next
+    derivedPairTwice : List Refusal
+    derivedPairTwice = go [] src.derivedPairs
+      where
+        go : List QualCatalog -> List DerivedPair -> List Refusal
+        go _ [] = []
+        go seen (dp :: dps) =
+          let dup = if elem dp.next seen
+                      then case findFirst (\nr => nr.table == dp.next) storedDerived of
+                             Found nr => [cross dp.at (CrossSourceTwice nr.name)]
+                             Missing => [cross dp.at (CrossDerivedPairUnheld (textName (catalogText dp.next.schema ++ "." ++ catalogText dp.next.name)))]
+                      else [] in
+          dup ++ go (dp.next :: seen) dps
+    -- A v1 relation's column of a Next column, by v1's spelling of its name.
+    v1ColumnOf : V1Relation -> CatalogName -> Lookup CatalogName
+    v1ColumnOf v n = case findFirst (\c => catalogText c.column == v1Spelled (catalogText n)) v.columns of
+      Found c => Found c.column
+      Missing => Missing
+    -- An owner column's accumulation, read against the owner's and its member's v1 sources: Missing where the column is
+    -- no accumulator, or a pair's/scope's column has no v1 column, or the member has no v1 source and is not declared empty.
+    accumulating : NextRelation -> V1Relation -> StoredColumn -> Lookup Accumulating
+    accumulating n v c = case findFirst (\a => a.owner == n.table && a.column == c.name) facts.accumulations of
+      Missing => Missing
+      Found a =>
+        let memberRel = findFirst (\m => m.table == a.member) next
+            members = case memberRel of
+              Found mr => sourcesOf mr
+              Missing => []
+            base = nextBaseOf (nextStoredOf (snapshotCodebook s) (snapshotObjects s) c) in
+        case members of
+          [mv] =>
+            let pairs = map (\(mc, oc) => (v1ColumnOf mv mc, v1ColumnOf v oc)) (neToList a.on)
+                fold = case a.fold of { FoldCount => Found FoldCount; FoldSum x => mapLookup FoldSum (v1ColumnOf mv x); FoldMax x => mapLookup FoldMax (v1ColumnOf mv x) }
+                scope = case a.scope of { AllMembers => Found AllMembers; HierarchyMembers sc => mapLookup HierarchyMembers (v1ColumnOf mv sc) } in
+            case (allFound pairs, fold, scope) of
+              (Found ps, Found f, Found sc) => Found (MkAccumulating v.table (Found mv.table) ps sc f a.identity base)
+              _ => Missing
+          [] => case memberRel of
+            Found mr => if isDeclaredEmpty mr then Found (MkAccumulating v.table Missing [] AllMembers FoldCount a.identity base) else Missing
+            Missing => Missing
+          (_ :: _ :: _) => Missing
     carriedOf : NextRelation -> CrossDecided (List Carry)
     carriedOf n = case sourcesOf n of
-      [v] => map (\c => [c]) (carryOf src.rosters (snapshotObjects s) (snapshotCodebook s) n v)
-      _ => Right []
+      [v] => map (\c => [c]) (carryOf src.rosters (snapshotObjects s) (snapshotCodebook s) (accumulating n v) n v)
+      [] => if isDeclaredEmpty n then Right []
+            else Left [cross [AtKey "relations"] (CrossSourceMissing n.name)]
+      (_ :: _ :: _) => Right []
+    derivedCheckOf : DerivedPair -> CrossDecided (List Carry)
+    derivedCheckOf dp =
+      let v1Label = textName (catalogText dp.v1.schema ++ "." ++ catalogText dp.v1.name)
+          nextLabel = textName (catalogText dp.next.schema ++ "." ++ catalogText dp.next.name) in
+      case (findFirst (\v => v.table == dp.v1) src.relations, findFirst (\nr => nr.table == dp.next) storedDerived) of
+        (Found vr, Found nr) => map (\c => [c]) (carryOf src.rosters (snapshotObjects s) (snapshotCodebook s) (const Missing) nr vr)
+        (Missing, Found _) => Left [cross (dp.at ++ [AtKey "v1Table"]) (CrossDerivedPairUnheld v1Label)]
+        (Found _, Missing) => Left [cross (dp.at ++ [AtKey "nextTable"]) (CrossDerivedPairUnheld nextLabel)]
+        (Missing, Missing) => Left [cross (dp.at ++ [AtKey "v1Table"]) (CrossDerivedPairUnheld v1Label),
+                                    cross (dp.at ++ [AtKey "nextTable"]) (CrossDerivedPairUnheld nextLabel)]
     -- A v1 relation Next computes (a derived or imported relation of its description): its rows are Next's to derive.
     computed : V1Relation -> Bool
     computed v = case target v of
@@ -719,7 +984,11 @@ crossingOf s facts src = case src.format of
       Missing => any (\(_, r, b) => not b && r == v.relation) relations
     -- What is neither carried into a Next table nor computed by Next must hold no row.
     mustBeEmpty : V1Relation -> Bool
-    mustBeEmpty v = not (computed v) && not (any (\n => Found (named n) == target v) next)
+    -- A v1 stored derived relation (its internals) never: its rows are a function of v1's base rows, which are carried,
+    -- and Next derives what it declares from them; none of them is data the crossing could lose.
+    mustBeEmpty v = case v.placement of
+      InInternals => False
+      InLayer _ => not (computed v) && not (any (\n => Found (named n) == target v) next)
 
 -- The folder's statements --------------------------------------------------------------------------------------------
 
@@ -732,22 +1001,41 @@ recodeExpr v cs =
   if all (\(a, b) => a == b) cs then v1Col v ++ "::int2"
     else "(CASE " ++ v1Col v ++ "::int2 " ++ concatMap (\(a, b) => "WHEN " ++ show a ++ " THEN " ++ show b ++ " ") cs ++ "END)::int2"
 
+-- An accumulator's value for the v1 owner row the INSERT reads: the monoid over the member's v1 rows its key pairs
+-- with (restricted to start > 0 for hierarchies so a root row never counts itself), the identity over none.
+accumulatedExpr : Accumulating -> String
+accumulatedExpr a = case (a.member, a.on) of
+  (Found m, p :: ps) =>
+    let agg = case a.fold of { FoldCount => "pg_catalog.count(*)"; FoldSum c => "pg_catalog.sum(m." ++ sqlName c ++ ")"; FoldMax c => "pg_catalog.max(m." ++ sqlName c ++ ")" }
+        eq = \(mc, oc) => "m." ++ sqlName mc ++ " = " ++ sqlQual a.owner ++ "." ++ sqlName oc
+        scopePred = case a.scope of { AllMembers => []; HierarchyMembers sc => ["m." ++ sqlName sc ++ " > 0"] } in
+    "coalesce((SELECT " ++ agg ++ " FROM " ++ sqlQual m ++ " AS m WHERE " ++ joinBy " AND " (scopePred ++ map eq (p :: ps)) ++ "), " ++ show a.identity ++ ")"
+  _ => show a.identity
+
 -- Each move's INSERT column and the v1 expression it is filled by (a recomputed column is filled by Next).
 inserted : (cs : List StoredColumn) -> All Move cs -> List (CatalogName, String)
 inserted [] [] = []
 inserted (c :: cs) (Copied v _ :: ms) = (c.name, v1Col v ++ "::" ++ c.type) :: inserted cs ms
 inserted (c :: cs) (Recoded v codes _ :: ms) = (c.name, recodeExpr v codes ++ "::" ++ c.type) :: inserted cs ms
 inserted (c :: cs) (Recomputed _ _ :: ms) = inserted cs ms
+inserted (c :: cs) (Accumulated a _ :: ms) = (c.name, accumulatedExpr a ++ "::" ++ c.type) :: inserted cs ms
 
 -- Each move's compared pair: the Next column and the v1 column, each read at v1's type (a recoded one at Next's codes),
 -- so a value no cast carries back unchanged differs.
 compared : (cs : List StoredColumn) -> All Move cs -> List (String, String)
 compared [] [] = []
 compared (c :: cs) (Recoded v codes _ :: ms) = (sqlName c.name ++ "::int2", recodeExpr v codes) :: compared cs ms
-compared (c :: cs) (m :: ms) =
-  let v = moveFrom m
-      base = (v1BaseOf v.stored).text in
-  (sqlName c.name ++ "::" ++ base, v1Col v ++ "::" ++ base) :: compared cs ms
+compared (c :: cs) (Accumulated a _ :: ms) = (sqlName c.name ++ "::" ++ a.base.text, accumulatedExpr a ++ "::" ++ a.base.text) :: compared cs ms
+compared (c :: cs) (Copied v _ :: ms) = let base = (v1BaseOf v.stored).text in (sqlName c.name ++ "::" ++ base, v1Col v ++ "::" ++ base) :: compared cs ms
+compared (c :: cs) (Recomputed v _ :: ms) = let base = (v1BaseOf v.stored).text in (sqlName c.name ++ "::" ++ base, v1Col v ++ "::" ++ base) :: compared cs ms
+
+-- The v1 columns read by a carry's moves (an accumulated column reads none on this table).
+carriedV1Cols : {0 cs : List StoredColumn} -> All Move cs -> List CatalogName
+carriedV1Cols [] = []
+carriedV1Cols (Copied v _ :: ms) = v.column :: carriedV1Cols ms
+carriedV1Cols (Recoded v _ _ :: ms) = v.column :: carriedV1Cols ms
+carriedV1Cols (Recomputed v _ :: ms) = v.column :: carriedV1Cols ms
+carriedV1Cols (Accumulated _ _ :: ms) = carriedV1Cols ms
 
 commas : List String -> String
 commas = joinBy ", "
@@ -768,17 +1056,11 @@ guardEmpty v =
             ++ ") holds rows, and the Next installation holds no relation for them: migrate them at v1, or declare the relation in Next, first")
   ++ " END IF;"
 
-guardFresh : Carry -> String
-guardFresh c =
-  "  IF EXISTS (SELECT FROM " ++ sqlQual c.next.table ++ ") THEN "
-  ++ raise ("grizzle crossing: Next's " ++ c.next.name.schema.schemaText ++ "." ++ c.next.name.name.userNameText ++ " already holds rows: the crossing fills a fresh installation once")
-  ++ " END IF;"
-
--- Each side of a carried relation is a set (its key is Next's key, and a v1 row twice under it would have failed the
--- copy), so the two hold the same rows exactly when the FULL JOIN on the key leaves no row unmatched and every matched
--- pair agrees on every column, each read at v1's type: a lost, invented or changed row shows as an unmatched key or a
--- differing pair. The join reads each side once (merged along both key indexes, or hashed): no sort of the rows, and
--- no hash of its own. Only a relation that differs is read again, by EXCEPT ALL both ways, to name its rows.
+-- Next's side is a set (enforced by its primary key), so the two hold the exact same multiset iff they hold the same
+-- row count and the FULL JOIN on the key leaves no row unmatched and every matched pair agrees on every column, each
+-- read at v1's type: a lost, invented, duplicated or changed row shows as a count mismatch, an unmatched key or a
+-- differing pair. Only a relation that differs is read again, by EXCEPT ALL both ways, to name its rows. Alongside the
+-- row check, the live v1 table's catalogue is verified so every live column outside the carried set has attgenerated = 's'.
 verifyOf : Carry -> String
 verifyOf c =
   let ps = compared (neToList c.next.columns) c.moves
@@ -793,13 +1075,28 @@ verifyOf c =
       on = joinBy " AND " (map (\k => "n." ++ k ++ " = v." ++ k) keyed)
       row = \side => "(" ++ commas (map (\x => side ++ "." ++ x) cols) ++ ")"
       what = "grizzle crossing: Next's " ++ c.next.name.schema.schemaText ++ "." ++ c.next.name.name.userNameText ++ " does not hold exactly the rows of v1's "
-             ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text ++ " (" ++ sqlQual c.source.table ++ ")" in
-  "  IF EXISTS (SELECT FROM (" ++ nextSide ++ ") AS n(" ++ commas cols ++ ") FULL JOIN (" ++ v1Side ++ ") AS v(" ++ commas cols ++ ") ON "
-  ++ on ++ " WHERE n." ++ firstKey ++ " IS NULL OR v." ++ firstKey ++ " IS NULL OR " ++ row "n" ++ " IS DISTINCT FROM " ++ row "v" ++ ") THEN "
-  ++ "SELECT pg_catalog.string_agg(d, E'\\n') INTO differs FROM (SELECT 'only in Next: ' || r::text FROM ((" ++ nextSide ++ ") EXCEPT ALL (" ++ v1Side
-  ++ ")) AS r UNION ALL SELECT 'only in v1: ' || r::text FROM ((" ++ v1Side ++ ") EXCEPT ALL (" ++ nextSide ++ ")) AS r LIMIT 20) AS ds(d); "
-  ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = " ++ sqlLiteral (what ++ ", first differing rows:") ++ " || E'\\n' || differs;"
-  ++ " END IF;"
+             ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text ++ " (" ++ sqlQual c.source.table ++ ")"
+      rowCheck =
+        "  IF (SELECT pg_catalog.count(*) FROM " ++ sqlQual c.next.table ++ ") <> (SELECT pg_catalog.count(*) FROM " ++ sqlQual c.source.table ++ ")"
+        ++ " OR EXISTS (SELECT FROM (" ++ nextSide ++ ") AS n(" ++ commas cols ++ ") FULL JOIN (" ++ v1Side ++ ") AS v(" ++ commas cols ++ ") ON "
+        ++ on ++ " WHERE n." ++ firstKey ++ " IS NULL OR v." ++ firstKey ++ " IS NULL OR " ++ row "n" ++ " IS DISTINCT FROM " ++ row "v" ++ ") THEN "
+        ++ "SELECT pg_catalog.string_agg(d, E'\\n') INTO differs FROM (SELECT 'only in Next: ' || r::text FROM ((" ++ nextSide ++ ") EXCEPT ALL (" ++ v1Side
+        ++ ")) AS r UNION ALL SELECT 'only in v1: ' || r::text FROM ((" ++ v1Side ++ ") EXCEPT ALL (" ++ nextSide ++ ")) AS r LIMIT 20) AS ds(d); "
+        ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = " ++ sqlLiteral (what ++ ", first differing rows:") ++ " || E'\\n' || differs;"
+        ++ " END IF;"
+      keptArr = "ARRAY[" ++ commas (map (sqlLiteral . catalogText) (carriedV1Cols c.moves)) ++ "]::text[]"
+      undeclared = "FROM pg_catalog.pg_attribute a WHERE a.attrelid = " ++ sqlLiteral (sqlQual c.source.table)
+                   ++ "::pg_catalog.regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attname::text <> ALL ("
+                   ++ keptArr ++ ") AND a.attgenerated <> 's'"
+      attrCheck =
+        "  IF EXISTS (SELECT " ++ undeclared ++ ") THEN "
+        ++ "SELECT pg_catalog.string_agg(a.attname || ' (attgenerated=' || pg_catalog.quote_literal(a.attgenerated::text) || ')', ', ' ORDER BY a.attnum) INTO differs "
+        ++ undeclared ++ "; "
+        ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = "
+        ++ sqlLiteral ("grizzle crossing: v1's " ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text
+                       ++ " (" ++ sqlQual c.source.table ++ ") holds undeclared non-generated columns: ")
+        ++ " || differs; END IF;" in
+  rowCheck ++ "\n" ++ attrCheck
 
 -- What a block declares: nothing, or the verification's one variable (a differing relation's first rows, for its refusal).
 data Declares = DeclaresNothing | DeclaresDiffers
@@ -814,8 +1111,8 @@ layoutName C4 = textName "C4, grizzle 644629db"
 
 -- The v1 logins the installation's logins replace: none may WRITE a moved v1 table any more, so Next's writers are the
 -- one writer from the commit on. A login writes a table through a write privilege (INSERT, UPDATE, DELETE, TRUNCATE)
--- of its own, of a role it is a member of (inherited or by SET ROLE: pg_has_role MEMBER), or of PUBLIC, or by EXECUTE
--- on a VOLATILE SECURITY DEFINER function, not a trigger's, whose owner may write one (PostgreSQL refuses a write in a
+-- of any role it can act as (its own, an inherited one's, one it can SET ROLE to, transitively, or PUBLIC's), or by
+-- EXECUTE, as any of those, on a VOLATILE SECURITY DEFINER function, not a trigger's, whose owner may write one (PostgreSQL refuses a write in a
 -- function that is not volatile, and a trigger function is never called), but the session functions the v1 format
 -- itself grants every login, in a schema of v1's owner (sessionFunctions: none of them writes a carried table). While one can, the crossing is refused
 -- with the REVOKE statements v1's owner runs to end ALL of that login's reach, read from the catalogue: each membership
@@ -825,31 +1122,42 @@ layoutName C4 = textName "C4, grizzle 644629db"
 
 ||| The v1 format's own session functions a reading login executes (its internals schema's): each sets its session's
 ||| claims, checks its snapshot, refuses, or takes its borrow's advisory locks, and none writes a table the crossing
-||| carries (each format's seal_session writes only its sessions table).
+||| carries (each format's seal_session writes only its sessions table). C4 keeps T1's, renamed by its 3_crossing.
 sessionFunctions : V1Layout -> List Name
 sessionFunctions T1 = map textName ["__claims", "__enter_claims", "__seal_session", "__snapshot_guard", "__refuse", "__borrow", "__borrow_escalating", "__borrow_counts"]
-sessionFunctions C4 = map textName ["claims", "enter_claims", "seal_session", "snapshot_guard"]
+sessionFunctions C4 = map textName ["claims", "enter_claims", "seal_session", "snapshot_guard", "refuse", "borrow", "borrow_escalating", "borrow_counts"]
 accessEnded : Crossing -> Rename -> String
 accessEnded x g =
   let l = sqlLiteral g.from.text
       self = "(SELECT oid FROM pg_catalog.pg_roles WHERE rolname = " ++ l ++ ")"
-      dml = "'SELECT, INSERT, UPDATE, DELETE, TRUNCATE'"
-      writes = "'INSERT, UPDATE, DELETE, TRUNCATE'"
+      -- A privilege on the moved table held as `who`: a row privilege granted on the table or on any of its columns
+      -- (has_any_column_privilege: a column-only INSERT or UPDATE writes), or one only a table holds (DELETE, TRUNCATE).
+      reachHeld = \who => "(pg_catalog.has_any_column_privilege(" ++ who ++ ", moved.tbl, 'SELECT, INSERT, UPDATE') OR pg_catalog.has_table_privilege(" ++ who ++ ", moved.tbl, 'DELETE, TRUNCATE'))"
+      writeHeld = \who => "(pg_catalog.has_any_column_privilege(" ++ who ++ ", moved.tbl, 'INSERT, UPDATE') OR pg_catalog.has_table_privilege(" ++ who ++ ", moved.tbl, 'DELETE, TRUNCATE'))"
       moved = "(VALUES " ++ commas (map (\c => "(" ++ sqlLiteral (sqlQual c.source.table) ++ "::pg_catalog.regclass)") x.carries)
               ++ ") AS moved(tbl)"
-      holdsBy = \priv, who => "EXISTS (SELECT FROM pg_catalog.pg_roles r WHERE pg_catalog.pg_has_role(" ++ who ++ ", r.oid, 'MEMBER') AND pg_catalog.has_table_privilege(r.oid, moved.tbl, " ++ priv ++ "))"
-      holds = holdsBy dml
+      -- The one set of roles a role can act as: those whose privileges it holds (pg_has_role USAGE, through INHERIT
+      -- memberships) and those it can SET ROLE to (SET, through set_option memberships, transitively), itself among
+      -- them. v1's logins are NOINHERIT and reach their groups by SET ROLE alone, so a check of the login's own
+      -- privileges would see none of what it can do; every check below reads this set, and PUBLIC's grants with it
+      -- (has_*_privilege counts PUBLIC for every role).
+      actsAs = \who => "SELECT r.oid FROM pg_catalog.pg_roles r WHERE pg_catalog.pg_has_role(" ++ who ++ ", r.oid, 'USAGE') OR pg_catalog.pg_has_role(" ++ who ++ ", r.oid, 'SET')"
       sessions = "ARRAY[" ++ commas (map (\n => sqlLiteral n.text) (sessionFunctions x.layout)) ++ "]::text[]"
-      definers = "SELECT FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace ns ON ns.oid = p.pronamespace CROSS JOIN " ++ moved
-                 ++ " WHERE p.prosecdef AND p.provolatile = 'v' AND p.prorettype <> 'pg_catalog.trigger'::pg_catalog.regtype AND NOT (p.proname = ANY (" ++ sessions ++ ") AND ns.nspowner = (SELECT relowner FROM pg_catalog.pg_class WHERE oid = moved.tbl))"
-                 ++ " AND pg_catalog.has_function_privilege(" ++ self ++ ", p.oid, 'EXECUTE') AND pg_catalog.has_table_privilege(p.proowner, moved.tbl, " ++ writes ++ ")"
+      -- what a role acting as `a.oid` can do to the moved table: the table privilege `priv`, or EXECUTE on a volatile
+      -- definer function (no trigger's) whose owner may write it, but the format's session functions
+      can = \held => "(" ++ held ++ " OR EXISTS (SELECT FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace ns ON ns.oid = p.pronamespace"
+                     ++ " WHERE p.prosecdef AND p.provolatile = 'v' AND p.prorettype <> 'pg_catalog.trigger'::pg_catalog.regtype AND NOT (p.proname = ANY (" ++ sessions ++ ") AND ns.nspowner = (SELECT relowner FROM pg_catalog.pg_class WHERE oid = moved.tbl))"
+                     ++ " AND pg_catalog.has_function_privilege(a.oid, p.oid, 'EXECUTE') AND " ++ writeHeld "p.proowner" ++ "))"
+      actsTo = \held, who => "EXISTS (SELECT FROM (" ++ actsAs who ++ ") AS a(oid) WHERE " ++ can held ++ ")"
       memberships = "SELECT pg_catalog.format('REVOKE %I FROM %I;', g.rolname, " ++ l ++ ") FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles g ON g.oid = m.roleid CROSS JOIN " ++ moved
-                    ++ " WHERE m.member = " ++ self ++ " AND " ++ holds "g.oid"
+                    ++ " WHERE m.member = " ++ self ++ " AND " ++ actsTo (reachHeld "a.oid") "g.oid"
       direct = "SELECT pg_catalog.format('REVOKE ALL ON TABLE %s FROM %I;', moved.tbl, " ++ l ++ ") FROM " ++ moved
-               ++ " CROSS JOIN LATERAL pg_catalog.aclexplode(coalesce((SELECT relacl FROM pg_catalog.pg_class WHERE oid = moved.tbl), pg_catalog.acldefault('r', (SELECT relowner FROM pg_catalog.pg_class WHERE oid = moved.tbl)))) AS a WHERE a.grantee = " ++ self
+               ++ " WHERE EXISTS (SELECT FROM pg_catalog.aclexplode(coalesce((SELECT relacl FROM pg_catalog.pg_class WHERE oid = moved.tbl), pg_catalog.acldefault('r', (SELECT relowner FROM pg_catalog.pg_class WHERE oid = moved.tbl)))) AS a WHERE a.grantee = " ++ self ++ ")"
+               -- a column's own grant (revoking the table's privilege revokes the columns' too)
+               ++ " OR EXISTS (SELECT FROM pg_catalog.pg_attribute att CROSS JOIN LATERAL pg_catalog.aclexplode(att.attacl) AS a WHERE att.attrelid = moved.tbl AND att.attacl IS NOT NULL AND a.grantee = " ++ self ++ ")"
       toPublic = "SELECT pg_catalog.format('REVOKE ALL ON TABLE %s FROM PUBLIC;', moved.tbl) FROM " ++ moved
-               ++ " WHERE pg_catalog.has_table_privilege('public', moved.tbl, " ++ dml ++ ")"
-      writing = "SELECT FROM " ++ moved ++ " WHERE " ++ holdsBy writes l ++ " OR pg_catalog.has_table_privilege('public', moved.tbl, " ++ writes ++ ") UNION ALL " ++ definers
+               ++ " WHERE " ++ reachHeld "'public'"
+      writing = "SELECT FROM " ++ moved ++ " WHERE " ++ actsTo (writeHeld "a.oid") l
       what = "the v1 login " ++ g.from.text ++ ", which " ++ g.to.text ++ " replaces" in
   "  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = " ++ l ++ ") THEN "
   ++ raise ("grizzle crossing: no role is named " ++ g.from.text ++ ", the v1 login " ++ g.to.text ++ " is declared to replace") ++ " END IF;\n"
@@ -913,12 +1221,42 @@ crossingFiles : Crossing -> List (String, String)
 crossingFiles x =
   let header = "-- grizzle crossing of a v1 installation (" ++ (layoutName x.layout).text ++ ") into Next."
       ended = \t => t ++ ";"
-      crossing = [header] ++ block DeclaresNothing (map guardEmpty x.empty ++ map guardFresh x.carries)
+      guardDest = \q, label => "  IF EXISTS (SELECT FROM " ++ sqlQual q ++ ") THEN "
+                               ++ raise ("grizzle crossing: Next's " ++ label ++ " already holds rows: the crossing fills a fresh installation once")
+                               ++ " END IF;"
+      fillGuards = concatMap (\o => case o.key of
+                                      TypeRelKey q => [guardDest q (catalogText q.schema ++ "." ++ catalogText q.name)]
+                                      _ => []) x.rebuilt.fills
+      crossing = [header] ++ block DeclaresNothing
+                   (map guardEmpty x.empty
+                    ++ map (\c => guardDest c.next.table (c.next.name.schema.schemaText ++ "." ++ c.next.name.name.userNameText)) x.carries
+                    ++ map (\n => guardDest n.table (n.name.schema.schemaText ++ "." ++ n.name.name.userNameText)) x.emptyTargets
+                    ++ fillGuards
+                    ++ map (\h => guardDest h.head (sqlQual h.head)) x.heads
+                    ++ map (\fs => guardDest fs.table (sqlQual fs.table)) x.foundings)
                  ++ map (ended . (.drop)) x.rebuilt.foreignKeys
                  ++ map (ended . (.drop)) x.rebuilt.indexes
                  ++ concatMap insertOf x.carries
                  ++ concatMap (\o => map ended (neToList o.statements)) x.rebuilt.indexes
                  ++ concatMap (\o => map ended (neToList o.statements)) x.rebuilt.foreignKeys
                  ++ seeds x
-      verify = [header] ++ block DeclaresDiffers (map verifyOf x.carries ++ map guardEmpty x.empty ++ concatMap headHeld x.heads) ++ loginsEnded x in
+                 -- each stored derived relation (and rank node table) refilled from the carried rows in dependency
+                 -- order inside this transaction's snapshot
+                 ++ concatMap (\o => case o of
+                                       MkStoredObject _ KTable _ _ _ (TableParts _ _ _ _ (TableFilled f)) _ _ _ => [ended f]
+                                       _ => []) x.rebuilt.fills
+      -- each law no foreign key checks, over the carried and refilled rows: refused by its name, its first breaking rows named
+      lawHeld = \l => "  IF (" ++ render l.exists ++ ") THEN SELECT pg_catalog.string_agg(r::text, E'\\n') INTO differs FROM ("
+                      ++ render l.violations ++ " LIMIT 20) AS r; RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = "
+                      ++ sqlLiteral ("grizzle crossing: the carried rows break the law " ++ printIdent l.name ++ " (" ++ printQual l.child
+                                     ++ " in " ++ printQual l.parent ++ "), first breaking rows:")
+                      ++ " || E'\\n' || differs; END IF;"
+      verify = [header] ++ block DeclaresDiffers
+                 (map verifyOf x.carries
+                  ++ map verifyOf x.derivedChecks
+                  ++ map (\n => guardDest n.table (n.name.schema.schemaText ++ "." ++ n.name.name.userNameText)) x.emptyTargets
+                  ++ map lawHeld x.laws
+                  ++ map guardEmpty x.empty
+                  ++ concatMap headHeld x.heads)
+               ++ loginsEnded x in
   [("01-cross.sql", unlines crossing), ("02-verify.sql", unlines verify)]

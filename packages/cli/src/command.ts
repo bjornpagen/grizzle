@@ -44,6 +44,13 @@ export type Command =
 			readonly from: string
 			readonly renames: ReadonlyArray<{ readonly from: string; readonly to: string }>
 			readonly logins: ReadonlyArray<{ readonly from: string; readonly to: string }>
+			readonly emptyNext: ReadonlyArray<{ readonly layer: string; readonly relation: string }>
+			readonly derivedPairs: ReadonlyArray<{
+				readonly nextSchema: string
+				readonly nextTable: string
+				readonly v1Schema: string
+				readonly v1Table: string
+			}>
 	  }
 
 /** How long migrate waits for an installation's history lock: a positive whole number of seconds, in nanoseconds. */
@@ -80,14 +87,16 @@ export const usage = `Usage:
   grizzle plan <config> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]...
       whether applying the drafts keeps every object a running binding still uses: one line per
       installation, compatible or breaking with the objects it would break; exit 1 if any is breaking.
-  grizzle migrate cross <config> <key> --from <v1 migrations directory> [--rename <v1 layer>=<layer>]... [--replaces <v1 login>=<login>]...
+  grizzle migrate cross <config> <key> --from <v1 migrations directory> [--rename <v1 layer>=<layer>]... [--replaces <v1 login>=<login>]... [--empty <layer>.<relation>]... [--verify-derived <v1 schema>.<v1 table>=<next schema>.<next table>]...
       draft the crossing of the v1 installation <directory> holds (its snapshot.json, and its tables in the
       database PostgreSQL's environment names) into the installed installation <key>, as
       migrations/<key>/<n>_crossing/: grizzle migrate then carries every row in one transaction, or refuses
       whatever it cannot carry. A rename maps a v1 layer to the installation's layer of another name. Each
-      --replaces names the v1 login role a login role of the installation replaces: the crossing is refused
-      while that v1 login can still write a carried table, as any role it can act as (inherited, or SET ROLE
-      to), printing the REVOKE statements to run at v1, which end all of its reach; a login that only reads
+      --empty declares a Next base relation that has no v1 source and stays empty by design. Each
+      --verify-derived pairs a v1 stored table with a Next stored derived table to verify row-for-row after
+      refill. Each --replaces names the v1 login role a login role of the installation replaces: the crossing is
+      refused while that v1 login can still write a carried table, as any role it can act as (inherited, or SET
+      ROLE to), printing the REVOKE statements to run at v1, which end all of its reach; a login that only reads
       keeps reading v1.
   grizzle migrate <config> --lock-wait <seconds>
       apply each installation's committed folders, in order, to the database PostgreSQL's environment
@@ -378,10 +387,10 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 	}
 }
 
-/** `migrate cross`'s arguments after the configuration: the installation's key, `--from <dir>`, then renames and replaced logins. */
+/** `migrate cross`'s arguments after the configuration: the installation's key, `--from <dir>`, then renames, replaced logins, empty targets and derived pairs. */
 const readCross = (config: string, args: ReadonlyArray<string>): Parsed => {
 	const refused = malformed(
-		"grizzle migrate cross takes its configuration file, the installation's key, --from <v1 migrations directory>, and any --rename <v1 layer>=<layer> and --replaces <v1 login>=<login>"
+		"grizzle migrate cross takes its configuration file, the installation's key, --from <v1 migrations directory>, and any --rename <v1 layer>=<layer>, --replaces <v1 login>=<login>, --empty <layer>.<relation> and --verify-derived <v1 schema>.<v1 table>=<next schema>.<next table>"
 	)
 	const [root, flag, from, ...rest] = args
 	if (
@@ -395,22 +404,64 @@ const readCross = (config: string, args: ReadonlyArray<string>): Parsed => {
 	}
 	const renames: Array<{ readonly from: string; readonly to: string }> = []
 	const logins: Array<{ readonly from: string; readonly to: string }> = []
+	const emptyNext: Array<{ readonly layer: string; readonly relation: string }> = []
+	const derivedPairs: Array<{
+		readonly nextSchema: string
+		readonly nextTable: string
+		readonly v1Schema: string
+		readonly v1Table: string
+	}> = []
+	const dotPair = (text: string): Split => {
+		const parts = splitAt(text, ".")
+		return parts.kind === "split" &&
+			parts.left !== "" &&
+			parts.right !== "" &&
+			!Str.includes(".")(parts.right)
+			? parts
+			: { kind: "whole" }
+	}
 	for (let i = 0; i < rest.length; i += 2) {
 		const named = rest[i]
 		const value = rest[i + 1]
-		const split = value === undefined ? undefined : splitAt(value, "=")
-		if (
-			(named !== "--rename" && named !== "--replaces") ||
-			split === undefined ||
-			split.kind === "whole" ||
-			split.left === "" ||
-			split.right === ""
-		) {
+		if (value === undefined) {
 			return refused
 		}
-		;(named === "--rename" ? renames : logins).push({ from: split.left, to: split.right })
+		if (named === "--empty") {
+			const parts = dotPair(value)
+			if (parts.kind === "whole") {
+				return refused
+			}
+			emptyNext.push({ layer: parts.left, relation: parts.right })
+			continue
+		}
+		const split = splitAt(value, "=")
+		if (split.kind === "whole" || split.left === "" || split.right === "") {
+			return refused
+		}
+		if (named === "--rename") {
+			renames.push({ from: split.left, to: split.right })
+		} else if (named === "--replaces") {
+			logins.push({ from: split.left, to: split.right })
+		} else if (named === "--verify-derived") {
+			const v1 = dotPair(split.left)
+			const next = dotPair(split.right)
+			if (v1.kind === "whole" || next.kind === "whole") {
+				return refused
+			}
+			derivedPairs.push({
+				v1Schema: v1.left,
+				v1Table: v1.right,
+				nextSchema: next.left,
+				nextTable: next.right
+			})
+		} else {
+			return refused
+		}
 	}
-	return { kind: "command", command: { kind: "migrateCross", config, root, from, renames, logins } }
+	return {
+		kind: "command",
+		command: { kind: "migrateCross", config, root, from, renames, logins, emptyNext, derivedPairs }
+	}
 }
 
 /**

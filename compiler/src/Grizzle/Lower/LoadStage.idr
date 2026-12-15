@@ -214,12 +214,13 @@ stageTable root t stageKeyName staged =
     natsFrom _ Z = []
     natsFrom k (S n) = k :: natsFrom (S k) n
 
--- The write function's argument for one attribute of a staged input: its column's values over this transaction's
--- surviving rows, distinct as tuples, in one order shared by every attribute of the input (the heading's cells), so
--- the arrays are one row each: ARRAY(SELECT s.c FROM (SELECT DISTINCT <cells> FROM st AS g
--- WHERE g.__xact = pg_current_xact_id()) AS s ORDER BY s.c_1, …), never NULL (an empty stage, the empty array).
-argsOfInput : InputStage r -> List (SqlExpr 0 NotNull)
-argsOfInput inp =
+-- The write function's argument for a staged input under ROW-ABI: one array of its composite row type `rowTy`, over
+-- this transaction's surviving rows, distinct as tuples, in one deterministic order:
+--   ARRAY(SELECT ROW(s.c_0, ...)::rowTy FROM (SELECT DISTINCT <cells> FROM st AS g
+--         WHERE g.__xact = pg_current_xact_id()) AS s ORDER BY s.c_0, ...),
+-- never NULL (an empty stage gives an empty `rowTy[]`).
+argsOfInput : QualIdent -> InputStage r -> Outcome (List (SqlExpr 0 NotNull))
+argsOfInput rowTy inp =
   let g = spell (LowerAlias 41)
       s = spell (LowerAlias 42)
       cells = map (\sc => cellOf (sc.attr g)) inp.staged
@@ -228,8 +229,11 @@ argsOfInput inp =
       inner = MkSelectStmt [] (BodySingle (MkSelectCore SelectDistinctAll (items cells labels) [FromTable inp.tableRef g]
                 (WhereExpr (Holds xact ::: [])) [] NoHaving)) [] NoLimit NoOffset
       order = map (\l => MkOrderItem (ECol s l) SortAsc) labels in
-  map (\l => EArraySubquery (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol s l) DerivedLabel ::: [])
-                [FromSubquery NonLateral inner s] NoWhere [] NoHaving)) order NoLimit NoOffset)) labels
+  case map (ECol s) labels of
+    [] => ice (WasEmpty (EmptyOf MAttribute) WholeInstallation)
+    (c :: cs) => Done [EArraySubquery (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll
+                   (SelectExpr (ECast (ERow (c ::: cs)) (TyNamed rowTy)) DerivedLabel ::: [])
+                   [FromSubquery NonLateral inner s] NoWhere [] NoHaving)) order NoLimit NoOffset)]
   where
     cellOf : StagedAttr -> SqlExpr 0 NotNull
     cellOf (StagedBuiltin x) = x
@@ -243,15 +247,15 @@ argsOfInput inp =
     items _ _ = SelectExpr (ELit (LitBool True)) DerivedLabel ::: []
 
 -- Each scalar parameter of a write, by its name, with its function parameter's name (`p_k`, k its place among the
--- write's statement parameters: a scalar parameter one, a relation parameter one a field, Plan.Catalogue's order, so it
--- is the write function's own parameter of that name) and its type.
+-- write's statement parameters under ROW-ABI: a scalar parameter one, a relation parameter one composite row array, so
+-- it is the write function's own parameter of that name) and its type.
 scalarParams : List (ParamSpec r) -> List (String, SqlIdent, ScalarTy r)
 scalarParams = go 0
   where
     go : Nat -> List (ParamSpec r) -> List (String, SqlIdent, ScalarTy r)
     go _ [] = []
     go k (ScalarParam n t :: ps) = (n, spell (ParamName (cast (S k))), t) :: go (S k) ps
-    go k (RowsParam _ h :: ps) = go (k + length h.attributes) ps
+    go k (RowsParam _ _ :: ps) = go (S k) ps
 
 -- A scalar parameter as a statement of the apply function reads it: `byName` its spelling.
 paramBy : (String -> Outcome (SqlExpr 0 NotNull)) -> ParamKey -> (k : ParamKind r) -> Outcome (ParamSql 0 k)
@@ -296,9 +300,10 @@ paramsStageOf render p scalars =
 ||| parameter stage the apply function fills with them. The write function's arguments are read in its parameter
 ||| order: a scalar parameter the apply function's own, a relation input's field its stage's column.
 export
-loadStagesOf : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> TypeObjects -> (overParams : Bool) -> WriteIR (rosterOf (envOf cs))
+loadStagesOf : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> (Heading (rosterOf (envOf cs)) -> QualIdent)
+            -> TypeObjects -> (overParams : Bool) -> WriteIR (rosterOf (envOf cs))
             -> Outcome (LoadStages (rosterOf (envOf cs)))
-loadStagesOf cs render objs overParams w =
+loadStagesOf cs render rowType objs overParams w =
   let scalars = scalarParams w.params in
   andThen (sumCells render.sqlNames cs) (\cells =>
   andThen (mapOutcome concat (gatherAll (inputOf cells) w.params)) (\inps => case inps of
@@ -334,8 +339,8 @@ loadStagesOf cs render objs overParams w =
     argsOfParam scalars _ (ScalarParam n _) = case findFirst (\(m, _, _) => m == n) scalars of
       Found (_, v, _) => Done [EVar v]
       Missing => ice (Missed (LookupMember MParameter WholeInstallation))
-    argsOfParam _ ins (RowsParam n _) = case findFirst (\x => x.param == n) ins of
-      Found x => Done (argsOfInput x)
+    argsOfParam _ ins (RowsParam n h) = case findFirst (\x => x.param == n) ins of
+      Found x => argsOfInput (rowType h) x
       Missing => ice (Missed (LookupMember MParameter WholeInstallation))
     -- a stage row under an alias: attribute i of row 0 its staged cell, a scalar parameter the apply function's own
     -- (by its name), the transaction time now(); a load's laws read no claim

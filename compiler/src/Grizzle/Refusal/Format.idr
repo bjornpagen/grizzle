@@ -516,6 +516,12 @@ crossDoc (CrossSchemaOverlap s) =
   "v1 and Next both use PostgreSQL schema " <+> named s <+> ". Choose a fresh Next schema and map the v1 layer to it before copying rows."
 crossDoc (CrossLoginUnheld l) =
   "the crossing names " <+> named l <+> " as a login that replaces a v1 login, and the installation's contract holds no login of that name"
+crossDoc (CrossSourceMissing r) =
+  "Next's base relation " <+> qual r <+> " has no v1 source: rename its v1 layer into place, or declare it empty with --empty"
+crossDoc (CrossEmptyUnheld r) =
+  "the crossing's --empty names " <+> named r <+> ", which is not an uncarried Next base relation"
+crossDoc (CrossDerivedPairUnheld t) =
+  "the crossing's --verify-derived names " <+> named t <+> ", which is not a v1 table and a Next stored derived table"
 
 ||| What a fold's step holds after its group, by its monoid.
 stepValueDoc : MonoidDesc -> Doc
