@@ -34,10 +34,12 @@ import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
 import Grizzle.Check.Installation
 import Grizzle.Check.Schema.Stamp
+import Grizzle.Lower.LawCheck
 import Grizzle.Check.Published
 import Grizzle.Check.Access
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
+import Grizzle.Logical.Sql
 import Grizzle.Emit.Admin
 import Grizzle.Emit.Dts
 import Grizzle.Emit.Js
@@ -785,9 +787,11 @@ crossed pg x = case readSnapshot x.snapshot of
       andThen (checkInstallation pg (Installed (snapshotCodebook s)) authorsOnly (unspanned (snapshotDesc s) (MkEmitMap []))) (\c =>
       let cs = installationSchema c in
       andThen (checkStamps cs) (\stamps =>
+      andThen (baseRender cs (sqlNamesOf (snapshotRoot s) (snapshotCodebook s))) (\render =>
+      andThen (lawChecks cs render) (\laws =>
       Done (case seedsOf (snapshotRoot s) cs stamps of
               Left rs => Left rs
-              Right seeds => crossingOf s seeds x.source)))
+              Right seeds => crossingOf s seeds laws x.source)))))
 
 ||| The answer to one request: each installation is checked once (Check.Installation.checkInstallation), then the
 ||| request's installations together (checkedAll: Check.Published.checkBundle, once every installation checks), and its

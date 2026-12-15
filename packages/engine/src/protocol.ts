@@ -931,7 +931,12 @@ export interface V1Relation {
 	readonly relation: string
 	readonly schema: string
 	readonly table: string
-	readonly columns: ReadonlyArray<{ readonly column: string; readonly stored: V1Stored }>
+	/** Each column, and whether the catalogue generates it (pg_attribute.attgenerated = 's'). */
+	readonly columns: ReadonlyArray<{
+		readonly column: string
+		readonly generation: "plain" | "generated"
+		readonly stored: V1Stored
+	}>
 }
 
 /** A v1 enumeration's roster: each code's handle, by code, live or retired. */
@@ -1059,7 +1064,7 @@ export const crossSourceText = (s: CrossSource): string =>
 	`{"format":${jsonString(s.format)},"layers":[${[...s.layers].map(([schema, name]) => `{"name":${jsonString(name)},"schema":${jsonString(schema)}}`).join(",")}],"logins":[${s.logins.map(renameText).join(",")}],"relations":[${s.relations
 		.map(
 			(r) =>
-				`{"columns":[${r.columns.map((c) => `{"column":${jsonString(c.column)},"stored":${storedText(c.stored)}}`).join(",")}],"relation":${jsonString(r.relation)},"schema":${jsonString(r.schema)},"table":${jsonString(r.table)}}`
+				`{"columns":[${r.columns.map((c) => `{"column":${jsonString(c.column)},"generation":${jsonString(c.generation)},"stored":${storedText(c.stored)}}`).join(",")}],"relation":${jsonString(r.relation)},"schema":${jsonString(r.schema)},"table":${jsonString(r.table)}}`
 		)
 		.join(",")}],"renames":[${s.renames.map(renameText).join(",")}],"rosters":[${s.rosters
 		.map(

@@ -1207,7 +1207,7 @@ data ResourceKind : Type where
 
 ||| Why a Next relation is not carried yet.
 public export
-data CrossGap = ClockFilled Name | StoredDerived
+data CrossGap = ClockFilled Name
 
 ||| What a v1 installation holds that the crossing into Next (Migrate.Crossing) cannot carry as it stands: each arm
 ||| names what to migrate first, at v1 or in the Next schema. The crossing never drops or rewrites a row instead.
