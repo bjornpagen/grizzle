@@ -814,7 +814,9 @@ race_refused() { # race_refused <what> <constraint> <detail>: Y was refused 2351
 # delete's leavers' probe locks the parent rows still at the values it removed and seeks their children by the child's
 # paired columns. Through served writes alone, in two sessions: a review racing its product's delete, in either order,
 # waits on the other's row lock and the later is refused 23514 under the law's name; two writers over the cycle's rows
-# in opposite key orders wait (never a deadlock) and both commit; no law is broken at the end.
+# in opposite key orders wait (never a deadlock) and both commit; no law is broken at the end. The row lock alone holds
+# each law: no write takes an advisory lock for one (the Review write, whose only lock would be reviewOfProduct's, takes
+# none), so dropping the Review probe's FOR KEY SHARE leaves an orphan (pg19-qti.test.ts's kill).
 g="$here/golden/mutable-cycle"
 if required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
@@ -823,6 +825,8 @@ if required "$g/shop.ddl.sql"; then
 	race_principal=("LOAD 'pg_plan_advice';" 'SET ROLE "l__Shop__till";' 'SET ROLE "r__Shop__clerk";' "SET grizzle_r.claims = '{}';")
 	cycle_prep() { grep "PREPARE $(jq -r ".$1[0]" "$g/shop.programs.json")[ (]" "$g/shop.statements.sql"; }
 	addProducts=$(cycle_prep addProducts); addReviews=$(cycle_prep addReviews); dropProducts=$(cycle_prep dropProducts)
+	grep "^CREATE FUNCTION \"__grizzle__Shop\".w__.*INSERT INTO \"Shop\".\"Review\"" "$g/shop.ddl.sql" | grep -q pg_advisory \
+		&& { echo "pg19-qti: the Review write takes an advisory lock, though its probe's row lock holds reviewOfProduct" >&2; exit 1; }
 	cycle_call() { # cycle_call <PREPARE line> <args>: one call to its commit, each nested statement's plan logged
 		local name
 		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
