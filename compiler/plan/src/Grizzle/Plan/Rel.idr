@@ -121,6 +121,10 @@ record PlanInputs {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) wher
   ||| The term's first region in its statement's walk (Analysis.Closure.decompose's, which the demands are numbered by): a
   ||| let's body's regions follow its bound's.
   regionBase : Nat
+  ||| The closed inner sides of the term's binding's existence tests (each reading no row of the binding: planned as its
+  ||| own statement where it is a subterm, planRel's closedSides), by its test's inner region (tested's numbering, the
+  ||| binding's region 0): a region lays each as a SublinkExists fence its test reads once, as an InitPlan.
+  closed : List (Nat, LetBody {r} ip)
 
 ||| A planned term: its entry and the next occurrence and plan name number free in the statement.
 public export
@@ -849,7 +853,7 @@ record TestsAdded {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 f
   rels : List (DraftRel {r} ip fv)
   edges : List (DraftEdge {r})
   constants : List (ConstPred r)
-  probes : List (ConstProbe {r} ip)
+  probes : List (ConstProbe {r} ip fv)
 
 noTests : TestsAdded {r} ip fv
 noTests = MkTestsAdded [] [] [] []
@@ -908,24 +912,39 @@ record LetFences {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   {count : Nat}
   fences : Tele (Fence {r} ip) count
   readBy : List (Nat, Fin count)
+  ||| Each closed test's sublink fence, by its test's inner region (RawTest.region).
+  testedBy : List (Nat, Fin count)
 
 ||| The fence reader `i` reads, among a region's let fences.
 fenceReadBy : Nat -> List (Nat, Fin c) -> Lookup (Fin c)
 fenceReadBy _ [] = Missing
 fenceReadBy a ((b, k) :: rest) = if a == b then Found k else fenceReadBy a rest
 
+||| The closed inner side of the test at inner region `reg`, among a term's (PlanInputs.closed).
+closedAt : Nat -> List (Nat, a) -> Lookup a
+closedAt _ [] = Missing
+closedAt reg ((k, x) :: rest) = if reg == k then Found x else closedAt reg rest
+
 ||| The let fences of a region whose let readers are `readers`: each its occurrence's position, its let's position and
-||| the let's heading.
-letFences : PlanInputs {r} ip -> (next : PlanName) -> (Nat -> OccId) -> List (Nat, Nat, Heading r) -> Either PlanRefusal (LetFences {r} ip)
-letFences {r} inp next occOf = go (MkLetFences Lin [])
+||| the let's heading; then each closed test's statement (`closed`, by its test's inner region) a SublinkExists fence,
+||| exposing nothing (its test reads it by its own EXISTS, never a relation).
+letFences : PlanInputs {r} ip -> (next : PlanName) -> (Nat -> OccId) -> List (Nat, Nat, Heading r) -> List (Nat, LetBody {r} ip)
+         -> Either PlanRefusal (LetFences {r} ip)
+letFences {r} inp next occOf readers closed = go (MkLetFences Lin [] []) readers
   where
+    -- each closed test's statement a SublinkExists fence after the let fences, read by no relation
+    sublinks : LetFences {r} ip -> List (Nat, LetBody {r} ip) -> LetFences {r} ip
+    sublinks acc [] = acc
+    sublinks (MkLetFences {count} fs by tb) ((reg, body) :: rest) =
+      let fence = MkFence SublinkExists (MkPlanName (next.planNumber + toB32 count)) (StatementBody body.entry) [] in
+      sublinks (MkLetFences (fs :< fence) (map (map weaken) by) ((reg, last) :: map (map weaken) tb)) rest
     go : LetFences {r} ip -> List (Nat, Nat, Heading r) -> Either PlanRefusal (LetFences {r} ip)
-    go acc [] = Right acc
-    go (MkLetFences {count} fs by) ((i, pos, h) :: rest) = case indexList pos inp.lets of
+    go acc [] = Right (sublinks acc closed)
+    go (MkLetFences {count} fs by tb) ((i, pos, h) :: rest) = case indexList pos inp.lets of
       Found body =>
         let fence = MkFence MaterializedCte (MkPlanName (next.planNumber + toB32 count)) (StatementBody body.entry)
                       (map (\a => (occOf i, columnIdent a.attributeName)) h.attributes)
-         in go (MkLetFences (fs :< fence) ((i, last) :: map (map weaken) by)) rest
+         in go (MkLetFences (fs :< fence) ((i, last) :: map (map weaken) by) (map (map weaken) tb)) rest
       Missing => Left (FormNotPlanned LetBindingRows)
 
 ||| The let readers among tests whose first atom takes occurrence `o`, numbered as addTests numbers them: a test's atoms
@@ -1040,7 +1059,12 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
           Left why => Left why
           Right sz => case (outer, reads, t.nested, lvl) of
             ([], [MkSomeRead rd], [], TopLevel) => constant sz rd (filtered 0)
-            ([], _, _, _) => Left (FormNotPlanned ExistenceOverOtherTerm)
+            -- a test of several relations, nested tests or a union reading no row of the region: its closed inner side,
+            -- planned as its own statement (planRel's closedSides), tested once over its sublink fence
+            ([], _, _, TopLevel) => case fenceReadBy t.region lf.testedBy of
+              Found f => Right ({ probes := [ByFence (probedBy t.kind) f] } noTests, { occ $= (+ testOccurrences t) } nx)
+              Missing => Left (FormNotPlanned ExistenceOverOtherTerm)
+            ([], _, _, NestedIn _) => Left (FormNotPlanned ExistenceOverOtherTerm)
             (o :: os, _, _, NestedIn parent) =>
               if all (\p => elem p parent) (o :: os) then nestedIn >>= correlated st' sz reads filtered (o ::: os)
                 else Left (FormNotPlanned ExistenceBeyondOneRegion)
@@ -1083,11 +1107,11 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
                     Left why => Left why
                     Right [] => Left (SeekNotPlanned nx.occ)
                     Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
-                      Right ({ probes := [MkConstProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred spell)] } noTests, nx')
+                      Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred spell))] } noTests, nx')
                     -- a declared whole read offers its sequential scan first and its index walk after it: a constant
                     -- probe (one EXISTS, run once, its order unused) seeks by the walk
                     Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
-                      Right ({ probes := [MkConstProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred spell)] } noTests, nx')
+                      Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred spell))] } noTests, nx')
                     Right (MkDraftAccess (WholeScan _) _ _ _ :: _) => Left (SeekNotPlanned nx.occ)
               InnerRows param h => constRows h (OfRows param) (\st0 => st0.stmtParam (rowsKey param) (ParamRows h))
               -- a values list's rows reading none of the region's: its constants, run once alike
@@ -1225,7 +1249,9 @@ planRegionOf {r} inp base facts hd atoms sel mp sob want limit sizes tests =
               crossing = concatMap (\(_, c) => case atomsReadBy n (exprMask c) of { (_ :: _ :: _) => [(c, atomsReadBy n (exprMask c))]; _ => [] }) classified
               letReaders = concatMap (\ir => case ir of { (i, LetRead pos h) => [(i, pos, h)]; _ => [] }) (zip (natsBelow n) reads)
                            ++ letReadersOf n tests
-           in case letFences inp next occOf letReaders of
+              -- the closed tests among the region's (each its sublink fence, by its inner region)
+              closedReaders = concatMap (\t => case closedAt t.region inp.closed of { Found b => [(t.region, b)]; Missing => [] }) tests
+           in case letFences inp next occOf letReaders closedReaders of
              Left why => Left why
              Right lf => case traverseE (relOf facts lf n reads locals crossing occOf) (zip (natsBelow n) reads) of
                 Left why => Left why
@@ -1250,7 +1276,10 @@ planRegionOf {r} inp base facts hd atoms sel mp sob want limit sizes tests =
                              in case map (predLocals ++) (anchorLocal took.pred occOf columnsOf) of
                               Left why => Left why
                               Right ls => case allRels of
-                               [] => Right (MkPrepared (MkArmInput next (RowBody (MkConstRow sqlParts allConstants added.probes limit))))
+                               -- a row has no fence: a test over a closed side of several relations (a sublink
+                               -- fence) beside a rule of no relation is a form not planned yet
+                               [] => map (\ps => MkPrepared (MkArmInput next (RowBody (MkConstRow sqlParts allConstants ps limit))))
+                                         (traverseE (\p => case p of { BySeek sp => Right (BySeek sp); ByFence _ _ => Left (FormNotPlanned ExistenceOverOtherTerm) }) added.probes)
                                (d :: ds) => case regionAtWidth d ds allEdges ls want of
                                 Left why => Left why
                                 Right (_ ** pl) => case sob of
@@ -2051,21 +2080,21 @@ prepareRegion inp base q = prepareRegionIn inp base q q
 
 -- The statement's probes have region numbers; SQL aliases have occurrence numbers.
 -- Each arm consumes all its regions and reserves one plan name beyond its occurrences and fences.
-moreArms : PlanInputs {r} ip -> Nat -> List (Rel {r} renv cenv h) -> Either PlanRefusal (List (ArmInput {r} ip h), Bits32)
+moreArms : PlanInputs {r} ip -> Nat -> List (Rel {r} renv cenv h, List (Nat, LetBody {r} ip)) -> Either PlanRefusal (List (ArmInput {r} ip h), Bits32)
 moreArms inp _ [] = Right ([], inp.firstFree)
-moreArms inp base (q :: qs) = do
-  (rg, next) <- prepareRegion inp base q
+moreArms inp base ((q, sides) :: qs) = do
+  (rg, next) <- prepareRegion ({ closed := sides } inp) base q
   (arms, free) <- moreArms ({ firstFree := freeAfter rg } inp) next qs
   Right (forget (shapeArms rg) ++ arms, free)
 
-||| A union of rules: each arm planned as its own statement, the union ordered by the output labels its keys name and
-||| limited by `limit`.
-planUnion : PlanInputs {r} ip -> List1 (Rel {r} renv cenv h) -> List (OrderKey (h :: cenv)) -> RowLimit r
+||| A union of rules: each arm planned as its own statement (beside its closed test sides, closedSides), the union
+||| ordered by the output labels its keys name and limited by `limit`.
+planUnion : PlanInputs {r} ip -> List1 (Rel {r} renv cenv h, List (Nat, LetBody {r} ip)) -> List (OrderKey (h :: cenv)) -> RowLimit r
          -> Either PlanRefusal (PlannedRel ip h)
-planUnion inp (a ::: rest) keys limit = case headingOfRel a of
+planUnion inp ((a, sides) ::: rest) keys limit = case headingOfRel a of
   MkHeadingOf hd => do
     order <- traverseE (unionOrder hd) keys
-    (first, next) <- prepareRegion inp inp.regionBase a
+    (first, next) <- prepareRegion ({ closed := sides } inp) inp.regionBase a
     (others, free) <- moreArms ({ firstFree := freeAfter first } inp) next rest
     entry <- selectArms hd (case shapeArms first of { x ::: xs => x ::: (xs ++ others) }) order limit RuleSet
     Right (MkPlannedRel entry free)
@@ -2233,19 +2262,89 @@ underLet : PlanInputs {r} ip -> Rel {r} renv cenv l -> PlannedRel {r} ip l -> Pl
 underLet inp bound set = case headingOfRel bound of
   MkHeadingOf l => { firstFree := set.nextFree, lets $= (MkLetBody {bodyHeading = l} set.entry ::), regionBase $= (+ regionCount bound) } inp
 
+||| Whether a test's inner side is closed and planned as a statement of its own: it reads no row of the binding (`b`),
+||| and it is more than one relation alone (that is a constant probe over its key seek, testAt's `constant`) and no
+||| union (each arm is a test of its own, stepsOf).
+closedSide : Rel {r} renv (b :: cenv) h -> Bool
+closedSide (FacetUnion _ _ _ _) = False
+closedSide rg = case (strengthenRel (Thinned (Drop ThinId)) rg, innerSide MustExist 0 rg) of
+  (StrongRel _, Right t) => case (innerReads t.atoms, t.nested) of
+    ([_], []) => False
+    _ => True
+  _ => False
+
+mutual
+  ||| A binding's closed test sides (closedSide), each planned as its own statement where it is a subterm, by its test's
+  ||| inner region (tested's numbering from the binding's region `start`), its occurrences and plan names from `free` on;
+  ||| the region after the chain's and the next free number.
+  chainSides : PlanInputs {r} ip -> Bits32 -> Nat -> Rel {r} renv cenv b -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
+  chainSides inp free start (DJoin DSemi l rg SemiOut _) = sideUnder inp free start l rg
+  chainSides inp free start (DJoin DAnti l rg AntiOut _) = sideUnder inp free start l rg
+  chainSides _ free start _ = Right ([], S start, free)
+
+  sideUnder : PlanInputs {r} ip -> Bits32 -> Nat -> Rel {r} renv cenv b -> Rel {r} renv (b :: cenv) h
+           -> Either PlanRefusal (List (Nat, LetBody {r} ip), Nat, Bits32)
+  sideUnder inp free start l rg = case chainSides inp free start l of
+    Left why => Left why
+    Right (sides, next, free') =>
+      if closedSide rg
+        then case headingOfRel rg of
+          MkHeadingOf hh => map (\pr => (sides ++ [(next, MkLetBody {bodyHeading = hh} pr.entry)], next + regionCount rg, pr.nextFree))
+                                (planRel ({ firstFree := free', regionBase := inp.regionBase + next, closed := [] } inp) rg)
+        else Right (sides, next + regionCount rg, free')
+
+  ||| A term's closed test sides: its binding's (a tested let's bound, or a bare chain), under its order; none for any
+  ||| other term.
+  closedSides : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (List (Nat, LetBody {r} ip), Bits32)
+  closedSides inp (Let bound (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) =
+    map (\(sides, _, free) => (sides, free)) (chainSides inp inp.firstFree 0 bound)
+  closedSides inp (OrderLimit q _ _) = closedSides inp q
+  closedSides inp q@(DJoin DSemi _ _ SemiOut _) = map (\(sides, _, free) => (sides, free)) (chainSides inp inp.firstFree 0 q)
+  closedSides inp q@(DJoin DAnti _ _ AntiOut _) = map (\(sides, _, free) => (sides, free)) (chainSides inp inp.firstFree 0 q)
+  closedSides inp _ = Right ([], inp.firstFree)
+
+  ||| Each of a union's later arms beside its closed test sides, its regions after the arms' before it (`base`).
+  armSides : PlanInputs {r} ip -> Nat -> List (Rel {r} renv cenv h)
+          -> Either PlanRefusal (List (Rel {r} renv cenv h, List (Nat, LetBody {r} ip)), Bits32)
+  armSides inp _ [] = Right ([], inp.firstFree)
+  armSides inp base (q :: qs) = case closedSides ({ regionBase := base } inp) q of
+    Left why => Left why
+    Right (sides, free) => map (\(more, free') => ((q, sides) :: more, free')) (armSides ({ firstFree := free } inp) (base + regionCount q) qs)
+
+  ||| A union's arms, each beside its closed test sides, all planned before the arms, and the inputs after them.
+  unionSides : PlanInputs {r} ip -> Rel {r} renv cenv h -> Rel {r} renv cenv h -> List (Rel {r} renv cenv h)
+            -> Either PlanRefusal (PlanInputs {r} ip, List1 (Rel {r} renv cenv h, List (Nat, LetBody {r} ip)))
+  unionSides inp a b rest = case closedSides inp a of
+    Left why => Left why
+    Right (sa, f1) => case closedSides ({ firstFree := f1, regionBase := inp.regionBase + regionCount a } inp) b of
+      Left why => Left why
+      Right (sb, f2) => case armSides ({ firstFree := f2 } inp) (inp.regionBase + regionCount a + regionCount b) rest of
+        Left why => Left why
+        Right (more, f3) => Right ({ firstFree := f3, closed := [] } inp, (a, sa) ::: (b, sb) :: more)
+
+  ||| A term planned as its regions, its closed test sides planned first, their numbers before the region's.
+  closedThen : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
+  closedThen inp q = case closedSides inp q of
+    Left why => Left why
+    Right (sides, free) => planRegions ({ closed := sides, firstFree := free } inp) q
+
 ||| A limit as the rows a plan keeps.
 rowLimitOf : (CatalogRender r) -> Limit {r} cenv -> (RowLimit r)
 rowLimitOf _ Unlimited = AllRows
 rowLimitOf cat (LimitTo e) = FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender cat st) e))
 
-planRel inp (FacetUnion a b rest _) = planUnion inp (a ::: b :: rest) [] AllRows
-planRel inp (OrderLimit (FacetUnion a b rest _) (ExactOrder ob Unlimited) _) =
-  planUnion inp (a ::: b :: rest) (ob.firstKey :: ob.laterKeys) AllRows
+planRel inp (FacetUnion a b rest _) = do
+  (inp', arms) <- unionSides inp a b rest
+  planUnion inp' arms [] AllRows
+planRel inp (OrderLimit (FacetUnion a b rest _) (ExactOrder ob Unlimited) _) = do
+  (inp', arms) <- unionSides inp a b rest
+  planUnion inp' arms (ob.firstKey :: ob.laterKeys) AllRows
 -- a limited union: each arm ordered and limited as the union is (the union's first rows are among its arms' first rows),
 -- so an arm reads only its own first rows, by one ordered walk where an index delivers its order, and the union merges
 -- them under its own order and limit
-planRel inp (OrderLimit (FacetUnion a b rest _) spec@(ExactOrder ob (LimitTo e)) _) =
-  planUnion inp (map (\x => mkOrderLimit x spec) (a ::: b :: rest)) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e))
+planRel inp (OrderLimit (FacetUnion a b rest _) spec@(ExactOrder ob (LimitTo e)) _) = do
+  (inp', arms) <- unionSides inp a b rest
+  planUnion inp' (map (\(x, sides) => (mkOrderLimit x spec, sides)) arms) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e))
 planRel inp q@(GroupBy hd input g _) = do
   items <- groupItems (attributes hd) g
   planGrouped inp hd q input items [] AllRows
@@ -2272,12 +2371,12 @@ planRel inp (OrderLimit (Let bound gb@(GroupBy hd input g _) _) (ExactOrder ob l
   set <- planRel inp bound
   planGrouped (underLet inp bound set) hd gb input items order (rowLimitOf inp.catalogue lim)
 planRel inp q@(Let (Join _ _ _ _ BagHead _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = planRegions inp q
-planRel inp q@(Let (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = planRegions inp q
-planRel inp q@(Let (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = planRegions inp q
+planRel inp q@(Let (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen inp q
+planRel inp q@(Let (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen inp q
 planRel inp q@(Let (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = planRegions inp q
 planRel inp q@(OrderLimit (Let (Join _ _ _ _ BagHead _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = planRegions inp q
-planRel inp q@(OrderLimit (Let (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = planRegions inp q
-planRel inp q@(OrderLimit (Let (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = planRegions inp q
+planRel inp q@(OrderLimit (Let (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = closedThen inp q
+planRel inp q@(OrderLimit (Let (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = closedThen inp q
 planRel inp q@(OrderLimit (Let (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) _ _) = planRegions inp q
 planRel inp (Let bound body _) = do
   set <- planRel inp bound
@@ -2285,7 +2384,7 @@ planRel inp (Let bound body _) = do
 planRel inp (OrderLimit (Let bound body _) spec _) = do
   set <- planRel inp bound
   planRegions (underLet inp bound set) (mkOrderLimit body spec)
-planRel inp q = planRegions inp q
+planRel inp q = closedThen inp q
 
 planRegions inp q = do
   (sh, _) <- prepareRegion inp inp.regionBase q

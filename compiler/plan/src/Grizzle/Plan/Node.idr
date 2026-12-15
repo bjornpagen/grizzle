@@ -328,19 +328,22 @@ isOrderPrefix (w :: ws) (h :: hs) = andB (w == h) (isOrderPrefix ws hs)
 
 ||| A fence's kind: a CTE `WITH q_k AS MATERIALIZED`, planned once; `LATERAL (... OFFSET 0) AS q_k`, re-run per row
 ||| of the parent relations whose columns its probes read (its scan's `needs`, the one spot they are stated, so
-||| renumbering a region never leaves a stale copy); or an existence test's whole inner side, `[NOT] EXISTS (SELECT 1
+||| renumbering a region never leaves a stale copy); an existence test's whole inner side, `[NOT] EXISTS (SELECT 1
 ||| FROM LATERAL (... OFFSET 0) AS q_k)`, its correlation inside it: PostgreSQL never pulls a sub-select whose FROM
 ||| reads the parent up into a join (subselect.c convert_EXISTS_sublink_to_join), so it runs the test as the SubPlan
 ||| exists_<n> once per row of its providers, its relations keyed by their columns, and the region reading it joins no
-||| relation for it (Plan.Project's `sublinked`).
+||| relation for it (Plan.Project's `sublinked`); or the statement an existence test reading no row of its region tests,
+||| read by no relation: `[NOT] EXISTS (SELECT 1 FROM (... OFFSET 0) AS q_k)`, run once as an InitPlan (ConstProbe's
+||| ByFence).
 public export
-data FenceKind = MaterializedCte | LateralOffsetZero | TestedOffsetZero
+data FenceKind = MaterializedCte | LateralOffsetZero | TestedOffsetZero | SublinkExists
 
 export
 isLateral : FenceKind -> Bool
 isLateral LateralOffsetZero = True
 isLateral TestedOffsetZero = True
 isLateral MaterializedCte = False
+isLateral SublinkExists = False
 
 export
 Eq FenceKind where
@@ -819,14 +822,29 @@ data Probed = ProbeHolds | ProbeAbsent
 ||| 1 FROM t AS g_o WHERE pred OFFSET 0) AS q_o)`, its relation read by its planned key seek `seek` under the plan name
 ||| q_<its occurrence>. A probe with no planned seek is not written: its region builder refuses it (SeekNotPlanned).
 public export
-record ConstProbe {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
-  constructor MkConstProbe
+record SeekProbe {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
+  constructor MkSeekProbe
   probed : Probed
   occurrence : OccId
   relation : QualName
   table : QualIdent
   seek : TableSeek ip relation
   pred : (PredRef r)
+
+||| An existence test reading none of its region's relations: over one relation by its key seek (SeekProbe), or over
+||| an inner side of several relations, nested tests or a union that reads no row of the region at all, planned as a
+||| statement of its own, the region's fence `fence` (of kind SublinkExists), printed `[NOT] EXISTS (SELECT 1 FROM
+||| (<its statement> OFFSET 0) AS q_<fence>)` and run once, as an InitPlan.
+public export
+data ConstProbe : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (fv : Nat) -> Type where
+  BySeek : SeekProbe {r} ip -> ConstProbe {r} ip fv
+  ByFence : Probed -> (fence : Fin fv) -> ConstProbe {r} ip fv
+
+||| A constant probe read at another telescope of fences (`g`, each fence's position there).
+export
+liftProbe : (Fin a -> Fin b) -> ConstProbe {r} ip a -> ConstProbe {r} ip b
+liftProbe _ (BySeek p) = BySeek p
+liftProbe g (ByFence k f) = ByFence k (g f)
 
 ||| An existence test over a relation parameter's rows that reads no relation of its region (an uncorrelated EXISTS,
 ||| which PostgreSQL runs once, as an InitPlan exists_<n>): its predicate ordinal, whether a row must exist, the
@@ -869,7 +887,7 @@ record JoinRegion {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (fv 
   edges : List (Edge {r} n)
   locals : List (LocalPred {r} n)
   constants : List (ConstPred r)
-  probes : List (ConstProbe {r} ip)
+  probes : List (ConstProbe {r} ip fv)
   want : List (SortKey n)
   limit : (RowLimit r)
   rowsKind : RowsKind
@@ -1380,7 +1398,7 @@ record ConstRow {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   constructor MkConstRow
   rowSql : RegionSql r
   rowConstants : List (ConstPred r)
-  rowProbes : List (ConstProbe {r} ip)
+  rowProbes : List (ConstProbe {r} ip 0)
   rowLimit : RowLimit r
 
 ||| What a union's kind of rows asks of each arm's: a set for a union of disjoint sets, nothing for a deduplicated

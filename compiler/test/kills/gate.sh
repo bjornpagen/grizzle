@@ -27,7 +27,7 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max
-	values-inner-refused inner-cross-dropped tested-fence-materialized)
+	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned)
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -222,6 +222,13 @@ mutate_values-inner-refused() {
 # derived-write (freeRoots) and den-standing (SweepsDueScan) contracts.
 mutate_inner-cross-dropped() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/inner = innerCrosses found in Right/inner = the (List (Edge {r} (length ds))) [] in Right/' 'inner = the (List'
+}
+
+# A test reading no row of its binding over several relations (den's PausedRoot by its root parameter) is never planned
+# as a statement of its own: planRel's closedSides finds no closed side, and the test is refused ExistenceOverOtherTerm.
+# Its observer: plan-test's derived-write contract (claimLit, claimByRoot).
+mutate_closed-side-unplanned() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^closedSide (FacetUnion _ _ _ _) = False$/closedSide _ = False\nclosedSide (FacetUnion _ _ _ _) = False/' 'closedSide _ = False'
 }
 
 # --- Running -------------------------------------------------------------------------------------------------------

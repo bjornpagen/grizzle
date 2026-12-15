@@ -91,9 +91,13 @@ fenceReads rg = concatMap (\i => case (index i rg.rels).source of
                                    FencedRel sig f => [(i, sig, finToNat f)]
                                    _ => []) (everyRel n)
 
+||| The fences a region's constant probes test (each its SublinkExists fence, read by no relation).
+probeReads : JoinRegion {r} ip fv n -> List Nat
+probeReads rg = concatMap (\p => case p of { ByFence _ f => [finToNat f]; BySeek _ => [] }) rg.probes
+
 ||| Every predicate ordinal a region applies.
 ordinalsOf : JoinRegion {r} ip fv n -> List Nat
-ordinalsOf rg = map (.ord) (concatMap (\e => edgePreds e) rg.edges ++ map (.pred) rg.locals) ++ map constOrd rg.constants ++ map (\p => p.pred.ord) rg.probes
+ordinalsOf rg = map (.ord) (concatMap (\e => edgePreds e) rg.edges ++ map (.pred) rg.locals) ++ map constOrd rg.constants ++ concatMap (\p => case p of { BySeek q => [q.pred.ord]; ByFence _ _ => [] }) rg.probes
 
 ||| What a relation reads: an occurrence of its own, or fence `f`.
 data RelReads = OwnOccurrence OccId | ThroughFence Nat
@@ -172,7 +176,8 @@ problemFaults {r} p sql =
                                         Missing => [])
                               (zip (natsBelow p.fenceCount) fences)
       topFaults = regionFaults statementFence TopRegion p.top
-      reads = concatMap (\f => case regionOf f.item of { Found (_ ** rg) => map (\x => snd (snd x)) (fenceReads rg); Missing => [] }) fences ++ map (\x => snd (snd x)) (fenceReads p.top)
+      reads = concatMap (\f => case regionOf f.item of { Found (_ ** rg) => map (\x => snd (snd x)) (fenceReads rg) ++ probeReads rg; Missing => [] }) fences
+              ++ map (\x => snd (snd x)) (fenceReads p.top) ++ probeReads p.top
       counts = concatMap (\k => let c = length (filter (== k) reads) in if c == 1 then [] else [FenceReadCount k c])
                          (natsBelow p.fenceCount)
       names = map (\f => f.item.name) fences
@@ -336,10 +341,12 @@ planFences {k = S j} (t :< MkFence kind nm (StatementBody entry) ex) = case plan
 resolveFences : {k : Nat} -> Tele (FenceAlts {r} ip) k -> List (Nat, Nat) -> Either PlanRefusal (Tele (FencePlan {r} ip) k)
 resolveFences Lin _ = Right Lin
 resolveFences {k = S j} (t :< fa) choice =
-  case map snd (filter (\fj => fst fj == j) choice) of
-    [ix] => case indexList ix (forget fa.alts) of
+  case (map snd (filter (\fj => fst fj == j) choice), fa.fence.kind, fa.alts) of
+    ([ix], _, _) => case indexList ix (forget fa.alts) of
       Found alt => map (\ps => ps :< MkFencePlan fa.fence alt.chosen) (resolveFences t (alt.below ++ choice))
       Missing => Left (NoCompletePlan (FenceRegion j))
+    -- a sublink fence is read by no relation, so no alternative chooses it: its statement is its one plan
+    ([], SublinkExists, alt ::: []) => map (\ps => ps :< MkFencePlan fa.fence alt.chosen) (resolveFences t (alt.below ++ choice))
     _ => Left (NoCompletePlan (FenceRegion j))
 
 ||| A problem planned, with the fact that its top region is the problem's.

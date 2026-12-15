@@ -45,7 +45,8 @@ import Grizzle.Desc.Separator
 ||| ordinal), or a grouping of no key under parent rows: a form the planner does not plan yet. `StatementFenceLateral`:
 ||| a lateral read of a fence whose body is a statement, which is laid only as a materialized CTE. `ShapeOverMarks`: a shape
 ||| that reads the select items' terms (GROUP BY or ORDER BY them) asked of a select list printing a mark, whose EXISTS
-||| stands in the select list alone (Sql.Ast's ItemExpr).
+||| stands in the select list alone (Sql.Ast's ItemExpr). `SublinkFenceMisread`: a sublink fence read by a relation, or a
+||| constant probe testing a fence of another kind (Plan.Rel lays each probe's own).
 public export
 data ProjectionFault
   = ColumnNotExposed OccId
@@ -60,6 +61,7 @@ data ProjectionFault
   | ParentRowsBelowTop
   | StatementFenceLateral
   | ShapeOverMarks
+  | SublinkFenceMisread
 
 ||| What a statement's SELECT answers of its select items beyond the plan's rows: the rows as planned; one row per item
 ||| tuple more than one row holds (`GROUP BY` every item `HAVING count(*) > 1`: a replace probe's keys submitted twice);
@@ -435,19 +437,24 @@ existsBody item ws =
     (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [item] (whereOf ws) [] NoHaving))
     [] NoLimit NoOffset
 
-||| A constant probe: `[NOT] EXISTS (SELECT 1 FROM (SELECT 1 FROM t AS g_o WHERE pred OFFSET 0) AS q_o)`, its relation
-||| planned under q_<its occurrence> (ConstProbe).
-probeExpr : {0 ar : Nat} -> (StatementSpelling r) ar -> ConstProbe {r} ip -> Out (Conjunct ar)
-probeExpr st p = case p.pred.spell.spelling st (\_, _ => Internal (MkIce InPlanRel (Missed (LookupMember MAtom WholeInstallation)))) of
+||| An EXISTS (or NOT EXISTS) as a WHERE conjunct.
+probedBody : {0 ar : Nat} -> Probed -> SelectStmt ar -> Conjunct ar
+probedBody ProbeHolds body = ExistsIn body
+probedBody ProbeAbsent body = NotExistsIn body
+
+||| A constant probe: over one relation `[NOT] EXISTS (SELECT 1 FROM (SELECT 1 FROM t AS g_o WHERE pred OFFSET 0) AS q_o)`,
+||| its relation planned under q_<its occurrence> (SeekProbe); over its sublink fence `[NOT] EXISTS (SELECT 1 FROM
+||| <the fence's statement OFFSET 0 AS q_<fence>>)` (`sublink`, the statement printing it finds the fence).
+probeExpr : {0 ar : Nat} -> (StatementSpelling r) ar -> (Fin fv -> Out (SelectStmt ar)) -> ConstProbe {r} ip fv -> Out (Conjunct ar)
+probeExpr _ sublink (ByFence k f) = map (probedBody k) (sublink f)
+probeExpr st _ (BySeek p) = case p.pred.spell.spelling st (\_, _ => Internal (MkIce InPlanRel (Missed (LookupMember MAtom WholeInstallation)))) of
   Done w =>
     let seek = MkSelectStmt []
                  (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
                                 [FromTable (Named p.table) (aliasIdent p.occurrence)] (whereOf [Holds w]) [] NoHaving))
                  [] NoLimit OffsetFence
         body = existsBody (FromSubquery NonLateral seek (viewPlanName p.occurrence)) []
-     in Right (case p.probed of
-                 ProbeHolds => ExistsIn body
-                 ProbeAbsent => NotExistsIn body)
+     in Right (probedBody p.probed body)
   Refused rs => Left (TermRefused rs)
   Internal ice => Left (TermInternal ice)
 
@@ -456,24 +463,23 @@ probeExpr st p = case p.pred.spell.spelling st (\_, _ => Internal (MkIce InPlanR
 constConjunct : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> (ConstPred r) -> Out (Conjunct ar)
 constConjunct st regions (Holding p) = map Holds (predExpr st regions p)
 constConjunct st _ (Testing t) = case t.body st of
-  Done q => Right (case t.probed of
-                     ProbeHolds => ExistsIn q
-                     ProbeAbsent => NotExistsIn q)
+  Done q => Right (probedBody t.probed q)
   Refused rs => Left (TermRefused rs)
   Internal ice => Left (TermInternal ice)
 
-||| Constant predicates, spelled in `regions`, then constant probes: a region's (the region first in `regions`) or a
-||| row's (no region).
-constantConjuncts : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> List (ConstPred r) -> List (ConstProbe {r} ip)
-                 -> Out (List (Conjunct ar))
-constantConjuncts st regions constants probes = case (traverseOut (constConjunct st regions) constants, traverseOut (probeExpr st) probes) of
+||| Constant predicates, spelled in `regions`, then constant probes (a sublink fence's statement found by `sublink`): a
+||| region's (the region first in `regions`) or a row's (no region, and no fence a probe could test).
+constantConjuncts : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> (Fin fv -> Out (SelectStmt ar)) -> List (ConstPred r)
+                 -> List (ConstProbe {r} ip fv) -> Out (List (Conjunct ar))
+constantConjuncts st regions sublink constants probes = case (traverseOut (constConjunct st regions) constants, traverseOut (probeExpr st sublink) probes) of
   (Right cs, Right ps) => Right (cs ++ ps)
   (Left why, _) => Left why
   (_, Left why) => Left why
 
-||| A region's constant predicates, spelled in `regions` (the region first), then its constant probes.
-constantsIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> JoinRegion {r} ip fv n -> Out (List (Conjunct ar))
-constantsIn st regions rg = constantConjuncts st regions rg.constants rg.probes
+||| A region's constant predicates, spelled in `regions` (the region first), then its constant probes (a sublink fence's
+||| statement found by `sublink`).
+constantsIn : {0 ar : Nat} -> (StatementSpelling r) ar -> List (Enclosing {r} ip) -> (Fin fv -> Out (SelectStmt ar)) -> JoinRegion {r} ip fv n -> Out (List (Conjunct ar))
+constantsIn st regions sublink rg = constantConjuncts st regions sublink rg.constants rg.probes
 
 mutual
   ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence,
@@ -483,7 +489,7 @@ mutual
                 -> FenceKind -> List (OccId, SqlIdent) -> RegionPlan {r} ip lv w -> Out (SelectStmt ar)
   fenceSelect st env sql outer kind exposes rp =
     let rg = rp.region
-     in case andThen (constantsIn st (MkEnclosing rg :: outer) rg) (\cs =>
+     in case andThen (constantsIn st (MkEnclosing rg :: outer) (\_ => Left SublinkFenceMisread) rg) (\cs =>
                map (\iw => (fst iw, snd iw ++ cs)) (fromOf st env sql outer rp.region rp.plan)) of
           Left why => Left why
           Right (item, ws) =>
@@ -516,6 +522,7 @@ mutual
           MaterializedCte => Right (FromCte (fenceIdent sig.name) (fenceIdent sig.name))
           LateralOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql (MkEnclosing rg :: outer) f)
           TestedOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql (MkEnclosing rg :: outer) f)
+          SublinkExists => Left SublinkFenceMisread
 
   ||| A lateral fence's sub-select, the fence found by walking the fences before the region reading it, each move into a
   ||| shorter telescope.
@@ -585,7 +592,7 @@ oneRowStatement : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 ar : Nat} 
                -> OffsetClause
                -> Out (SelectStmt ar)
 oneRowStatement {r} st shape row offset =
-  case ( constantConjuncts {ip = ip} st [] row.rowConstants row.rowProbes
+  case ( constantConjuncts {ip = ip} st [] absurd row.rowConstants row.rowProbes
        , traverseOut (\lc => map (\e => (e, fst lc)) (itemSpellIn {ip = ip} st [] (snd lc))) row.rowSql.select
        , limitOf row.rowLimit ) of
     (Right ws, Right (t :: ts), Right limit) =>
@@ -650,7 +657,7 @@ mutual
   problemStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> ProblemPlan {r} ip h -> OffsetClause -> Out (SelectStmt ar)
   problemStatement {r} st shape (MkProblemPlan top heads distinct sql fences) offset =
        case ( fenceCtes st sql fences
-             , andThen (constantsIn st [MkEnclosing top.region] top.region) (\cs =>
+             , andThen (constantsIn st [MkEnclosing top.region] (sublinkSelect st fences) top.region) (\cs =>
                  map (withConstants cs) (fromOf st fences sql [] top.region top.plan))
              , traverseOut (\k => map (\x => MkOrderItem x k.dir) (sortExpr top.region k.term)) top.region.want
              , limitOf (MkEnclosing top.region) top.region.limit ) of
@@ -800,11 +807,30 @@ mutual
     andThen (fenceCtes st sql t) (\cs =>
       if isLateral kind then Right cs
         else map (\q => cs ++ [MkCte (fenceIdent nm) [] CteMaterialized (BodySelect q)]) (fenceSelect st t sql [] kind exposes rp))
+  -- a sublink fence is printed inside the EXISTS that tests it (sublinkItem), never as a CTE
+  fenceCtes st sql (t :< MkFencePlan (MkFence SublinkExists _ (StatementBody _) _) _) = fenceCtes st sql t
   fenceCtes st sql (t :< MkFencePlan (MkFence _ nm (StatementBody (MkPlanEntry node)) ex) _) =
     andThen (fenceCtes st sql t) (\cs =>
       map (\q => cs ++ [MkCte (fenceIdent nm) (map (\n => spell (FenceColumn (fromInteger (natToInteger n)))) (natsBelow (length ex)))
                           CteMaterialized (BodySelect q)])
           (nodeStatement st AsPlanned NoOffset node))
+
+  ||| A sublink fence's FROM item inside the EXISTS testing it, `(<its statement> OFFSET 0) AS q_<fence>` (planned under
+  ||| its alias, as an arm is), the fence found by walking the fences before the region testing it.
+  sublinkItem : {0 ar : Nat} -> {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> Fin fv -> Out (FromItem ar)
+  sublinkItem {fv = Z} _ Lin f = absurd f
+  sublinkItem {fv = S j} st (t :< fp) f = case peel f of
+    LastOne => case fp of
+      MkFencePlan (MkFence SublinkExists nm (StatementBody (MkPlanEntry node)) _) _ =>
+        map (\q => FromSubquery NonLateral q (fenceIdent nm)) (nodeStatement st AsPlanned OffsetFence node)
+      MkFencePlan _ _ => Left SublinkFenceMisread
+    Earlier e => sublinkItem st t e
+
+  ||| A sublink fence's EXISTS body, `SELECT 1 FROM (<its statement> OFFSET 0) AS q_<fence>`: a closed test's (wrapped in
+  ||| [NOT] EXISTS in a WHERE) and an uncorrelated mark's (a select item's), one printer.
+  export
+  sublinkSelect : {0 ar : Nat} -> {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> Fin fv -> Out (SelectStmt ar)
+  sublinkSelect st fences f = map (\item => existsBody item []) (sublinkItem st fences f)
 
   ||| One arm of a union: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, so the arm is planned under its
   ||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
@@ -1016,13 +1042,23 @@ nodeItems rg tgt (Join m sh _ o i) =
 sublinkPlan : Bits32 -> PlanOf
 sublinkPlan k = Subplan (spell (PlannerPlan SublinkPlan k))
 
+||| A sublink fence's advice, its sublink the `k`th: its subquery's NO_GATHER under exists_<k> (its statement's own advice,
+||| its relations under q_<fence>, is its problems', which adviceUnder walks once): a closed test's and a mark's, one path.
+export
+sublinkAdvice : {fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> Fin fv -> List AdviceItem
+sublinkAdvice k fences f = [NoGatherItem (MkAdviceTarget (fenceIdent (teleAt fences f).item.fence.name) (sublinkPlan k))]
+
 ||| A constant probe's advice, its sublink the `k`th PostgreSQL plans in the statement (its InitPlan exists_<k>, every
-||| other EXISTS of a statement being pulled up into a join): its relation's key seek and NO_GATHER under q_<its
-||| occurrence>, and the subquery's NO_GATHER under exists_<k>.
-probeAdvice : Bits32 -> ConstProbe {r} ip -> List AdviceItem
-probeAdvice k p =
+||| other EXISTS of a statement being pulled up into a join): over one relation its key seek and NO_GATHER under q_<its
+||| occurrence>, and the subquery's NO_GATHER under exists_<k>; over a sublink fence (found in `fences`, the region's)
+||| the fence's subquery's NO_GATHER under exists_<k>.
+probeAdvice : {fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> ConstProbe {r} ip fv -> List AdviceItem
+probeAdvice k _ (BySeek p) =
   let t = MkAdviceTarget (aliasIdent p.occurrence) (Subplan (viewPlanName p.occurrence)) in
   [IndexScanItem t p.seek.spelled, NoGatherItem t, NoGatherItem (MkAdviceTarget (viewPlanName p.occurrence) (sublinkPlan k))]
+-- over its sublink fence: the fence's subquery's NO_GATHER under exists_<k> (its statement's own advice is its
+-- problems', walked by problemsOf under q_<fence>)
+probeAdvice k fences (ByFence _ f) = sublinkAdvice k fences f
 
 ||| An existence test over a relation parameter's rows (a constant predicate), its sublink the `k`th: its unnest's
 ||| NO_GATHER under exists_<k>.
@@ -1042,9 +1078,9 @@ marksAdvice k [] = ([], k)
 marksAdvice k (m :: ms) = let (rest, k') = marksAdvice (k + 1) ms in (markAdvice k m ++ rest, k')
 
 ||| Constant sublinks' advice, in the order a WHERE states them (constant tests, then probes: constantConjuncts),
-||| numbered on from `k`, and the next number.
-constSublinks : Bits32 -> List (ConstPred r) -> List (ConstProbe {r} ip) -> (List AdviceItem, Bits32)
-constSublinks {r} k constants probes = numbered k (concatMap testOf constants ++ map (\p => \j => probeAdvice j p) probes)
+||| numbered on from `k`, and the next number; `fences` the fences a probe may test.
+constSublinks : {fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> List (ConstPred r) -> List (ConstProbe {r} ip fv) -> (List AdviceItem, Bits32)
+constSublinks {r} k fences constants probes = numbered k (concatMap testOf constants ++ map (\p => \j => probeAdvice j fences p) probes)
   where
     testOf : ConstPred r -> List (Bits32 -> List AdviceItem)
     testOf (Holding _) = []
@@ -1053,9 +1089,9 @@ constSublinks {r} k constants probes = numbered k (concatMap testOf constants ++
     numbered j [] = ([], j)
     numbered j (f :: fs) = let (rest, j') = numbered (j + 1) fs in (f j ++ rest, j')
 
-||| A region's constant sublinks' advice (constSublinks).
-sublinksAdvice : Bits32 -> JoinRegion {r} ip fv n -> (List AdviceItem, Bits32)
-sublinksAdvice k rg = constSublinks k rg.constants rg.probes
+||| A region's constant sublinks' advice (constSublinks), `fences` the fences it reads.
+sublinksAdvice : {fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> JoinRegion {r} ip fv n -> (List AdviceItem, Bits32)
+sublinksAdvice k fences rg = constSublinks k fences rg.constants rg.probes
 
 ||| A region's plan as PostgreSQL joins it, and its tested fences in the order its WHERE prints their tests. A semijoin
 ||| or antijoin whose inner side is a tested fence (Plan.Node's TestedOffsetZero) is no join PostgreSQL makes: it runs
@@ -1089,7 +1125,7 @@ mutual
   regionSublinks : {w, fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> RegionPlan {r} ip fv w -> (List AdviceItem, Bits32)
   regionSublinks k env rp =
     let (tested, k1) = testsAdvice k env (snd (sublinked rp.region rp.plan))
-        (constant, k2) = sublinksAdvice k1 rp.region in
+        (constant, k2) = sublinksAdvice k1 env rp.region in
     (tested ++ constant, k2)
 
   testsAdvice : {fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> List (FenceSig, Fin fv) -> (List AdviceItem, Bits32)
@@ -1168,7 +1204,7 @@ adviceUnder {r} outer e =
     problemsFrom _ [] = Right []
     problemsFrom k ((_, RowPart row) :: rest) =
       let (marked, kM) = marksAdvice k row.rowSql.marks
-          (probed, k') = constSublinks kM row.rowConstants row.rowProbes in
+          (probed, k') = constSublinks kM Lin row.rowConstants row.rowProbes in
       map ((marked ++ probed) ++) (problemsFrom k' rest)
     problemsFrom k ((arm, ProblemPart pp) :: rest) =
       let topPlanOf = case arm of

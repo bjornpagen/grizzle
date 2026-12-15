@@ -1141,7 +1141,7 @@ derivedTestChecks arm anti (MkPlannedReads rs _ _) = case filter (\r => r.name =
              else [r.name ++ (if anti then ": its antijoin is no NOT EXISTS: " else ": its semijoin is a NOT EXISTS: ") ++ r.sql])
   _ => [arm ++ " is not planned once: " ++ show (map (.name) rs)]
 
--- The derived-write case (lower's derived-write.desc): update programs testing derived relations by name, each test
+-- The derived-write case (lower's derived-write.desc, its golden lower-qti's): update programs testing derived relations by name, each test
 -- read through its definition where it stands, keyed by the written row. addFreshReviews antijoins Reviewer (rules over
 -- Review); finishGroups antijoins SweepPending, two arms each holding an antijoin of its own (den's sweeps); claimTasks
 -- antijoins PausedKind, a list of values (PauseKinds) joined to Paused (Pausing under an antijoin of Resumption, den's
@@ -1159,7 +1159,20 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
             , ("finishGroups", ["SweepGroup__parent__root__idx", "SweepResult__pkey", "SweepMember__pkey"])
             , ("claimTasks", ["Pausing__pkey", "Resumption__pkey"])
             , ("claimRoots", ["Root__pkey", "Pausing__pkey", "Resumption__pkey"])
-            , ("claimNone", []) ]
+            , ("claimNone", [])
+            , ("claimLit", ["Pausing__pkey", "Resumption__pkey"])
+            , ("claimByRoot", ["Root__pkey", "Pausing__pkey", "Resumption__pkey"]) ]
+  -- a test reading no row of its binding over several relations (PausedKind by a literal kind, PausedRoot by the root
+  -- parameter): its closed inner side planned as its own statement, tested once as an InitPlan over its sublink fence,
+  -- `NOT EXISTS (SELECT 1 FROM (<its statement> OFFSET 0) AS q_k)`, advised under q_k and its subquery NO_GATHER under
+  -- exists_<n>
+  ++ concatMap (\w => case filter (\(n, _) => isSuffixOf w n) ws of
+                        [(_, sts)] => let sql = concat sts in
+                          (if isInfixOf "NOT EXISTS (SELECT 1 FROM (SELECT " sql && isInfixOf " OFFSET 0) AS q__" sql then []
+                           else [w ++ " does not test its closed side over a sublink fence: " ++ show sts])
+                          ++ (if isInfixOf "@exists_" sql then [] else [w ++ "'s sublink is not advised under its exists_<n>: " ++ show sts])
+                        _ => [])
+               ["claimLit", "claimByRoot"]
   ++ (case filter (\rg => rg.name == "freeRoots") rs of
         [rg] => checks "freeRoots" (rg.sql ++ rg.advice) ["Root__pkey", "Pausing__pkey", "Resumption__pkey"]
                   -- the crossed sides inside its NOT EXISTS: Root sought by the outer row's key, Pausing by the literal
