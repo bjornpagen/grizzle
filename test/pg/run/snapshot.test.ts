@@ -11,11 +11,12 @@
  */
 import { Deadline, NodeDb, principal, snapshot } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
+import { awaitFact } from "@bjornpagen/testing/fact"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
-import { Duration, Effect, Fiber, FileSystem, Layer, Redacted, Schedule } from "effect"
+import { Duration, Effect, Fiber, FileSystem, Layer, Option, Redacted } from "effect"
 import * as Pg from "pg"
 import { author, courseSnapshot, web } from "#run-fixtures/web.schema.g.js"
 import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
@@ -104,20 +105,21 @@ export const aSnapshotsBodiesReadOneSnapshot = property.exhaust(
 						const gate = yield* superuser(clone.member, clone.name)
 						const writer = yield* superuser(clone.member, clone.name)
 						yield* Effect.promise(() => gate.query("SELECT pg_catalog.pg_advisory_lock(7)"))
+						/** The snapshot's first body waits on the gate: its transaction and its snapshot are open. */
+						const snapshotOpenAtGate = awaitFact(
+							Effect.promise(() =>
+								gate.query<{ n: number }>(
+									"SELECT count(*)::int AS n FROM pg_catalog.pg_locks WHERE locktype = 'advisory' AND NOT granted"
+								)
+							).pipe(
+								Effect.map((r) => (r.rows[0]?.n === 1 ? Option.some(undefined) : Option.none()))
+							)
+						)
 						const scenario = Effect.gen(function* () {
 							const open = yield* Effect.forkChild(
 								snapshot(courseSnapshot, { org: "o_small" }, who).pipe(within)
 							)
-							// the snapshot's first body waits on the gate: its transaction and its snapshot are open
-							yield* Effect.promise(() =>
-								gate.query(
-									"SELECT count(*)::int AS n FROM pg_catalog.pg_locks WHERE locktype = 'advisory' AND NOT granted"
-								)
-							).pipe(
-								Effect.filterOrFail((r) => r.rows[0]?.n === 1),
-								Effect.retry(Schedule.spaced(Duration.millis(10))),
-								Effect.timeout(Duration.seconds(10))
-							)
+							yield* snapshotOpenAtGate
 							yield* Effect.promise(() =>
 								writer.query(
 									`INSERT INTO qti."Course" VALUES ('o_small', 'c_c', 'Chemistry'); INSERT INTO qti."Unit" VALUES ('o_small', 'c_a', 'u_2', 'Planes')`

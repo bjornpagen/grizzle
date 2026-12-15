@@ -14,6 +14,7 @@
  */
 import { Deadline, type Host, NodeDb, principal, QueryDb, read } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
+import { awaitFact } from "@bjornpagen/testing/fact"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
@@ -27,8 +28,8 @@ import {
 	Layer,
 	Random,
 	Redacted,
-	Result,
-	Schedule
+	Option,
+	Result
 } from "effect"
 import * as Pg from "pg"
 import { author, titles, web } from "#run-fixtures/web.schema.g.js"
@@ -73,12 +74,12 @@ const callsPerInstance = 3
 type HostKind = Host["tag"]
 
 /** A superuser's statement on the case's cluster, its client ended after. */
-const asSuperuser = (
+const asSuperuser = <R extends Pg.QueryResultRow>(
 	member: { readonly socket: string; readonly port: number },
 	database: string,
 	text: string,
 	values: ReadonlyArray<unknown>
-): Effect.Effect<Pg.QueryResult> => {
+): Effect.Effect<Pg.QueryResult<R>> => {
 	const client = new Pg.Client({
 		host: member.socket,
 		port: member.port,
@@ -87,7 +88,7 @@ const asSuperuser = (
 	})
 	return Effect.acquireUseRelease(
 		Effect.promise(() => client.connect()),
-		() => Effect.promise(() => client.query(text, [...values])),
+		() => Effect.promise(() => client.query<R>(text, [...values])),
 		() => Effect.promise(() => client.end())
 	)
 }
@@ -125,16 +126,22 @@ export const everyCallLeasesWithinItsDeadlineAndNoInstanceHoldsASessionAfterIt =
 									Effect.ignore
 								)
 						)
-						const sessions = asSuperuser(
+						const sessions = asSuperuser<{ n: number }>(
 							member,
 							clone.name,
 							"SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename = $1",
 							[role]
-						).pipe(Effect.map((r) => Number(r.rows[0].n)))
+						).pipe(Effect.map((r) => Arr.getUnsafe(r.rows, 0).n))
+						/** An ended session's backend exits after its client's Terminate: the server comes to count none of the
+						 * login's, or the case hangs and its hang guard reports it. */
+						const noneHeld = awaitFact(
+							sessions.pipe(Effect.map((n) => (n === 0 ? Option.some(n) : Option.none())))
+						)
 						const host: Host =
 							kind === "LongLived"
 								? { tag: "LongLived" }
 								: { tag: "Freezable", waitUntil: () => undefined }
+						/** Each instance, signed in as its own role (a member of the web login), serving the web login's programs. */
 						const built = yield* Effect.forEach(Arr.range(1, instances), (i) =>
 							Layer.build(
 								NodeDb.layer({
@@ -148,7 +155,6 @@ export const everyCallLeasesWithinItsDeadlineAndNoInstanceHoldsASessionAfterIt =
 									deploymentId: `d_lease_${String(i)}`
 								})
 							).pipe(
-								// the instance signs in as its own role, a member of the web login, and serves the web login's programs
 								Effect.map((services) =>
 									Context.make(QueryDb.of(web.name), Context.get(services, QueryDb.of(role)))
 								)
@@ -173,22 +179,10 @@ export const everyCallLeasesWithinItsDeadlineAndNoInstanceHoldsASessionAfterIt =
 						for (const outcome of Arr.flatten(answered)) {
 							assert.ok(
 								Result.isSuccess(outcome),
-								`a call over ${String(instances * callsPerInstance)} at once and a limit of ${String(limit)} answers within its deadline: ${Result.isFailure(outcome) ? `${outcome.failure._tag} ${"detail" in outcome.failure ? String(outcome.failure.detail) : ""}` : ""}`
+								`a call over ${String(instances * callsPerInstance)} at once and a limit of ${String(limit)} answers within its deadline: ${Result.isFailure(outcome) ? `${outcome.failure._tag} ${"detail" in outcome.failure ? outcome.failure.detail : ""}` : ""}`
 							)
 						}
-						// An ended session's backend exits after its client's Terminate: wait for the server to count none.
-						const held = yield* sessions.pipe(
-							Effect.repeat({
-								schedule: Schedule.spaced(Duration.millis(50)),
-								until: (n) => n === 0
-							}),
-							Effect.timeoutOrElse({ duration: Duration.seconds(10), orElse: () => sessions })
-						)
-						assert.equal(
-							held,
-							0,
-							`${kind}: no session of the login is held once its calls have ended`
-						)
+						yield* noneHeld
 					})
 				),
 		oracle: {

@@ -23,23 +23,13 @@ import {
 	write
 } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
+import { awaitFact } from "@bjornpagen/testing/fact"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
-import {
-	Cause,
-	Duration,
-	Effect,
-	Exit,
-	Fiber,
-	FileSystem,
-	Layer,
-	Option,
-	Redacted,
-	Schedule
-} from "effect"
+import { Cause, Duration, Effect, Exit, Fiber, FileSystem, Layer, Option, Redacted } from "effect"
 import * as Pg from "pg"
 import { align, author, courseSnapshot, titles, web } from "#run-fixtures/web.schema.g.js"
 import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
@@ -153,16 +143,13 @@ const retire = `UPDATE "__grizzle_qti".installation SET contracts = '{}'`
 const retirementLock = `LOCK TABLE "__grizzle_qti".installation IN ACCESS EXCLUSIVE MODE NOWAIT`
 
 /** Waits until some session waits on a relation lock: a call parked at its gate or at its statement. */
-const someoneWaits = (observer: Pg.Client) =>
-	Effect.promise(() =>
-		observer.query(
-			"SELECT count(*)::int AS n FROM pg_catalog.pg_locks WHERE locktype = 'relation' AND NOT granted"
-		)
-	).pipe(
-		Effect.filterOrFail((r) => (r.rows[0]?.n ?? 0) > 0),
-		Effect.retry(Schedule.spaced(Duration.millis(10))),
-		Effect.timeout(Duration.seconds(10)),
-		Effect.orDie
+const someoneWaits = (observer: Pg.Client): Effect.Effect<void> =>
+	awaitFact(
+		Effect.promise(() =>
+			observer.query<{ n: number }>(
+				"SELECT count(*)::int AS n FROM pg_catalog.pg_locks WHERE locktype = 'relation' AND NOT granted"
+			)
+		).pipe(Effect.map((r) => ((r.rows[0]?.n ?? 0) > 0 ? Option.some(undefined) : Option.none())))
 	)
 
 /** The SQLSTATE a statement refused with, or "none". */
@@ -203,9 +190,10 @@ export const aRetirementAndACallMeetAtTheCallGateInEveryTransaction = property.e
 						const blocker = yield* superuser(clone.member, clone.name)
 						const observer = yield* superuser(clone.member, clone.name)
 						const call = callOf(race.mode)
+						/** A first call learns the server's facts and leases the binding outside the race. */
+						const learnFacts = read(titles, { standard: "S.1" }, who).pipe(within)
 						const scenario = Effect.gen(function* () {
-							// a first call learns the server's facts and leases the binding outside the race
-							yield* read(titles, { standard: "S.1" }, who).pipe(within)
+							yield* learnFacts
 							if (race.order === "retirement first") {
 								yield* Effect.promise(() => admin.query(`BEGIN; ${retirementLock}; ${retire}`))
 								const raced = yield* call.run.pipe(within, Effect.exit, Effect.forkChild)

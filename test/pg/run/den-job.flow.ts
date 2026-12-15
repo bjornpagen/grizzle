@@ -14,13 +14,10 @@ import { Clock, Duration, Effect, Exit } from "effect"
 /** The calls' environment: a session's service and the call's deadline. */
 type Env = QueryDb<"l_qti_web"> | Deadline
 
-/** The writer every program of the flow runs as (the web fixture's role: the case's login holds it). */
-type Writer = "author"
-
-/** The kind's programs and the flow's. */
+/** The kind's programs and the flow's, every one run as the web fixture's role "author" (the case's login holds it). */
 export type JobFlow = den.Flow<
-	Writer,
-	{ readonly job: den.KindPrograms<Writer, string, string, den.Bare, Env> },
+	"author",
+	{ readonly job: den.KindPrograms<"author", string, string, den.Bare, Env> },
 	Env
 >
 

@@ -3,7 +3,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Order, Redacted } from "effect"
+import { Array as Arr, Effect, FileSystem, Order, Redacted, String as Str } from "effect"
 import * as Pg from "pg"
 /**
  * What one session costs to open on the network path every PlanetScale deployment takes (its direct endpoint, no
@@ -40,7 +40,9 @@ const templateBudgetMillis = 30_000
  *
  * @limitKind derived
  * @owner the runtime (packages/run/src/reach.ts)
- * @unit milliseconds of wall time, the median of the opens
+ * @unit milliseconds of CPU, the median of the opens: the client process's (user and system) across its connect, and
+ *   its backend's whole life to then (/proc/<pid>/schedstat), which holds its share of the fork and the server's
+ *   handshake and sign-in
  * @scope one session open over loopback under the TLS policy, signed in by SCRAM-SHA-256
  * @source the bound stated in this module's header: no round trip costs on loopback, so the open is its CPU
  */
@@ -92,21 +94,31 @@ export const aSessionOpensUnderTheTlsPolicyWithinItsBound = property.exhaust(
 						{ tag: "Password", secret: () => Effect.succeed(Redacted.make("web")) },
 						"l_qti_web"
 					)
-					const millis = yield* Effect.forEach(Arr.range(1, opens), () =>
-						Effect.gen(function* () {
-							const client = new Pg.Client(config)
-							const started = performance.now()
-							yield* Effect.promise(() => client.connect())
-							const took = performance.now() - started
-							yield* Effect.promise(() => client.end())
-							return took
-						})
+					const fs = yield* FileSystem.FileSystem
+					const millis = yield* Effect.forEach(
+						Arr.makeBy(opens, (i) => i),
+						() =>
+							Effect.gen(function* () {
+								const client = new Pg.Client(config)
+								const before = process.cpuUsage()
+								yield* Effect.promise(() => client.connect())
+								const own = process.cpuUsage(before)
+								const backend = yield* Effect.promise(() =>
+									client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
+								)
+								const schedstat = yield* Effect.orDie(
+									fs.readFileString(`/proc/${String(backend.rows[0]?.pid)}/schedstat`)
+								)
+								yield* Effect.promise(() => client.end())
+								const backendNanos = Number(Arr.getUnsafe(Str.split(Str.trim(schedstat), " "), 0))
+								return (own.user + own.system) / 1000 + backendNanos / 1_000_000
+							})
 					)
 					const median = Arr.getUnsafe(Arr.sort(millis, Order.Number), Math.floor(opens / 2))
 					assert.equal(
 						median <= openBudgetMillis,
 						true,
-						`a session opens in ${median.toFixed(2)} ms (median of ${opens}), within ${openBudgetMillis} ms`
+						`a session opens in ${median.toFixed(2)} ms of CPU (median of ${opens}), within ${openBudgetMillis} ms`
 					)
 				}),
 		oracle: { kind: "specification", name: "the bound in this module's header" },

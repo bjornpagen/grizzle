@@ -122,19 +122,22 @@ const started = (
 		)
 		const exited = handle.exitCode.pipe(
 			Effect.orDie,
-			Effect.map(
-				(code): Answered => ({
-					_tag: "Failed",
-					instance: index,
-					role,
-					slot: { _tag: "NoSession" },
-					detail: `the instance exited ${String(code)}: ${Arr.join(errors, "")}`
-				})
-			)
+			Effect.map((code): Answered => ({
+				_tag: "Failed",
+				instance: index,
+				role,
+				slot: { _tag: "NoSession" },
+				detail: `the instance exited ${String(code)}: ${Arr.join(errors, "")}`
+			}))
 		)
 		const lines = yield* Queue.unbounded<string>()
 		const answers = yield* Queue.unbounded<Answered>()
-		yield* Stream.fromQueue(lines).pipe(Stream.encodeText, Stream.run(handle.stdin), Effect.orDie, Effect.forkScoped)
+		yield* Stream.fromQueue(lines).pipe(
+			Stream.encodeText,
+			Stream.run(handle.stdin),
+			Effect.orDie,
+			Effect.forkScoped
+		)
 		yield* handle.stdout.pipe(
 			Stream.decodeText,
 			Stream.splitLines,
@@ -181,8 +184,14 @@ const settledSessions = (
 	within: number
 ): Effect.Effect<ReadonlyArray<Held>> =>
 	sessionsOf(admin, role).pipe(
-		Effect.repeat({ schedule: Schedule.spaced(Duration.millis(10)), until: (held) => held.length === 0 }),
-		Effect.timeoutOrElse({ duration: Duration.millis(within), orElse: () => sessionsOf(admin, role) })
+		Effect.repeat({
+			schedule: Schedule.spaced(Duration.millis(10)),
+			until: (held) => held.length === 0
+		}),
+		Effect.timeoutOrElse({
+			duration: Duration.millis(within),
+			orElse: () => sessionsOf(admin, role)
+		})
 	)
 
 /** Every call of `instances` at once: their answers. */
@@ -195,7 +204,10 @@ const together = (
 /** Holds that every call ran and leased within its deadline, naming the instance, role and slot of any that did not. */
 const allRan = (answers: ReadonlyArray<Answered>, deadline: number, what: string): void => {
 	for (const a of answers) {
-		assert.ok(a._tag === "Ran", `${what}: every call leases within its deadline: ${answeredText(a)}`)
+		assert.ok(
+			a._tag === "Ran",
+			`${what}: every call leases within its deadline: ${answeredText(a)}`
+		)
 		if (a._tag === "Ran") {
 			assert.ok(
 				a.leaseMillis <= deadline,
@@ -217,7 +229,9 @@ const noneHeld = (
 ): void => {
 	const holderOf = (pid: number): string => {
 		const last = Arr.findLast(seen, (a) => a.slot._tag === "Backend" && a.slot.pid === pid)
-		return last._tag === "Some" ? `instance ${String(last.value.instance)}` : "no instance's call reported it"
+		return last._tag === "Some"
+			? `instance ${String(last.value.instance)}`
+			: "no instance's call reported it"
 	}
 	assert.equal(
 		held.length,
@@ -269,7 +283,9 @@ export const everyCallLeasesWithinItsDeadlineAndAFrozenInstanceHoldsNoSession = 
 										[role]
 									)
 								).pipe(
-									Effect.andThen(Effect.promise(() => client.query(`DROP ROLE IF EXISTS "${role}"`))),
+									Effect.andThen(
+										Effect.promise(() => client.query(`DROP ROLE IF EXISTS "${role}"`))
+									),
 									Effect.andThen(Effect.promise(() => client.end()))
 								)
 						)

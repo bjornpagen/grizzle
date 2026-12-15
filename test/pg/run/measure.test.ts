@@ -193,8 +193,8 @@ export const aMeasuredCallReportsWhatItDidAndChangesNothing = property.exhaust(
 		kills: [
 			{
 				file: "packages/run/src/run.ts",
-				original: 'const last = end === "Commit" ? "COMMIT" : "ROLLBACK"',
-				replacement: 'const last = "COMMIT"',
+				original: '\t\t\t\tconst last = end === "Commit" ? "COMMIT" : "ROLLBACK"\n',
+				replacement: '\t\t\t\tconst last = "COMMIT"\n',
 				why: "A measured write would commit its rows, so measuring a call would change the installation."
 			},
 			{
