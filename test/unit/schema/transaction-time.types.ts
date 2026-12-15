@@ -29,3 +29,14 @@ export const coded = g.transactionTime(Code)
 export const narrow = g.transactionTime(g.int4)
 // @ts-expect-error a transaction time's constructor is no type until called (g.transactionTime(g.timestamp))
 export const Uncalled = g.relation("Uncalled", { id: g.int8, at: g.transactionTime }, (s) => [s.id])
+
+/** A clock stamp's one form, `g.stamp(type)`: microseconds in an int8 or a refinement over int8, never its caller's. */
+export const Snapshot = g.relation("Snapshot", { child: g.int8, at: g.stamp(Micros) }, (s) => [
+	s.child,
+	s.at
+])
+export const snapshotRow: g.CallerRow<typeof Snapshot> = { child: 1n }
+// @ts-expect-error a stamp is microseconds, never a timestamp
+export const stampedTime = g.stamp(g.timestamp)
+// @ts-expect-error nor a refinement over a text
+export const stampedCode = g.stamp(Code)

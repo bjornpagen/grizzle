@@ -715,6 +715,20 @@ export const transactionTime = <T extends ClockType>(
 ): BaseField<T, "transactionTime"> =>
 	written(type, "transactionTime", () => ({ kind: "transactionTime" }), [])
 
+/** The types a clock stamp is written at: microseconds in an int8, or a refinement over int8 (Check.Schema.Stamp's StampDomain). */
+export type StampType = Prim<"int8"> | Refined<Prim<"int8">>
+
+/**
+ * `g.stamp(g.int8)`, `g.stamp(Moment)`: an attribute its clock stamps, never its caller: the call's reading of the
+ * database's clock in microseconds (the transaction time `g.transactionTime(g.int8)` reads, one clock reading) or one
+ * past the last stamp its clock gave at the row's clock key, whichever is later, so its clock's stamps strictly increase
+ * in the order its calls commit (Check.Schema.Stamp). Its clock is its relation's lock group (the group's key leads
+ * the primary key: `g.relationUnder(child, ...)` stamps per child), or for a relation no group holds, its own key's
+ * columns before it; it stands in its relation's primary key after at least one column.
+ */
+export const stamp = <T extends StampType>(type: FieldType<T>): BaseField<T, "stamp"> =>
+	written(type, "stamp", () => ({ kind: "stamp" }), [])
+
 /**
  * The transaction's timestamp as a term: the database's clock at the instant the call's transaction began
  * (PostgreSQL's transaction_timestamp()), one value in every statement and row of the call, never a host's clock. A
