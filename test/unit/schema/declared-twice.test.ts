@@ -8,6 +8,7 @@
 
 import * as g from "@bjornpagen/grizzle-schema"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
+import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
@@ -30,7 +31,11 @@ const sittingsOf = (floor: bigint) =>
 				.project({ stage })
 		})
 
-const cases = ["built twice alike", "built twice differently"] as const
+const cases = [
+	"built twice alike",
+	"built twice differently",
+	"built twice alike, exported in one array"
+] as const
 type Case = (typeof cases)[number]
 
 export const aNameDeclaredTwiceIsOneWhereItsDescriptionIsOne = property.exhaust(
@@ -40,6 +45,24 @@ export const aNameDeclaredTwiceIsOneWhereItsDescriptionIsOne = property.exhaust(
 		situations: [],
 		check: () => (c: Case) =>
 			Effect.sync(() => {
+				if (c === "built twice alike, exported in one array") {
+					const both = descOf(repoRoot, [
+						{ module: "twice.schema.ts", export: "Delivery", value: Delivery },
+						{
+							module: "twice.schema.ts",
+							export: "declarations",
+							value: [sittingsOf(1n), sittingsOf(1n)]
+						}
+					])
+					assert.ok(both.kind === "described", "two declarations alike in one export are one")
+					const [input] = both.inputs
+					assert.ok(input !== undefined, "one installation")
+					return assert.equal(
+						encodeInput(input).kind,
+						"text",
+						"its description encodes: the emit map names the one declaration the description holds"
+					)
+				}
 				const described = descOf(repoRoot, [
 					{ module: "twice.schema.ts", export: "Delivery", value: Delivery },
 					{ module: "twice.schema.ts", export: "first", value: sittingsOf(1n) },
@@ -73,9 +96,15 @@ export const aNameDeclaredTwiceIsOneWhereItsDescriptionIsOne = property.exhaust(
 				)
 			}),
 		oracle: { kind: "specification", name: "desc-of.ts sameDeclarations' JSDoc" },
-		box: "one query built twice alike and twice differently",
+		box: "one query built twice alike, twice differently, and twice alike in one export",
 		kept: [],
 		kills: [
+			{
+				file: "packages/schema/src/desc-of.ts",
+				original: "if (readers.has(r.info) && kept.has(r.info)) {",
+				replacement: "if (readers.has(r.info)) {",
+				why: "The emit map names each of two declarations alike, a set holding two equal elements: the description does not encode."
+			},
 			{
 				file: "packages/schema/src/desc-of.ts",
 				original: "if (firstInfo !== info && firstText !== canonicalOf(x)) {",

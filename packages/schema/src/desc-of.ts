@@ -291,21 +291,25 @@ const canonicalOf = (x: Lowered): string => {
 /**
  * A layer's lowered declarations, each named one once: a declaration's identity is its content, so a second
  * declaration of a name (a factory called again with what it was called with) is the first where its canonical
- * description is the first's, and refused GZ0104 where it differs, naming both.
+ * description is the first's, and refused GZ0104 where it differs, naming both. `kept` gains each declaration kept,
+ * the one whose node the description holds and the one the emit map names, so the two never disagree.
  */
 const sameDeclarations = (
 	declared: ReadonlyArray<readonly [DeclInfo, Lowered]>,
-	refusals: Array<Refusal>
+	refusals: Array<Refusal>,
+	kept: Set<DeclInfo>
 ): Array<Lowered> => {
 	const byName = new Map<string, readonly [DeclInfo, string]>()
 	return declared.flatMap(([info, x]) => {
 		if (unnamed.has(info.kind)) {
+			kept.add(info)
 			return [x]
 		}
 		const key = `${info.kind} ${info.name}`
 		const first = byName.get(key)
 		if (first === undefined) {
 			byName.set(key, [info, canonicalOf(x)])
+			kept.add(info)
 			return [x]
 		}
 		const [firstInfo, firstText] = first
@@ -539,6 +543,7 @@ const inputOf = (
 		return [node]
 	}
 	/** Each layer's lowered declarations: its members, then what reads it, each name once (sameDeclarations). */
+	const kept = new Set<DeclInfo>()
 	const lowered = new Map<string, Array<Lowered>>(
 		layers.map((s) => [
 			s.name,
@@ -555,7 +560,8 @@ const inputOf = (
 							: []
 					)
 				],
-				refusals
+				refusals,
+				kept
 			)
 		])
 	)
@@ -579,13 +585,13 @@ const inputOf = (
 	}
 	for (const s of layers) {
 		for (const m of s.members) {
-			if (found.listing.get(m.decl) === s) {
+			if (found.listing.get(m.decl) === s && kept.has(m.decl)) {
 				emitted.push(...exportOf(m.decl, modulesOf(found, s)))
 			}
 		}
 	}
 	for (const r of found.readers) {
-		if (readers.has(r.info)) {
+		if (readers.has(r.info) && kept.has(r.info)) {
 			emitted.push(...exportOf(r.info, [r.module]))
 		}
 	}
