@@ -63,6 +63,11 @@ export
 stmtParams : Stmt ev -> List SqlType
 stmtParams (MkStmt _ _ ps _ _ _) = toList ps
 
+||| The statement's body, at its arity.
+export
+stmtBody : Stmt ev -> (ar ** SqlBody ar)
+stmtBody (MkStmt _ _ {arity} _ b _ _) = (arity ** b)
+
 export
 stmtColumns : Stmt ev -> List Column
 stmtColumns (MkStmt _ _ _ _ _ cs) = cs
