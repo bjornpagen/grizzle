@@ -87,6 +87,7 @@ data Outer
   | OTool
   | OSqlTool
   | OCsp
+  | OCspSource
   | OMcpResource
   | OPathSegment
   | ORoute
@@ -193,6 +194,7 @@ OuterTy OConfirm = ConfirmDesc
 OuterTy OTool = ToolDesc
 OuterTy OSqlTool = SqlToolDesc
 OuterTy OCsp = CspDesc
+OuterTy OCspSource = CspSourceDesc
 OuterTy OMcpResource = McpResourceDesc
 OuterTy OPathSegment = PathSegmentDesc
 OuterTy ORoute = RouteDesc
@@ -299,6 +301,7 @@ OuterArms OConfirm = [[], [List ConfirmFieldDesc, String]]
 OuterArms OTool = toolObj.arms
 OuterArms OSqlTool = sqlToolObj.arms
 OuterArms OCsp = cspObj.arms
+OuterArms OCspSource = [[WebOrigin], [Name]]
 OuterArms OMcpResource = [[Name, String], [Border, CspDesc, String, Name]]
 OuterArms OPathSegment = [[Name], [Name]]
 OuterArms ORoute = routeObj.arms
@@ -405,6 +408,7 @@ outerShape OConfirm = Sum confirmArms
 outerShape OTool = toolObj.shape
 outerShape OSqlTool = sqlToolObj.shape
 outerShape OCsp = cspObj.shape
+outerShape OCspSource = Sum cspSourceArms
 outerShape OMcpResource = Sum resourceArms
 outerShape OPathSegment = Sum pathSegmentArms
 outerShape ORoute = routeObj.shape
@@ -863,10 +867,11 @@ outerSteps OConfirmField (FS (FS FZ)) (FS (FS FZ)) = \[d, n, o, t] => fieldChoic
 outerSteps OConfirmField (FS (FS FZ)) (FS (FS (FS FZ))) = \[d, n, o, t] => fieldChoiceTitle {d} {n} {o} {t}
 outerSteps OConfirm (FS FZ) FZ = \[fs, m] => confirmElicitFields {fs} {m}
 outerSteps OConfirm (FS FZ) (FS FZ) = \[fs, m] => confirmElicitMessage {fs} {m}
-outerSteps OTool FZ FZ = \[c, p, t0, u] => toolConfirm {t = MkTool p t0 c u}
-outerSteps OTool FZ (FS FZ) = \[c, p, t0, u] => toolProgram {t = MkTool p t0 c u}
-outerSteps OTool FZ (FS (FS FZ)) = \[c, p, t0, u] => toolTitle {t = MkTool p t0 c u}
-outerSteps OTool FZ (FS (FS (FS FZ))) = \[c, p, t0, u] => toolUi {t = MkTool p t0 c u}
+outerSteps OTool FZ FZ = \[c, d, p, t0, u] => toolConfirm {t = MkTool p t0 d c u}
+outerSteps OTool FZ (FS FZ) = \[c, d, p, t0, u] => toolDescription {t = MkTool p t0 d c u}
+outerSteps OTool FZ (FS (FS FZ)) = \[c, d, p, t0, u] => toolProgram {t = MkTool p t0 d c u}
+outerSteps OTool FZ (FS (FS (FS FZ))) = \[c, d, p, t0, u] => toolTitle {t = MkTool p t0 d c u}
+outerSteps OTool FZ (FS (FS (FS (FS FZ)))) = \[c, d, p, t0, u] => toolUi {t = MkTool p t0 d c u}
 outerSteps OSqlTool FZ FZ = \[a, b, l] => sqlToolAudit {q = MkSqlTool l b a}
 outerSteps OSqlTool FZ (FS FZ) = \[a, b, l] => sqlToolBudget {q = MkSqlTool l b a}
 outerSteps OSqlTool FZ (FS (FS FZ)) = \[a, b, l] => sqlToolLogin {q = MkSqlTool l b a}
@@ -874,6 +879,8 @@ outerSteps OCsp FZ FZ = \[b, c0, f, r] => cspBaseUri {c = MkCsp c0 r f b}
 outerSteps OCsp FZ (FS FZ) = \[b, c0, f, r] => cspConnect {c = MkCsp c0 r f b}
 outerSteps OCsp FZ (FS (FS FZ)) = \[b, c0, f, r] => cspFrame {c = MkCsp c0 r f b}
 outerSteps OCsp FZ (FS (FS (FS FZ))) = \[b, c0, f, r] => cspResource {c = MkCsp c0 r f b}
+outerSteps OCspSource FZ FZ = \[o] => cspOriginOrigin {o}
+outerSteps OCspSource (FS FZ) FZ = \[n] => cspSettingName {n}
 outerSteps OMcpResource FZ FZ = \[n, t] => resourceTextName {n} {t}
 outerSteps OMcpResource FZ (FS FZ) = \[n, t] => resourceTextText {n} {t}
 outerSteps OMcpResource (FS FZ) FZ = \[b, c, h, n] => resourceAppBorder {b} {c} {h} {n}
@@ -1155,9 +1162,10 @@ outerReach OToolUi = ((), (((), ((), ())), ((), ())))
 outerReach OConfirmOption = ((), ((), ()))
 outerReach OConfirmField = (((), ((), ((), ()))), (((), ((), ((), ()))), ((), ((), ((OConfirmOption ** Refl), ((), ()))))))
 outerReach OConfirm = ((), ((OConfirmField ** Refl), ((), ())))
-outerReach OTool = ((OConfirm ** Refl), ((), ((), ((OToolUi ** Refl), ()))))
+outerReach OTool = ((OConfirm ** Refl), ((), ((), ((), ((OToolUi ** Refl), ())))))
 outerReach OSqlTool = ((), ((), ((), ())))
-outerReach OCsp = ((), ((), ((), ((), ()))))
+outerReach OCsp = ((OCspSource ** Refl), ((OCspSource ** Refl), ((OCspSource ** Refl), ((OCspSource ** Refl), ()))))
+outerReach OCspSource = (((), ()), ((), ()))
 outerReach OMcpResource = (((), ((), ())), ((), ((OCsp ** Refl), ((), ((), ())))))
 outerReach OPathSegment = (((), ()), ((), ()))
 outerReach ORoute = ((), ((OPathSegment ** Refl), ((), ())))

@@ -473,6 +473,8 @@ mcpDoc e (MessageEmpty t) =
   declDoc e <+> "'s tool " <+> Shown t.text <+> " asks a confirmation of no message; state what the person confirms"
 mcpDoc e (ResourceUnnamed r) =
   declDoc e <+> "'s resource " <+> Shown r.text <+> " is no name of the naming rule; name it as a declaration is named"
+mcpDoc e (SettingUnnamed s) =
+  declDoc e <+> "'s view names the CSP setting " <+> Shown s.text <+> ", no name of the naming rule; name it as a declaration is named"
 mcpDoc e (ToolUnserved t) =
   declDoc e <+> "'s tool " <+> Shown t.text <+> " calls a program no login's principal serves; name it in a principal a login holds"
 mcpDoc e (PrincipalTwoLogins p l o) =

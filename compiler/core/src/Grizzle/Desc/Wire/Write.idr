@@ -30,6 +30,8 @@ encodeLeaf LProjectPath p = JString p.text
 encodeLeaf LDigest d = JString (digestHex d)
 encodeLeaf LPatternFlags f = JArray (map JString (patternFlagTexts f))
 encodeLeaf LSeparator s = JString s.text
+encodeLeaf LWebOrigin o = JString o.text
+encodeLeaf LToolDescription d = JString d.text
 encodeLeaf LNameSet s = JArray (map (\n => JString n.text) s.names)
 
 ||| A set's elements, ascending by their canonical texts, an element equal to an earlier one dropped: as they are when

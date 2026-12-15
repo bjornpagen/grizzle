@@ -280,13 +280,14 @@ export
 noView : ToolUiDesc
 noView = UiNone
 
-||| An MCP tool (`g.tool`): a program, its title, whether a person confirms each call, and the view it shows.
+||| An MCP tool (`g.tool`): a program, its title, what it does (its description, by which an agent chooses it), whether
+||| a person confirms each call, and the view it shows.
 public export
 data Tool : Type where
-  MkTool' : (p : Program) -> (title : String) -> Confirm p -> ToolUiDesc -> Tool
+  MkTool' : (p : Program) -> (title : String) -> (description : ToolDescription) -> Confirm p -> ToolUiDesc -> Tool
 
 export
-tool : IsProgram a => (prog : a) -> (title : String) -> Confirm (programOf prog) -> ToolUiDesc -> Tool
+tool : IsProgram a => (prog : a) -> (title : String) -> (description : ToolDescription) -> Confirm (programOf prog) -> ToolUiDesc -> Tool
 tool prog = MkTool' (programOf prog)
 
 ||| A read-only SQL tool of an MCP endpoint (`g.sqlTool`), named by the psql login its statements run under, its
@@ -325,7 +326,7 @@ mcp :
 mcp _ title description apps tools sqlTools resources =
   let at = pathOf DeclEndpoint q
       sqlToolDesc = \(MkSqlTool' l b ok a) => lift2 (\ln, an => MkSqlTool ln (MkPositiveInt b ok) an) (psqlLoginName l) (programName a)
-      toolDesc = \(MkTool' prog ti c ui) => lift2 (\pn, cd => MkTool pn ti cd ui) (programNameOf prog) (confirmDesc at c)
+      toolDesc = \(MkTool' prog ti de c ui) => lift2 (\pn, cd => MkTool pn ti de cd ui) (programNameOf prog) (confirmDesc at c)
       built = case tools of
                 [] => refuseAt at (NothingGiven McpEndpointTools)
                 (t :: rest) => gatherNE toolDesc (MkNonEmpty t rest) in

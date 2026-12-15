@@ -128,6 +128,8 @@ export interface McpSqlTool<S> {
 export interface McpTool<S> {
 	readonly name: string
 	readonly title: string
+	/** What the tool does, as an agent chooses tools by it: tools/list `description`. */
+	readonly description: string
 	readonly call: ToolCall<S>
 	readonly ui: McpToolUi
 	readonly confirm: McpConfirm

@@ -565,6 +565,17 @@ nm s = case mkName s of
   IsName n => n
   EmptyName => MkName "empty" Refl
 
+||| A CSP origin source of a text the test knows is an origin (a setting naming the text's failure otherwise).
+originSource : String -> CspSourceDesc
+originSource s = case checkBool (isWebOrigin s) of
+  IsTrue ok => CspOrigin (MkWebOrigin s ok)
+  IsFalse _ => CspSetting (nm "NOT_AN_ORIGIN")
+
+about : String -> ToolDescription
+about s = case checkBool (isToolDescription s) of
+  IsTrue ok => MkToolDescription s ok
+  IsFalse _ => MkToolDescription "empty" Refl
+
 si : Integer -> SafeInt
 si n = case mkSafeInt n of
   IsSafeInt i => i
@@ -813,7 +824,7 @@ flow =
     [MkFlowResource (nm "seat") (si 2)] [nm "pause"]
 
 csp : CspDesc
-csp = MkCsp ["https://b", "https://a"] [] ["https://f"] ["https://u"]
+csp = MkCsp [originSource "https://b.example", CspSetting (nm "MEDIA_SETTING"), originSource "https://a.example"] [] [originSource "https://f.example"] [originSource "https://u.example"]
 
 schema : String -> List String -> SchemaDesc
 schema n bases =
@@ -852,14 +863,14 @@ schema n bases =
     [ MkPublication (nm "pubB") (nm "B") (ne (nm "b") [nm "a"])
         (ne (MkRecipient (nm "Metis") (nm "reader")) [MkRecipient (nm "Analytics") (nm "analyst")]) ]
     [ EndpointMcp (nm "m") "M" "an endpoint" AppsReads
-        (ne (MkTool (nm "Q0") "q0" ConfirmNone UiNone)
-           [ MkTool (nm "Q1") "q1" ConfirmNone (UiApp (nm "view") VisibleApp), MkTool (nm "Q2") "q2" ConfirmNone (UiViewless VisibleBoth)
-           , MkTool (nm "U") "u" (ConfirmElicit "sure?" [ FieldText (nm "why") "Why" "a reason", FieldBoolean (nm "ok") "OK" ""
+        (ne (MkTool (nm "Q0") "q0" (about "reads q0") ConfirmNone UiNone)
+           [ MkTool (nm "Q1") "q1" (about "reads q1") ConfirmNone (UiApp (nm "view") VisibleApp), MkTool (nm "Q2") "q2" (about "reads q2") ConfirmNone (UiViewless VisibleBoth)
+           , MkTool (nm "U") "u" (about "writes u") (ConfirmElicit "sure?" [ FieldText (nm "why") "Why" "a reason", FieldBoolean (nm "ok") "OK" ""
                                                         , FieldChoice (nm "k") "Kind" "" (ne (MkConfirmOption "b" "B") [MkConfirmOption "a" "A"]) ])
                (UiViewless VisibleModel) ])
         [MkSqlTool (nm "audit") (pos 40000) (nm "U"), MkSqlTool (nm "ops") (pos 1) (nm "U")]
         [ResourceText (nm "doc") "hi", ResourceApp (nm "view") "<p>" csp BorderPrefers, ResourceApp (nm "v2") "<p>" csp BorderNone]
-    , EndpointMcp (nm "m2") "" "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (ConfirmElicit "" []) UiNone) []) [] []
+    , EndpointMcp (nm "m2") "" "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (about "does u") (ConfirmElicit "" []) UiNone) []) [] []
     , EndpointHttp (nm "h") (nm "web") (nm "P") (ne (MkRoute MethodPost (ne (PathLiteral (nm "u")) []) (nm "U")) [MkRoute MethodGet (ne (PathLiteral (nm "q")) [PathParam (nm "x")]) (nm "Q0")]) ]
     [flow]
     [MkWatch (nm "w") (nm "Q1") (si 1000), MkWatch (nm "fresh") (nm "Q2") (si 50)]
@@ -933,6 +944,17 @@ readCorpus dir = do
       digest <- readFile (dir ++ "/" ++ pack (reverse (drop 5 (reverse (unpack n)))) ++ ".digest")
       pure (n, text, either (const "") trim digest)
 
+||| A CSP origin is `https://` and a DNS host, spelled as the edge reads one (packages/edge apps.ts isCspOrigin): each
+||| text the test's own CSP states is one, and no other scheme, port, path, address, upper case or one-label host is.
+origins : Tally -> Tally
+origins t =
+  foldl (\t', (s, ok) => check ("isWebOrigin " ++ s ++ " is " ++ show ok) (isWebOrigin s == ok) t') t
+    (the (List (String, Bool)) [ ("https://a.example", True), ("https://b.example", True), ("https://f.example", True), ("https://u.example", True)
+    , ("https://media.example-host.co", True), ("https://b", False), ("http://a.example", False)
+    , ("https://a.example/", False), ("https://a.example:443", False), ("https://1.2.3.4", False)
+    , ("https://A.example", False), ("https://-a.example", False), ("https://a-.example", False)
+    , ("https://a..example", False), ("https://*.example", False), ("https://user@a.example", False), ("", False) ])
+
 covering
 main : IO ()
 main = do
@@ -941,7 +963,7 @@ main = do
         (_ :: d :: _) => d
         _ => "desc-corpus"
   corpus <- readCorpus dir
-  let t0 = constants (sourceLocations (MkTally 0 []))
+  let t0 = origins (constants (sourceLocations (MkTally 0 [])))
       t1 = foldl (\t, (n, text, digest) => placesOf n text (refusals n text (roundTrip n text digest t))) t0 corpus
       t1s = case sink of { Found s => placesOf "every arm, read back" (encodeInput s) t1; Missing => check "the sink stacks" False t1 }
       t2 = sinkRoundTrip (case filter (\(n, _, _) => isPrefixOf "doc-example" n) corpus of

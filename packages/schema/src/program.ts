@@ -2133,7 +2133,19 @@ export interface AppResource {
 	readonly app: Extract<D.McpResource, { readonly kind: "app" }>
 }
 
-/** `g.appResource("align", html, { connect: [], resource: [], frame: [], baseUri: [] }, g.prefersBorder)`. */
+/** A CSP source: an origin as written (`https://<dns host>`). */
+export const cspOrigin = (origin: string): D.CspSource => ({ kind: "origin", origin })
+
+/**
+ * A CSP source the edge binds per deployment: the origin its mount's setting `name` holds (`mcpSettings`), such as a
+ * signed media host.
+ */
+export const cspSetting = (name: string): D.CspSource => ({ kind: "setting", name })
+
+/**
+ * `g.appResource("align", html, { connect: [], resource: [g.cspSetting("MEDIA_SETTING")], frame: [], baseUri: [] },
+ * g.prefersBorder)`: each CSP list holds sources, an origin as written or one a setting binds per deployment.
+ */
 export const appResource = (
 	name: string,
 	html: string,
@@ -2199,23 +2211,29 @@ export const elicit = (message: string, fields: ReadonlyArray<ConfirmField>): El
 	confirm: { kind: "elicit", message, fields: fields.map((f) => f.field) }
 })
 
-/** An MCP tool: a program and the view it shows. */
+/** An MCP tool: a program, its title, what it does (its description, by which an agent chooses it), and the view it shows. */
 export interface Tool {
 	readonly program: AnyProgram
 	readonly title: string
+	readonly description: string
 	readonly confirm: D.Confirm
 	readonly view: View
 }
 
-/** `g.tool(align, "Align an item", g.elicit(...), g.noView)`: a query's calls are never confirmed. */
+/**
+ * `g.tool(align, "Align an item", "Aligns one of your items to a standard.", g.elicit(...), g.noView)`: its description
+ * says what it does (MCP tools/list `description`, which an agent chooses tools by); a query's calls are never confirmed.
+ */
 export const tool = <Pr extends AnyProgram>(
 	program: Pr,
 	title: string,
+	description: string,
 	confirm: Pr extends AnyQueryProgram ? Unconfirmed : Unconfirmed | Elicited,
 	view: View
 ): Tool => ({
 	program,
 	title,
+	description,
 	confirm: confirm.confirm,
 	view
 })
@@ -2334,6 +2352,7 @@ export const mcp = (
 				const toolOf = (t: Tool): D.Tool => ({
 					program: l.ref(t.program),
 					title: t.title,
+					description: t.description,
 					confirm: t.confirm,
 					ui: uiOf(t.view)
 				})

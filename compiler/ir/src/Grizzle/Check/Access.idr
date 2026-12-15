@@ -888,7 +888,7 @@ confirmsOnly s adm = concatMap confirmed tools
                EndpointHttp _ _ _ rs => map (\(j, r) => (e, j, r.program)) (neToList (numbered rs))
                EndpointMcp _ _ _ _ _ _ _ => []) nodes
     confirmed : (DeclPath, JsonPath, Nat, ToolDesc) -> List Refusal
-    confirmed (_, _, _, MkTool _ _ ConfirmNone _) = []
+    confirmed (_, _, _, MkTool _ _ _ ConfirmNone _) = []
     confirmed (e, at, j, t) =
       let tat = at ++ [AtKey "tools", AtIndex j, AtKey "confirm"] in
       map (\(on, k, _) => refuseAt tat (McpRefused e (ConfirmedRouted t.program on k))) (filter (\(_, _, p) => p.text == t.program.text) routes)

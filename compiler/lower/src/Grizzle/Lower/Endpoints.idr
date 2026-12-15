@@ -147,13 +147,23 @@ resourceOf : DeclPath -> JsonPath -> (Nat, McpResourceDesc) -> Outcome (Either T
 resourceOf ep at (j, ResourceText n t) =
   mapOutcome (\u => Left (MkTextResource u t)) (resourceName ep (at ++ [AtKey "resources", AtIndex j]) n)
 resourceOf ep at (j, ResourceApp n h c b) =
-  mapOutcome
-    (\u => Right (MkAppResource u h
-                    (Grizzle.Emit.Mcp.MkCsp (map OriginSource c.connect) (map OriginSource c.resource) (map OriginSource c.frame)
-                                            (map OriginSource c.baseUri))
-                    (MkPermissions False False False False)
-                    (case b of { BorderPrefers => Visible; BorderNone => NoBorder })))
-    (resourceName ep (at ++ [AtKey "resources", AtIndex j]) n)
+  let rat = at ++ [AtKey "resources", AtIndex j] in
+  andThen (resourceName ep rat n) (\u =>
+  andThen (sources c.connect) (\cs =>
+  andThen (sources c.resource) (\rs =>
+  andThen (sources c.frame) (\fs =>
+  mapOutcome (\bs => Right (MkAppResource u h (Grizzle.Emit.Mcp.MkCsp cs rs fs bs) (MkPermissions False False False False)
+                                           (case b of { BorderPrefers => Visible; BorderNone => NoBorder })))
+    (sources c.baseUri)))))
+  where
+    -- A CSP source as the edge binds it: an origin as written, or a setting by its name (a name a mount's settings key).
+    source : CspSourceDesc -> Outcome CspSource
+    source (CspOrigin o) = Done (OriginSource o)
+    source (CspSetting s) = case userName s.text of
+      IsUserName u => Done (SettingSource u)
+      NotUserName _ _ => mcpRefuse (at ++ [AtKey "resources", AtIndex j]) ep (SettingUnnamed s)
+    sources : List CspSourceDesc -> Outcome (List CspSource)
+    sources = gatherAll source
 
 -- A resource's name.
 descName : McpResourceDesc -> Name
@@ -221,7 +231,7 @@ toolOf s specs ep at vs (j, ((b, _), t)) =
     IsSnapshot => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented SnapshotServedByEndpoint)))
     IsRoute ok =>
       andThen (uiOf ep tat t.program vs t.ui) $ \u =>
-        mapOutcome (\c => Grizzle.Emit.Mcp.MkTool (MkToolCall spec ok) t.title u c)
+        mapOutcome (\c => Grizzle.Emit.Mcp.MkTool (MkToolCall spec ok) t.title t.description u c)
           (confirmOf ep tat t.program (input spec) (shape spec) t.confirm)
 
 -- Whether a tool's apps may call it: proved from what the endpoint's proof decided (an app-callable write under

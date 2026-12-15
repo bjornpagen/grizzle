@@ -1446,6 +1446,7 @@ export Encoded ConfirmDesc where encoding x = encodeChoice encodeKnot (Sum confi
 export Encoded ToolDesc where encoding = encodeOut encodeKnot (SObj toolObj)
 export Encoded SqlToolDesc where encoding = encodeOut encodeKnot (SObj sqlToolObj)
 export Encoded CspDesc where encoding = encodeOut encodeKnot (SObj cspObj)
+export Encoded CspSourceDesc where encoding x = encodeChoice encodeKnot (Sum cspSourceArms) (cspSourceFrom x)
 export Encoded McpResourceDesc where encoding x = encodeChoice encodeKnot (Sum resourceArms) (resourceFrom x)
 export Encoded PathSegmentDesc where encoding x = encodeChoice encodeKnot (Sum pathSegmentArms) (pathSegmentFrom x)
 export Encoded RouteDesc where encoding = encodeOut encodeKnot (SObj routeObj)
@@ -2681,19 +2682,23 @@ confirmElicitMessage = shapeStep (Sum confirmArms)
 
 export
 toolConfirm : {t : ToolDesc} -> At t -> At t.confirm
-toolConfirm {t = MkTool p t0 c u} = shapeStep toolObj.shape (Here [c, p, t0, u]) (InRecord MHere)
+toolConfirm {t = MkTool p t0 d c u} = shapeStep toolObj.shape (Here [c, d, p, t0, u]) (InRecord MHere)
+
+export
+toolDescription : {t : ToolDesc} -> At t -> At t.description
+toolDescription {t = MkTool p t0 d c u} = shapeStep toolObj.shape (Here [c, d, p, t0, u]) (InRecord (MThere MHere))
 
 export
 toolProgram : {t : ToolDesc} -> At t -> At t.program
-toolProgram {t = MkTool p t0 c u} = shapeStep toolObj.shape (Here [c, p, t0, u]) (InRecord (MThere MHere))
+toolProgram {t = MkTool p t0 d c u} = shapeStep toolObj.shape (Here [c, d, p, t0, u]) (InRecord (MThere (MThere MHere)))
 
 export
 toolTitle : {t : ToolDesc} -> At t -> At t.title
-toolTitle {t = MkTool p t0 c u} = shapeStep toolObj.shape (Here [c, p, t0, u]) (InRecord (MThere (MThere MHere)))
+toolTitle {t = MkTool p t0 d c u} = shapeStep toolObj.shape (Here [c, d, p, t0, u]) (InRecord (MThere (MThere (MThere MHere))))
 
 export
 toolUi : {t : ToolDesc} -> At t -> At t.ui
-toolUi {t = MkTool p t0 c u} = shapeStep toolObj.shape (Here [c, p, t0, u]) (InRecord (MThere (MThere (MThere MHere))))
+toolUi {t = MkTool p t0 d c u} = shapeStep toolObj.shape (Here [c, d, p, t0, u]) (InRecord (MThere (MThere (MThere (MThere MHere)))))
 
 export
 sqlToolAudit : {q : SqlToolDesc} -> At q -> At q.audit
@@ -2724,6 +2729,14 @@ cspResource : {c : CspDesc} -> At c -> At c.resource
 cspResource {c = MkCsp c0 r f b} = shapeStep cspObj.shape
   (Here [b, c0, f, r])
   (InRecord $ MThere $ MThere $ MThere MHere)
+
+export
+cspOriginOrigin : {o : WebOrigin} -> At (CspOrigin o) -> At o
+cspOriginOrigin = shapeStep (Sum cspSourceArms) (Here [o]) (InArm (ArmHere (MKind MHere)))
+
+export
+cspSettingName : {n : Name} -> At (CspSetting n) -> At n
+cspSettingName = shapeStep (Sum cspSourceArms) (There (Here [n])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
 resourceTextName : {n : Name} -> {t : String} -> At (ResourceText n t) -> At n

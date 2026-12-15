@@ -11,6 +11,7 @@
 module Grizzle.Desc.Ast
 
 import Data.List
+import Data.List1
 import Data.Fin
 import Data.Vect
 import Grizzle.Base.Prelude
@@ -302,7 +303,63 @@ export
 Ord ProjectPath where
   compare a b = compare a.text b.text
 
+||| A digit, as an RFC 1123 label's last label may not be all of.
+public export
+originDigit : Char -> Bool
+originDigit c = andB ('0' <= c) (c <= '9')
 
+||| A letter (lower case), digit or hyphen.
+public export
+originLdh : Char -> Bool
+originLdh c = originDigit c || ('a' <= c && c <= 'z') || c == '-'
+
+||| An RFC 1123 label: 1 to 63 lower-case letters, digits or hyphens, no hyphen first or last.
+public export
+dnsLabel : List Char -> Bool
+dnsLabel [] = False
+dnsLabel cs@(c :: _) =
+  andB (natToInteger (length cs) <= 63) (andB (all originLdh cs) (andB (c /= '-') (last' cs /= Just '-')))
+
+||| A DNS host as RFC 1123 spells one: at most 253 characters, at least two labels, and a last label not all digits, so
+||| no IPv4 address in any spelling.
+public export
+dnsHost : List Char -> Bool
+dnsHost cs = case forget (split (== '.') cs) of
+  ls@(_ :: _ :: _) => andB (natToInteger (length cs) <= 253) (andB (all dnsLabel ls) (not (maybe True (all originDigit) (last' ls))))
+  _ => False
+
+||| A CSP origin as the schema writes it and the edge reads it (packages/edge apps.ts isCspOrigin): `https://` and a DNS
+||| host, in its canonical spelling: no port, path, query, hash, credentials or address.
+public export
+isWebOrigin : String -> Bool
+isWebOrigin s = case unpack s of
+  ('h' :: 't' :: 't' :: 'p' :: 's' :: ':' :: '/' :: '/' :: host) => dnsHost host
+  _ => False
+
+public export
+record WebOrigin where
+  constructor MkWebOrigin
+  text : String
+  0 valid : isWebOrigin text = True
+
+export
+Eq WebOrigin where
+  a == b = a.text == b.text
+
+||| What a tool does, as an agent chooses tools by it: a text, never empty.
+public export
+isToolDescription : String -> Bool
+isToolDescription s = s /= ""
+
+public export
+record ToolDescription where
+  constructor MkToolDescription
+  text : String
+  0 valid : isToolDescription text = True
+
+export
+Eq ToolDescription where
+  a == b = a.text == b.text
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.2 Types
@@ -1406,17 +1463,26 @@ record ToolDesc where
   constructor MkTool
   program : Name
   title : String
+  ||| What the tool does, as an agent chooses tools by it (MCP tools/list `description`): stated for every tool.
+  description : ToolDescription
   confirm : ConfirmDesc
   ui : ToolUiDesc
+
+||| One source of a CSP list: an origin as the schema writes it, or a setting the edge binds at deploy (its mount's
+||| `mcpSettings`), an origin fixed per deployment, such as a signed media host.
+public export
+data CspSourceDesc : Type where
+  CspOrigin : (origin : WebOrigin) -> CspSourceDesc
+  CspSetting : (name : Name) -> CspSourceDesc
 
 public export
 record CspDesc where
   constructor MkCsp
-  ||| Each a set of origins.
-  connect : List String
-  resource : List String
-  frame : List String
-  baseUri : List String
+  ||| Each a set of sources.
+  connect : List CspSourceDesc
+  resource : List CspSourceDesc
+  frame : List CspSourceDesc
+  baseUri : List CspSourceDesc
 
 public export
 data Border = BorderPrefers | BorderNone
@@ -2028,7 +2094,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 43
+formatVersion = 44
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

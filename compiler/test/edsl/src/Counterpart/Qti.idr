@@ -211,8 +211,8 @@ export
 QtiMcp : Endpoint (qti "qti")
 QtiMcp =
   mcp Qti "QTI items" "Find QTI items by standard and align your own items." appsReadAndWrite
-    [ tool itemsByStandard "Items by standard" unconfirmed noView
-    , tool align "Align an item"
+    [ tool itemsByStandard "Items by standard" (MkToolDescription "Lists the items aligned to a standard." Refl) unconfirmed noView
+    , tool align "Align an item" (MkToolDescription "Aligns one of your items to a standard, once you confirm." Refl)
         (Elicit "Align this item to the standard?"
           [ChoiceField "reason" "Reason" "Why the item is aligned"
             (MkNonEmpty (MkConfirmOption "teaches" "It teaches the standard")

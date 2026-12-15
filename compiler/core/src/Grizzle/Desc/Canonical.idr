@@ -105,6 +105,8 @@ writeRefined ADecimalText t = JString t.text
 writeRefined AProjectPath t = JString t.text
 writeRefined ADigest d = JString (digestHex d)
 writeRefined ASeparator s = JString s.text
+writeRefined AWebOrigin o = JString o.text
+writeRefined AToolDescription d = JString d.text
 
 refinedGot : PrimLaws -> (r : Refined a) -> (s : String) -> (x : a) -> refineText r s = Right x -> writeRefined r x = JString s
 refinedGot l AnyText s _ Refl = Refl
@@ -131,6 +133,12 @@ refinedGot l ADigest s x prf with (digestOfHex (unpack s))
 refinedGot l ASeparator s x prf with (checkBool (isSeparator s))
   refinedGot l ASeparator s x prf | IsTrue _ = case prf of Refl => Refl
   refinedGot l ASeparator s x prf | IsFalse _ = case prf of Refl impossible
+refinedGot l AWebOrigin s x prf with (checkBool (isWebOrigin s))
+  refinedGot l AWebOrigin s x prf | IsTrue _ = case prf of Refl => Refl
+  refinedGot l AWebOrigin s x prf | IsFalse _ = case prf of Refl impossible
+refinedGot l AToolDescription s x prf with (checkBool (isToolDescription s))
+  refinedGot l AToolDescription s x prf | IsTrue _ = case prf of Refl => Refl
+  refinedGot l AToolDescription s x prf | IsFalse _ = case prf of Refl impossible
 
 textRead : PrimLaws -> (r : Refined a) -> (h : Here) -> (j : Json) -> (x : a) -> decodeText r h j = Got x -> writeRefined r x = j
 textRead l r h (JString s) x prf with (refineText r s) proof e
@@ -247,6 +255,8 @@ canonLeaf l LDecimalText h j x prf = textRead l ADecimalText h j x prf
 canonLeaf l LProjectPath h j x prf = textRead l AProjectPath h j x prf
 canonLeaf l LDigest h j x prf = textRead l ADigest h j x prf
 canonLeaf l LSeparator h j x prf = textRead l ASeparator h j x prf
+canonLeaf l LWebOrigin h j x prf = textRead l AWebOrigin h j x prf
+canonLeaf l LToolDescription h j x prf = textRead l AToolDescription h j x prf
 canonLeaf l LSafeInt h j x prf =
   let MkBoundGot i got v = bindGot (asInteger h j) (safeIntOf h) prf in
   rewrite integerGot h j got in cong JInt (safeGot h i v)
@@ -948,6 +958,12 @@ acceptLeaf l LPatternFlags (MkPatternFlags True) h = (MkPatternFlags True ** Ref
 acceptLeaf l LSeparator (MkSeparator t p) h with (checkBool (isSeparator t))
   acceptLeaf l LSeparator (MkSeparator t p) h | IsTrue q = (MkSeparator t q ** Refl)
   acceptLeaf l LSeparator (MkSeparator t p) h | IsFalse q = absurd (trans (sym p) q)
+acceptLeaf l LWebOrigin (MkWebOrigin t p) h with (checkBool (isWebOrigin t))
+  acceptLeaf l LWebOrigin (MkWebOrigin t p) h | IsTrue q = (MkWebOrigin t q ** Refl)
+  acceptLeaf l LWebOrigin (MkWebOrigin t p) h | IsFalse q = absurd (trans (sym p) q)
+acceptLeaf l LToolDescription (MkToolDescription t p) h with (checkBool (isToolDescription t))
+  acceptLeaf l LToolDescription (MkToolDescription t p) h | IsTrue q = (MkToolDescription t q ** Refl)
+  acceptLeaf l LToolDescription (MkToolDescription t p) h | IsFalse q = absurd (trans (sym p) q)
 acceptLeaf l LNameSet (MkNameSet [] _) h = (_ ** Refl)
 acceptLeaf l LNameSet (MkNameSet (MkName t p :: ns) asc) h with (checkBool (isNameText t))
   acceptLeaf l LNameSet (MkNameSet (MkName t p :: ns) asc) h | IsTrue q =

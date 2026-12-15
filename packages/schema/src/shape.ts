@@ -114,7 +114,12 @@ const constraintRuleShape: Shape = sum({
 
 const constraintShape: Shape = rec({ disclosure: oneOf(disclosures), name: str, rule: constraintRuleShape })
 
-const cspShape: Shape = rec({ baseUri: set(str), connect: set(str), frame: set(str), resource: set(str) })
+const cspSourceShape: Shape = sum({
+	origin: { origin: str },
+	setting: { name: str }
+})
+
+const cspShape: Shape = rec({ baseUri: set(cspSourceShape), connect: set(cspSourceShape), frame: set(cspSourceShape), resource: set(cspSourceShape) })
 
 const mcpResourceShape: Shape = sum({
 	text: { name: str, text: str },
@@ -142,7 +147,7 @@ const toolUiShape: Shape = sum({
 	viewless: { visibility: oneOf(visibilities) }
 })
 
-const toolShape: Shape = rec({ confirm: confirmShape, program: str, title: str, ui: toolUiShape })
+const toolShape: Shape = rec({ confirm: confirmShape, description: str, program: str, title: str, ui: toolUiShape })
 
 const pathSegmentShape: Shape = sum({
 	literal: { text: str },

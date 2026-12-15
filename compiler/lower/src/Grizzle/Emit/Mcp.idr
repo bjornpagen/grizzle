@@ -21,6 +21,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Json
+import Grizzle.Desc.Ast
 import Grizzle.Name
 import Grizzle.Check.Schema.Keys
 import Grizzle.Emit.TsAst
@@ -32,6 +33,9 @@ import Grizzle.Access.Program
 import Grizzle.Access.Endpoint
 import Grizzle.Sql.Print
 import Data.Nat
+
+%hide Grizzle.Desc.Ast.Visibility
+%hide Grizzle.Desc.Ast.Border
 
 %default total
 
@@ -98,8 +102,10 @@ public export
 record Tool (0 apps : Nat) where
   constructor MkTool
   call : ToolCall
-  ||| What the tool tells its caller it does (Desc ToolDesc's title).
+  ||| The tool's name for a person (Desc ToolDesc's title).
   title : String
+  ||| What the tool does, as an agent chooses tools by it (Desc ToolDesc's description; tools/list `description`).
+  description : ToolDescription
   ui : ToolUi apps
   confirm : Confirm (length (input (program call))) (shape (program call))
 
@@ -110,7 +116,7 @@ toolName t = programName (program (call t))
 ||| One source of a CSP list: an origin as the schema wrote it, or a setting the mount binds at deploy, by its name.
 public export
 data CspSource : Type where
-  OriginSource  : (origin : String) -> CspSource
+  OriginSource  : (origin : WebOrigin) -> CspSource
   SettingSource : UserName -> CspSource
 
 ||| An app's content security policy's four lists (MCP Apps `_meta.ui.csp`).
@@ -259,11 +265,11 @@ confirmValue ms (Elicit msg fs) =
 
 toolValue : LoginSpec -> (m : McpEndpoint lg) -> Tool (length (views m)) -> TsExpr
 toolValue l m t =
-  EObject [ ("name", EString (toolName t)), ("title", EString t.title), ("call", toolCallValue l (mcpRole m) (call t))
+  EObject [ ("name", EString (toolName t)), ("title", EString t.title), ("description", EString t.description.text), ("call", toolCallValue l (mcpRole m) (call t))
           , ("ui", uiValue (views m) (ui t)), ("confirm", confirmValue (input (program (call t))) (confirm t)) ]
 
 sourceValue : CspSource -> TsExpr
-sourceValue (OriginSource o)  = EObject [("kind", EString "origin"), ("origin", EString o)]
+sourceValue (OriginSource o)  = EObject [("kind", EString "origin"), ("origin", EString o.text)]
 sourceValue (SettingSource n) = EObject [("kind", EString "setting"), ("name", EString (userNameText n))]
 
 borderText : Border -> String
@@ -352,7 +358,7 @@ mcpValue l m =
 toolDoc : McpEndpoint lg -> Tool apps -> Json
 toolDoc m t =
   let p = program (call t) in
-  JObject [ ("name", JString (toolName t)), ("description", JString t.title)
+  JObject [ ("name", JString (toolName t)), ("description", JString t.description.text)
           , ("inputSchema", inputSchemaOf p), ("outputSchema", outputSchemaOf p), ("writes", JBool (caseWrites (shape p))) ]
 
 ||| A login's MCP catalogue (`mcp/<root>/<login>.json`): each MCP endpoint, what its apps may call, its tools; none

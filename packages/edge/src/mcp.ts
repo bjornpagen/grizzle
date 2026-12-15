@@ -322,7 +322,8 @@ const toolList = <S>(admitted: Admitted<S>): Json =>
 		...Arr.map(Arr.fromIterable(admitted.tools.values()), ({ part, tool }) =>
 			jsonObject([
 				["name", tool.name],
-				["description", tool.title],
+				["title", tool.title],
+				["description", tool.description],
 				["inputSchema", tool.call.inputSchema],
 				["outputSchema", tool.call.outputSchema],
 				...toolUi(part.login, tool.ui)

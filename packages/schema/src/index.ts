@@ -53,6 +53,8 @@ export {
 	borderless,
 	choiceField,
 	call,
+	cspOrigin,
+	cspSetting,
 	elicit,
 	forApp,
 	forModel,
@@ -123,6 +125,7 @@ export type {
 	QueryOver,
 	OverParams,
 	SqlTool,
+	Tool,
 	QueryProgram,
 	AnySnapshotProgram,
 	BodyCardinality,
@@ -267,6 +270,7 @@ export {
 	sameBundle
 } from "#schema/publish.ts"
 export type { FieldsOf, Grant, ImportSource, Publication } from "#schema/publish.ts"
+export type { Csp, CspSource } from "#schema/desc.ts"
 export type {
 	Expr,
 	Field,

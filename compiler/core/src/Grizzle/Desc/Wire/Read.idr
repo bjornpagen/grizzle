@@ -22,7 +22,7 @@ import Grizzle.Encoding.Sha256
 
 ||| A text of the format refined by a check: an integer's digits, a decimal's, a path from the project root.
 public export
-data RefinedText = IntegerDigits | DecimalDigits | ProjectPathText | DigestHexText | SeparatorText
+data RefinedText = IntegerDigits | DecimalDigits | ProjectPathText | DigestHexText | SeparatorText | WebOriginText | ToolDescriptionText
 
 ||| Why a node is no node of its spec. Every fault is the writer's bug, never the author's (the author's mistakes are
 ||| refused by the checker, at their span).
@@ -101,6 +101,8 @@ data Refined : Type -> Type where
   AProjectPath : Refined ProjectPath
   ADigest : Refined Digest
   ASeparator : Refined Separator
+  AWebOrigin : Refined WebOrigin
+  AToolDescription : Refined ToolDescription
 
 ||| A text as its refinement reads it, or the fault refusing it.
 public export
@@ -127,6 +129,12 @@ refineText ADigest s = case digestOfHex (unpack s) of
 refineText ASeparator s = case checkBool (isSeparator s) of
   IsTrue prf => Right (MkSeparator s prf)
   IsFalse _ => Left (Malformed SeparatorText)
+refineText AWebOrigin s = case checkBool (isWebOrigin s) of
+  IsTrue prf => Right (MkWebOrigin s prf)
+  IsFalse _ => Left (Malformed WebOriginText)
+refineText AToolDescription s = case checkBool (isToolDescription s) of
+  IsTrue prf => Right (MkToolDescription s prf)
+  IsFalse _ => Left (Malformed ToolDescriptionText)
 
 ||| A string node read as its refinement.
 public export
@@ -218,6 +226,8 @@ decodeLeaf LProjectPath h j = decodeText AProjectPath h j
 decodeLeaf LDigest h j = decodeText ADigest h j
 decodeLeaf LPatternFlags h j = decodeFlags h j
 decodeLeaf LSeparator h j = decodeText ASeparator h j
+decodeLeaf LWebOrigin h j = decodeText AWebOrigin h j
+decodeLeaf LToolDescription h j = decodeText AToolDescription h j
 decodeLeaf LNameSet h j = decodeNameSet h j
 
 ------------------------------------------------------------------------------------------------------------------------

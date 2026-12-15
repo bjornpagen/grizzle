@@ -185,6 +185,10 @@ data Leaf : Type -> Type where
   LPatternFlags : Leaf PatternFlags
   ||| A split's separator: one Unicode scalar value but U+0000.
   LSeparator : Leaf Separator
+  ||| A CSP origin: `https://` and a DNS host, canonically spelled (Ast isWebOrigin).
+  LWebOrigin : Leaf WebOrigin
+  ||| What a tool does: a text, never empty.
+  LToolDescription : Leaf ToolDescription
   ||| A set of names: an array of names ascending by their keys (each as a JSON string literal), each once.
   LNameSet : Leaf NameSet
 

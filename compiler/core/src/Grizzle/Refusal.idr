@@ -430,6 +430,8 @@ data McpFault : Type where
   ResourceTwice : (resource : Name) -> McpFault
   MessageEmpty : (tool : Name) -> McpFault
   ResourceUnnamed : (resource : Name) -> McpFault
+  ||| A view's CSP setting whose name breaks the naming rule (a mount's settings are keyed by such names).
+  SettingUnnamed : (setting : Name) -> McpFault
   ||| No login holds a principal serving the tool's program, so the door can run it on none.
   ToolUnserved : (tool : Name) -> McpFault
   ||| A principal the door's tools run under, held by two of their logins: a caller's claims choose the principal, so

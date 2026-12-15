@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 43
+export const descVersion = 44
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -787,13 +787,21 @@ export type McpResource =
 export const borders = ["prefers", "none"] as const
 export type Border = (typeof borders)[number]
 
-/** An app's CSP: each list a set of origins. */
+/** An app's CSP: each list a set of sources. */
 export interface Csp {
-	readonly baseUri: ReadonlyArray<string>
-	readonly connect: ReadonlyArray<string>
-	readonly frame: ReadonlyArray<string>
-	readonly resource: ReadonlyArray<string>
+	readonly baseUri: ReadonlyArray<CspSource>
+	readonly connect: ReadonlyArray<CspSource>
+	readonly frame: ReadonlyArray<CspSource>
+	readonly resource: ReadonlyArray<CspSource>
 }
+
+/**
+ * One source of a CSP list: an origin as the schema writes it (`https://<dns host>`), or a setting the edge binds at
+ * deploy (its mount's `mcpSettings`), an origin fixed per deployment, such as a signed media host.
+ */
+export type CspSource =
+	| { readonly kind: "origin"; readonly origin: string }
+	| { readonly kind: "setting"; readonly name: string }
 
 /**
  * An MCP endpoint's read-only SQL tool, named by its psql login `login` (a login that is a member of no role, so SET
@@ -812,6 +820,8 @@ export interface SqlTool {
 /** An MCP tool: a program of the endpoint's principal, and the view it shows (an MCP App resource), or none. A set. */
 export interface Tool {
 	readonly confirm: Confirm
+	/** What the tool does, as an agent chooses tools by it (MCP tools/list `description`). */
+	readonly description: string
 	readonly program: string
 	readonly title: string
 	readonly ui: ToolUi

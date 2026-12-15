@@ -386,6 +386,7 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => {
 					{
 						name: "list_items",
 						title: "The items, in key order.",
+						description: "The items, in key order.",
 						call: listCall,
 						ui: { kind: "app", resource: "items", visibility: ["model", "app"] },
 						confirm: { kind: "none" }
@@ -393,6 +394,7 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => {
 					{
 						name: "insert_item",
 						title: "Insert an item.",
+						description: "Insert an item.",
 						call: insertCall,
 						ui: { kind: "none" },
 						confirm: { kind: "none" }
@@ -400,6 +402,7 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => {
 					{
 						name: "insert_item_confirmed",
 						title: "Insert an item.",
+						description: "Insert an item.",
 						call: publishCall,
 						ui: { kind: "none" },
 						confirm: {

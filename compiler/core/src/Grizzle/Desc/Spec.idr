@@ -1973,7 +1973,13 @@ resourceTs = descTs "McpResource"
 
 public export
 cspTs : DescTsDecl
-cspTs = descTs "Csp" ["An app's CSP: each list a set of origins."]
+cspTs = descTs "Csp" ["An app's CSP: each list a set of sources."]
+
+public export
+cspSourceTs : DescTsDecl
+cspSourceTs = descTs "CspSource"
+  [ "One source of a CSP list: an origin as the schema writes it (`https://<dns host>`), or a setting the edge binds at"
+  , "deploy (its mount's `mcpSettings`), an origin fixed per deployment, such as a signed media host." ]
 
 public export
 routeTs : DescTsDecl
@@ -3055,9 +3061,10 @@ public export
 toolObj : Obj ToolDesc
 toolObj =
   recordObj toolTs (member "confirm" (obj (sumObj confirmTs confirmArms confirmFrom confirmInj confirmCovers Refl)) $
+             memberDoc "description" ["What the tool does, as an agent chooses tools by it (MCP tools/list `description`)."] (SLeaf LToolDescription) $
              member "program" nameS $ member "title" textS $
              member "ui" (obj (sumObj toolUiTs toolUiArms toolUiFrom toolUiInj toolUiCovers Refl)) none)
-    (\[c, p, t, u] => MkTool p t c u) (\(MkTool p t c u) => [c, p, t, u]) (\[_, _, _, _] => Refl) (\(MkTool _ _ _ _) => Refl) Refl
+    (\[c, d, p, t, u] => MkTool p t d c u) (\(MkTool p t d c u) => [c, d, p, t, u]) (\[_, _, _, _, _] => Refl) (\(MkTool _ _ _ _ _) => Refl) Refl
 
 public export
 sqlToolObj : Obj SqlToolDesc
@@ -3066,10 +3073,31 @@ sqlToolObj =
     (\[a, b, l] => MkSqlTool l b a) (\(MkSqlTool l b a) => [a, b, l]) (\[_, _, _] => Refl) (\(MkSqlTool _ _ _) => Refl) Refl
 
 public export
+cspSourceArms : Arms Outer CspSourceDesc [[WebOrigin], [Name]]
+cspSourceArms = ACons (arm "origin" (kind $ member "origin" (SLeaf LWebOrigin) none) (\[o] => CspOrigin o))
+              $ ALast (arm "setting" (kind $ member "name" nameS none) (\[n] => CspSetting n))
+
+public export
+cspSourceFrom : CspSourceDesc -> Choice [[WebOrigin], [Name]]
+cspSourceFrom (CspOrigin o) = Here [o]
+cspSourceFrom (CspSetting n) = There (Here [n])
+
+0 cspSourceInj : (c : Choice [[WebOrigin], [Name]]) -> cspSourceFrom (injectArms cspSourceArms c) = c
+cspSourceInj (Here [_]) = Refl
+cspSourceInj (There (Here [_])) = Refl
+
+0 cspSourceCovers : (x : CspSourceDesc) -> injectArms cspSourceArms (cspSourceFrom x) = x
+cspSourceCovers (CspOrigin _) = Refl
+cspSourceCovers (CspSetting _) = Refl
+
+public export
 cspObj : Obj CspDesc
 cspObj =
-  recordObj cspTs (member "baseUri" (setOf textS) $ member "connect" (setOf textS) $ member "frame" (setOf textS) $
-             member "resource" (setOf textS) none)
+  recordObj cspTs
+    (member "baseUri" (setOf (obj (sumObj cspSourceTs cspSourceArms cspSourceFrom cspSourceInj cspSourceCovers Refl))) $
+     member "connect" (setOf (obj (sumObj cspSourceTs cspSourceArms cspSourceFrom cspSourceInj cspSourceCovers Refl))) $
+     member "frame" (setOf (obj (sumObj cspSourceTs cspSourceArms cspSourceFrom cspSourceInj cspSourceCovers Refl))) $
+     member "resource" (setOf (obj (sumObj cspSourceTs cspSourceArms cspSourceFrom cspSourceInj cspSourceCovers Refl))) none)
     (\[b, c, f, r] => MkCsp c r f b) (\(MkCsp c r f b) => [b, c, f, r]) (\[_, _, _, _] => Refl) (\(MkCsp _ _ _ _) => Refl) Refl
 
 public export

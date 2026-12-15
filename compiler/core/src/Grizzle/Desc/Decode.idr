@@ -63,6 +63,8 @@ refinedText DecimalDigits = "a decimal's digits"
 refinedText ProjectPathText = "a path from the project root"
 refinedText DigestHexText = "a digest's 64 lowercase hexadecimal digits"
 refinedText SeparatorText = "one Unicode scalar value but U+0000"
+refinedText WebOriginText = "an origin: https:// and a DNS host, no port, path or address"
+refinedText ToolDescriptionText = "a tool's description, not empty"
 
 wireMessage : WireFault -> String
 wireMessage NotObject = "is not an object"

@@ -124,10 +124,11 @@ export const QtiMcp = g.mcp(
 	"Find QTI items by standard and align your own items.",
 	g.appsReadAndWrite,
 	[
-		g.tool(itemsByStandard, "Items by standard", g.unconfirmed, g.noView),
+		g.tool(itemsByStandard, "Items by standard", "Lists the items aligned to a standard.", g.unconfirmed, g.noView),
 		g.tool(
 			align,
 			"Align an item",
+			"Aligns one of your items to a standard, once you confirm.",
 			g.elicit("Align this item to the standard?", [
 				g.choiceField("reason", "Reason", "Why the item is aligned", [
 					{ value: "teaches", title: "It teaches the standard" },

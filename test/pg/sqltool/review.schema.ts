@@ -99,7 +99,7 @@ export const doorMcp = g.mcp(
 	"Review",
 	"Reads the review projection.",
 	g.appsRead,
-	[g.tool(items, "Items", g.unconfirmed, g.noView)],
+	[g.tool(items, "Items", "Items", g.unconfirmed, g.noView)],
 	[g.sqlTool(review, 2_000, auditRead)],
 	[]
 )
