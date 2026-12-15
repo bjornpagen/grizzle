@@ -407,6 +407,11 @@ export default defineConfig(
 				rules: active({ "oxc/no-barrel-file": "off" })
 			},
 			{
+				/** `@bjornpagen/grizzle/schema` is the schema package's door in grizzle's umbrella: it re-exports the authoring entry whole. */
+				files: ["packages/cli/src/schema.ts"],
+				rules: active({ "devtools/grizzle-star-imports": "off" })
+			},
+			{
 				files: ["test/**"],
 				rules: active({
 					/** A test's support modules name production identifiers through the naming door too. */

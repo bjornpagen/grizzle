@@ -16,7 +16,7 @@
 import { registerHooks } from "node:module"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { jsonString } from "@bjornpagen/grizzle-engine/protocol"
-import * as api from "@bjornpagen/grizzle-schema"
+import * as g from "@bjornpagen/grizzle-schema"
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
 import { SurfaceRefusal } from "@bjornpagen/grizzle-schema/surface"
@@ -98,7 +98,7 @@ const importConfined = (
 	resolved: Array<string>,
 	refused: Array<ImportRefusal>
 ): Promise<unknown> => {
-	const names = Rec.keys(api)
+	const names = Rec.keys(g)
 	const surfaceUrl = import.meta.resolve("@bjornpagen/grizzle-schema/surface")
 	const url = `${schemasSpecifier}?${encodeURIComponent(Arr.join(entries, "\n"))}`
 	const listed = new Set<string>()
