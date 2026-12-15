@@ -44,6 +44,18 @@ export interface Named {
 	readonly sums: Map<string, SumType>
 }
 
+/**
+ * What v1's `value` leaf names where a term is read: the checked value itself (a refinement's, the one context that
+ * holds it), or one arm's fields, where v1 states an arm's check over the whole value and reads its fields by
+ * `variant` field ops of that arm, each of which is the arm's field itself (Desc's `field` term).
+ */
+export type ValueLeaf =
+	| { readonly kind: "checked" }
+	| { readonly kind: "arm"; readonly tag: string }
+
+/** The checked value, where v1's `value` names it. */
+export const checkedValue: ValueLeaf = { kind: "checked" }
+
 /** What a term's leaves read: each rule variable's v2 term (an atom's attribute), by its v1 id. */
 export interface Leaves {
 	readonly named: Named
@@ -58,7 +70,12 @@ export interface Leaves {
 	 * A v1 rows value (`{kind: "rows", query, bind}`) as Desc's: the bound query's rules, each of its relation
 	 * parameters read as the reader's it is bound to (`renames`), or the construct that cannot be carried.
 	 */
-	readonly rows: (query: Json, renames: ReadonlyMap<string, string>) => Result.Result<RelationExpr, string>
+	readonly rows: (
+		query: Json,
+		renames: ReadonlyMap<string, string>
+	) => Result.Result<RelationExpr, string>
+	/** What v1's `value` leaf names here. */
+	readonly value: ValueLeaf
 }
 
 /** Where no rows value can be carried: a term outside any rule. */
@@ -76,7 +93,9 @@ export const renamedParams = (node: Json, renames: ReadonlyMap<string, string>):
 	const renamed = kindOf(node) === "param" ? renames.get(textAt(node, "name")) : undefined
 	return jsonObject(
 		Arr.map(Arr.fromIterable(node.members), ([key, value]): readonly [string, Json] =>
-			key === "name" && renamed !== undefined ? [key, renamed] : [key, renamedParams(value, renames)]
+			key === "name" && renamed !== undefined
+				? [key, renamed]
+				: [key, renamedParams(value, renames)]
 		)
 	)
 }
@@ -294,7 +313,15 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
 		return { kind: "natural" }
 	}
 	const predicate = at(desc, "predicate")
-	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
+	const leaves: Leaves = {
+		named,
+		vars: new Map(),
+		clock: new Map(),
+		lifts: noLifts,
+		heading: () => [],
+		rows: noRows,
+		value: checkedValue
+	}
 	const refinement: Refinement = {
 		name,
 		base: typeOf(g, named, at(desc, "base")),
@@ -312,7 +339,6 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
  */
 const sumType = (g: Gather, named: Named, desc: Json): Type => {
 	const name = textAt(desc, "name")
-	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
 	const arms = Arr.map(listAt(desc, "arms"), (arm): SumArm => ({
 		tag: textAt(arm, "handle"),
 		attributes: Arr.map(listAt(arm, "fields"), (f) => ({
@@ -321,7 +347,22 @@ const sumType = (g: Gather, named: Named, desc: Json): Type => {
 		})),
 		check: isUndefined(at(arm, "check"))
 			? { kind: "none" }
-			: { kind: "check", predicate: exprOf(g, leaves, at(arm, "check")) }
+			: {
+					kind: "check",
+					predicate: exprOf(
+						g,
+						{
+							named,
+							vars: new Map(),
+							clock: new Map(),
+							lifts: noLifts,
+							heading: () => [],
+							rows: noRows,
+							value: { kind: "arm", tag: textAt(arm, "handle") }
+						},
+						at(arm, "check")
+					)
+				}
 	}))
 	if (!Arr.isReadonlyArrayNonEmpty(arms)) {
 		gap(g, `the variant ${name} of no arm`)
@@ -490,7 +531,6 @@ export const boundArguments = (
 	})
 })
 
-
 /** A source a term reads (a semijoin's or an antijoin's): a relation or a relation parameter. */
 const sourceOf = (g: Gather, leaves: Leaves, source: Json): Source => {
 	switch (kindOf(source)) {
@@ -544,6 +584,10 @@ export const exprOf = (g: Gather, leaves: Leaves, e: Json): Expr => {
 		case "field":
 			return { kind: "field", attribute: textAt(e, "field") }
 		case "value":
+			if (leaves.value.kind === "arm") {
+				gap(g, `the check of the arm ${leaves.value.tag} reading its whole value`)
+				return noExpr
+			}
 			return { kind: "value" }
 		case "parent":
 			return { kind: "outer", attribute: textAt(e, "column") }
@@ -609,7 +653,9 @@ export const exprOf = (g: Gather, leaves: Leaves, e: Json): Expr => {
 				)
 			}
 		case "variant":
-			return variantOp(g, leaves, e, args())
+			return leaves.value.kind === "arm" && readsArmField(leaves.value.tag, e)
+				? { kind: "field", attribute: textAt(at(e, "op"), "field") }
+				: variantOp(g, leaves, e, args())
 		case "compare": {
 			const op = textAt(e, "op")
 			if (op === "eq" || op === "ne" || op === "lt" || op === "le" || op === "gt" || op === "ge") {
@@ -716,6 +762,22 @@ const guardOf = (g: Gather, guard: Json, subject: Expr): Expr => {
 			gap(g, `a ${kindOf(guard)} guard`)
 			return zero
 	}
+}
+
+/**
+ * Whether a v1 term is a field op of the arm `tag` over its whole value: in that arm's check, the arm's field itself,
+ * the one term an arm's check reads (a field op of another arm over it, or the value read whole, is a gap where its
+ * `value` leaf is read).
+ */
+const readsArmField = (tag: string, e: Json): boolean => {
+	const op = at(e, "op")
+	const args = listAt(e, "args")
+	return (
+		kindOf(op) === "field" &&
+		textAt(op, "handle") === tag &&
+		args.length === 1 &&
+		Arr.every(args, (a) => kindOf(a) === "value")
+	)
 }
 
 /** A variant operation: its tag, an arm's field, or a made value; a digest has no v2 term. */

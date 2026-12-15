@@ -26,6 +26,9 @@
  *   Oracle: Desc's Source query rows.
  * - Property: a v1 variant's tags are its roster where the roster's labels are its arms', else its own `<Sum>Tag`.
  *   Oracle: Desc v20's sum tags.
+ * - Property: a v1 arm's check, stated over the whole value by field ops of its arm, is a predicate over the arm's
+ *   fields, with no gap. Oracle: Desc's arm check, a row predicate over the arm's own fields (GZ0244 refuses
+ *   anything else).
  * - Property: a refined byte string keeps its byte bound and the encoding it admits. A zero bound or an
  *   unknown refinement excludes the declaration.
  *
@@ -34,7 +37,15 @@
 
 import { importDesc } from "@bjornpagen/grizzle-oracle/import"
 import { parseJson } from "@bjornpagen/grizzle-oracle/json"
-import type { Expr, Param, PathSegment, Query, Route, Rule, Type } from "@bjornpagen/grizzle-schema/desc"
+import type {
+	Expr,
+	Param,
+	PathSegment,
+	Query,
+	Route,
+	Rule,
+	Type
+} from "@bjornpagen/grizzle-schema/desc"
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, element, finite, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
@@ -383,6 +394,100 @@ export const aVariantsTagsAreItsRosterOrItsOwn = property.exhaust(
 	}
 )
 
+/**
+ * A v1 arm's check reads its arm's fields by `variant` field ops of that arm over the whole `value`; Desc's is a row
+ * predicate over the arm's fields, so each such op is the field itself. The two shapes are Blueprint's
+ * Content.QtiValue `pair` (a comparison of two fields) and analytics' CohortMember `month` (a conjunction of
+ * comparisons with literals, beside a fieldless arm).
+ */
+export const anArmsCheckReadsItsFields = property.exhaust(
+	finite((source) => (source.draw(int(0, 1)) === 0 ? ("pair" as const) : ("month" as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (shape) =>
+			Effect.sync(() => {
+				const int8 = `{"kind":"pg","type":"int8"}`
+				const fieldOf = (handle: string, field: string): string =>
+					`{"kind":"variant","op":{"kind":"field","handle":"${handle}","field":"${field}"},"args":[{"kind":"value"}]}`
+				const literal = (n: number): string => `{"kind":"literal","value":${n}}`
+				const arms =
+					shape === "pair"
+						? `[{"handle":"pair","fields":[{"name":"greatest","desc":${int8}},{"name":"least","desc":${int8}}],"check":{"kind":"compare","op":"le","left":${fieldOf("pair", "least")},"right":${fieldOf("pair", "greatest")}}}]`
+						: `[{"handle":"before","fields":[],"check":{"$undefined":true}},{"handle":"month","fields":[{"name":"year","desc":${int8}},{"name":"month","desc":${int8}}],"check":{"kind":"and","args":[{"kind":"compare","op":"ge","left":${fieldOf("month", "month")},"right":${literal(1)}},{"kind":"compare","op":"eq","left":${fieldOf("month", "year")},"right":${literal(2024)}}]}}]`
+				const handles = shape === "pair" ? `["pair"]` : `["before","month"]`
+				const closed = `{"kind":"closed","name":"Arm","handles":${handles},"order":"ordered"}`
+				const variant = `{"kind":"variant","name":"V","roster":"Arm","arms":${arms}}`
+				const caller = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const dump = `{"roots":["L"],"logins":[],"layers":[{"name":"L","bases":[],"statements":[],"relations":[${closed},{"kind":"relation","name":"R","fields":{"k":${caller},"v":{"type":${variant},"writing":{"kind":"caller"}}},"primaryKey":["k"]}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				assert.deepEqual(
+					Arr.map(imported.gaps, (g) => g.construct),
+					[],
+					"an arm's check over its own fields is carried whole"
+				)
+				const field = (attribute: string): Expr => ({ kind: "field", attribute })
+				const integer = (n: string): Expr => ({
+					kind: "literal",
+					value: { kind: "integer", integer: n }
+				})
+				const sum = defined(imported.input.description.schemas[0].sums[0], "the sum")
+				assert.deepEqual(
+					Arr.map(sum.arms, (a) => [a.tag, a.check]),
+					shape === "pair"
+						? [
+								[
+									"pair",
+									{
+										kind: "check",
+										predicate: {
+											kind: "compare",
+											op: "le",
+											left: field("least"),
+											right: field("greatest")
+										}
+									}
+								]
+							]
+						: [
+								["before", { kind: "none" }],
+								[
+									"month",
+									{
+										kind: "check",
+										predicate: {
+											kind: "and",
+											args: [
+												{ kind: "compare", op: "ge", left: field("month"), right: integer("1") },
+												{ kind: "compare", op: "eq", left: field("year"), right: integer("2024") }
+											]
+										}
+									}
+								]
+							],
+					"each field op of the arm over its value is the arm's field"
+				)
+			}),
+		show: (shape) => shape,
+		oracle: {
+			kind: "specification",
+			name: "Desc's arm check: a row predicate over the arm's own fields (N-SUMS2, GZ0244 on Blueprint and analytics)"
+		},
+		box: "Blueprint's QtiValue pair and analytics' CohortMember month",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/expr.ts",
+				original: `			return leaves.value.kind === "arm" && readsArmField(leaves.value.tag, e)`,
+				replacement: `			return leaves.value.kind === "arm" && readsArmField(leaves.value.tag, e) && false`,
+				why: "An arm's check reads its whole value, which the checker refuses (GZ0244, a refinement's value)."
+			}
+		]
+	}
+)
+
 /** A derived relation whose head is a digest of its relation's text, by v1's `sha256` or `framedSha256`. */
 export const aDigestHeadIsSha256 = property.exhaust(
 	finite((source) =>
@@ -530,7 +635,11 @@ const builtinCases = [
 		name: "rest",
 		v1: `{"kind":"split","split":{"kind":"rest"},"args":{"text":{"kind":"var","var":"x"},"prefix":{"kind":"var","var":"x"}}}`,
 		binds: "rest",
-		desc: { kind: "rest", text: { kind: "attribute", atom: 0, attribute: "a" }, prefix: { kind: "attribute", atom: 0, attribute: "a" } }
+		desc: {
+			kind: "rest",
+			text: { kind: "attribute", atom: 0, attribute: "a" },
+			prefix: { kind: "attribute", atom: 0, attribute: "a" }
+		}
 	},
 	{
 		name: "pieces",
@@ -542,7 +651,11 @@ const builtinCases = [
 		name: "splitLast",
 		v1: `{"kind":"split","split":{"kind":"splitLast","separator":"/"},"args":{"text":{"kind":"var","var":"x"}}}`,
 		binds: "after",
-		desc: { kind: "splitLast", text: { kind: "attribute", atom: 0, attribute: "a" }, separator: "/" }
+		desc: {
+			kind: "splitLast",
+			text: { kind: "attribute", atom: 0, attribute: "a" },
+			separator: "/"
+		}
 	},
 	{
 		name: "tokens",
@@ -554,7 +667,11 @@ const builtinCases = [
 		name: "series",
 		v1: `{"kind":"series","low":{"kind":"var","var":"x"},"high":{"kind":"var","var":"x"}}`,
 		binds: "at",
-		desc: { kind: "series", low: { kind: "attribute", atom: 0, attribute: "a" }, high: { kind: "attribute", atom: 0, attribute: "a" } }
+		desc: {
+			kind: "series",
+			low: { kind: "attribute", atom: 0, attribute: "a" },
+			high: { kind: "attribute", atom: 0, attribute: "a" }
+		}
 	},
 	{
 		name: "srcset",
@@ -752,7 +869,9 @@ export const aQueryBoundToRowsBindsTheReadersParameter = property.exhaust(
 			Effect.sync(() => {
 				const callee = naming === "same" ? "clauses" : "filters"
 				const own =
-					naming === "passed" ? "" : `,{"source":${clausesParam},"bindings":{"a":{"kind":"var","var":"y"}}}`
+					naming === "passed"
+						? ""
+						: `,{"source":${clausesParam},"bindings":{"a":{"kind":"var","var":"y"}}}`
 				const innerParam = Str.replace('"name":"clauses"', `"name":"${callee}"`)(clausesParam)
 				const inner = `{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":${innerParam},"bindings":{"a":{"kind":"var","var":"x"}}}],"where":[],"head":{"a":{"kind":"var","var":"x"}},"interiors":[],"attach":[]}]}}`
 				const program = `{"kind":"query","query":{"stage":{"kind":"rules","arms":[{"vars":[],"matches":[{"source":{"kind":"query","query":${inner},"bind":{"${callee}":{"kind":"relationParam","name":"clauses"}}},"bindings":{"a":{"kind":"var","var":"y"}}}${own}],"where":[],"head":{"a":{"kind":"var","var":"y"}},"interiors":[],"attach":[]}]}}}`
@@ -786,7 +905,13 @@ export const aQueryBoundToRowsBindsTheReadersParameter = property.exhaust(
 										atoms: [{ source: { kind: "relationParam", name: "clauses" }, bindings: [] }],
 										selection: [],
 										projection: [
-											{ name: "a", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "a" } } }
+											{
+												name: "a",
+												head: {
+													kind: "term",
+													value: { kind: "attribute", atom: 0, attribute: "a" }
+												}
+											}
 										]
 									}
 								]
@@ -879,7 +1004,13 @@ export const aRowsValueIsItsQuerysRulesOverTheReadersParameters = property.exhau
 										atoms: [{ source: { kind: "relationParam", name: "clauses" }, bindings: [] }],
 										selection: [],
 										projection: [
-											{ name: "a", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "a" } } }
+											{
+												name: "a",
+												head: {
+													kind: "term",
+													value: { kind: "attribute", atom: 0, attribute: "a" }
+												}
+											}
 										]
 									}
 								]
@@ -899,8 +1030,8 @@ export const aRowsValueIsItsQuerysRulesOverTheReadersParameters = property.exhau
 		kills: [
 			{
 				file: "packages/oracle/src/import/expr.ts",
-				original: "key === \"name\" && renamed !== undefined ? [key, renamed]",
-				replacement: "key === \"name\" && renamed === undefined ? [key, renamed]",
+				original: 'key === "name" && renamed !== undefined ? [key, renamed]',
+				replacement: 'key === "name" && renamed === undefined ? [key, renamed]',
 				why: "The rows query reads its own parameter, which no reader declares, not the reader's it is bound to."
 			}
 		]
@@ -938,7 +1069,11 @@ export const aPartialKeyIsADeclaredKeyOverItsFilteredRelation = property.exhaust
 				const derived = Arr.filter(schema.relations, (r) => r.definition.kind === "derived")
 				const keys = Arr.filter(schema.constraints, (c) => c.rule.kind === "key")
 				if (key === "whole") {
-					assert.deepEqual([derived.length, keys.length], [0, 1], "a key constraint, no derived relation")
+					assert.deepEqual(
+						[derived.length, keys.length],
+						[0, 1],
+						"a key constraint, no derived relation"
+					)
 					return
 				}
 				assert.deepEqual(keys, [], "no key constraint")
@@ -966,8 +1101,20 @@ export const aPartialKeyIsADeclaredKeyOverItsFilteredRelation = property.exhaust
 											}
 										],
 										projection: [
-											{ name: "a", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "a" } } },
-											{ name: "f", head: { kind: "term", value: { kind: "attribute", atom: 0, attribute: "f" } } }
+											{
+												name: "a",
+												head: {
+													kind: "term",
+													value: { kind: "attribute", atom: 0, attribute: "a" }
+												}
+											},
+											{
+												name: "f",
+												head: {
+													kind: "term",
+													value: { kind: "attribute", atom: 0, attribute: "f" }
+												}
+											}
 										]
 									}
 								]
@@ -1040,7 +1187,11 @@ export const anEqualInlineQueryIsLiftedOnce = property.exhaust(
 					)
 				const [p] = readsOf("p")
 				const [q] = readsOf("q")
-				assert.equal(queries.length, pair === "equal" ? 3 : 4, "the readers and each distinct lifted query")
+				assert.equal(
+					queries.length,
+					pair === "equal" ? 3 : 4,
+					"the readers and each distinct lifted query"
+				)
 				assert.equal(p === q, pair === "equal", "equal inline queries are one lifted query")
 			}),
 		show: (pair) => pair,
@@ -1089,7 +1240,11 @@ export const aParameterMetByOneRefinementIsTypedByIt = property.exhaust(
 					(c) => Str.startsWith("a parameter")(c)
 				)
 				if (refinements === "two") {
-					assert.deepEqual(gaps, ["a parameter from met by two refinements (Count, Time)"], "two refinements are a gap")
+					assert.deepEqual(
+						gaps,
+						["a parameter from met by two refinements (Count, Time)"],
+						"two refinements are a gap"
+					)
 					return
 				}
 				assert.deepEqual(gaps, [], "no gap")
@@ -1115,7 +1270,7 @@ export const aParameterMetByOneRefinementIsTypedByIt = property.exhaust(
 		kills: [
 			{
 				file: "packages/oracle/src/import/desc.ts",
-				original: "? { ...p, type: { kind: \"scalar\", type: { kind: \"refinement\", name: only } } }",
+				original: '? { ...p, type: { kind: "scalar", type: { kind: "refinement", name: only } } }',
 				replacement: "? p",
 				why: "The parameter keeps v1's int8, so every comparison with the refinement is a comparison of two types (GZ0090)."
 			}

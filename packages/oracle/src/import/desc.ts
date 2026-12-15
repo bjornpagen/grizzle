@@ -47,6 +47,7 @@ import {
 	exprOf,
 	handlesOf,
 	type Named,
+	checkedValue,
 	type Leaves,
 	typeOf,
 	valueOf
@@ -658,8 +659,9 @@ const refinementsMet = (
 				for (const b of Arr.isArray(bindings) ? bindings : []) {
 					const param = isRecord(b) ? paramName(b["value"]) : undefined
 					if (param !== undefined && isRecord(b) && typeof b["attribute"] === "string") {
-						Option.map(Option.fromNullishOr(headings.get(here[i] ?? "")?.get(b["attribute"])), (t) =>
-							meet(param, t)
+						Option.map(
+							Option.fromNullishOr(headings.get(here[i] ?? "")?.get(b["attribute"])),
+							(t) => meet(param, t)
 						)
 					}
 				}
@@ -718,12 +720,19 @@ const refinedParams = <T extends { readonly name: string; readonly params: Reado
 	const met = refinementsMet(headings, callee, built.value)
 	const params = Arr.map(built.value.params, (p): Param => {
 		const names = Arr.fromIterable(met.get(p.name) ?? new Set<string>())
-		if (p.type.kind !== "scalar" || p.type.type.kind === "refinement" || !Arr.isReadonlyArrayNonEmpty(names)) {
+		if (
+			p.type.kind !== "scalar" ||
+			p.type.type.kind === "refinement" ||
+			!Arr.isReadonlyArrayNonEmpty(names)
+		) {
 			return p
 		}
 		const [only, ...others] = Arr.sort(names, codePoints)
 		if (Arr.isReadonlyArrayNonEmpty(others)) {
-			gap(within(top, built.declaration), `a parameter ${p.name} met by two refinements (${Arr.join([only, ...others], ", ")})`)
+			gap(
+				within(top, built.declaration),
+				`a parameter ${p.name} met by two refinements (${Arr.join([only, ...others], ", ")})`
+			)
 			return p
 		}
 		const refinement = named.refinements.get(only)
@@ -880,6 +889,7 @@ const ruleOf = (
 		named,
 		vars,
 		clock,
+		value: checkedValue,
 		lifts: lift,
 		heading: (param) => Arr.fromIterable(headings.get(paramHeadingKey(param))?.keys() ?? []),
 		rows: (query, renames) => {
@@ -1360,7 +1370,15 @@ export const importDesc = (shared: Json): Imported => {
 		for (const r of listAt(layer, "relations")) {
 			const name = textAt(r, "name")
 			const g = within(top, `relation ${name}`)
-			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
+			const leaves: Leaves = {
+				named,
+				vars: new Map(),
+				clock: new Map(),
+				lifts: noLifts,
+				heading: () => [],
+				rows: noRows,
+				value: checkedValue
+			}
 			if (kindOf(r) === "relation") {
 				for (const [field, f] of entriesAt(r, "fields")) {
 					const writing = at(f, "writing")
@@ -1600,7 +1618,8 @@ export const importDesc = (shared: Json): Imported => {
 			}
 			return Option.some(liftedName)
 		},
-		query: (inner) => once(liftedQueryTexts, inner, g, () => liftQuery(declaration, layerName, inner))
+		query: (inner) =>
+			once(liftedQueryTexts, inner, g, () => liftQuery(declaration, layerName, inner))
 	})
 	const liftQuery = (
 		declaration: string,
@@ -1646,7 +1665,7 @@ export const importDesc = (shared: Json): Imported => {
 			reads: rules.reads
 		})
 		return Result.succeed({ name: liftedName, gates: rules.gates })
-}
+	}
 	for (const [name, [layerName, query]] of derivedNodes) {
 		derive(name, name, layerName, query)
 	}
@@ -1697,23 +1716,28 @@ export const importDesc = (shared: Json): Imported => {
 			gap(g, `a partial key over ${relation}, of no base key`)
 		}
 		const projectedAttributes = Arr.dedupe([...attributes, ...baseKey])
-		const heading = Arr.map(
-			projectedAttributes,
-			(attribute): Attribute => ({
-				name: attribute,
-				type:
-					types?.get(attribute) ??
-					(() => {
-						gap(g, `a partial key's attribute ${relation}.${attribute} of no known type`)
-						return { kind: "bool" as const }
-					})()
-			})
-		)
+		const heading = Arr.map(projectedAttributes, (attribute): Attribute => ({
+			name: attribute,
+			type:
+				types?.get(attribute) ??
+				(() => {
+					gap(g, `a partial key's attribute ${relation}.${attribute} of no known type`)
+					return { kind: "bool" as const }
+				})()
+		}))
 		const vars = new Map<string, Expr>()
 		const where = Arr.map(listAt(at(side, "selection"), "conjuncts"), (c) =>
 			exprOf(
 				g,
-				{ named, vars, clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows },
+				{
+					named,
+					vars,
+					clock: new Map(),
+					lifts: noLifts,
+					heading: () => [],
+					rows: noRows,
+					value: checkedValue
+				},
 				fieldsAsVars(c, vars)
 			)
 		)
@@ -1766,7 +1790,15 @@ export const importDesc = (shared: Json): Imported => {
 			listAt(layer, "statements"),
 			(statement, n) => [n, statement] as const
 		)) {
-			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
+			const leaves: Leaves = {
+				named,
+				vars: new Map(),
+				clock: new Map(),
+				lifts: noLifts,
+				heading: () => [],
+				rows: noRows,
+				value: checkedValue
+			}
 			const i = first + j
 			/**
 			 * A statement's constraint name: its kind and its ordinal among the installation's statements, unique among the
@@ -1960,7 +1992,14 @@ export const importDesc = (shared: Json): Imported => {
 		let us: ReadonlyArray<Built<UpdateProgram>> = logins.updatePrograms
 		for (let pass = 0; pass <= qs.length + us.length; pass++) {
 			const types = new Map(
-				Arr.map(qs, (q) => [q.value.name, new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))] as const)
+				Arr.map(
+					qs,
+					(q) =>
+						[
+							q.value.name,
+							new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))
+						] as const
+				)
 			)
 			const callee = (query: string, param: string): Type | undefined => {
 				const t = types.get(query)?.get(param)
@@ -1974,7 +2013,14 @@ export const importDesc = (shared: Json): Imported => {
 			}
 		}
 		const types = new Map(
-			Arr.map(qs, (q) => [q.value.name, new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))] as const)
+			Arr.map(
+				qs,
+				(q) =>
+					[
+						q.value.name,
+						new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))
+					] as const
+			)
 		)
 		const callee = (query: string, param: string): Type | undefined => {
 			const t = types.get(query)?.get(param)
