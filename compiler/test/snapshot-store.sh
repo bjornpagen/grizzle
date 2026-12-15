@@ -7,6 +7,7 @@
 #   1. Two writers building the same key at once leave exactly one entry, complete and its key's.
 #   2. A source edited in the checkout during a build changes neither what is built nor its key: the entry holds
 #      the bytes its key names, and the next build sees the edit (Idris's time rule cannot pass the old binary).
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
 #   3. An entry that does not name its own key, names another's, is not whole or has no lock is never restored: the
 #      build is rebuilt and the entry replaced by a whole one of its key.
 #   4. A whole entry of the key is restored, nothing rebuilt.
@@ -21,6 +22,19 @@
 #   8. A seal naming another key is no seal: Idris runs, the entry stays.
 #   9. A binary naming the snapshot it was built in is never sealed.
 set -euo pipefail
+=======
+#   3. An entry that does not name its own key, names another's, is not whole, has no lock or no seal, or is not the
+#      build it sealed is never restored: the build is rebuilt and the entry replaced by a whole, sealed one of its key.
+#   4. A whole entry of the key is restored, nothing rebuilt.
+#   5. The store keeps its floor: entries out of its working set are evicted, oldest first, an entry a reader holds
+#      never, the working set never (a floor it cannot meet is said as disk pressure and fails the build with 75), and
+#      evictors at once leave every entry whole or gone.
+#   6. A build whose binary names the snapshot it was built in is never stored.
+#   7. An executable's hit runs from another checkout; an entry whose _app is gone, or whose program names an
+#      interpreter that is not there, is not used.set -euo pipefail
+#   8. Retention: the keys read out of a commit are exactly the keys its build takes, and unretained names exactly the
+#      entries outside the working set no retained commit builds.
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 shopt -s inherit_errexit
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$here/snapshot.sh"
@@ -39,19 +53,27 @@ echo "$PWD $1 $2" >> "$STUB_LOG.launches"
 [ "$1" = --build ] || { echo "stub idris2: $1" >&2; exit 2; }
 # The checkout edit happens after the snapshot was taken and before the first source read.
 if [ "$STUB_ACTION" = edit ]; then printf 'a1\n' > "$STUB_CHECKOUT/src/A.idr"; fi
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
 >>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
+=======
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 for m in $(sed -n 's/^modules *= *//p' "$2" | tr ',' ' '); do
 	src="src/$m.idr" ttc="build/ttc/v/$m.ttc"
 	if [ ! -e "$ttc" ] || [ "$src" -nt "$ttc" ]; then
 		mkdir -p build/ttc/v
 		cp "$src" "$ttc.part"
 		mv "$ttc.part" "$ttc"
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
 		echo "meta $m" > "build/ttc/v/$m.ttm"
 		# STUB_PLACE: a binary naming the directory it was built in.
+=======
+		# STUB_PLACE: a binary naming the snapshot it was built in.
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 		[ "${STUB_PLACE:-}" != 1 ] || echo "$PWD" >> "$ttc"
 		echo "$PWD $m" >> "$STUB_LOG"
 	fi
 done
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
 # An executable, generated on every build as Idris's code generator does: a launcher finding its _app beside itself,
 # and the program, whose first line names its interpreter.
 exe=$(sed -n 's/^executable *= *//p' "$2")
@@ -73,6 +95,18 @@ if [ "$1" = --install ]; then
 	done
 	printf 'package %s\ndepends = %s\n' "$name" "$(sed -n 's/^depends *= *//p' "$2")" > "$d/$name.ipkg"
 fi
+=======
+# An executable, made on every build as Idris's code generator does: a launcher finding its _app beside itself, and the
+# program, whose first line names its interpreter (STUB_INTERP).
+exe=$(sed -n 's/^executable *= *//p' "$2")
+if [ -n "$exe" ]; then
+	rm -rf build/exec
+	mkdir -p "build/exec/${exe}_app"
+	printf '#!/bin/sh\nexec "$(dirname "$0")/%s_app/%s.so" "$@"\n' "$exe" "$exe" > "build/exec/$exe"
+	printf '#!%s\necho runs\n' "${STUB_INTERP:-/bin/sh}" > "build/exec/${exe}_app/$exe.so"
+	chmod +x "build/exec/$exe" "build/exec/${exe}_app/$exe.so"
+fi
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 STUB
 chmod +x "$idris2"
 failed=0
@@ -123,6 +157,11 @@ whole() {
 	[ -e "$e/.lock" ] || fail "$1: the entry $entries has no lock"
 	k=$(cat "$e/.key" 2> /dev/null || true)
 	[ "$k" = "$entries" ] || fail "$1: the entry $entries names $k"
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
+=======
+	[ "$(head -1 "$e/.seal" 2> /dev/null || true)" = "$entries" ] || fail "$1: the entry $entries is not sealed under its key"
+	cmp -s <(tail -n +2 "$e/.seal") <(inventory "$e") || fail "$1: the entry $entries is not the build it sealed"
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 	[ "$(key_of "$e/.sources" grizzle.ipkg)" = "$entries" ] || fail "$1: the entry $entries is not its recorded sources' key"
 	for m in A B; do
 		cmp -s "$e/ttc/v/$m.ttc" "$e/.sources/src/$m.idr" || fail "$1: the entry's $m is not its source's build"
@@ -166,11 +205,15 @@ build w3
 whole "edit, rebuilt"
 
 # 3. Entries that are not their key's, or not whole, are never restored.
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
 <<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 for corruption in unkeyed other-key partial lockless; do
 =======
 for corruption in unkeyed other-key partial unlocked; do
 >>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
+=======
+for corruption in unkeyed other-key partial unlocked unsealed seal-of-another changed; do
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 	fresh "$corruption"
 	workspace "$corruption-0" c0 d0
 	build "$corruption-0"
@@ -178,6 +221,12 @@ for corruption in unkeyed other-key partial unlocked; do
 	case $corruption in
 		unkeyed) rm "$e/.key" ;;
 		unlocked) rm "$e/.lock" ;;
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
+=======
+		unsealed) rm "$e/.seal" ;;
+		seal-of-another) sed -i '1s/.*/0000/' "$e/.seal" ;;
+		changed) echo x >> "$e/ttc/v/A.ttc" ;;
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 		other-key) echo 0000 > "$e/.key" ;;
 		partial) rm "$e/ttc/v/B.ttc" ;;
 		lockless) rm "$e/.lock" ;;
@@ -401,6 +450,102 @@ STUB_PLACE=1 chain pl
 [ -e "$t/pl/p1/build/.seal" ] && fail "placed: a binary naming its checkout was sealed"
 chain pl
 [ "$launched" = "p1 p2 p3 " ] || fail "placed: a hit on an unsealed build launched Idris for '$launched', not p1 p2 p3"
+
+# 6. A build whose binary names the snapshot it was built in would not run from another checkout: it is never stored,
+# said, and the build itself goes on.
+fresh placed
+workspace pl0 p0 q0
+STUB_PLACE=1 build pl0
+grep -q "names a checkout's path" "$t/pl0.out" || fail "placed: a binary naming its snapshot was not said"
+[ -z "$(cd "$cache" && ls -A)" ] || fail "placed: a binary naming its snapshot was stored: $(cd "$cache" && ls -A | tr '\n' ' ')"
+
+# 7. An executable's hit runs from another checkout, launching nothing; an entry whose _app is gone, or whose program
+# names an interpreter that is not there, is not used.
+# workspace_exe <name>: a checkout holding the package with an executable.
+workspace_exe() {
+	workspace "$1" r0 s0
+	printf 'executable = grizzle-compile\n' >> "$t/$1/compiler/grizzle.ipkg"
+}
+fresh exe
+workspace_exe x0
+build x0
+rm -rf "$t/x0"
+: > "$STUB_LOG"
+workspace_exe x1
+build x1
+grep -q "(cached " "$t/x1.out" || fail "exe: the whole entry was not restored"
+[ "$("$t/x1/compiler/build/exec/grizzle-compile")" = runs ] || fail "exe: the restored executable does not run from another checkout"
+for damage in app interpreter; do
+	fresh "exe-$damage"
+	workspace_exe "x-$damage-0"
+	if [ "$damage" = interpreter ]; then STUB_INTERP="$t/nowhere" build "x-$damage-0"; else build "x-$damage-0"; fi
+	e=$(ls -d "$cache"/*)
+	[ "$damage" != app ] || rm -rf "$e/exec/grizzle-compile_app"
+	workspace_exe "x-$damage-1"
+	build "x-$damage-1"
+	grep -q "not used" "$t/x-$damage-1.out" || fail "exe, $damage: the unusable entry was not reported"
+	grep -q "(cached " "$t/x-$damage-1.out" && fail "exe, $damage: the unusable entry was restored"
+	[ "$("$t/x-$damage-1/compiler/build/exec/grizzle-compile")" = runs ] || fail "exe, $damage: the rebuilt executable does not run"
+done
+
+# 8. Retention: the keys keys_of_tree reads out of a commit's compiler/ are exactly the keys its build takes (the
+# engine's, then each phase's over it), and unretained names exactly the entries outside the working set that no
+# retained commit builds (nothing removes them while the disk-cleanup pause stands).
+fresh retain
+repo="$t/repo"
+mkdir -p "$repo/compiler/src" "$repo/compiler/test/one/src" "$repo/compiler/test/two/src"
+printf 'package grizzle\nopts = "--total"\nsourcedir = "src"\nmodules = A\n' > "$repo/compiler/grizzle.ipkg"
+printf 'a0\n' > "$repo/compiler/src/A.idr"
+printf 'one run t-one T1\ntwo proved - T2\n' > "$repo/compiler/test/tests.list"
+printf 't1\n' > "$repo/compiler/test/one/src/T1.idr"
+printf 't2\n' > "$repo/compiler/test/two/src/T2.idr"
+git -C "$repo" init -q
+git -C "$repo" add -A
+git -C "$repo" -c user.name=t -c user.email=t@t commit -qm one
+c1=$(git -C "$repo" rev-parse HEAD)
+# taken <commit>: the keys a build of the checkout at that commit takes, sorted.
+taken_in() (
+	git -C "$repo" checkout -q "$1"
+	snapshot_root=$(mktemp -d "$t/retain.XXXXXX")
+	take_snapshot "$repo/compiler" "$repo/compiler/grizzle.ipkg" > /dev/null 2>&1
+	build_id=$snap_key
+	echo "$snap_key"
+	give_back
+	for phase in one two; do
+		awk -v p="$phase" '$1==p' "$repo/compiler/test/tests.list" > "$snapshot_root/tests.list"
+		take_snapshot "$repo/compiler/test/$phase" "$snapshot_root/tests.list" > /dev/null 2>&1
+		echo "$snap_key"
+		give_back
+	done
+)
+taken() {
+	taken_in "$1" | LC_ALL=C sort
+}
+taken "$c1" > "$t/c1.taken"
+printf 'a1\n' > "$repo/compiler/src/A.idr"
+git -C "$repo" -c user.name=t -c user.email=t@t commit -qam two
+c2=$(git -C "$repo" rev-parse HEAD)
+taken "$c2" > "$t/c2.taken"
+snapshot_root=$(mktemp -d "$t/retain.XXXXXX")
+retained_commits() {
+	echo "$repo/.git $c2"
+}
+retained || fail "retain: the retained commits were not read"
+cmp -s "$snapshot_root/retained" "$t/c2.taken" || fail "retain: the retained keys are not the keys the build takes: $(diff "$snapshot_root/retained" "$t/c2.taken" | tr '\n' ' ')"
+[ "$(comm -12 "$t/c1.taken" "$t/c2.taken" | wc -l)" = 0 ] || fail "retain: an engine edit kept a phase key"
+# Entries: c1's and c2's, all aged out of the working set, and one fresh entry no commit builds.
+for k in $(cat "$t/c1.taken" "$t/c2.taken"); do mkdir "$cache/$k"; touch -d '2 hours ago' "$cache/$k"; done
+fresh_key=$(printf fresh | sha256sum | cut -c1-64)
+mkdir "$cache/$fresh_key"
+unretained > "$t/unretained" || fail "retain: unretained failed"
+cmp -s "$t/unretained" "$t/c1.taken" || fail "retain: unretained named $(tr '\n' ' ' < "$t/unretained"), not c1's keys alone"
+[ "$(ls "$cache" | wc -l)" = 7 ] || fail "retain: unretained removed an entry"
+# A retained commit that cannot be read leaves nothing named.
+snapshot_root=$(mktemp -d "$t/retain.XXXXXX")
+retained_commits() {
+	echo "$repo/.git 0000000000000000000000000000000000000000"
+}
+unretained > /dev/null 2>&1 && fail "retain: an unreadable retained commit still named entries"
 
 [ "$failed" = 0 ] && echo "snapshot-store: the store holds each key's own build"
 exit "$failed"

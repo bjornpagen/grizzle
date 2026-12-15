@@ -23,6 +23,7 @@
 # entry only when its .key equals both the directory's name and the key it computed and the copy it made is complete;
 # any other entry is absent (and said so), and the next writer sets it aside and publishes instead.
 #
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
 # Sealed: a build Idris has just made is sealed (.seal): its key, then the mode and SHA-256 of every file it holds
 # (binaries, executable launcher and its _app, sources' record, and, for an install, the package file Idris installed,
 # .install), written only when no binary or launcher names a path of the snapshot or the checkout it was built in (so
@@ -31,6 +32,12 @@
 # another key is no seal. A sealed hit launches no Idris: its binaries are the checked build of exactly its key's bytes,
 # so an install is the copy Idris makes (each listed module's .ttc and .ttm, and the package file), and an executable
 # is the sealed launcher and _app, taken when the interpreter its program names is there. Every test still runs.
+=======
+# Sealed: publish seals each build it stores (.seal: its key, then the mode and SHA-256 of every file it holds), and
+# stores none whose binary or launcher names a path into a snapshot or its checkout, so every entry runs from any
+# checkout. A reader takes an entry only when its copy is exactly what it sealed and its executables' interpreter is
+# there; a copy that is not what it sealed is replaced by the next publish of its key, and only of its key.
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 #
 # Bounded: every publish evicts the entries outside the working set (stamped, by publish or restore, longer than
 # storeWindowSeconds ago), least recently used first, until the builds in flight have their floor of free space; an
@@ -45,6 +52,7 @@ modules_of() {
 	fi
 	awk '{sub(/--.*/,"")} /^[ \t]*modules[ \t]*=/{l=1; sub(/^[ \t]*modules[ \t]*=/,"")} l && /^[ \t]*[a-z]+[ \t]*=/ && !/^[ \t]*modules/{l=0} l{gsub(/[ \t,]/," "); for(i=1;i<=NF;i++) print $i}' "$1"
 }
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
 <<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 # The packages a manifest depends on.
 depends_of() {
@@ -70,12 +78,17 @@ sourcedir_of() {
 		echo "idris: $1 states no sourcedir" >&2
 		return 1
 =======
+=======
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 # Every executable required before the snapshot may be published.
 executables_of() {
 	if [[ $1 == */tests.list ]]; then
 		awk '$3 != "-" {print $3}' "$1"
 		return
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
 >>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
+=======
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 	fi
 	sed -n -e 's/--.*//' -e 's/^[[:space:]]*executable[[:space:]]*=[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}[[:space:]]*$/\1/p' "$1"
 }
@@ -106,6 +119,7 @@ complete() {
 		[ -x "$b/exec/$exe" ] && [ -x "$b/exec/${exe}_app/$exe.so" ] || return 1
 	done
 }
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
 # entry_is <entry> <key> <manifest>: the entry has its lock (a reader holds an entry by it, so one without it is never
 # restored), names its own key and is complete.
 entry_is() {
@@ -188,8 +202,53 @@ install_sealed() {
 	cp --no-preserve=mode "$b/.install/$n" "$IDRIS2_PREFIX/$n"
 =======
 	[ -f "$1/.lock" ] || return 1
+=======
+# entry_is <entry> <key> <manifest>: the entry has its lock (a reader holds an entry by it), is sealed under its own
+# key, names its own key and is complete.
+entry_is() {
+	[ -f "$1/.lock" ] || return 1
+	[ "$(head -1 "$1/.seal" 2> /dev/null || true)" = "$2" ] || return 1
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 	[ "$(cat "$1/.key" 2> /dev/null || true)" = "$2" ] && complete "$1" "$3"
 >>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
+}
+# inventory <build>: every file the build holds but its .key, .lock and .seal, by path: each one's mode, then each
+# one's SHA-256, in byte order, so the same build lists the same lines wherever it stands.
+inventory() {
+	(
+		cd "$1"
+		find . -type f ! -path ./.key ! -path ./.lock ! -path ./.seal -printf '%m %p\n' | LC_ALL=C sort
+		find . -type f ! -path ./.key ! -path ./.lock ! -path ./.seal -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
+	)
+}
+# seal <build>: the build sealed under $snap_key: its key, then its inventory, as .seal; 1, said, when a binary or
+# launcher names a path into a snapshot (take_snapshot's snap.XXXXXX, in any checkout) or into the checkout it was
+# built from, so no build that would not run from another checkout is ever stored. (A Chez program in an executable's
+# _app keeps its source's snapshot path as debugging information, which nothing reads to run it.)
+seal() {
+	local b=$1 exe launchers=()
+	for exe in $(executables_of "$snap/$snap_name"); do launchers+=("$b/exec/$exe"); done
+	if grep -rlaE -e '/snap\.[[:alnum:]]{6}([^[:alnum:]]|$)' "$b/ttc" "${launchers[@]}" > "$snap/placed" 2> /dev/null ||
+		grep -rlaF -e "$snap_from" "$b/ttc" "${launchers[@]}" > "$snap/placed" 2> /dev/null; then
+		echo "idris: $snap_name: ${snap_key}'s build names a checkout's path in $(head -1 "$snap/placed"), so it is not stored" >&2
+		return 1
+	fi
+	{
+		echo "$snap_key"
+		inventory "$b"
+	} > "$snap/seal"
+	mv "$snap/seal" "$b/.seal"
+}
+# runnable <build>: every executable's program names an interpreter that is there (each launcher finds its _app beside
+# itself; the program's first line names the pinned Chez by its absolute path).
+runnable() {
+	local exe line
+	for exe in $(executables_of "$snap/$snap_name"); do
+		line=$(head -1 "$1/exec/${exe}_app/$exe.so" 2> /dev/null) || return 1
+		line=${line#\#!}
+		line=${line%% *}
+		[ -n "$line" ] && [ -x "$line" ] || return 1
+	done
 }
 
 snap=
@@ -205,12 +264,16 @@ take_snapshot() {
 	cp "$2" "$snap/$name"
 	(cd "$dir" && sources_of src | xargs -0 -r cp --parents --preserve=timestamps -t "$snap")
 	snap_key=$(key_of "$snap" "$name")
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
 <<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 	if [ -d "$dir/build" ]; then mv -T "$dir/build" "$snap/build"; fi
 	snap_sealed=0
 =======
 	if [ "$name" != tests.list ] && [ -d "$dir/build" ]; then mv -T "$dir/build" "$snap/build"; fi
 >>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
+=======
+	if [ "$name" != tests.list ] && [ -d "$dir/build" ]; then mv -T "$dir/build" "$snap/build"; fi
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 	if restore; then
 		snap_cached=1
 		return
@@ -255,6 +318,7 @@ hold() {
 release() {
 	exec {held}<&-
 }
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
 # restore: the store's entry for $snap_key as $snap/build, when it is that key's and complete and, when it is sealed
 # under that key, exactly the build it sealed (then 0, and $snap_sealed is 1 for a sealed one); else 1, and an entry
 # whose copy is not the build it sealed is named (its inode) in $snap_unsealed, for publish to replace. The copy is
@@ -263,6 +327,15 @@ release() {
 snap_unsealed=
 restore() {
 	local e="$cache/$snap_key" tmp copied s
+=======
+# restore: the store's entry for $snap_key as $snap/build, when it is that key's, sealed under it, complete, exactly
+# the build it sealed, and runnable (then 0); else 1, and an entry whose copy is not the build it sealed is named (its
+# inode) in $snap_unsealed, for publish to replace under its own key. The copy is made under the entry's shared lock,
+# so no evictor removes it meanwhile, and a hit stamps the entry's time, the recency eviction orders by.
+snap_unsealed=
+restore() {
+	local e="$cache/$snap_key" tmp copied
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 	snap_unsealed=
 	[ -e "$e" ] || return 1
 	if ! hold "$e" -s; then
@@ -280,7 +353,18 @@ restore() {
 	touch -c "$e"
 	release
 	if [ "$copied" = 0 ] || ! entry_is "$tmp" "$snap_key" "$snap/$snap_name"; then
-		echo "idris: the stored build $snap_key could not be restored whole: not used" >&2
+		echo "idris: the stored build $snap_key could not be restored whole (or is not sealed under its key): not used" >&2
+		rm -rf "$tmp"
+		return 1
+	fi
+	if ! cmp -s <(tail -n +2 "$tmp/.seal") <(inventory "$tmp"); then
+		echo "idris: the stored build $snap_key is not the build it sealed (a file missing, changed or added): not used, and replaced" >&2
+		snap_unsealed=$(stat -c %i "$e" 2> /dev/null || true)
+		rm -rf "$tmp"
+		return 1
+	fi
+	if ! runnable "$tmp"; then
+		echo "idris: the stored build $snap_key names an interpreter that is not there: not used" >&2
 		rm -rf "$tmp"
 		return 1
 	fi
@@ -299,12 +383,21 @@ restore() {
 	rm -rf "$snap/build"
 	mv -T "$tmp" "$snap/build"
 }
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
 # prune: a build of other sources keeps only the binaries of modules its manifest lists, and no executable (an
 # executable is built afresh on every miss: no binary of another source answers for this one), and no seal.
 prune() {
 	local listed f m
 	rm -f "$snap/build/.key" "$snap/build/.seal"
 	rm -rf "$snap/build/exec" "$snap/build/.install"
+=======
+# prune: a build of other sources keeps only the binaries of modules its manifest lists, no executable (an
+# executable is built afresh on every miss: no binary of another source answers for this one) and no seal.
+prune() {
+	local listed f m
+	rm -f "$snap/build/.key" "$snap/build/.seal"
+	rm -rf "$snap/build/exec"
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 	[ -d "$snap/build/ttc" ] || return 0
 	listed=" $(modules_of "$snap/$snap_name" | tr '\n' ' ') "
 	while IFS= read -r f; do
@@ -314,8 +407,14 @@ prune() {
 		[[ "$listed" == *" $m "* ]] || rm -f "$f"
 	done < <(find "$snap/build/ttc" -name '*.tt[cm]')
 }
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
 # publish: $snap/build stored under $snap_key, unless a complete entry already stands there (other than the one restore
 # found was not the build it sealed), then the store evicted down to its floor.
+=======
+# publish: $snap/build sealed and stored under $snap_key, unless a whole entry already stands there (other than one
+# restore found was not the build it sealed: replaced, under its own key alone), then the store evicted down to its
+# floor. A build that cannot be sealed is not stored (said), and the build goes on.
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 publish() {
 	local e="$cache/$snap_key" tmp bad
 	if [ -e "$e" ]; then
@@ -323,17 +422,21 @@ publish() {
 			evict
 			return 0
 		fi
-		# Not its key's or not whole: set aside by one rename (no reader takes it meanwhile), then removed.
+		# Not its key's, not sealed, or not whole: set aside by one rename (no reader takes it meanwhile), then removed.
 		bad=$(mktemp -u "$cache/.bad.XXXXXX")
 		if mv -T "$e" "$bad" 2> /dev/null; then rm -rf "$bad"; fi
 	fi
 	tmp=$(mktemp -d "$cache/.tmp.XXXXXX")
 	cp -a "$snap/build/." "$tmp/"
-	rm -f "$tmp/.key" "$tmp/.lock"
+	rm -f "$tmp/.key" "$tmp/.lock" "$tmp/.seal"
 	if ! complete "$tmp" "$snap/$snap_name"; then
 		rm -rf "$tmp"
 		echo "idris: $snap_name: its build is not whole, so it is not stored" >&2
 		return 1
+	fi
+	if ! seal "$tmp"; then
+		rm -rf "$tmp"
+		return 0
 	fi
 	: > "$tmp/.lock"
 	# Written last: the entry's claim to its key.
@@ -411,6 +514,84 @@ evict() {
 	echo "idris: DISK PRESSURE: $cache's file system has $(free_bytes) bytes free, under the $floor the builds in flight need, with every entry outside the working set evicted: the rest is outside the store (free space on it; the working set stays). Failing: the build store cannot keep its floor." | tee /dev/stderr
 	exit 75
 }
+# Retention (not yet evict's rule: Bjorn's disk-cleanup pause stands, so nothing calls `unretained` to remove): the
+# store keeps an entry while a retained commit builds it. The hub every lane pushes next to, and the engines published
+# from next, with the live workspaces of the checkout's jj repository, name the retained commits.
+storeHub="$HOME/.local/var/hub/grizzle.git"
+storeEngines="$HOME/.cache/grizzle-reset/engines"
+# retained_commits: every retained commit, one "<git directory> <commit>" a line: next at the hub, each live
+# workspace's (its root stands) @ and @- in the checkout's jj repository, and each published engine's SHA. Fails, said,
+# when any of them cannot be read.
+retained_commits() {
+	local git c d
+	if ! c=$(git --git-dir="$storeHub" rev-parse --verify --quiet 'next^{commit}'); then
+		echo "idris: retention: $storeHub holds no next" >&2
+		return 1
+	fi
+	echo "$storeHub $c"
+	if ! git=$(cd "$snap_from" && jj --ignore-working-copy git root 2> /dev/null) ||
+		! (cd "$snap_from" && jj --ignore-working-copy workspace list -T 'target.commit_id() ++ " " ++ root ++ "\n"') > "$snapshot_root/workspaces" 2> /dev/null; then
+		echo "idris: retention: $snap_from is in no jj repository whose workspaces can be read" >&2
+		return 1
+	fi
+	while read -r c d; do
+		[ -d "$d" ] || continue
+		echo "$git $c"
+		git --git-dir="$git" rev-parse "$c^@" | sed "s|^|$git |"
+	done < "$snapshot_root/workspaces"
+	for c in "$storeEngines"/*/SHA; do
+		[ ! -e "$c" ] || echo "$git $(cat "$c")"
+	done
+}
+# keys_of_tree <git directory> <tree>: every key the gate stores for that compiler/ tree, one a line: the engine's
+# (grizzle.ipkg over src, under the checker's build_id) and each phase's (its tests.list lines over its src, under the
+# engine's key), each by key_of on the tree's own bytes read out of git, so each is the gate's key for those bytes.
+keys_of_tree() {
+	local t phase build_id=$build_id
+	t=$(mktemp -d "$snapshot_root/tree.XXXXXX")
+	git --git-dir="$1" archive "$2" | tar -x -C "$t"
+	if [ -f "$t/grizzle.ipkg" ]; then
+		build_id=$(key_of "$t" grizzle.ipkg)
+		echo "$build_id"
+		for phase in $(awk '!/^#/ && NF {print $1}' "$t/test/tests.list" | sort -u); do
+			awk -v p="$phase" '$1==p' "$t/test/tests.list" > "$t/test/$phase/tests.list"
+			key_of "$t/test/$phase" tests.list
+		done
+	fi
+	rm -rf "$t"
+}
+# retained: the keys of every retained commit's compiler/ tree, sorted, in $snapshot_root/retained (once a run; each
+# tree's keys kept in the store's .retained/<build_id>/<tree>, so a tree is keyed once); 1 when a retained commit
+# cannot be read.
+retained() {
+	local git c tree part
+	[ ! -e "$snapshot_root/retained" ] || return 0
+	retained_commits > "$snapshot_root/commits" || return 1
+	mkdir -p "$cache/.retained/$build_id"
+	sort -u "$snapshot_root/commits" | while read -r git c; do
+		if ! git --git-dir="$git" cat-file -e "$c^{commit}" 2> /dev/null; then
+			echo "idris: retention: $c is not in $git" >&2
+			return 1
+		fi
+		# A commit with no compiler/ builds nothing.
+		tree=$(git --git-dir="$git" rev-parse --verify --quiet "$c:compiler") || continue
+		if [ ! -e "$cache/.retained/$build_id/$tree" ]; then
+			part=$(mktemp "$cache/.retained/$build_id/.part.XXXXXX")
+			keys_of_tree "$git" "$tree" > "$part"
+			mv "$part" "$cache/.retained/$build_id/$tree"
+		fi
+		echo "$tree"
+	done > "$snapshot_root/trees" || return 1
+	(cd "$cache/.retained/$build_id" && sort -u "$snapshot_root/trees" | xargs -r cat) | LC_ALL=C sort -u > "$snapshot_root/retained.part"
+	mv "$snapshot_root/retained.part" "$snapshot_root/retained"
+}
+# unretained: the entries no retained commit builds, outside the working set (stamped longer than storeWindowSeconds
+# ago), one key a line: what retention lets evict remove. Fails when the retained commits cannot be read whole.
+unretained() {
+	retained || return 1
+	find "$cache" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9a-f]+' -mmin "+$((storeWindowSeconds / 60))" -printf '%f\n' |
+		LC_ALL=C sort | LC_ALL=C comm -23 - "$snapshot_root/retained"
+}
 # give_back: the snapshot's build moved back into the checkout, the snapshot removed.
 give_back() {
 	[ -n "$snap" ] || return 0
@@ -421,6 +602,7 @@ give_back() {
 	rm -rf "$snap"
 	snap=
 }
+<<<<<<< 81082f081c2c4250515e92a645e44659240b2c3c
 <<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 # build_snapshot <label> <dir> <manifest> <--build|--install>: the package snapshotted and said; a sealed hit taken as
 # it stands (an install made from it, an executable taken when runnable), launching no Idris; any other built by the
@@ -457,4 +639,17 @@ build_snapshot() {
 	(cd "$snap" && "$idris2" "$4" "$snap_name" < /dev/null)
 	complete "$snap/build" "$snap/$snap_name" || { echo "idris: incomplete $label build" >&2; exit 1; }
 >>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
+=======
+# An exit of zero does not guarantee every import was found on Idris 2 0.8.
+build_snapshot() {
+	local label=$1
+	take_snapshot "$2" "$3"
+	if [ "$snap_cached" = 1 ]; then
+		echo "idris: $label (cached $snap_key)"
+		return
+	fi
+	echo "idris: $label"
+	(cd "$snap" && "$idris2" "$4" "$snap_name" < /dev/null)
+	complete "$snap/build" "$snap/$snap_name" || { echo "idris: incomplete $label build" >&2; exit 1; }
+>>>>>>> 023c01eef9f4820ad8034b478e1274133f91ee50
 }
