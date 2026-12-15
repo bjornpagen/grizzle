@@ -1547,3 +1547,64 @@ if required "$g/bulk.ddl.sql"; then
 	rm -r "$race"
 	echo "pg19-qti: a $rows-row bulk batch of two kinds holds 2 advisory locks; a key of a held kind waits, of another kind does not; two keys of one kind do not wait on each other, one key on itself does"
 fi
+
+# A change of three branches (fixtures/branches.desc, lane N-STRATA, QTI's PutAttempt): attempt inserts one Attempt row
+# of its key from whichever branch holds, each branch an insert's rules proved disjoint from the others by its
+# selections (a semijoin and an antijoin of one bound query, `live` or `banned`), the change one statement over their
+# union: a key no Item holds is missing, one Banned holds forbidden, any other allowed; exactly one row each.
+g="$here/golden/branches"
+if required "$g/branches.ddl.sql"; then
+	install branches "$g/branches.ddl.sql"
+	call=$(grep -E "PREPARE $(jq -er '.attempt | if length == 1 then .[0] else error("not one statement") end' "$g/branches.programs.json")\(" "$g/branches.statements.sql")
+	cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$call")
+	run "$d" -c "INSERT INTO \"Branches\".\"Item\" VALUES ('a'), ('b')" -c "INSERT INTO \"Branches\".\"Banned\" VALUES ('b')"
+	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Branches__till"' -c 'SET ROLE "r__Branches__clerk"' -c "SET plan_cache_mode = force_generic_plan"
+		-c "SET grizzle_r.claims = '{}'")
+	for k in a b c; do run "$d" "${as[@]}" -c "$call" -c "EXECUTE $cname('$k')" >/dev/null; done
+	got=$(run "$d" -c 'SELECT "id", "outcome" FROM "Branches"."Attempt" ORDER BY 1')
+	want=$(printf '%s\n' "a|allowed" "b|forbidden" "c|missing")
+	if [ "$got" != "$want" ]; then
+		printf 'pg19-qti: attempt wrote:\n%s\nexpected:\n%s\n' "$got" "$want" >&2
+		exit 1
+	fi
+	echo "pg19-qti: attempt's three disjoint branches write one Attempt row each: allowed, forbidden, missing"
+	# Each branch is a rule reading no relation (Plan.Node's ConstRow): its arm one row under its tests, each a keyed
+	# probe run once (exists_<k>). The split read under the write function's own advice: every item matched, every
+	# relation read by its key index, no Seq Scan.
+	split=$(sed -n "s/.*SET LOCAL pg_plan_advice.advice = E''\(NO_GATHER(q__[^']*\)'';.*SELECT coalesce(array_agg(__c.p__2), ''{}''), coalesce(array_agg(__c.p__3), ''{}'') INTO p__2, p__3 FROM (\(.*\)) AS __c(p__2, p__3);.*/\1\t\2/p" "$g/branches.ddl.sql")
+	advice=$(cut -f1 <<<"$split")
+	read=$(cut -f2 <<<"$split" | sed "s/''/'/g; s/\$1/'a'::text/g")
+	[ -n "$advice" ] && [ -n "$read" ] || { echo "pg19-qti: attempt's split read is not one advised SELECT of the write function" >&2; exit 1; }
+	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET pg_plan_advice.advice = '$advice'" -c "EXPLAIN (COSTS OFF) $read")
+	if grep -q "Seq Scan\|/\* \(not matched\|failed\|partially matched\|conflicting\)" <<<"$plan" || [ "$(grep -c "/\* matched \*/" <<<"$plan")" != 18 ]; then
+		printf 'pg19-qti: attempt'"'"'s split read is not planned as its advice states:\n%s\n' "$plan" >&2
+		exit 1
+	fi
+	echo "pg19-qti: attempt's split read: three FROM-less arms, five keyed probes (exists_1..5), 18 advice items matched, no Seq Scan"
+	# Concurrent calls: two sessions attempt the same 300 keys in opposite orders (Item holds k1..k200, Banned the even
+	# ones; m1..m100 are missing), so every key is written while the other session writes it. Each key lands exactly once,
+	# in exactly its branch: none in two, none lost, and no call fails (the replay check finds the same outcome).
+	run "$d" -c "INSERT INTO \"Branches\".\"Item\" SELECT 'k' || i FROM generate_series(1, 200) i" \
+		-c "INSERT INTO \"Branches\".\"Banned\" SELECT 'k' || i FROM generate_series(2, 200, 2) i"
+	keys=$( (seq 1 200 | sed "s/^/k/"; seq 1 100 | sed "s/^/m/") )
+	race=$(mktemp -d)
+	for order in cat tac; do
+		( for k in $($order <<<"$keys"); do printf "EXECUTE %s('%s');\n" "$cname" "$k"; done ) > "$race/$order.sql"
+		run "$d" "${as[@]}" -c "$call" -f "$race/$order.sql" > "$race/$order.out" 2>&1 &
+	done
+	wait
+	if grep -q "ERROR" "$race"/*.out; then
+		printf 'pg19-qti: a concurrent attempt failed:\n%s\n' "$(grep ERROR "$race"/*.out | head -5)" >&2
+		exit 1
+	fi
+	got=$(run "$d" -c "SELECT count(*), count(DISTINCT \"id\"),
+		count(*) FILTER (WHERE \"outcome\" = (CASE WHEN \"id\" LIKE 'm%' OR \"id\" = 'c' THEN 'missing'
+			WHEN \"id\" = 'b' OR (\"id\" LIKE 'k%' AND substr(\"id\", 2)::int % 2 = 0) THEN 'forbidden' ELSE 'allowed' END))
+		FROM \"Branches\".\"Attempt\"")
+	if [ "$got" != "303|303|303" ]; then
+		printf 'pg19-qti: concurrent attempts wrote (rows|keys|in their branch) %s, expected 303|303|303\n' "$got" >&2
+		exit 1
+	fi
+	rm -r "$race"
+	echo "pg19-qti: two sessions attempting 300 keys at once write each key once, in its one branch (303 rows, 101 in each branch)"
+fi
