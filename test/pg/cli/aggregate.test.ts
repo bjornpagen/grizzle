@@ -5,10 +5,12 @@
  * (the whole relation as one group: a count and a sum, zero over no row) and `greatest` (a max with no group key: one
  * row where some row holds, none where none does), `amountsCounted` (a count over a bound query projecting away `id`:
  * each (group, amount) once however many rows hold it) and `groupsByRows` (a count over a grouped bound query: the
- * two-tier form), and `groupAmounts`' nested child (a grouped child: each parent row's amounts counted under it alone,
- * one statement over every parent row, reading Tally once, never once per parent row: its plan contract). Each answer
- * equals the model's: the same aggregates computed over the rows in JavaScript, at PostgreSQL's result types (a sum of int4 an int8, of int8 a numeric, a mean of int4 a
- * numeric, of float8 a float8, a min of a refinement its value).
+ * two-tier form), `groupAmounts`' nested child (a grouped child: each parent row's amounts counted under it alone, one
+ * statement over every parent row, reading Tally once, never once per parent row: its plan contract) and `amountsIn`
+ * (one group sought, its amounts grouped off an index walk in (grp, amount) order under its plan advice, no Sort). Each
+ * answer equals the model's: the same aggregates computed over the rows in JavaScript, at PostgreSQL's result types (a
+ * sum of int4 an int8, of int8 a numeric, a mean of int4 a numeric, of float8 a float8, a min of a refinement its
+ * value).
  *
  * Oracle: a second implementation, the rows aggregated in JavaScript, each mean compared rounded to six places.
  *
@@ -31,7 +33,14 @@ import {
 	Record as Rec,
 	String as Str
 } from "effect"
-import { asSuperuser, copied, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
+import {
+	asSuperuser,
+	copied,
+	dropRoles,
+	grizzle,
+	rows,
+	rowsAdvised
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -57,7 +66,7 @@ const root = "Tallies"
 
 /** A read of the generated module: its prepared statement's text, and each nested child's, in its nesting's order. */
 interface Prepared {
-	readonly prepared: { readonly statement: { readonly text: string } }
+	readonly prepared: { readonly statement: { readonly text: string; readonly advice: string } }
 	readonly children: ReadonlyArray<Prepared>
 }
 
@@ -225,6 +234,14 @@ const amountsOf = (parents: ReadonlyArray<string>, rs: ReadonlyArray<Row>): Read
 		)
 	})
 
+/** The model of `amountsIn`: group `grp`'s distinct amounts in ascending order, each `count|value`. */
+const amountsIn = (rs: ReadonlyArray<Row>, grp: string): ReadonlyArray<string> => {
+	const members = Arr.filter(rs, (r) => r.grp === grp)
+	return Arr.map(Arr.sort(Arr.dedupe(Arr.map(members, (r) => r.amount)), Num.Order), (a) =>
+		Arr.join([String(Arr.filter(members, (r) => r.amount === a).length), String(a)], "|")
+	)
+}
+
 const insertOf = (r: Row): string =>
 	`(${r.id}, '${r.grp}', ${r.amount}, ${r.big}, ${r.ratio}, ${r.score}, timestamptz '2026-01-01 00:00:00+00' + ${r.at} * interval '1 second')`
 
@@ -243,6 +260,11 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 			assert.equal(generated.status, 0, `generate: ${Arr.join(generated.lines, "; ")}`)
 			const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])
 			assert.equal(drafted.status, 0, `migrate new: ${Arr.join(drafted.lines, "; ")}`)
+			yield* rows(
+				member,
+				database,
+				`ALTER DATABASE "${database}" SET session_preload_libraries = 'pg_plan_advice'`
+			)
 			const applied = yield* run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
 			assert.equal(applied.status, 0, `migrate: ${Arr.join(applied.lines, "; ")}`)
 			const q = (sql: string) => rows(member, database, sql)
@@ -367,6 +389,35 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, d: D
 				/SubPlan/,
 				`groupAmounts' child reads Tally once per parent row: ${childPlan}`
 			)
+			const one = Option.getOrElse(Rec.get(module, "amountsIn"), () =>
+				assert.fail("the read amountsIn")
+			).prepared.statement
+			for (const grp of groups) {
+				const inGroup = Str.replaceAll("$1", `('${grp}')`)(one.text)
+				const inGroupRead = yield* q(inGroup)
+				assert.deepEqual(
+					inGroupRead,
+					[...amountsIn(d.rows, grp)],
+					`group ${grp}'s amounts, each counted`
+				)
+				const explainedInGroup = yield* rowsAdvised(
+					member,
+					database,
+					one.advice,
+					`EXPLAIN (COSTS OFF) ${inGroup}`
+				)
+				const inGroupPlan = Arr.join(explainedInGroup, "\n")
+				assert.match(
+					inGroupPlan,
+					/Index (Only )?Scan using "Tally__/,
+					`amountsIn seeks Tally by an index: ${inGroupPlan}`
+				)
+				assert.doesNotMatch(
+					inGroupPlan,
+					/Sort/,
+					`amountsIn's groups come off its index walk, no sort: ${inGroupPlan}`
+				)
+			}
 		})
 	)
 
@@ -390,9 +441,17 @@ export const aGroupedReadAnswersItsAggregatesOnPostgres = property.exhaust(
 					})
 				),
 		oracle: { kind: "second-implementation", name: "the rows aggregated in JavaScript" },
-		box: "a grouped read of every aggregate, a key-less count and sum, a key-less max, a count over a bound projection and over a grouped bound query, a grouped nested child over its parent rows, over a group of one row, groups of several, no row, a threshold above every amount and amounts repeated in a group",
+		box: "a grouped read of every aggregate, a key-less count and sum, a key-less max, a count over a bound projection and over a grouped bound query, a grouped nested child over its parent rows, a group sought by its key and grouped off an index walk, over a group of one row, groups of several, no row, a threshold above every amount and amounts repeated in a group",
 		kept: [],
 		kills: [
+			{
+				file: "compiler/analysis/src/Grizzle/Analysis/Closure.idr",
+				original:
+					"  regionsUnder q (GroupBy hd rh g m) at w = regionsUnder q rh (AtGroupInput at) (groupWant g w)\n",
+				replacement:
+					"  regionsUnder q (GroupBy hd rh g m) at w = regionsUnder q rh (AtGroupInput at) (Wants [])\n",
+				why: "A grouped read's input is wanted in no order: its index is the group's equality alone, and its groups are sorted after the seek (amountsIn plans a Sort)."
+			},
 			{
 				file: "compiler/plan/src/Grizzle/Plan/Project.idr",
 				original: "          nonEmpty = keyed || needsRows items\n",

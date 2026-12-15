@@ -18,8 +18,13 @@ const config = (member: PgMember, database: string): Pg.ClientConfig => ({
 	types: { getTypeParser: () => (text: string) => text }
 })
 
-/** Each row's cells joined by `|`, of a statement run as the superuser on the database. */
-export const rows = (member: PgMember, database: string, sql: string) =>
+/** Each row's cells joined by `|`, of a statement run as the superuser on the database, after the session's `setup`. */
+const rowsAfter = (
+	member: PgMember,
+	database: string,
+	setup: ReadonlyArray<Pg.QueryConfig>,
+	sql: string
+) =>
 	Effect.scoped(
 		Effect.acquireRelease(
 			Effect.promise(() => {
@@ -29,7 +34,11 @@ export const rows = (member: PgMember, database: string, sql: string) =>
 			(client) => Effect.promise(() => client.end())
 		).pipe(
 			Effect.flatMap((client) =>
-				Effect.promise(() => client.query({ text: sql, rowMode: "array" }))
+				Effect.promise(() =>
+					Arr.reduce(setup, Promise.resolve(), (before, step) =>
+						before.then(() => client.query(step)).then(() => undefined)
+					).then(() => client.query({ text: sql, rowMode: "array" }))
+				)
 			),
 			Effect.map((result) =>
 				Arr.map(result.rows, (row: ReadonlyArray<unknown>) =>
@@ -40,6 +49,25 @@ export const rows = (member: PgMember, database: string, sql: string) =>
 				)
 			)
 		)
+	)
+
+/** Each row's cells joined by `|`, of a statement run as the superuser on the database. */
+export const rows = (member: PgMember, database: string, sql: string) =>
+	rowsAfter(member, database, [], sql)
+
+/**
+ * Each row's cells joined by `|`, of a statement run as the superuser under its plan advice, as the runtime's prologue
+ * runs it: pg_plan_advice loaded and `advice` its whole advice.
+ */
+export const rowsAdvised = (member: PgMember, database: string, advice: string, sql: string) =>
+	rowsAfter(
+		member,
+		database,
+		[
+			{ text: "LOAD 'pg_plan_advice'" },
+			{ text: "SELECT pg_catalog.set_config('pg_plan_advice.advice', $1, false)", values: [advice] }
+		],
+		sql
 	)
 
 /**

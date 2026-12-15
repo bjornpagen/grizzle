@@ -1215,6 +1215,62 @@ letWant (Join _ (AtomsSnoc AtomsNil (AtomLet _ ix)) _ projB _ _) w =
     headOf (ComputedKey _ o d) = HeadComputed o d
 letWant _ _ = Wants []
 
+-- An aggregation's input wanted in its group keys' order: the keys its own wanted order names first, in that order
+-- and direction, then its other keys ascending, in grouping order, each the input column it groups by; a key that is
+-- no column of the input ends the order there. An index serving it hands each group's rows over together, so the
+-- groups come off one ordered walk (a GroupAggregate over the index, no sort).
+groupWant : Grouping {r} (inner :: cenv) fs -> Want HeadKey -> Want HeadKey
+groupWant g w = Wants (wanted ++ rest)
+  where
+    -- each output position's grouping column, where it is a key over a column of the input
+    keyCol : Nat -> Lookup Nat
+    keyCol pos = at pos (entries g)
+      where
+        entries : Grouping {r} ctx gs -> List (Lookup Nat)
+        entries GroupNil = []
+        entries (GroupKey e more) = (case plainColumn e of
+                                       Found (Z, c) => Found c
+                                       _ => Missing) :: entries more
+        entries (GroupAgg _ _ _ more) = Missing :: entries more
+        at : Nat -> List (Lookup Nat) -> Lookup Nat
+        at _ [] = Missing
+        at Z (x :: _) = x
+        at (S k) (_ :: xs) = at k xs
+
+    keys : List Nat
+    keys = go Z g
+      where
+        go : Nat -> Grouping {r} ctx gs -> List Nat
+        go _ GroupNil = []
+        go n (GroupKey _ more) = n :: go (S n) more
+        go n (GroupAgg _ _ _ more) = go (S n) more
+
+    -- the wanted order's leading keys, each a grouping key over an input column
+    named : List HeadKey -> List (Nat, Nat, Direction)
+    named [] = []
+    named (HeadColumn pos _ d :: more) = case keyCol pos of
+      Found c => (pos, c, d) :: named more
+      Missing => []
+    named (HeadComputed _ _ :: _) = []
+
+    leading : List (Nat, Nat, Direction)
+    leading = case w of
+      Wants ks => named ks
+      WantUnplanned _ => []
+
+    wanted : List HeadKey
+    wanted = map (\(_, c, d) => HeadColumn c c d) leading
+
+    -- the other keys, ascending, up to the first that is no input column
+    rest : List HeadKey
+    rest = go (filter (\k => not (elem k (map fst leading))) keys)
+      where
+        go : List Nat -> List HeadKey
+        go [] = []
+        go (k :: ks) = case keyCol k of
+          Found c => HeadColumn c c Asc :: go ks
+          Missing => []
+
 ||| A region's wanted order over its atoms, each key a column that its own atom's keys determine from the keys before it
 ||| and the region's bound classes dropped: it never breaks a tie (a column a parameter binds; the rest of a row once
 ||| its key is ordered by). Defined with the region's facts below.
@@ -1222,13 +1278,14 @@ regionWant : Closure {r} q at -> Want WantedKey -> Want WantedKey
 
 mutual
   -- Every region of `sub`, its rows wanted in `w`, an order of `sub`'s head: an order's keys pass to its input, a
-  -- semijoin's or antijoin's to its left side (its rows), a let's to its definition through a body reading the let
+  -- semijoin's or antijoin's to its left side (its rows), an aggregation's to its input through its group keys
+  -- (`groupWant`), a let's to its definition through a body reading the let
   -- alone; no other term's order is its regions'.
   regionsUnder : (0 q : (SomeRel r)) -> (sub : Rel r' c' h') -> RegionAt {r} q (MkSomeRel r' c' h' sub) -> Want HeadKey
               -> Outcome (List (RegionEntry {r} q))
   regionsUnder q (Join hd atoms sel proj sb m) at w =
     mapOutcome (\c => [MkRegionEntry _ at c (regionWant c (atomWant (atomsCount atoms) proj w))]) (closureAt hd atoms sel proj sb m at)
-  regionsUnder q (GroupBy hd rh g m) at _ = regionsUnder q rh (AtGroupInput at) (Wants [])
+  regionsUnder q (GroupBy hd rh g m) at w = regionsUnder q rh (AtGroupInput at) (groupWant g w)
   regionsUnder q (OrderLimit rh (ExactOrder ob lim) m) at _ = regionsUnder q rh (AtOrderInput at) (orderWant ob)
   regionsUnder q (OrderLimit rh (NearestFirst ob n) m) at _ = regionsUnder q rh (AtOrderInput at) (Wants [])
   -- each arm wants the union's order: an ordered union reads each arm in it (Plan.Rel orders and limits each arm as it)

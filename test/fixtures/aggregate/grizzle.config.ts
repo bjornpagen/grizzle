@@ -3,6 +3,6 @@ import type * as g from "@bjornpagen/grizzle"
 
 export default {
 	modules: ["tally.schema.ts"],
-	planAdvice: "off",
+	planAdvice: "on",
 	installer: "bootstrapSuperuser"
 } satisfies g.Config

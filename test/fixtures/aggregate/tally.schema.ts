@@ -130,11 +130,26 @@ export const groupAmounts = g
 		g.many
 	)
 
+/**
+ * One group's amounts, each counted: Tally sought by the group and walked in amount order (an index in (grp, amount)
+ * order), so its groups come off the walk as they stand, no sort.
+ */
+export const amountsIn = g
+	.query("amountsIn", Tallies)
+	.params({ grp: g.str.bytes(16) })
+	.rule((r, p) => {
+		const { t } = r.vars({ t: Tally })
+		return r
+			.atom(Tally, { id: t.id, grp: t.grp, amount: t.amount })
+			.select(g.eq(t.grp, p.grp))
+			.project({ value: t.amount, count: r.count() })
+	})
+
 export const reader = g.principal(
 	"tally_reader",
 	Tallies,
 	[],
-	[Tally, tallied, counted, greatest, pairs, amountsCounted, groupRows, groupsByRows, groupAmounts],
+	[Tally, tallied, counted, greatest, pairs, amountsCounted, groupRows, groupsByRows, groupAmounts, amountsIn],
 	[],
 	[],
 	[],
