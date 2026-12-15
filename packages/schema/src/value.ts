@@ -555,6 +555,40 @@ export const nonEmptyOf = <T>(
 /** A heading's attributes, in its declared order. */
 export type HeadingOf = D.NonEmpty<readonly [string, FieldType<Ty>]>
 
+/**
+ * Whether a caller's value is a field type this surface made (its tag, its lowering and its refusals), as opposed to
+ * anything else a JavaScript caller can give an attribute: a type's constructor not called (`g.transactionTime`), a
+ * term, a raw value.
+ */
+export const isFieldType = (value: unknown): value is FieldType<Ty> =>
+	(typeof value === "object" || typeof value === "function") &&
+	value !== null &&
+	Array.isArray(Reflect.get(value, "ty")) &&
+	typeof Reflect.get(value, "type") === "function" &&
+	Array.isArray(Reflect.get(value, "refusals"))
+
+/**
+ * The one guard at the writer's boundary for a heading: each attribute's field type's refusals, and for an attribute
+ * given what is no field type, the refusal GZ0102 at `span` naming `what`, the attribute and what was given, never read
+ * as one (describe refuses it at its module and line instead of failing on a member it lacks).
+ */
+export const headingRefusals = (
+	heading: Readonly<Record<string, unknown>>,
+	span: SourceSpan,
+	what: string
+): ReadonlyArray<Refusal> =>
+	Object.entries(heading).flatMap(([name, t]): ReadonlyArray<Refusal> =>
+		isFieldType(t)
+			? t.refusals
+			: [
+					{
+						code: "GZ0102",
+						span,
+						message: `attribute ${name} of ${what} is ${givenKind(t)}, no type: write a type (g.int8, a refinement, a relation's key) or call the function that makes one (g.transactionTime(g.timestamp))`
+					}
+				]
+	)
+
 /** A heading's attributes, or `empty`, with its refusals: its field types', and its own when it has no attribute. */
 export const headingOf = (
 	heading: Heading,
@@ -570,7 +604,7 @@ export const headingOf = (
 	return {
 		entries,
 		refusals: [
-			...Object.values(heading).flatMap((t) => t.refusals),
+			...headingRefusals(heading, span, what),
 			...refusedWhen(
 				entries.kind === "empty",
 				"GZ0101",

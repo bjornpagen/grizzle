@@ -5,9 +5,11 @@
  *   once "reading 'heading'"), and `g.keysOf` of a root's request relation, which has no key (once "reading 'some'");
  * - a query whose rule arms project different headings (qti-pie's LEDGER-NEXT repro, once described);
  * - an import whose attributes or key name a column its publication omits (metis's qtiTestItems without `start`,
- *   once GZ0904 "reading 'attribute'").
+ *   once GZ0904 "reading 'attribute'");
+ * - an attribute of a relation or a relation parameter given a type's constructor uncalled (QTI-service's
+ *   `at: g.transactionTime`, once GZ0920 "reading 'code'").
  *
- * Oracle: the specification, program.ts relationGiven, query.ts rulesOf and schema.ts attributesNamed's JSDoc.
+ * Oracle: the specification, program.ts relationGiven, query.ts rulesOf, schema.ts attributesNamed's and value.ts headingRefusals's JSDoc.
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
@@ -27,7 +29,9 @@ const cases = [
 	"union arms of two headings",
 	"import of an omitted attribute",
 	"import keyed by an omitted attribute",
-	"a bound query given a host literal"
+	"a bound query given a host literal",
+	"an attribute given a type's constructor uncalled",
+	"a relation parameter's attribute given a type's constructor uncalled"
 ] as const
 type Case = (typeof cases)[number]
 
@@ -55,6 +59,14 @@ const says: Readonly<Record<Case, readonly [string, string]>> = {
 	"a bound query given a host literal": [
 		"GZ0102",
 		"parameter floor of the bound query above is a bigint, no term"
+	],
+	"an attribute given a type's constructor uncalled": [
+		"GZ0102",
+		"attribute at of relation U is a function, no type"
+	],
+	"a relation parameter's attribute given a type's constructor uncalled": [
+		"GZ0102",
+		"attribute at of a relation parameter is a function, no type"
 	]
 }
 
@@ -163,14 +175,44 @@ const bindExports = (): Readonly<Record<string, unknown>> => {
 	return { Base, above, reading }
 }
 
+/** `g.relation` as a JavaScript caller calls it: of any heading and key. */
+type UntypedRelation<R> = {
+	call(name: string, heading: unknown, key: (row: object) => ReadonlyArray<unknown>): R
+}["call"]
+const untypedRelation = <R>(f: UntypedRelation<R>): UntypedRelation<R> => f
+
+/**
+ * QTI-service's DocumentChange as the codemod left it: `at: g.transactionTime`, the transaction time's constructor
+ * given uncalled where its type goes (once a refusal list holding undefined, "reading 'code'" inside describe), in a
+ * relation's heading and in a relation parameter's.
+ */
+const uncalledExports = (c: Case): Readonly<Record<string, unknown>> => {
+	const heading = { a: g.int8, at: g.transactionTime }
+	if (c === "an attribute given a type's constructor uncalled") {
+		const U = untypedRelation(g.relation)("U", heading, (u) => [Reflect.get(u, "a")])
+		return { Probe: g.schema("Probe", [T, U], []) }
+	}
+	const p = g
+		.query("p", Base)
+		.params({ rows: untyped(g.relationParam, heading) })
+		.rule((r) => {
+			const { t } = r.vars({ t: T })
+			return r.atom(T, { a: t.a, b: t.b }).project({ a: t.a })
+		})
+	return { Base, p }
+}
+
 const exportsOf = (c: Case): Readonly<Record<string, unknown>> =>
-	c === "a bound query given a host literal"
-		? bindExports()
-		: c === "union arms of two headings"
-			? armsExports()
-			: c === "import of an omitted attribute" || c === "import keyed by an omitted attribute"
-				? importExports(c)
-				: paramExports(c)
+	c === "an attribute given a type's constructor uncalled" ||
+	c === "a relation parameter's attribute given a type's constructor uncalled"
+		? uncalledExports(c)
+		: c === "a bound query given a host literal"
+			? bindExports()
+			: c === "union arms of two headings"
+				? armsExports()
+				: c === "import of an omitted attribute" || c === "import keyed by an omitted attribute"
+					? importExports(c)
+					: paramExports(c)
 
 export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 	finite((source) => source.draw(element(cases))),
@@ -197,9 +239,15 @@ export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 			kind: "specification",
 			name: "program.ts relationGiven, query.ts rulesOf and schema.ts attributesNamed's JSDoc"
 		},
-		box: "tuplesOf and keysOf of undefined, a query, a cell and a request relation; two arms of differing headings; an import naming an omitted column in its attributes and in its key; a bound query given a bigint",
+		box: "tuplesOf and keysOf of undefined, a query, a cell and a request relation; two arms of differing headings; an import naming an omitted column in its attributes and in its key; a bound query given a bigint; a relation's and a relation parameter's attribute given g.transactionTime uncalled",
 		kept: [],
 		kills: [
+			{
+				file: "packages/schema/src/value.ts",
+				original: "		isFieldType(t)\n			? t.refusals",
+				replacement: "		true\n			? recordAs<FieldType<Ty>>(t).refusals",
+				why: "An attribute given a function is read as a field type: its absent refusals put undefined in describe's refusals, a TypeError reading 'code'."
+			},
 			{
 				file: "packages/schema/src/program.ts",
 				original: ": givenTerm(v, at, `parameter ${p} of the bound query ${name}`).refusals",

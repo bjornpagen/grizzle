@@ -40,6 +40,7 @@ import {
 	type StoredHeading,
 	type HeadingOf,
 	headingOf,
+	headingRefusals,
 	here,
 	leaf,
 	type Literals,
@@ -535,7 +536,9 @@ export const sum = <
 		name,
 		span,
 		[
-			...Object.values(heads).flatMap((fields) => Object.values(fields).flatMap((t) => t.refusals)),
+			...Object.entries(heads).flatMap(([tag, fields]) =>
+				headingRefusals(fields, span, `${name}'s arm ${tag}`)
+			),
 			...withChecks.flatMap((c) => c.refusals),
 			...refusedWhen(
 				entries.kind === "empty",
@@ -1249,7 +1252,7 @@ const fnDecl = (
 		name,
 		span,
 		[
-			...Object.values(args).flatMap((t) => t.refusals),
+			...headingRefusals(args, span, `function ${name}'s arguments`),
 			...refusals,
 			...givenWord(span, name, "language", "g.sql or g.plpgsql", language, "language", languages),
 			...givenWord(

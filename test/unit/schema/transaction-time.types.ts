@@ -11,7 +11,12 @@ const Code = g.refinement("Code", g.str.bytes(8))
 
 export const Stamped = g.relation(
 	"Stamped",
-	{ id: g.int8, at: g.transactionTime(g.timestamp), micros: g.transactionTime(g.int8), seen: g.transactionTime(Micros) },
+	{
+		id: g.int8,
+		at: g.transactionTime(g.timestamp),
+		micros: g.transactionTime(g.int8),
+		seen: g.transactionTime(Micros)
+	},
 	(s) => [s.id]
 )
 export const row: g.CallerRow<typeof Stamped> = { id: 1n }
@@ -22,3 +27,5 @@ export const text = g.transactionTime(g.str.bytes(8))
 export const coded = g.transactionTime(Code)
 // @ts-expect-error nor an int4
 export const narrow = g.transactionTime(g.int4)
+// @ts-expect-error a transaction time's constructor is no type until called (g.transactionTime(g.timestamp))
+export const Uncalled = g.relation("Uncalled", { id: g.int8, at: g.transactionTime }, (s) => [s.id])
