@@ -1407,21 +1407,20 @@ keyTermAt rows c (MkColIx pos _ prf) = case assignedAt c.assignment pos prf of
     ByInput => inputTerm c.input (onlyRowCol r col)
   SourceOther => Missing
 
--- A group's key as a change writes it: the terms its relation's lead columns (the group's key, in its order) are
--- written from, at the group key's slot types, or Missing where a lead column's term is no parameter, claim or input
--- field.
-groupKeyOf : (s : CheckedSchema) -> InputRows -> (c : Write.Change (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation)
-          -> (g : Decl (envOf s) KLockGroup) -> NonEmpty (Column s r) -> Outcome (Lookup GroupKey)
-groupKeyOf s rows c r g lead = andThen (gatherAll leadCol (neToList lead)) (\cols =>
-    mapOutcome (mapLookup (MkGroupKey (neMap (spellTy (envOf s)) (groupKey s g)))) (tupleAt (neToList (neMap (spellTy (envOf s)) (groupKey s g))) cols))
+-- A key as a change writes it: the terms its target's columns at `positions` (in order) are written from, at the
+-- slot types `tys`, or Missing where one of them is no parameter, claim or input field.
+keyAt : (s : CheckedSchema) -> InputRows -> (c : Write.Change (rosterOf (envOf s))) -> (tys : NonEmpty TypeSpelling)
+     -> NonEmpty Nat -> Outcome (Lookup GroupKey)
+keyAt s rows c tys positions = andThen (gatherAll leadCol (neToList positions)) (\cols =>
+    mapOutcome (mapLookup (MkGroupKey tys)) (tupleAt (neToList tys) cols))
   where
-    -- a lead column of the relation as a column of the change's target, its heading
-    leadCol : Column s r -> Outcome (tp ** ColIx {r = rosterOf (envOf s)} c.targetHeading tp)
-    leadCol col = case lookupColAt c.targetHeading (columnPos col) of
+    -- a column position of the relation as a column of the change's target, its heading
+    leadCol : Nat -> Outcome (tp ** ColIx {r = rosterOf (envOf s)} c.targetHeading tp)
+    leadCol pos = case lookupColAt c.targetHeading pos of
       ColFound t i => Done (t ** i)
       ColMissing => Internal (MkIce InAnalysisCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
-    -- the key at the group key's slot types, each lead column of its slot's type (the checker typed them alike), or
-    -- none where a lead column's term is no parameter, claim or input field
+    -- the key at its slot types, each column of its slot's type (the checker typed them alike), or none where a
+    -- column's term is no parameter, claim or input field
     tupleAt : (ks : List TypeSpelling) -> List (tp ** ColIx {r = rosterOf (envOf s)} c.targetHeading tp) -> Outcome (Lookup (KeyTuple ks))
     tupleAt [] [] = Done (Found KNil)
     tupleAt (k :: ks) ((tp ** i) :: cols) = if spellTy (envOf s) tp == k
@@ -1430,6 +1429,103 @@ groupKeyOf s rows c r g lead = andThen (gatherAll leadCol (neToList lead)) (\col
         Missing => Done Missing)
       else Internal (MkIce InAnalysisCatalogue (Mistyping (TermType k (spellTy (envOf s) tp))))
     tupleAt _ _ = Internal (MkIce InAnalysisCatalogue (LengthsDiffer PairArguments (SubjectRelation (relRefName c.target))))
+
+-- A group's key as a change writes it: the terms its relation's lead columns (the group's key, in its order) are
+-- written from, at the group key's slot types.
+groupKeyOf : (s : CheckedSchema) -> InputRows -> (c : Write.Change (rosterOf (envOf s))) -> (r : Decl (envOf s) KRelation)
+          -> (g : Decl (envOf s) KLockGroup) -> NonEmpty (Column s r) -> Outcome (Lookup GroupKey)
+groupKeyOf s rows c r g lead = keyAt s rows c (neMap (spellTy (envOf s)) (groupKey s g)) (neMap columnPos lead)
+
+||| A set-wise check over a derived parent locked at its paired values (its own key, `ConstraintKey`, one lock per value):
+||| its child, a table whose arriving rows the check probes, at its paired columns; and each relation the parent's
+||| definition reads, at the columns its arms project the paired attributes from. A writer inserting into such a
+||| relation binds the check's key at the terms it writes those columns from, and the child's writer binds it, for its
+||| probe's reads of them, at the terms it writes its paired columns from, so the two meet at the values both touch and
+||| calls at disjoint values take disjoint locks. A relation an arm projects a paired attribute of from no plain column,
+||| two arms project from two column lists, or whose columns leave its primary key (an insert's key wait then reaches a
+||| row at other values) is bound by no one: its relation's own lock serializes it.
+record ParentKeying where
+  constructor MkParentKeying
+  ref : ConstraintRef
+  child : QualName
+  slots : NonEmpty TypeSpelling
+  childAt : NonEmpty Nat
+  readsAt : List (QualName, NonEmpty Nat)
+
+-- Each found, or Missing.
+neFound : (a -> Lookup b) -> NonEmpty a -> Lookup (NonEmpty b)
+neFound f (MkNonEmpty x xs) = case (f x, go xs) of
+    (Found y, Found ys) => Found (MkNonEmpty y ys)
+    _ => Missing
+  where
+    go : List a -> Lookup (List b)
+    go [] = Found []
+    go (z :: zs) = case (f z, go zs) of
+      (Found y, Found ys) => Found (y :: ys)
+      _ => Missing
+
+||| The checks of a schema that lock at their paired values (`ParentKeying`): each set-wise check probed through its
+||| parent's definition, its child a table, neither side selected, its sides typing every pair alike (the two writers'
+||| key terms frame one value as one lock id), its parent's definition arms of one relation each (Logical.Definitions
+||| armColumns, the forms Plan.Catalogue's probes seek).
+parentKeyings : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> List ParentKeying
+parentKeyings s d = concatMap keying
+  where
+    slotAt : Decl (envOf s) KRelation -> Nat -> Lookup TypeSpelling
+    slotAt r pos = case lookupColAt (heading (envOf s) r) pos of
+      ColFound t _ => Found (spellTy (envOf s) t)
+      ColMissing => Missing
+
+    withinKey : QualName -> NonEmpty Nat -> Bool
+    withinKey q cs = case relationNamed s q of
+      Found r => let MkNonEmpty pk _ = keyPositions s r in all (\c => elem c (neToList pk)) (neToList cs)
+      Missing => False
+
+    -- a relation the arms read keyed where every arm reading it projects the paired attributes from one column list
+    keyedAt : List (QualName, NonEmpty Nat) -> QualName -> List (QualName, NonEmpty Nat)
+    keyedAt arms q = case filter (\(x, _) => x == q) arms of
+      ((_, cs) :: more) =>
+        if andB (all (\(_, ds) => neToList ds == neToList cs) more) (withinKey q cs) then [(q, cs)] else []
+      [] => []
+
+    keyed : SetWiseCheck s -> DefinitionOf (rosterOf (envOf s)) -> List ParentKeying
+    keyed k def =
+      let pairs = pairedPositions k in
+      case (neFound (slotAt (checkParent k) . snd) pairs, neFound (slotAt (checkChild k) . fst) pairs, armColumns (neMap snd pairs) def.defBody) of
+        (Found ps, Found cs, Found arms) =>
+          if neToList ps == neToList cs
+            then [MkParentKeying (setWiseRef k) (declName (envOf s) (checkChild k)) ps (neMap fst pairs)
+                                 (concatMap (keyedAt arms) (nub (map fst arms)))]
+            else []
+        _ => []
+
+    keying : SetWiseCheck s -> List ParentKeying
+    keying k = case checkObligation k of
+      ProbeThroughDefinitions =>
+        case (lookupMap (declName (envOf s) (checkChild k)) d, lookupMap (declName (envOf s) (checkParent k)) d,
+              sideReads (checkChildRows k), sideReads (checkParentRows k)) of
+          (Missing, Found def, [], []) => keyed k def
+          _ => []
+      ProbeArrivals => []
+      ProbeBothWays _ => []
+
+-- The check's key bound at a key, where one is found.
+keyBinding : ConstraintRef -> Lookup GroupKey -> List GroupBinding
+keyBinding ref (Found key) = [MkGroupBinding (ConstraintKey ref) key]
+keyBinding _ Missing = []
+
+-- The checks' keys an insert into a relation their parents' definitions read binds, at the terms it writes their
+-- columns from (`ParentKeying`); any other change binds none (an update or a deletion moves rows between values).
+parentBindings : (s : CheckedSchema) -> List ParentKeying -> InputRows -> Write.Change (rosterOf (envOf s)) -> Outcome (List GroupBinding)
+parentBindings s keyings rows c = case c.op of
+  InsertOp _ => mapOutcome concat (gatherAll one [ (k.ref, k.slots, cs) | k <- keyings, (q, cs) <- k.readsAt, q == relRefName c.target ])
+  PutOp => Done []
+  UpdateOp => Done []
+  DeleteOp => Done []
+  DeleteUnderOp => Done []
+  where
+    one : (ConstraintRef, NonEmpty TypeSpelling, NonEmpty Nat) -> Outcome (List GroupBinding)
+    one (ref, tys, cs) = mapOutcome (keyBinding ref) (keyAt s rows c tys cs)
 
 -- The lock group a change's rows lie in (its relation's checked definition: a mutable relation's group), bound at the
 -- terms the key columns leading with the group's key are written from: every row it touches lies in the group's
@@ -1661,25 +1757,39 @@ commitProbesOf : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> List
 commitProbesOf d checks w = probesFor s d (effectsOf (writeChanges w)) checks (derivedTupleChecks s) (derivedKeyChecks s)
 
 -- A probe through derived relations' definitions: one statement reading each relation they read, every attribute (the
--- relations its planned probe seeks, Plan.Catalogue), never a derived relation's own name, which no write touches.
-definedStatement : ConstraintRef -> NonEmpty QualName -> Statement
-definedStatement ref reads = MkStatement (neMap (\q => MkAccess (MkRelRef q) (PredSel AllAttrs AllAttrs) [] (CheckAccess ref ViolationRead)) reads)
+-- relations its planned probe seeks, Plan.Catalogue), never a derived relation's own name, which no write touches; each
+-- read bound where its probe seeks it at a key (`bound`).
+definedStatement : ConstraintRef -> (bound : QualName -> List GroupBinding) -> NonEmpty QualName -> Statement
+definedStatement ref bound reads = MkStatement (neMap (\q => MkAccess (MkRelRef q) (PredSel AllAttrs AllAttrs) (bound q) (CheckAccess ref ViolationRead)) reads)
 
 -- A probe's statement: the parent seek of the arrivals, or the leavers' children read then each one's parent seek; a
--- set-wise check over a derived side, a probed tuple constraint and a probed key read their definitions' relations.
-probeStatement : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> CommitProbe s -> List Statement
-probeStatement d (MkCommitProbe k p) = case (checkObligation k, p) of
-  (ProbeThroughDefinitions, _) =>
-    case nub (map fst (sideReadsOf d (declName (envOf s) (checkChild k)) ++ sideReadsOf d (declName (envOf s) (checkParent k)))) of
-      (q :: qs) => [definedStatement (setWiseRef k) (MkNonEmpty q qs)]
-      [] => []
+-- set-wise check over a derived side, a probed tuple constraint and a probed key read their definitions' relations. A
+-- derived side's arrivals probe reads the parent's definition's relations, sought at the arrivals' values (bound at
+-- the check's key where `bound` holds one), and a derived child's other relations; a child table's arrivals are the
+-- write's own rows, which it reads no table for.
+probeStatement : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> (bound : ConstraintRef -> QualName -> List GroupBinding)
+              -> CommitProbe s -> List Statement
+probeStatement d bound (MkCommitProbe k p) = case (checkObligation k, p) of
+  (ProbeThroughDefinitions, SeekParentOfArrivals) =>
+    let child = declName (envOf s) (checkChild k)
+        childReads = case lookupMap child d of
+          Found _ => sideReadsOf d child
+          Missing => []
+    in defined (setWiseRef k) (bound (setWiseRef k)) (childReads ++ sideReadsOf d (declName (envOf s) (checkParent k)))
+  (ProbeThroughDefinitions, SeekChildrenOfLeavers) =>
+    defined (setWiseRef k) (\_ => []) (sideReadsOf d (declName (envOf s) (checkChild k)) ++ sideReadsOf d (declName (envOf s) (checkParent k)))
   (_, SeekParentOfArrivals) => [MkStatement (MkNonEmpty (parentProbe k) [])]
   (_, SeekChildrenOfLeavers) =>
     let a = attrsAt (heading (envOf s) (checkChild k)) (map fst (neToList (pairedPositions k)) ++ sideReads (checkChildRows k)) in
     [MkStatement (MkNonEmpty (MkAccess (sideRel s (checkChild k)) (PredSel a a) [] (CheckAccess (setWiseRef k) ViolationRead))
                              [parentProbe k])]
-probeStatement _ (DerivedTupleProbe c _ reads) = [definedStatement (ConstraintDecl (declName (envOf s) (tupleCheckPath c))) reads]
-probeStatement _ (DerivedKeyProbe c _ reads) = [definedStatement (PrimaryKeyOf (declName (envOf s) (keyCheckRelation c))) reads]
+  where
+    defined : ConstraintRef -> (QualName -> List GroupBinding) -> List (QualName, ReadHow) -> List Statement
+    defined ref b reads = case nub (map fst reads) of
+      (q :: qs) => [definedStatement ref b (MkNonEmpty q qs)]
+      [] => []
+probeStatement _ _ (DerivedTupleProbe c _ reads) = [definedStatement (ConstraintDecl (declName (envOf s) (tupleCheckPath c))) (\_ => []) reads]
+probeStatement _ _ (DerivedKeyProbe c _ reads) = [definedStatement (PrimaryKeyOf (declName (envOf s) (keyCheckRelation c))) (\_ => []) reads]
 
 -- A change's native foreign key checks: each inclusion out of its relation onto a key, probed (FOR KEY SHARE, as
 -- ri_FastPathCheck locks) where the change writes the paired columns.
@@ -1722,28 +1832,63 @@ closingOf ReadsNoCatalogue probes = probes
 -- A write function's facts: each stratum in order, its split reads (each change whose input or guards read the
 -- catalogue, in change order, numbered across the function) then one statement per change (its relation's access,
 -- then its native checks); then its read-backs' one statement and the commit-time probes of every set-wise check its
--- writes can break.
-writeFacts : (s : CheckedSchema) -> (Definitions (rosterOf (envOf s))) -> List (SetWiseCheck s) -> (WriteIR (rosterOf (envOf s))) -> Outcome ProgramFacts
-writeFacts s defs checks w =
+-- writes can break. A check locked at its paired values (`ParentKeying`) binds its probe's reads at the terms the
+-- write's one insert into its child writes its paired columns from, and an insert into a relation its parent's
+-- definition reads at the terms it writes their columns from.
+writeFacts : (s : CheckedSchema) -> (Definitions (rosterOf (envOf s))) -> List (SetWiseCheck s) -> List ParentKeying
+          -> (WriteIR (rosterOf (envOf s))) -> Outcome ProgramFacts
+writeFacts s defs checks keyings w =
   andThen (stratumBodies 0 0 (strata w)) (\bodies =>
   andThen readBackStatement (\rb =>
-    let probes = concatMap (probeStatement defs) (commitProbesOf defs checks w) in
+  andThen (andThen (rowsOfChanges 0 (writeChanges w)) (\rows => gatherAll (childKey rows) keyings)) (\childKeys =>
+    let probes = concatMap (probeStatement defs (readerBinds (concat childKeys))) (commitProbesOf defs checks w) in
     case bodies of
       (b :: bs) => Done (MkProgramFacts w.path (WriteBody (MkNonEmpty b bs) (closingOf rb probes)))
-      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path)))))
+      [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path))))))
   where
     changeReads : Write.Change (rosterOf (envOf s)) -> Outcome (List ReadAccess)
     changeReads c = readAccesses w.at (termsReads (MkSomeRel [] [] c.inputHeading c.input
                        :: map (\g => MkSomeRel [] [c.inputHeading] (predHeading g) (predBody g)) c.guards))
+
+    -- each change with how its key terms read its input rows: by its split read (numbered across the function from
+    -- n) where its input or guards read the catalogue, else by its input, as stratumBodies numbers them
+    rowsOfChanges : Nat -> List (Write.Change (rosterOf (envOf s))) -> Outcome (List (InputRows, Write.Change (rosterOf (envOf s))))
+    rowsOfChanges _ [] = Done []
+    rowsOfChanges n (c :: cs) = andThen (changeReads c) (\rs => case rs of
+      [] => mapOutcome ((ByInput, c) ::) (rowsOfChanges n cs)
+      (_ :: _) => mapOutcome ((BySplitRead n, c) ::) (rowsOfChanges (S n) cs))
+
+    -- a keyed check's key as the write's one insert into its child writes it (none where it inserts there not once)
+    childKey : List (InputRows, Write.Change (rosterOf (envOf s))) -> ParentKeying -> Outcome (List (ConstraintRef, GroupKey))
+    childKey cs k =
+      case filter (\(_, c) => andB (relRefName c.target == k.child) (isInsert c.op)) cs of
+        [(rows, c)] => mapOutcome (\found => case found of { Found key => [(k.ref, key)]; Missing => [] })
+                         (keyAt s rows c k.slots k.childAt)
+        _ => Done []
+      where
+        isInsert : Write.ChangeOp -> Bool
+        isInsert (InsertOp _) = True
+        isInsert PutOp = False
+        isInsert UpdateOp = False
+        isInsert DeleteOp = False
+        isInsert DeleteUnderOp = False
+
+    -- a keyed check's probe reads of the relations its parent's definition reads keyed, bound at its child's key
+    readerBinds : List (ConstraintRef, GroupKey) -> ConstraintRef -> QualName -> List GroupBinding
+    readerBinds found ref q =
+      case (lookupAssocBy (==) ref found, findFirst (\k => k.ref == ref) keyings) of
+        (Found key, Found k) => if any (\(x, _) => x == q) k.readsAt then [MkGroupBinding (ConstraintKey ref) key] else []
+        _ => []
 
     -- a change's statement: its relation's access and its native foreign key checks, each read off its relation's
     -- checked declaration (found once by the change's target)
     changeStatement : InputRows -> Write.Change (rosterOf (envOf s)) -> Outcome Statement
     changeStatement rows c =
       case relationNamed s (relRefName c.target) of
-        Found r => mapOutcome (\bs => let MkNonEmpty a as = targetAccesses s checks r bs c in
-                                      MkStatement (MkNonEmpty a (as ++ foreignKeyChecks s r c)))
-                              (bindingOf s rows c r)
+        Found r => andThen (bindingOf s rows c r) (\bs =>
+                    mapOutcome (\ks => let MkNonEmpty a as = targetAccesses s checks r (bs ++ ks) c in
+                                       MkStatement (MkNonEmpty a (as ++ foreignKeyChecks s r c)))
+                               (parentBindings s keyings rows c))
         Missing => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
 
     -- change i's split read (split read n) where its input or guards read the catalogue, and its statement, its key
@@ -1802,8 +1947,8 @@ export
 catalogueOf : (ls : LogicalSet) -> List (SetWiseCheck (schemaOf ls)) -> Outcome Catalogue
 catalogueOf ls checks =
   mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema (schemaOf ls) (definitionsOf ls) checks))
-             (gatherAll program (logicalPrograms ls))
+             (gatherAll (program (parentKeyings (schemaOf ls) (definitionsOf ls) checks)) (logicalPrograms ls))
   where
-    program : LogicalProgram (SetRoster ls) -> Outcome ProgramNode
-    program p@(ReadLogical _) = readNode (programPath p) (programAt p) (programTerms p)
-    program (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts (schemaOf ls) (definitionsOf ls) checks w)
+    program : List ParentKeying -> LogicalProgram (SetRoster ls) -> Outcome ProgramNode
+    program _ p@(ReadLogical _) = readNode (programPath p) (programAt p) (programTerms p)
+    program keyings (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts (schemaOf ls) (definitionsOf ls) checks keyings w)

@@ -329,3 +329,36 @@ bindDerivedReads {r} d t0 = rounds (depthOf d) t0
     rounds : Nat -> Rel {r} [] [] h' -> Rel {r} [] [] h'
     rounds Z t = t
     rounds (S f) t = rounds f (foldl bindOne t (mapToList d))
+
+||| The column of the one relation a region reads that an output column of it projects, where it projects one plainly.
+plainColumn : (hd : Heading r) -> Proj {r} [th] (attributes hd) -> Nat -> Lookup Nat
+plainColumn hd p o = case lookupColAt hd o of
+  ColFound _ c => case projOf p c of
+    ECol (MkRowIx Z _) (MkColIx pos _ _) => Found pos
+    _ => Missing
+  ColMissing => Missing
+
+||| Where a definition's arms take some of its output columns from: for a definition whose every arm is one region over
+||| one relation (one such region, or a union of them, the parent forms Plan.Catalogue's probes seek arm by arm), each
+||| arm's relation with, for each output column asked, in order, the column of that relation the arm projects it from.
+||| Missing where an arm reads anything else or projects an asked column from no plain column of its relation, so its
+||| rows at the asked values are no rows of its relation at given columns.
+export
+armColumns : NonEmpty Nat -> Rel {r} [] [] h -> Lookup (List (QualName, NonEmpty Nat))
+armColumns outs (Join hd (AtomsSnoc AtomsNil (AtomRel (MkRelRef q _ _ _))) _ p _ _) =
+  mapLookup (\cs => [(q, cs)]) (neFound (plainColumn hd p) outs)
+  where
+    neFound : (Nat -> Lookup Nat) -> NonEmpty Nat -> Lookup (NonEmpty Nat)
+    neFound f (MkNonEmpty x xs) = case (f x, allFound f xs) of
+      (Found y, Found ys) => Found (MkNonEmpty y ys)
+      _ => Missing
+armColumns outs (FacetUnion a b rest _) = case (armColumns outs a, armColumns outs b, allArms rest) of
+    (Found as, Found bs, Found rs) => Found (as ++ bs ++ rs)
+    _ => Missing
+  where
+    allArms : List (Rel {r} [] [] h) -> Lookup (List (QualName, NonEmpty Nat))
+    allArms [] = Found []
+    allArms (x :: xs) = case (armColumns outs x, allArms xs) of
+      (Found y, Found ys) => Found (y ++ ys)
+      _ => Missing
+armColumns _ _ = Missing

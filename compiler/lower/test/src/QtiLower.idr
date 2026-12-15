@@ -185,11 +185,14 @@ survey pg f = do
       Left lines => putStrLn (f ++ "\t" ++ joinBy "\t" lines)
 
 ||| Cases the lowering must refuse, each by a word of its refusal's line: a read whose result passes PostgreSQL's
-||| 1,664 columns (MaxTupleAttributeNumber) is refused at generate, never left to fail at PREPARE.
+||| 1,664 columns (MaxTupleAttributeNumber) is refused at generate, never left to fail at PREPARE; and a write removing
+||| a derived parent's rows (derived-leaver: dropItems deletes the Items Live, Tag[item]'s parent, reads) is refused, the
+||| premise of parent-derived's lock-free writers (pg19-qti.sh): when it compiles, its writers take the check's key lock.
 refusedCases : List (String, String)
 refusedCases =
   [ ("fixtures/wide.desc", "GZ0091 $.schemas[0].queries[0] a statement of this program takes 1802 columns of a result row")
-  , ("fixtures/load-readback.desc", "updatePrograms[0]") ]
+  , ("fixtures/load-readback.desc", "updatePrograms[0]")
+  , ("fixtures/derived-leaver.desc", "GZ0090 $.schemas[0].updatePrograms[1] this engine does not implement planning a probe of the rows a write removes from a derived parent") ]
 
 covering
 runRefused : (0 pg : Pg19Assumed) -> (String, String) -> IO Nat

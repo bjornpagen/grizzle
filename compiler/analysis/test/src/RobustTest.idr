@@ -400,6 +400,23 @@ derivedParent = MkCatalogue
      (SetWise (MkNonEmpty (MkAtom (rel "tag") PositiveAtom allAttrs) [MkAtom (rel "item") (NegativeAtom ManyMatches) allAttrs])
               Denial)]
 
+||| The same inclusion locked at its paired values (lane DERIVED-SIDE-KEYED): the tag insert's probe reads Item at the
+||| tag's item (its arrivals are its own rows, so it reads no tag), the tag insert at its item, and the item delete and
+||| its leavers' probe at the item it deletes, each by the check's own key. The constraint's key lock, one per item,
+||| serializes the two at the item both touch: no whole-relation lock, so writers of disjoint items never wait; a plan
+||| where either writer drops its key lock (the two hold no common key lock) is refused.
+derivedParentKeyed : Catalogue
+derivedParentKeyed = MkCatalogue
+  [ writer "tagItems" (stmt (atKeyOf "taggedItem" "item" (acc "tag" (Ins OneRow KeySlotOnly))) [])
+      [stmt (checkRead "taggedItem" ViolationRead (atKeyOf "taggedItem" "item" (acc "item" (PredSel allAttrs allAttrs)))) []]
+  , writer "dropItems" (stmt (atKeyOf "taggedItem" "id" (acc "item" (KeyDel OneRow))) [])
+      [stmt (checkRead "taggedItem" ViolationRead (atKeyOf "taggedItem" "id" (acc "tag" (PredSel allAttrs allAttrs))))
+            [checkRead "taggedItem" ViolationRead (atKeyOf "taggedItem" "id" (acc "item" (PredSel allAttrs allAttrs)))]]
+  ]
+  [MkConstraintFacts (con "taggedItem")
+     (SetWise (MkNonEmpty (MkAtom (rel "tag") PositiveAtom allAttrs) [MkAtom (rel "item") (NegativeAtom ManyMatches) allAttrs])
+              Denial)]
+
 ||| Two batch inserts into a relation with a secondary unique key, each in its own lock group: their key order
 ||| is not the secondary index's, so two calls can wait on each other's secondary keys. Only the relation's lock
 ||| orders them (the groups' locks do not: the waits are on key values across groups).
@@ -570,6 +587,8 @@ cases =
   ++ expectPlan "last guardian" lastGuardian [(0, "group student[1]")]
   ++ expectUnlockedRefused "last guardian" lastGuardian
   ++ expectUnlockedRefused "derived parent" derivedParent
+  ++ expectPlan "derived parent, keyed" derivedParentKeyed [(0, "group taggedItem[1]"), (1, "group taggedItem[1]")]
+  ++ expectUnlockedRefused "derived parent, keyed" derivedParentKeyed
   ++ expectPlan "secondary unique" secondaryUnique [(0, "relation user")]
   ++ expectUnlockedRefused "secondary unique" secondaryUnique
   ++ expectUnlockedRefused "native foreign key" nativeForeignKey
