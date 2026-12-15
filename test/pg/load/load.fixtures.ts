@@ -750,6 +750,16 @@ const shapeOf =
 	}
 
 /**
+ * A document as a caller sends it: each relation input a set, an equal row once. The client refuses a repeated row
+ * before any call is sent (packages/run kit.encode's refuseRepeated, test/unit/run/kit.test.ts), so a repeat is no
+ * law of the write or the load; rows of one key with differing payloads stay, the key's law.
+ */
+const asSet = (d: Doc): Doc => ({
+	nodes: Arr.dedupeWith(d.nodes, (a, b) => a.id === b.id && payloadText(a) === payloadText(b)),
+	edges: Arr.dedupeWith(d.edges, (a, b) => edgeText(a) === edgeText(b))
+})
+
+/**
  * A batch: a valid seed and filler documents over the shared ids, and `aim`'s shapes (each over ids of its own) laid
  * among them at drawn positions, each shape's documents in their own order.
  */
@@ -798,7 +808,7 @@ export const batchOf =
 					nodes: [...seed.nodes, ...Arr.flatMap(placed, (p) => p.seed.nodes)],
 					edges: [...seed.edges, ...Arr.flatMap(placed, (p) => p.seed.edges)]
 				},
-				docs: Arr.map(docs, ([d]) => d)
+				docs: Arr.map(docs, ([d]) => asSet(d))
 			},
 			placed: Arr.map(placed, (p, i) => ({
 				shape: p.shape,

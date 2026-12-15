@@ -511,6 +511,18 @@ const setsShapeOf =
 		}
 	}
 
+/**
+ * A document as a caller sends it: each relation input a set, an equal row once (the client refuses a repeat before any
+ * call is sent: packages/run kit.encode's refuseRepeated).
+ */
+const asSet = (d: SetsDoc): SetsDoc => ({
+	parts: Arr.dedupeWith(d.parts, (a, b) => a.id === b.id && a.kind === b.kind && a.name === b.name),
+	tags: Arr.dedupeWith(d.tags, (a, b) => a.part === b.part && a.name === b.name),
+	badges: Arr.dedupeWith(d.badges, (a, b) => a.part === b.part),
+	persons: Arr.dedupeWith(d.persons, (a, b) => a.id === b.id),
+	cards: Arr.dedupeWith(d.cards, (a, b) => a.person === b.person && a.number === b.number)
+})
+
 /** A batch: a valid seed and filler documents over shared ids, `aim`'s shapes laid among them over ids of their own. */
 export const setsBatchOf =
 	(aim: ReadonlyArray<SetsShape>): Gen.Gen<SetsDrawn> =>
@@ -547,7 +559,7 @@ export const setsBatchOf =
 					persons: Arr.flatMap([seed, ...Arr.map(placed, (pl) => pl.seed)], (d) => d.persons),
 					cards: Arr.flatMap([seed, ...Arr.map(placed, (pl) => pl.seed)], (d) => d.cards)
 				},
-				docs: Arr.map(docs, ([d]) => d)
+				docs: Arr.map(docs, ([d]) => asSet(d))
 			},
 			placed: Arr.map(placed, (pl, i) => ({
 				shape: pl.shape,
