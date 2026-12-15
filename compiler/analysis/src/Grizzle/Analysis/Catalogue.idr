@@ -1515,7 +1515,9 @@ groupKeyOf s rows c r g lead = keyAt s rows c (neMap (spellTy (envOf s)) (groupK
 
 ||| A set-wise check over a derived parent locked at its paired values (its own key, `ConstraintKey`, one lock per value):
 ||| its child, a table whose arriving rows the check probes, at its paired columns; and each relation the parent's
-||| definition reads, at the columns its arms project the paired attributes from. A writer inserting into such a
+||| definition reads under an antijoin or below an aggregation, or that is not insert-only (a write of it can remove a
+||| parent row), at the columns its arms hold the paired attributes at. An insert-only relation read only positively is
+||| no lock's: its rows only arrive, so no probe's find is undone by them. A writer inserting into such a
 ||| relation binds the check's key at the terms it writes those columns from, and the child's writer binds it, for its
 ||| probe's reads of them, at the terms it writes its paired columns from, so the two meet at the values both touch and
 ||| calls at disjoint values take disjoint locks. A relation an arm projects a paired attribute of from no plain column,
@@ -1543,8 +1545,9 @@ neFound f (MkNonEmpty x xs) = case (f x, go xs) of
 
 ||| The checks of a schema that lock at their paired values (`ParentKeying`): each set-wise check probed through its
 ||| parent's definition, its child a table, neither side selected, its sides typing every pair alike (the two writers'
-||| key terms frame one value as one lock id), its parent's definition arms of one relation each (Logical.Definitions
-||| armColumns, the forms Plan.Catalogue's probes seek).
+||| key terms frame one value as one lock id), keyed at the pairs every arm of its parent's definition holds at a
+||| relation's plain column (Logical.Definitions armColumns: through lets, existence tests and an aggregation's group
+||| key), at least one; a check whose arms hold none locks by relation.
 parentKeyings : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> List ParentKeying
 parentKeyings s d = concatMap keying
   where
@@ -1565,16 +1568,39 @@ parentKeyings s d = concatMap keying
         if andB (all (\(_, ds) => neToList ds == neToList cs) more) (withinKey q cs) then [(q, cs)] else []
       [] => []
 
-    keyed : SetWiseCheck s -> DefinitionOf (rosterOf (envOf s)) -> List ParentKeying
-    keyed k def =
-      let pairs = pairedPositions k in
+    -- whether a write of `q` can remove a parent row: the definition reads it under an antijoin or below an
+    -- aggregation (Logical.Definitions.sideReadsOf), or it is no insert-only relation (its deletes and updates take rows
+    -- away). A relation read only positively whose rows only arrive gives parent rows that only arrive, so no write of it
+    -- undoes a probe's find: it binds no lock (provable checks emit nothing).
+    canRemove : SetWiseCheck s -> QualName -> Bool
+    canRemove k q =
+      orB (any (\(x, how) => andB (x == q) (how /= ReadsPositively)) (sideReadsOf d (declName (envOf s) (checkParent k))))
+          (case relationNamed s q of
+             Found r => case definition s r of
+               BaseInsertOnly _ => False
+               _ => True
+             Missing => True)
+
+    -- the pairs every arm holds at a relation's plain column: the check is keyed at those (a coarser key than all its
+    -- pairs, each lock covering every value of the others), so a pair an arm computes (a literal, an aggregate) leaves
+    -- the key, never the check unkeyed
+    heldPairs : DefinitionOf (rosterOf (envOf s)) -> NonEmpty (Nat, Nat) -> List (Nat, Nat)
+    heldPairs def pairs = filter (\(_, pp) => isFound (armColumns (MkNonEmpty pp []) def.defBody)) (neToList pairs)
+
+    keyedOn : SetWiseCheck s -> DefinitionOf (rosterOf (envOf s)) -> NonEmpty (Nat, Nat) -> List ParentKeying
+    keyedOn k def pairs =
       case (neFound (slotAt (checkParent k) . snd) pairs, neFound (slotAt (checkChild k) . fst) pairs, armColumns (neMap snd pairs) def.defBody) of
         (Found ps, Found cs, Found arms) =>
           if neToList ps == neToList cs
             then [MkParentKeying (setWiseRef k) (declName (envOf s) (checkChild k)) ps (neMap fst pairs)
-                                 (concatMap (keyedAt arms) (nub (map fst arms)))]
+                                 (concatMap (keyedAt arms) (filter (canRemove k) (nub (map fst arms))))]
             else []
         _ => []
+
+    keyed : SetWiseCheck s -> DefinitionOf (rosterOf (envOf s)) -> List ParentKeying
+    keyed k def = case heldPairs def (pairedPositions k) of
+      [] => []
+      (pr :: prs) => keyedOn k def (MkNonEmpty pr prs)
 
     keying : SetWiseCheck s -> List ParentKeying
     keying k = case checkObligation k of
@@ -2159,10 +2185,11 @@ definedStatement ref bound reads = MkStatement (neMap (\q => MkAccess (MkRelRef 
 
 -- A probe's statement: the parent seek of the arrivals, or the leavers' children read then each one's parent seek; a
 -- set-wise check over a derived side, a probed tuple constraint and a probed key read their definitions' relations. A
--- derived side's arrivals probe reads the parent's definition's relations, sought at the arrivals' values (bound at
--- the check's key where `bound` holds one), and a derived child's other relations; a child table's arrivals are the
--- write's own rows, which it reads no table for. A locked check's probes (LockedKeying) bind what `locked` gives them
--- for their kind: its key at the values they touch, and the declared groups those values key.
+-- derived side's arrivals probe reads the parent's definition's relations a write can undo its find through (all but
+-- those it reads positively and only ever gain rows), sought at the arrivals' values (bound at the check's key where
+-- `bound` holds one), and a derived child's other relations; a child table's arrivals are the write's own rows, which
+-- it reads no table for. A locked check's probes (LockedKeying) bind what `locked` gives them for their kind: its key at
+-- the values they touch, and the declared groups those values key.
 probeStatement : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> (bound : ConstraintRef -> QualName -> List GroupBinding)
               -> (locked : SetWiseProbe -> ConstraintRef -> List GroupBinding) -> CommitProbe s -> List Statement
 probeStatement d bound locked (MkCommitProbe k p) = case (checkObligation k, p) of
@@ -2171,7 +2198,7 @@ probeStatement d bound locked (MkCommitProbe k p) = case (checkObligation k, p) 
         childReads = case lookupMap child d of
           Found _ => sideReadsOf d child
           Missing => []
-    in defined (setWiseRef k) (bound (setWiseRef k)) (childReads ++ sideReadsOf d (declName (envOf s) (checkParent k)))
+    in defined (setWiseRef k) (bound (setWiseRef k)) (childReads ++ filter undoable (sideReadsOf d (declName (envOf s) (checkParent k))))
   (ProbeThroughDefinitions, SeekChildrenOfLeavers) =>
     defined (setWiseRef k) (\_ => []) (sideReadsOf d (declName (envOf s) (checkChild k)) ++ sideReadsOf d (declName (envOf s) (checkParent k)))
   (_, SeekParentOfArrivals) =>
@@ -2182,6 +2209,16 @@ probeStatement d bound locked (MkCommitProbe k p) = case (checkObligation k, p) 
     [MkStatement (MkNonEmpty (MkAccess (sideRel s (checkChild k)) (PredSel a a) bs (CheckAccess (setWiseRef k) ViolationRead))
                              [boundBy bs (parentProbe (leaverRead (checkObligation k)) k)])]
   where
+    -- a parent read a concurrent write can undo the probe's find through: any read but a positive one of an
+    -- insert-only relation, whose rows only arrive, so the parent rows it gives only arrive and no write of it can
+    -- make an arrival the probe found held lose its parent (provable checks emit nothing: it conflicts with no writer)
+    undoable : (QualName, ReadHow) -> Bool
+    undoable (q, how) = case (how, relationNamed s q) of
+      (ReadsPositively, Found r) => case definition s r of
+        BaseInsertOnly _ => False
+        _ => True
+      _ => True
+
     defined : ConstraintRef -> (QualName -> List GroupBinding) -> List (QualName, ReadHow) -> List Statement
     defined ref b reads = case nub (map fst reads) of
       (q :: qs) => [definedStatement ref b (MkNonEmpty q qs)]

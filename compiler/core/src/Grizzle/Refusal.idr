@@ -914,8 +914,12 @@ data Unimplemented : Type where
   ||| A derived relation's arrivals no one match region (under its existence tests) holds: a grouping, an order, a
   ||| lateral join.
   ProbeUnfusedDerivedArrivals : Unimplemented
-  ||| A derived parent whose definition, bound by an arrival, is no union of arms each one relation's rows.
+  ||| A derived parent an arm of whose definition, bound by an arrival, has an order and limit, a recursion, a lateral join
+  ||| or an aggregation not over one match region on the path to a paired column.
   ProbeJoinedDerivedParent : Unimplemented
+  ||| A derived parent an aggregating arm of whose definition the probe binds by only part of its group key, naming the
+  ||| group key columns no pair binds: the probe would read every group of the bound part, not one keyed group.
+  ProbeGroupKeyUnbound : (relation : QualName) -> (unbound : NonEmpty AttrName) -> Unimplemented
   ProbeDerivedRowsOtherwise : Unimplemented
   ||| A tuple constraint over a derived relation whose rows a write makes arrive otherwise than by an insert into a
   ||| relation its definition reads positively: an update, a deletion under an antijoin, a change below an aggregation.
