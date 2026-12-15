@@ -1,0 +1,1 @@
+GZ0812 $.schemas[0].queries[0] `itemsOf` names the request sequence `things` of the root `Sweep`, which is no sequence field of its given input

@@ -1,0 +1,45 @@
+/**
+ * Host literals in an atom's bindings, held by the type checker: an attribute binds a host value of its type's literals,
+ * a bool `true`, an integer `3n`, an enumerated type's value by its name; each `@ts-expect-error` states a binding tsc
+ * must refuse (an unused directive is itself an error, so a check that loosens fails the typecheck).
+ */
+
+import * as g from "@bjornpagen/grizzle-schema"
+
+const Interaction = g.enumeration("Interaction", ["qti-extended-text-interaction", "qti-choice-interaction"])
+const Part = g.relation(
+	"Part",
+	{ id: g.int8, kind: Interaction.one, blocking: g.bool, weight: g.int4 },
+	(p) => [p.id]
+)
+const L = g.schema("Literals", [Part], [])
+
+/** The blocking extended-text parts of weight 3: three literals bound by name and value. */
+export const blockingText = g.query("blockingText", L).rule((r) => {
+	const { p } = r.vars({ p: Part })
+	return r
+		.atom(Part, { id: p.id, kind: "qti-extended-text-interaction", blocking: true, weight: 3n })
+		.project({ id: p.id })
+})
+
+/** An enumerated value by its handle, as before. */
+export const byHandle = g.query("byHandle", L).rule((r) => {
+	const { p } = r.vars({ p: Part })
+	return r
+		.atom(Part, { id: p.id, kind: Interaction.value["qti-choice-interaction"] })
+		.project({ id: p.id })
+})
+
+/** A name of no value of the enumerated type. */
+export const refusedNoSuchValue = g.query("noSuchValue", L).rule((r) => {
+	const { p } = r.vars({ p: Part })
+	// @ts-expect-error qti-slider-interaction is no value of Interaction
+	return r.atom(Part, { id: p.id, kind: "qti-slider-interaction" }).project({ id: p.id })
+})
+
+/** A bool attribute bound to a text. */
+export const refusedBoolText = g.query("boolText", L).rule((r) => {
+	const { p } = r.vars({ p: Part })
+	// @ts-expect-error a bool attribute's literals are booleans
+	return r.atom(Part, { id: p.id, blocking: "true" }).project({ id: p.id })
+})
