@@ -68,6 +68,7 @@ encodeVersionedDesc d = printJson (JObject [("description", encodeDescJson d), (
 ||| compile (format 4 had left it at v3, so the TypeScript writer's digest and this one disagreed).
 export
 descDigestDomain : DigestDomain
+<<<<<<< 49a0d51f6d32621556b9c98d61c500f0484e301a:compiler/src/Grizzle/Desc/Encode.idr
 <<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/src/Grizzle/Desc/Encode.idr
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/src/Grizzle/Desc/Encode.idr
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:compiler/src/Grizzle/Desc/Encode.idr
@@ -82,10 +83,14 @@ descDigestDomain = digestDomain "grizzle.desc.v44" Refl
 =======
 descDigestDomain = digestDomain "grizzle.desc.v44" Refl
 >>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/core/src/Grizzle/Desc/Encode.idr
+=======
+descDigestDomain = digestDomain "grizzle.desc.v44" Refl
+>>>>>>> 8938cedc8e5291555071084add3a0e144a9970b3:compiler/core/src/Grizzle/Desc/Encode.idr
 
 0 domainVersion : Grizzle.Desc.Ast.formatVersion = 44
 domainVersion = Refl
 
+<<<<<<< 49a0d51f6d32621556b9c98d61c500f0484e301a:compiler/src/Grizzle/Desc/Encode.idr
 <<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/src/Grizzle/Desc/Encode.idr
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/src/Grizzle/Desc/Encode.idr
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:compiler/src/Grizzle/Desc/Encode.idr
@@ -107,6 +112,9 @@ domainVersion = Refl
 =======
 ||| The installation's identity: SHA-256 of `grizzle.desc.v44`, one 0x00 byte, and the
 >>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/core/src/Grizzle/Desc/Encode.idr
+=======
+||| The installation's identity: SHA-256 of `grizzle.desc.v44`, one 0x00 byte, and the
+>>>>>>> 8938cedc8e5291555071084add3a0e144a9970b3:compiler/core/src/Grizzle/Desc/Encode.idr
 ||| description's canonical text. The sidecars are never hashed.
 export
 descDigest : SemanticDesc -> Digest

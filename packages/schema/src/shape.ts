@@ -15,6 +15,7 @@ import {
 	changeOps,
 	compareOps,
 	computeFns,
+	conflictEnds,
 	contentions,
 	descFormat,
 	descVersion,
@@ -168,9 +169,11 @@ const edgeShape: Shape = rec({ from: str, name: str, spawns: seq(ref("spawn")), 
 
 const clockEntryShape: Shape = rec({ param: str, resolution: oneOf(resolutions) })
 
+const conflictShape: Shape = rec({ arm: str, end: oneOf(conflictEnds) })
+
 const commitShape: Shape = sum({
 	nothing: {},
-	through: { clock: set(clockEntryShape), updateProgram: str }
+	through: { clock: set(clockEntryShape), conflicts: set(conflictShape), updateProgram: str }
 })
 
 const flowTypeShape: Shape = sum({

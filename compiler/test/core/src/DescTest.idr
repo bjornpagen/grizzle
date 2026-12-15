@@ -912,7 +912,8 @@ flow =
                 [MkFlowRows (nm "p") (nm "s") (ne (arg "a" ExprElement) [arg "b" (ExprElementAttribute (nm "y"))]), MkFlowRows (nm "p2") (nm "s") (ne (arg "c" ExprElement) [])]]
              [MkKeyedRow (nm "B") (ne (MkBinding (nm "a") (ExprInput (nm "a"))) [])]
              [MkKeyedRow (nm "C") (ne (MkBinding (nm "a") (ExprInput (nm "a"))) [MkBinding (nm "b") (ExprInput (nm "b"))])] [nm "seat", nm "pause"] AgainUntilSettled AgainOnce
-             DueSpawned (CommitThrough (nm "U") [MkClockEntry (nm "at") ResolutionMillis, MkClockEntry (nm "bt") ResolutionMicros])
+             DueSpawned (CommitThrough (nm "U") [MkClockEntry (nm "at") ResolutionMillis, MkClockEntry (nm "bt") ResolutionMicros]
+                [MkConflict (nm "twice") ConflictDone, MkConflict (nm "stale") ConflictFailed])
     , MkTask (nm "T2") payload payload ErrorNever [] [] [] [] AgainOnce AgainOnce (DueAfter (si 5)) CommitNothing
     , MkTask (nm "T3") payload payload ErrorNever [] [] [] [] AgainOnce AgainOnce (DueAt (nm "f")) CommitNothing ]
     [MkTaskGroup (nm "G") payload spawns finish]

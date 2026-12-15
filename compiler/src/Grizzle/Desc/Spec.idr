@@ -569,6 +569,20 @@ resolutionWords =
        ResolutionMicros => Refl
     )
 
+||| ConflictEnd's words.
+public export
+conflictEndWords : Words ConflictEnd
+conflictEndWords =
+  MkWords (descTs "ConflictEnd" []) (descTsName "conflictEnds") [ConflictDone, ConflictFailed]
+    (\x => case x of
+       ConflictDone => "done"
+       ConflictFailed => "failed"
+    )
+    (\x => case x of
+       ConflictDone => Refl
+       ConflictFailed => Refl
+    )
+
 ||| SpawnOf's words.
 public export
 spawnOfWords : Words SpawnOf
@@ -2072,6 +2086,12 @@ clockEntryTs : DescTsDecl
 clockEntryTs = descTs "ClockEntry" []
 
 public export
+conflictTs : DescTsDecl
+conflictTs = descTs "Conflict"
+  [ "An expected conflict of a commit's update program, by its arm, and the end of the kind it maps to: its done end"
+  , "(den's own, in its next transaction, without the app's rows) or its typed fail end." ]
+
+public export
 flowReadTs : DescTsDecl
 flowReadTs = descTs "FlowRead"
   [ "A declared read of a task: a query, its scalar parameters bound from the task's `input`, its relation parameters"
@@ -3366,23 +3386,29 @@ clockEntryObj = recordObj clockEntryTs (member "param" nameS $ member "resolutio
   (\[p, r] => MkClockEntry p r) (\(MkClockEntry p r) => [p, r]) (\[_, _] => Refl) (\(MkClockEntry _ _) => Refl) Refl
 
 public export
-commitArms : Arms Outer CommitDesc [[], [List ClockEntryDesc, Name]]
-commitArms = ACons (arm "nothing" (kind none) (\[] => CommitNothing))
-           $ ALast (arm "through" (member "clock" (setOf (obj clockEntryObj)) $ kind $ member "updateProgram" nameS none)
-                     (\[c, u] => CommitThrough u c))
+conflictObj : Obj ConflictDesc
+conflictObj = recordObj conflictTs (member "arm" nameS $ member "end" (word conflictEndWords) none)
+  (\[a, e] => MkConflict a e) (\(MkConflict a e) => [a, e]) (\[_, _] => Refl) (\(MkConflict _ _) => Refl) Refl
 
 public export
-commitFrom : CommitDesc -> Choice [[], [List ClockEntryDesc, Name]]
-commitFrom CommitNothing = Here []
-commitFrom (CommitThrough u c) = There (Here [c, u])
+commitArms : Arms Outer CommitDesc [[], [List ClockEntryDesc, List ConflictDesc, Name]]
+commitArms = ACons (arm "nothing" (kind none) (\[] => CommitNothing))
+           $ ALast (arm "through" (member "clock" (setOf (obj clockEntryObj)) $ member "conflicts" (setOf (obj conflictObj)) $
+                                   kind $ member "updateProgram" nameS none)
+                     (\[c, cf, u] => CommitThrough u c cf))
 
-0 commitInj : (c : Choice [[], [List ClockEntryDesc, Name]]) -> commitFrom (injectArms commitArms c) = c
+public export
+commitFrom : CommitDesc -> Choice [[], [List ClockEntryDesc, List ConflictDesc, Name]]
+commitFrom CommitNothing = Here []
+commitFrom (CommitThrough u c cf) = There (Here [c, cf, u])
+
+0 commitInj : (c : Choice [[], [List ClockEntryDesc, List ConflictDesc, Name]]) -> commitFrom (injectArms commitArms c) = c
 commitInj (Here []) = Refl
-commitInj (There (Here [_, _])) = Refl
+commitInj (There (Here [_, _, _])) = Refl
 
 0 commitCovers : (x : CommitDesc) -> injectArms commitArms (commitFrom x) = x
 commitCovers CommitNothing = Refl
-commitCovers (CommitThrough _ _) = Refl
+commitCovers (CommitThrough _ _ _) = Refl
 
 public export
 commitObj : Obj CommitDesc

@@ -1624,11 +1624,24 @@ record ClockEntryDesc where
   param : Name
   resolution : Resolution
 
+||| The end of a kind a commit's met expected conflict maps to: the kind's done end (den's own, written in its next
+||| transaction, without the app's rows), or its typed fail end, the handler naming the failure.
+public export
+data ConflictEnd = ConflictDone | ConflictFailed
+
+||| One expected conflict of a commit's update program (its arm, by name) and the end it maps to.
+public export
+record ConflictDesc where
+  constructor MkConflict
+  arm : Name
+  end : ConflictEnd
+
 public export
 data CommitDesc : Type where
   CommitNothing : CommitDesc
-  ||| An update program of the writer; `clock` a set.
-  CommitThrough : (updateProgram : Name) -> (clock : List ClockEntryDesc) -> CommitDesc
+  ||| An update program of the writer; `clock` a set; `conflicts` a set, each arm of the program's expected conflicts
+  ||| once.
+  CommitThrough : (updateProgram : Name) -> (clock : List ClockEntryDesc) -> (conflicts : List ConflictDesc) -> CommitDesc
 
 ||| A relation parameter of a task read's query bound to the rows of a sequence attribute of the task's input: one row per
 ||| element, each attribute of the parameter's heading by a term of `tuple` (leaves: `element`, `elementAttribute`, `input`,
@@ -2115,6 +2128,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
+<<<<<<< 49a0d51f6d32621556b9c98d61c500f0484e301a:compiler/src/Grizzle/Desc/Ast.idr
 <<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/src/Grizzle/Desc/Ast.idr
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/src/Grizzle/Desc/Ast.idr
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:compiler/src/Grizzle/Desc/Ast.idr
@@ -2132,6 +2146,9 @@ formatVersion = 44
 =======
 formatVersion = 44
 >>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60:compiler/core/src/Grizzle/Desc/Ast.idr
+=======
+formatVersion = 44
+>>>>>>> 8938cedc8e5291555071084add3a0e144a9970b3:compiler/core/src/Grizzle/Desc/Ast.idr
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

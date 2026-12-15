@@ -62,7 +62,7 @@ export const Load = den.task("Load", {
 	retry: den.untilSettled,
 	waits: den.untilSettled,
 	due: () => den.dueWhenSpawned,
-	commit: den.commitsThrough(releaseRowsOf, () => [])
+	commit: den.commitsThrough(releaseRowsOf, () => [], {})
 })
 
 export const Release = den.root("Release", {

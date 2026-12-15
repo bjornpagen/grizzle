@@ -97,85 +97,85 @@ const text = {
 export const ApplyNames = den.task("ApplyNames", {
 	input: pinned,
 	output: den.payload({ epoch: den.flat(g.int8), learners }),
-	commit: den.commitsThrough(studentNames, () => []),
+	commit: den.commitsThrough(studentNames, () => [], {}),
 	...text
 })
 export const ApplyOrgs = den.task("ApplyOrgs", {
 	input: pinned,
 	output: den.nothing,
-	commit: den.commitsThrough(orgText, () => []),
+	commit: den.commitsThrough(orgText, () => [], {}),
 	...text
 })
 export const ApplyCourses = den.task("ApplyCourses", {
 	input: pinned,
 	output: den.nothing,
-	commit: den.commitsThrough(courseText, () => []),
+	commit: den.commitsThrough(courseText, () => [], {}),
 	...text
 })
 export const ApplyComponents = den.task("ApplyComponents", {
 	input: pinned,
 	output: den.payload({ epoch: den.flat(g.int8), components }),
-	commit: den.commitsThrough(componentText, () => []),
+	commit: den.commitsThrough(componentText, () => [], {}),
 	...text
 })
 export const ApplyDocuments = den.task("ApplyDocuments", {
 	input: pinned,
 	output: den.nothing,
-	commit: den.commitsThrough(cfText, () => []),
+	commit: den.commitsThrough(cfText, () => [], {}),
 	...text
 })
 export const ApplyItems = den.task("ApplyItems", {
 	input: pinned,
 	output: den.nothing,
-	commit: den.commitsThrough(cfText, () => []),
+	commit: den.commitsThrough(cfText, () => [], {}),
 	...text
 })
 export const ApplyActivities = den.task("ApplyActivities", {
 	input: pinned,
 	output: den.payload({ epoch: den.flat(g.int8), pairs }),
-	commit: den.commitsThrough(activityNames, () => []),
+	commit: den.commitsThrough(activityNames, () => [], {}),
 	...text
 })
 export const PruneNames = den.task("PruneNames", {
 	input: pruned,
 	output: den.nothing,
-	commit: den.commitsThrough(studentNames, () => []),
+	commit: den.commitsThrough(studentNames, () => [], {}),
 	...text
 })
 export const PruneOrgs = den.task("PruneOrgs", {
 	input: pruned,
 	output: den.nothing,
-	commit: den.commitsThrough(orgText, () => []),
+	commit: den.commitsThrough(orgText, () => [], {}),
 	...text
 })
 export const PruneCourses = den.task("PruneCourses", {
 	input: pruned,
 	output: den.nothing,
-	commit: den.commitsThrough(courseText, () => []),
+	commit: den.commitsThrough(courseText, () => [], {}),
 	...text
 })
 export const PruneDocuments = den.task("PruneDocuments", {
 	input: pruned,
 	output: den.nothing,
-	commit: den.commitsThrough(cfText, () => []),
+	commit: den.commitsThrough(cfText, () => [], {}),
 	...text
 })
 export const SuppressLearners = den.task("SuppressLearners", {
 	input: den.payload({ epoch: den.flat(g.int8), learners }),
 	output: den.nothing,
-	commit: den.commitsThrough(suppress, () => []),
+	commit: den.commitsThrough(suppress, () => [], {}),
 	...text
 })
 export const SuppressComponents = den.task("SuppressComponents", {
 	input: den.payload({ epoch: den.flat(g.int8), components }),
 	output: den.nothing,
-	commit: den.commitsThrough(suppress, () => []),
+	commit: den.commitsThrough(suppress, () => [], {}),
 	...text
 })
 export const SuppressCourses = den.task("SuppressCourses", {
 	input: den.payload({ epoch: den.flat(g.int8), pairs }),
 	output: den.nothing,
-	commit: den.commitsThrough(suppress, () => []),
+	commit: den.commitsThrough(suppress, () => [], {}),
 	...text
 })
 

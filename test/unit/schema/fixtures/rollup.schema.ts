@@ -122,19 +122,19 @@ export const FanOutMarks = den.task("FanOutMarks", {
 export const FanOutFirst = den.task("FanOutFirst", {
 	input: marked,
 	output: page,
-	commit: den.commitsThrough(learnerMarksOf, () => []),
+	commit: den.commitsThrough(learnerMarksOf, () => [], {}),
 	...step
 })
 export const FanOutAfter = den.task("FanOutAfter", {
 	input: markedAfter,
 	output: page,
-	commit: den.commitsThrough(learnerMarksOf, () => []),
+	commit: den.commitsThrough(learnerMarksOf, () => [], {}),
 	...step
 })
 export const FanOutDone = den.task("FanOutDone", {
 	input: marked,
 	output: den.nothing,
-	commit: den.commitsThrough(coveredOf, () => []),
+	commit: den.commitsThrough(coveredOf, () => [], {}),
 	...step
 })
 export const DirtyFirst = den.task("DirtyFirst", {
@@ -152,7 +152,7 @@ export const DirtyAfter = den.task("DirtyAfter", {
 export const Learner = den.task("Learner", {
 	input: den.payload({ epoch: den.flat(g.int8), learners: den.sequenceOf(g.str.any) }),
 	output: den.payload({ days: den.sequenceOf(g.str.any) }),
-	commit: den.commitsThrough(learnerReplaceOf, () => []),
+	commit: den.commitsThrough(learnerReplaceOf, () => [], {}),
 	...step
 })
 
@@ -248,7 +248,7 @@ export const LearnerRollupRoot = den.root("LearnerRollup", {
 			failed: den.flat(g.float8),
 			days: den.flat(g.float8)
 		}),
-		commit: den.commitsThrough(dayMarksOf, () => []),
+		commit: den.commitsThrough(dayMarksOf, () => [], {}),
 		...finishing
 	},
 	exclusive: () => den.exclusiveBy(g.str.any.of("LearnerRollup"), den.wait),
@@ -280,7 +280,7 @@ export const LearnerRollup = den.flow("LearnerRollup", AnalyticsRollup, {
 export const ResolveAlignments = den.task("ResolveAlignments", {
 	input: epoch,
 	output: den.payload({ addresses: den.flat(g.float8), days: den.flat(g.float8) }),
-	commit: den.commitsThrough(resolvedOf, () => []),
+	commit: den.commitsThrough(resolvedOf, () => [], {}),
 	...step
 })
 export const DaysFirst = den.task("DaysFirst", {
@@ -298,7 +298,7 @@ export const DaysAfter = den.task("DaysAfter", {
 export const Day = den.task("Day", {
 	input: den.payload({ schoolDay: den.flat(g.str.any) }),
 	output: den.nothing,
-	commit: den.commitsThrough(dayReplaceOf, () => []),
+	commit: den.commitsThrough(dayReplaceOf, () => [], {}),
 	...step
 })
 
@@ -341,7 +341,7 @@ export const DayStage = den.group("DayStage", {
 export const RolledUp = den.task("RolledUp", {
 	input: epoch,
 	output: den.payload({ rolled: den.flat(g.bool) }),
-	commit: den.commitsThrough(rolledUpOf, () => []),
+	commit: den.commitsThrough(rolledUpOf, () => [], {}),
 	...step
 })
 

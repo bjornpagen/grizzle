@@ -48,6 +48,7 @@ publisher recipient =
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
   ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
   ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
+<<<<<<< 49a0d51f6d32621556b9c98d61c500f0484e301a:.jjconflict-side-0/compiler/ir/test/src/BundleRun.idr
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:.jjconflict-side-0/compiler/ir/test/src/BundleRun.idr
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:.jjconflict-side-0/compiler/ir/test/src/BundleRun.idr
@@ -69,6 +70,9 @@ publisher recipient =
 =======
   ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> 8938cedc8e5291555071084add3a0e144a9970b3:compiler/ir/test/src/BundleRun.idr
 
 -- The digest of Qti.items' definition (Check.Schema.Publication.publicationDigest), which the consumer pins.
 pinned : String

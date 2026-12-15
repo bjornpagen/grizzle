@@ -154,7 +154,7 @@ readAgain AgainOnce = Once
 
 readCommit : CommitDesc -> Commit
 readCommit CommitNothing = CommitsNothing
-readCommit (CommitThrough u clock) = Through u (map readClock clock)
+readCommit (CommitThrough u clock _) = Through u (map readClock clock)
   where
     readClock : ClockEntryDesc -> ClockEntry
     readClock c = MkClock c.param

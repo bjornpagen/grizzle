@@ -67,6 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
+<<<<<<< 49a0d51f6d32621556b9c98d61c500f0484e301a
 <<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1
 <<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163
@@ -84,6 +85,9 @@ export const descVersion = 44
 =======
 export const descVersion = 44
 >>>>>>> ef716beba05743d5e764c39ca41045466f9b7b60
+=======
+export const descVersion = 44
+>>>>>>> 8938cedc8e5291555071084add3a0e144a9970b3
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -984,7 +988,12 @@ export interface Finish {
  */
 export type Commit =
 	| { readonly kind: "nothing" }
-	| { readonly kind: "through"; readonly clock: ReadonlyArray<ClockEntry>; readonly updateProgram: string }
+	| {
+			readonly kind: "through"
+			readonly clock: ReadonlyArray<ClockEntry>
+			readonly conflicts: ReadonlyArray<Conflict>
+			readonly updateProgram: string
+	  }
 
 export interface ClockEntry {
 	readonly param: string
@@ -993,6 +1002,18 @@ export interface ClockEntry {
 
 export const resolutions = ["millis", "micros"] as const
 export type Resolution = (typeof resolutions)[number]
+
+/**
+ * An expected conflict of a commit's update program, by its arm, and the end of the kind it maps to: its done end
+ * (den's own, in its next transaction, without the app's rows) or its typed fail end.
+ */
+export interface Conflict {
+	readonly arm: string
+	readonly end: ConflictEnd
+}
+
+export const conflictEnds = ["done", "failed"] as const
+export type ConflictEnd = (typeof conflictEnds)[number]
 
 export type ErrorPayload =
 	| { readonly kind: "never" }
