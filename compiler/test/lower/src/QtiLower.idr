@@ -127,7 +127,11 @@ cases =
   , MkCase "fixtures/self-joined-test.desc" "golden/self-joined-test/" "web"
   , MkCase "fixtures/nested-antijoin-grouped.desc" "golden/nested-antijoin-grouped/" "checks"
   , MkCase "fixtures/current-counts.desc" "golden/current-counts/" "checks"
+<<<<<<< 0fa90faebf324ea70ea6a084f6f9dedadd894b37:compiler/test/lower/src/QtiLower.idr
   , MkCase "fixtures/fence-scope.desc" "golden/fence-scope/" "lam"
+=======
+  , MkCase "fixtures/let-fenced.desc" "golden/let-fenced/" "jobs"
+>>>>>>> 9f17a85ea03322119a2053ef6eb0823753b25715:compiler/lower/test/src/QtiLower.idr
   , MkCase "fixtures/load-sets.desc" "golden/load-sets/" "sets"
   , MkCase "fixtures/load-guarded.desc" "golden/load-guarded/" "guarded"
   , MkCase "fixtures/derived-query.desc" "golden/derived-query/" "shop"

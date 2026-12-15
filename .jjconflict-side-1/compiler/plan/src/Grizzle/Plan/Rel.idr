@@ -3283,7 +3283,11 @@ planPeeled :
   -> Either PlanRefusal (Shape {r} ip hd)
 planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit = case tested 0 bound of
   Left why => Left why
+<<<<<<< 0fa90faebf324ea70ea6a084f6f9dedadd894b37:.jjconflict-side-1/compiler/plan/src/Grizzle/Plan/Rel.idr
   Right (MkBase _ _ atoms sel0 lats proj, steps, next) =>
+=======
+  Right (MkBase _ atoms sel proj, steps, next) =>
+>>>>>>> 9f17a85ea03322119a2053ef6eb0823753b25715:compiler/plan/src/Grizzle/Plan/Rel.idr
     case markTests next (reverse ms) of
       Left why => Left why
       Right applied =>
@@ -3497,6 +3501,7 @@ prepareRegionIn inp base whole q =
                                (\i => mapLookup (seekVisits inp.sizes f) (atomAt f i)))
       EmptyRegion _ => Left RegionUnclosed
 
+<<<<<<< 0fa90faebf324ea70ea6a084f6f9dedadd894b37:.jjconflict-side-1/compiler/plan/src/Grizzle/Plan/Rel.idr
 <<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -3505,6 +3510,8 @@ prepareRegionIn inp base whole q =
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 =======
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+>>>>>>> 9f17a85ea03322119a2053ef6eb0823753b25715:compiler/plan/src/Grizzle/Plan/Rel.idr
 ||| How a union arm reads a let. Inlined: its bound a binding under its chain of tests (a match region of a bag, or a
 ||| semijoin, antijoin or mark over one) read by a body of that binding alone, planned as the binding's regions
 ||| (planTested). Fenced: any other let, its bound a statement of its own planned before the arm and read by the arm's
@@ -3539,6 +3546,7 @@ armInputs inp a = { lets := a.lets, regionBase := a.base, closed := a.sides } in
 armOrdered : OrderSpec {r} cenv h -> UnionArm {r} ip cenv h -> UnionArm {r} ip cenv h
 armOrdered spec (MkUnionArm ls b ss t) = MkUnionArm ls b ss (mkOrderLimit t spec)
 
+<<<<<<< 0fa90faebf324ea70ea6a084f6f9dedadd894b37:.jjconflict-side-1/compiler/plan/src/Grizzle/Plan/Rel.idr
 <<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
@@ -3546,11 +3554,14 @@ armOrdered spec (MkUnionArm ls b ss t) = MkUnionArm ls b ss (mkOrderLimit t spec
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 =======
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+>>>>>>> 9f17a85ea03322119a2053ef6eb0823753b25715:compiler/plan/src/Grizzle/Plan/Rel.idr
 prepareRegion : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (Shape {r} ip h, Nat)
 prepareRegion inp base q = prepareRegionIn inp base q q
 
 -- The statement's probes have region numbers; SQL aliases have occurrence numbers.
 -- Each arm consumes all its regions and reserves one plan name beyond its occurrences and fences.
+<<<<<<< 0fa90faebf324ea70ea6a084f6f9dedadd894b37:.jjconflict-side-1/compiler/plan/src/Grizzle/Plan/Rel.idr
 <<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -3559,15 +3570,23 @@ moreArms inp _ [] = Right ([], inp.firstFree)
 moreArms inp base ((q, sides) :: qs) = do
   (rg, next) <- prepareRegion ({ closed := sides } inp) base q
   (arms, free) <- moreArms ({ firstFree := freeAfter rg } inp) next qs
+=======
+moreArms : PlanInputs {r} ip -> List (UnionArm {r} ip cenv h) -> Either PlanRefusal (List (ArmInput {r} ip h), Bits32)
+moreArms inp [] = Right ([], inp.firstFree)
+moreArms inp (a :: as) = do
+  (rg, _) <- prepareRegion (armInputs inp a) a.base a.term
+  (arms, free) <- moreArms ({ firstFree := freeAfter rg } inp) as
+>>>>>>> 9f17a85ea03322119a2053ef6eb0823753b25715:compiler/plan/src/Grizzle/Plan/Rel.idr
   Right (forget (shapeArms rg) ++ arms, free)
 
-||| A union of rules: each arm planned as its own statement (beside its closed test sides, closedSides), the union
-||| ordered by the output labels its keys name and limited by `limit`.
-planUnion : PlanInputs {r} ip -> List1 (Rel {r} renv cenv h, List (Nat, LetBody {r} ip)) -> List (OrderKey (h :: cenv)) -> RowLimit r
+||| A union of rules: each arm planned as its own statement (under its fenced lets, beside its closed test sides: armOf),
+||| the union ordered by the output labels its keys name and limited by `limit`.
+planUnion : PlanInputs {r} ip -> List1 (UnionArm {r} ip cenv h) -> List (OrderKey (h :: cenv)) -> RowLimit r
          -> Either PlanRefusal (PlannedRel ip h)
-planUnion inp ((a, sides) ::: rest) keys limit = case headingOfRel a of
+planUnion inp (a ::: rest) keys limit = case headingOfRel a.term of
   MkHeadingOf hd => do
     order <- traverseE (unionOrder hd) keys
+<<<<<<< 0fa90faebf324ea70ea6a084f6f9dedadd894b37:.jjconflict-side-1/compiler/plan/src/Grizzle/Plan/Rel.idr
     (first, next) <- prepareRegion ({ closed := sides } inp) inp.regionBase a
     (others, free) <- moreArms ({ firstFree := freeAfter first } inp) next rest
 =======
@@ -3598,6 +3617,10 @@ planUnion inp (a ::: rest) keys limit = case headingOfRel a.term of
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 =======
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+    (first, _) <- prepareRegion (armInputs inp a) a.base a.term
+    (others, free) <- moreArms ({ firstFree := freeAfter first } inp) rest
+>>>>>>> 9f17a85ea03322119a2053ef6eb0823753b25715:compiler/plan/src/Grizzle/Plan/Rel.idr
     entry <- selectArms hd (case shapeArms first of { x ::: xs => x ::: (xs ++ others) }) order limit RuleSet
     Right (MkPlannedRel entry free)
 
@@ -3878,6 +3901,7 @@ mutual
   closedSides inp q@(DJoin DAnti _ _ AntiOut _) = map (\(sides, _, free) => (sides, free)) (chainSides inp inp.firstFree 0 q)
   closedSides inp _ = Right ([], inp.firstFree)
 
+<<<<<<< 0fa90faebf324ea70ea6a084f6f9dedadd894b37:.jjconflict-side-1/compiler/plan/src/Grizzle/Plan/Rel.idr
 <<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -3895,9 +3919,42 @@ mutual
   unionSides inp a b rest = case closedSides inp a of
     Left why => Left why
     Right (sa, f1) => case closedSides ({ firstFree := f1, regionBase := inp.regionBase + regionCount a } inp) b of
+=======
+  ||| A union arm whose regions start at `base`: each fenced let (letForm) its bound planned as its own statement before
+  ||| the arm (its regions from `base`), the arm then its body (its regions after the bound's); then its closed test sides
+  ||| (closedSides). Every call is on a subterm of the arm, the bound or the body.
+  armOf : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (UnionArm {r} ip cenv h, Bits32)
+  armOf inp base q@(Let bound body _) = case letForm bound body of
+    InlinedLet => armClosed inp base q
+    FencedLet => case planRel ({ regionBase := base } inp) bound of
+>>>>>>> 9f17a85ea03322119a2053ef6eb0823753b25715:compiler/plan/src/Grizzle/Plan/Rel.idr
       Left why => Left why
-      Right (sb, f2) => case armSides ({ firstFree := f2 } inp) (inp.regionBase + regionCount a + regionCount b) rest of
+      Right set => armOf (underLet ({ regionBase := base } inp) bound set) (base + regionCount bound) body
+  armOf inp base q = armClosed inp base q
+
+  -- An arm of no fenced let beside its closed test sides.
+  armClosed : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (UnionArm {r} ip cenv h, Bits32)
+  armClosed inp base q = case closedSides ({ regionBase := base } inp) q of
+    Left why => Left why
+    Right (sides, free) => Right (MkUnionArm inp.lets base sides q, free)
+
+  ||| Each of a union's later arms (armOf), its regions after the arms' before it (`base`).
+  armSides : PlanInputs {r} ip -> Nat -> List (Rel {r} renv cenv h) -> Either PlanRefusal (List (UnionArm {r} ip cenv h), Bits32)
+  armSides inp _ [] = Right ([], inp.firstFree)
+  armSides inp base (q :: qs) = case armOf inp base q of
+    Left why => Left why
+    Right (a, free) => map (\(more, free') => (a :: more, free')) (armSides ({ firstFree := free } inp) (base + regionCount q) qs)
+
+  ||| A union's arms (armOf), each's fenced lets and closed test sides planned before the arms, and the inputs after them.
+  unionSides : PlanInputs {r} ip -> Rel {r} renv cenv h -> Rel {r} renv cenv h -> List (Rel {r} renv cenv h)
+            -> Either PlanRefusal (PlanInputs {r} ip, List1 (UnionArm {r} ip cenv h))
+  unionSides inp a b rest = case armOf inp inp.regionBase a of
+    Left why => Left why
+    Right (aa, f1) => case armOf ({ firstFree := f1 } inp) (inp.regionBase + regionCount a) b of
+      Left why => Left why
+      Right (ab, f2) => case armSides ({ firstFree := f2 } inp) (inp.regionBase + regionCount a + regionCount b) rest of
         Left why => Left why
+<<<<<<< 0fa90faebf324ea70ea6a084f6f9dedadd894b37:.jjconflict-side-1/compiler/plan/src/Grizzle/Plan/Rel.idr
         Right (more, f3) => Right ({ firstFree := f3, closed := [] } inp, (a, sa) ::: (b, sb) :: more)
 =======
 =======
@@ -3945,6 +4002,9 @@ mutual
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 =======
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+        Right (more, f3) => Right ({ firstFree := f3, closed := [] } inp, aa ::: ab :: more)
+>>>>>>> 9f17a85ea03322119a2053ef6eb0823753b25715:compiler/plan/src/Grizzle/Plan/Rel.idr
 
   ||| A term planned as its regions, its closed test sides planned first, their numbers before the region's.
   closedThen : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
@@ -3968,6 +4028,7 @@ planRel inp (OrderLimit (FacetUnion a b rest _) (ExactOrder ob Unlimited) _) = d
 -- them under its own order and limit
 planRel inp (OrderLimit (FacetUnion a b rest _) spec@(ExactOrder ob (LimitTo e)) _) = do
   (inp', arms) <- unionSides inp a b rest
+<<<<<<< 0fa90faebf324ea70ea6a084f6f9dedadd894b37:.jjconflict-side-1/compiler/plan/src/Grizzle/Plan/Rel.idr
 <<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -3981,6 +4042,9 @@ planRel inp (OrderLimit (FacetUnion a b rest _) spec@(ExactOrder ob (LimitTo e))
 =======
   planUnion inp' (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e))
 >>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
+=======
+  planUnion inp' (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e))
+>>>>>>> 9f17a85ea03322119a2053ef6eb0823753b25715:compiler/plan/src/Grizzle/Plan/Rel.idr
 planRel inp q@(GroupBy hd input g _) = do
   items <- groupItems (attributes hd) g
   planGrouped inp hd q input items [] AllRows

@@ -36,6 +36,7 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	self-equality-kept pin-uncollapsed leavers-none-dropped)
 =======
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max
+<<<<<<< 0fa90faebf324ea70ea6a084f6f9dedadd894b37
 <<<<<<< 50b77f245b161fb2431ecd152085512371058c21
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
 	cross-bounds-fence fence-ungrounded-built)
@@ -75,6 +76,9 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 =======
 	self-equality-kept pin-uncollapsed leavers-none-dropped)
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
+=======
+	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned fenced-let-inlined)
+>>>>>>> 9f17a85ea03322119a2053ef6eb0823753b25715
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -488,6 +492,13 @@ mutate_fenced-let-inlined() {
 # internal error where it printed `JOIN LATERAL (... WHERE g_0.identifier = g_1.identifier ...)`.
 mutate_lateral-row-unread() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Project.idr" 's/^    col Z p = case indexList p cols of$/    col Z p = case the (Lookup (SqlExpr ar NotNull)) Missing of/' 'case the (Lookup (SqlExpr ar NotNull)) Missing of'
+}
+
+# A let that is no tested binding read by its body alone (a set around a tested binding: den's SweepsSpendAttempt arm,
+# den's goldens) read as one, so its region meets the let and refuses it (planShape's LetBindingPlanned). Its observer:
+# den-request (every den golden at SweepsSpendAttempt).
+mutate_fenced-let-inlined() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^letForm _ _ = FencedLet$/letForm _ _ = InlinedLet/' 'letForm _ _ = InlinedLet'
 }
 
 # --- Running -------------------------------------------------------------------------------------------------------
