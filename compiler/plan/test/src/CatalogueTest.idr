@@ -1146,7 +1146,7 @@ derivedTestChecks arm anti (MkPlannedReads rs _ _) = case filter (\r => r.name =
 -- Review); finishGroups antijoins SweepPending, two arms each holding an antijoin of its own (den's sweeps); claimTasks
 -- antijoins PausedKind, a list of values (PauseKinds) joined to Paused (Pausing under an antijoin of Resumption, den's
 -- pause guard); claimRoots antijoins PausedRoot, Root joined to a list of values (RootTargets) and Paused; claimNone
--- antijoins PausedNone over a list of no values. A list of values is read as its literal rows, never by its name. The
+-- antijoins PausedNone over a list of no values; spendNone antijoins the aggregate Spent by its group keys alone. A list of values is read as its literal rows, never by its name. The
 -- read freeRoots tests PausedRoot under an ordered limit: its one-row values list is detached into literals (Opt's
 -- ConstantRow), so Root and Pausing meet by no predicate inside the test and are crossed there. Every statement reads no
 -- derived relation's table, lays no statement fence, scans nothing, and seeks each relation it reads by the index named.
@@ -1161,7 +1161,8 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
             , ("claimRoots", ["Root__pkey", "Pausing__pkey", "Resumption__pkey"])
             , ("claimNone", [])
             , ("claimLit", ["Pausing__pkey", "Resumption__pkey"])
-            , ("claimByRoot", ["Root__pkey", "Pausing__pkey", "Resumption__pkey"]) ]
+            , ("claimByRoot", ["Root__pkey", "Pausing__pkey", "Resumption__pkey"])
+            , ("spendNone", ["Root__pkey", "AttemptEnd__how__root__task__idx", "Requeue__pkey"]) ]
   -- a test reading no row of its binding over several relations (PausedKind by a literal kind, PausedRoot by the root
   -- parameter): its closed inner side planned as its own statement, tested once as an InitPlan over its sublink fence,
   -- `NOT EXISTS (SELECT 1 FROM (<its statement> OFFSET 0) AS q_k)`, advised under q_k and its subquery NO_GATHER under
@@ -1172,7 +1173,13 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
                            else [w ++ " does not test its closed side over a sublink fence: " ++ show sts])
                           ++ (if isInfixOf "@exists_" sql then [] else [w ++ "'s sublink is not advised under its exists_<n>: " ++ show sts])
                         _ => [])
-               ["claimLit", "claimByRoot"]
+               ["claimLit", "claimByRoot", "spendNone"]
+  -- spendNone antijoins the aggregate Spent (a count of AttemptEnd ⋈ Requeue grouped by root and task) by its group
+  -- keys alone: a group is there exactly where a row of its body is, so the test reads the body, no aggregate
+  ++ (case filter (\(n, _) => isSuffixOf "spendNone" n) ws of
+        [(_, sts)] => let sql = concat sts in
+          if any (\a => isInfixOf a sql) ["count(", "GROUP BY"] then ["spendNone aggregates to test Spent's groups: " ++ show sts] else []
+        _ => [])
   ++ (case filter (\rg => rg.name == "freeRoots") rs of
         [rg] => checks "freeRoots" (rg.sql ++ rg.advice) ["Root__pkey", "Pausing__pkey", "Resumption__pkey"]
                   -- the crossed sides inside its NOT EXISTS: Root sought by the outer row's key, Pausing by the literal
@@ -1187,7 +1194,7 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
         _ => [])
   where
     derivedNames : List String
-    derivedNames = ["Reviewer", "SweepPending", "PauseKinds", "Paused", "PausedKind", "RootTargets", "PausedRoot", "NoKinds", "PausedNone"]
+    derivedNames = ["Reviewer", "SweepPending", "PauseKinds", "Paused", "PausedKind", "RootTargets", "PausedRoot", "NoKinds", "PausedNone", "Spent"]
     -- an occurrence read by a seek binding its index's key or a prefix of it (a range or a filter beside), never a walk
     -- of the whole index or a scan
     seekBound : String -> Bool
