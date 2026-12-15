@@ -1198,6 +1198,7 @@ ownerMeetsChecks (MkPlannedReads rs _ _) =
     read : String -> Bool -> Nat -> List String
     read suffix anti arms = case filter (\rg => isSuffixOf suffix rg.name) rs of
       [rg] =>
+<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/test/plan/src/CatalogueTest.idr
 <<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/test/plan/src/CatalogueTest.idr
         let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM unnest($1) AS "
             inner = between " JOIN \"FilterStored\".\"DocumentOwner\" AS " ") AND " rg.sql in
@@ -1205,13 +1206,21 @@ ownerMeetsChecks (MkPlannedReads rs _ _) =
         let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM \"FilterStored\".\"DocumentOwner\" AS "
             inner = between " JOIN unnest($1, $2, $3) AS " ") AND " rg.sql in
 >>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/test/src/CatalogueTest.idr
+=======
+        let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM \"FilterStored\".\"DocumentOwner\" AS "
+            inner = between " JOIN unnest($1) AS " ") AND " rg.sql in
+>>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/test/src/CatalogueTest.idr
         (if length rg.plan == arms then [] else [suffix ++ ": is " ++ show (length rg.plan) ++ " problems, not " ++ show arms])
         ++ (if arms == 1 || isInfixOf " UNION ALL " rg.sql then [] else [suffix ++ ": its arms are not one UNION ALL: " ++ rg.sql])
         ++ (case filter (\p => any (\s => s.relation == "DocumentOwner") p.scans) rg.plan of
               [p] => probed suffix p ++ (if p.fences == 0 then [] else [suffix ++ ": fences its region"])
               ps => [suffix ++ ": " ++ show (length ps) ++ " arms join the inner side, not one"])
         -- one EXISTS over the join of DocumentOwner and the clauses, DocumentOwner first, nothing nested in it
+<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/test/plan/src/CatalogueTest.idr
         ++ (if isInfixOf test rg.sql && isInfixOf " JOIN unnest($1, $2, $3) AS " rg.sql then []
+=======
+        ++ (if isInfixOf test rg.sql && isInfixOf " JOIN unnest($1) AS " rg.sql then []
+>>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/test/src/CatalogueTest.idr
             else [suffix ++ ": its inner side is not one " ++ test ++ "... JOIN unnest(clauses): " ++ rg.sql])
         ++ (if isInfixOf "EXISTS" inner then [suffix ++ ": an EXISTS stands inside its inner side: " ++ rg.sql] else [])
         -- the hoisted test: an EXISTS over the clauses alone in each arm, each a sublink its advice names
@@ -1656,6 +1665,7 @@ currentCountsChecks (MkPlannedReads rs names _) =
       , "JOIN_ORDER(g__6@q__16 (g__7@q__16 g__8@q__16) (g__9@q__16 g__10@q__16))"
       , "NO_GATHER(q__15@exists_1)", "NO_GATHER(q__16@exists_2)" ]
   ++ keyedAt "currentPassCounts" "q__18" ["q__15", "q__18"] ["g__4@q__15"]
+<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/test/plan/src/CatalogueTest.idr
 <<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/test/plan/src/CatalogueTest.idr
 =======
 currentCountsChecks (MkPlannedReads rs _ _) =
@@ -1674,6 +1684,9 @@ currentCountsChecks (MkPlannedReads rs _ _) =
 =======
   ++ oneFanOut "currentPassCounts" ["q__15"]
 >>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/test/src/CatalogueTest.idr
+=======
+  ++ oneFanOut "currentPassCounts" ["q__15"]
+>>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/test/src/CatalogueTest.idr
   ++ one "currentRefusedCounts" ["q__16", "q__17", "q__18"]
       [ "JOIN_ORDER(g__0@q__20 g__1@q__20 (g__14@q__20 g__15@q__20))", "SEQ_SCAN(g__0@q__20)"
       , "INDEX_SCAN(g__1@q__20 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
@@ -1682,6 +1695,7 @@ currentCountsChecks (MkPlannedReads rs _ _) =
 <<<<<<< d3f89ad30aff38f96cc41623653597e894062233
       , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
   ++ keyedAt "currentRefusedCounts" "q__20" ["q__16", "q__18"] ["g__4@q__16", "g__12@q__18"]
+<<<<<<< fee90042a1f760d94c87875ecb53dd7eeefb176c:compiler/test/plan/src/CatalogueTest.idr
 <<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/test/plan/src/CatalogueTest.idr
 =======
       , "JOIN_ORDER(g__3@q__16 (g__4@q__16 (g__2@q__16 g__5@q__16)))"
@@ -1696,6 +1710,9 @@ currentCountsChecks (MkPlannedReads rs _ _) =
 =======
   ++ oneFanOut "currentRefusedCounts" ["q__16", "q__18"]
 >>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/test/src/CatalogueTest.idr
+=======
+  ++ oneFanOut "currentRefusedCounts" ["q__16", "q__18"]
+>>>>>>> 39537a60ac6105da676b040af6b0e50452bedbc8:compiler/plan/test/src/CatalogueTest.idr
   where
     -- the work law at `tested`: every term of each tested fence's work (Plan.Node.Work) counts in at most one size, so
     -- the rows its scans visit for one outer row grow with one fan-out, never with one nested in another
