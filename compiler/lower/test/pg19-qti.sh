@@ -1780,3 +1780,22 @@ if required "$g/shop.ddl.sql"; then
 	echo "$plan"
 	echo "pg19-qti: nextPlace's existence probe of AssignmentNumber is an index-only probe of its key index, no sequential scan"
 fi
+
+# A write whose materialized fence holds an antijoin (fixtures/fence-scope.desc, qti-pie's lam mirror3, lane R4-SCOPE):
+# the fence's select list names only the relations its FROM holds, never the antijoin's inner side its NOT EXISTS reads.
+# grizzle 9a61a3e6 printed `g__14."at"` in the CTE q__16's select list, g__14 bound only inside the NOT EXISTS, and the
+# call failed with 42P01 "missing FROM-clause entry for table g__14" (PostgreSQL parses a PL/pgSQL statement when it
+# first runs it, so DDL alone does not show it). itemAnswer, called as the learner, runs every statement it holds.
+g="$here/golden/fence-scope"
+if required "$g/lam.ddl.sql"; then
+	install fencescope "$g/lam.ddl.sql"
+	call=$(grep -E "PREPARE $(jq -er '.itemAnswer | if length == 1 then .[0] else error("not one statement") end' "$g/lam.programs.json")\(" "$g/lam.statements.sql")
+	cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$call")
+	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__lam_laws__learner_app"' -c 'SET ROLE "r__lam_laws__learner"' -c "SET plan_cache_mode = force_generic_plan"
+		-c "SET grizzle_r.claims = '{\"LamSession__sub\": \"u1\"}'")
+	if ! got=$(run "$d" "${as[@]}" -c "$call" -c "EXECUTE $cname('{}', '{}', 'p', 1)" 2>&1); then
+		printf 'pg19-qti: itemAnswer failed:\n%s\n' "$got" >&2
+		exit 1
+	fi
+	echo "pg19-qti: itemAnswer runs every statement it holds, its fences naming only the relations their FROM holds"
+fi

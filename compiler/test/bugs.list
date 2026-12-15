@@ -9,7 +9,7 @@ B04 designed ARITY-POSITION
 B05 designed SQL-TYPE
 B06 designed FALLBACK
 B07 designed MAYBE
-B08 designed SCOPE
+B08 designed SCOPE  # its planner instance typed: plan/test/src/ScopeControl.idr innerColumn (control outerColumn); SQL aliases at large are R5 SQL-SCOPE's
 B09 designed UNCOVERED-READ
 B10 typed PLAN-FREEDOM
 B11 typed UNSOUND-REWRITE
