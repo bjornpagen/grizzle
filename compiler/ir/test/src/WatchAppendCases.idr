@@ -24,7 +24,7 @@ src : SelectStmt 2
 src = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (EParam 0) DerivedLabel ::: [SelectExpr (EParam 1) DerivedLabel]) [] NoWhere [] NoHaving)) [] NoLimit NoOffset
 
 ||| The statements, by name, over the given author names (app, Tag, tag, item), and the advice case.
-build : UserName -> UserName -> UserName -> UserName -> (List (String, String), String)
+build : IdentName -> IdentName -> IdentName -> IdentName -> (List (String, String), String)
 build app tagRel tagCol itemCol =
   let table = spellIn (UserSchema app) (UserRelation tagRel)
       changes = spellIn (InternalsSchema app) (UserRelation tagRel)
@@ -83,8 +83,8 @@ build app tagRel tagCol itemCol =
       , printAdvice (snd (appendChanges namesOf routed insert advised)) )
 
 built : Either String (List (String, String), String)
-built = case (userName "app", userName "Tag", userName "tag", userName "item") of
-  (IsUserName app, IsUserName tagRel, IsUserName tagCol, IsUserName itemCol) => Right (build app tagRel tagCol itemCol)
+built = case (identName "app", identName "Tag", identName "tag", identName "item") of
+  (IsIdentName app, IsIdentName tagRel, IsIdentName tagCol, IsIdentName itemCol) => Right (build app tagRel tagCol itemCol)
   _ => Left "the test's names (app, Tag, tag, item) are authors' names"
 
 ||| The statements test/pg/watch/append runs, one `name<TAB>sql` line each.

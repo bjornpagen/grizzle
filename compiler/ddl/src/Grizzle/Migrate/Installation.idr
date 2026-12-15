@@ -76,7 +76,7 @@ export
 data ReadEdge = Matched Version Version PublishedRelation
 
 export
-withReadEdge : ReadEdge -> ((consumer, publisher : Version) -> (principal : UserName) -> (relation : QualName) -> (columns : List PublishedColumn)
+withReadEdge : ReadEdge -> ((consumer, publisher : Version) -> (principal : IdentName) -> (relation : QualName) -> (columns : List PublishedColumn)
                         -> (definition : Digest) -> a) -> a
 withReadEdge (Matched c p (Publish _ who d (MkPublishedRef q cs _))) f = f c p who q cs d
 
@@ -92,7 +92,7 @@ public export
 data InstallationError
   = RepeatedRoot RootName
   | NotAdjacent Version Version
-  | RepeatedPublication Version RootName UserName QualName
+  | RepeatedPublication Version RootName IdentName QualName
   | InvalidProjection Version QualName
   | LocalRead Version QualName
   | Unavailable Version ReadDependency
@@ -104,7 +104,7 @@ data InstallationError
 
 -- Membership in the map is membership of a current declaration of this owner. No historical index is consulted.
 Address : Type
-Address = (RootName, RootName, UserName, QualName)
+Address = (RootName, RootName, IdentName, QualName)
 
 record Offer (0 gs : List Generation) where
   constructor Offered
@@ -315,11 +315,11 @@ record Inventory where
 -- declaration or an installation also declared fresh cannot equal the index.
 export
 Roots : List RootName -> Candidate -> Type
-Roots expected c = map userNameText (sort expected) = map userNameText (mapKeys c.owners)
+Roots expected c = map identNameText (sort expected) = map identNameText (mapKeys c.owners)
 
 export
 checkRoots : (expected : List RootName) -> (c : Candidate) -> Dec (Roots expected c)
-checkRoots expected c = decEq (map userNameText (sort expected)) (map userNameText (mapKeys c.owners))
+checkRoots expected c = decEq (map identNameText (sort expected)) (map identNameText (mapKeys c.owners))
 
 ||| Both sides of this transition account for exactly the given inventory.
 export

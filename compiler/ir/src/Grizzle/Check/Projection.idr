@@ -86,7 +86,7 @@ definitionOf : PublishedRelation -> Digest
 definitionOf (Publish _ _ d _) = d
 
 public export
-publishedTo : PublishedRelation -> (RootName, UserName)
+publishedTo : PublishedRelation -> (RootName, IdentName)
 publishedTo (Publish r p _ _) = (r, p)
 
 export

@@ -114,7 +114,7 @@ record Spelling (0 r : Roster) where
   constraintIdent : ConstraintRef -> Outcome SqlIdent
   ||| A computed attribute's check of a given value, by its relation and attribute
   ||| (Ddl.ConstraintName.computedCheckIdent): the name a write raises 23514 under.
-  computedCheckIdent : QualName -> UserName -> Outcome SqlIdent
+  computedCheckIdent : QualName -> IdentName -> Outcome SqlIdent
   ||| Where each watched table's changes append (Watch.Tables.watchedOf, from the installation's checked watches): every
   ||| change statement the planner prints asks it (Plan.Dml.projectDml).
   watched : Watched
@@ -308,7 +308,7 @@ data Decision : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Robust
 public export
 record PlannedReadBack {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) (ar : Nat) where
   constructor MkPlannedReadBack
-  name : UserName
+  name : IdentName
   head : (Heading r)
   statement : SelectStmt ar
   advice : Advice
@@ -459,7 +459,7 @@ readPrinted rg = MkPrintedSelect rg.statement rg.advice rg.advised
 |||  FROM unnest($1, …) AS r(k1, …)) AS d ORDER BY d.id` (PostgreSQL evaluates a volatile select-list call after the sort),
 ||| `arrays` the reached keys' arrays among the function's statement parameters, one a key column `keys`.
 maintenanceLock : QualName -> List1 SqlIdent -> List1 (SqlExpr n NotNull) -> Lookup (SelectStmt n)
-maintenanceLock rel (k ::: ks) arrays = case textLit (rel.schema.schemaText ++ "." ++ rel.name) of
+maintenanceLock rel (k ::: ks) arrays = case textLit (rel.schema.schemaText ++ "." ++ rel.name.userNameText) of
     IsTextLit tag =>
       let r = aliasIdent (MkOccId 0)
           d = aliasIdent (MkOccId 1)
@@ -988,7 +988,7 @@ planReady names sp iv rd seeks =
     -- offered to the principal
     viewsOf : ReadProof v rd.ref -> Outcome (TotalMap QualName ImportTarget)
     viewsOf p =
-      let u = (readPrincipal p).declName.name in
+      let u = (readPrincipal p).declName.name.userNameText in
       mapOutcome mapFromList (gatherAll (\q => case lookupMap q iv.byRelation of
         Found b => case lookupMap u b.views of
           Found view => Done (q, MkImportTarget view b.plan)
@@ -1144,12 +1144,12 @@ record SpellOver (0 r : Roster) where
 
 -- A relation's computed attributes, each its term over the stored row (the catalogue's Computed role) and its spelling: none, the
 -- stored row its whole heading, or the stored row's heading and each.
-computedTerms : (cs : CheckedSchema) -> Decl (envOf cs) KRelation -> (th : (Heading (rosterOf (envOf cs)))) -> (sh ** List (UserName, AnyExpr {r = rosterOf (envOf cs)} [sh], (SpellOver (rosterOf (envOf cs)))))
+computedTerms : (cs : CheckedSchema) -> Decl (envOf cs) KRelation -> (th : (Heading (rosterOf (envOf cs)))) -> (sh ** List (IdentName, AnyExpr {r = rosterOf (envOf cs)} [sh], (SpellOver (rosterOf (envOf cs)))))
 computedTerms cs rg th = case concatMap computedOf (neToList (columns cs rg)) of
     [] => (th ** [])
     terms => (storedHeading (envOf cs) rg ** terms)
   where
-    computedOf : Column cs rg -> List (UserName, AnyExpr {r = rosterOf (envOf cs)} [storedHeading (envOf cs) rg], (SpellOver (rosterOf (envOf cs))))
+    computedOf : Column cs rg -> List (IdentName, AnyExpr {r = rosterOf (envOf cs)} [storedHeading (envOf cs) rg], (SpellOver (rosterOf (envOf cs))))
     computedOf c = case columnRole cs c of
       Computed rt => [(columnName cs c, MkAnyExpr (columnType cs c) rt.term, MkSpellOver (\cat, col => computedSqlOver cat col rt))]
       _ => []
@@ -1163,11 +1163,11 @@ record InsertRow {0 r : Roster} (ih : (Heading r)) (th : (Heading r)) where
   constructor MkInsertRow
   stored : (Heading r)
   written : Proj {r} [ih] (attributes stored)
-  computed : List (UserName, AnyExpr {r} [stored])
-  computedSql : List (UserName, (SpellOver r))
+  computed : List (IdentName, AnyExpr {r} [stored])
+  computedSql : List (IdentName, (SpellOver r))
   full : Proj {r} [ih] (attributes th)
   given : Proj {r} [ih] (attributes th)
-  differs : List (UserName, Expr {r} [ih] TyBool)
+  differs : List (IdentName, Expr {r} [ih] TyBool)
   ||| The attributes the caller gives (written from the input, or given and checked): what an identical replay repeats.
   callerGiven : List AttrName
 
@@ -1193,10 +1193,10 @@ mutual
 
 ||| Each accumulator of a relation that is a family's owner's (a sequence's count, a fold's end), at the identity of its
 ||| monoid: what an insert of the owner writes, the value over no member (Check.Catalogue.accumulatorAt).
-ownerStarts : (cs : CheckedSchema) -> {0 ctx : List (Heading (rosterOf (envOf cs)))} -> Decl (envOf cs) KRelation -> List (UserName, AnyExpr {r = rosterOf (envOf cs)} ctx)
+ownerStarts : (cs : CheckedSchema) -> {0 ctx : List (Heading (rosterOf (envOf cs)))} -> Decl (envOf cs) KRelation -> List (IdentName, AnyExpr {r = rosterOf (envOf cs)} ctx)
 ownerStarts cs rg = concatMap start (neToList (columns cs rg))
   where
-    start : Column cs rg -> List (UserName, AnyExpr {r = rosterOf (envOf cs)} ctx)
+    start : Column cs rg -> List (IdentName, AnyExpr {r = rosterOf (envOf cs)} ctx)
     start c = case columnRole cs c of
       Accumulated => case accumulatorAt cs c of
         Found (OwnerAccumulator v) => [(columnName cs c, MkAnyExpr (columnType cs c) (ELit (columnType cs c) (LitInteger v)))]
@@ -1216,7 +1216,7 @@ insertRow cs rg ih th asg through = case computedTerms cs rg th of
       Found written =>
         let sigma : Subst [sh] [ih]
             sigma = SubstRow written (SubstThin (Drop ThinId))
-            computedNamed : AttrName -> Lookup (UserName, AnyExpr {r = rosterOf (envOf cs)} [ih])
+            computedNamed : AttrName -> Lookup (IdentName, AnyExpr {r = rosterOf (envOf cs)} [ih])
             computedNamed n = mapLookup (\(a, MkAnyExpr t e, _) => (a, MkAnyExpr t (substExpr sigma e))) (findFirst (\(a, _, _) => isAuthored a n) terms)
             computedAt : AttrName -> Lookup (AnyExpr {r = rosterOf (envOf cs)} [ih])
             computedAt n = mapLookup snd (computedNamed n)
@@ -1254,16 +1254,16 @@ insertRow cs rg ih th asg through = case computedTerms cs rg th of
     -- The stamp of attribute `n`: its clock's stamp at the clock key the row's caller-written key columns hold.
     stampAt : List (AttrName, Given {r = rosterOf (envOf cs)} [ih]) -> AttrName -> StampFill -> Lookup (AnyExpr {r = rosterOf (envOf cs)} [ih])
     stampAt gs n (MkStampFill clk key) =
-      case (clockKeyOf clk, everyFound (\c => case userName c of
-                                   NotUserName _ _ => Missing
-                                   IsUserName u => case lookupAssoc (Authored u) gs of
+      case (clockKeyOf clk, everyFound (\c => case identName c of
+                                   NotIdentName _ => Missing
+                                   IsIdentName u => case lookupAssoc (Authored u) gs of
                                      Found (Written e) => Found e
                                      Found (CheckedGiven e) => Found e
                                      _ => Missing) (neToList key),
             find (\a => attributeName a == n) (attributes th)) of
         (Found k, Found es, Just a) => let (_ ** as) = argsOfAny es in Found (MkAnyExpr (attributeTy a) (EStamp k (attributeTy a) as))
         _ => Missing
-    differ : (AttrName -> Lookup (UserName, AnyExpr {r = rosterOf (envOf cs)} [ih])) -> (AttrName, AnyExpr {r = rosterOf (envOf cs)} [ih]) -> Lookup (UserName, Expr {r = rosterOf (envOf cs)} [ih] TyBool)
+    differ : (AttrName -> Lookup (IdentName, AnyExpr {r = rosterOf (envOf cs)} [ih])) -> (AttrName, AnyExpr {r = rosterOf (envOf cs)} [ih]) -> Lookup (IdentName, Expr {r = rosterOf (envOf cs)} [ih] TyBool)
     differ computedNamed (n, MkAnyExpr t e) = case computedNamed n of
       Found (u, c) => case applyFn (FnCompare CmpNe t) [MkAnyExpr t e, c] of
         Found ne => case asTyped TyBool ne of
@@ -1487,7 +1487,7 @@ data ConflictReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
 
 ||| A fold's step, as the advance aggregates it: one per new member (count), or a member column.
 public export
-data StepSpell = StepCounted | StepValued UserName
+data StepSpell = StepCounted | StepValued IdentName
 
 ||| An end of a family's owner, as the append advances it: its monoid, its identity (the value over no member, what an
 ||| owner's insert writes), its step, and its column on the owner. A sequence's count is one: the count fold of its
@@ -1498,15 +1498,15 @@ record EndSpell where
   monoid : MonoidDesc
   identity : Integer
   step : StepSpell
-  end : UserName
+  end : IdentName
 
 ||| What an append checks of its new members' positions: that they continue their owner's count (a sequence), or nothing
 ||| (a counted family's members have none).
 public export
-data PositionCheck = CheckPositions UserName | UnpositionedMembers
+data PositionCheck = CheckPositions IdentName | UnpositionedMembers
 
 -- The member column a check reads.
-checkedNames : PositionCheck -> List UserName
+checkedNames : PositionCheck -> List IdentName
 checkedNames (CheckPositions p) = [p]
 checkedNames UnpositionedMembers = []
 
@@ -1519,7 +1519,7 @@ record FamilyAppend where
   sequence : QualName
   member : QualName
   owner : QualName
-  group : List1 (UserName, UserName)
+  group : List1 (IdentName, IdentName)
   positions : PositionCheck
   ends : List1 EndSpell
 
@@ -1528,7 +1528,7 @@ stepSpellOf : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> FoldSt
 stepSpellOf _ StepOneEach = StepCounted
 stepSpellOf s (StepOf _ v) = StepValued (columnName s v)
 
-stepNamesOf : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> FoldStep s rg m -> List UserName
+stepNamesOf : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> FoldStep s rg m -> List IdentName
 stepNamesOf _ StepOneEach = []
 stepNamesOf s (StepOf _ v) = [columnName s v]
 
@@ -1565,7 +1565,7 @@ data InsertArity : (0 r : Roster) -> Type where
 
 ||| What an insert's input check holds: a computed attribute's given value is its computed one, or a tuple constraint.
 public export
-data InputRule = SuppliedComputed UserName | TupleRule ConstraintRef
+data InputRule = SuppliedComputed IdentName | TupleRule ConstraintRef
 
 record InputCheckReady {0 r : Roster} (0 s : CheckedSchema) where
   constructor MkInputCheckReady
@@ -1720,9 +1720,9 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         endOf : CheckedFold cs -> EndSpell
         endOf f = MkEndSpell f.monoid (identity f.admits)
                     (stepSpellOf cs f.step) (columnName cs f.end)
-        stepNames : CheckedFold cs -> List UserName
+        stepNames : CheckedFold cs -> List IdentName
         stepNames f = stepNamesOf cs f.step
-        positionOf : UserName -> Lookup Nat
+        positionOf : IdentName -> Lookup Nat
         positionOf n = indexWhere (\a => isAuthored n a.attributeName) (attributes c.targetHeading)
         made : Lookup (kh ** Rel {r = rosterOf (envOf cs)} [] [] kh) -> Outcome (ProbeTerm {r = rosterOf (envOf cs)} cs)
         made (Found (kh ** t)) = mapOutcome (MkProbeTerm kh) (writeTerm cs facts deps sc path at t)
@@ -1940,7 +1940,7 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
         counting f = case f.monoid of
           MonoidCount => True
           _ => False
-        inputAt : UserName -> Lookup Nat
+        inputAt : IdentName -> Lookup Nat
         inputAt n = indexWhere (\a => isAuthored n a.attributeName) (attributes c.inputHeading)
         removal : CheckedSequence cs -> Outcome (AppendReady {r = rosterOf (envOf cs)} cs)
         removal sq =
@@ -2263,9 +2263,9 @@ columnsEqual h pa pb j = case lookupColAt h j of
 data PairRow = ArrivalRow | ArmRow
 
 -- The pair row's column `j` of a row, by name: positional, so the two rows never collide.
-pairName : PairRow -> Nat -> UserNameCheck
-pairName ArrivalRow j = userName ("l" ++ show j)
-pairName ArmRow j = userName ("rel" ++ show j)
+pairName : PairRow -> Nat -> IdentNameCheck
+pairName ArrivalRow j = identName ("l" ++ show j)
+pairName ArmRow j = identName ("rel" ++ show j)
 
 -- The heading of a pair of rows, one of `ha` and one of `hb`: column j of the first as `l<j>`, of the second as `r<j>`
 -- (positional names, so the two never collide).
@@ -2279,18 +2279,18 @@ pairHeading ha hb =
   where
     named : PairRow -> (Nat, Attribute r) -> Lookup (Attribute r)
     named side (j, a) = case pairName side j of
-      IsUserName u => Found (MkAttribute (Authored u) (attributeTy a))
-      NotUserName _ _ => Missing
+      IsIdentName u => Found (MkAttribute (Authored u) (attributeTy a))
+      NotIdentName _ => Missing
 
 -- One side of a pair row (`l` or `r`) read as a row of `h`: each of its columns by position.
 sideOf : PairRow -> (h : Heading r) -> (hc : Heading r) -> Lookup (Proj {r} [hc] (attributes h))
 sideOf side h hc = projNamed (attributes h) (\u => case findIndex (\a => attributeName a == u) (attributes h) of
   Nothing => Missing
   Just j => case pairName side (finToNat j) of
-    IsUserName v => case lookupColNamed hc (Authored v) of
+    IsIdentName v => case lookupColNamed hc (Authored v) of
       ColFound t c => Found (MkAnyExpr t (ECol (MkRowIx 0 Refl) c))
       ColMissing => Missing
-    NotUserName _ _ => Missing)
+    NotIdentName _ => Missing)
 
 ||| One side of a key's pair probe, a term standing for rows of the derived relation's heading `h`: a term in the
 ||| planner's tested form over its own heading `wide`, and the row of `h` each of its rows stands for (`post`), among
@@ -2364,11 +2364,11 @@ pairProbe h key others sa sb = case graft sb.tested.atoms sa.tested.atoms of
       where
         column : PairRow -> (hx : Heading r) -> Proj {r} ctx (attributes hx) -> Lookup (AnyExpr ctx)
         column side hx px = firstFound (\j => case pairName side j of
-            IsUserName v => if Authored v == u then (case lookupColAt hx j of
+            IsIdentName v => if Authored v == u then (case lookupColAt hx j of
                                               ColFound t (MkColIx pos _ prf) => Found (MkAnyExpr t (projAt px pos prf))
                                               ColMissing => Missing)
                             else Missing
-            NotUserName _ _ => Missing) (positionsOf hx)
+            NotIdentName _ => Missing) (positionsOf hx)
     -- a test over a row of `w`, read over the pair row through the side it tested
     moved : (hc : Heading r) -> (w : Heading r) -> Proj {r} [hc] (attributes w) -> SideTest {r} w -> SideTest {r} hc
     moved hc w side t = MkSideTest t.anti t.th t.rel (map (substExpr (SubstKeep (SubstRow side (SubstThin (Drop ThinId))))) t.conj) t.rows
@@ -3369,7 +3369,7 @@ splitChanges deps cs facts w split changes = go 0 changes
 ||| the term that runs.
 record ReadBackReady {0 r : Roster} (0 s : CheckedSchema) where
   constructor MkReadBackReady
-  name : UserName
+  name : IdentName
   sizes : SizeEnv
   head : (Heading r)
   term : Rel {r} [] [] head
@@ -4053,9 +4053,9 @@ planMaintenances names sp sz fns (m :: ms) ss =
    (k :: ks) => case maintenanceLock m.relation (k ::: ks) arrays of
     Missing => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation m.relation)))
     Found lock =>
-     let text = "maintain " ++ m.relation.schema.schemaText ++ "." ++ m.relation.name ++ "\n" ++ printSql (StmtSelect lock) ++ "\n"
+     let text = "maintain " ++ m.relation.schema.schemaText ++ "." ++ m.relation.name.userNameText ++ "\n" ++ printSql (StmtSelect lock) ++ "\n"
                 ++ concatMap (\(kn, st) => kernelText kn ++ "\n" ++ printAdvice st.advice ++ "\n" ++ printBody st.sql ++ "\n") sts
-                ++ concatMap (\(q, st) => "cascade " ++ q.schema.schemaText ++ "." ++ q.name ++ "\n" ++ printAdvice st.advice ++ "\n" ++ printBody st.sql ++ "\n") cascades
+                ++ concatMap (\(q, st) => "cascade " ++ q.schema.schemaText ++ "." ++ q.name.userNameText ++ "\n" ++ printAdvice st.advice ++ "\n" ++ printBody st.sql ++ "\n") cascades
          name = Content WriteFn (contentOf WriteFn (bytesFromUtf8 text))
          planned = MkPlannedMaintenance m.relation m.keys params lock sts cascades name m.stored m.hooks captured in
      mapOutcome (\(ps, left) => (planned :: ps, left)) (planMaintenances names sp sz ((m.relation, name) :: fns) ms rest)

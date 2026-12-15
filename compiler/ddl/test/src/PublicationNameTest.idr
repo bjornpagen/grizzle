@@ -16,11 +16,13 @@ import System
 %default total
 
 item : QualName
-item = MkQualName (MkSchemaName "qti") "Item"
+item = MkQualName (MkSchemaName "qti") (userNameLit "Item")
 
 -- A published column: its name, its spelling and its type definition's pin.
-col : (n : String) -> {auto 0 named : isUserName n = True} -> TypeSpelling -> String -> PublishedColumn
-col n t pin = MkPublishedColumn (Authored (userNameLit n)) t (sha256Utf8 pin)
+col : (n : String) -> {auto 0 named : IsIdent (identName n)} -> TypeSpelling -> String -> PublishedColumn
+col n t pin with (identName n)
+  col n t pin | IsIdentName i = MkPublishedColumn (Authored i) t (sha256Utf8 pin)
+  col n t pin | NotIdentName _ = void named
 
 -- The relation the publisher offers, and the projections a reader may request of it.
 offered : List PublishedColumn
@@ -38,7 +40,7 @@ record Shape where
   constructor MkShape
   publisher  : RootName
   consumer   : RootName
-  principal  : UserName
+  principal  : IdentName
   definition : String
   heading    : List PublishedColumn
   offers     : List PublishedColumn
@@ -56,7 +58,7 @@ nameOf from contract others s =
     Right c => map publicationName (readDependencies c)
     Left _ => []
 
-checks : RootName -> RootName -> RootName -> UserName -> UserName -> List (String, Bool)
+checks : RootName -> RootName -> RootName -> IdentName -> IdentName -> List (String, Bool)
 checks q a m read audit =
   let base = MkShape q a read "visible" offered offered (neSingleton (neSingleton 0))
       first = nameOf (Initial q) "export" [] base
@@ -80,8 +82,8 @@ checks q a m read audit =
 
 export
 checkPublicationNames : IO ()
-checkPublicationNames = case (userName "qti", userName "analytics", userName "metis", userName "read", userName "audit") of
-  (IsUserName q, IsUserName a, IsUserName m, IsUserName r, IsUserName au) =>
+checkPublicationNames = case (identName "qti", identName "analytics", identName "metis", identName "read", identName "audit") of
+  (IsIdentName q, IsIdentName a, IsIdentName m, IsIdentName r, IsIdentName au) =>
     let all = checks q a m r au in
     case filter (not . snd) all of
       [] => putStrLn ("grizzle-ddl: a publication's name is its projection (" ++ show (length all) ++ " checks)")

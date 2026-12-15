@@ -254,8 +254,8 @@ notYet : RefusalAt -> Unimplemented -> Refusal
 notYet at construct = MkRefusal at (NotImplemented construct)
 
 -- A stored relation's name, as the author's refusals spell it.
-relationOf : QualCatalog -> QualName
-relationOf q = MkQualName (MkSchemaName (catalogText q.schema)) (catalogText q.name)
+relationOf : QualCatalog -> Lookup QualName
+relationOf q = mapLookup (MkQualName (MkSchemaName (catalogText q.schema))) (textUserName (catalogText q.name))
 
 sameRelation : QualName -> QualName -> Bool
 sameRelation a b = (a.schema == b.schema) && a.name == b.name
@@ -270,13 +270,16 @@ dropsWhole q d = case d.name of
 -- object of another kind) without its relation named whole.
 dropRefusals : List DropEntry -> StoredObject -> List Refusal
 dropRefusals ds (MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _) =
-  if any (dropsWhole (relationOf q)) ds then [] else [MkRefusal (InDescription []) (DropNotAuthorized (MkTarget (RelTarget (relationOf q))))]
+  -- an author's table is named by an author's name; no other is an author's relation to authorize
+  case relationOf q of
+    Found r => if any (dropsWhole r) ds then [] else [MkRefusal (InDescription []) (DropNotAuthorized (MkTarget (RelTarget r)))]
+    Missing => []
 dropRefusals _ _ = []
 
 -- Whether some dropped table is the relation a drop entry names.
 usedBy : List StoredObject -> DropEntry -> Bool
 usedBy dropped d = any (\o => case o of
-                                MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _ => dropsWhole (relationOf q) d
+                                MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _ => lookupElim False (\r => dropsWhole r d) (relationOf q)
                                 _ => False) dropped
 
 -- The authorization's entries the plan never uses, and the renames it does not apply yet.

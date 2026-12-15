@@ -134,7 +134,7 @@ checkDerived keys rels rel r at heading body gates =
                                       then [refuseAt (at ++ [AtKey "heading", AtIndex j]) (DuplicateAttribute rel h)] else [])
                 (numbered 0 hs)
       named = concatMap (\(j, k) =>
-                (if elem k hs then [] else [refuseAt (keyPath ++ [AtIndex j]) (UnknownAttribute rel k NoNearest)])
+                (if elem k hs then [] else [refuseAt (keyPath ++ [AtIndex j]) (UnknownAttribute (OfDecl rel) k NoNearest)])
                 ++ (if elem k (take j ks) then [refuseAt (keyPath ++ [AtIndex j]) (KeyRepeatsAttribute rel k)] else []))
                 (numbered 0 ks)
       shape = if oneSet body then []

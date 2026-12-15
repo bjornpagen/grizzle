@@ -23,6 +23,12 @@ import Grizzle.Analysis.LockId
 import Grizzle.Json
 import Grizzle.Name
 
+-- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
+testName : String -> UserName
+testName s = case textUserName s of
+  Found u => u
+  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
+
 %default total
 
 -- Catalogue builders --------------------------------------------------------------------------------------
@@ -31,13 +37,13 @@ sch : SchemaName
 sch = MkSchemaName "t"
 
 rel : String -> RelRef
-rel n = MkRelRef (MkQualName sch n)
+rel n = MkRelRef (MkQualName sch (testName n))
 
 con : String -> ConstraintRef
-con c = ConstraintDecl (MkQualName sch c)
+con c = ConstraintDecl (MkQualName sch (testName c))
 
 grp : String -> QualName
-grp n = MkQualName sch n
+grp n = MkQualName sch (testName n)
 
 acc : String -> AccessOp -> Access
 acc r op = MkAccess (rel r) op [] ProgramAccess
@@ -63,10 +69,10 @@ stmt : Access -> List Access -> Statement
 stmt a as = MkStatement (MkNonEmpty a as)
 
 writer : String -> Statement -> List Statement -> ProgramFacts
-writer n s ss = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch n)) (WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty s ss)) []) [])
+writer n s ss = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch (testName n))) (WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty s ss)) []) [])
 
 reader : String -> ReadAccess -> List ReadAccess -> ProgramFacts
-reader n r rs = MkProgramFacts (MkDeclPath DeclQuery (MkQualName sch n)) (SnapshotRead (MkNonEmpty r rs))
+reader n r rs = MkProgramFacts (MkDeclPath DeclQuery (MkQualName sch (testName n))) (SnapshotRead (MkNonEmpty r rs))
 
 ||| The attributes of these names (each an author's name; a text that is none names every attribute).
 named : List String -> Attrs
@@ -74,9 +80,9 @@ named = go []
   where
     go : List AttrName -> List String -> Attrs
     go acc [] = attrs acc
-    go acc (s :: rest) = case userName s of
-      IsUserName u => go (Authored u :: acc) rest
-      NotUserName _ _ => allAttrs
+    go acc (s :: rest) = case identName s of
+      IsIdentName u => go (Authored u :: acc) rest
+      NotIdentName _ => allAttrs
 
 ||| The attributes `c<n>` of a test relation: its columns by name, their number standing for their place.
 cols : List Nat -> Attrs
@@ -97,13 +103,13 @@ record Outcome where
   detail : String
 
 groupName : GroupId -> String
-groupName (Declared q) = q.name
-groupName (ConstraintKey c) = (constraintPath c).declName.name
-groupName (GrainOf q _) = q.name ++ "/grain"
+groupName (Declared q) = q.name.userNameText
+groupName (ConstraintKey c) = (constraintPath c).declName.name.userNameText
+groupName (GrainOf q _) = q.name.userNameText ++ "/grain"
 
 showTarget : LockTarget -> String
 showTarget (GroupAt g k) = "group " ++ groupName g ++ "[" ++ show (length (neToList k.keyTys)) ++ "]"
-showTarget (RelationLock r) = "relation " ++ r.relName.name
+showTarget (RelationLock r) = "relation " ++ r.relName.name.userNameText
 
 showMode : LockMode -> String
 showMode SharedLock = "shared"
@@ -507,7 +513,7 @@ expectAcross name old new together = case (planLocks old, planLocks new) of
 ||| The constraint's key lock is taken right after that read (the lock point), still one lock per fact value.
 factIdentityFromRead : Catalogue
 factIdentityFromRead = MkCatalogue
-  [ MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch "addLearnerFact"))
+  [ MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch (userNameLit "addLearnerFact")))
       (WriteBody (MkNonEmpty (MkStratumBody [MkSplitRead (FeedsChange 0) (MkNonEmpty (MkReadAccess (rel "incoming") (KeyRead fact)) [])]
         (MkNonEmpty (stmt (fromRead (acc "learnerFact" (Ins OneRow KeySlotOnly))) []) [])) [])
           [stmt (checkRead "factIdentity" ViolationRead (fromRead (acc "tailPlacement" (PredSel fact noAttrs)))) []])
@@ -525,7 +531,7 @@ factIdentityFromRead = MkCatalogue
 ||| The read-keyed writer's split read is Change 0 and its lock point is one statement in.
 splitReadsCase : List Outcome
 splitReadsCase = case planLocks factIdentityFromRead of
-  Done rp => case programIx rp (MkDeclPath DeclUpdateProgram (MkQualName sch "addLearnerFact")) of
+  Done rp => case programIx rp (MkDeclPath DeclUpdateProgram (MkQualName sch (userNameLit "addLearnerFact"))) of
     Found ix => [ MkOutcome "split reads: named Changes and lock point" (andB (splitReadsOf rp ix == [FeedsChange 0]) (lockPointOf rp ix == 1))
                     (show (splitReadsOf rp ix) ++ " at " ++ show (lockPointOf rp ix)) ]
     Missing => [MkOutcome "split reads: named Changes and lock point" False "no program"]
@@ -712,7 +718,7 @@ pick : Bits64 -> Nat -> Nat
 pick s n = if n == 0 then 0 else cast ((shiftR s 33) `mod` cast n)
 
 benchRel : Nat -> RelRef
-benchRel i = MkRelRef (MkQualName bsch ("r" ++ show i))
+benchRel i = MkRelRef (MkQualName bsch (testName ("r" ++ show i)))
 
 accessOf : Bits64 -> Nat -> Access
 accessOf s rels =
@@ -726,7 +732,7 @@ accessOf s rels =
              3 => KeyUpd OneRow NonKeyColumns a1 a1
              4 => KeyDel OneRow
              _ => PredSel a1 a1
-      grp = MkGroupBinding (Declared (MkQualName bsch ("g" ++ show (modNatNZ r 10 SIsNonZero)))) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "org" :& KNil))
+      grp = MkGroupBinding (Declared (MkQualName bsch (testName ("g" ++ show (modNatNZ r 10 SIsNonZero))))) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "org" :& KNil))
    in MkAccess (benchRel r) op (if modNatNZ r 3 SIsNonZero == 0 then [] else [grp]) ProgramAccess
 
 accesses : Nat -> Bits64 -> Nat -> (Bits64, List Access)
@@ -740,11 +746,11 @@ writerOf i s rels n =
       body = case stmts of
                [] => WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty (MkStatement (MkNonEmpty (accessOf s rels) [])) [])) []) []
                (x :: xs) => WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty x xs)) []) []
-   in (s1, MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName bsch ("w" ++ show i))) body)
+   in (s1, MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName bsch (testName ("w" ++ show i)))) body)
 
 readerOf : Nat -> Bits64 -> Nat -> ProgramFacts
 readerOf i s rels =
-  MkProgramFacts (MkDeclPath DeclQuery (MkQualName bsch ("q" ++ show i)))
+  MkProgramFacts (MkDeclPath DeclQuery (MkQualName bsch (testName ("q" ++ show i))))
     (SnapshotRead (MkNonEmpty (MkReadAccess (benchRel (pick s rels)) (PredRead (cols [0]) (cols [1])))
                               [MkReadAccess (benchRel (pick (lcg s) rels)) (KeyRead (cols [1]))]))
 

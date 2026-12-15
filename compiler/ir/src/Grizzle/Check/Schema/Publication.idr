@@ -98,8 +98,8 @@ publicationDigest resolve count publisher q source heading keys =
   where
     body : Json
     body = JObject
-      [ ("publisher", JString (userNameText publisher))
-      , ("publication", JObject [("schema", JString q.schema.schemaText), ("name", JString q.name)])
+      [ ("publisher", JString (identNameText publisher))
+      , ("publication", JObject [("schema", JString q.schema.schemaText), ("name", JString q.name.userNameText)])
       , ("source", relationJson source)
       , ("heading", JArray (map encodeAttribute heading))
       , ("keys", JArray (map (\k => JArray (map (JInt . natToInteger) k)) keys)) ]

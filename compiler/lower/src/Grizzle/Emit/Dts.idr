@@ -30,9 +30,9 @@ import Data.Vect
 ||| text only (the domain CHECK's `~`); a pattern over another base is the caller's ICE.
 refinementAlias : (DomainRef, Wire) -> Outcome TsDecl
 refinementAlias (d, base) = case (pattern d, textBase base) of
-  (Pattern src, True)  => Done (DTypeAlias (tsIdent d.decl.name) (TRun TyPattern [TLitString src]))
+  (Pattern src, True)  => Done (DTypeAlias (tsIdent d.decl.name.userNameText) (TRun TyPattern [TLitString src]))
   (Pattern _,   False) => Internal (MkIce InEmitDts (Mistyping (PatternNotText WholeInstallation)))
-  (NoPattern,   _)     => Done (DTypeAlias (tsIdent d.decl.name) (wireType base))
+  (NoPattern,   _)     => Done (DTypeAlias (tsIdent d.decl.name.userNameText) (wireType base))
   where
     textBase : Wire -> Bool
     textBase (Text _)     = True
@@ -67,7 +67,7 @@ claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))
     claimField (m, c) = MkTsField m (wireType (scalarWire (wire c)))
     -- a product's claims one record; a sum's the tagged union of its arms, each `{ tag, ...common, ...its own }`, so a
     -- claim of one arm is read only once the arm is narrowed, and no member is maybe
-    claimsInterface : (String, RoleSpec) -> TsDecl
+    claimsInterface : (UserName, RoleSpec) -> TsDecl
     claimsInterface (name, r) = case claims r of
       ProductRole cs => namedRecord (claimsTypeName l name) (map claimField (mapToList cs))
       SumRole cs as => DTypeAlias (claimsTypeName l name)

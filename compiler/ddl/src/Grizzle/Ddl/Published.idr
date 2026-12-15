@@ -41,18 +41,18 @@ data NameSource : Type where
   AttributeOf : QualName -> PublishedColumn -> NameSource
 
 -- The name rule's verdict on a name read under relation `q`: an author's name, or an internal error.
-verdict : QualName -> UserNameCheck -> Outcome UserName
-verdict _ (IsUserName u) = Done u
-verdict q (NotUserName _ _) = Internal (MkIce InDdlPublished (Unadmitted (AdmittedName (SubjectRelation q))))
+verdict : QualName -> IdentNameCheck -> Outcome IdentName
+verdict _ (IsIdentName u) = Done u
+verdict q (NotIdentName _) = Internal (MkIce InDdlPublished (Unadmitted (AdmittedName (SubjectRelation q))))
 
 -- A name the checker admitted as an author's; one that is none reaching DDL is an internal error.
-admitted : NameSource -> Outcome UserName
-admitted (LayerOf q) = verdict q (userName q.schema.schemaText)
-admitted (NameOf q) = verdict q (userName q.name)
-admitted (AttributeOf q a) = verdict q (userName (attrNameText a.columnName))
+admitted : NameSource -> Outcome IdentName
+admitted (LayerOf q) = verdict q (identName q.schema.schemaText)
+admitted (NameOf q) = verdict q (identName q.name.userNameText)
+admitted (AttributeOf q a) = verdict q (identName (attrNameText a.columnName))
 
 -- A view reading `columns` of `source`, aliased `g`, as themselves, each by its own name.
-projecting : SqlIdent -> QualIdent -> NonEmpty UserName -> SelectStmt 0
+projecting : SqlIdent -> QualIdent -> NonEmpty IdentName -> SelectStmt 0
 projecting g source columns =
   let item = \c => SelectExpr (ECol g (spell (UserColumn c))) (Labelled (spell (UserColumn c)))
       MkNonEmpty c cs = columns in
@@ -61,7 +61,7 @@ projecting g source columns =
 
 -- SELECT on each of a relation's columns, and USAGE on its schema, to one role. A role reading several relations of
 -- one schema is given its USAGE once (`onceEach`).
-reading : QualIdent -> NonEmpty UserName -> RoleRef k -> List (GrantObj k)
+reading : QualIdent -> NonEmpty IdentName -> RoleRef k -> List (GrantObj k)
 reading q columns r =
   GrantUsage q.schema r :: map (\c => GrantSelect q (spell (UserColumn c)) r) (neToList columns)
 

@@ -316,9 +316,9 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
           d@(Done (WritesFolder _ _)) => isInfixOf "CREATE TABLE \"TimebackStored\".\"MediaFile\"" (allText d)
                                           && not (isInfixOf "CREATE SCHEMA \"TimebackStored\"" (allText d))
           _ => False)
-    , ("losing MediaFile with no --drop is refused (DropNotAuthorized)", refusedWith (codeText (refusalCodeNumber (DropNotAuthorized (MkTarget (RelTarget (MkQualName (MkSchemaName "") "")))))) lose)
+    , ("losing MediaFile with no --drop is refused (DropNotAuthorized)", refusedWith (codeText (refusalCodeNumber (DropNotAuthorized (MkTarget (RelTarget (MkQualName (MkSchemaName "S") (userNameLit "x"))))))) lose)
     , ("losing MediaFile with its --drop drops it", isDrafted lost && isInfixOf "DROP TABLE \"TimebackStored\".\"MediaFile\"" (allText lost))
-    , ("a --drop the plan never uses is refused", refusedWith (codeText (refusalCodeNumber (DropUnused (MkTarget (RelTarget (MkQualName (MkSchemaName "") "")))))) unused)
+    , ("a --drop the plan never uses is refused", refusedWith (codeText (refusalCodeNumber (DropUnused (MkTarget (RelTarget (MkQualName (MkSchemaName "S") (userNameLit "x"))))))) unused)
     , ("a slice without either relation still drafts", isDrafted (draftOf pg Fresh neither noAuthorization))
     , ("growing MediaFile while dropping ModulePath creates first and drops last",
         case (onlyMedia, authOf ["TimebackStored.ModulePath"]) of
@@ -418,10 +418,10 @@ installText t =
 -- slice, then one dropping it while ModulePath stays (index-drop, migrate/pg19.sh).
 pathIndex : DbObject NoLocks
 pathIndex =
-  let layer = userNameLit "TimebackStored"
-      rel = userNameLit "ModulePath" in
+  let layer = identLit (userNameLit "TimebackStored")
+      rel = identLit (userNameLit "ModulePath") in
   DbIndex (MkIndexObj (spell (ChangeTableKey layer rel)) (spellIn (UserSchema layer) (UserRelation rel))
-    (BtreeIndex NonUniqueIndex (MkNonEmpty (KeyColumn (spell (UserColumn (userNameLit "path"))) DefaultOpClass SortAsc) []) [] Refl) AllRows)
+    (BtreeIndex NonUniqueIndex (MkNonEmpty (KeyColumn (spell (UserColumn (identLit (userNameLit "path")))) DefaultOpClass SortAsc) []) [] Refl) AllRows)
 
 covering
 main : IO ()

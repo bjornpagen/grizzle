@@ -45,7 +45,7 @@ toList1 (MkNonEmpty x xs) = x ::: xs
 ||| the change writes it (Analysis.Catalogue.foundingOf). The founding insert, then the check refusing a key another
 ||| transaction founded.
 export
-foundingStmts : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> {ar : Nat} -> RootName -> Signature r -> (decl : QualName) -> (layer, group : UserName) -> (columns : NonEmpty SqlIdent)
+foundingStmts : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> {ar : Nat} -> RootName -> Signature r -> (decl : QualName) -> (layer, group : IdentName) -> (columns : NonEmpty SqlIdent)
              -> GroupKey -> Either Ice (List (PlStmt (installationEvidence rp) ar))
 foundingStmts root sig q l n columns key@(MkGroupKey (MkNonEmpty k0 ks) (t0 :& rest)) = do
   let ref = KeyedGroup (Declared q)

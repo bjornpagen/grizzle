@@ -97,13 +97,13 @@ derivedRefName (MkDerivedRef q _ _) = q
 
 ||| The builtins' attribute names (their headings', and the column names their FROM items print).
 public export
-atName, pieceName, restName, afterName, beforeName, tokenName : UserName
-atName = userNameLit "at"
-pieceName = userNameLit "piece"
-restName = userNameLit "rest"
-afterName = userNameLit "after"
-beforeName = userNameLit "before"
-tokenName = userNameLit "token"
+atName, pieceName, restName, afterName, beforeName, tokenName : IdentName
+atName = identLit (userNameLit "at")
+pieceName = identLit (userNameLit "piece")
+restName = identLit (userNameLit "rest")
+afterName = identLit (userNameLit "after")
+beforeName = identLit (userNameLit "before")
+tokenName = identLit (userNameLit "token")
 
 ||| r.rest's heading: the text past the prefix.
 public export

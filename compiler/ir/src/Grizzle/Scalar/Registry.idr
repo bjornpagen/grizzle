@@ -1098,7 +1098,7 @@ timeKey PlusMillis = "plusMillis"
 timeKey UtcHour = "utcHour"
 
 qualKey : QualName -> String
-qualKey (MkQualName (MkSchemaName s) n) = framed s ++ framed n
+qualKey (MkQualName (MkSchemaName s) n) = framed s ++ framed n.userNameText
 
 ||| The function's canonical key: its name and every type argument (each TypeSpelling's spellingText, length-framed, typmods
 ||| included). Injective.

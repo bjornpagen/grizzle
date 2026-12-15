@@ -54,7 +54,7 @@ faultsOf relation heading column = MkTermFaults unknown (ComputedNotRowLocal rel
     unknown : String -> RefusalKind
     unknown a = if elem a (map (attrNameText . attributeName) (attributes heading))
                   then ComputedNotRowLocal relation column (ReadsComputed a)
-                  else UnknownAttribute relation a NoNearest
+                  else UnknownAttribute (OfDecl relation) a NoNearest
 
 ||| The decision on an already-typed, row-local term (`at` its node): every precondition proved (else each refused,
 ||| PartialOperation where it names an operand's bound); every helper its SQL calls is installed (Scalar.Helpers'

@@ -86,10 +86,10 @@ import Grizzle.Analysis.Bounds
 
 %default total
 
-user : String -> Outcome UserName
-user s = case userName s of
-  IsUserName u => Done u
-  NotUserName _ _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName WholeInstallation)))
+user : String -> Outcome IdentName
+user s = case identName s of
+  IsIdentName u => Done u
+  NotIdentName _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName WholeInstallation)))
 
 -- A parameter as a placeholder variable: a scalar x__1, a relation parameter's one array x__4.
 placeholderParam : {0 a : Nat} -> (k : (ParamKind r)) -> Outcome (ParamSql a k)
@@ -141,8 +141,8 @@ scansOf rg (Scan rel k) = scanned (relAt rg rel).source (accessAt (relAt rg rel)
   where
     scanned : (source : RelSource {r} fv) -> Access {r} ip n source -> List ScanFacts
     scanned (TableRel _ q _) acc = case acc.scan of
-      IndexScan ts => [MkScanFacts q.name (map columnAt (neToList ts.index.indexCols)) (Found ts.shape) (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
-      WholeScan _ => [MkScanFacts q.name [] Missing (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
+      IndexScan ts => [MkScanFacts q.name.userNameText (map columnAt (neToList ts.index.indexCols)) (Found ts.shape) (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
+      WholeScan _ => [MkScanFacts q.name.userNameText [] Missing (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
     scanned _ acc = [MkScanFacts "" [] Missing (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
 
 problemFacts : ProblemPlan {r} ip h -> ProblemFacts
@@ -219,14 +219,14 @@ record IndexFacts where
   ident : QualIdent
 
 factsOf : (cs : CheckedSchema) -> List (Index cs, QualIdent) -> List IndexFacts
-factsOf cs = map (\(ix, n) => MkIndexFacts (declName (envOf cs) ix.indexRel).name (map columnAt (neToList ix.indexCols)) (isKeyIndex ix) (not (isNil (descendingOf ix))) n)
+factsOf cs = map (\(ix, n) => MkIndexFacts (declName (envOf cs) ix.indexRel).name.userNameText (map columnAt (neToList ix.indexCols)) (isKeyIndex ix) (not (isNil (descendingOf ix))) n)
 
 -- An occurrence's facts as text: its owner and its probe (a seek names its index by the plan's name, in its shape).
 occurrenceText : List IndexFacts -> (Occurrence {r}) p -> String
 occurrenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++ show (length o.atScan)
   where
     owner : Owner -> String
-    owner (OwnRelation q _) = "own " ++ q.name
+    owner (OwnRelation q _) = "own " ++ q.name.userNameText
     owner (Imported v) = "imported " ++ identText v.name
     owner StatementRows = "rows"
     shape : SeekShape -> String
@@ -244,7 +244,7 @@ paramText : (StmtParam r) -> String
 paramText (ScalarArg n _) = n
 paramText (RowsField n a) = n ++ "." ++ attrNameText a.attributeName
 paramText (SplitColumn k a) = show k ++ "." ++ attrNameText a.attributeName
-paramText (AddedColumn q a) = "added." ++ q.name ++ "." ++ attrNameText a.attributeName
+paramText (AddedColumn q a) = "added." ++ q.name.userNameText ++ "." ++ attrNameText a.attributeName
 paramText (ParentField a) = "parent." ++ attrNameText a.attributeName
 paramText (PageArg PageRows) = "page.rows"
 paramText (PageArg (AnchorPart i _)) = "page.anchor." ++ show i
@@ -258,7 +258,7 @@ childrenFacts names (MkPlannedChild n _ _ _ ps printed occs _ _ kids :: more) =
   :: childrenFacts names more
 
 readsOf : List IndexFacts -> List (PlannedRead {r} v p) -> List Read
-readsOf names = map (\rg => MkRead (case readRef rg of MkProgramRef (MkDeclPath _ q) _ => q.name) (length (neToList (readProofs rg)))
+readsOf names = map (\rg => MkRead (case readRef rg of MkProgramRef (MkDeclPath _ q) _ => q.name.userNameText) (length (neToList (readProofs rg)))
                             (printSelect (readPrinted rg).statement) (map printItem (readPrinted rg).advice.items) (printAdvice (readPrinted rg).advice)
                             (map (occurrenceText names) (readOccurrences rg)) (map paramText (readParams rg)) (planFacts (readPlan rg))
                             (case readPage rg of
@@ -295,7 +295,7 @@ stmtText names (ChangeStmt _ access st checks) =
     computedText _ = ""
 stmtText _ (AppendRun _ st) = "append " ++ printBody st.sql
 stmtText _ (AppendCheck _ _ st) = "append check " ++ printBody st.sql
-stmtText _ (MaintainCall rel st) = "maintain " ++ rel.name ++ " " ++ printBody st.sql
+stmtText _ (MaintainCall rel st) = "maintain " ++ rel.name.userNameText ++ " " ++ printBody st.sql
 -- A commit-time probe as text: its violation, its SQL and its occurrences.
 probeText : List IndexFacts -> PlannedProbe {r} p ar -> String
 probeText names pr =
@@ -307,7 +307,7 @@ feedsText (FeedsChange n) = show n
 feedsText (FillsLet n) = "let " ++ show n
 
 writesOf : List IndexFacts -> List (PlannedWrite {r} v p c rp) -> List (String, List String)
-writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name,
+writesOf names = map (\w => (case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name.userNameText,
   map (\rg => "split " ++ feedsText rg.feeds ++ " " ++ printBody rg.stmt.sql ++ " advice " ++ printAdvice rg.stmt.advice
                ++ " occurrences " ++ show (map (occurrenceText names) rg.stmt.occurrences)) (writeSplitReads w)
   ++ map (stmtText names) (writeStatements w) ++ map (probeText names) (writeProbes w)
@@ -346,10 +346,10 @@ planned pg d =
   andThen (proveAccess cpl sp ls) $ \proofs =>
   andThen (renderOf (schemaOf ls)) $ \cat =>
   andThen (watchedOf ci cat.catTable) $ \watched =>
-  mapOutcome (\pc => MkPlannedReads (readsOf (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedReads pc)) (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc))) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
+  mapOutcome (\pc => MkPlannedReads (readsOf (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedReads pc)) (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc))) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (identNameText (schemaRoot (envOf (schemaOf ls))))) []))
 
 constraintName : DeclPath -> String
-constraintName (MkDeclPath _ q) = q.name
+constraintName (MkDeclPath _ q) = q.name.userNameText
 
 -- Each write's proved error channels: the constraint names its refusals may carry, every principal's.
 channelsOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List String)
@@ -387,12 +387,12 @@ releasesOf pg d =
   andThen (proveAccess cpl sp ls) $ \proofs =>
   andThen (renderOf (schemaOf ls)) $ \cat =>
   andThen (watchedOf ci cat.catTable) $ \watched =>
-  mapOutcome (\pc => map one (plannedDerivedReads pc)) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
+  mapOutcome (\pc => map one (plannedDerivedReads pc)) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (identNameText (schemaRoot (envOf (schemaOf ls))))) []))
   where
     one : PlannedDerivedRead {r} ForRelease v p -> String
     one d = let rel = derivedReadReleased d in
-      constraintName (releasedPrincipal rel) ++ " releases " ++ (releasedRelation rel).name ++ " reading "
-        ++ joinBy "; " (map (\(q, as) => q.name ++ "(" ++ joinBy ", " (map (attrNameText . attributeName) as) ++ ")") (derivedReadColumns d))
+      constraintName (releasedPrincipal rel) ++ " releases " ++ (releasedRelation rel).name.userNameText ++ " reading "
+        ++ joinBy "; " (map (\(q, as) => q.name.userNameText ++ "(" ++ joinBy ", " (map (attrNameText . attributeName) as) ++ ")") (derivedReadColumns d))
 
 -- The fixture's planned releases are exactly `expected`, in order.
 covering
@@ -772,27 +772,27 @@ lookupChecks : (0 pg : Pg19Assumed) -> SemanticDesc -> List String
 lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
   Done (cs ** _) =>
     let shop = MkSchemaName "Shop" in
-    (case relationNamed cs (MkQualName shop "Review") of
+    (case relationNamed cs (MkQualName shop (userNameLit "Review")) of
           Found rg => (case nativeFksOf cs rg of
             [_] => []
             _ => ["Review's one native foreign key is not found"])
           Missing => ["probe.desc declares no Review"])
-    ++ (case paramAt {r = EmptyRoster} [RowsField "rows" (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "absent") (ParamScalar TyInt4) of
+    ++ (case paramAt {r = EmptyRoster} [RowsField "rows" (MkAttribute (Authored (identLit (userNameLit "sku"))) TyInt4), ScalarArg "n" TyInt4] (ByName "absent") (ParamScalar TyInt4) of
           Internal _ => []
           Done e => ["an unbound scalar parameter spells " ++ printExpr e ++ ", not an internal error"]
           Refused _ => ["an unbound scalar parameter is refused, not an internal error"])
-    ++ (case paramAt {r = EmptyRoster} [RowsField "rows" (MkAttribute (Authored (userNameLit "sku")) TyInt4), ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyInt4) of
+    ++ (case paramAt {r = EmptyRoster} [RowsField "rows" (MkAttribute (Authored (identLit (userNameLit "sku"))) TyInt4), ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyInt4) of
           Done e => if printExpr e == "$2" then [] else ["the scalar parameter n spells " ++ printExpr e ++ ", not $2"]
           _ => ["the bound scalar parameter n is not spelled"])
     ++ (case paramAt {r = EmptyRoster} [ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyText) of
           Internal _ => []
           _ => ["a scalar parameter read at another type than its slot's is spelled, not an internal error"])
-    ++ (case relationNamed cs (MkQualName shop "Review") of
+    ++ (case relationNamed cs (MkQualName shop (userNameLit "Review")) of
           Found rg => (case paramAt [ScalarArg "n" TyInt4] (ByName "absent") (ParamRows (heading (envOf cs) rg)) of
               Internal _ => []
               Done es => ["an unbound relation parameter spells " ++ show (map printExpr (forget es)) ++ ", not an internal error"]
               Refused _ => ["an unbound relation parameter is refused, not an internal error"])
-            ++ (case paramAt [RowsField "rows" (MkAttribute (Authored (userNameLit "sku")) TyInt8)] (ByName "rows") (ParamRows (heading (envOf cs) rg)) of
+            ++ (case paramAt [RowsField "rows" (MkAttribute (Authored (identLit (userNameLit "sku"))) TyInt8)] (ByName "rows") (ParamRows (heading (envOf cs) rg)) of
               Internal _ => []
               _ => ["a relation parameter read at another heading than its fields' is spelled, not an internal error"])
             ++ (case paramAt (map (RowsField "rows") (heading (envOf cs) rg).attributes) (ByName "rows") (ParamRows (heading (envOf cs) rg)) of
@@ -1654,15 +1654,15 @@ maintainedOf pg d =
   andThen (renderOf (schemaOf ls)) $ \cat =>
   andThen (watchedOf ci cat.catTable) $ \watched =>
   mapOutcome (\pc => writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc)
-                     ++ map (\m => ("function " ++ m.relation.name, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements
-                                                                   ++ map (\(q, st) => "cascade " ++ q.name ++ ": " ++ printBody st.sql) m.cascades)) (plannedMaintenance pc))
-    (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
+                     ++ map (\m => ("function " ++ m.relation.name.userNameText, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements
+                                                                   ++ map (\(q, st) => "cascade " ++ q.name.userNameText ++ ": " ++ printBody st.sql) m.cascades)) (plannedMaintenance pc))
+    (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (identNameText (schemaRoot (envOf (schemaOf ls))))) []))
 
 -- Each derived relation's storage decision as the pipeline decides it, by name: stored, computed (with its reason) or
 -- elided.
 decisionsOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List (String, String))
 decisionsOf pg d =
-  mapOutcome (\ci => map (\x => (x.name.name, said x.storage)) (storagePlanOf (installationLogical ci)).decisions)
+  mapOutcome (\ci => map (\x => (x.name.name.userNameText, said x.storage)) (storagePlanOf (installationLogical ci)).decisions)
     (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap [])))
   where
     said : Storage -> String
@@ -1672,7 +1672,7 @@ decisionsOf pg d =
     said (Computed NoBenefit) = "computed: no benefit"
     said (Computed NoDeltaForm) = "computed: no delta form"
     said (Computed RowTooWideForMultiplicity) = "computed: row too wide for multiplicity"
-    said (Computed (NotIncrementalIn p _)) = "computed: not incremental in " ++ p.declName.name
+    said (Computed (NotIncrementalIn p _)) = "computed: not incremental in " ++ p.declName.name.userNameText
 
 covering
 decisionFailures : (0 pg : Pg19Assumed) -> String -> List (String, String) -> IO (List String)

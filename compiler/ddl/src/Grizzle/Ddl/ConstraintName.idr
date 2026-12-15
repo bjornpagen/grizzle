@@ -21,61 +21,61 @@ import Grizzle.Schema.Env
 
 ||| A table's primary key: `<T>__pkey`.
 export
-primaryKeyIdent : UserName -> SqlIdent
+primaryKeyIdent : IdentName -> SqlIdent
 primaryKeyIdent t = spell (Derived PrimaryKeyName (OnUser t []))
 
 ||| A table's UNIQUE constraint beside its primary key, by the declaration it first stands for (a declared key, else the
 ||| inclusion dependency referencing it): `<T>__<decl>__key`.
 export
-uniqueIdent : UserName -> UserName -> SqlIdent
+uniqueIdent : IdentName -> IdentName -> SqlIdent
 uniqueIdent t decl = spell (Derived UniqueName (OnUser t [decl]))
 
 ||| A child table's foreign key, by its inclusion dependency's name alone, in the table's own constraint namespace.
 export
-foreignKeyIdent : UserName -> UserName -> SqlIdent
+foreignKeyIdent : IdentName -> IdentName -> SqlIdent
 foreignKeyIdent t k = spell (TableConstraint t (DeclaredConstraint k))
 
 ||| A table's CHECK of a tuple constraint, by the constraint's name alone, in the table's own constraint namespace.
 export
-tupleCheckIdent : UserName -> UserName -> SqlIdent
+tupleCheckIdent : IdentName -> IdentName -> SqlIdent
 tupleCheckIdent t k = spell (TableConstraint t (DeclaredConstraint k))
 
 ||| A column's CHECK of its type, by the column and the check's tag: `<column>__<tag>__check` in the table's namespace.
 export
-columnCheckIdent : UserName -> UserName -> UserName -> SqlIdent
+columnCheckIdent : IdentName -> IdentName -> IdentName -> SqlIdent
 columnCheckIdent t c tag = spell (TableConstraint t (ColumnCheck c tag))
 
 ||| A domain's CHECK of its base type, by the check's tag: `<tag>__check` in the domain's namespace.
 export
-domainCheckIdent : UserName -> UserName -> SqlIdent
+domainCheckIdent : IdentName -> IdentName -> SqlIdent
 domainCheckIdent d tag = spell (TableConstraint d (DomainCheck tag))
 
 ||| A column's NOT NULL: `<column>__not_null` in the table's namespace.
 export
-notNullIdent : UserName -> UserName -> SqlIdent
+notNullIdent : IdentName -> IdentName -> SqlIdent
 notNullIdent t c = spell (TableConstraint t (NotNullOf c))
 
-user : String -> Outcome UserName
-user s = case userName s of
-  IsUserName u    => Done u
-  NotUserName _ _ => Internal (MkIce InDdlConstraintName (Unadmitted (AdmittedName WholeInstallation)))
+user : String -> Outcome IdentName
+user s = case identName s of
+  IsIdentName u    => Done u
+  NotIdentName _ => Internal (MkIce InDdlConstraintName (Unadmitted (AdmittedName WholeInstallation)))
 
 ||| A computed attribute's check of a value its write's input gives: `<column>__derived__check` in its table's namespace,
 ||| the name the write function raises 23514 under where the given value is not the computed one (Plan.Statement's
 ||| InputCheck). The table holds no such object: the column is GENERATED, so no row can store another value.
 export
-computedCheckIdent : QualName -> UserName -> Outcome SqlIdent
-computedCheckIdent t c = andThen (user t.name) (\tn => mapOutcome (columnCheckIdent tn c) (user "derived"))
+computedCheckIdent : QualName -> IdentName -> Outcome SqlIdent
+computedCheckIdent t c = andThen (user t.name.userNameText) (\tn => mapOutcome (columnCheckIdent tn c) (user "derived"))
 
 ||| A relation's primary key constraint's name.
 export
 primaryKeyOf : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Outcome SqlIdent
-primaryKeyOf s r = mapOutcome primaryKeyIdent (user (declName (envOf s) r).name)
+primaryKeyOf s r = Done (primaryKeyIdent (declIdent (envOf s) r))
 
 ||| A relation's UNIQUE constraint's name: its first source's declaration (Keys.uniqueName), on the relation's table.
 export
 uniqueOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> UniqueEntry (Column s r) (Decl (envOf s) KConstraint) -> Outcome SqlIdent
-uniqueOf s r u = andThen (user (declName (envOf s) r).name) (\t => mapOutcome (uniqueIdent t) (user (declName (envOf s) (uniqueName u)).name))
+uniqueOf s r u = Done (uniqueIdent (declIdent (envOf s) r) (declIdent (envOf s) (uniqueName u)))
 
 ||| A key whose last term is an overlap: its UNIQUE ... WITHOUT OVERLAPS constraint, and the GiST index PostgreSQL
 ||| names after it, `<table>__<columns>__excl` (Derived ExclusionName over its equality columns then its range column),
@@ -83,9 +83,7 @@ uniqueOf s r u = andThen (user (declName (envOf s) r).name) (\t => mapOutcome (u
 export
 overlapKeyIdent : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> OverlapKeyEntry s r -> Outcome SqlIdent
 overlapKeyIdent s r k =
-  andThen (user (declName (envOf s) r).name) (\t =>
-  andThen (Done (map (columnName s) (neToList k.equal ++ [k.period]))) (\cs =>
-  Done (spell (Derived ExclusionName (OnUser t cs)))))
+  Done (spell (Derived ExclusionName (OnUser (declIdent (envOf s) r) (map (columnName s) (neToList k.equal ++ [k.period])))))
 
 ||| A declared key's own name, as its UNIQUE is named (`<T>__<decl>__key`, in its schema's relation namespace): a key over
 ||| selected rows' partial unique index, the name PostgreSQL reports (CONSTRAINT_NAME) when a write puts two selected rows
@@ -93,7 +91,7 @@ overlapKeyIdent s r k =
 export
 declaredKeyIdent : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Decl (envOf s) KConstraint -> Outcome SqlIdent
 declaredKeyIdent s r k =
-  andThen (user (declName (envOf s) r).name) (\t => mapOutcome (uniqueIdent t) (user (declName (envOf s) k).name))
+  Done (uniqueIdent (declIdent (envOf s) r) (declIdent (envOf s) k))
 
 
 -- The UNIQUE of the relation a declared key's index is: the one whose sources hold the key's declaration.
@@ -122,16 +120,16 @@ constraintIdent s d = case constraintRole s d of
     PartialKeyOf r _ _ => declaredKeyIdent s r d
     -- a key over a derived relation probed at commit: its probe's violation is named as its UNIQUE would be
     ProbedKeyOf r _ => declaredKeyIdent s r d
-    InclusionOf child _ => andThen (user (declName (envOf s) child).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName (envOf s) d).name))
-    TupleOf r _ => andThen (user (declName (envOf s) r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName (envOf s) d).name))
+    InclusionOf child _ => Done (foreignKeyIdent (declIdent (envOf s) child) (declIdent (envOf s) d))
+    TupleOf r _ => Done (tupleCheckIdent (declIdent (envOf s) r) (declIdent (envOf s) d))
     -- a dense sequence owning a position is held by the stamp and the primary key (group, position) it ends
     DenseSequenceOf r _ => primaryKeyOf s r
     -- a tuple constraint over a derived relation its body proves is never violated; its name is a CHECK's, never emitted
-    ProvedTupleOf r => andThen (user (declName (envOf s) r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName (envOf s) d).name))
+    ProvedTupleOf r => Done (tupleCheckIdent (declIdent (envOf s) r) (declIdent (envOf s) d))
     -- a tuple constraint over a derived relation probed at commit: its probe's violation is named as its CHECK would be
-    ProbedTupleOf r _ => andThen (user (declName (envOf s) r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName (envOf s) d).name))
+    ProbedTupleOf r _ => Done (tupleCheckIdent (declIdent (envOf s) r) (declIdent (envOf s) d))
     -- a sequence's member group onto its owner's key: its foreign key, on the member's table
-    SequenceOf q => andThen (user (declName (envOf s) q.member).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName (envOf s) d).name))
+    SequenceOf q => Done (foreignKeyIdent (declIdent (envOf s) q.member) (declIdent (envOf s) d))
     -- a fold is held by the program appending its members, its accumulators no caller writes: the owner's primary key
     -- names it, the row its end stands in
     FoldOf f => primaryKeyOf s f.owner

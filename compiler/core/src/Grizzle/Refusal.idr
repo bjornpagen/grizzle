@@ -220,7 +220,7 @@ data OutcomeFault : Type where
   ||| The arm is named `committed`, the tag of a call that commits stating no outcome arm.
   ArmNamedCommitted : OutcomeFault
   ||| A field of the arm is named as a read-back is: a call ending in the arm answers both, side by side.
-  ArmFieldIsReadBack : (field : UserName) -> OutcomeFault
+  ArmFieldIsReadBack : (field : IdentName) -> OutcomeFault
 
 ||| Why a program's lookup in a constant relation is refused: the relation it names is no constant (a derived relation
 ||| of a values body), its key is stated by another count of terms than the constant's key has attributes, or (for
@@ -1262,10 +1262,13 @@ data RefusalKind : Type where
   ||| renames the author's declaration.
   ReservedName : (reserved : Reserved) -> RefusalKind
   ||| An attribute the relation does not hold.
-  UnknownAttribute : (relation : QualName) -> (attribute : String) -> (nearest : Nearest) -> RefusalKind
+  UnknownAttribute : (relation : RuleSubject) -> (attribute : String) -> (nearest : Nearest) -> RefusalKind
   ||| A name declared twice in one namespace; the refusal stands at the later declaration, and names the schema
   ||| layer of the first.
   DeclaredTwice : (kind : DeclKind) -> (name : QualName) -> (first : SchemaName) -> RefusalKind
+  ||| A second policy of one principal over one relation, or a second scope of one principal over one refinement:
+  ||| refused at the later, naming the schema layer of the first principal.
+  PolicyTwice : (principal : QualName) -> (cover : PolicyCover) -> (covered : UserName) -> (first : SchemaName) -> RefusalKind
   ||| Two declarations of different kinds in one layer that would print one PostgreSQL type (a relation's row type, a
   ||| refinement's or an enumeration's domain, a sum's type): refused at the later, naming the kind of the first.
   TypeNameShared : (name : QualName) -> (first : DeclKind) -> (second : DeclKind) -> RefusalKind
@@ -1472,7 +1475,7 @@ data RefusalKind : Type where
   ||| R: no statement of the call adds a tuple to R before the read, so the read names no rows.
   AddedNotInserted : (relation : QualName) -> RefusalKind
   ||| An update program's outcome arm (its `outcome` entry named `arm`) that cannot be one of its outcomes: see OutcomeFault.
-  OutcomeArmRefused : (arm : UserName) -> OutcomeFault -> RefusalKind
+  OutcomeArmRefused : (arm : IdentName) -> OutcomeFault -> RefusalKind
   ||| A change of several branches two of which (`first`, `second`, by their places) its selections do not prove
   ||| disjoint: some selection of one must be a semijoin and some selection of the other an antijoin of one closed source
   ||| under one binding, so no two branches write one key of `relation` in one call.
@@ -1505,7 +1508,7 @@ data RefusalKind : Type where
   ReleaseRefused : (principal : DeclPath) -> (relation : QualName) -> (fault : ReleaseFault) -> RefusalKind
   ||| A psql login's principal whose read of a relation is bound to a claim (`attribute = claims.field`). A psql caller's
   ||| claims are unverified (no token), so the surface never takes one as an argument: the entry is not generated.
-  PsqlReadClaimBound : (principal : DeclPath) -> (relation : QualName) -> (claims : QualName) -> (field : UserName) -> RefusalKind
+  PsqlReadClaimBound : (principal : DeclPath) -> (relation : QualName) -> (claims : QualName) -> (field : IdentName) -> RefusalKind
   ||| A route or tool calling a program its endpoint's principal does not name (no read or update entry of it).
   EndpointProgramOutsidePrincipal : (endpoint : DeclPath) -> (principal : DeclPath) -> (program : DeclPath) -> RefusalKind
   ||| An endpoint whose login role does not hold its principal.
@@ -1556,7 +1559,7 @@ data RefusalKind : Type where
   RetireUnused : (declared : Nat) -> (why : RetireNeedless) -> RefusalKind
   ||| A data step naming no write program of this installation that its principal calls (a `--step` whose program is
   ||| a read or a load, another installation's, or not called by that principal).
-  StepUnserved : (program : Name) -> (principal : UserName) -> RefusalKind
+  StepUnserved : (program : Name) -> (principal : IdentName) -> RefusalKind
   ||| A data step whose arguments are not the program's parameters in number.
   StepArity : (program : Name) -> (expected : Nat) -> (given : Nat) -> RefusalKind
   ||| A data step every argument of which is an empty array: a call of no row, which changes nothing.
@@ -2376,6 +2379,7 @@ refusalTag (NothingGiven _) = TagNothingGiven
 refusalTag (InvalidLiteral _ _) = TagInvalidLiteral
 refusalTag (UnknownAttribute _ _ _) = TagUnknownAttribute
 refusalTag (DeclaredTwice _ _ _) = TagDeclaredTwice
+refusalTag (PolicyTwice _ _ _ _) = TagDeclaredTwice
 refusalTag (TypeNameShared _ _ _) = TagTypeNameShared
 refusalTag (PositionOwnership _ _) = TagPositionOwnership
 refusalTag (AccumulatorOwnership _ _ _) = TagAccumulatorOwnership

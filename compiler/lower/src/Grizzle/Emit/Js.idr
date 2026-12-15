@@ -102,15 +102,15 @@ programValue p logins = valueOf (shape p) (roles p)
     out = output p
 
     common : String -> List (PropKey, TsExpr)
-    common tag = [("tag", str tag), ("name", str prog), ("logins", strs (forget logins)), ("roles", strs (roleNames p))
+    common tag = [("tag", str tag), ("name", str prog), ("logins", strs (forget logins)), ("roles", strs (map (.userNameText) (roleNames p)))
                  , ("patterns", EArray (map (\(c, path) => EObject [("constraint", str c), ("path", strs (forget path))]) (inputPatterns (input p))))]
 
     ||| Each role's call of its own function, keyed by role (`RoleCalls<I, R>`).
     ms : List InputMember
     ms = input p
 
-    byRole : TotalMap String (PreparedSpec ev (length (input p)) WholeInput) -> TsExpr
-    byRole calls = EObject (map (\(r, ps) => (propKey r, prepared m ms ps)) (mapToList calls))
+    byRole : TotalMap UserName (PreparedSpec ev (length (input p)) WholeInput) -> TsExpr
+    byRole calls = EObject (map (\(r, ps) => (propKey r.userNameText, prepared m ms ps)) (mapToList calls))
 
     ||| `{ tag: "Keyset", first, after, cursorOf }` (its cursor its edge row's key), the bidirectional form, or
     ||| `{ tag: "Positioned", at }` (its cursor the position after its last row, which the runtime counts).
@@ -235,7 +235,7 @@ programValue p logins = valueOf (shape p) (roles p)
               , ("perRow", EArray (map (\(i, n) => EObject [("input", str (keyText (memberName (index' (input p) i)))), ("entries", EInteger (natToInteger n))]) fp.perRow)) ]
 
     ||| The value of a program of each case, its roles' map typed by the case (a write's or load's role holds its call).
-    valueOf : (sh : CaseSpec ev (length (input p))) -> TotalMap String (CallOf sh) -> Outcome TsExpr
+    valueOf : (sh : CaseSpec ev (length (input p))) -> TotalMap UserName (CallOf sh) -> Outcome TsExpr
     valueOf (ReadCase card ps kids) _ =
       Done (EObject (common "Read" ++
         [ ("prepared", prepared m ms ps), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("children", children kids)
@@ -257,8 +257,8 @@ programValue p logins = valueOf (shape p) (roles p)
         (gatherAll copyTable (forget copies))
       where
         -- a role's apply call `{ statement }`, which binds nothing (ApplyCall)
-        applyCall : (String, ApplyCall ev) -> (PropKey, TsExpr)
-        applyCall (r, a) = (propKey r, EObject [("statement", jsonExpr (statementJson a.statement))])
+        applyCall : (UserName, ApplyCall ev) -> (PropKey, TsExpr)
+        applyCall (r, a) = (propKey r.userNameText, EObject [("statement", jsonExpr (statementJson a.statement))])
     valueOf (SnapshotCase bodies) _ =
       Done (EObject (common "Snapshot" ++
         [ ("bodies", EArray (map body (forget bodies)))
@@ -284,15 +284,15 @@ programDecl s =
 ||| A role of login `l`: `{ login, name, dbRole, claims, json, admission }`, its login's PostgreSQL name, its claims decoded
 ||| from a verified Clerk payload and printed as the canonical JSON the prologue sets, and its admission of the programs
 ||| it serves (R.admittedAll): `{ tag: "AllOpen", open }` or `{ tag: "Batched", open, statement, gated }`.
-roleValue : LoginSpec -> (String, RoleSpec) -> (PropKey, TsExpr)
+roleValue : LoginSpec -> (UserName, RoleSpec) -> (PropKey, TsExpr)
 roleValue l (name, r) =
-  ( propKey name
-  , EObject [ ("login", str (loginName l)), ("name", str name), ("dbRole", str (identText (dbRole r)))
+  ( propKey name.userNameText
+  , EObject [ ("login", str (loginName l)), ("name", str name.userNameText), ("dbRole", str (identText (dbRole r)))
             , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r))
             , ("admission", admissionValue (admission r)) ] )
   where
     names : List DeclPath -> TsExpr
-    names ns = EArray (map (\p => str p.declName.name) ns)
+    names ns = EArray (map (\p => str p.declName.name.userNameText) ns)
     admissionValue : RoleAdmission -> TsExpr
     admissionValue (AllOpen os) = EObject [("tag", str "AllOpen"), ("open", names os)]
     admissionValue (Batched os st gated) =

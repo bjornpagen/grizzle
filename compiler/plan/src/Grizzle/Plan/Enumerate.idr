@@ -702,9 +702,9 @@ exposedAttributes {r} rr =
   traverse (\(j, (col, at)) => named (fst col).occNumber j at) (zip (natsBelow (length rr.columns)) (zip rr.columns rr.heading.attributes))
   where
     named : Bits32 -> Nat -> (Attribute r) -> Either FenceRefusal (Attribute r)
-    named occ j at = case userName ("o" ++ show occ ++ "_" ++ show j) of
-      IsUserName u => Right (MkAttribute (Authored u) at.attributeTy)
-      NotUserName _ _ => Left (PositionalNameRefused occ j)
+    named occ j at = case identName ("o" ++ show occ ++ "_" ++ show j) of
+      IsIdentName u => Right (MkAttribute (Authored u) at.attributeTy)
+      NotIdentName _ => Left (PositionalNameRefused occ j)
 
 ||| A cluster made a fence: the fence, its relation in the parent, the predicates of the boundary edges a lateral or
 ||| tested fence applies inside itself (they leave the parent), and the parent's reference edges to the fence at its

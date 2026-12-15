@@ -34,6 +34,12 @@ import Grizzle.Logical.Arm
 import Grizzle.Check.Access
 import Grizzle.Schema.Env
 
+-- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
+testName : String -> UserName
+testName s = case textUserName s of
+  Found u => u
+  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
+
 %default total
 
 layer, k, a, b, parent, typed, child, key, pid, kind, flag : Name
@@ -124,14 +130,14 @@ notRowLocal (TupleNotRowLocal _ ReadsParameter) = True
 notRowLocal _ = False
 
 childRel : QualName
-childRel = MkQualName (MkSchemaName "T") "Child"
+childRel = MkQualName (MkSchemaName "T") (userNameLit "Child")
 
 childDesc : RelationDesc
 childDesc = relation child key (field key text) [field pid text, field kind enumK, field flag boolT]
 
 -- Every name a declaration of layer T (these cases name no undeclared one).
 inT : DeclKind -> Name -> Lookup QualName
-inT _ n = Found (MkQualName (MkSchemaName "T") n.text)
+inT _ n = Found (MkQualName (MkSchemaName "T") (testName n.text))
 
 -- A selection of Child, checked directly.
 selectionOf : List ExprDesc -> Verdict Selection
@@ -149,10 +155,10 @@ pinned ws = case selectionOf ws of
 -- These rows type over built-in scalars alone, under core's roster of no declaration (EmptyRoster), so no slot names a type.
 
 rowQ : QualName
-rowQ = MkQualName (MkSchemaName "T") "Row"
+rowQ = MkQualName (MkSchemaName "T") (userNameLit "Row")
 
 rowHeading : Lookup (Heading EmptyRoster)
-rowHeading = case mkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, MkAttribute (Authored (userNameLit "b")) TyText] of
+rowHeading = case mkHeading [MkAttribute (Authored (identLit (userNameLit "a"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "b"))) TyText] of
   HeadingOk h _ => Found h
   _ => Missing
 
@@ -165,10 +171,10 @@ scalarsOnly = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) (\_ => Undec
     scalar _ = Internal (MkIce InTestDriver (Missed (LookupKind DeclRefinement)))
 
 rowFaults : TermFaults RowScope
-rowFaults = MkTermFaults (\x => UnknownAttribute rowQ x NoNearest) (TupleNotRowLocal (MkQualName (MkSchemaName "T") "C"))
+rowFaults = MkTermFaults (\x => UnknownAttribute (OfDecl rowQ) x NoNearest) (TupleNotRowLocal (MkQualName (MkSchemaName "T") (userNameLit "C")))
 
 computedFaults : TermFaults StoredRowScope
-computedFaults = MkTermFaults (\x => UnknownAttribute rowQ x NoNearest) (ComputedNotRowLocal rowQ "c")
+computedFaults = MkTermFaults (\x => UnknownAttribute (OfDecl rowQ) x NoNearest) (ComputedNotRowLocal rowQ "c")
 
 refinementFaults : TermFaults ValueScope
 refinementFaults = MkTermFaults (\x => RefinementNotValueLocal rowQ (ReadsRowAttribute x)) (RefinementNotValueLocal rowQ)
@@ -199,7 +205,7 @@ predicateAt p = case rowHeading of
   Missing => Missing
 
 isUnknown : String -> Lookup (JsonPath, RefusalKind) -> JsonPath -> Bool
-isUnknown n (Found (p, UnknownAttribute _ m _)) q = p == q && m == n
+isUnknown n (Found (p, UnknownAttribute (OfDecl _) m _)) q = p == q && m == n
 isUnknown _ _ _ = False
 
 isForeign : ({0 s : LocalScope} -> ForeignRead s -> Bool) -> Lookup (JsonPath, RefusalKind) -> JsonPath -> Bool
@@ -215,7 +221,7 @@ readsClaim ReadsClaim = True
 readsClaim _ = False
 
 callsF : {0 s : LocalScope} -> ForeignRead s -> Bool
-callsF (CallsFunction (MkQualName (MkSchemaName "T") "f")) = True
+callsF (CallsFunction q) = q == MkQualName (MkSchemaName "T") (userNameLit "f")
 callsF _ = False
 
 fa, fzz : ExprDesc
@@ -245,7 +251,7 @@ typingChecks =
   , ("a rule term on a row is refused even when the row's environment carries atoms (OnRow decides, never atoms)",
       case rowHeading of
         Found h => isForeign (\w => case w of { ReadsRuleTerm => True; _ => False })
-                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [(rowQ, h)] [] NoAtoms } (MkTermEnv (OnRow rowQ RowScope rowFaults) scalarsOnly "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root []))
+                     (oneRefusal (typeTerm ({ atoms := BindingRow 0 [(OfDecl rowQ, h)] [] NoAtoms } (MkTermEnv (OnRow rowQ RowScope rowFaults) scalarsOnly "T" NoAtoms Missing (Found 0) Missing emptyMap emptyMap root []))
                                    [h] TyInt8 (ExprAttribute (safeNat 0) a)))
                      root
         Missing => False)
@@ -293,7 +299,7 @@ sideChecks = do
           (any notRowLocal ((refusals pg) [inclusion (MkName "Param" Refl) (side child [pid] [ExprCompare CompareEq (ExprField kind) (ExprParam a)]) (side parent [key] [])]))
   s5 <- check "a selection naming no attribute of its row is refused as unknown"
           (case (refusals pg) [inclusion (MkName "Unknown" Refl) (side child [pid] [isTrue (MkName "missing" Refl)]) (side parent [key] [])] of
-             [UnknownAttribute _ "missing" _] => True
+             [UnknownAttribute (OfDecl _) "missing" _] => True
              _ => False)
   s6 <- check "a key over a selection of a base relation is admitted (a partial unique index); one whose selection reads a parameter is refused as not row-local"
           (isNil ((refusals pg) [keyOver (side child [pid] [isTrue flag])])
@@ -322,7 +328,7 @@ sideChecks = do
              _ => False)
   s12 <- check "an admitted inclusion's child waits for its parent in the write order, read off the checked schema"
           (case (checkSchema pg) (inputOf (describe [inclusion (MkName "Plain" Refl) (side child [pid] []) (side parent [key] [])])) of
-             Done (c ** _) => map (\(a, b) => (a.name, b.name)) (waitsFor (inclusionOrderOf c)) == [("Child", "Parent")]
+             Done (c ** _) => map (\(a, b) => (a.name.userNameText, b.name.userNameText)) (waitsFor (inclusionOrderOf c)) == [("Child", "Parent")]
              _ => False)
   s13 <- check "negative control: no inclusion, no order"
           (case (checkSchema pg) (inputOf (describe [])) of
@@ -330,7 +336,7 @@ sideChecks = do
              _ => False)
   s14 <- check "a set-wise inclusion's sides are typed once, by its path: the child's selection, every parent row"
           (case (logicalOf pg) [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind a]) (side parent [key] [])] of
-             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ChildWhere")) of
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") (userNameLit "ChildWhere"))) of
                Found sides => case (sides.childRows, sides.parentRows) of
                  (SelectedIR _, EveryRowIR) => True
                  _ => False
@@ -345,7 +351,7 @@ sideChecks = do
              _ => False)
   s16 <- check "a parent selection of two conjuncts is typed over the parent's heading, its child every row"
           (case (logicalOf pg) [inclusion (MkName "ParentWhere" Refl) (side child [pid] []) (side parent [key] [isTrue flag, eqText kind a])] of
-             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") "ParentWhere")) of
+             Done ls => case inclusionSides ls (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "T") (userNameLit "ParentWhere"))) of
                Found sides => case (sides.childRows, sides.parentRows) of
                  (EveryRowIR, SelectedIR _) => True
                  _ => False

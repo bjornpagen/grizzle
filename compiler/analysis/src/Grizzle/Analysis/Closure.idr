@@ -88,7 +88,7 @@ public export
 data Fixed : (0 r : Roster) -> Type where
   FConst : (Constant r) -> (Fixed r)
   FParam : (name : String) -> (ScalarTy r) -> (Fixed r)
-  FClaim : (claims : QualName) -> (field : UserName) -> (Fixed r)
+  FClaim : (claims : QualName) -> (field : IdentName) -> (Fixed r)
   FOuter : (row : Bits32) -> (col : Bits32) -> (Fixed r)
   FApply : (ViewTerm r) -> (Fixed r)
 

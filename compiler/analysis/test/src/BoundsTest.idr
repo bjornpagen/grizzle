@@ -30,6 +30,12 @@ import Grizzle.Analysis.Bounds.Term
 import Grizzle.Logical.Computed
 import Grizzle.Logical.Position
 
+-- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
+testName : String -> UserName
+testName s = case textUserName s of
+  Found u => u
+  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
+
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -75,15 +81,15 @@ schema = MkSchemaName "t"
 
 ||| Every atom's heading: two int8 attributes a and b (a heading's attributes ascend by name).
 H : Heading EmptyRoster
-H = MkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, MkAttribute (Authored (userNameLit "b")) TyInt8] Refl
+H = MkHeading [MkAttribute (Authored (identLit (userNameLit "a"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "b"))) TyInt8] Refl
 
 litRow : Integer -> Integer -> LitRow (attributes H)
 litRow x y = LitCons (LitInteger x) (LitCons (LitInteger y) LitNil)
 
 atomOfQ : QAtom -> Atom [] [] H
-atomOfQ (MkQAtom KeyBoth r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 0 [1]) []) [])
-atomOfQ (MkQAtom Key0 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 0 []) []) [])
-atomOfQ (MkQAtom Key1 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 1 []) []) [])
+atomOfQ (MkQAtom KeyBoth r) = AtomRel (MkRelRef (MkQualName schema (testName r)) H (MkNonEmpty (MkNonEmpty 0 [1]) []) [])
+atomOfQ (MkQAtom Key0 r) = AtomRel (MkRelRef (MkQualName schema (testName r)) H (MkNonEmpty (MkNonEmpty 0 []) []) [])
+atomOfQ (MkQAtom Key1 r) = AtomRel (MkRelRef (MkQualName schema (testName r)) H (MkNonEmpty (MkNonEmpty 1 []) []) [])
 atomOfQ (MkQAtom Param r) = AtomRows (RowsOfParam r) H
 atomOfQ (MkQAtom Lit _) = AtomValues H [litRow 0 0, litRow 0 0, litRow 1 0]
 
@@ -400,14 +406,14 @@ setParams = unique "rows parameter onto a and b" (MkQAtom Param "p0") ["a", "b"]
 derived : List String
 derived =
   let defQ = MkQuery [MkQAtom Key0 "r0", MkQAtom Key0 "r1"] [0, 1, 2, 3] []
-      readD = single (AtomRel (MkRelRef (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 [1]) []) []))
+      readD = single (AtomRel (MkRelRef (MkQualName schema (userNameLit "d")) H (MkNonEmpty (MkNonEmpty 0 [1]) []) []))
    in case relOfQuery defQ of
         Missing => ["derived: definition not built"]
         Found def =>
           let base : String -> CatalogueExtent EmptyRoster
-              base n = BaseExtent (MkQualName schema n)
+              base n = BaseExtent (MkQualName schema (testName n))
               cat : List (CatalogueExtent EmptyRoster)
-              cat = [base "r0", base "r1", DerivedExtent (MkQualName schema "d") def]
+              cat = [base "r0", base "r1", DerivedExtent (MkQualName schema (userNameLit "d")) def]
               byDefinition = relSize (catalogueSizes (\_ => NoRowBound) cat) NoBindings readD
               asTable = relSize noCalls NoBindings readD
               dbs = databases defQ.atoms
@@ -425,14 +431,14 @@ derived =
 falseDerivedKey : List String
 falseDerivedKey =
   let defQ = MkQuery [MkQAtom Key0 "r0", MkQAtom Key0 "r1"] [0, 1, 2, 3] []
-      dAtom = AtomRel (MkRelRef (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 []) []) [])
+      dAtom = AtomRel (MkRelRef (MkQualName schema (userNameLit "d")) H (MkNonEmpty (MkNonEmpty 0 []) []) [])
       q = MkQuery [MkQAtom KeyBoth "d", MkQAtom Key0 "r2"] [0, 1, 0, 2] []
    in case (relOfQuery defQ, joinOf rows2 (AtomsSnoc (AtomsSnoc AtomsNil dAtom) (atomOfQ (MkQAtom Key0 "r2"))) q) of
         (Found def, Found region) =>
           let base : String -> CatalogueExtent EmptyRoster
-              base n = BaseExtent (MkQualName schema n)
+              base n = BaseExtent (MkQualName schema (testName n))
               cat : List (CatalogueExtent EmptyRoster)
-              cat = [base "r0", base "r1", base "r2", DerivedExtent (MkQualName schema "d") def]
+              cat = [base "r0", base "r1", base "r2", DerivedExtent (MkQualName schema (userNameLit "d")) def]
            in case relSize (catalogueSizes (\_ => NoRowBound) cat) NoBindings region of
                 Proved c =>
                   let b = certifiedValue c

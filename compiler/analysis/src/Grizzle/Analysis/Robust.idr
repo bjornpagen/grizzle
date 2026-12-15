@@ -627,7 +627,7 @@ planFaultText (SnapshotReadHolds p) = "the single-snapshot read " ++ show p ++ "
 planFaultText (HeldTwice p) = "program " ++ show p ++ " holds one lock twice"
 planFaultText (KeyUnreadAtPoint p) = "program " ++ show p ++ " locks a key read after its lock point"
 planFaultText RanksNotHeld = "the rank table is not the held groups'"
-planFaultText (RowRankRepeats r) = "the row ranks hold " ++ r.relName.name ++ " twice"
+planFaultText (RowRankRepeats r) = "the row ranks hold " ++ r.relName.name.userNameText ++ " twice"
 
 planFault : PlanFault -> Fault
 planFault (PointPastPrograms _) = PastItsEnd MProgram WholeInstallation
@@ -752,8 +752,8 @@ data AcrossCheck : Type where
 ||| A conflict between two generations, as the facts its refusal names.
 export
 besideConflict : ConflictReason -> BesideConflict
-besideConflict (AcrossNotRobust c) = BesideNotRobust c.writerLinks.neHead.linkFrom.ofClass.sample.rel.relName.name
-besideConflict (AcrossRowOrder rs) = BesideRowCycle (neMap (\r => r.relName.name) rs)
+besideConflict (AcrossNotRobust c) = BesideNotRobust c.writerLinks.neHead.linkFrom.ofClass.sample.rel.relName.name.userNameText
+besideConflict (AcrossRowOrder rs) = BesideRowCycle (neMap (\r => r.relName.name.userNameText) rs)
 
 shiftHoldings : Nat -> Holdings -> Holdings
 shiftHoldings n h = MkHoldings (foldl (\m, (p, xs) => insertMap (n + p) xs m) emptyMap (mapToList h.held))

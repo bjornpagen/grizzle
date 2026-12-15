@@ -182,12 +182,12 @@ headingStaged cs render ds so cells (a :: as) next =
 -- A stage table's name: its content the program and the input it stages.
 stageObj : DeclPath -> String -> Obj
 stageObj p param =
-  Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("stage\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name ++ "\n" ++ param ++ "\n")))
+  Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("stage\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n" ++ param ++ "\n")))
 
 -- A stage's key's name, content-named beside its table (a schema holds one index of a name).
 stageKeyObj : DeclPath -> String -> Obj
 stageKeyObj p param =
-  Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("stage-key\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name ++ "\n" ++ param ++ "\n")))
+  Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("stage-key\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n" ++ param ++ "\n")))
 
 -- A stage's DDL: UNLOGGED, keyed by (__xact, __o), every column NOT NULL.
 stageTable : RootName -> QualIdent -> SqlIdent -> List StagedColumns -> Outcome TableObj

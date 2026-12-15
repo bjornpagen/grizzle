@@ -50,16 +50,16 @@ headingOf _ (a :: rest) = gatherNE id (MkNonEmpty a rest)
 ||| `tuplesOf "tuples" Alignment` (`{ tuples: g.tuplesOf(Alignment) }`): a relation parameter of the tuples an insert,
 ||| put or update writes to the relation, its heading the attributes the relation's caller writes.
 export
-tuplesOf : String -> Relation m h -> {auto 0 _ : Written m} -> RelationParam h
+tuplesOf : (s : String) -> {auto 0 named : followsNameRule (nameRule s) = True} -> Relation m h -> {auto 0 _ : Written m} -> RelationParam h
 tuplesOf s r =
-  MkRelationParam (MkQualName (schema (relationQual r)) s) (relationTyped r) (\at => headingOf at (concatMap callerWritten (relationBase r)))
+  MkRelationParam (MkQualName (schema (relationQual r)) (MkUserName s named)) (relationTyped r) (\at => headingOf at (concatMap callerWritten (relationBase r)))
     (MkUses [] [] [relationQual r])
 
 ||| `keysOf "keys" R` (`g.keysOf(R)`): a relation parameter of the keys a delete removes from a mutable relation.
 export
-keysOf : String -> Relation Mutable h -> RelationParam h
+keysOf : (s : String) -> {auto 0 named : followsNameRule (nameRule s) = True} -> Relation Mutable h -> RelationParam h
 keysOf s r =
-  MkRelationParam (MkQualName (schema (relationQual r)) s) (relationTyped r) (\at => headingOf at (concatMap (inKey (relationKey r)) (relationBase r)))
+  MkRelationParam (MkQualName (schema (relationQual r)) (MkUserName s named)) (relationTyped r) (\at => headingOf at (concatMap (inKey (relationKey r)) (relationBase r)))
     (MkUses [] [] [relationQual r])
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -73,7 +73,7 @@ interface ChangeTuples (0 a : Type) (0 ps : RelHeading) | a where
 
 public export
 ChangeTuples (RelationParam h) ps where
-  tuplesDesc p at = mapOutcome TuplesParam (nameOf at BearsRelationParameter (name (paramQual p)))
+  tuplesDesc p at = mapOutcome TuplesParam (nameOf at BearsRelationParameter (name (paramQual p)).userNameText)
   tuplesUses p = paramUses p
 
 public export
@@ -175,7 +175,7 @@ updateProgram :
   List ExpectedOutcome -> UpdateProgram q ps
 updateProgram _ mode ps steps outcomes =
   let at = pathOf DeclUpdateProgram q
-      n = nameOf at BearsUpdateProgram (name q)
+      n = nameOf at BearsUpdateProgram (name q).userNameText
       changes = case changesOf steps of
                   [] => refuseAt at (NothingGiven (UpdateProgramChanges q))
                   (c :: cs) => gatherNE (\f => f at) (MkNonEmpty c cs)

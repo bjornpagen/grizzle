@@ -31,7 +31,7 @@ Statement (schema q) (Constraint q) where
 constraintOf : {q : QualName} -> Disclosure -> Uses -> (DeclPath -> Outcome ConstraintRuleDesc) -> Constraint q
 constraintOf d u rule =
   let at = pathOf DeclConstraint q
-      n = nameOf at BearsConstraint (name q) in
+      n = nameOf at BearsConstraint (name q).userNameText in
   MkConstraintDecl n (MkDecl at (lift2 (\nm, r => NodeConstraint (MkConstraint nm d r)) n (rule at)) u)
 
 -- ---------------------------------------------------------------------------------------------------------------

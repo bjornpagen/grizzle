@@ -522,7 +522,7 @@ seeksFor s plan (d :: rest) =
 
 -- A column's name, for a refusal.
 columnText : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> Column s rg -> String
-columnText s c = userNameText (columnName s c)
+columnText s c = identNameText (columnName s c)
 
 ||| A read that binds a text of no byte bound by equality, or orders by one, and binds no key by its other equalities:
 ||| no btree entry can hold such a text (a PostgreSQL btree entry holds at most 2,704 bytes, and grizzle never hashes a

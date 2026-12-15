@@ -104,10 +104,10 @@ objectsOf pg ks = (inputObjects pg) "inclusion" (desc ks)
 -- The name constraintIdent gives a declaration and the name its built object carries, side by side.
 identOf : (0 pg : Pg19Assumed) -> List Decl -> DeclKind -> String -> Outcome SqlIdent
 identOf pg ks k n = andThen ((checkedOf pg) ks) (\s => case k of
-  DeclRelation => case findFirst (\d => (declName (envOf s) d).name == n) (declarations (envOf s) KRelation) of
+  DeclRelation => case findFirst (\d => (declName (envOf s) d).name.userNameText == n) (declarations (envOf s) KRelation) of
     Found r => primaryKeyOf s r
     Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclRelation)))
-  _ => case findFirst (\d => (declName (envOf s) d).name == n) (declarations (envOf s) KConstraint) of
+  _ => case findFirst (\d => (declName (envOf s) d).name.userNameText == n) (declarations (envOf s) KConstraint) of
     Found d => constraintIdent s d
     Missing => Internal (MkIce InTestDriver (Missed (LookupKind DeclConstraint))))
 
@@ -149,15 +149,15 @@ hasUniques (Done os) ds = case (findFirst (\t => identText t.name.name == "Docum
   where
     traverseU : List String -> Lookup (List String)
     traverseU [] = Found []
-    traverseU (d :: rest) = case (userName "Document", userName d, traverseU rest) of
-      (IsUserName t, IsUserName u, Found us) => Found (identText (uniqueIdent t u) :: us)
+    traverseU (d :: rest) = case (identName "Document", identName d, traverseU rest) of
+      (IsIdentName t, IsIdentName u, Found us) => Found (identText (uniqueIdent t u) :: us)
       _ => Missing
 hasUniques _ _ = False
 
 -- Whether the outcome names Document's UNIQUE of the declaration.
 namedAs : Outcome SqlIdent -> String -> Bool
-namedAs (Done n) d = case (userName "Document", userName d) of
-  (IsUserName t, IsUserName u) => n == uniqueIdent t u
+namedAs (Done n) d = case (identName "Document", identName d) of
+  (IsIdentName t, IsIdentName u) => n == uniqueIdent t u
   _ => False
 namedAs _ _ = False
 
@@ -291,8 +291,8 @@ parameterDomainHolds : (0 pg : Pg19Assumed) -> Bool
 parameterDomainHolds pg = case decodeInputBytes (bytesFromUtf8 mediaFileInput) of
   NotDecoded _ => False
   Decoded i => case (checkSchema pg) i of
-    Done (s ** _) => case findFirst (\d => (declName (envOf s) d).name == "MediaFile") (declarations (envOf s) KRelation) of
-      Found r => case filter (\c => userNameText (columnName s c) == "extension") (neToList (columns s r)) of
+    Done (s ** _) => case findFirst (\d => (declName (envOf s) d).name.userNameText == "MediaFile") (declarations (envOf s) KRelation) of
+      Found r => case filter (\c => identNameText (columnName s c) == "extension") (neToList (columns s r)) of
         [c] => case columnFacts s c of
           TextFacts t =>
             let d1 = parameterDomain (schemaRoot (envOf s)) t
@@ -367,8 +367,8 @@ export
 installSql : (0 pg : Pg19Assumed) -> Outcome (List String)
 installSql pg = andThen (superkeyed pg) (\os =>
   andThen ((identOf pg) superkey DeclConstraint "documentSlug") (\slug =>
-  case (userName "Document", userName "itemModeDocument") of
-    (IsUserName t, IsUserName i) =>
+  case (identName "Document", identName "itemModeDocument") of
+    (IsIdentName t, IsIdentName i) =>
       Done (concatMap (neToList . printDdl {ev = NoBodies})
               (map DbSchema os.schemas ++ map DbTable os.tables ++ map DbForeignKey os.foreignKeys)
             ++ ["-- names", identText slug, identText (uniqueIdent t i)])

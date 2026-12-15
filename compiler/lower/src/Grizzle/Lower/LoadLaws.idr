@@ -886,7 +886,7 @@ bindNeeds cat names o at (TableNeed k rg t a bound residual :: ns) (sk :: sks) =
   TableProbe k t sk (nameAt names (seekIndex sk) (seekMember sk)) a (map (\(c, v) => eq (ECol a (cat.catAttribute (Authored (columnNameOf c)))) v) bound ++ residual)
     :: bindNeeds cat names o at ns sks
   where
-    columnNameOf : Column cs rg -> UserName
+    columnNameOf : Column cs rg -> IdentName
     columnNameOf c = columnName cs c
 bindNeeds cat names o at (StageNeed k st a conj below :: ns) sks =
   let (b, rest) = splitSeeks {xs = needDemands o at below} sks in

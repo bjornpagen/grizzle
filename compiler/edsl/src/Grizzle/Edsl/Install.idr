@@ -37,6 +37,7 @@ data Installation : Type where
 record Walked where
   constructor MkWalked
   walkedName : String
+  walkedUser : UserName
   walkedBases : List String
   walkedMembers : List Declared
 
@@ -44,9 +45,9 @@ record Walked where
 -- its bases, so the walk ends: it is structural on the layer).
 mutual
   walk : List Walked -> AnyLayer -> List Walked
-  walk seen (MkAnyLayer (MkLayerDecl sn bs ms)) =
+  walk seen (MkAnyLayer (MkLayerDecl sn ln bs ms)) =
     if any (\w => walkedName w == schemaText sn) seen then seen
-    else walkBases seen bs ++ [MkWalked (schemaText sn) (baseNames bs) ms]
+    else walkBases seen bs ++ [MkWalked (schemaText sn) ln (baseNames bs) ms]
 
   walkBases : List Walked -> List AnyLayer -> List Walked
   walkBases acc [] = acc
@@ -54,7 +55,7 @@ mutual
 
   baseNames : List AnyLayer -> List String
   baseNames [] = []
-  baseNames (MkAnyLayer (MkLayerDecl sn _ _) :: rest) = schemaText sn :: baseNames rest
+  baseNames (MkAnyLayer (MkLayerDecl sn _ _ _) :: rest) = schemaText sn :: baseNames rest
 
 -- The names of the layers at or below `n`.
 closure : List Walked -> String -> List String
@@ -69,8 +70,8 @@ closure ws n = go (length ws) [n] [n]
       let next = filter (\b => not (elem b seen)) (nub (concatMap basesOf frontier)) in
       go k (seen ++ next) next
 
-layerPath : String -> DeclPath
-layerPath n = MkDeclPath DeclSchema (MkQualName (MkSchemaName n) n)
+layerPath : SchemaName -> UserName -> DeclPath
+layerPath sn n = MkDeclPath DeclSchema (MkQualName sn n)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Placing
@@ -98,7 +99,7 @@ relationsReached ws listed (MkPlaced l d) =
   mapOutcome (const ()) (gatherAll (\q => case q of
     MkQualName (MkSchemaName s) n =>
       if elem s reach && any (\x => x == q) listed then Done ()
-      else refuseAt (declAt d) (UnknownDeclaration DeclRelation (s ++ "." ++ n) NoNearest)) (nub (usedRelations (declUses d))))
+      else refuseAt (declAt d) (UnknownDeclaration DeclRelation (s ++ "." ++ n.userNameText) NoNearest)) (nub (usedRelations (declUses d))))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Named types, by reach
@@ -109,7 +110,7 @@ reachedTypes : List TypeDecl -> List TypeDecl
 reachedTypes [] = []
 reachedTypes (t@(MkTypeDecl _ _ _ rs) :: ts) = t :: reachedTypes rs ++ reachedTypes ts
 
-typeKey : TypeDecl -> (Bits8, String, String)
+typeKey : TypeDecl -> (Bits8, String, UserName)
 typeKey t = case typeQual t of MkQualName (MkSchemaName s) n => (declKindIndex (typeKind t), s, n)
 
 -- Each type reached, with the layers reaching it.
@@ -154,7 +155,7 @@ sameTypes ts = mapOutcome (const ()) (gatherAll check (pairs ts))
 placeType : List Walked -> (TypeDecl, List String) -> Outcome (String, TypeNode)
 placeType ws (t, ls) =
   let stated = case schema (typeQual t) of MkSchemaName s => s
-      tn = name (typeQual t)
+      tn = (name (typeQual t)).userNameText
       lowest = filter (\l => all (\m => elem l (closure ws m)) ls) ls in
   case lowest of
     [l] => if l == stated then mapOutcome (\node => (l, node)) (typeNode t)
@@ -208,7 +209,7 @@ addType (NodeSum x) m = { sums $= (++ [x]) } m
 
 schemaOf : Walked -> List (String, DeclNode) -> List (String, TypeNode) -> Outcome SchemaDesc
 schemaOf w nodes types =
-  let at = layerPath (walkedName w)
+  let at = layerPath (MkSchemaName (walkedName w)) (walkedUser w)
       m = foldl (\acc, (_, t) => addType t acc) (foldl (\acc, (_, d) => addNode d acc) noMembers
             (filter (\(l, _) => l == walkedName w) nodes)) (filter (\(l, _) => l == walkedName w) types) in
   lift2 (\n, bs => MkSchema n (nameSet bs) (refinements m) (enumerations m) (sums m) (relations m) (constraints m) (lockGroups m)
@@ -228,7 +229,7 @@ declaredOnce ps = mapOutcome (const ()) (gatherAll id (repeats [] (filter named 
       DeclWatch => False
       DeclPsqlLogin => False
       _ => True
-    key : Placed -> (Bits8, String)
+    key : Placed -> (Bits8, UserName)
     key (MkPlaced _ d) = (declKindIndex (declKind (declAt d)), name (declName (declAt d)))
     firstOf : Placed -> List Placed -> Lookup String
     firstOf _ [] = Missing
@@ -245,7 +246,7 @@ declaredOnce ps = mapOutcome (const ()) (gatherAll id (repeats [] (filter named 
 export
 describe : Installation -> Outcome SemanticDesc
 describe (MkInstallation top readers) =
-  let self = MkWalked (schemaText (layerSchema top)) (baseNames (layerBases top)) (layerMembers top)
+  let self = MkWalked (schemaText (layerSchema top)) (layerName top) (baseNames (layerBases top)) (layerMembers top)
       below = walkBases [self] (layerBases top)
       ws = below
       members = concatMap (\w => map (MkPlaced (walkedName w)) (walkedMembers w)) ws
@@ -262,7 +263,7 @@ describe (MkInstallation top readers) =
                    <**> sameTypes (concatMap (\(MkPlaced _ d) => reachedTypes (usedTypes (declUses d))) placed) in
     andThen (lift3 (\ns, ts, _ => (ns, ts)) nodes types checks) (\(ns, ts) =>
       andThen (lift3 (\_, s, more => MkNonEmpty s more)
-        (nameOf (layerPath (schemaText (layerSchema top))) BearsSchemaLayer (schemaText (layerSchema top)))
+        (nameOf (layerPath (layerSchema top) (layerName top)) BearsSchemaLayer (schemaText (layerSchema top)))
         (schemaOf self ns ts) (gatherAll (\w => schemaOf w ns ts) (filter (\w => walkedName w /= walkedName self) ws)))
       -- the walk reaches each layer once, through bases that are layer values (no cycle, none missing), so they stack
       (\layers => case stackLayers layers of
@@ -293,4 +294,4 @@ allNfc at text = case filter (\s => not (isNfc s)) (outsideString (unpack text))
 ||| refused.
 export
 emitDesc : Installation -> Outcome String
-emitDesc i@(MkInstallation top _) = andThen (mapOutcome encodeDesc (describe i)) (allNfc (layerPath (schemaText (layerSchema top))))
+emitDesc i@(MkInstallation top _) = andThen (mapOutcome encodeDesc (describe i)) (allNfc (layerPath (layerSchema top) (layerName top)))

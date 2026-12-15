@@ -77,7 +77,7 @@ checkPosition relation heading keys column at orderAt o =
         (g :: gs) => case o of
           PositionUnordered => Accepted (MkPositionAt (MkNonEmpty g gs) UnorderedAt)
           PositionBy b => case posOf heading b.text of
-            Missing => declinedAt byAt (UnknownAttribute relation b.text NoNearest)
+            Missing => declinedAt byAt (UnknownAttribute (OfDecl relation) b.text NoNearest)
             Found bp =>
               if bp == column then declinedAt byAt (PositionRefused relation name PositionByItself)
               else let within = bp :: g :: gs in

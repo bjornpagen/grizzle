@@ -354,7 +354,7 @@ endpointDesc OverDate = TypeScalar ScalarDate
 endpointDesc OverTimestamp = TypeScalar ScalarTimestamp
 
 declNameOf : DeclPath -> TypeDecl -> Outcome Name
-declNameOf at d = nameOf at BearsNamedType (name (typeQual d))
+declNameOf at d = nameOf at BearsNamedType (name (typeQual d)).userNameText
 
 ||| The description of an attribute type; `at` is the declaration it stands in, where its refusals are reported.
 export

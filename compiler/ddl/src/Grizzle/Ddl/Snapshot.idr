@@ -384,7 +384,7 @@ fieldJson s FFormat = snapshotFormat
 fieldJson s FGeneration =
   JObject [("contract", JString (digestHex s.generation.contract)), ("ordinal", JInt (natToInteger s.generation.ordinal))]
 fieldJson s FObjects = JArray (map storedJson s.objects)
-fieldJson s FRoot = JString (userNameText s.root)
+fieldJson s FRoot = JString (identNameText s.root)
 fieldJson s FVersion = JInt snapshotVersion
 fieldJson s FWindow = windowJson s.window
 
@@ -403,9 +403,9 @@ readMode : List JsonSegment -> Json -> StoredRead AdviceMode
 readMode = lookupText adviceModeOf "\"off\" or \"on\""
 
 readRoot : List JsonSegment -> Json -> StoredRead RootName
-readRoot rp v = bind (text rp v) (\t => case userName t of
-  IsUserName u => StoredIs u
-  NotUserName _ _ => refuse rp "a root name")
+readRoot rp v = bind (text rp v) (\t => case identName t of
+  IsIdentName u => StoredIs u
+  NotIdentName _ => refuse rp "a root name")
 
 -- fromHex reads only lowercase digits, so a digest has one spelling.
 readDigest : List JsonSegment -> Json -> StoredRead Digest

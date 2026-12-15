@@ -229,11 +229,11 @@ checkScope s nt p (at, sc) =
     mismatch : Decl (envOf s) KRefinement -> QualName -> ScopeValue -> Outcome a
     mismatch n rel what = refuse at (PolicyRefused (declPath (envOf s) p) rel (ScopeTypeMismatch (declName (envOf s) n) what))
     namedColumn : (m : Decl (envOf s) KRelation) -> JsonPath -> Name -> Outcome (Column s m)
-    namedColumn m w a = case userName a.text of
-      NotUserName _ _ => refuse w (UnknownAttribute (declName (envOf s) m) a.text NoNearest)
-      IsUserName u => case column s m u of
+    namedColumn m w a = case identName a.text of
+      NotIdentName _ => refuse w (UnknownAttribute (OfDecl (declName (envOf s) m)) a.text NoNearest)
+      IsIdentName u => case column s m u of
         Found c => Done c
-        Missing => refuse w (UnknownAttribute (declName (envOf s) m) a.text NoNearest)
+        Missing => refuse w (UnknownAttribute (OfDecl (declName (envOf s) m)) a.text NoNearest)
     through : Decl (envOf s) KRefinement -> ScalarTy (rosterOf (envOf s)) -> ScopeThroughDesc -> Outcome (CheckedThrough s)
     through n claimTy ThroughClaim =
       if claimTy == TyRefinement n.declSlot then Done ClaimDirect
@@ -266,8 +266,7 @@ twice s = go []
     go : List (SomePolicy s) -> List (SomePolicy s) -> List Refusal
     go _ [] = []
     go seen (x :: rest) = case findFirst (same x) seen of
-      Found first => refuseAt (policyAt x.policy) (DeclaredTwice DeclPolicy (MkQualName (declName (envOf s) x.principal).schema
-                                    ((declName (envOf s) x.principal).name ++ " on " ++ (declName (envOf s) x.relation).name))
+      Found first => refuseAt (policyAt x.policy) (PolicyTwice (declName (envOf s) x.principal) CoversRelation (declName (envOf s) x.relation).name
                                     (declName (envOf s) first.principal).schema)
                      :: go seen rest
       Missing => go (x :: seen) rest
@@ -281,8 +280,7 @@ twiceScoped s = go []
     go : List (SomeScope s) -> List (SomeScope s) -> List Refusal
     go _ [] = []
     go seen (x :: rest) = case findFirst (same x) seen of
-      Found first => refuseAt (scopeAt x.scope) (DeclaredTwice DeclPolicy (MkQualName (declName (envOf s) x.principal).schema
-                                    ((declName (envOf s) x.principal).name ++ " scoping " ++ (declName (envOf s) x.scope.refinement).name))
+      Found first => refuseAt (scopeAt x.scope) (PolicyTwice (declName (envOf s) x.principal) CoversScope (declName (envOf s) x.scope.refinement).name
                                     (declName (envOf s) first.principal).schema)
                      :: go seen rest
       Missing => go (x :: seen) rest

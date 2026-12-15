@@ -29,12 +29,12 @@ record ClaimField (s : CheckedSchema) (c : Decl (envOf s) KClaims) where
   entry : ClaimFieldEntry (rosterOf (envOf s))
 
 export
-claimFieldName : ClaimField s c -> UserName
+claimFieldName : ClaimField s c -> IdentName
 claimFieldName f = f.entry.name
 
 -- The field of a claims declaration named n, or Missing.
 fieldNamed : (s : CheckedSchema) -> (c : Decl (envOf s) KClaims) -> String -> Lookup (ClaimField s c)
-fieldNamed s c n = mapLookup MkClaimField (findFirst (\e => userNameText e.name == n) (neToList (claimsSig (envOf s) c).fields))
+fieldNamed s c n = mapLookup MkClaimField (findFirst (\e => identNameText e.name == n) (neToList (claimsSig (envOf s) c).fields))
 
 -- Every field of a claims declaration, in its declared order.
 fieldsOf : (s : CheckedSchema) -> (c : Decl (envOf s) KClaims) -> NonEmpty (ClaimField s c)
@@ -54,7 +54,7 @@ heldClaims : HeldClaim s p -> Decl (envOf s) KClaims
 heldClaims = (.claims)
 
 export
-heldField : HeldClaim s p -> UserName
+heldField : HeldClaim s p -> IdentName
 heldField h = h.field.entry.name
 
 ||| The ClaimSpec of a held claim: the one mint of a ClaimSpec.
@@ -222,7 +222,7 @@ heldBy s nt p at e =
 ||| reaches the typer), refused as an undeclared claim rather than read as anything. No name is resolved here.
 export
 heldTermClaims : (s : CheckedSchema) -> {0 p : Decl (envOf s) KPrincipal} -> List (HeldClaim s p) -> (TermClaims (rosterOf (envOf s)))
-heldTermClaims s hs = HeldClaims (\c, f => case findFirst (\h => (declName (envOf s) h.claims).name == c.text && userNameText h.field.entry.name == f.text) hs of
+heldTermClaims s hs = HeldClaims (\c, f => case findFirst (\h => (declName (envOf s) h.claims).name.userNameText == c.text && identNameText h.field.entry.name == f.text) hs of
   Found h => ClaimHeld (heldSpec s h)
   Missing => ClaimRefused (ClaimNotDeclared c.text f.text))
 

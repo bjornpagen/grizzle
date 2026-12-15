@@ -159,17 +159,17 @@ lookups f (x :: xs) = case (f x, lookups f xs) of
 unspellable : SqlIdent
 unspellable = spell (Variable 4294967295)
 
-author : String -> Lookup UserName
-author s = case userName s of
-  IsUserName u => Found u
-  NotUserName _ _ => Missing
+author : String -> Lookup IdentName
+author s = case identName s of
+  IsIdentName u => Found u
+  NotIdentName _ => Missing
 
 ||| The installation's spelling of a named type (a refinement, enumeration, sum or set's element) in its layer.
 sqlNamesOf : RootName -> Codebook -> SqlNames
 sqlNamesOf r cb = MkSqlNames r named (enumCodeOf cb)
   where
     named : QualName -> QualIdent
-    named q = case (author q.schema.schemaText, author q.name) of
+    named q = case (author q.schema.schemaText, author q.name.userNameText) of
       (Found l, Found n) => spellIn (UserSchema l) (UserRelation n)
       _ => MkQualIdent unspellable unspellable
 
@@ -273,7 +273,7 @@ plainWire _ p (MkWireType TyBytea b ContentUtf8) = case b of
                    else notYet p (Utf8ByteaBoundOutside 134217727)
 plainWire env _ (MkWireType (TyEnum d) _ _) = let q = env.speller.slotName d in case enumCodesOf env.codebook q of
   Found r => case liveHandles r of
-    (h :: hs) => case (author q.schema.schemaText, author q.name) of
+    (h :: hs) => case (author q.schema.schemaText, author q.name.userNameText) of
       (Found l, Found e) => Done (EnumCodes (wireTypeText (TyNamed (spellIn (UserSchema l) (UserRelation e)))) (map handleKey (h ::: hs)))
       _ => ice (Unadmitted (AdmittedName (SubjectDecl (MkDeclPath DeclEnumeration q))))
     [] => ice (WasEmpty (EmptyOf MCodebookEntry) (SubjectDecl (MkDeclPath DeclEnumeration q)))
@@ -322,7 +322,7 @@ export
 claimWireOf : WireEnv r -> ClaimSpec r -> Outcome ScalarWire
 claimWireOf env c = andThen (wireOf env [] (MkWireType (claimType c) NoByteBound ContentOpaque)) (\w => case readScalar w of
   IsScalar sw => Done sw
-  NotScalar k => notYet [] (ClaimOfNonScalarType k (claimsText c) (userNameText (claimField c))))
+  NotScalar k => notYet [] (ClaimOfNonScalarType k (claimsText c) (identNameText (claimField c))))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One read's result wires, from the attributes its projection names
@@ -557,7 +557,7 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
       [] => [(p, [])]
     -- one role's statement of a read of an import, at the first read's input (every read of the program binds the
     -- one IR's members)
-    callOf : (first : ProgramSpec ev) -> ProgramSpec ev -> Outcome (String, PreparedSpec ev (length (input first)) WholeInput)
+    callOf : (first : ProgramSpec ev) -> ProgramSpec ev -> Outcome (UserName, PreparedSpec ev (length (input first)) WholeInput)
     callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ prepared []) roles _ _) =
       case (mapKeys roles, decEq (length ms) (length (input first))) of
         ([r], Yes eq) => Done (r, rewrite sym eq in prepared)
@@ -622,17 +622,17 @@ lowerRead cs admitted env root cr pr =
           case readPage pr of
             NoPage =>
               andThen (preparedFor members cols wholeRoot (readParams pr) (readPrinted pr)) (\prepared =>
-              mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
+              mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name.userNameText members outs Columns varlenaMax
                                       (ReadCase r.readCardinality prepared kids) roles gate adm, imports))
                 (childrenOf members (readChildren pr)))
             KeysetPage after cursor =>
               andThen (preparedFor members cols pageRoot (readParams pr) (readPrinted pr)) (\first =>
               andThen (preparedFor members cols pageRoot (afterParams after) (afterPrinted after)) (\next =>
-              mapOutcome (\wires => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
+              mapOutcome (\wires => (MkProgramSpec path (readRef pr).digest path.declName.name.userNameText members outs Columns varlenaMax
                                       (PageCase (KeysetSpec first next wires)) roles gate adm, imports))
                 (cursorWires outs cursor)))
             PositionedPage _ _ =>
-              mapOutcome (\at => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
+              mapOutcome (\at => (MkProgramSpec path (readRef pr).digest path.declName.name.userNameText members outs Columns varlenaMax
                                       (PageCase (PositionedSpec at)) roles gate adm, imports))
                 (preparedFor members cols pageRoot (readParams pr) (readPrinted pr)))))
       (_, Missing) => ice (Missed (LookupDecl path))
@@ -694,7 +694,7 @@ lowerSnapshot cs admitted env root cr planned a =
   andThen (spec0 n0 first) (\body0 =>
   andThen (traverseO (\b => andThen (lowered b) (\(n, spec, _) => bodyAt first n spec)) bs) (\rest =>
     let bodies = body0 ::: rest in
-    Done (MkProgramSpec path (readRef pr0).digest path.declName.name first.input
+    Done (MkProgramSpec path (readRef pr0).digest path.declName.name.userNameText first.input
             (map (\x => (x.bodyKey, x.cardinality `delivering` x.output)) (forget bodies)) Columns varlenaMax
             (SnapshotCase bodies) (mapFromList (map (\r => (r, ())) (mapKeys first.roles))) Ungated Open))))
   where
@@ -704,8 +704,8 @@ lowerSnapshot cs admitted env root cr planned a =
     delivering One out = Record out
 
     -- A body's planned read (by its node) lowered as a read, with its name and the planned read.
-    lowered : (UserName, ReadIR (rosterOf (envOf cs)), List (ParamWire (rosterOf (envOf cs))), List (Attribute (rosterOf (envOf cs)), WireFacts))
-           -> Outcome (UserName, ProgramSpec (installationEvidence rp), PlannedRead {r = rosterOf (envOf cs)} v p)
+    lowered : (IdentName, ReadIR (rosterOf (envOf cs)), List (ParamWire (rosterOf (envOf cs))), List (Attribute (rosterOf (envOf cs)), WireFacts))
+           -> Outcome (IdentName, ProgramSpec (installationEvidence rp), PlannedRead {r = rosterOf (envOf cs)} v p)
     lowered (n, ir, _, _) = case findFirst (\pr => (readIR pr).readAt == ir.readAt) planned of
       Missing => ice (Missed (LookupDecl (declPath (envOf cs) (snapshotDecl a))))
       Found pr => andThen (lowerRead {rp} cs admitted env root cr pr) (\(spec, imports) =>
@@ -716,16 +716,16 @@ lowerSnapshot cs admitted env root cr planned a =
 
     -- A lowered body as its snapshot's body over the members `ms`: its read's case, its statement and children
     -- carried to `ms` (the same members, the same list) by its members' length.
-    bodyAt : (first : ProgramSpec (installationEvidence rp)) -> UserName -> ProgramSpec (installationEvidence rp)
+    bodyAt : (first : ProgramSpec (installationEvidence rp)) -> IdentName -> ProgramSpec (installationEvidence rp)
           -> Outcome (BodySpec (installationEvidence rp) (length first.input))
     bodyAt first n (MkProgramSpec path _ _ ms outs _ _ (ReadCase card prepared kids) _ _ _) =
       case decEq (length ms) (length first.input) of
-        Yes eq => Done (MkBodySpec (propKey (userNameText n)) card (rewrite sym eq in prepared) (rewrite sym eq in kids) outs)
+        Yes eq => Done (MkBodySpec (propKey (identNameText n)) card (rewrite sym eq in prepared) (rewrite sym eq in kids) outs)
         No _ => ice (LengthsDiffer PairTableSlots (SubjectDecl path))
     -- Check.Program refused a paged body at its node.
     bodyAt _ _ spec = ice (Disagreed AdmissionAccess (SubjectDecl spec.programPath))
 
-    spec0 : UserName -> (first : ProgramSpec (installationEvidence rp)) -> Outcome (BodySpec (installationEvidence rp) (length first.input))
+    spec0 : IdentName -> (first : ProgramSpec (installationEvidence rp)) -> Outcome (BodySpec (installationEvidence rp) (length first.input))
     spec0 n first = bodyAt first n first
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -738,7 +738,7 @@ grizzleRolesOf : RootName -> List DeclPath -> Outcome DdlRoles
 grizzleRolesOf root ps = mapOutcome ddlRoles (traverseO one ps)
   where
     one : DeclPath -> Outcome GrizzleRole
-    one p = case author p.declName.name of
+    one p = case author p.declName.name.userNameText of
       Found u => Done (MkGrizzleRole p (spell (ReadRole root u)) (spell (WriterRole root u)))
       Missing => ice (Unadmitted (AdmittedName (SubjectDecl p)))
 
@@ -752,9 +752,7 @@ loginObjects cs root rs =
   mapOutcome (\ls => (map fst ls, concatMap snd ls)) (traverseO login (declarations (envOf cs) KLogin))
   where
     login : Decl (envOf cs) KLogin -> Outcome (RoleRef LoginRole, List (DbObject ev))
-    login l = case author (declName (envOf cs) l).name of
-      Missing => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf cs) l))))
-      Found u =>
+    login l = let u = declIdent (envOf cs) l in
         let n = spell (LoginRole root u)
             ref = the (RoleRef LoginRole) (roleRef (MkRoleObj n LoginRole (loginConnections cs l))) in
         mapOutcome (\ms => (ref, DbRole (MkRoleObj n LoginRole (loginConnections cs l)) :: DbGrant LoginRole (GrantConnect ref) :: ms))
@@ -966,8 +964,8 @@ fillsOf ps rs =
 ||| constraintId), `guard s.w` for a write's guard, `computed s.r.a` for a computed attribute's check.
 violatedId : Violated -> String
 violatedId (ViolatesConstraint c) = constraintId c
-violatedId (ViolatesGuard q) = "guard " ++ q.schema.schemaText ++ "." ++ q.name
-violatedId (ViolatesComputed q a) = "computed " ++ q.schema.schemaText ++ "." ++ q.name ++ "." ++ userNameText a
+violatedId (ViolatesGuard q) = "guard " ++ q.schema.schemaText ++ "." ++ q.name.userNameText
+violatedId (ViolatesComputed q a) = "computed " ++ q.schema.schemaText ++ "." ++ q.name.userNameText ++ "." ++ identNameText a
 
 -- A refusal as a write gathers it: its SQLSTATE, the constraint's name and identity, and its key columns with their wires.
 RefusalEntry : Type
@@ -987,8 +985,8 @@ refusalsOf cs env sts probes founded =
     Entry : Type
     Entry = RefusalEntry
     column : Decl (envOf cs) KRelation -> QualName -> SqlIdent -> Outcome (PropKey, Wire)
-    column r q l = case (case userName (identText l) of { IsUserName u => Grizzle.Check.Catalogue.column cs r u; NotUserName _ _ => Missing }) of
-      Found c => mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName cs c)), w)) (wireOf env [] (columnWireType cs c))
+    column r q l = case (case identName (identText l) of { IsIdentName u => Grizzle.Check.Catalogue.column cs r u; NotIdentName _ => Missing }) of
+      Found c => mapOutcome (\w => (propKey (identNameText (Grizzle.Check.Catalogue.columnName cs c)), w)) (wireOf env [] (columnWireType cs c))
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation q)))
     entry : String -> SqlState -> Violation -> Grizzle.Plan.Statement.Stmt {r = rosterOf (envOf cs)} p ar -> Outcome Entry
     entry what s v st = andThen (probeKeys what st) (\pk => let l ::: ls = pk.keys in case relationNamed cs v.owner of
@@ -996,7 +994,7 @@ refusalsOf cs env sts probes founded =
       Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, violatedId v.ref, c ::: cs'))
                    (traverseO (column r v.owner) ls)))
     keyCol : {0 r : Decl (envOf cs) KRelation} -> Column cs r -> Outcome (PropKey, Wire)
-    keyCol c = mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName cs c)), w)) (wireOf env [] (columnWireType cs c))
+    keyCol c = mapOutcome (\w => (propKey (identNameText (Grizzle.Check.Catalogue.columnName cs c)), w)) (wireOf env [] (columnWireType cs c))
     -- An update or delete by key: its unheld keys (P0002) and its doubled keys (21000), each its own refusal under the
     -- key constraint, keyed by the relation's key columns.
     keyed : KeyedRefusals -> Outcome (List Entry)
@@ -1120,12 +1118,12 @@ foundingFor cs env root sig path at changes (ChangeStmt i _ _ _) = case drop i c
           Left e => Internal e
           Right stmts =>
             let q = declName (envOf cs) g in
-            mapOutcome (\ws => (stmts, [(SqlForeignKeyViolation, identText (spell (FoundingKey l n)), "founded " ++ q.schema.schemaText ++ "." ++ q.name, ws)]))
+            mapOutcome (\ws => (stmts, [(SqlForeignKeyViolation, identText (spell (FoundingKey l n)), "founded " ++ q.schema.schemaText ++ "." ++ q.name.userNameText, ws)]))
               (andThen (wire (neHead lead)) (\w => mapOutcome (w :::) (traverseO wire (neTail lead))))
         _ => ice (Missed (LookupDecl (declPath (envOf cs) g))))
   where
     wire : {0 r : Decl (envOf cs) KRelation} -> Column cs r -> Outcome (PropKey, Wire)
-    wire col = mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName cs col)), w)) (wireOf env [] (columnWireType cs col))
+    wire col = mapOutcome (\w => (propKey (identNameText (Grizzle.Check.Catalogue.columnName cs col)), w)) (wireOf env [] (columnWireType cs col))
 foundingFor _ _ _ _ _ _ _ _ = Done ([], [])
 
 ||| A write's lock footprint as its caller packs a batch: the analysis's (Analysis.LockId.footprintOf) over its relation
@@ -1200,7 +1198,7 @@ loadPlansOf ls cb sp =
 ||| (what a load's apply function calls) and the principal's writer and read roles.
 record RoleWrite (0 ev : Evidence) (k : Nat) where
   constructor MkRoleWrite
-  principal : String
+  principal : UserName
   call : PreparedSpec ev k WholeInput
   object : DbObject ev
   content : ContentName
@@ -1335,7 +1333,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
             case ir.mode of
               CallMode =>
                 mapOutcome (\roles =>
-                  (MkProgramSpec path (writeRef w).digest path.declName.name members
+                  (MkProgramSpec path (writeRef w).digest path.declName.name.userNameText members
                      (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
                      (WriteCase refusals backs footprint) roles Ungated adm, map (.object) calls, concatMap snd judged))
                   (rolesMap (map (\c => (c.principal, c.call)) calls))
@@ -1440,7 +1438,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       case zip3 labels (map (\j => spell (OutColumn (k + cast j))) [0 .. length tys]) tys of
         (c :: more) =>
           if length labels /= length tys then ice (LengthsDiffer PairStatementParameters (SubjectDecl (writeRef w).path))
-          else mapOutcome (\bs => (MkBackOut rb.statement (byPlan rb.advice rb.advised) (c ::: more), MkReadBackSpec (propKey (userNameText rb.name)) outs) :: bs)
+          else mapOutcome (\bs => (MkBackOut rb.statement (byPlan rb.advice rb.advised) (c ::: more), MkReadBackSpec (propKey (identNameText rb.name)) outs) :: bs)
                  (backsOf (k + cast (length tys)) rest)
         [] => ice (WasEmpty (EmptyOf MColumn) (SubjectDecl (writeRef w).path)))))
 
@@ -1474,7 +1472,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     -- A gate's SQL in the write function: its claims the writer side's accessors (the function copied the
     -- prologue's claims into grizzle_w.claims first), its literals the catalogue's. A gate's context is empty, so it
     -- names no column; a parameter is not read by a gate yet.
-    rolesMap : List (String, a) -> Outcome (TotalMap String a)
+    rolesMap : List (UserName, a) -> Outcome (TotalMap UserName a)
     rolesMap xs = Done (mapFromList xs)
 
     -- Each stage's COPY, of the relation input of its parameter.
@@ -1488,7 +1486,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     -- One principal's apply function, calling its write function, and the program's call of it.
     applyOf : (members : List InputMember) -> List (SqlExpr 0 NotNull) -> LockStatement (installationEvidence rp) (writeRef w).path
            -> AdvisedPass (installationEvidence rp) -> List (SqlExpr 0 NotNull) -> RoleWrite (installationEvidence rp) (length members)
-           -> Outcome ((String, ApplyCall (installationEvidence rp)), DbObject (installationEvidence rp))
+           -> Outcome ((UserName, ApplyCall (installationEvidence rp)), DbObject (installationEvidence rp))
     applyOf members gates lock advised args rw =
       andThen (applyBody gates lock advised (Installed (Internals root (Content WriteFn rw.content))) args) $ \body =>
       let fn = applyObj rw.name.name body in
@@ -1536,7 +1534,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
         [] => ice (WasEmpty (EmptyOf MParameter) (SubjectDecl path))
         (c :: cc) =>
           mapOutcome (\roles =>
-            (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
+            (MkProgramSpec path (writeRef w).digest path.declName.name.userNameText members [] Columns varlenaMax
                (LoadCase (c ::: cc) refusals footprint) roles Ungated adm,
              map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) calls))
             (rolesMap (map fst applies))
@@ -1694,8 +1692,8 @@ maintenanceObjects cs root cr authority prior fns judges =
       Found d => Done (d, map (\a => cr.catAttribute a.attributeName) (attributes (heading (envOf cs) d)))
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
     policyName : QualName -> String -> Outcome SqlIdent
-    policyName q op = case (userName q.name, userName "internals", userName ("maintain_" ++ op)) of
-      (IsUserName t, IsUserName p, IsUserName o) => Done (spell (TableConstraint t (PolicyOf p o)))
+    policyName q op = case (identName q.name.userNameText, identName "internals", identName ("maintain_" ++ op)) of
+      (IsIdentName t, IsIdentName p, IsIdentName o) => Done (spell (TableConstraint t (PolicyOf p o)))
       _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))
     reading : QualName -> Outcome (List (DbObject ev))
     reading q =
@@ -1740,8 +1738,8 @@ maintenanceObjects cs root cr authority prior fns judges =
     keyReading q (i, w) =
       let t = cr.catTable q in
       andThen (columnsOf q) $ \(d, _) =>
-      andThen (case (userName q.name, userName "writer", userName ("reach_" ++ show i)) of
-                 (IsUserName tn, IsUserName p, IsUserName o) => Done (spell (TableConstraint tn (PolicyOf p o)))
+      andThen (case (identName q.name.userNameText, identName "writer", identName ("reach_" ++ show i)) of
+                 (IsIdentName tn, IsIdentName p, IsIdentName o) => Done (spell (TableConstraint tn (PolicyOf p o)))
                  _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))) $ \n =>
       Done (map (\c => DbGrant WriterRole (GrantSelect t (cr.catAttribute (Authored (columnName cs c))) w)) (neToList (primaryKey cs d))
             ++ (if governed t then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect WriterRole WriterCommand w (SelectUsing yes))] else []))
@@ -1881,9 +1879,9 @@ record Parts where
 ||| name, and, where any is gated, one read-only statement selecting each gated program's admission term (Admission's
 ||| GatedOn, the term its call gate prints) as one column, in order, so a role lists every verdict in one round trip
 ||| (R.admittedAll) by the terms its calls are refused by.
-roleAdmissionOf : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> List (ProgramSpec (installationEvidence rp)) -> UserName -> Outcome RoleAdmission
+roleAdmissionOf : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> List (ProgramSpec (installationEvidence rp)) -> IdentName -> Outcome RoleAdmission
 roleAdmissionOf programs role =
-  let served = filter (\p => elem (userNameText role) (roleNames p)) programs
+  let served = filter (\p => elem (identUser role) (roleNames p)) programs
       opens = concatMap openName served
       gated = concatMap gatedTerm served in
   case gated of
@@ -2192,12 +2190,12 @@ releasedReadsOf pc = map one (plannedDerivedReads pc)
 importViewsOf : (cs : CheckedSchema) -> BundleImports -> Outcome ImportViews
 importViewsOf cs b =
   let root = schemaRoot (envOf cs) in
-  mapOutcome (MkImportViews (userNameText root) . mapFromList) (traverseO one (filter (\k => contractConsumer k == root) b.contracts))
+  mapOutcome (MkImportViews (identNameText root) . mapFromList) (traverseO one (filter (\k => contractConsumer k == root) b.contracts))
   where
     -- the import's columns, by name, as positions in its heading
     importColumns : ImportContract -> Lookup (List (String, Bits32))
     importColumns k = case relationNamed cs (contractRelation k) of
-      Found r => Found (map (\c => (userNameText (columnName cs c), cast (columnPos c))) (neToList (columns cs r)))
+      Found r => Found (map (\c => (identNameText (columnName cs c), cast (columnPos c))) (neToList (columns cs r)))
       Missing => Missing
     -- a derived publication's planned read, as its publisher's own lowering planned it (PublisherPlans), its advice
     -- re-rootable: one naming a subplan of its own is refused
@@ -2229,10 +2227,10 @@ importViewsOf cs b =
             Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractPublication k))))
             Found p =>
               let rel = publicationRelation ps p
-                  named = \key => map (\c => userNameText (columnName ps c)) (neToList key) in
+                  named = \key => map (\c => identNameText (columnName ps c)) (neToList key) in
               case definition ps rel of
                 DerivedBody _ =>
-                  derivedPlan k pub.plans (map (\c => userNameText (columnName ps c)) (neToList (primaryKey ps rel)))
+                  derivedPlan k pub.plans (map (\c => identNameText (columnName ps c)) (neToList (primaryKey ps rel)))
                 _ => case findFirst (\key => andB (all (\n => elem n bound) (named key)) (length (named key) == length bound)) (neToList (publicationKeys ps p)) of
                   Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
                   Found key => case findFirst (\ix => ix.indexRel == rel && map columnPos (neToList ix.indexCols) == map columnPos (neToList key)) (keyIndexesOf ps) of
@@ -2244,8 +2242,8 @@ importViewsOf cs b =
                     Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
     one : ImportContract -> Outcome (QualName, ImportBarriers)
     one k = let vs = barrierViews k in
-        mapOutcome (\plan => (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k)
-                  (mapFromList (map (\(u ** v) => (userNameText u, barrierViewName v)) vs)) plan)) (planOf k)
+        mapOutcome (\plan => (contractRelation k, MkImportBarriers (identNameText (contractPublisher k)) (contractPublication k)
+                  (mapFromList (map (\(u ** v) => (identNameText u, barrierViewName v)) vs)) plan)) (planOf k)
 
 ||| The front half of an installation's lowering, each part derived once: its imports' views, its constraint plans,
 ||| storage, access proofs, spelling and planned catalogue, handed to `k`.
