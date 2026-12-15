@@ -11,7 +11,7 @@
  */
 
 import { existsSync, readFileSync } from "node:fs"
-import { basename, dirname, join, relative } from "node:path"
+import { basename, dirname, join, relative, sep } from "node:path"
 import { regex } from "arkregex"
 import {
 	type AstNode,
@@ -338,6 +338,10 @@ const schemaFile = (file: string): string => file.replace(SOURCE_SUFFIX, ".schem
 const packageOf = (
 	file: string
 ): { readonly root: string; readonly manifest: string } | undefined => {
+	// An installed package (under node_modules, shared by hard link) is never the tree's: its manifest is never written.
+	if (file.split(sep).includes("node_modules")) {
+		return undefined
+	}
 	let dir = dirname(file)
 	while (dir !== dirname(dir)) {
 		const manifest = join(dir, "package.json")

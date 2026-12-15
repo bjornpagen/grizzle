@@ -186,3 +186,17 @@ export const Placements = g.schema(
 
 /** A source's digest, by the sum's own SHA-256 image. */
 export const sourceDigest = g.sumDigest(resold)
+
+/** A text type of a byte bound and a pattern a const holds, and an empty disjunction and the numeric zero. */
+const SKU_PATTERN = "^[A-Z]+$"
+const SkuShape = g.pattern(SKU_PATTERN)
+export const ShortSku = g.str.matchingWithin(g.regex("^[A-Z]+$"), 12)
+export const nothing = g.bool.of(false)
+export const none = g.Decimal.zero
+
+/** A change set deleting a read's whole rows: the read's head is its relation's attributes. */
+const stockRows = g.query("stockRows", Shop).rule((r) => {
+	const row = r.vars({ row: Stock }).row
+	return r.atom(Stock, row).project(row)
+})
+export const clearStock = g.updateProgram("clearStock", Shop, g.call, g.transition(Shop).changes((u) => [u.delete(Stock, (r, p) => { const source = stockRows.bind({  }); const { row } = r.vars({ row: source }); return r.atom(source, { sku: row.sku, count: row.count }).project({ sku: row.sku, count: row.count }) })]), [], [], () => [])

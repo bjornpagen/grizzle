@@ -250,6 +250,8 @@
 							"scripts/codemod/redirect.ts",
 							"scripts/codemod/law-names.ts",
 							"scripts/codemod/physical-names.ts",
+							"scripts/codemod/outputs.ts",
+							"test/unit/codemod/outputs.test.ts",
 							"compiler/lower/test/detail-keys.ts"
 						],
 						"options": {

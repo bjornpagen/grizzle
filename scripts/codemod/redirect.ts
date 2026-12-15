@@ -6,8 +6,9 @@
  * layer (a role, `const Metis = Ops`) imports the layer itself, and every read of the alias reads it by its own name.
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, join, relative } from "node:path"
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, join, relative, sep } from "node:path"
+import type { Outputs } from "#scripts/codemod/outputs.ts"
 import { regex } from "arkregex"
 import {
 	type AstNode,
@@ -27,6 +28,11 @@ const LEADING_COMMA = regex("^\\s*,\\s*", "u")
 
 /** The nearest directory at or above `file`'s holding a package.json. */
 const packageRoot = (file: string): string | undefined => {
+	// An installed package (under node_modules, a store other workspaces share by hard link) is never the tree's: the
+	// codemod reads no specifier of it and writes none of its files.
+	if (file.split(sep).includes("node_modules")) {
+		return undefined
+	}
 	for (let at = dirname(file); ; at = dirname(at)) {
 		if (existsSync(join(at, "package.json"))) {
 			return at
@@ -56,7 +62,8 @@ export const specifierOf = (importer: string, target: string): string | undefine
 		return local
 	}
 	const manifestPath = join(root, "package.json")
-	const manifest: unknown = JSON.parse(readFileSync(manifestPath, "utf8"))
+	const manifest: unknown =
+		addedExports.get(manifestPath) ?? JSON.parse(readFileSync(manifestPath, "utf8"))
 	const name = memberOf(manifest, "name")
 	const exportsOf = memberOf(manifest, "exports")
 	const exported: Record<string, unknown> =
@@ -70,11 +77,25 @@ export const specifierOf = (importer: string, target: string): string | undefine
 		return `${name}${found[0].slice(1)}`
 	}
 	const key = `./${relative(join(root, "src"), target).replace(TS_SUFFIX, "")}`
-	writeFileSync(
-		manifestPath,
-		`${JSON.stringify({ ...(typeof manifest === "object" ? manifest : {}), exports: { ...exported, [key]: value } }, null, "\t")}\n`
-	)
+	addedExports.set(manifestPath, {
+		...(typeof manifest === "object" && manifest !== null ? manifest : {}),
+		exports: { ...exported, [key]: value }
+	})
 	return `${name}${key.slice(1)}`
+}
+
+/**
+ * The manifests specifierOf added an `exports` entry to, by path, held until the run writes them through its output
+ * door (writeAddedExports): specifierOf itself writes nothing.
+ */
+const addedExports = new Map<string, object>()
+
+/** Writes every manifest specifierOf added an export to, through `outputs`, which refuses any outside the run's trees. */
+export const writeAddedExports = (outputs: Outputs): void => {
+	for (const [path, manifest] of addedExports) {
+		outputs.write(path, `${JSON.stringify(manifest, null, "\t")}\n`)
+	}
+	addedExports.clear()
 }
 
 const EXPORTED_NAME = regex(

@@ -34,6 +34,8 @@ export interface Project {
 	readonly kindOf: (file: string, local: string) => Kind | undefined
 	/** A closed relation's key (`g.closed.relation(name, heading, ["k"], rows)`), by the name a module reads it by. */
 	readonly closedKeysOf: (file: string, local: string) => ReadonlyArray<string> | undefined
+	/** A v1 relation's attributes in its heading's order, through imports; undefined where the name is no relation. */
+	readonly attributesOf: (file: string, local: string) => ReadonlyArray<string> | undefined
 	/** Whether a name a module reads is a named type (an enumeration, a domain, a sum): one no Next layer lists. */
 	readonly isNamedType: (file: string, local: string) => boolean
 	/**
@@ -230,6 +232,7 @@ export const noProject: Project = {
 	servedName: () => undefined,
 	kindOf: () => undefined,
 	closedKeysOf: () => undefined,
+	attributesOf: () => undefined,
 	isNamedType: () => false,
 	sumHoldsRange: () => false,
 	roleOf: () => undefined,
@@ -1413,6 +1416,11 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 			const at = m === undefined ? undefined : declared(file, local, 0)
 			const init = at === undefined ? undefined : modules.get(at[0])?.bindings.get(at[1])
 			return at === undefined || init === undefined ? undefined : kindOfValue(at[0], init, 0)
+		},
+		attributesOf: (file, local) => {
+			const at = modules.has(file) ? declared(file, local, 0) : undefined
+			const types = at === undefined ? undefined : modules.get(at[0])?.relations.get(at[1])?.types
+			return types === undefined ? undefined : [...types.keys()]
 		},
 		closedKeysOf: (file, local) => {
 			const at = modules.has(file) ? declared(file, local, 0) : undefined

@@ -20,23 +20,18 @@
  * <dir>` holds each kept module's v1 text at its path from <root>, which the project index and the login snippets read. `--freshness <file>` names, per line `<read>\t<millis>\t<evidence>`, the freshness a consumer states for a watched
  * read (v1 states none), each such read a `g.watch` at it. `--root <history>` names the history the split installation is (layers.ts ROOTS): its root module
  * `src/<history>.schema.ts` beside the configuration. `--grants <file>` writes the grant report (grants-report.ts) of the modules as the rewrite reads them.
+ * `--out <dir>...` names the trees the run may write (outputs.ts): every file it writes, creates or deletes lands in one
+ * of them, under no node_modules, or the run fails.
  */
 
-import {
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	statSync,
-	writeFileSync
-} from "node:fs"
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { basename, dirname, join, relative, resolve } from "node:path"
 import { regex } from "arkregex"
 import { grantsReport } from "#scripts/codemod/grants-report.ts"
 import { LAYER_NAMES, ROOTS, type Root } from "#scripts/codemod/layers.ts"
 import { noProject, projectOf } from "#scripts/codemod/project.ts"
-import { pruneImports, redirectImports } from "#scripts/codemod/redirect.ts"
+import { type Outputs, outputsUnder } from "#scripts/codemod/outputs.ts"
+import { pruneImports, redirectImports, writeAddedExports } from "#scripts/codemod/redirect.ts"
 import { type Gap, rewrite, runtimeDigests } from "#scripts/codemod/rewrite.ts"
 import { type Substitute, splitSchema } from "#scripts/codemod/schema-split.ts"
 import {
@@ -99,7 +94,8 @@ const run = (
 	snippets: ReadonlyArray<string>,
 	originals: ReadonlyArray<string>,
 	handWritten: ReadonlyArray<string>,
-	freshnessTables: ReadonlyArray<string>
+	freshnessTables: ReadonlyArray<string>,
+	outputs: Outputs
 ): void => {
 	const handPrincipals = new Set(handWritten.map((h) => resolve(h)))
 	const dropped = new Set(drop.map((d) => resolve(d)))
@@ -113,7 +109,7 @@ const run = (
 	/** A write of the run: never over a module its owner ported by hand (one owner per file). */
 	const write = (file: string, text: string): void => {
 		if (!keptAsIs.has(file)) {
-			writeFileSync(file, text)
+			outputs.write(file, text)
 		}
 	}
 	const ported = new Set(files)
@@ -187,7 +183,7 @@ const run = (
 	)
 	const project = { ...projectOf(trees), freshnessOf: (entry: string) => freshness.get(entry) }
 	for (const out of report) {
-		writeFileSync(out, grantsReport(trees, project))
+		outputs.write(out, grantsReport(trees, project))
 	}
 	/** The law names the run gives, across its modules: an installation holds each name once (law-names.ts). */
 	const lawNamesUsed = new Map<string, number>()
@@ -215,7 +211,7 @@ const run = (
 	})
 	const unwritten: Array<string> = []
 	for (const out of snippets) {
-		mkdirSync(out, { recursive: true })
+		outputs.makeDirectory(out)
 		for (const { file, text, tree } of trees) {
 			if (
 				!keptAsIs.has(file) ||
@@ -232,11 +228,11 @@ const run = (
 				unwritten.push(file)
 				continue
 			}
-			writeFileSync(join(out, `${basename(dirname(dirname(file)))}-${basename(file)}`), snippet)
+			outputs.write(join(out, `${basename(dirname(dirname(file)))}-${basename(file)}`), snippet)
 		}
 	}
 	for (const out of snippets) {
-		writeFileSync(
+		outputs.write(
 			join(out, "UNWRITTEN.txt"),
 			unwritten
 				.map(
@@ -252,9 +248,11 @@ const run = (
 			: treesOf(project.groupModules.map((g) => ({ file: g.module, text: g.v1 })))
 	for (const { file, text, tree } of groupTrees) {
 		if (tree !== undefined) {
-			writeFileSync(file, rewrite(file, text, tree, nextSurface, noProject, LAYER_NAMES, lawNamesUsed).code)
+			outputs.write(file, rewrite(file, text, tree, nextSurface, noProject, LAYER_NAMES, lawNamesUsed).code)
 		}
 	}
+	// The exports the rewrites' specifiers added, written before the split reads the manifests.
+	writeAddedExports(outputs)
 	const split =
 		schema.kind === "none"
 			? undefined
@@ -290,7 +288,7 @@ const run = (
 	}
 	const config = join(schema.kind === "split" ? schema.configDir : "", "grizzle.config.ts")
 	if (schema.kind === "split" && split !== undefined && !keptAsIs.has(config)) {
-		writeFileSync(
+		outputs.write(
 			config,
 			`export default {\n\tmodules: [\n${split.modules
 				.filter((m) => m.startsWith("@") || existsSync(join(schema.configDir, m)))
@@ -330,8 +328,9 @@ const run = (
 		write(file, text)
 	}
 	for (const file of dropped) {
-		rmSync(file, { force: true })
+		outputs.remove(file)
 	}
+	writeAddedExports(outputs)
 	const splitGaps = (split?.gaps ?? []).map((g) => ({
 		file: g.file,
 		line: g.line,
@@ -451,5 +450,6 @@ run(
 	section("--login-snippets"),
 	section("--v1-originals"),
 	section("--hand-principals"),
-	section("--freshness")
+	section("--freshness"),
+	outputsUnder(section("--out"))
 )

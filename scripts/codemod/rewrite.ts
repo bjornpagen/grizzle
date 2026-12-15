@@ -442,6 +442,7 @@ export const runtimeDigests = (code: string, ns: string): string => {
 const MEMBER_RENAMES: ReadonlyMap<string, string> = new Map([
 	["exactInteger", "integral"],
 	["instant.stored", "timestamp"],
+	["Numeric.zero", "Decimal.zero"],
 	["schema.empty", 'schema("Empty", [], [])']
 ])
 
@@ -3014,7 +3015,12 @@ export const rewrite = (
 			) {
 				const list = args[0]
 				const elements = childList(list, "elements")
-				if (elements.length > 0 && elements.every((e) => e.type !== "SpreadElement")) {
+				if (elements.length === 0) {
+					// The empty conjunction holds and the empty disjunction holds of nothing: Next's literal.
+					ms.overwrite(call.start, call.end, `${G}.bool.of(${ns1 === "and" ? "true" : "false"})`)
+					return true
+				}
+				if (elements.every((e) => e.type !== "SpreadElement")) {
 					renameCallee(ns1)
 					ms.remove(list.start, list.start + 1)
 					ms.remove(list.end - 1, list.end)
@@ -3105,10 +3111,6 @@ export const rewrite = (
 			}
 			ms.appendLeft(call.start, `${G}.updateProgram(${JSON.stringify(name)}, ${layer}, ${G}.call, `)
 			ms.appendLeft(call.end, ", [], [], () => [])")
-			return true
-		}
-		if (key === "Numeric.zero") {
-			renameCallee("Decimal.zero")
 			return true
 		}
 		if (
@@ -3811,13 +3813,42 @@ export const rewrite = (
 				named.find(
 					(a) => a.type === "CallExpression" && gPath(child(a, "callee"))?.join(".") === "str.regex"
 				)
-			const [src, flags] = pattern === undefined ? [] : childList(pattern, "arguments")
+			// `g.str.matches(P)`, P a `g.Text.pattern(S)` written there or a const holding one: the pattern S, flags "u".
+			const matched = byPath("str.matches")
+			const matchedArg = matched === undefined ? undefined : childList(matched, "arguments")[0]
+			const patternCall = bare(
+				matchedArg?.type === "Identifier"
+					? (localConstant(matchedArg, identName(matchedArg) ?? "") ?? constants.get(identName(matchedArg) ?? ""))
+					: matchedArg
+			)
+			const textPattern =
+				patternCall?.type === "CallExpression" &&
+				gPath(child(patternCall, "callee"))?.join(".") === "Text.pattern"
+					? childList(patternCall, "arguments")[0]
+					: undefined
+			const textSource = bare(
+				textPattern?.type === "Identifier"
+					? (localConstant(textPattern, identName(textPattern) ?? "") ?? constants.get(identName(textPattern) ?? ""))
+					: textPattern
+			)
+			const [src, flags] =
+				pattern !== undefined
+					? childList(pattern, "arguments")
+					: textSource !== undefined && stringValue(textSource) !== undefined
+						? [textSource]
+						: []
 			const imported = args
 				.map((a) => identName(a))
 				.flatMap((id) => (id === undefined || constants.has(id) ? [] : [project.regexOf(file, id)]))
 				.find((r) => r !== undefined)
 			const flag =
-				pattern === undefined ? imported?.flags : flags === undefined ? "u" : stringValue(flags)
+				pattern === undefined
+					? src !== undefined
+						? "u"
+						: imported?.flags
+					: flags === undefined
+						? "u"
+						: stringValue(flags)
 			const source =
 				src !== undefined
 					? original(src)
@@ -4186,6 +4217,16 @@ export const rewrite = (
 			renamed[method] ?? (direct ? { not: "antijoin", exists: "semijoin" }[method] : undefined)
 		if (to !== undefined) {
 			if (to === "project" && scope.query.head.length === 0) {
+				// A head of a whole row of one relation (`const row = g.v(R, "row")`, `.find(row)`): R's attributes.
+				const wholeRow = identName(args[0])
+				const rowOf = bare(wholeRow === undefined || args[0] === undefined ? undefined : localConstant(args[0], wholeRow))
+				const rowRelation =
+					rowOf?.type === "CallExpression" && gPath(child(rowOf, "callee"))?.join(".") === "v"
+						? identName(childList(rowOf, "arguments")[0])
+						: undefined
+				const rowAttributes =
+					rowRelation === undefined ? undefined : project.attributesOf(file, rowRelation)
+				rowAttributes?.forEach((a) => scope.query.head.push(a))
 				for (const p of childList(args[0] ?? call, "properties")) {
 					const k = child(p, "key")
 					const name = identName(k) ?? stringValue(k)
