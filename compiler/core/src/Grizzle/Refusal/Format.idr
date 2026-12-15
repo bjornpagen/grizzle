@@ -1159,6 +1159,9 @@ refusalDoc (CardinalityUnproved q c f) =
 refusalDoc (UndeclaredScan p r) =
   qual p <+> " reads " <+> qual r <+> " whole: it binds no key or index prefix of " <+> qual r <+> ", so every row is read; bind one, or declare "
     <+> qual r <+> " among the program's scans, which states that cost"
+refusalDoc (UnusedScan p r) =
+  qual p <+> " declares a scan of " <+> qual r <+> " but reads no row of it whole: each of its reads of " <+> qual r
+    <+> " binds a key or an index prefix, or it reads none; delete the declaration"
 refusalDoc (InclusionDependencyUnindexed from to) =
   "the inclusion dependency from " <+> qual from <+> " to " <+> qual to <+> " names attributes no key of " <+> qual to <+> " covers; declare that key"
 refusalDoc (InclusionDependencyTypes from to a) =

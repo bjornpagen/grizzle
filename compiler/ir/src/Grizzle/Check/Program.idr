@@ -3231,7 +3231,7 @@ releaseClaimRefusals c nt = concatMap principal (declarations (envOf c) KPrincip
 ||| A program's declared scans: each name of its `scans` set resolved to a relation of the schema at its node, an
 ||| unknown name refused there (an author's refusal at the text, never an internal error later).
 scansAt : (c : CheckedSchema) -> NameTable (envOf c) -> JsonPath -> List Name -> Outcome DeclaredScans
-scansAt c nt at ns = mapOutcome (declaredScans . map (declName (envOf c)) . concatMap (through (declarationCount (envOf c) KRelation))) (gatherAll relationAt (indexed ns))
+scansAt c nt at ns = mapOutcome (declaredScans . map declared) (gatherAll relationAt (indexed ns))
   where
     -- a declared scan of a derived relation reads whole what its definition reads (calleeOf reads the definition, never
     -- the derived relation by its name), each derived relation it reads in turn; `fuel`, the relation count, bounds the
@@ -3239,6 +3239,9 @@ scansAt c nt at ns = mapOutcome (declaredScans . map (declName (envOf c)) . conc
     through : Nat -> Decl (envOf c) KRelation -> List (Decl (envOf c) KRelation)
     through Z r = [r]
     through (S f) r = r :: concatMap (\b => case b of { ReadsRelationOf r' => through f r'; _ => [] }) (derivedReadsOf c r)
+    -- a declaration: the relation named and every relation a whole read of it reads
+    declared : Decl (envOf c) KRelation -> ScanDeclaration
+    declared r = MkScanDeclaration (declName (envOf c) r) (map (declName (envOf c)) (through (declarationCount (envOf c) KRelation) r))
     relationAt : (Nat, Name) -> Outcome (Decl (envOf c) KRelation)
     relationAt (j, n) = case lookupName nt KRelation (nameText n) of
       Found r => Done r

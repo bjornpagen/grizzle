@@ -1686,6 +1686,17 @@ undeclaredScan d = either (const d) id (stackLayers (neMap schema (layerList d))
 writtenChecks : List String -> Planned -> List String
 writtenChecks names p = concatMap (\n => if any (\(w, _) => isInfixOf n w) p.writes then [] else ["write " ++ n ++ " is not planned: " ++ show (map fst p.writes)]) names
 
+-- scan.desc with reviewsOfSkus declaring products' scan of Product, which it reads nowhere whole: a declaration no
+-- statement pays, dead, so refused.
+unusedScan : SemanticDesc -> SemanticDesc
+unusedScan d = either (const d) id (stackLayers (neMap schema (layerList d)))
+  where
+    schema : SchemaDesc -> SchemaDesc
+    schema s =
+      let declared = concatMap (.scans) (filter (\q => q.name.text == "products") s.queries)
+          query = \q : QueryDesc => if q.name.text == "reviewsOfSkus" then { scans := declared } q else q in
+      { queries := map query s.queries } s
+
 -- One fixture's failures under its checks, its description first transformed.
 covering
 fixtureFailuresWith : (0 pg : Pg19Assumed) -> (SemanticDesc -> SemanticDesc) -> String -> (Planned -> List String) -> IO (List String)
@@ -1849,6 +1860,9 @@ catalogueFailures = do
   sc <- (fixtureFailures pg) "fixtures/scan.desc" scanChecks
   su' <- (refusalFailuresWith pg) undeclaredScan "fixtures/scan.desc"
            ["`Shop.products` reads `Shop.Product` whole", "declare `Shop.Product` among the program's scans"]
+  -- a declared scan no read of the program pays is dead configuration, refused naming the program and the relation
+  sn <- (refusalFailuresWith pg) unusedScan "fixtures/scan.desc"
+           ["`Shop.reviewsOfSkus` declares a scan of `Shop.Product` but reads no row of it whole", "delete the declaration"]
   -- a read's cardinality proved where it is planned (Analysis.Cardinality): a held row's key and an inclusion chain from
   -- it admit one row (heldClaim) and at least one (heldSome); a caller's keys, a held relation's key left unbound, and
   -- an atom no inclusion reaches are refused, each naming the half that fails
@@ -1896,4 +1910,4 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
-  pure (cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)
+  pure (cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)

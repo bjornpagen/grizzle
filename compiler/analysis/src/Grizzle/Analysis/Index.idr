@@ -816,16 +816,26 @@ walks s deps origin at region atoms = mapOutcome concat (gatherAll walk (numbere
                             (tableOf s deps q)
       _ => Done []
 
+||| A term's keyed reads and the relations it reads whole: each a table of a region that no keyed probe reaches
+||| (wholeReads) or one a demand binding no equality column in no order seeks; the one pass from which a program's
+||| demands and its scans' uses are both read.
+public export
+record TermReads (s : CheckedSchema) where
+  constructor MkTermReads
+  demands : List (SeekDemand s)
+  wholes : List QualName
+
 ||| The keyed reads of every region of a program's term, each probe stating its region by its position in
-||| Analysis.Closure.decompose's list. A region proved empty still runs, each of its tables walked (no column bound); a
-||| region the closure refuses (a view naming no slot of its own, never one Logical.Rel builds) is an internal error:
-||| dropping its reads would leave them without an index. A region one of whose tables no keyed probe reaches
-||| (wholeReads) reads it whole, which only a program declaring that scan may do (`scans`, its description's): any
-||| other is refused UndeclaredScan at the read's node, naming the program and the relation.
+||| Analysis.Closure.decompose's list, and the relations the term reads whole. A region proved empty still runs, each of
+||| its tables walked (no column bound) and read whole by none; a region the closure refuses (a view naming no slot of
+||| its own, never one Logical.Rel builds) is an internal error: dropping its reads would leave them without an index. A
+||| region one of whose tables no keyed probe reaches (wholeReads) reads it whole, which only a program declaring that
+||| scan may do (`scans`, its description's): any other is refused UndeclaredScan at the read's node, naming the program
+||| and the relation.
 export
-demandsOfRel : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> (s : CheckedSchema) -> Dependencies -> DeclaredScans -> DeclPath -> JsonPath -> Rel {r} renv cenv h -> Outcome (List (SeekDemand s))
-demandsOfRel s deps scans origin at rg =
-  andThen (decompose rg) (\rs => mapOutcome concat (gatherAll entryDemands (numbered rs.regions)))
+termReads : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> (s : CheckedSchema) -> Dependencies -> DeclaredScans -> DeclPath -> JsonPath -> Rel {r} renv cenv h -> Outcome (TermReads s)
+termReads s deps scans origin at rg =
+  andThen (decompose rg) (\rs => mapOutcome merged (gatherAll entryReads (numbered rs.regions)))
   where
     undeclared : QualName -> Bool
     undeclared rel = case scanDecision scans rel of
@@ -838,13 +848,27 @@ demandsOfRel s deps scans origin at rg =
     walksInOrder ReadsFirst ds = any (\d => not (isNil d.orderCols)) ds
     walksInOrder ReadsAll _ = False
 
-    entryDemands : (Nat, RegionEntry (whole rg)) -> Outcome (List (SeekDemand s))
-    entryDemands (k, e) = case e.closure of
+    -- the relations of the demands binding no equality column in no order: each seeks its relation under its declared
+    -- scan alone (Plan.Rel restrictionsOf), so it is a read a declaration pays for, as each of wholeReads' relations is
+    unbound : List (SeekDemand s) -> List QualName
+    unbound ds = nub (map (\d => declName (envOf s) d.demandRel) (filter (\d => isNil d.eqCols && isNil d.orderCols) ds))
+
+    merged : List (TermReads s) -> TermReads s
+    merged ts = MkTermReads (concatMap (.demands) ts) (concatMap (.wholes) ts)
+
+    entryReads : (Nat, RegionEntry (whole rg)) -> Outcome (TermReads s)
+    entryReads (k, e) = case e.closure of
       Consistent f => andThen (demandsOfRegion s deps origin at k e.want e.reach f) $ \ds =>
-        case nub (filter undeclared (map snd (if walksInOrder e.reach ds then [] else wholeReads deps f))) of
-          [] => Done ds
-          (w :: ws) => Refused (neMap (\rel => MkRefusal (InDescription at) (UndeclaredScan origin.declName rel)) (MkNonEmpty w ws))
-      EmptyRegion e => walks s deps origin at k (emptyAtoms e)
+        let ws = nub (map snd (if walksInOrder e.reach ds then [] else wholeReads deps f)) in
+        case filter undeclared ws of
+          [] => Done (MkTermReads ds (nub (ws ++ unbound ds)))
+          (w :: ws') => Refused (neMap (\rel => MkRefusal (InDescription at) (UndeclaredScan origin.declName rel)) (MkNonEmpty w ws'))
+      EmptyRegion e => mapOutcome (\ds => MkTermReads ds (unbound ds)) (walks s deps origin at k (emptyAtoms e))
+
+||| A program's term's keyed reads (termReads), its whole reads each declared.
+export
+demandsOfRel : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> (s : CheckedSchema) -> Dependencies -> DeclaredScans -> DeclPath -> JsonPath -> Rel {r} renv cenv h -> Outcome (List (SeekDemand s))
+demandsOfRel s deps scans origin at rg = mapOutcome (.demands) (termReads s deps scans origin at rg)
 
 ||| A region's probes of one atom and their planned seeks, in the demands' order: each demand whose probe is the
 ||| region's of that atom, with its probe and its seek. The planner takes an atom's accesses from these alone.
@@ -896,17 +920,12 @@ writeDemands s w = mapOutcome concat (gatherAll keyProbe (writeChanges w))
         seekOf DeleteUnderOp pk = take (length (attributes c.inputHeading)) pk
         seekOf _ pk = pk
 
-||| The keyed reads of every program of an installation (INTERFACES-V1 section 7).
+||| A program's declared scans, each paid by one of its terms: one of the relations it covers (itself, or one its
+||| definition reads) read whole (`used`, the terms' termReads wholes). A declaration none of whose relations a term reads
+||| whole states a cost no statement pays, dead configuration as a policy no login holds is (DeadPolicy), and is refused
+||| UnusedScan at the program's node, naming the program and the relation it names.
 export
-demandsOf : (s : CheckedSchema) -> Dependencies -> LogicalSet -> Outcome (List (SeekDemand s))
-demandsOf s deps set = mapOutcome concat (gatherAll programDemands (logicalPrograms set))
-  where
-    -- a write's target rows (writeDemands)
-    targetDemands : (LogicalProgram r) -> Outcome (List (SeekDemand s))
-    targetDemands (ReadLogical _) = Done []
-    targetDemands (WriteLogical w) = writeDemands s w
-
-    programDemands : (LogicalProgram r) -> Outcome (List (SeekDemand s))
-    programDemands p =
-      andThen (gatherAll (\t => demandsOfRel s deps (programScans p) (programPath p) (programAt p) t.someRel) (programTerms p)) (\ds =>
-        mapOutcome (\ts => concat ds ++ ts) (targetDemands p))
+scansUsed : DeclPath -> JsonPath -> DeclaredScans -> List QualName -> Outcome ()
+scansUsed origin at scans used = case filter (\d => not (any (\q => elem q used) d.covers)) (scanDeclarations scans) of
+  [] => Done ()
+  (u :: us) => Refused (neMap (\d => MkRefusal (InDescription at) (UnusedScan origin.declName d.named)) (MkNonEmpty u us))

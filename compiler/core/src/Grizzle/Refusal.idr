@@ -1405,6 +1405,10 @@ data RefusalKind : Type where
   ||| that its description does not declare among its scans; the fix is to bind a key or an index prefix of it, or to
   ||| declare the scan, which states the read's cost.
   UndeclaredScan : (program : QualName) -> (relation : QualName) -> RefusalKind
+  ||| A program that declares a scan of a relation it never reads whole: every read of the relation binds a key or an
+  ||| index prefix of it, or the program reads none of it. The declaration states a cost no statement pays, dead
+  ||| configuration as a policy no login holds is (DeadPolicy); the fix is to delete it.
+  UnusedScan : (program : QualName) -> (relation : QualName) -> RefusalKind
   ||| A read claiming one row or at least one that the compiler cannot prove so, at the half `fault` names.
   CardinalityUnproved : (read : QualName) -> (cardinality : Cardinality) -> (fault : CardinalityFault) -> RefusalKind
   -- GZ04xx: constraints
@@ -1631,6 +1635,7 @@ data RefusalTag : Type where
   TagKeyTooManyAttributes : RefusalTag
   TagUndigestedText : RefusalTag
   TagUndeclaredScan : RefusalTag
+  TagUnusedScan : RefusalTag
   TagTextBesideRefused : RefusalTag
   TagCardinalityUnproved : RefusalTag
   TagInclusionDependencyUnindexed : RefusalTag
@@ -1776,6 +1781,7 @@ tagCode TagTupleRefutedByBody = MkBelow32 308 Refl
 tagCode TagKeyTooManyAttributes = MkBelow32 304 Refl
 tagCode TagUndigestedText = MkBelow32 305 Refl
 tagCode TagUndeclaredScan = MkBelow32 307 Refl
+tagCode TagUnusedScan = MkBelow32 310 Refl
 tagCode TagTextBesideRefused = MkBelow32 309 Refl
 tagCode TagCardinalityUnproved = MkBelow32 318 Refl
 tagCode TagInclusionDependencyUnindexed = MkBelow32 401 Refl
@@ -1928,6 +1934,7 @@ codeOwner 306 = OwnedBy TagDerivedKeyNotImplied
 codeOwner 307 = OwnedBy TagUndeclaredScan
 codeOwner 308 = OwnedBy TagTupleRefutedByBody
 codeOwner 309 = OwnedBy TagTextBesideRefused
+codeOwner 310 = OwnedBy TagUnusedScan
 codeOwner 318 = OwnedBy TagCardinalityUnproved
 codeOwner 401 = OwnedBy TagInclusionDependencyUnindexed
 codeOwner 402 = OwnedBy TagInclusionDependencyTypes
@@ -2072,6 +2079,7 @@ codesDistinct TagTupleRefutedByBody = Refl
 codesDistinct TagKeyTooManyAttributes = Refl
 codesDistinct TagUndigestedText = Refl
 codesDistinct TagUndeclaredScan = Refl
+codesDistinct TagUnusedScan = Refl
 codesDistinct TagTextBesideRefused = Refl
 codesDistinct TagCardinalityUnproved = Refl
 codesDistinct TagInclusionDependencyUnindexed = Refl
@@ -2221,6 +2229,7 @@ outsideCliBand TagTupleRefutedByBody = Refl
 outsideCliBand TagKeyTooManyAttributes = Refl
 outsideCliBand TagUndigestedText = Refl
 outsideCliBand TagUndeclaredScan = Refl
+outsideCliBand TagUnusedScan = Refl
 outsideCliBand TagTextBesideRefused = Refl
 outsideCliBand TagCardinalityUnproved = Refl
 outsideCliBand TagInclusionDependencyUnindexed = Refl
@@ -2367,6 +2376,7 @@ refusalTag (TupleRefutedByBody _ _) = TagTupleRefutedByBody
 refusalTag (KeyTooManyAttributes _ _ _ _) = TagKeyTooManyAttributes
 refusalTag (UndigestedText _ _) = TagUndigestedText
 refusalTag (UndeclaredScan _ _) = TagUndeclaredScan
+refusalTag (UnusedScan _ _) = TagUnusedScan
 refusalTag (TextBesideRefused _) = TagTextBesideRefused
 refusalTag (CardinalityUnproved _ _ _) = TagCardinalityUnproved
 refusalTag (InclusionDependencyUnindexed _ _) = TagInclusionDependencyUnindexed

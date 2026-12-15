@@ -678,10 +678,11 @@ columnsRead p own =
 -- Each child of a parent of heading `p` made ready, `above` the rows over that parent: the child's relation reads its
 -- parent's row as correlation row 0, so dependently joined to the parent rows it is a relation of its own. It is sent
 -- only the parent columns it reads (its correlation row narrowed to them, `sent`, at their positions `read` in the
--- parent's result); one reading a row above its parent (which its parent rows do not carry) is not planned yet.
+-- parent's result); one reading a row above its parent (which its parent rows do not carry) is not planned yet. Beside
+-- the children, the relations their terms read whole (termReads), which the read's declared scans must each meet.
 readyChildren : (cs : CheckedSchema) -> {kids : List (OutChild (rosterOf (envOf cs)))} -> Dependencies -> DeclaredScans -> OptFacts (rosterOf (envOf cs)) -> DeclPath -> JsonPath -> (p : Heading (rosterOf (envOf cs)))
-             -> (above : List (Heading (rosterOf (envOf cs)))) -> Children {r = rosterOf (envOf cs)} [] (p :: above) kids -> Outcome (List (ReadyChild {r = rosterOf (envOf cs)} cs))
-readyChildren _ _ _ _ _ _ _ _ NoChildren = Done []
+             -> (above : List (Heading (rosterOf (envOf cs)))) -> Children {r = rosterOf (envOf cs)} [] (p :: above) kids -> Outcome (List (ReadyChild {r = rosterOf (envOf cs)} cs), List QualName)
+readyChildren _ _ _ _ _ _ _ _ NoChildren = Done ([], [])
 readyChildren cs deps scans facts path at p above (Child n card (MkNestedPlan {h = ch} root order grand) more) =
   case strengthenRel (Thinned (Keep (dropAll above))) root of
     RelReadsDropped => refuseAt at (NotImplemented PlanChildReadsAncestor)
@@ -696,14 +697,14 @@ readyChildren cs deps scans facts path at p above (Child n card (MkNestedPlan {h
           let term = optimizedTerm o in
           -- its seeks are demanded of the regions its plan reads (a grouped child's one fused region, Plan.Rel)
           andThen (planned at (plannedRegions term)) $ \(RegionsOf regions) =>
-          andThen (demandsOfRel cs deps scans path at regions) $ \ds =>
-          andThen (readyChildren cs deps scans facts path at ch (p :: above) grand) $ \grandkids =>
-          mapOutcome (\others => MkReadyChild n card sent read ch term ds grandkids :: others)
+          andThen (termReads cs deps scans path at regions) $ \tr =>
+          andThen (readyChildren cs deps scans facts path at ch (p :: above) grand) $ \(grandkids, gw) =>
+          mapOutcome (\(others, ow) => (MkReadyChild n card sent read ch term tr.demands grandkids :: others, tr.wholes ++ gw ++ ow))
             (readyChildren cs deps scans facts path at p above more)
 
 -- One proved read made ready: optimized (Opt.Passes), an unpaged root and its children or a flat keyset page, its
--- demands read off the terms that run (so the installation's index plan serves exactly what runs). Its proofs are its
--- own by their type.
+-- demands read off the terms that run (so the installation's index plan serves exactly what runs), and each scan it
+-- declares read whole by one of them (scansUsed). Its proofs are its own by their type.
 ready : Dependencies -> (cs : CheckedSchema) -> Definitions (rosterOf (envOf cs)) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> OptFacts (rosterOf (envOf cs)) -> ProvedRead {r = rosterOf (envOf cs)} v -> Outcome ((Ready {r = rosterOf (envOf cs)} cs) v)
 ready deps cs defs facts pr =
   -- a derived relation the read still reads by its name (a test's inner side) is read through its definition, bound
@@ -712,13 +713,15 @@ ready deps cs defs facts pr =
   case optimizedRead o of
     ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order kids) Unpaged _ scans premise) =>
       andThen (provedCardinality cs path.declName at card premise root) $ \_ =>
-      andThen (demandsOfRel cs deps scans path at root) $ \ds =>
-      mapOutcome (\children => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds children WholeRead)
-        (readyChildren cs deps scans facts path at h [] kids)
+      andThen (termReads cs deps scans path at root) $ \tr =>
+      andThen (readyChildren cs deps scans facts path at h [] kids) $ \(children, cw) =>
+      mapOutcome (\_ => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root tr.demands children WholeRead)
+        (scansUsed path at scans (tr.wholes ++ cw))
     ir@(MkReadIR path at card _ _ (MkNestedPlan {h} root order NoChildren) (Paged PageKeyset) _ scans premise) =>
       andThen (provedCardinality cs path.declName at card premise root) $ \_ =>
-      mapOutcome (\ds => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root ds [] KeysetRead)
-        (demandsOfRel cs deps scans path at root)
+      andThen (termReads cs deps scans path at root) $ \tr =>
+      mapOutcome (\_ => MkReady (provedReadRef pr) (provedReadProofs pr) ir at (optimizedSizes o) h root tr.demands [] KeysetRead)
+        (scansUsed path at scans tr.wholes)
     MkReadIR _ at _ _ _ (MkNestedPlan _ _ (Child _ _ _ _)) (Paged _) _ _ _ => refuseAt at (NotImplemented PlanPagedNestedRead)
     MkReadIR _ at _ _ _ _ (Paged PageBidirectional) _ _ _ => refuseAt at (NotImplemented PlanBidirectionalPage)
     MkReadIR _ at _ _ _ _ (Paged PagePositioned) _ _ _ => refuseAt at (NotImplemented PlanPositionedPage)
@@ -3546,7 +3549,7 @@ releaseReady deps ls facts k rl reader q =
       Extensional _ _ => Internal (MkIce InPlanCatalogue (Missed (LookupDecl path)))
       Intensional body0 =>
         let at = declAt (envOf (schemaOf ls)) d.relDecl
-            scans = declaredScans (map fst (readsOf (definitionsOf ls) body0)) in
+            scans = declaredScans (map (\q => MkScanDeclaration q [q]) (map fst (readsOf (definitionsOf ls) body0))) in
         -- a publication's source view leaves its rows in its result key's order, as every read does: the order its plan
         -- walks its key index for, which its reader's advice re-roots (a release's entry orders nothing)
         andThen (case k of { ForPublication => orderedRoot ByResultKey body0; ForRelease => Done body0; ForFill => Done body0 }) $ \body =>
@@ -3637,7 +3640,7 @@ pubKeyReady deps ls facts (pub, q) =
       Intensional body0 =>
         let at = declAt (envOf (schemaOf ls)) d.relDecl
             ks = neToList (keyPositions (schemaOf ls) r).neHead
-            scans = declaredScans (map fst (readsOf (definitionsOf ls) body0)) in
+            scans = declaredScans (map (\q => MkScanDeclaration q [q]) (map fst (readsOf (definitionsOf ls) body0))) in
         gatherAll (prefixReady path at scans body0 ks) [1 .. length ks]
       Extensional _ _ => Internal (MkIce InPlanCatalogue (Missed (LookupDecl path)))
     _ => Internal (MkIce InPlanCatalogue (Missed (LookupDecl path)))
