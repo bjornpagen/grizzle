@@ -1237,13 +1237,22 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
                   ++ map (\o => "freeRoots reads a crossed side by no bound seek: " ++ o)
                          (filter (\o => (isPrefixOf "own Pausing " o || isPrefixOf "own Resumption " o) && not (seekBound o)) rg.occurrences)
         _ => ["freeRoots is not planned once: " ++ show (map (.name) rs)])
+  -- heldRoots: putAdvanced's shape, a disjunction of a predicate and tests over two closed unions (Held, Spoken: a
+  -- derived relation of two rules each, by the read's parameter), each union planned once as a statement of its own
+  -- (its arms' UNION) and tested over its sublink fence, every arm sought by its key
+  ++ (case filter (\rg => rg.name == "heldRoots") rs of
+        [rg] => checks "heldRoots" (rg.sql ++ rg.advice) ["Root__pkey", "Pausing__pkey", "Resumption__pkey"]
+                  ++ (if isInfixOf "EXISTS (SELECT 1 FROM (SELECT " rg.sql && isInfixOf " UNION SELECT " rg.sql && isInfixOf "@exists_" rg.advice then []
+                      else ["heldRoots does not test its closed unions over sublink fences: " ++ rg.sql])
+                  ++ map (\o => "heldRoots reads by no bound seek: " ++ o) (filter (\o => isPrefixOf "own " o && not (seekBound o)) rg.occurrences)
+        _ => ["heldRoots is not planned once: " ++ show (map (.name) rs)])
   ++ (case filter (\(n, _) => isSuffixOf "claimTasks" n) ws of
         [(_, sts)] => if isInfixOf "unnest(ARRAY[E'sweep'::text]::text[], ARRAY[E'sweeps'::text]::text[])" (concat sts) then []
                       else ["claimTasks does not read PauseKinds as its literal rows: " ++ show sts]
         _ => [])
   where
     derivedNames : List String
-    derivedNames = ["Reviewer", "SweepPending", "PauseKinds", "Paused", "PausedKind", "RootTargets", "PausedRoot", "NoKinds", "PausedNone", "Spent"]
+    derivedNames = ["Reviewer", "SweepPending", "PauseKinds", "Paused", "PausedKind", "RootTargets", "PausedRoot", "NoKinds", "PausedNone", "Spent", "Held", "Spoken"]
     -- an occurrence read by a seek binding its index's key or a prefix of it (a range or a filter beside), never a walk
     -- of the whole index or a scan
     seekBound : String -> Bool
@@ -1256,7 +1265,7 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
       concatMap (\d => if isInfixOf ("\"Shop\".\"" ++ d ++ "\"") sql then [w ++ " reads a table of derived " ++ d ++ ": " ++ sql] else []) derivedNames
       ++ (if isInfixOf "MATERIALIZED" sql then [w ++ " lays a statement fence: " ++ sql] else [])
       ++ (if isInfixOf "SEQ_SCAN(" sql then [w ++ " scans: " ++ sql] else [])
-      ++ (if w /= "freeRoots" && not (isNil (unseeked sql)) then [w ++ " reads " ++ show (unseeked sql) ++ " by no seek: " ++ sql] else [])
+      ++ (if w /= "freeRoots" && w /= "heldRoots" && not (isNil (unseeked sql)) then [w ++ " reads " ++ show (unseeked sql) ++ " by no seek: " ++ sql] else [])
       ++ concatMap (\ix => if isInfixOf ("\"Shop\".\"" ++ ix ++ "\")") sql then [] else [w ++ " is not advised " ++ ix ++ "'s seek: " ++ sql]) ixs
 
 -- The read-back of write `w` reads Entry (`reads`) or does not: the semijoin stands where the write's call wrote a

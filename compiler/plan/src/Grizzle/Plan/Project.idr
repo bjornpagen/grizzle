@@ -916,16 +916,30 @@ mutual
   sublinkItem {fv = Z} _ Lin f = absurd f
   sublinkItem {fv = S j} st (t :< fp) f = case peel f of
     LastOne => case fp of
-      MkFencePlan (MkFence SublinkExists nm (StatementBody _ (MkPlanEntry node)) _) _ =>
-        map (\q => FromSubquery NonLateral q (fenceIdent nm)) (nodeStatement st AsPlanned OffsetFence node)
+      MkFencePlan (MkFence SublinkExists nm (StatementBody _ (MkPlanEntry node)) _) _ => sublinkFrom st nm node
       MkFencePlan _ _ => Left SublinkFenceMisread
     Earlier e => sublinkItem st t e
+
+  -- a sublink fence's statement under its plan name, fenced by OFFSET 0
+  sublinkFrom : {0 ar : Nat} -> (StatementSpelling r) ar -> PlanName -> PlanNode {r} ip h -> Out (FromItem ar)
+  sublinkFrom st nm node = map (\q => FromSubquery NonLateral q (fenceIdent nm)) (nodeStatement st AsPlanned OffsetFence node)
 
   ||| A sublink fence's EXISTS body, `SELECT 1 FROM (<its statement> OFFSET 0) AS q_<fence>`: a closed test's (wrapped in
   ||| [NOT] EXISTS in a WHERE) and an uncorrelated mark's (a select item's), one printer.
   export
   sublinkSelect : {0 ar : Nat} -> {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> Fin fv -> Out (SelectStmt ar)
   sublinkSelect st fences f = map (\item => existsBody item []) (sublinkItem st fences f)
+
+  ||| The EXISTS body of the sublink fence `name` names among `fences` (sublinkSelect by the fence's plan name, as a
+  ||| mark's printed select list, which no fence index reaches, names it); none of that name is SublinkFenceMisread.
+  export
+  sublinkNamed : {0 ar : Nat} -> {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> PlanName -> Out (SelectStmt ar)
+  sublinkNamed {fv = Z} _ Lin _ = Left SublinkFenceMisread
+  sublinkNamed {fv = S j} st (t :< fp) name = case fp of
+    MkFencePlan (MkFence SublinkExists nm (StatementBody _ (MkPlanEntry node)) _) _ =>
+      if nm == name then map (\item => existsBody item []) (sublinkFrom st nm node)
+      else sublinkNamed st t name
+    MkFencePlan _ _ => sublinkNamed st t name
 
   ||| One arm of a union: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, so the arm is planned under its
   ||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
@@ -1147,11 +1161,17 @@ nodeItems rg tgt (Join m sh _ o i) =
 sublinkPlan : Bits32 -> PlanOf
 sublinkPlan k = Subplan (spell (PlannerPlan SublinkPlan k))
 
-||| A sublink fence's advice, its sublink the `k`th: its subquery's NO_GATHER under exists_<k> (its statement's own advice,
-||| its relations under q_<fence>, is its problems', which adviceUnder walks once): a closed test's and a mark's, one path.
+||| The advice of the sublink fence `name` names, its sublink the `k`th: its subquery's NO_GATHER under exists_<k> (its
+||| statement's own advice, its relations under q_<fence>, is its problems', which adviceUnder walks once): a closed
+||| test's and a mark's (whose printed select list names its fence), one path.
+export
+sublinkNamedAdvice : Bits32 -> PlanName -> List AdviceItem
+sublinkNamedAdvice k name = [NoGatherItem (MkAdviceTarget (fenceIdent name) (sublinkPlan k))]
+
+||| A sublink fence's advice by its index among `fences` (sublinkNamedAdvice at its name).
 export
 sublinkAdvice : {fv : Nat} -> Bits32 -> Tele (FencePlan {r} ip) fv -> Fin fv -> List AdviceItem
-sublinkAdvice k fences f = [NoGatherItem (MkAdviceTarget (fenceIdent (teleAt fences f).item.fence.name) (sublinkPlan k))]
+sublinkAdvice k fences f = sublinkNamedAdvice k (teleAt fences f).item.fence.name
 
 ||| A constant probe's advice, its sublink the `k`th PostgreSQL plans in the statement (its InitPlan exists_<k>, every
 ||| other EXISTS of a statement being pulled up into a join): over one relation its key seek and NO_GATHER under q_<its
