@@ -1178,6 +1178,26 @@ denStandingChecks (MkPlannedReads rs _ _) =
           then (if isInfixOf "LIMIT $1 OFFSET 0" rg.sql then [] else [rg.name ++ ": its arms are not limited: " ++ rg.sql])
           else (if isSuffixOf "ORDER BY g__0.\"until\" LIMIT $1" rg.sql then [] else [rg.name ++ ": is no ordered, limited range: " ++ rg.sql])
 
+-- The program-union case (N-DERIVED3's prog-union, derived-union's Shop with a read of Named): namesOf's arms read the
+-- placed query reviewedNames and the relation Product, each pinned by sku; namedOf reads the derived relation Named,
+-- whose rules are the same two arms. Each plans (never "the planner failed a read") as one UNION sorted once by its
+-- result key, unlimited, each arm seeking its sku.
+programUnionChecks : Planned -> List String
+programUnionChecks (MkPlannedReads rs _ _) =
+  (if sort (map (.name) rs) == sort ["namedOf", "namesOf", "products", "reviewers", "reviewsOf"]
+     then [] else ["program-union plans " ++ show (map (.name) rs)])
+  ++ concatMap check (filter (\rg => elem rg.name ["namedOf", "namesOf"]) rs)
+  where
+    occurrences : List Char -> List Char -> Nat
+    occurrences _ [] = 0
+    occurrences n hay@(_ :: rest) = (if isPrefixOf n hay then 1 else 0) + occurrences n rest
+    check : Read -> List String
+    check rg =
+      (if isInfixOf " UNION " rg.sql then [] else [rg.name ++ " is no union: " ++ rg.sql])
+      ++ (if isInfixOf "LIMIT" rg.sql then [rg.name ++ ": an unlimited union is limited: " ++ rg.sql] else [])
+      ++ (if occurrences (unpack "ORDER BY") (unpack rg.sql) == 1 then [] else [rg.name ++ ": not sorted once: " ++ rg.sql])
+      ++ (if occurrences (unpack "\"sku\" = $1") (unpack rg.sql) >= 2 then [] else [rg.name ++ ": an arm does not seek its sku: " ++ rg.sql])
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : (0 pg : Pg19Assumed) -> String -> (Planned -> List String) -> IO (List String)
@@ -1668,6 +1688,8 @@ catalogueFailures = do
   lt <- (fixtureFailures pg) "fixtures/let-tested.desc" letTestedChecks
   -- den's standing, due and expired reads: an unlimited ordered union sorts itself alone, a limited one orders each arm
   ds <- (fixtureFailures pg) "fixtures/den-standing.desc" denStandingChecks
+  -- a program union whose arms mix a placed query and a relation, read directly or as a derived relation's rules
+  pu <- (fixtureFailures pg) "fixtures/program-union.desc" programUnionChecks
   cd <- (refusedExactly pg) "fixtures/cardinality.desc"
           [ "`Cardinality.callerClaim` claims exactly one row but its parameters are the caller's"
           , "`Cardinality.rootOnly` claims exactly one row but its parameters do not bind the key of `Cardinality.CardInput`"
@@ -1691,4 +1713,4 @@ catalogueFailures = do
                   ++ readBackChecks "noteThenFirstVisible" False p)
   -- a stored derived relation maintained by the writes that change it (lane B1)
   mt <- (maintainedFailures pg) "../../lower/test/fixtures/stored-derived.desc" maintainedChecks
-  pure (mt ++ sw ++ lt ++ ds ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)
+  pure (mt ++ sw ++ lt ++ ds ++ pu ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)
