@@ -1039,7 +1039,9 @@ planReady names sp iv rd seeks =
         PositionedRead d =>
           let ps = base ++ [PageArg PagePosition, PageArg PageRows] in
           andThen (rankShapeOf rd.at cs sp.catalogue d) $ \shape =>
-          let at = MkRankAt (rankFnName sp.catalogue.sqlNames.root shape (RankSelect (rankDirection d.direction))) d.scope in
+          let root = sp.catalogue.sqlNames.root
+              at = MkRankAt (rankFnName root shape (RankSelect (rankDirection d.direction))) (rankFnName root shape (RankSelect SortAsc))
+                     (rankFnName root shape (RankCount Below)) (rankFnName root shape (RankCount AtOrBelow)) d.scope in
           andThen (planOne imports ps (AtPosition at)) $ \(p, occs, pr) =>
           Done (MkPlannedRead rd.ref rd.ir proved ps p.statement p.advice p.advised (PositionedPage shape d.direction) occs rd.head pr.entry [])
 

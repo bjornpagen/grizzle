@@ -2342,8 +2342,51 @@ rankSql sh f =
              ++ deeper (line (kw KPerform <~> qual del <+> parens (commaSep rc) <+> semi))
              ++ endIf)
            ++ line (kws [KEnd, KLoop] <+> semi)
+    -- how many of the scope's rows stand below a bound of the order's leading column (Below: less than it; AtOrBelow:
+    -- not more than it): each level's nodes in the picked node's range in order, a node whose next fence's leading column
+    -- is already below the bound counted whole (every row of it is), the first other one walked (x_4 whether a node is
+    -- held, its fence in x_8, its count in x_3), then the leaf's rows from its fence below the bound, at most `leaf`
+    countBody : RankBound -> List Line
+    countBody bnd =
+      let lead = ident (head sh.order).name
+          cmpOp = case bnd of { Below => OpLt; AtOrBelow => OpLte }
+          bound = param scopeN
+          walk = \cs => line (kw KFor <~> local LocalR <~> kw KIn <~> kw KSelect <~> commaSep (orderOf nodeA ++ [col nodeA (spell (Fixed RankCount))]) <~> fromNodes
+                                <~> whereAll (atLevel (var 1) ++ cs) <~> orderBy nodeA SortAsc <~> kw KLoop)
+                       ++ deeper (line (kw KIf <~> var 4 <~> kw KThen)
+                         ++ deeper (line (kw KIf <~> local LocalR <+> pu PDot <+> lead <~> op cmpOp <~> bound <~> kw KThen)
+                           ++ deeper (line (var 2 <~> pu PAssign <~> var 2 <~> op OpAdd <~> var 3 <+> semi))
+                           ++ line (kw KElse)
+                           ++ deeper (line (loRec <~> pu PAssign <~> mdRec <+> semi) ++ line (nxRec <~> pu PAssign <~> local LocalR <+> semi)
+                             ++ line (var 5 <~> pu PAssign <~> kw KTrue <+> semi) ++ line (var 4 <~> pu PAssign <~> kw KFalse <+> semi)
+                             ++ line (kw KExit <+> semi))
+                           ++ endIf)
+                         ++ endIf
+                         ++ line (mdRec <~> pu PAssign <~> local LocalR <+> semi)
+                         ++ line (var 3 <~> pu PAssign <~> local LocalR <+> pu PDot <+> count <+> semi)
+                         ++ line (var 4 <~> pu PAssign <~> kw KTrue <+> semi))
+                       ++ line (kws [KEnd, KLoop] <+> semi)
+      in topLevel
+        ++ line (kws [KIf, KNot, KFound, KThen]) ++ deeper (line (kw KReturn <~> nat 0 <+> semi)) ++ endIf
+        ++ line (var 2 <~> pu PAssign <~> nat 0 <+> semi)
+        ++ line (var 5 <~> pu PAssign <~> kw KFalse <+> semi)
+        ++ line (kw KSelect <~> commaSep (orderOf nodeA) <~> kw KInto <~> loRec <~> fromNodes
+                 <~> whereAll (atLevel (var 0)) <~> orderBy nodeA SortAsc <~> limit1 <+> semi)
+        ++ line (var 1 <~> pu PAssign <~> var 0 <+> semi)
+        ++ line (kw KLoop)
+        ++ deeper (line (var 4 <~> pu PAssign <~> kw KFalse <+> semi)
+          ++ line (kw KIf <~> var 5 <~> kw KThen) ++ deeper (walk [cmp nodeA OpGte loVars, cmp nodeA OpLt nxVars])
+          ++ line (kw KElse) ++ deeper (walk [cmp nodeA OpGte loVars]) ++ endIf
+          ++ line (kw KIf <~> var 4 <~> kw KThen) ++ deeper (line (loRec <~> pu PAssign <~> mdRec <+> semi)) ++ endIf
+          ++ line (kws [KExit, KWhen] <~> var 1 <~> op OpEq <~> nat 0 <+> semi)
+          ++ line (var 1 <~> pu PAssign <~> below <+> semi))
+        ++ line (kws [KEnd, KLoop] <+> semi)
+        ++ line (kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> var 3 <~> kw KFrom <~> qual sh.table <~> tableA
+                 <~> whereAll (scopeEq tableA ++ [cmp tableA OpGte loVars, col tableA (head sh.order).name <~> op cmpOp <~> bound]) <+> semi)
+        ++ line (kw KReturn <~> var 2 <~> op OpAdd <~> var 3 <+> semi)
     body : RankFn -> List Line
     body RankInsert = insertBody
     body RankDelete = deleteBody
     body (RankSelect d) = selectBody d
     body (RankApply ins del) = applyBody ins del
+    body (RankCount b) = countBody b

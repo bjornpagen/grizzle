@@ -994,6 +994,26 @@ positionedChecks (MkPlannedReads rs _ _) = case filter (\rg => isSuffixOf "pageO
           ps => [rg.name ++ " is " ++ show (length ps) ++ " problems"])
   _ => ["pageOwnerIdentifierAsc is not planned once: " ++ show (map (.name) rs)]
 
+-- The owner's keys paged by position within a range of its order (fixtures/liveowner-positioned-range.desc: the owner
+-- read by identifier from `from` on, positioned): a position within the range is the rows below its start (the rank
+-- index's Count of identifiers below `from`, O(log n)) plus the page's position, so the page is still one Select and one
+-- seek, never OFFSET nor a sort, the range itself an index condition of the same seek.
+positionedRangeChecks : Planned -> List String
+positionedRangeChecks (MkPlannedReads rs _ _) = case filter (\rg => isSuffixOf "pageOwnerIdentifierAsc" rg.name) rs of
+  [rg] =>
+    (if rg.params == ["from", "kind", "owner", "ownerDigest", "page.position", "page.rows"] then [] else [rg.name ++ ": binds " ++ show rg.params])
+    ++ (if isInfixOf "g__0.\"identifier\" >= $1" rg.sql then [] else [rg.name ++ ": its range is not stated: " ++ rg.sql])
+    ++ (if isInfixOf "($2, $3, $4, $5 + " rg.sql && isInfixOf "($2, $3, $4, $1))" rg.sql then []
+        else [rg.name ++ ": its position is not the Count below its start plus $5: " ++ rg.sql])
+    ++ (if isInfixOf "OFFSET" rg.sql then [rg.name ++ ": states OFFSET: " ++ rg.sql] else [])
+    ++ (case rg.plan of
+          [p] => (if p.sorted then [rg.name ++ " sorts"] else [])
+                 ++ (case p.scans of
+                       [s] => if s.relation == "LiveOwner" && s.indexCols == [1, 2, 3, 0] then [] else [rg.name ++ " does not read LiveOwner's (kind, owner, ownerDigest, identifier) index"]
+                       _ => [rg.name ++ " scans more than LiveOwner"])
+          ps => [rg.name ++ " is " ++ show (length ps) ++ " problems"])
+  _ => ["pageOwnerIdentifierAsc is not planned once: " ++ show (map (.name) rs)]
+
 -- A result column the head computes (R6's GZ0090: a read projecting a sum's `cases` over Item.shape, or
 -- lowerAscii(title)), ordered by the canonical whole-heading order. fixtures/computed-after-key.desc (squareSides:
 -- id, then the cases term): the computed column follows Item's key, which determines it, so it breaks no tie and is
@@ -2002,6 +2022,8 @@ catalogueFailures = do
   zq <- (fixtureFailures pg) "fixtures/liveowner-positioned.desc" positionedChecks
   -- by position in two directions: no rank index counts one order of its rows, so it is refused at its page
   zr <- (refusalFailures pg) "fixtures/positioned-mixed.desc" ["this positioned page is ordered by other than one direction of its relation's columns"]
+  -- by position within a range of its order: the Count below the range's start plus the position, one seek
+  zs <- (fixtureFailures pg) "fixtures/liveowner-positioned-range.desc" positionedRangeChecks
   -- N7: one MCP door served on two logins, each tool on every login whose principal serves its program: the clerk's
   -- till serves products and addReviews, the auditor's desk products alone, each part proved under its own principal
   dr1 <- (doorFailures pg) "fixtures/door.desc" ["shopDoor on till as clerk: addReviews, products", "shopDoor on auditDesk as auditor: products"]
@@ -2089,4 +2111,4 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
-  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)

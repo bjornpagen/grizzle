@@ -22,20 +22,9 @@ import Grizzle.Base.Prelude
 import Grizzle.PgAxiom
 import Grizzle.Name
 import Grizzle.Sql.Ast
+import Grizzle.Check.Schema.KeySize
 
 %default total
-
-||| The most bytes a column's datum takes and its alignment, as a B-tree entry or a heap row holds it.
-public export
-data DatumAlign = DatumAlign1 | DatumAlign2 | DatumAlign4 | DatumAlign8
-
-||| The most padding a datum of the alignment takes before it.
-export
-alignPadding : DatumAlign -> Nat
-alignPadding DatumAlign1 = 0
-alignPadding DatumAlign2 = 1
-alignPadding DatumAlign4 = 3
-alignPadding DatumAlign8 = 7
 
 ||| One column of a rank index: the table's column, its type, and its widest datum (a text or bytes column its byte
 ||| bound with its varlena header, so an entry of the column is sized by the schema, never by its data).
@@ -45,7 +34,7 @@ record RankColumn where
   name : SqlIdent
   type : SqlType
   bytes : Nat
-  align : DatumAlign
+  align : Align
 
 ||| How many rows a leaf holds and how many children a node holds before it splits: each the entries one B-tree page
 ||| of 8 KiB holds (the table's order index entry for a leaf, the node table's key entry for a node), at least three by
@@ -69,14 +58,21 @@ record RankShape where
   caps : RankCaps
 
 ||| A rank index's functions: keeping it as a row is added and removed (Insert, Delete: one node a level, top down,
-||| each locked, then the splits a passed cap asks), the row at a position in an order's direction (Select), and a
+||| each locked, then the splits a passed cap asks), the row at a position in an order's direction (Select), how many rows stand below a bound of its
+||| leading column (Count: a range's first position), and a
 ||| write's whole upkeep (Apply, calling Insert and Delete by name: its removed and added rows, each the scope's then the order's
 ||| columns as arrays, merged in key order so every writer locks nodes in one order).
+||| Which of a scope's rows a Count counts, by its order's leading column against a bound: those below it (a range from
+||| the bound, inclusive, starts after them), or those at or below it (a range past the bound starts after them).
+public export
+data RankBound = Below | AtOrBelow
+
 public export
 data RankFn : Type where
   RankInsert : RankFn
   RankDelete : RankFn
   RankSelect : SortDir -> RankFn
+  RankCount : RankBound -> RankFn
   RankApply : (insert : QualIdent) -> (delete : QualIdent) -> RankFn
 
 export
@@ -86,18 +82,12 @@ rankFnTag RankDelete = 1
 rankFnTag (RankSelect SortAsc) = 2
 rankFnTag (RankSelect SortDesc) = 3
 rankFnTag (RankApply _ _) = 4
+rankFnTag (RankCount Below) = 5
+rankFnTag (RankCount AtOrBelow) = 6
 
 export
 Eq RankFn where
   a == b = rankFnTag a == rankFnTag b
-
-||| A column's entry bytes on a page, MAXALIGNed, after an 8-byte header (an index tuple's IndexTupleData, or the
-||| heap tuple header's 23 bytes rounded to 24 for a heap row): each datum after its alignment's worst padding.
-entryWith : Nat -> List RankColumn -> Nat
-entryWith header cols =
-  let raw = header + sum (map (\c => c.bytes + alignPadding c.align) cols)
-      r = the Nat (cast (mod (natToInteger raw) 8))
-  in if r == 0 then raw else raw + minus 8 r
 
 ||| The bytes a B-tree page holds for entries: BLCKSZ less the page header (SizeOfPageHeaderData, 24) and the B-tree
 ||| special space (BTPageOpaqueData, 16).
@@ -109,17 +99,21 @@ perPage : Nat -> Nat
 perPage bytes = cast (div (natToInteger btreeUsable) (natToInteger bytes + 4))
 
 ||| The level and count columns' datums in a node's key and row.
-levelDatum, countDatum : (Nat, DatumAlign)
-levelDatum = (2, DatumAlign2)
-countDatum = (8, DatumAlign8)
+levelDatum, countDatum : (Nat, Align)
+levelDatum = (2, Align2)
+countDatum = (8, Align8)
+
+-- A rank index's columns as an entry's datums (Check.Schema.KeySize.entryBytes sizes them, as it sizes a key's).
+datums : List RankColumn -> List (Nat, Align)
+datums = map (\c => (c.bytes, c.align))
 
 ||| A rank index's caps from its columns: a leaf the entries of the table's order index (its scope then its order) one
 ||| page holds, a node the entries of the node table's key (its scope, its level, its fence).
 export
 rankCaps : List RankColumn -> List1 RankColumn -> RankCaps
 rankCaps scope order =
-  let base = entryWith (cast pgIndexTupleHeaderBytes) (scope ++ forget order)
-      node = entryWith (cast pgIndexTupleHeaderBytes) (scope ++ forget order) + fst levelDatum + alignPadding (snd levelDatum)
+  let base = entryBytes (datums (scope ++ forget order))
+      node = entryBytes (datums (scope ++ forget order) ++ [levelDatum])
   in MkRankCaps (perPage base) (perPage node)
 
 ||| How many rows of a leaf, or children of a node, the fill groups: half its cap, at least two, so each level of the
@@ -134,8 +128,8 @@ fillGroup c = let h = the Nat (cast (div (natToInteger c) 2)) in if h < 2 then 2
 export
 nodeFillFactor : RankShape -> Nat
 nodeFillFactor sh =
-  let row = entryWith 24 (sh.scope ++ forget sh.order) + fst levelDatum + alignPadding (snd levelDatum)
-                + fst countDatum + alignPadding (snd countDatum) + 4
+  -- a heap row's header (23 bytes, MAXALIGNed to 24) is 16 bytes past an index tuple's (8), then its line pointer
+  let row = entryBytes (datums (sh.scope ++ forget sh.order) ++ [levelDatum, countDatum]) + 16 + 4
       page = cast pgBlockSize
       keep = minus 100 (the Nat (cast (div (natToInteger (row * 100 + minus page 1)) (natToInteger page))))
   in if keep < 10 then 10 else keep

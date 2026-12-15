@@ -37,6 +37,7 @@ public export
 data Align = Align1 | Align2 | Align4 | Align8
 
 -- The most padding a datum of the alignment takes before it.
+export
 alignPad : Align -> Nat
 alignPad Align1 = 0
 alignPad Align2 = 1
@@ -295,3 +296,37 @@ probeIndexFits _ rs ts =
   let datums = map (keyDatum rs) ts
       sized = concatMap (\d => case d of { Datum b a => [(b, a)]; _ => [] }) datums
   in andB (length sized == length datums) (entryBytes sized <= cast pgBtreeMaxItemBytes)
+
+||| A checked column's widest datum and alignment, by the one sizing a key's description is sized by (scalarDatum's
+||| table): a fixed-width scalar its own, a text or bytes its checked byte bound with its varlena header, an enumeration's
+||| code; a refinement is sized at its base (the caller resolves it). A rank index (Plan.Positioned) sizes its entries
+||| by it, so no type is sized one way for a key and another for a rank.
+export
+scalarTyDatum : ScalarTy r -> ByteBound -> KeyDatum
+scalarTyDatum TyBool _ = scalarDatum ScalarBool
+scalarTyDatum TyInt2 _ = scalarDatum ScalarInt2
+scalarTyDatum TyInt4 _ = scalarDatum ScalarInt4
+scalarTyDatum TyInt8 _ = scalarDatum ScalarInt8
+scalarTyDatum TyNatural _ = scalarDatum ScalarNatural
+scalarTyDatum TyFloat4 _ = scalarDatum ScalarFloat4
+scalarTyDatum TyFloat8 _ = scalarDatum ScalarFloat8
+scalarTyDatum TyMoney _ = scalarDatum ScalarMoney
+scalarTyDatum TyDate _ = scalarDatum ScalarDate
+scalarTyDatum TyTimestamp _ = scalarDatum ScalarTimestamp
+scalarTyDatum TyUuid _ = scalarDatum ScalarUuid
+scalarTyDatum TySha256 _ = scalarDatum ScalarSha256
+scalarTyDatum TyInet _ = scalarDatum ScalarInet
+scalarTyDatum TyCidr _ = scalarDatum ScalarCidr
+scalarTyDatum TyText (AtMostBytes n) = Datum (4 + n) Align4
+scalarTyDatum TyText NoByteBound = UnboundedText
+scalarTyDatum TyBytea (AtMostBytes n) = Datum (4 + n) Align4
+scalarTyDatum TyBytea NoByteBound = Unsized KeyOverUnboundedBytea
+scalarTyDatum (TyEnum _) _ = Datum 4 Align4
+scalarTyDatum (TyNumeric _) _ = Unsized KeyOverUnprecisedNumeric
+scalarTyDatum (TyRefinement _) _ = Unsized KeyOverNestedRefinement
+scalarTyDatum (TyRange _) _ = Unsized KeyOverUnfixedRange
+scalarTyDatum (TyVector _ _) _ = Unsized KeyOverVector
+scalarTyDatum (TySearch _) _ = Unsized KeyOverSearchDocument
+scalarTyDatum (TySum _) _ = Unsized KeyOverSum
+scalarTyDatum (TySet _) _ = Unsized KeyOverSet
+scalarTyDatum (TyPattern _) _ = Unresolved

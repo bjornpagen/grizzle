@@ -1057,9 +1057,6 @@ data PositionedFault : Type where
   PositionedOverComputed : PositionedFault
   ||| The read's order is not one direction of columns of its relation (two directions, a computed key).
   PositionedOrderOffRelation : PositionedFault
-  ||| The read bounds its order's leading column by a range (a time-range driver's `from` and `before`): a position within
-  ||| the range is the rank of its start plus the position, which a positioned page does not plan yet.
-  PositionedRange : PositionedFault
 
 public export
 data BoundQueryFault : Type where

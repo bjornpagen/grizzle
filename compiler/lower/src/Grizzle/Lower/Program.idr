@@ -1725,13 +1725,12 @@ maintenanceObjects cs root cr authority prior fns judges =
     once _ [] = []
     once seen (o :: os) = if elem (keyOf o) seen then once seen os else o :: once (keyOf o :: seen) os
 
-||| One positioned page's rank index as the installation keeps it: its shape (Sql.Rank), the Select direction it reads
-||| and the read roles of its principals, which call that Select.
+||| One positioned page's rank index as the installation keeps it: its shape (Sql.Rank) and the read roles of its
+||| principals, which call its Selects and Counts.
 public export
 record RankUse where
   constructor MkRankUse
   shape : RankShape
-  direction : SortDir
   readers : List (RoleRef ReadRole)
 
 ||| Each positioned page's rank index (Plan.Catalogue's PositionedPage), by its read's principals' read roles.
@@ -1744,8 +1743,7 @@ rankUsesOf rs = concatMap useOf
                                        Missing => []) (neToList (readProofs pr))
     useOf : PlannedRead {r} v p -> List RankUse
     useOf pr = case readPage pr of
-      PositionedPage shape Asc => [MkRankUse shape SortAsc (readersOf pr)]
-      PositionedPage shape Desc => [MkRankUse shape SortDesc (readersOf pr)]
+      PositionedPage shape _ => [MkRankUse shape (readersOf pr)]
       _ => []
 
 ||| Each rank index the installation's positioned pages read, once however many pages read it: its node table
@@ -1797,15 +1795,12 @@ rankObjects root advice tables authority writes uses =
       No _ => ice (Unadmitted (AdmittedWidth MParameter (SubjectNode [])))
     governed : QualIdent -> Bool
     governed t = any (\o => case o of { DbRlsEnable u => u == t; _ => False }) authority
-    selectsOf : RankShape -> List (SortDir, List (RoleRef ReadRole))
-    selectsOf sh = concatMap (\d => case concatMap (.readers) (filter (\u => andB (u.shape.nodes == sh.nodes) (sameDir u.direction d)) uses) of
-                                      [] => []
-                                      rs => [(d, nubBy (\a, b => roleIdent a == roleIdent b) rs)]) (the (List SortDir) [SortAsc, SortDesc])
-      where
-        sameDir : SortDir -> SortDir -> Bool
-        sameDir SortAsc SortAsc = True
-        sameDir SortDesc SortDesc = True
-        sameDir _ _ = False
+    -- the read roles of every page reading a rank: each calls its Selects and Counts (a page of a range reads the
+    -- ascending Select and a Count whatever its direction)
+    readersOf : RankShape -> List (RoleRef ReadRole)
+    readersOf sh = nubBy (\a, b => roleIdent a == roleIdent b) (concatMap (.readers) (filter (\u => u.shape.nodes == sh.nodes) uses))
+    readFns : List RankFn
+    readFns = [RankSelect SortAsc, RankSelect SortDesc, RankCount Below, RankCount AtOrBelow]
     objectsOf : RankShape -> Outcome (List (DbObject ev))
     objectsOf sh = if written sh.table then Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented PositionedPageOverWrites)) []) else
       let t = sh.table
@@ -1816,7 +1811,7 @@ rankObjects root advice tables authority writes uses =
       andThen (fnOf sh RankInsert []) $ \ins =>
       andThen (fnOf sh RankDelete []) $ \del =>
       andThen (fnOf sh (RankApply (rankFnName root sh RankInsert) (rankFnName root sh RankDelete)) []) $ \app =>
-      andThen (traverseO (\(d, rs) => mapOutcome (\fn => (fn, rs)) (fnOf sh (RankSelect d) (map roleIdent rs))) (selectsOf sh)) $ \sels =>
+      andThen (traverseO (\f => fnOf sh f (map roleIdent (readersOf sh))) readFns) $ \reads =>
       Done ([DbTable nodes, DbGrant InternalsRole (GrantUsage t.schema owner), DbGrant InternalsRole (GrantUsage internals owner)]
             ++ map (\c => DbGrant InternalsRole (GrantSelect t c owner)) tableCols
             ++ map (\c => DbGrant InternalsRole (GrantSelect sh.nodes c owner)) nodeCols
@@ -1825,7 +1820,7 @@ rankObjects root advice tables authority writes uses =
             ++ [DbGrant InternalsRole (GrantDelete InternalsWrites sh.nodes owner)]
             ++ (if governed t then [DbRlsPolicy (MkRlsPolicyObj (spell (Content RankTable (contentOf RankTable (bytesFromUtf8 ("rank-policy\n" ++ printQual sh.nodes))))) t ForSelect InternalsRole InternalsCommand owner (SelectUsing (ELit (LitBool True))))] else [])
             ++ [DbFunction ins, DbFunction del, DbFunction app]
-            ++ concatMap (\(fn, rs) => DbFunction fn :: map (\r => DbGrant ReadRole (GrantUsage internals r)) rs) sels)
+            ++ map DbFunction reads ++ map (\r => DbGrant ReadRole (GrantUsage internals r)) (readersOf sh))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- An installation

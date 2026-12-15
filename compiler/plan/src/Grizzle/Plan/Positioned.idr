@@ -14,6 +14,7 @@ import Grizzle.Refusal
 import Grizzle.Json
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Rank
+import Grizzle.Check.Schema.KeySize
 import Grizzle.Sql.RankName
 import Grizzle.Scalar.Sql
 import Grizzle.Logical.Rel
@@ -72,29 +73,21 @@ rankDemandOf at rg = andThen (decompose rg) (\rs => case rs.regions of
     (EmptyRegion _, _) => refuse at PositionedResidual
   _ => refuse at PositionedResidual)
 
--- A column's widest datum and its alignment, as an index entry holds it: a fixed-width type's own, a byte-bounded
--- value's bound with its varlena header, and any other the widest entry a B-tree holds (BTMaxItemSize), which bounds
--- every key column.
-datumOf : ScalarTy r -> ByteBound -> (Nat, DatumAlign)
-datumOf TyBool _ = (1, DatumAlign1)
-datumOf TyInt2 _ = (2, DatumAlign2)
-datumOf TyInt4 _ = (4, DatumAlign4)
-datumOf TyInt8 _ = (8, DatumAlign8)
-datumOf TyNatural _ = (8, DatumAlign8)
-datumOf TyFloat4 _ = (4, DatumAlign4)
-datumOf TyFloat8 _ = (8, DatumAlign8)
-datumOf TyMoney _ = (8, DatumAlign8)
-datumOf TyDate _ = (4, DatumAlign4)
-datumOf TyTimestamp _ = (8, DatumAlign8)
-datumOf TyUuid _ = (16, DatumAlign1)
-datumOf _ (AtMostBytes n) = (n + 4, DatumAlign4)
-datumOf _ NoByteBound = (cast pgBtreeMaxItemBytes, DatumAlign4)
+-- A column's widest datum and alignment, by the one sizing a key's is (Check.Schema.KeySize.scalarTyDatum), a
+-- refinement at its base: a column no key could hold is the planner's error, the order's index holding it already.
+datumOf : (cs : CheckedSchema) -> ScalarTy (rosterOf (envOf cs)) -> ByteBound -> Outcome (Nat, Align)
+datumOf cs ty bytes = case scalarTyDatum (based ty) bytes of
+  Datum b al => Done (b, al)
+  _ => Internal (MkIce InPlanCatalogue (Unadmitted (AdmittedWidth MColumn WholeInstallation)))
+  where
+    based : ScalarTy (rosterOf (envOf cs)) -> ScalarTy (rosterOf (envOf cs))
+    based (TyRefinement sl) = refinementBaseTy cs (MkDecl sl)
+    based t = t
 
 -- One column of a relation as a rank index holds it.
-rankColumn : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> {0 rel : Decl (envOf cs) KRelation} -> Column cs rel -> RankColumn
+rankColumn : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> {0 rel : Decl (envOf cs) KRelation} -> Column cs rel -> Outcome RankColumn
 rankColumn cs cr c =
-  let (b, al) = datumOf (columnType cs c) (columnBytes cs c)
-  in MkRankColumn (cr.catAttribute (Authored (columnName cs c))) (sqlTypeOf cr.catSpell cr.sqlNames (columnType cs c)) b al
+  mapOutcome (\(b, al) => MkRankColumn (cr.catAttribute (Authored (columnName cs c))) (sqlTypeOf cr.catSpell cr.sqlNames (columnType cs c)) b al) (datumOf cs (columnType cs c) (columnBytes cs c))
 
 ||| A demanded rank index's shape: its relation's table and columns as the catalogue spells them, named in the
 ||| installation's internals schema.
@@ -103,9 +96,15 @@ rankShapeOf : JsonPath -> (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf
 rankShapeOf at cs cr d = case relationNamed cs d.relation of
   Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation d.relation))))
   Found rel =>
-    let cols = map (rankColumn cs cr) (neToList (columns cs rel))
-    in case (traverseL (\p => indexList p cols) d.scope, traverseL (\p => indexList p cols) (forget d.order)) of
-         (Found scope, Found (o :: os)) => Done (rankShape cr.sqlNames.root (cr.catTable d.relation) scope (o ::: os))
+    -- only the scope's and the order's columns are sized: the rank holds no other
+    let cols = neToList (columns cs rel) in
+    case (traverseL (\p => indexList p cols) d.scope, traverseL (\p => indexList p cols) (forget d.order)) of
+         (Found scope, Found (o :: os)) =>
+           andThen (gatherAll (rankColumn cs cr) scope) $ \sc =>
+           andThen (gatherAll (rankColumn cs cr) (o :: os)) $ \ord =>
+           case ord of
+             (x :: xs) => Done (rankShape cr.sqlNames.root (cr.catTable d.relation) sc (x ::: xs))
+             [] => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation d.relation)))
          _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation d.relation)))
   where
     traverseL : (a -> Lookup b) -> List a -> Lookup (List b)
