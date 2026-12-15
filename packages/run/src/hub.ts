@@ -40,7 +40,7 @@ import {
 } from "effect"
 import type { Scope } from "effect"
 import { Deadline } from "#run/deadline.ts"
-import { type ReadError, Stale, Unavailable } from "#run/errors.ts"
+import { EngineFault, type ReadError, Stale, Unavailable } from "#run/errors.ts"
 import type { Failure } from "#run/pg.ts"
 import type { Param, Principal, Read, Statement, UtilityStatement } from "#run/program.ts"
 import {
@@ -86,8 +86,12 @@ export interface Route {
 	readonly values: ReadonlyArray<string>
 }
 
-/** Why a hub's round did not answer: no connection or server by its deadline, or an installation whose hub changed. */
-export type HubError = Stale | Unavailable
+/**
+ * Why a hub's round did not answer: no connection or server by its deadline, an installation without the hub's schema,
+ * or a statement that broke on a catalog nothing confirms changed (the engine's own fault: the hub's login holds no
+ * fence that could confirm its installation migrated).
+ */
+export type HubError = Stale | EngineFault | Unavailable
 
 /** A registered subscription: its routes, its freshness, and its pending wake-up (one at most). */
 interface Subscriber {
@@ -135,8 +139,9 @@ const unavailable = (phase: Unavailable["phase"], detail: string): Unavailable =
 
 /**
  * A hub statement's failure: a lost connection or a deadline the server enforced is Unavailable (the next round
- * retries), an installation without the hub's schema is NotInstalled, and a catalog that changed under its statements
- * (its functions' signatures among them) is Migrated: the hub ends.
+ * retries), an installation without the hub's schema is NotInstalled, and a statement that broke on a catalog it was
+ * not prepared against (a drift code) is an EngineFault naming its SQLSTATE: only a fence's confirmation that the
+ * installation no longer serves this contract makes such a failure Stale, and the hub's login holds none. The hub ends.
  */
 const failed = (failure: Failure): HubError => {
 	if (failure.tag !== "Server") {
@@ -148,7 +153,7 @@ const failed = (failure: Failure): HubError => {
 	const detail = `${sqlStateText(failure.code)}: ${failure.message}`
 	switch (callClassOf(failure.code)) {
 		case "Drift":
-			return new Stale({ reason: "Migrated" })
+			return new EngineFault({ sqlstate: sqlStateText(failure.code), message: failure.message })
 		case "Timeout":
 			return unavailable("deadline", detail)
 		case "Fence":
