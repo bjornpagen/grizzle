@@ -904,7 +904,7 @@ mutual
     LastOne => case fp of
       MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp) => occurrencesIn ixp t rp.region rp.plan
       -- a statement fence's occurrences are its own problems', which occurrencesOf walks (problemsOf)
-      MkFencePlan (MkFence _ _ (StatementBody _) _) ChosenStatement => Done []
+      MkFencePlan (MkFence _ _ (StatementBody _ _) _) ChosenStatement => Done []
     Earlier e => fenceOccurrences ixp t e
 
 -- The occurrences of a planned statement: every part's (its own, each arm's, each statement fence's); a problem's are
