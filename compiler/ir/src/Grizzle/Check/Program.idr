@@ -199,6 +199,11 @@ record ProgramQueries where
 public export
 data RuleSite = ProgramRule ProgramQueries | DerivedRule Recursion ProgramQueries | RowRule
 
+||| The rows a reader binds a callee's relation parameter to, by name: its own relation parameter, or a let it binds (the
+||| rows it states, by the value's text and the binding it is read under, or a let it reads).
+public export
+data RowsRef = RefParam String | RefLet String
+
 ||| What a rule's term leaves read (Logical.Typing's TermEnv: the catalogue's types, the rule's atoms, rows,
 ||| parameters and node) and where the rule stands.
 export
@@ -211,6 +216,11 @@ record Env (s : CheckedSchema) where
   ||| The rows a program's rule binds a bound query's relation parameter to, each a let around the rules that read it:
   ||| its name (the node of the value it binds), its position in the relation environment and its heading.
   envLets : List (String, Nat, Heading (rosterOf (envOf s)))
+  ||| Each of this scope's relation parameters as the outermost reader's rows it is bound to (none in a reader's own scope,
+  ||| whose relation parameters are its own), and that binding as text (rowsKeyOf): a value a callee states reads the
+  ||| rows its read binds, so its let is the value's at this binding (valueLetName), never another read's.
+  envRowsAbs : List (String, RowsRef)
+  envRowsKey : String
 
 envLayer : {s : CheckedSchema} -> (Env s) -> String
 envLayer e = e.term.layer
@@ -227,7 +237,7 @@ envRowsParams e = e.term.rowsParams
 mkEnv : (s : CheckedSchema) -> NameTable (envOf s) -> RuleSite -> SchemaName -> TotalMap String (ScalarTy (rosterOf (envOf s))) -> TotalMap String (Heading (rosterOf (envOf s))) -> JsonPath -> Env s
 mkEnv s nt site layer ps rps at =
   MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver s) (schemaText layer) NoAtoms Missing Missing Missing ps rps at [])
-        nt site []
+        nt site [] [] ""
 
 ||| The environment of a declaration's rules outside any program (a derived relation's body, a policy's rows): its
 ||| layer's, reading no parameter, at its node.
@@ -1654,33 +1664,91 @@ distinctStated : List String -> List StatedRows -> List StatedRows
 distinctStated _ [] = []
 distinctStated seen (l :: ls) = if elem l.name seen then distinctStated seen ls else l :: distinctStated (l.name :: seen) ls
 
+||| A scope's binding as text: each relation parameter and the outermost reader's rows it is bound to, in the
+||| parameters' order (a reader's own scope binds none: its key is empty).
+rowsKeyOf : List (String, RowsRef) -> String
+rowsKeyOf abs = fastConcat (map (\(p, r) => p ++ "=" ++ refText r ++ ";") (sortBy (\(a, _), (b, _) => compare a b) abs))
+  where
+    refText : RowsRef -> String
+    refText (RefParam n) = "param " ++ n
+    refText (RefLet l) = "let " ++ l
+
+||| A reference read in a scope (its relation parameters bound as `abs` says) as the outermost reader's: a relation
+||| parameter of the scope is the rows its read binds it to; a let is one name everywhere.
+absoluteRef : List (String, RowsRef) -> RowsRef -> RowsRef
+absoluteRef abs (RefParam n) = case lookupAssoc n abs of
+  Found r => r
+  Missing => RefParam n
+absoluteRef _ r = r
+
+||| The let binding value `v` stated in a scope of binding `key` (rowsKeyOf): the value's text and the binding it is
+||| read under, so two reads of one callee binding its relation parameters to other rows never share a let.
+valueLetName : (key : String) -> RelationExprDesc -> String
+valueLetName key v = letName v ++ " @ " ++ key
+
 ||| The values a reader's arms state (their atoms' and tests' relation arguments, at any depth), each a let around them
 ||| at the value's own node (statedIn below the arms at `armsAt`), each once, none `bound` already names: a bound query's
-||| relation parameter bound to a value reads the let named by the value's text (calleeChecked).
-statedLets : (armsAt : JsonPath) -> (bound : List String) -> NonEmpty (Nat, RuleDesc) -> List StatedRows
-statedLets armsAt bound arms = distinctStated bound (concatMap lets (neToList arms))
+||| relation parameter bound to a value reads the let named by the value and the reader's binding (valueLetName).
+statedLets : (key : String) -> (armsAt : JsonPath) -> (bound : List String) -> NonEmpty (Nat, RuleDesc) -> List StatedRows
+statedLets key armsAt bound arms = distinctStated bound (concatMap lets (neToList arms))
   where
     lets : (Nat, RuleDesc) -> List StatedRows
-    lets (j, r) = map (\(p, q, n, v) => MkStatedRows (letName v) p q n v) (statedIn (armsAt ++ [AtIndex j]) r)
+    lets (j, r) = map (\(p, q, n, v) => MkStatedRows (valueLetName key v) p q n v) (statedIn (armsAt ++ [AtIndex j]) r)
 
-||| The values the queries a reader's arms place state (their arms' atoms' and tests' relation arguments, through every
-||| query placed in turn), each a let around the reader at the node of the arm reading the query, each once, none
-||| `bound` already names: a placed arm reads each as the let that binds it (calleeOf). A rule that aggregates, and a
-||| query that does, place none (each is bound as a set).
-calleeStated : {s : CheckedSchema} -> Env s -> (bound : List String) -> NonEmpty (Nat, RuleDesc) -> List StatedRows
-calleeStated env bound arms = distinctStated bound (concatMap (\(j, r) => ruleStated (remainingIn env) j r) (neToList arms))
+||| A value a callee states, at one read of the callee: the let it is (its name the value at that read's binding), the
+||| callee's layer and relation parameters it is typed under, and that read's binding (each relation parameter as the
+||| outermost reader's rows), which its relation parameters are instantiated by.
+record LiftedRows (s : CheckedSchema) where
+  constructor MkLiftedRows
+  stated : StatedRows
+  layer : SchemaName
+  rowTys : List (String, Heading (rosterOf (envOf s)))
+  bindingAbs : List (String, RowsRef)
+
+-- Each lifted value once, none `seen` already names.
+distinctLifted : List String -> List (LiftedRows s) -> List (LiftedRows s)
+distinctLifted _ [] = []
+distinctLifted seen (l :: ls) = if elem l.stated.name seen then distinctLifted seen ls else l :: distinctLifted (l.stated.name :: seen) ls
+
+||| The values the queries a reader's arms read state (at an atom or in a test, at any depth, through every query read
+||| in turn), each at the binding of the read that reaches it: typed in its callee's scope and instantiated by that read's
+||| rows (letLifted), its let named by the value and that binding, so a callee's relation parameter reads the rows its
+||| reader binds, never a reader's own parameter of the same name. A query that aggregates binds none (it is bound as a
+||| set). `abs` and `key` are the reading scope's binding.
+liftedStated : {s : CheckedSchema} -> Env s -> (fuel : Nat) -> (abs : List (String, RowsRef)) -> (key : String)
+            -> NonEmpty (Nat, RuleDesc) -> Outcome (List (LiftedRows s))
+liftedStated env fuel abs key arms = mapOutcome concat (gatherAll (\(_, r) => ruleLifted fuel abs key r) (neToList arms))
   where
-    ruleStated : Nat -> Nat -> RuleDesc -> List StatedRows
-    ruleStated Z _ _ = []
-    ruleStated (S f) j (MkRule atoms _ proj) =
-      if isAggregating (neToList proj) then []
-      else concatMap (\b => if aggregatingQuery env b.query then [] else case queryIn env b.query of
-               Found callee => case callee.desc.body of
-                 RelRules cs => concatMap (\(k, c) => map (\(p, q, n, v) => MkStatedRows (letName v) p q n v)
-                                                         (statedIn (callee.at ++ [AtKey "body", AtKey "arms", AtIndex k]) c)
-                                                   ++ ruleStated f j c) (indexed (neToList cs))
-                 _ => []
-               Missing => []) (boundAtoms atoms)
+    readsOf : RuleDesc -> List (Name, List RowsArgumentDesc)
+    readsOf r = ruleTerms (const []) (\src => case src of
+                                         SourceQuery q _ rs => [(q, rs)]
+                                         _ => []) r
+    -- a read's binding as the outermost reader's rows: each relation argument its parameter's rows
+    bindingOf : List (String, RowsRef) -> String -> List RowsArgumentDesc -> List (String, RowsRef)
+    bindingOf abs' key' rs = concatMap (\(MkRowsArgument n v) => case rowsOwn v of
+                                          Found (SourceRelationParam p, _) => [(nameText n, absoluteRef abs' (RefParam (nameText p)))]
+                                          Found (SourceLet l, _) => [(nameText n, RefLet (nameText l))]
+                                          Found _ => []
+                                          Missing => [(nameText n, RefLet (valueLetName key' v))]) rs
+    mutual
+      ruleLifted : Nat -> List (String, RowsRef) -> String -> RuleDesc -> Outcome (List (LiftedRows s))
+      ruleLifted Z _ _ _ = Done []
+      ruleLifted (S f) abs' key' r = mapOutcome concat (gatherAll (readLifted f abs' key') (readsOf r))
+
+      readLifted : Nat -> List (String, RowsRef) -> String -> (Name, List RowsArgumentDesc) -> Outcome (List (LiftedRows s))
+      readLifted f abs' key' (q, rs) =
+        if aggregatingQuery env q then Done [] else case queryIn env q of
+          Found callee => case callee.desc.body of
+            RelRules cs =>
+              let absC = bindingOf abs' key' rs
+                  keyC = rowsKeyOf absC in
+              andThen (calleeParamsOf s env.envNames callee) (\(_, rowTys) =>
+                mapOutcome concat (gatherAll (\(k, c) =>
+                  mapOutcome (\deeper => map (\(p, q', n, v) => MkLiftedRows (MkStatedRows (valueLetName keyC v) p q' n v) callee.layer rowTys absC)
+                                             (statedIn (callee.at ++ [AtKey "body", AtKey "arms", AtIndex k]) c) ++ deeper)
+                    (ruleLifted f absC keyC c)) (indexed (neToList cs))))
+            _ => Done []
+          Missing => Done []
 
 ||| Whether a rule's bound atoms it may place are placed (each callee's arms read in place) or each is bound as a set
 ||| before its region: a derived relation's definition read as a set binds every one.
@@ -1712,9 +1780,6 @@ bindsOf env mode (MkRule atoms _ proj) = case envSite env of
     classify : Unfolded s -> (Nat, Binding s)
     classify u = (unfoldedIndex u, if places u then PlacedAt u else SetBound u)
 
-||| The rows a reader binds a callee's relation parameter to, by name: its own relation parameter, or a let it binds (the
-||| rows it states, by the value's text, or a let it reads).
-data RowsRef = RefParam String | RefLet String
 
 ||| A bound query checked against its reader's binding: its query, its parameters typed at their nodes, the reader's rows
 ||| for its relation parameters, and its arms as the query states them.
@@ -1777,7 +1842,8 @@ calleeChecked at visited qn scalars rowsArgs readsItsAtom reads = let q = nameTe
                                           Authored u => [userNameText u]
                                           Positional _ _ => []) (attributes h)
     -- the rows a relation argument binds its parameter to: a relation parameter's or a let's own, or a stated value's
-    -- let (statedLets binds each, by its text), whose heading is the parameter's, exactly
+    -- let (statedLets and liftedStated bind each, by its text and this scope's binding), whose heading is the
+    -- parameter's, exactly
     rowsSource : List (String, Heading (rosterOf (envOf s))) -> (Nat, RowsArgumentDesc) -> Outcome (String, RowsRef)
     rowsSource calleeRows (m, MkRowsArgument n v) =
       let valueAt = under at [AtKey "rows", AtIndex m, AtKey "value"] in
@@ -1798,8 +1864,8 @@ calleeChecked at visited qn scalars rowsArgs readsItsAtom reads = let q = nameTe
             Found (_, h) => Done (RefLet (nameText l), h, names)
             Missing => ice (Missed (LookupMember MRow (SubjectNode valueAt.term.at)))
           Found (_, _) => notYet valueAt RowsNotLetBound
-          Missing => case lookupAssoc (letName v') at.envLets of
-            Found (_, h) => Done (RefLet (letName v'), h, map (.text) (neToList (valueNames v')))
+          Missing => case lookupAssoc (valueLetName at.envRowsKey v') at.envLets of
+            Found (_, h) => Done (RefLet (valueLetName at.envRowsKey v'), h, map (.text) (neToList (valueNames v')))
             Missing => notYet valueAt RowsNotLetBound
 
 ||| A checked callee's relation arguments as the reader's rows, each at the reader's heading: its relation parameter's,
@@ -2245,7 +2311,8 @@ mutual
       let q = nameText qn
           callee = c.checkedQuery
           subject = MkQualName callee.layer q
-          qenv = { term.context := at.term.context, envLets := at.envLets }
+          abs = map (\(p, ref) => (p, absoluteRef at.envRowsAbs ref)) c.checkedSources
+          qenv = { term.context := at.term.context, envLets := at.envLets, envRowsAbs := abs, envRowsKey := rowsKeyOf abs }
                    (mkEnv s at.envNames at.envSite callee.layer (mapFromList c.checkedScalars) (mapFromList c.checkedRows)
                           (callee.at ++ [AtKey "body", AtKey "arms"]))
           MkNonEmpty a as = c.checkedArms in
@@ -2413,9 +2480,32 @@ letBound env renv cenv (MkStatedRows name valueNode q p v :: rest) body =
             (letBound ({ envLets $= ((name, 0, h) ::) } (shiftLet env)) (h :: renv) cenv rest body))
     _ => notYet at RowsBeyondRules
 
+||| The values the queries a reader reads state, each a let around `body` in order (liftedStated: a value before the
+||| values of the queries it reaches): typed in its callee's scope (its layer, its relation parameters at their headings,
+||| its binding) over no correlation row, then instantiated by its read's rows (rowsArgsOf over the binding, the
+||| outermost reader's rows: its relation parameters or the lets bound so far), so a callee's relation parameter reads the
+||| rows its reader binds. Each is built once, named by the value and its read's binding (valueLetName).
+letLifted : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
+         -> (cenv : List (Heading (rosterOf (envOf s)))) -> List (LiftedRows s)
+         -> ((Env s) -> (renv' : List (Heading (rosterOf (envOf s)))) -> Outcome (RelOut renv' cenv))
+         -> Outcome (RelOut renv cenv)
+letLifted env renv cenv [] body = body env renv
+letLifted env renv cenv (MkLiftedRows (MkStatedRows name valueNode q p v) layer rowTys abs :: rest) body =
+  let scope = { term.context := env.term.context, envLets := env.envLets, envRowsAbs := abs, envRowsKey := rowsKeyOf abs }
+                (mkEnv s env.envNames env.envSite layer emptyMap (mapFromList rowTys) valueNode) in
+  case v of
+    RelRules arms =>
+      andThen (both (unionOf (under scope [AtKey "arms"]) renv [] (Inferred (MkQualName layer (nameText p))) (numberedArms arms))
+                    (rowsArgsOf env renv abs))
+        (\(MkRelOut h bound, rows) =>
+          let inst = instRel ThinId (SubstThin (thinNilOf cenv)) NoParams (rowsSubOf rows) bound in
+          mapOutcome (\(MkRelOut h' inner) => MkRelOut h' (mkLet inst inner))
+            (letLifted ({ envLets $= ((name, 0, h) ::) } (shiftLet env)) (h :: renv) cenv rest body))
+    _ => notYet scope RowsBeyondRules
+
 -- The arms of a union of rules. A program's arms state no let; each value they state (an atom's relation argument, a
--- test's, at any depth) is a let around them, and so is each value the queries they place state (calleeStated); then
--- the arms are built, placing those queries (unionOf).
+-- test's, at any depth) is a let around them, and so is each value the queries they read state, at each read's
+-- binding (liftedStated, letLifted); then the arms are built, placing those queries (unionOf).
 buildArms : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> NonEmpty RuleDesc
          -> Outcome (RelOut renv cenv)
 buildArms env renv cenv target arms = case envSite env of
@@ -2423,9 +2513,10 @@ buildArms env renv cenv target arms = case envSite env of
   _ => case filter (\(_, r) => not (null (ruleTerms (const []) letOf r))) (indexed (neToList arms)) of
     (j, _) :: _ => notYet (under env [AtIndex j]) LetRead
     [] => let numbered = numberedArms arms in
-          letBound env renv cenv (statedLets env.term.at [] numbered) (\env', renv' =>
-            letBound env' renv' cenv (calleeStated env' (map (\(n, _, _) => n) env'.envLets) numbered)
-              (\env'', renv'' => unionOf env'' renv'' cenv target numbered))
+          andThen (liftedStated env (remainingIn env) env.envRowsAbs env.envRowsKey numbered) (\lifted =>
+          letBound env renv cenv (statedLets env.envRowsKey env.term.at [] numbered) (\env', renv' =>
+            letLifted env' renv' cenv (distinctLifted (map (\(n, _, _) => n) env'.envLets) lifted)
+              (\env'', renv'' => unionOf env'' renv'' cenv target numbered)))
 
 -- A heading from attribute descriptions, in the order of their names' bytes.
 headingOf : (cat : CheckedSchema) -> QualName -> List AttributeDesc -> Outcome (Heading (rosterOf (envOf cat)))

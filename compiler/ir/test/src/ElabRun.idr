@@ -300,6 +300,10 @@ rowsCases =
       "rows/own-rows-atom.desc", Missing)
   , ("rows over the reader's relation parameter joined with itself (QTI's filterFacet matchAll), bound in a test, are a let",
       "rows/self-joined-test.desc", Missing)
+  , ("rows a tested callee states in its own test, over its relation parameter (TimebackLists' filterFacetCountOf_42: QTI's matchAll inside a nested test), are lets at the read's binding (liftedStated)",
+      "rows/tested-callee-stated.desc", Missing)
+  , ("rows a callee states over its relation parameter are a let at the binding of the read reaching it (a reader binding the callee's p to its own q beside its own p; test/pg/cli/rows-binding.test.ts answers q's rows)",
+      "rows/wrong-binding.desc", Missing)
   , ("rows of another heading than the parameter's are refused at the bound query's source",
       "rows/another-heading.desc",
       Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
