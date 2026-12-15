@@ -775,6 +775,34 @@ if required "$g/shop.ddl.sql"; then
 	echo "pg19-qti: products' declared scan reads Product's 40000 rows once, by its advised sequential scan, no node disabled"
 fi
 
+# Boolean conjuncts (fixtures/bool-conjuncts.desc, lane R7 LOCATE, QTI's E4): a bare Boolean column, a bare Boolean
+# parameter and `not` of each stand in a read's WHERE as conjuncts beside its key's equality, so each read seeks
+# Product__pkey and the Boolean is the residual filter: onSale answers k1's row and not k2's, notOnSale the reverse, and
+# whenFlag / whenNotFlag answer k1's row exactly when the flag is true / false.
+g="$here/golden/bool-conjuncts"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install bools "$g/shop.ddl.sql"
+	run "$d" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Apple', true, 'k1'), ('Pear', false, 'k2')"
+	stmt() { # stmt <program>: its PREPARE line, by its one statement's name in the compiler's record (shop.programs.json)
+		local s
+		s=$(jq -er --arg p "$1" '.[$p] | if length == 1 then .[0] else error("not one statement") end' "$g/shop.programs.json") || { echo "pg19-qti: shop.programs.json names no one statement of $1" >&2; return 1; }
+		grep -E "PREPARE ${s}( |\()" "$g/shop.statements.sql"
+	}
+	onSale=$(stmt onSale)
+	notOnSale=$(stmt notOnSale)
+	whenFlag=$(stmt whenFlag)
+	whenNotFlag=$(stmt whenNotFlag)
+	expect "onSale (on sale)" "$d" "$onSale" "'k1'" "Apple|k1" "Product__pkey"
+	expect "onSale (not on sale)" "$d" "$onSale" "'k2'" "" "Product__pkey"
+	expect "notOnSale (not on sale)" "$d" "$notOnSale" "'k2'" "Pear|k2" "Product__pkey"
+	expect "notOnSale (on sale)" "$d" "$notOnSale" "'k1'" "" "Product__pkey"
+	expect "whenFlag (true)" "$d" "$whenFlag" "true, 'k1'" "Apple|k1" "Product__pkey"
+	expect "whenFlag (false)" "$d" "$whenFlag" "false, 'k1'" "" "Product__pkey"
+	expect "whenNotFlag (false)" "$d" "$whenNotFlag" "false, 'k1'" "Apple|k1" "Product__pkey"
+	expect "whenNotFlag (true)" "$d" "$whenNotFlag" "true, 'k1'" "" "Product__pkey"
+fi
+
 # Two strata (fixtures/strata.desc, lane N-STRATA): addReviewed inserts its products (stratum 0), then a review of `sku`
 # read off Product (stratum 1), which reads the state stratum 0 left: a product the call itself adds is reviewed in the
 # same call (strata reordered, or stratum 1 reading the state before the call, insert no review). A refusal in stratum 1
