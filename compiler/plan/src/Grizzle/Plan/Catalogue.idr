@@ -2569,14 +2569,15 @@ data LoadProbe : (0 r : Roster) -> Type where
   ProbeKeyHeld : (ref : ConstraintRef) -> (dh : Heading r) -> (arms : List1 (LoadArm {r} dh)) -> (key : NonEmpty Nat)
               -> (others : List Nat) -> LoadProbe r
 
-||| A load's commit-time probes, in the order the per-call write runs them (commitProbesOf over the same checks), each
+||| A load's commit-time probes, in the order the per-call write runs them (commitProbesOf over the same checks; a load
+||| founds no write-once key, so none is proved empty by a founding), each
 ||| over the arms the per-call probe tests: a table side its own rows (its selection kept), a derived side its
 ||| definition's arms (singleArms). What the per-call planner refuses here, a load refuses alike: a selected derived
 ||| side, a derived parent arm reading several relations, a probe of leavers or of rows gained otherwise (no insert
 ||| makes them, but the probe stands), each NotImplemented (LoadWrite) at the program's node.
 export
 loadProbesOf : (ls : LogicalSet) -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls) -> Outcome (List (LoadProbe (SetRoster ls)))
-loadProbesOf ls checks w = gatherAll one (commitProbesOf (definitionsOf ls) checks w)
+loadProbesOf ls checks w = gatherAll one (commitProbesOf (definitionsOf ls) checks [] w)
   where
     0 R : Roster
     R = SetRoster ls
@@ -2736,7 +2737,7 @@ writeReady deps ls inst cat checks pw =
           andThen (gatherAll (\(i, (f, c)) => changeReady deps w.scans (schemaOf ls) w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
           andThen (callsReady deps ls (storagePlanOf ls) w irs) $ \calls =>
-          andThen (mapOutcome concat (gatherAll (probeReady deps ls w (insertsOf irs)) (commitProbesOf (definitionsOf ls) checks w))) $ \prs =>
+          andThen (mapOutcome concat (gatherAll (probeReady deps ls w (insertsOf irs)) (commitProbesOf (definitionsOf ls) checks (foundedBy (schemaOf ls) w) w))) $ \prs =>
           mapOutcome (MkWriteReady pw admission splits irs calls prs)
             (gatherAll (readBackReady deps (schemaOf ls) (atStatement inst (AfterCall (writtenBy w))) w) w.readBacks)
   where

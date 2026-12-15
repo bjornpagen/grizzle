@@ -579,6 +579,35 @@ if required "$g/shop.ddl.sql"; then
 	echo "pg19-qti: reviewers answers Reviewer's rows, read off Review:"; echo "$plan"
 	echo "pg19-qti: a derived relation is read through its definition, and its tuple constraint and key are probed at commit, valid writes accepted, violating ones refused"
 fi
+# A law over content joined to learner rows, at a founded key (lane DERIVED-SIDE-KEYED, Bjorn's rule: provable checks
+# emit nothing; fixture founded-law.desc): Product is clocked under the write-once group Catalog (its key, sku, founded
+# by the call that first writes it), Review[sku] ⊆ Product[sku], and Reviewer = Product ⋈ Review on sku carries the
+# probed tuple constraint reviewerNotAnon. A Product insert founds its sku, so no Review stood at it before the call
+# (the inclusion held at the last commit) and the call writes none: the Product write states no probe of the law
+# (statically: its function never names reviewerNotAnon), while the Review write, which founds nothing, keeps it. On
+# PG19: products are added at fresh skus with no probe; a review naming anon is refused 23514 by the kept probe; a
+# product at a sku another call founded is refused 23503 under the founding key (the proof's premise, enforced).
+g="$here/golden/founded-law"
+if required "$g/shop.ddl.sql"; then
+	product=$(grep '^CREATE FUNCTION "__grizzle__Shop".w__.*INSERT INTO "Shop"."Product"' "$g/shop.ddl.sql")
+	review=$(grep '^CREATE FUNCTION "__grizzle__Shop".w__.*INSERT INTO "Shop"."Review"' "$g/shop.ddl.sql")
+	grep -q reviewerNotAnon <<<"$product" && { echo "pg19-qti: the founding Product write probes reviewerNotAnon" >&2; exit 1; }
+	grep -q reviewerNotAnon <<<"$review" || { echo "pg19-qti: the Review write lost its reviewerNotAnon probe" >&2; exit 1; }
+	cleanup; dbs=(); roles=()
+	install founded_law "$g/shop.ddl.sql"
+	addProduct=$(write_of "$g" Product); addReview=$(write_of "$g" Review)
+	out=$(derived_call "$addProduct" "'{\"Tea\",\"Cake\"}', '{\"s1\",\"s2\"}'")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: products at fresh skus were refused:\n%s\n' "$out" >&2; exit 1; }
+	out=$(derived_call "$addReview" "'{\"ann\"}', '{\"good\"}', '{\"Tea\"}', '{\"s1\"}'")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a review of a product was refused:\n%s\n' "$out" >&2; exit 1; }
+	out=$(derived_call "$addReview" "'{\"anon\"}', '{\"meh\"}', '{\"Cake\"}', '{\"s2\"}'" || true)
+	derived_refused "an anonymous review" "$out" reviewerNotAnon '{"(anon,s2)"}'
+	out=$(derived_call "$addProduct" "'{\"Tea\"}', '{\"s1\"}'" || true)
+	grep -q "ERROR:  23503:" <<<"$out" || { printf 'pg19-qti: a product at a founded sku was not refused 23503:\n%s\n' "$out" >&2; exit 1; }
+	[ "$(run "$d" -c "SELECT author FROM \"Shop\".\"Review\" ORDER BY 1")" = "ann" ] \
+		|| { echo "pg19-qti: a refused review left rows behind" >&2; exit 1; }
+	echo "pg19-qti: a founding Product write probes no law over its fresh sku; the Review write keeps reviewerNotAnon's probe, refusing anon; a founded sku refuses another founder (23503)"
+fi
 # A derived relation of two rules (fixture derived-union.desc, QTI-service's A2): Named is Product's names and Review's
 # product names; namesOf(sku) reads it as the union of its two rules, each a seek of its relation by sku.
 g="$here/golden/derived-union"
