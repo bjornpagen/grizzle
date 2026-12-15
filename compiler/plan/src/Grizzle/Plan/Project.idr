@@ -150,7 +150,9 @@ nestOrdinal = spell (Fixed NestOrdinal)
 ||| `unnest(arrays) WITH ORDINALITY AS <alias>(columns, __ordinal)`. PostgreSQL's unnest expands an array of a
 ||| composite into the composite's attributes, so a sum's array (of its cell, Logical.SumCell) is unnested as its
 ||| cells' texts and each cell read back at its sum's domain, which judges it again:
-||| `(SELECT <alias>.c::<sum> AS c, <alias>.d AS d, … FROM unnest($k::text[], …) AS <alias>(c, d, …)) AS <alias>`.
+||| `(SELECT <alias>.c::<sum> AS c, <alias>.d AS d, … FROM unnest($k::text[], …) AS <alias>(c, d, …) OFFSET 0) AS <alias>`,
+||| fenced: pulled up, its unnest would be the second relation of its statement level named <alias> (`<alias>#2`), and no
+||| advice item naming <alias> would name it.
 ||| Rows of no column are the planner's error (a heading has an attribute per array).
 export
 arraysItem : {0 ar : Nat} -> CatalogRender r -> RowsOrigin -> (Heading r) -> List1 (SqlExpr ar NotNull) -> SqlIdent
@@ -164,7 +166,7 @@ arraysItem {r} cat src h arrays alias cols@(c :: cs) =
          case items of
            [] => unnested
            (i :: is) => FromSubquery NonLateral
-                          (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (i ::: is) [unnested] NoWhere [] NoHaving)) [] NoLimit NoOffset)
+                          (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (i ::: is) [unnested] NoWhere [] NoHaving)) [] NoLimit OffsetFence)
                           alias
     else FromUnnest arrays alias columns)
   where
@@ -1028,39 +1030,6 @@ spine {r} tgt (Join _ _ _ o i) =
     innerItem : JoinPlan {r} rg -> Out JoinOrderItem
     innerItem (Scan k _) = map OrderRel (tgt k)
     innerItem j = map OrderFixed (spine tgt j)
-
--- An outermost advice target re-rooted under plan name `p`; one under another plan keeps its plan (Lower refuses an
--- import whose publisher's advice names one).
-rerootTarget : SqlIdent -> AdviceTarget -> AdviceTarget
-rerootTarget p (MkAdviceTarget a Outermost) = MkAdviceTarget a (Subplan p)
-rerootTarget _ t = t
-
-rerootSide : SqlIdent -> InnerSide -> InnerSide
-rerootSide p (InnerRel t) = InnerRel (rerootTarget p t)
-rerootSide p (InnerSet ts) = InnerSet (map (rerootTarget p) ts)
-
-mutual
-  rerootOrder : SqlIdent -> JoinOrderItem -> JoinOrderItem
-  rerootOrder p (OrderRel t) = OrderRel (rerootTarget p t)
-  rerootOrder p (OrderFixed (x ::: xs)) = OrderFixed (rerootOrder p x ::: rerootOrders p xs)
-  rerootOrder p (OrderFree ts) = OrderFree (map (rerootTarget p) ts)
-
-  rerootOrders : SqlIdent -> List JoinOrderItem -> List JoinOrderItem
-  rerootOrders _ [] = []
-  rerootOrders p (x :: xs) = rerootOrder p x :: rerootOrders p xs
-
-||| An advice item of a statement re-rooted under plan name `p`, where that statement is planned as subplan `p`.
-export
-rerootItem : SqlIdent -> AdviceItem -> AdviceItem
-rerootItem p (JoinOrder (x ::: xs)) = JoinOrder (rerootOrder p x ::: rerootOrders p xs)
-rerootItem p (JoinMethodItem m s) = JoinMethodItem m (rerootSide p s)
-rerootItem p (IndexScanItem t q) = IndexScanItem (rerootTarget p t) q
-rerootItem p (IndexOnlyScanItem t q) = IndexOnlyScanItem (rerootTarget p t) q
-rerootItem p (SeqScanItem t) = SeqScanItem (rerootTarget p t)
-rerootItem p (TidScanItem t) = TidScanItem (rerootTarget p t)
-rerootItem p (SemijoinUniqueItem s) = SemijoinUniqueItem (rerootSide p s)
-rerootItem p (SemijoinNonUniqueItem s) = SemijoinNonUniqueItem (rerootSide p s)
-rerootItem p (NoGatherItem t) = NoGatherItem (rerootTarget p t)
 
 -- Whether an advice target is under a plan other than the outermost.
 subplanTarget : AdviceTarget -> Bool
