@@ -1,0 +1,109 @@
+/**
+ * No module of the compiler names, columns or SQL by text, nor numbers an identity by a bare Nat, past the count its
+ * bound states (string-bound.fixtures.ts). The checked schema is the universe: a reference is a proof of membership in
+ * it (a bounded index, a slot of a relation's heading), never a String looked up again or a Nat turned back into an
+ * index (lead brief 2026-12-14, "Zero String-typed names, columns or SQL in the core when done").
+ *
+ * The census is a ratchet while the refactor lanes cut the sites: each module holds exactly the String-typed positions
+ * and raw-Nat id aliases its bounds state. A count that rises fails, so no site can be added anywhere; a count that
+ * falls fails too until its bound is lowered in the same commit, so every cut is recorded where it lands. A bound naming
+ * no module of the compiler fails, so the table never outlives the modules it holds.
+ *
+ * Oracle: the specification, the census, read over each module's code as Idris's lexer reads it.
+ */
+import { assert } from "@bjornpagen/testing/assert"
+import { Checkout } from "@bjornpagen/testing/checkout"
+import { property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect } from "effect"
+import { boundedModules } from "#test/unit/dev/string-bound.dictionary.ts"
+import {
+	compilerModulesItems,
+	moduleText,
+	natIdAliasBounds,
+	natIdAliasesIn,
+	type Site,
+	stringPositionBounds,
+	stringPositionsIn
+} from "#test/unit/dev/string-bound.fixtures.ts"
+
+/** A site, by its module, its line and its code. */
+const showSite = (site: Site): string => `${site.file}:${site.line}: ${site.code}`
+
+/** The census of one measure over one module: its sites, exactly its bound. */
+const holdsItsBound =
+	(
+		what: string,
+		bounds: ReadonlyMap<string, number>,
+		sitesIn: (file: string, text: string) => ReadonlyArray<Site>
+	) =>
+	(checkout: string, file: string) =>
+		Effect.gen(function* () {
+			const bound = bounds.get(file) ?? 0
+			assert.ok(
+				Arr.contains(compilerModulesItems, file),
+				`${file} has a bound of ${bound} ${what}, but is no module of the compiler: its entry goes`
+			)
+			const text = yield* moduleText(checkout, file)
+			const sites = sitesIn(file, text)
+			assert.ok(
+				sites.length <= bound,
+				`${file} holds ${sites.length} ${what}, past its bound of ${bound}:\n${Arr.join(Arr.map(sites, showSite), "\n")}`
+			)
+			assert.ok(
+				sites.length >= bound,
+				`${file} holds ${sites.length} ${what}, under its bound of ${bound}: lower its bound to ${sites.length} in this commit`
+			)
+		})
+
+const stringPositions = holdsItsBound(
+	"String-typed positions",
+	stringPositionBounds,
+	stringPositionsIn
+)
+
+const natIdAliases = holdsItsBound("raw-Nat id aliases", natIdAliasBounds, natIdAliasesIn)
+
+export const everyCompilerModuleHoldsExactlyItsStringBound = property.exhaust(boundedModules, {
+	box: "every Idris module of the compiler's packages, and every module a bound names, each read whole",
+	needs: { checkout: Checkout.dir },
+	situations: [],
+	check: (resources) => (file) =>
+		Effect.gen(function* () {
+			const checkout = yield* resources.checkout
+			yield* stringPositions(checkout, file)
+			yield* natIdAliases(checkout, file)
+		}),
+	oracle: {
+		kind: "specification",
+		name: "the string census, each String-typed position and raw-Nat id alias of a module by its line, exactly its bound"
+	},
+	show: (file) => file,
+	kept: [],
+	kills: [
+		{
+			file: "compiler/core/src/Grizzle/Types.idr",
+			original: "module Grizzle.Types\n",
+			replacement: "module Grizzle.Types\n\npublic export\nrelationName : Nat -> String\n",
+			why: "A new String-typed result in the core: a relation named by text, past its module's bound."
+		},
+		{
+			file: "compiler/ir/src/Grizzle/Sql/Print.idr",
+			original: "module Grizzle.Sql.Print\n",
+			replacement:
+				"module Grizzle.Sql.Print\n\npublic export\nrecord Named where\n  constructor MkNamed\n  column : Maybe String\n",
+			why: "A field typed by text in a spelling the shape census missed (`Maybe String`), past its module's bound."
+		},
+		{
+			file: "compiler/core/src/Grizzle/Types.idr",
+			original: "module Grizzle.Types\n",
+			replacement: "module Grizzle.Types\n\npublic export\nRelId : Type\nRelId = Nat\n",
+			why: "A raw-Nat id alias: an identity by a bare number no bound ties to what it numbers."
+		},
+		{
+			file: "compiler/core/src/Grizzle/Desc/History.idr",
+			original: "data Slot = Live String | Retired\n",
+			replacement: "data Slot = Live (List Char) | Retired\n",
+			why: "A site cut with its module's bound left where it was: the cut lands unrecorded, and the bound stays loose enough to take a new site back."
+		}
+	]
+})

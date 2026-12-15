@@ -1,0 +1,46 @@
+{
+	"slice": "r-bind-2",
+	"status": "none (v2 exhausted, no Neon answer)",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "As r-bind-1 Q1; in this part: pushedCore substitutes the target expression for each column only where the target reads no aggregate/window/SRF/volatile call, is a GROUP BY item in a grouped core, a DISTINCT ON item, and in every window's PARTITION BY; a conjunct folding true is stated as true (placeholders kept), false/NULL empties the arm (unplanned keeps placeholders); an unfoldable one is pushed into no arm. takenThrough folds a projection only when it is plain, or DISTINCT under a one-row take, or DISTINCT whose every column the take delivers and orders by (see own-1 for the one-row fold's OFFSET gap, unreachable)."
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "levelClasses unites only `=` sides that are bare columns or a value's text; equalityFixes requires identity equality and a value typed at the column's type; outputFixes takes only inner entries' columns (never a LEFT JOIN's) and drops a column held at two values."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "pushedThrough refuses a query of WITH, LIMIT or OFFSET; pushedCore refuses an aggregate-all core for any column (groups empty), a non-grouping column under GROUP BY, a non-DISTINCT-ON column, a column outside some window's partition, and opaque/SRF targets. Into a set operation it pushes into every arm or none (isDefinedEach); an excluded arm drops per plannedArms (INTERSECT empty, EXCEPT empty when its first arm is, else kept), one kept arm deduplicated where the operator deduplicated (distinctOf). A filter of builtin comparisons agrees on rows the set operation holds equal, so it commutes with UNION/INTERSECT/EXCEPT. A LEFT JOIN's derived table takes only its own ON's conjuncts (derivedEntry pools = [ons])."
+		}
+	],
+	"findings": [
+		{
+			"id": "own-1",
+			"title": "takenThrough's one-row fold drops a projection's DISTINCT under LIMIT 1 whatever the take's OFFSET, so LIMIT 1 OFFSET n would read the n-th row instead of the n-th distinct row (latent: no lowering emits a literal LIMIT 1 with an OFFSET)",
+			"location": "packages/engine/src/sql/bind.ts :: takenThrough / foldOf (\"oneRow\"); Binder body (oneRowLimit(access.expr), the LIMIT-1-no-ORDER-BY branch)",
+			"verdict": "PROVED",
+			"severity": "other",
+			"evidence": "Binder.body calls takenThrough(text, orderBy, oneRowLimit(access.expr)) and, for a LIMIT 1 of no ORDER BY, takenThrough(text, [], true); neither reads stated.offset, and the tail keeps it. foldOf returns \"oneRow\" for a plain DISTINCT projection when `one`, and projectionFolded drops DISTINCT. So `SELECT d.a FROM (SELECT DISTINCT a FROM t) d [ORDER BY d.a] LIMIT 1 OFFSET 1` binds as `SELECT a FROM t [ORDER BY a] LIMIT 1 OFFSET 1`: over t = {1,1,2} the first returns 2 (or none over {1,1}), the second 1. Reachability: OFFSET is emitted only by pages (lower/shapes/page/rows.ts pagedRows/drivenRows/positionedGroupRows), whose LIMIT is the size placeholder (seek.ts sizeSlot), never the literal 1; takes (lower/conservative/take) emit no OFFSET; write/carriers/carriers.ts ridingStash's OFFSET 1 has no LIMIT. So no statement today reaches it; it is a fold whose proof (\"the first row of any order is a distinct one\") is stated for a take of no offset and not held to it.",
+			"disposition": "Record",
+			"files": ["packages/engine/src/sql/bind.ts"],
+			"fix": "Hard cutover: takenThrough takes the take's Tail and the one-row fold's input is a one-row take of no OFFSET (a OneRowTake variant built only from LIMIT 1 with offset none), so a DISTINCT under LIMIT 1 OFFSET n is not expressible as a oneRow fold; the `one` boolean and both oneRowLimit call sites go.",
+			"witness": "test/unit/sql: bindSelect of `SELECT d.a FROM (SELECT DISTINCT a FROM t) AS d LIMIT 1 OFFSET 1` (an AST built directly) must keep the DISTINCT (or the fence); red at fb02f4a4 since the printed bound statement has no DISTINCT. A PG check over t = {1,1}: original 0 rows, bound 1 row."
+		},
+		{
+			"id": "own-2",
+			"title": "Pushing a reader's conjunct into the arms of an EXCEPT or INTERSECT changes its rows",
+			"location": "packages/engine/src/sql/bind.ts :: pushedBody / plannedArms / setOver",
+			"verdict": "DISPROVED",
+			"severity": "data",
+			"evidence": "sigma_p(A op B) = sigma_p(A) op sigma_p(B) for op in UNION/INTERSECT/EXCEPT wherever p agrees on rows the operator holds equal; p is pushed only where every column it reads is an arm output substituted by place (pushedCore), and builtin comparisons agree on equal values (-0 = 0, 1.0 = 1.00 compare alike). An arm p empties is removed as PostgreSQL removes a dummy arm: INTERSECT then empty, EXCEPT empty only if its first arm is, a lone kept arm of a deduplicating operator wrapped DISTINCT (distinctOf); a conjunct one arm cannot take is pushed into none (isDefinedEach).",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/sql/bind.ts"]
+		}
+	]
+}
