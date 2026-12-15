@@ -3284,13 +3284,26 @@ readBuilt c nt qs p at params' readAt bodyAt n card body gates scans' premise =
             Found w => Done w
             Missing => Done NoWireFacts)))))
 
+||| A program's relation parameters no statement of it reads, each refused at its node `params[j]` (ParameterUnread):
+||| its caller's rows would bind an input nothing reads (a dead input, which no statement types, so its call would fail
+||| 42P18). `read` is what the program's terms read (Logical.Rel's relParams over them).
+unreadParams : JsonPath -> (read : List (ParamRead r)) -> List ParamDesc -> List Refusal
+unreadParams at read params = concatMap (\(j, x) => case x.type of
+  ParamRelation _ => if elem (ReadsRows (RowsOfParam (nameText x.name))) read then [] else [notYetAt (at ++ [AtKey "params", AtIndex j]) ParameterUnread]
+  _ => []) (indexed params)
+
+||| Every parameter a read's statements read: its plan's at every nesting depth (relParams).
+readParamsRead : ReadIR r -> List (ParamRead r)
+readParamsRead ir = concatMap (\t => relParams t.someRel) (programTerms (ReadLogical ir))
+
 ||| A query program of s, checked and built in one walk: its declared scans, its parameters at their nodes, and its
 ||| body (any relation expression) built under the parameters, its gates checked beside it (readBuilt).
 queryProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> DeclPath -> JsonPath -> QueryDesc -> Outcome (BuiltRead (rosterOf (envOf c)))
 queryProgram c nt qs p at (MkQuery n card params body gates scans premise) =
   andThen (both (scansAt c nt at scans) (premiseOf premise)) $ \(scans', held) =>
   let ps = programParams c nt (layerOf p) at params in
-  closeWith (gathered ps) (andThen ps (\params' => readBuilt c nt qs p at params' at [AtKey "body"] n card body gates scans' held))
+  closeWith (gathered ps) (andThen ps (\params' => andThen (readBuilt c nt qs p at params' at [AtKey "body"] n card body gates scans' held) (\b =>
+    closeWith (refusing (unreadParams at (readParamsRead b.program) params)) (Done b))))
   where
     -- the row the call holds, by its relation's name resolved at the premise's node (its proof is the planner's)
     premiseOf : PremiseDesc -> Outcome ReadPremise
@@ -3316,7 +3329,10 @@ snapshotProgram c nt qs p at (MkSnapshot _ params bodies@(MkNonEmpty b0 bs)) =
         built = \(j, b) => both (attrName (nameText b.name))
                                 (andThen (andThen (scansAt c nt (bodyAt j) b.scans) (\sc => readBuilt c nt qs p at params' (bodyAt j) [AtKey "bodies", AtIndex j, AtKey "body"] b.name b.cardinality b.body [] sc NoPremise))
                                          (unpaged (bodyAt j ++ [AtKey "body"]))) in
-    mapOutcome (\(x, xs) => MkNonEmpty x xs) (both (built (0, b0)) (gatherAll built (map (\(j, b) => (S j, b)) (indexed bs))))))
+    andThen (mapOutcome (\(x, xs) => MkNonEmpty x xs) (both (built (0, b0)) (gatherAll built (map (\(j, b) => (S j, b)) (indexed bs))))) (\bodies' =>
+      -- a relation parameter no body reads is a dead input, as a query's is; each body's statement binds only the
+      -- parameters it reads (Plan.Catalogue)
+      closeWith (refusing (unreadParams at (concatMap (\(_, b) => readParamsRead b.program) (neToList bodies')) params)) (Done bodies'))))
   where
     -- A body answers its rows whole: a page has no cursor to resume at the snapshot, so a paged body is refused at it.
     unpaged : JsonPath -> BuiltRead (rosterOf (envOf c)) -> Outcome (BuiltRead (rosterOf (envOf c)))
@@ -3798,7 +3814,7 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
       lets = concatMap (\st => st.lets) (neToList strata)
       unread = concatMap (\(j, x) => case x.type of
                  ParamRelation _ => if any (\d => elem x.name (paramsRead d)) changes || any (\l => elem x.name (relationParamsRead l.body)) lets then []
-                                    else [notYetAt (at ++ [AtKey "params", AtIndex j]) ParameterNoChangeReads]
+                                    else [notYetAt (at ++ [AtKey "params", AtIndex j]) ParameterUnread]
                  _ => []) (indexed params)
       ps = programParams c nt layer at params in
   closeWith (modeGate <+> gathered ps <+> refusing unread) (andThen ps (\params' =>

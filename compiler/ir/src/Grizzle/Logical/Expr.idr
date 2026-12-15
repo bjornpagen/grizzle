@@ -612,6 +612,50 @@ mutual
   armsCols [] = []
   armsCols (a :: as) = armCols a ++ armsCols as
 
+mutual
+  ||| Every parameter a term reads, by its key (its name and type, KParam), in reading order, repeats kept.
+  export
+  exprParams : Expr {r} ctx tp -> List (ExprKey r)
+  exprParams (ECol _ _) = []
+  exprParams (EParam n t) = [KParam n t]
+  exprParams (EClaim _) = []
+  exprParams (ELit _ _) = []
+  exprParams ETransactionTime = []
+  exprParams (EStamp _ _ as) = argsParams as
+  exprParams (EApply _ as) = argsParams as
+  exprParams (ECall _ _ as) = namedParams as
+  exprParams (EAnd x y ys) = exprParams x ++ exprParams y ++ listParams ys
+  exprParams (EOr x y ys) = exprParams x ++ exprParams y ++ listParams ys
+  exprParams (ENot x) = exprParams x
+  exprParams (ECond c a b) = exprParams c ++ exprParams a ++ exprParams b
+  exprParams (EIn x _ _) = exprParams x
+  exprParams (ESumTag _ x) = exprParams x
+  exprParams (ESumField x _ _ _) = exprParams x
+  exprParams (ESumMake _ _ as) = namedParams as
+  exprParams (ECases x a as) = exprParams x ++ armParams a ++ armsParams as
+
+  export
+  argsParams : Args {r} ctx ts -> List (ExprKey r)
+  argsParams ArgNil = []
+  argsParams (ArgCons x xs) = exprParams x ++ argsParams xs
+
+  export
+  namedParams : NamedArgs {r} ctx -> List (ExprKey r)
+  namedParams NamedNil = []
+  namedParams (NamedCons _ _ x xs) = exprParams x ++ namedParams xs
+
+  export
+  listParams : List (Expr {r} ctx tp) -> List (ExprKey r)
+  listParams [] = []
+  listParams (x :: xs) = exprParams x ++ listParams xs
+
+  armParams : CaseArm {r} ctx tp -> List (ExprKey r)
+  armParams (MkCaseArm _ x) = exprParams x
+
+  armsParams : List (CaseArm {r} ctx tp) -> List (ExprKey r)
+  armsParams [] = []
+  armsParams (a :: as) = armParams a ++ armsParams as
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Free rows
 ------------------------------------------------------------------------------------------------------------------------
@@ -920,6 +964,12 @@ export
 projMask : Proj ctx fs -> ThinMask
 projMask ProjNil = maskEmpty
 projMask (ProjCons e rest) = maskUnion (exprMask e) (projMask rest)
+
+||| Every parameter a projection's terms read, by its key, in field order, repeats kept.
+export
+projParams : Proj {r} ctx fs -> List (ExprKey r)
+projParams ProjNil = []
+projParams (ProjCons e rest) = exprParams e ++ projParams rest
 
 ||| A projection's keys, one per field in the field list's order.
 export

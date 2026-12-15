@@ -713,6 +713,77 @@ mkSetLet : SetRel renv cenv l -> Rel (l :: renv) cenv h -> Rel renv cenv h
 mkSetLet bound body = mkLet bound.setRel body
 
 ------------------------------------------------------------------------------------------------------------------------
+-- Parameters read
+------------------------------------------------------------------------------------------------------------------------
+
+||| A parameter a term reads: a scalar parameter by its key (KParam, its name and type), or a relation parameter's rows.
+public export
+data ParamRead : (0 r : Roster) -> Type where
+  ReadsScalar : ExprKey r -> ParamRead r
+  ReadsRows : RowsSource -> ParamRead r
+
+export
+Eq (ParamRead r) where
+  ReadsScalar a == ReadsScalar b = a == b
+  ReadsRows a == ReadsRows b = a == b
+  _ == _ = False
+
+builtinParams : Builtin {r} ctx f -> List (ExprKey r)
+builtinParams (BRest t s) = exprParams t ++ exprParams s
+builtinParams (BSplit t _) = exprParams t
+builtinParams (BSplitLast t _) = exprParams t
+builtinParams (BTokens t) = exprParams t
+builtinParams (BSeries l h) = exprParams l ++ exprParams h
+builtinParams (BSumArm _ c _ _) = exprParams c
+
+atomParams : Atom {r} renv cenv h -> List (ParamRead r)
+atomParams (AtomRows src@(RowsOfParam _) _) = [ReadsRows src]
+atomParams (AtomCall _ _ args) = map ReadsScalar (namedParams args)
+atomParams _ = []
+
+atomsParams : Atoms {r} renv cenv out -> List (ParamRead r)
+atomsParams AtomsNil = []
+atomsParams (AtomsSnoc rest a) = atomsParams rest ++ atomParams a
+atomsParams (AtomsBuiltin rest b _) = atomsParams rest ++ map ReadsScalar (builtinParams b)
+
+groupingParams : Grouping {r} ctx fs -> List (ExprKey r)
+groupingParams GroupNil = []
+groupingParams (GroupKey e rest) = exprParams e ++ groupingParams rest
+groupingParams (GroupAgg _ e _ rest) = exprParams e ++ groupingParams rest
+
+orderKeyParams : OrderKey {r} ctx -> List (ExprKey r)
+orderKeyParams (MkOrderKey e _) = exprParams e
+
+limitParams : Limit {r} cenv -> List (ExprKey r)
+limitParams Unlimited = []
+limitParams (LimitTo n) = exprParams n
+
+specParams : OrderSpec {r} cenv h -> List (ExprKey r)
+specParams spec = concatMap orderKeyParams ((specOrder spec).firstKey :: (specOrder spec).laterKeys) ++ limitParams (specLimit spec)
+
+doutParams : DOut {r} k cenv l rh h -> List (ExprKey r)
+doutParams (InnerOut _ p) = projParams p
+doutParams _ = []
+
+mutual
+  ||| Every parameter a term reads, at any depth, repeats kept: a scalar parameter a term of it reads (`EParam`,
+  ||| ReadsScalar), a relation parameter an atom of it reads (`AtomRows (RowsOfParam p)`, ReadsRows). A statement binds
+  ||| exactly these of its program's parameters (Plan.Catalogue): one it binds and does not read is a `$n` no term of it types.
+  export
+  relParams : Rel {r} renv cenv h -> List (ParamRead r)
+  relParams (Join _ atoms sel p _ _) = atomsParams atoms ++ map ReadsScalar (listParams sel ++ projParams p)
+  relParams (GroupBy _ input g _) = relParams input ++ map ReadsScalar (groupingParams g)
+  relParams (OrderLimit input spec _) = relParams input ++ map ReadsScalar (specParams spec)
+  relParams (FacetUnion a b rest _) = relParams a ++ relParams b ++ relsParams rest
+  relParams (Fix base arm _) = relParams base ++ relParams arm
+  relParams (Let bound body _) = relParams bound ++ relParams body
+  relParams (DJoin _ left right out _) = relParams left ++ relParams right ++ map ReadsScalar (doutParams out)
+
+  relsParams : List (Rel {r} renv cenv h) -> List (ParamRead r)
+  relsParams [] = []
+  relsParams (q :: qs) = relParams q ++ relsParams qs
+
+------------------------------------------------------------------------------------------------------------------------
 -- Let uses
 ------------------------------------------------------------------------------------------------------------------------
 

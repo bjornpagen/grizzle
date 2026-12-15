@@ -229,7 +229,10 @@ refusedCases =
   , ("fixtures/added-uninserted.desc", "GZ0605 $.schemas[0].updatePrograms[0].strata[0].changes[0].branches[0].tuples.body.arms[0].atoms[0].source")
   -- a read-back of the added tuples joined with a relation the principal may not read: refused as the same read of the
   -- relation itself is, though the function runs it (lane N-ADDED)
-  , ("fixtures/added-unreadable.desc", "GZ0702") ]
+  , ("fixtures/added-unreadable.desc", "GZ0702")
+  -- N-AGG's rows-binding Web, its tagged without the antijoin over its own p: p is declared and no statement reads it
+  -- (an input nothing reads, which no statement types: its call failed 42P18), so it is refused at its node
+  , ("fixtures/unread-rows-param.desc", "GZ0090 $.schemas[0].queries[0].params[0] this engine does not implement a relation parameter no statement of its program reads yet") ]
 
 covering
 runRefused : (0 pg : Pg19Assumed) -> (String, String) -> IO Nat

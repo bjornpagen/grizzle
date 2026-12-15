@@ -850,7 +850,8 @@ data Unimplemented : Type where
   GateReadingParameter : Unimplemented
   PagedReadBack : Unimplemented
   PagedSnapshotBody : Unimplemented
-  ParameterNoChangeReads : Unimplemented
+  ||| A relation parameter no statement of its program reads: an input nothing reads, which no statement would type.
+  ParameterUnread : Unimplemented
   ConstantLookupBeyondValueIdentity : Unimplemented
   ComparisonOfTwoTypes : Unimplemented
   EqualityOfType : Unimplemented
