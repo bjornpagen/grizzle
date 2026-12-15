@@ -116,7 +116,7 @@ export const Fetch = den.task("Fetch", {
 		})
 	}),
 	reads: (input) => [den.read("copied", copiedAs, { url: input.url })],
-	commit: den.commitsThrough(copiedOf, () => []),
+	commit: den.commitsThrough(copiedOf, () => [], {}),
 	...copying
 })
 

@@ -641,13 +641,23 @@ export const micros = <K extends string>(p: ClockParam<K>): ClockOf<K> => ({
 
 export type CommitOf = Part<D.Commit>
 export const commitsNothing: CommitOf = part([], () => ({ kind: "nothing" }))
+/** A commit's met expected conflict ends the kind done: den's own done end, without the app's rows. */
+export const conflictDone = { end: "done" } as const
+/** A commit's met expected conflict fails the kind through its typed fail end, its handler naming the failure. */
+export const conflictFailed = { end: "failed" } as const
+/** The end a commit's expected conflict maps to. */
+export type ConflictMapping = typeof conflictDone | typeof conflictFailed
+
 /**
  * A commit through an update program of the flow's writer, its clock entries each one of the program's own timestamp
- * parameters (a parameter of another program is no key of its record).
+ * parameters (a parameter of another program is no key of its record), and each of the program's expected conflicts
+ * (by its arm) mapped to the kind's end it means: every arm once, `{}` for a program that expects none (the checker
+ * refuses an arm left out or one the program does not expect).
  */
 export const commitsThrough = <P extends ParamSpecs>(
 	updateProgram: Program<P>,
-	clock: (params: ClockParams<P>) => ReadonlyArray<ClockOf<NoInfer<keyof ClockParams<P> & string>>>
+	clock: (params: ClockParams<P>) => ReadonlyArray<ClockOf<NoInfer<keyof ClockParams<P> & string>>>,
+	conflicts: Readonly<Record<string, ConflictMapping>>
 ): CommitOf => {
 	const params = recordOf<ClockParams<P>>(
 		Object.entries(updateProgram.params).flatMap(([param, spec]) =>
@@ -660,7 +670,8 @@ export const commitsThrough = <P extends ParamSpecs>(
 	return part([], (l) => ({
 		kind: "through",
 		updateProgram: l.ref(updateProgram),
-		clock: entries
+		clock: entries,
+		conflicts: Object.entries(conflicts).map(([arm, mapping]) => ({ arm, end: mapping.end }))
 	}))
 }
 

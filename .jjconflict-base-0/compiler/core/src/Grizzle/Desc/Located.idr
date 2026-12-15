@@ -2933,14 +2933,26 @@ clockEntryResolution : {c : ClockEntryDesc} -> At c -> At c.resolution
 clockEntryResolution {c = MkClockEntry p r} = shapeStep clockEntryObj.shape (Here [p, r]) (InRecord (MThere MHere))
 
 export
-commitThroughClock : {u : Name} -> {c : List ClockEntryDesc} -> At (CommitThrough u c) -> At c
-commitThroughClock = shapeStep (Sum commitArms) (There (Here [c, u])) (InArm (ArmThere (ArmLast MHere)))
+conflictArm : {c : ConflictDesc} -> At c -> At c.arm
+conflictArm {c = MkConflict a e} = shapeStep conflictObj.shape (Here [a, e]) (InRecord MHere)
 
 export
-commitThroughUpdateProgram : {u : Name} -> {c : List ClockEntryDesc} -> At (CommitThrough u c) -> At u
+conflictEnd : {c : ConflictDesc} -> At c -> At c.end
+conflictEnd {c = MkConflict a e} = shapeStep conflictObj.shape (Here [a, e]) (InRecord (MThere MHere))
+
+export
+commitThroughClock : {u : Name} -> {c : List ClockEntryDesc} -> {cf : List ConflictDesc} -> At (CommitThrough u c cf) -> At c
+commitThroughClock = shapeStep (Sum commitArms) (There (Here [c, cf, u])) (InArm (ArmThere (ArmLast MHere)))
+
+export
+commitThroughConflicts : {u : Name} -> {c : List ClockEntryDesc} -> {cf : List ConflictDesc} -> At (CommitThrough u c cf) -> At cf
+commitThroughConflicts = shapeStep (Sum commitArms) (There (Here [c, cf, u])) (InArm (ArmThere (ArmLast (MThere MHere))))
+
+export
+commitThroughUpdateProgram : {u : Name} -> {c : List ClockEntryDesc} -> {cf : List ConflictDesc} -> At (CommitThrough u c cf) -> At u
 commitThroughUpdateProgram = shapeStep (Sum commitArms)
-  (There $ Here [c, u])
-  (InArm $ ArmThere $ ArmLast $ MThere $ MKind MHere)
+  (There $ Here [c, cf, u])
+  (InArm $ ArmThere $ ArmLast $ MThere $ MThere $ MKind MHere)
 
 export
 flowRowsParam : {r : FlowRowsDesc} -> At r -> At r.param

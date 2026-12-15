@@ -1537,11 +1537,24 @@ record ClockEntryDesc where
   param : Name
   resolution : Resolution
 
+||| The end of a kind a commit's met expected conflict maps to: the kind's done end (den's own, written in its next
+||| transaction, without the app's rows), or its typed fail end, the handler naming the failure.
+public export
+data ConflictEnd = ConflictDone | ConflictFailed
+
+||| One expected conflict of a commit's update program (its arm, by name) and the end it maps to.
+public export
+record ConflictDesc where
+  constructor MkConflict
+  arm : Name
+  end : ConflictEnd
+
 public export
 data CommitDesc : Type where
   CommitNothing : CommitDesc
-  ||| An update program of the writer; `clock` a set.
-  CommitThrough : (updateProgram : Name) -> (clock : List ClockEntryDesc) -> CommitDesc
+  ||| An update program of the writer; `clock` a set; `conflicts` a set, each arm of the program's expected conflicts
+  ||| once.
+  CommitThrough : (updateProgram : Name) -> (clock : List ClockEntryDesc) -> (conflicts : List ConflictDesc) -> CommitDesc
 
 ||| A relation parameter of a task read's query bound to the rows of a sequence attribute of the task's input: one row per
 ||| element, each attribute of the parameter's heading by a term of `tuple` (leaves: `element`, `elementAttribute`, `input`,
@@ -2028,7 +2041,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 43
+formatVersion = 44
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.
