@@ -693,28 +693,30 @@ awaitingDecls ns f ins = case awaitingOf f of
       _ => []
 
 ||| An operator's pause and resume of a pause target (a resource or a pause handle), `<stem>Pause(target)` and
-||| `<stem>Resume(target)`: a pause takes the target's first turn where it has none, else the turn its latest resumption
-||| names (`next`); a resume ends the latest pausing. Each is a no-op where the target already is paused, or is not.
+||| `<stem>Resume(target)`, each a keyed read at its target, never a MAX over its history: a pause takes the target's first
+||| turn where it has none, else the turn its latest resumption names (`next`), the one resumption whose next no pausing
+||| has taken; a resume ends the target's open pausing (Paused). Each is a no-op where the target already is paused, or
+||| is not.
 pausePrograms : FlowNames -> List (DenProgram, UpdateProgramDesc)
 pausePrograms ns =
   [ (PPause, oneStratumProgram (ns.program PPause) ModeCall [targetParam]
       (one (insert ns RPausing (MkNonEmpty
         (into RPausing [] [absent ns RPausing [Bind ColTarget (param PTarget), Bind ColTurn firstTurn]]
           (MkNonEmpty (Out ColTarget (param PTarget)) [Out ColTurn firstTurn]))
-        [into RPausing [atom ns RPausingTip [Bind ColTarget (param PTarget)], atom ns RResumption [Bind ColTarget (param PTarget), Bind ColTurn tipTurn]] []
-          (MkNonEmpty (Out ColTarget (param PTarget)) [Out ColTurn (attrOf (Fixed RResumption) (safeNat 1) ColNext)])])))
+        [into RPausing [atom ns RResumption [Bind ColTarget (param PTarget)]]
+          [absent ns RPausing [Bind ColTarget (param PTarget), Bind ColTurn (attrOf (Fixed RResumption) (safeNat 0) ColNext)]]
+          (MkNonEmpty (Out ColTarget (param PTarget)) [Out ColTurn (attrOf (Fixed RResumption) (safeNat 0) ColNext)])])))
       [] [] [])
   , (PResume, oneStratumProgram (ns.program PResume) ModeCall [targetParam]
       (one (insert ns RResumption (one
-        (into RResumption [atom ns RPausingTip [Bind ColTarget (param PTarget)]]
-          [absent ns RResumption [Bind ColTarget (param PTarget), Bind ColTurn tipTurn]]
-          (MkNonEmpty (Out ColTarget (param PTarget)) [Out ColTurn tipTurn, Out ColNext (turnAfter tipTurn)])))))
+        (into RResumption [atom ns RPaused [Bind ColTarget (param PTarget)]] []
+          (MkNonEmpty (Out ColTarget (param PTarget)) [Out ColTurn openTurn, Out ColNext (turnAfter openTurn)])))))
       [] [] []) ]
   where
     targetParam : ParamDesc
     targetParam = typed (TypeEnum (ns.enumeration EPauseTarget) SubsetEvery) PTarget
-    tipTurn : ExprDesc
-    tipTurn = attrOf (Fixed RPausingTip) (safeNat 0) ColTurn
+    openTurn : ExprDesc
+    openTurn = attrOf (Fixed RPaused) (safeNat 0) ColTurn
 
 attemptPrograms : DenModule f -> Awaiting -> Bounding -> NonEmpty (DenProgram, UpdateProgramDesc)
 attemptPrograms m awaiting bounding =

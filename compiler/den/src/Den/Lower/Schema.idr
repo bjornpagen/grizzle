@@ -737,7 +737,6 @@ targetValue ns t = ValueTyped (TypeEnum (ns.enumeration EPauseTarget) SubsetEver
 |||                                           resumed (PausingAfterResumption)
 |||   <P>Resumption(target, turn, next, at)   key (target, turn), a pausing's (ResumptionOfPausing); next = turn + 1
 |||                                           (ResumptionNext), a key of its own (ResumptionNextKey)
-|||   <P>PausingTip(target, turn)             derived: each target's latest pausing (its MAX)
 |||   <P>Paused(target, turn)                 derived: a target's pausing not resumed, keyed (target, turn) by
 |||                                           Pausing's key; a chain of turns holds at most one such turn a target
 |||                                           (PausingAfterResumption), so no MAX is taken and a read of it by target
@@ -760,10 +759,6 @@ pauseRelations ns f =
       (MkHeading target (Caller turnType :+ Stamped :+ HNil))
   , base ns RResumption (MkNonEmpty (MkCol ColTarget) [MkCol ColTurn]) (WriteInsertOnly ClockOwnRows)
       (MkHeading target (Caller turnType :+ Caller turnType :+ Stamped :+ HNil))
-  , derived ns RPausingTip (MkNonEmpty (MkCol ColTarget) []) (MkHeading targetTy (turnType :+ HNil))
-      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RPausing)) []] []
-        (MkNonEmpty (Out ColTarget (attrOf (Fixed RPausing) (safeNat 0) ColTarget))
-          [OutAggregate ColTurn AggregateMax (attrOf (Fixed RPausing) (safeNat 0) ColTurn)])) [])
   , derived ns RPaused (MkNonEmpty (MkCol ColTarget) [MkCol ColTurn]) (MkHeading targetTy (turnType :+ HNil))
       (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RPausing)) []]
         [absent ns RResumption [ Bind ColTarget (attrOf (Fixed RPausing) (safeNat 0) ColTarget)

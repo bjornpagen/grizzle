@@ -17,7 +17,6 @@ MediaCopied relation MediaCopyReadyAgain
 MediaCopied relation MediaCopySpent
 MediaCopied relation MediaCopyPausing
 MediaCopied relation MediaCopyResumption
-MediaCopied relation MediaCopyPausingTip
 MediaCopied relation MediaCopyPaused
 MediaCopied relation MediaCopyKindUses
 MediaCopied relation MediaCopyPausedKind
