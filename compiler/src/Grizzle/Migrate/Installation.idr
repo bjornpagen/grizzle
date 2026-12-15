@@ -73,17 +73,23 @@ generationOfBundle (SealGeneration p d deps) = MkGeneration p d (publicationsOf 
 
 ||| Only a successful lookup supplies an edge with both versions and the projection the reader requested.
 export
-data ReadEdge = Matched Version Version PublishedRelation
+data ReadEdge = Matched Version Version PublishedRead
 
 export
+<<<<<<< 6a6147c95fbd4c09f43097c92ce6a4724fa50f91:compiler/src/Grizzle/Migrate/Installation.idr
 withReadEdge : ReadEdge -> ((consumer, publisher : Version) -> (principal : IdentName) -> (relation : QualName) -> (columns : List PublishedColumn)
                         -> (definition : Digest) -> a) -> a
 withReadEdge (Matched c p (Publish _ who d (MkPublishedRef q cs _))) f = f c p who q cs d
+=======
+withReadEdge : ReadEdge -> ((consumer, publisher : Version) -> (principal : UserName) -> (relation : QualName) -> (columns : List PublishedColumn)
+                        -> a) -> a
+withReadEdge (Matched c p (ReadOf _ who (MkPublishedRef q cs _))) f = f c p who q cs
+>>>>>>> 7c349a95502641665525615285ceb87623872cd1:compiler/ddl/src/Grizzle/Migrate/Installation.idr
 
 ||| Both installations can use this name in their own schemas. Reader generations which need the very same view
 ||| share a dependency until the last reader retires. The name is the exact projection and nothing else: the provider,
-||| the consumer, the principal, the transitive definition digest (domain semantics and policy included), the heading
-||| and the keys. A publisher redeploy that changes none of them keeps the name; a change to any one renames it.
+||| the consumer, the principal, the publication, the columns at their pins and the keys (Check.Published.readViewName).
+||| A publisher redeploy that changes none of them keeps the name; a change to any one renames it.
 export
 publicationName : ReadEdge -> ContentName
 publicationName (Matched _ p rel) = readViewName p.root rel
@@ -97,6 +103,9 @@ data InstallationError
   | LocalRead Version QualName
   | Unavailable Version ReadDependency
   | Incompatible Version Version QualName Difference
+  ||| An installed reader generation (the committed one, whose reads cover every generation its window keeps) reads an
+  ||| offer its publisher's next generation withdraws: the reader stops reading it, and migrates, first.
+  | Withdrawn Version Version PublishedRead
   | UnknownVersion Version
   | ImplicitRemoval RootName
   | InstalledRootsDiffer (List RootName) (List RootName)
@@ -120,7 +129,7 @@ Owners : Type
 Owners = TotalMap RootName Generation
 
 address : Version -> ReadDependency -> Address
-address c (Reads p (Publish _ who _ ref)) = (p, c.root, who, ref.refName)
+address c (Reads p (ReadOf _ who ref)) = (p, c.root, who, ref.refName)
 
 -- Index a list without losing membership of its elements.
 indexMembers : (xs : List a) -> (s -> (x : a) -> (0 pos : Elem x xs) -> Either InstallationError s) ->
@@ -156,8 +165,8 @@ indexWorld gs = indexMembers gs insertOwner (emptyMap, emptyMap)
         more <- indexMembers g.published (offer g pos) m
         Right (insertMap v.root g roots, more)
 
-recipientOf : PublishedRelation -> RootName
-recipientOf (Publish r _ _ _) = r
+recipientOf : PublishedRead -> RootName
+recipientOf (ReadOf r _ _) = r
 
 Need : Type
 Need = (Version, ReadDependency)
@@ -331,9 +340,27 @@ export
 checkedTransition : Complete expected -> Transition
 checkedTransition (Exact t _ _) = t
 
+-- The committed reads whose offer the incoming generations no longer make: a read of a publication withdrawn, or of a
+-- grant narrowed past its principal. Every generation a reader's window keeps reads no more than its committed one
+-- (Migrate.Coordinated's Covers, checked when the window was kept), so the committed candidate's edges are every
+-- installed read. A publisher absent from the incoming generations leaves by `uninstall`, never here.
+withdrawn : Candidate -> List Generation -> List ReadEdge
+withdrawn prior incoming = filter gone prior.edges
+  where
+    offers : PublishedRead -> PublishedRelation -> Bool
+    offers (ReadOf r who ref) (Publish s u _ pub) = r == s && who == u && ref.refName == pub.refName
+
+    gone : ReadEdge -> Bool
+    gone (Matched _ p read) = case findFirst (\g => (versionOf g).root == p.root) incoming of
+      Found g => not (any (offers read) g.published)
+      Missing => False
+
 export
 checkInventory : (expected : Inventory) -> Candidate -> List Generation -> Either InstallationError (Complete expected)
 checkInventory expected prior incoming = do
+  case withdrawn prior incoming of
+    Matched c p read :: _ => Left (Withdrawn c p read)
+    [] => Right ()
   target <- admit incoming
   t <- checkTransition prior target
   case checkRoots expected.installed (before t) of

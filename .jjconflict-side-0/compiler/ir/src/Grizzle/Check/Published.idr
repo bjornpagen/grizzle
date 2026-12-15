@@ -171,14 +171,15 @@ resolveRead at c o = case checkBool (c.publisher == o.publisher) of
 -- The bundle
 --------------------------------------------------------------------------------
 
--- Both the proof and the exported dependency use the import's own column positions.
-requirement : RootName -> UserName -> Digest -> QualName -> (h : List PublishedColumn) ->
-              NonEmpty (Fin (length h)) -> PublishedRelation
-requirement r u pin q h key = Publish r u pin (MkPublishedRef q h (neSingleton (neMap finToNat key)))
+-- Both the proof and the exported dependency use the import's own column positions: what the import reads, never the
+-- definition of the rest of the publication.
+requirement : RootName -> UserName -> QualName -> (h : List PublishedColumn) ->
+              NonEmpty (Fin (length h)) -> PublishedRead
+requirement r u q h key = ReadOf r u (MkPublishedRef q h (neSingleton (neMap finToNat key)))
 
 -- Each reader is paired with its own offer. A witness for the first principal
 -- cannot be reused for a second user, even if their headings coincide.
-data Grants : (UserName -> PublishedRelation) -> List PublishedRelation -> List UserName -> Type where
+data Grants : (UserName -> PublishedRead) -> List PublishedRelation -> List UserName -> Type where
   NoneLeft : Grants need [] []
   Grant : (0 exact : Projection (need u) p) -> (0 rest : Grants need ps us) ->
           Grants need (p :: ps) (u :: us)
@@ -195,7 +196,7 @@ grantFor (Grant _ rest) (There later) =
 beneficiary : PublishedRelation -> UserName
 beneficiary p = snd (publishedTo p)
 
-grants : (need : UserName -> PublishedRelation) -> (ps : List PublishedRelation) ->
+grants : (need : UserName -> PublishedRead) -> (ps : List PublishedRelation) ->
          Match (PublishedRelation, Difference) (Grants need ps (map Grizzle.Check.Published.beneficiary ps))
 grants _ [] = Fits NoneLeft
 grants need (p :: ps) = case project (need (beneficiary p)) p of
@@ -220,7 +221,7 @@ record ImportContract where
   offeredTo : NonEmpty UserName
   binding : NonEmpty (Fin (length projection))
   0 offers : List PublishedRelation
-  0 exact : Grants (\u => requirement consumer u definition publication projection binding) offers (neToList offeredTo)
+  0 exact : Grants (\u => requirement consumer u publication projection binding) offers (neToList offeredTo)
 
 export
 contractConsumer : ImportContract -> RootName
@@ -254,8 +255,8 @@ export
 contractBinding : ImportContract -> NonEmpty PublishedColumn
 contractBinding imp = neMap (index' imp.projection) imp.binding
 
-demand : ImportContract -> UserName -> PublishedRelation
-demand imp u = requirement imp.consumer u imp.definition imp.publication imp.projection imp.binding
+demand : ImportContract -> UserName -> PublishedRead
+demand imp u = requirement imp.consumer u imp.publication imp.projection imp.binding
 
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -265,16 +266,18 @@ demand imp u = requirement imp.consumer u imp.definition imp.publication imp.pro
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
 ||| A read edge's content name: the exact projection one consumer's principal reads of one publisher, and nothing else
-||| (the publisher, the consumer, the principal, the transitive definition digest, the publication, the heading and the
-||| keys), the full SHA-256 in base32. It is the read dependency's own identity: never the consumer's local name for its
-||| import, so renaming an import keeps the view, its grant and every previously generated statement that reads it,
-||| while any change to the read itself names another view.
+||| (the publisher, the consumer, the principal, the publication, the columns it reads at their pins and the keys it
+||| binds), the full SHA-256 in base32. It is the read dependency's own identity: never the consumer's local name for its
+||| import, so renaming an import keeps the view, its grant and every previously generated statement that reads it; nor
+||| the publication's definition digest, so a publisher change this read does not read (a column added, another
+||| recipient, a column no read reads dropped) keeps it too, its source view replaced under it (Migrate.Coordinated
+||| carries the view and its grants); a change to the read itself names another view.
 export
-readViewName : (publisher : RootName) -> PublishedRelation -> ContentName
-readViewName pub (Publish consumer who d (MkPublishedRef q cs keys)) =
-  contentNameOf $ jsonDigest (digestDomain "grizzle.installation.read.v3" Refl) $
+readViewName : (publisher : RootName) -> PublishedRead -> ContentName
+readViewName pub (ReadOf consumer who (MkPublishedRef q cs keys)) =
+  contentNameOf $ jsonDigest (digestDomain "grizzle.installation.read.v4" Refl) $
     JArray [ JString (userNameText pub)
-           , JString (userNameText consumer), JString (userNameText who), JString (digestHex d)
+           , JString (userNameText consumer), JString (userNameText who)
            , JString (qualNameKey q), JArray (map column cs), JArray (map key (neToList keys)) ]
   where
     column : PublishedColumn -> Json
@@ -467,7 +470,9 @@ contractWith catalogs e r src wanted key =
   case findFirst (\c => c.publisher == src.installation) catalogs of
     Missing => refused (at ++ [AtKey "source", AtKey "installation"]) (PublisherNotInRequest reader publisher)
     Found c => case filter (\p => fst (publishedTo p) == consumer) (offersOf c src.publication) of
-      [] => refused (at ++ [AtKey "source", AtKey "publication"]) (PrivateAcrossInstallations readerText publisherText src.publication)
+      [] => case offersOf c src.publication of
+        [] => refused (at ++ [AtKey "source", AtKey "publication"]) (ReadOfUnpublished reader publisher src.publication)
+        _ :: _ => refused (at ++ [AtKey "source", AtKey "publication"]) (PrivateAcrossInstallations readerText publisherText src.publication)
       (p :: ps) => case undeclared (p :: ps) of
         Found u => refused (at ++ [AtKey "source", AtKey "publication"])
                           (UnknownDeclaration DeclPrincipal (userNameText u) NoNearest)
@@ -477,20 +482,24 @@ contractWith catalogs e r src wanted key =
                                  (PublishedDomainChanged readerText publisherText src.publication name)
               -- The definition bound: the one the publisher's publication resolves to in this build (every offer of one
               -- publication carries its one definition), or the author's pin, which an offer of another definition
-              -- refuses (GZ1110).
+              -- refuses (GZ1110): a pin states the whole definition its import was released against, while the read
+              -- itself is the projection the import reads (requirement).
               bound : Digest
               bound = case src.definition of
                 SameBundle => publishedDefinition p
                 PinnedDigest d => d
-          in case grants (\u => requirement consumer u bound src.publication wanted key) (p :: ps) of
+          in case findFirst (\o => publishedDefinition o /= bound) (p :: ps) of
+           Found offer => refused (at ++ [AtKey "source", AtKey "definition"])
+                            (PublishedDefinitionChanged reader publisher src.publication bound (publishedDefinition offer))
+           Missing => case grants (\u => requirement consumer u src.publication wanted key) (p :: ps) of
             Fits prf => Right (MkImportContract consumer (declName e r) src.installation
                                    src.publication wanted
                                    bound (MkNonEmpty (beneficiary p) (map beneficiary ps)) key (p :: ps) prf)
             Differs (_, MissingColumn name) => badColumn name
             Differs (_, ChangedType name _ _) => badColumn name
             Differs (_, ChangedKeys) => refused (at ++ [AtKey "key"]) (PublishedKeyUnused readerText publisherText src.publication)
-            Differs (offer, ChangedDefinition) => refused (at ++ [AtKey "source", AtKey "definition"])
-                                          (PublishedDefinitionChanged reader publisher src.publication bound (publishedDefinition offer))
+            Differs (_, OtherPublication) => refused (at ++ [AtKey "source", AtKey "publication"])
+                                        (PrivateAcrossInstallations readerText publisherText src.publication)
             Differs (offer, WrongRecipient) => refused (at ++ [AtKey "source", AtKey "publication"])
                                         (NotARecipient readerText (userNameText (beneficiary offer)) publisherText src.publication)
   where

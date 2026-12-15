@@ -1172,20 +1172,25 @@ heldOf pg ps = case concatMap installed ps of
       Internal ice => Internal ice
 
 -- A refusal of a coordinated migration as a whole, at the root of one installation's description.
-refusedAt : NonEmpty Prepared -> RootName -> NonEmpty Unimplemented -> Answer
-refusedAt ps root constructs =
+refusedWith : NonEmpty Prepared -> RootName -> NonEmpty RefusalKind -> Answer
+refusedWith ps root kinds =
   let inst = case filter (\p => p.root == root) (neToList ps) of
         p :: _ => p.checked.installation
         [] => (head ps).checked.installation in
-  either AnswerIce AnswerRefused (locatedIn inst (neMap (notYet []) constructs))
+  either AnswerIce AnswerRefused (locatedIn inst (neMap (MkRefusal (InDescription [])) kinds))
   where
     head : NonEmpty Prepared -> Prepared
     head (MkNonEmpty p _) = p
+
+-- A construct the engine does not implement yet, refused at the root of one installation's description.
+refusedAt : NonEmpty Prepared -> RootName -> NonEmpty Unimplemented -> Answer
+refusedAt ps root constructs = refusedWith ps root (neMap NotImplemented constructs)
 
 -- The installation a transition's refusal names: a reader whose read no longer resolves, or the first installation.
 transitionRoot : RootName -> InstallationError -> RootName
 transitionRoot _ (Unavailable v _) = v.root
 transitionRoot _ (Incompatible v _ _ _) = v.root
+transitionRoot _ (Withdrawn v _ _) = v.root
 transitionRoot _ (LocalRead v _) = v.root
 transitionRoot _ (InvalidProjection v _) = v.root
 transitionRoot _ (NotAdjacent v _) = v.root
@@ -1249,6 +1254,8 @@ coordinatedOf pg auth b ps =
       Left NothingToApply => AnswerMigrations (neMap (\p => (p.root, Unchanged)) ps)
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
       Left (Drafts (MkNonEmpty d ds)) => drafts (d :: ds)
+      Left (Installations (Withdrawn c p read)) =>
+        refusedWith ps c.root (MkNonEmpty (ReadOfUnpublished (MkSchemaName (userNameText c.root)) (MkSchemaName (userNameText p.root)) (readRelation read)) [])
       Left (Installations e) => refusedAt ps (transitionRoot firstRoot e) (MkNonEmpty BundleReadsUnresolved [])
       Left (ReadCycle (MkNonEmpty r _)) => refusedAt ps r (MkNonEmpty InstallationsReadEachOther [])
       Left (Locks us) => refusedAt ps firstRoot (neMap (StatementOutsideTransaction . unsafeStatement) us)
