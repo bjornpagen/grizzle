@@ -3475,15 +3475,40 @@ referencesOnto rels natives i = concatMap onto natives
           NoKey => []
           _ => [(k, side)]
 
--- A native inclusion's raw form: its target among its parent's keys and its enforcing index, each decided once over
--- the relations' slots.
-nativeRaw : (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> (us : PerRel h rels) -> NativeAt h rels -> RawInclusion h rels us
-nativeRaw rels us n =
+-- Whether a native inclusion lies on a cycle of the native inclusion graph (child to parent) through another relation:
+-- its parent reaches its child through native inclusions. A call founding a new pair inserts each side by its own
+-- statement, so a FOREIGN KEY checked at each statement's end refuses the first side whatever the second holds; an
+-- inclusion onto its own relation is met by one statement's rows.
+onCycle : List (NativeAt h rels) -> NativeAt h rels -> Bool
+onCycle natives n = andB (not (n.child == n.parent)) (reaches (S (length natives)) [n.parent] [])
+  where
+    reaches : Nat -> List (Fin h.roster.counts.nRelations) -> List (Fin h.roster.counts.nRelations) -> Bool
+    reaches _ [] _ = False
+    reaches Z _ _ = False
+    reaches (S fuel) (x :: xs) seen =
+      if x == n.child then True
+      else if elem x seen then reaches fuel xs seen
+      else reaches fuel (xs ++ map (.parent) (filter (\m => m.child == x) natives)) (x :: seen)
+
+-- A native inclusion's enforcement: a FOREIGN KEY at each statement on the index it lands on, or a probe at commit
+-- where it lands on none, or lies on a cycle of native inclusions (onCycle: each side of a new pair is written by its
+-- own statement, and the probe at the call's end reads both).
+enforcementAt : (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> (us : PerRel h rels) -> List (NativeAt h rels)
+             -> (n : NativeAt h rels) -> RawEnforcement (neToList (index n.parent rels).primary) (uniquesAt us n.parent) (parentSlots n.pairs)
+enforcementAt rels us natives n =
+  if onCycle natives n then RAtCommit
+  else case nativeIndexOf (index n.parent rels).primary (uniquesAt us n.parent) (neMap parentOf n.pairs) of
+    Found ni => RImmediate ni
+    Missing => RAtCommit
+
+-- A native inclusion's raw form: its target among its parent's keys and its enforcement, each decided once over the
+-- relations' slots.
+nativeRaw : (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> (us : PerRel h rels) -> List (NativeAt h rels) -> NativeAt h rels
+         -> RawInclusion h rels us
+nativeRaw rels us natives n =
   RNative n.child n.parent n.pairs
     (targetKeyOf (index n.parent rels).primary (keyeds (index n.parent rels)) (neMap parentOf n.pairs))
-    (case nativeIndexOf (index n.parent rels).primary (uniquesAt us n.parent) (neMap parentOf n.pairs) of
-       Found ni => RImmediate ni
-       Missing => RAtCommit)
+    (enforcementAt rels us natives n)
 
 -- What the constraint check decided, with each constraint's slot.
 record DecidedAt (h : EnvBase) where
@@ -3586,7 +3611,7 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
           Found ki => Done (MkConstraintEntry (ROverlapKey ri ki) x.disclosure)
           Missing => ice (Missed (LookupMember MOverlapKey (SubjectRelation (index ri h.names.relations).namedName))))
       DNative _ _ _ _ => case findFirst (\n => n.constraint == x.slot) natives of
-        Found n => Done (MkConstraintEntry (RInclusion (nativeRaw rels us n)) x.disclosure)
+        Found n => Done (MkConstraintEntry (RInclusion (nativeRaw rels us natives n)) x.disclosure)
         Missing => ice (Missed (LookupMember MInclusion WholeInstallation))
       DSetWise c p sw => andThen (relationSlot h ds c) (\ci => andThen (relationSlot h ds p) (\pi =>
         Done (MkConstraintEntry (RInclusion (RSetWise ci pi sw)) x.disclosure)))
@@ -3606,9 +3631,7 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
           mapOutcome (\c => MkConstraintEntry
                               (RSequence n.child n.parent p c n.pairs
                                  (targetKeyOf (index n.parent rels).primary (keyeds (index n.parent rels)) (neMap parentOf n.pairs))
-                                 (case nativeIndexOf (index n.parent rels).primary (uniquesAt us n.parent) (neMap parentOf n.pairs) of
-                                    Found ni => RImmediate ni
-                                    Missing => RAtCommit))
+                                 (enforcementAt rels us natives n))
                               x.disclosure)
             (planeSlot (index n.parent rels) TyNatural sq.count))
       DFold fd => case lookupKind DeclConstraint fd.family ds of

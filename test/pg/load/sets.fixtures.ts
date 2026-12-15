@@ -80,11 +80,10 @@ const clashing = <R>(
 /**
  * addSets' per-call answer to one batch, stated in its function body's order (golden/load-sets/sets.ddl.sql's w__):
  * Part's insert in id order, a row whose id is held skipped, any other refused by Part__yName__key (23505, no DETAIL)
- * where a held or earlier-inserted y row has its name; Card's insert, its foreign key cardPerson refusing a new card
- * whose person no stored Person holds (23503, DETAIL every such card's person); Person's insert, personCarded refusing a
- * new person no Card holds, its own document's included (23503, DETAIL every such person); Part's and Card's key payload
- * checks (23505); then the commit-time probes: badgeOfXName (a badge whose part no x Part holds), tagOfX (a tag whose
- * part no x Part holds), XName__pkey (an x part whose name another x part holds under another id), each 23514 with
+ * where a held or earlier-inserted y row has its name; Card's and Person's inserts (the mutual cycle is enforced at
+ * commit, so one call founds a new pair); Part's and Card's key payload checks (23505); then the commit-time probes:
+ * cardPerson (a card whose person no Person holds after the call), personCarded (a person no Card holds after the
+ * call), badgeOfXName (a badge whose part no x Part holds), tagOfX (a tag whose part no x Part holds), XName__pkey (an x part whose name another x part holds under another id), each 23514 with
  * DETAIL its document's violating rows.
  */
 export const setsSequential = (batch: SetsBatch): SetsOutcome => {
@@ -116,15 +115,6 @@ export const setsSequential = (batch: SetsBatch): SetsOutcome => {
 			}
 			live.set(p.id, p)
 		}
-		if (Arr.some(doc.cards, (c) => !cards.has(c.person) && !persons.has(c.person))) {
-			const missing = Arr.filter(doc.cards, (c) => !persons.has(c.person))
-			return refused("23503", "cardPerson", keysDetail(Arr.map(missing, (c) => [c.person])))
-		}
-		const carded = (id: string) => cards.has(id) || Arr.some(doc.cards, (c) => c.person === id)
-		if (Arr.some(doc.persons, (p) => !persons.has(p.id) && !carded(p.id))) {
-			const missing = Arr.filter(doc.persons, (p) => !carded(p.id))
-			return refused("23503", "personCarded", keysDetail(Arr.map(missing, (p) => [p.id])))
-		}
 		const partClash = clashing(
 			doc.parts,
 			(p) => p.id,
@@ -141,6 +131,14 @@ export const setsSequential = (batch: SetsBatch): SetsOutcome => {
 		)
 		if (cardClash.length > 0)
 			return refused("23505", "Card__pkey", keysDetail(Arr.map(cardClash, (k) => [k])))
+		const personed = (id: string) => persons.has(id) || Arr.some(doc.persons, (p) => p.id === id)
+		const cardMiss = Arr.filter(doc.cards, (c) => !personed(c.person))
+		if (cardMiss.length > 0)
+			return refused("23514", "cardPerson", keysDetail(Arr.map(cardMiss, (c) => [c.person])))
+		const carded = (id: string) => cards.has(id) || Arr.some(doc.cards, (c) => c.person === id)
+		const personMiss = Arr.filter(doc.persons, (p) => !carded(p.id))
+		if (personMiss.length > 0)
+			return refused("23514", "personCarded", keysDetail(Arr.map(personMiss, (p) => [p.id])))
 		const xs = Arr.filter(Array.from(live.values()), (p) => p.kind === "x")
 		const isX = (id: string) => Arr.some(xs, (p) => p.id === id)
 		const badgeMiss = Arr.filter(doc.badges, (b) => !isX(b.part))
@@ -420,7 +418,7 @@ const setsShapeOf =
 					shape,
 					seed: nothing,
 					docs: [doc({ persons: [{ id: id("a") }], cards: [{ person: id("a"), number: "1" }] })],
-					expect: ["Refused"]
+					expect: ["Applied"]
 				}
 			case "cycleOne":
 				return {
