@@ -6,12 +6,8 @@
  * the built engine under planAdvice "on", each write called as its principal's read role with
  * pg_plan_advice.feedback_warnings on:
  *
- * - the appends cost the advice nothing: each watched write's advice items that are not fully matched are exactly its
- *   unwatched twin's, an item under the CTE its write became (`@q__n`) standing for the same item outermost, and the
- *   watched insert's advice stands under that CTE (its twin's outermost). On PostgreSQL 19 under the planner as it is,
- *   both twins' write functions leave items unmatched (the insert's NO_GATHER of its source, the keyed changes' join
- *   and index-scan items under q_t, reported to the planner's lane): this holds the appends to adding none, and is
- *   tightened to none at all when the planner's write advice matches;
+ * - every advice item each write's statements carry is fully matched, watched and unwatched alike (no feedback
+ *   warning), the watched write's under the CTE its statement became (`@q__n`);
  * - each watched write appends its changed routes once, under its own transaction: add (1, 10), (2, 20) appends 10 and
  *   20, bump of 1 to 30 its old 10 and its new 30, drop of 2 its 20.
  *
@@ -245,14 +241,18 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 			const plain = yield* called("Plain", verb, args)
 			const watched = yield* called("Watched", verb, args)
 			assert.deepEqual(
-				watched.unmatched,
 				plain.unmatched,
-				`${name}: the appends add no advice item that is not matched, and leave every other matched as before`
+				[],
+				`${name}: every advice item of the unwatched write matched`
+			)
+			assert.deepEqual(
+				watched.unmatched,
+				[],
+				`${name}: every advice item of the watched write matched`
 			)
 			assert.ok(
-				Str.includes("@q__")(watched.source) &&
-					!Str.includes("@q__")(plain.source) === (name === "add"),
-				`${name}: its advice under the CTE its write became, where the watched write's change is a CTE of its own`
+				Str.includes("@q__")(watched.source),
+				`${name}: the watched write's advice stands under the CTEs its statement is`
 			)
 			xacts.push(watched.xact)
 		}
