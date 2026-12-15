@@ -141,7 +141,7 @@ endOf ps ended alias e =
           o = if any reads leaves then tsNameLit "o" else tsNameLit "_o" in
       Done ( DTypeAlias alias out
            , ( EArrow [tsNameLit "k", o] body
-             , TRun TyDenEnd [TRef alias [], literals (forget s.logins), literals (roleNames s.spec)] ) )
+             , TRun TyDenEnd [TRef alias [], literals (forget s.logins), literals (map (.userNameText) (roleNames s.spec))] ) )
 
 ||| A kind's manifest and the aliases of its ends' outputs (`<flow><Kind>$Done`, `<flow><Kind>$Failed`).
 kindOf : List (Served ev) -> Name -> Name -> KindManifest -> Outcome (List TsDecl, (PropKey, Typed))
