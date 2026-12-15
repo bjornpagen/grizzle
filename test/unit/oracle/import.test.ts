@@ -423,9 +423,9 @@ export const aDigestHeadIsSha256 = property.exhaust(
 		kills: [
 			{
 				file: "packages/oracle/src/import/desc.ts",
-				original: '\t\t\t\tcase "framedSha256":\n\t\t\t\t\treturn { kind: "sha256" }',
+				original: '\t\t\t\tcase "sumDigest":\n\t\t\t\t\treturn { kind: "sha256" }',
 				replacement:
-					'\t\t\t\tcase "framedSha256":\n\t\t\t\t\treturn { kind: "bytea", bytes: { kind: "unbounded" }, content: { kind: "opaque" } }',
+					'\t\t\t\tcase "sumDigest":\n\t\t\t\t\treturn { kind: "bytea", bytes: { kind: "unbounded" }, content: { kind: "opaque" } }',
 				why: "A digest head is typed as bytes, so LiveFacet and LiveOwner's digests key nothing their readers compare as sha256."
 			}
 		]
@@ -1056,6 +1056,122 @@ export const anEqualInlineQueryIsLiftedOnce = property.exhaust(
 				original: "\t\tif (Result.isSuccess(outcome)) {",
 				replacement: "\t\tif (false) {",
 				why: "Each reader lifts its own copy of an equal inline query, so QTI's filter readers import 3,972 queries for 197."
+			}
+		]
+	}
+)
+
+/**
+ * A v1 `pg int8` parameter compared with an attribute of one refinement over int8 (QTI's LiveEntry.createdAt, a
+ * DocumentTime, against `from`) is typed as that refinement, which Next keeps its own type; one compared with
+ * attributes of two refinements is a gap naming both, never a cast.
+ */
+export const aParameterMetByOneRefinementIsTypedByIt = property.exhaust(
+	finite((source) => (source.draw(int(0, 1)) === 0 ? ("one" as const) : ("two" as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (refinements) =>
+			Effect.sync(() => {
+				const domain = (name: string) =>
+					`{"kind":"domain","name":"${name}","base":{"kind":"pg","type":"int8"},"facts":[],"predicate":{"kind":"compare","op":"ge","left":{"kind":"value"},"right":{"kind":"literal","value":0}}}`
+				const field = (type: string) => `{"type":${type},"writing":{"kind":"caller"}}`
+				const second = refinements === "one" ? domain("Time") : domain("Count")
+				const from = `{"kind":"param","name":"from","type":{"kind":"pg","type":"int8"}}`
+				const rule = `{"vars":[],"matches":[{"source":{"kind":"relation","name":"R"},"bindings":{"at":{"kind":"var","var":"t"},"n":{"kind":"var","var":"c"}}}],"where":[{"kind":"compare","op":"ge","left":{"kind":"var","var":"t"},"right":${from}},{"kind":"compare","op":"ge","left":{"kind":"var","var":"c"},"right":${from}}],"head":{"at":{"kind":"var","var":"t"}},"interiors":[],"attach":[]}`
+				const program = `{"kind":"query","query":{"stage":{"kind":"rules","arms":[${rule}]}}}`
+				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"at":${field(domain("Time"))},"n":${field(second)}},"primaryKey":["at","n"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"}],"insert":[],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[{"over":"user","desc":{"schema":"L","programs":{"p":${program}}}}]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				const gaps = Arr.filter(
+					Arr.map(imported.gaps, (g) => g.construct),
+					(c) => Str.startsWith("a parameter")(c)
+				)
+				if (refinements === "two") {
+					assert.deepEqual(gaps, ["a parameter from met by two refinements (Count, Time)"], "two refinements are a gap")
+					return
+				}
+				assert.deepEqual(gaps, [], "no gap")
+				const reader = defined(
+					Option.getOrUndefined(
+						Arr.findFirst(imported.input.description.schemas[0].queries, (q) => q.name === "p")
+					),
+					"the reader p is imported"
+				)
+				assert.deepEqual(
+					Arr.map(reader.params, (x) => [x.name, x.type]),
+					[["from", { kind: "scalar", type: { kind: "refinement", name: "Time" } }]],
+					"from is a Time"
+				)
+			}),
+		show: (refinements) => refinements,
+		oracle: {
+			kind: "specification",
+			name: "Next keeps a refinement its own type (the lead's ruling on TimebackLists' 68 comparisons of two types)"
+		},
+		box: "a parameter compared with attributes of one refinement, and of two",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: "? { ...p, type: { kind: \"scalar\", type: { kind: \"refinement\", name: only } } }",
+				replacement: "? p",
+				why: "The parameter keeps v1's int8, so every comparison with the refinement is a comparison of two types (GZ0090)."
+			}
+		]
+	}
+)
+
+/**
+ * Every v1 login role is carried: one whose principal is left out (a role's scope, which the import cannot carry) names
+ * that principal in a gap of the role, never drops it unnamed; a role whose principals are kept is carried whole.
+ */
+export const everyLoginRoleIsCarriedOrNamed = property.exhaust(
+	finite((source) => (source.draw(int(0, 1)) === 0 ? ("kept" as const) : ("left" as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (principal) =>
+			Effect.sync(() => {
+				const field = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"caller"}}`
+				const scope = principal === "kept" ? "[]" : `[{"kind":"rows"}]`
+				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[],"relations":[{"kind":"relation","name":"R","fields":{"a":${field}},"primaryKey":["a"]},{"kind":"relation","name":"S","fields":{"a":${field}},"primaryKey":["a"]}]}],"logins":[{"name":"app","login":{"name":"app","roles":[{"name":"user","relations":[{"kind":"whole","name":"R"}],"insert":[],"write":[],"contexts":[],"scope":${scope}},{"name":"other","relations":[{"kind":"whole","name":"S"}],"insert":[],"write":[],"contexts":[],"scope":[]}],"connections":{"kind":"sessions","count":4},"sla":{"millis":500}},"workloads":[]}]}`
+				const imported = importDesc(
+					defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON")
+				)
+				const roles = Arr.flatMap(imported.input.description.schemas, (sch) => sch.loginRoles)
+				const roleGaps = Arr.filter(imported.gaps, (g) => g.declaration === "login role app")
+				if (principal === "kept") {
+					assert.deepEqual(roleGaps, [], "no gap of the role")
+					assert.deepEqual(
+						Arr.map(roles, (l) => [l.name, new Set(l.principals)]),
+						[["app", new Set(["app_other", "app_user"])]],
+						"the role is carried with both principals"
+					)
+					return
+				}
+				assert.deepEqual(
+					Arr.map(roleGaps, (g) => g.construct),
+					["a principal left out (app_user)"],
+					"the left-out principal is named in a gap of its role"
+				)
+				assert.deepEqual(
+					Arr.map(roles, (l) => [l.name, l.principals]),
+					[["app", ["app_other"]]],
+					"the role is carried with its kept principal"
+				)
+			}),
+		show: (principal) => principal,
+		oracle: { kind: "specification", name: "R4-SELF: the importer drops no v1 login role unnamed" },
+		box: "a login of two roles, both kept, and one whose principal is left out",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: "a principal left out (",
+				replacement: "a principal kept (",
+				why: "A login role loses a principal, or vanishes, with a gap naming no left-out principal."
 			}
 		]
 	}

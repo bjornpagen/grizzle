@@ -16,6 +16,7 @@ import {
 	type LoginRole,
 	type NonEmpty,
 	type Ordering,
+	type Param,
 	type PositionOrder,
 	type Projected,
 	type Query,
@@ -27,6 +28,7 @@ import {
 	type SumType,
 	type Side,
 	type Type,
+	type UpdateProgram,
 	type Value,
 	type Writing
 } from "@bjornpagen/grizzle-schema/desc"
@@ -605,6 +607,125 @@ const fieldsAsVars = (node: Json, vars: Map<string, Expr>): Json => {
 			fieldsAsVars(value, vars)
 		])
 	)
+}
+
+/**
+ * The refinements each scalar parameter of a program meets: an attribute of a refinement type it is compared with or
+ * bound to, in any rule of the program (its atoms read the relations whose headings type them), or a parameter of that
+ * type of a query it binds the parameter to (`callee`), by the parameter's name.
+ */
+const refinementsMet = (
+	headings: Headings,
+	callee: (query: string, param: string) => Type | undefined,
+	value: unknown
+): ReadonlyMap<string, ReadonlySet<string>> => {
+	const met = new Map<string, Set<string>>()
+	const meet = (param: string, type: Type | undefined) => {
+		if (type?.kind !== "refinement") {
+			return
+		}
+		const names = met.get(param) ?? new Set<string>()
+		names.add(type.name)
+		met.set(param, names)
+	}
+	const paramName = (v: unknown): string | undefined =>
+		isRecord(v) && v["kind"] === "param" && typeof v["name"] === "string" ? v["name"] : undefined
+	const walk = (v: unknown, atoms: ReadonlyArray<string>): void => {
+		if (Arr.isArray(v)) {
+			for (const x of v) {
+				walk(x, atoms)
+			}
+			return
+		}
+		if (!isRecord(v)) {
+			return
+		}
+		const ruleAtoms = v["atoms"]
+		const here = Arr.isArray(ruleAtoms)
+			? Arr.map(ruleAtoms, (a: unknown) => {
+					const source = isRecord(a) ? a["source"] : undefined
+					return isRecord(source) && typeof source["name"] === "string"
+						? source["name"]
+						: isRecord(source) && typeof source["relation"] === "string"
+							? source["relation"]
+							: ""
+				})
+			: atoms
+		if (Arr.isArray(ruleAtoms)) {
+			for (const [i, a] of ruleAtoms.entries()) {
+				const bindings = isRecord(a) ? a["bindings"] : undefined
+				for (const b of Arr.isArray(bindings) ? bindings : []) {
+					const param = isRecord(b) ? paramName(b["value"]) : undefined
+					if (param !== undefined && isRecord(b) && typeof b["attribute"] === "string") {
+						meet(param, headings.get(here[i] ?? "")?.get(b["attribute"]))
+					}
+				}
+			}
+		}
+		const bind = v["bind"]
+		if (v["kind"] === "query" && typeof v["name"] === "string" && Arr.isArray(bind)) {
+			const query = v["name"]
+			for (const b of bind) {
+				const param = isRecord(b) ? paramName(b["value"]) : undefined
+				if (param !== undefined && isRecord(b) && typeof b["name"] === "string") {
+					meet(param, callee(query, b["name"]))
+				}
+			}
+		}
+		if (v["kind"] === "compare") {
+			for (const [one, other] of [
+				[v["left"], v["right"]],
+				[v["right"], v["left"]]
+			] as const) {
+				const param = paramName(other)
+				if (
+					param !== undefined &&
+					isRecord(one) &&
+					one["kind"] === "attribute" &&
+					typeof one["atom"] === "number" &&
+					typeof one["attribute"] === "string"
+				) {
+					meet(param, headings.get(here[one["atom"]] ?? "")?.get(one["attribute"]))
+				}
+			}
+		}
+		for (const x of Object.values(v)) {
+			walk(x, here)
+		}
+	}
+	walk(value, [])
+	return met
+}
+
+/**
+ * A program whose scalar parameter v1 typed by a refinement's base (`pg int8`) and compares with or binds to attributes
+ * of that one refinement, the parameter typed as the refinement: v1 compared a refinement with its base, Next keeps a
+ * refinement its own type. A parameter meeting two refinements is a gap naming both, never a cast.
+ */
+const refinedParams = <T extends { readonly name: string; readonly params: ReadonlyArray<Param> }>(
+	top: Gather,
+	headings: Headings,
+	named: Named,
+	callee: (query: string, param: string) => Type | undefined,
+	built: Built<T>
+): Built<T> => {
+	const met = refinementsMet(headings, callee, built.value)
+	const params = Arr.map(built.value.params, (p): Param => {
+		const names = Arr.fromIterable(met.get(p.name) ?? new Set<string>())
+		if (p.type.kind !== "scalar" || p.type.type.kind === "refinement" || !Arr.isReadonlyArrayNonEmpty(names)) {
+			return p
+		}
+		const [only, ...others] = Arr.sort(names, codePoints)
+		if (Arr.isReadonlyArrayNonEmpty(others)) {
+			gap(within(top, built.declaration), `a parameter ${p.name} met by two refinements (${Arr.join([only, ...others], ", ")})`)
+			return p
+		}
+		const refinement = named.refinements.get(only)
+		return refinement !== undefined && canonicalText(refinement.base) === canonicalText(p.type.type)
+			? { ...p, type: { kind: "scalar", type: { kind: "refinement", name: only } } }
+			: p
+	})
+	return { ...built, value: { ...built.value, params } }
 }
 
 /** The headings key of a relation parameter, apart from every relation's name. */
@@ -1814,6 +1935,45 @@ export const importDesc = (shared: Json): Imported => {
 		constraints.set(layerName, built)
 	}
 
+	/**
+	 * Programs' parameters typed by the refinements they meet, to a fixpoint: a reader that binds its parameter to a
+	 * query's refined one meets that refinement too, so a typing propagates up every chain of bound queries.
+	 */
+	const refinedAll = (): {
+		readonly queries: ReadonlyArray<Built<Query>>
+		readonly updatePrograms: ReadonlyArray<Built<UpdateProgram>>
+	} => {
+		const quiet: Gather = { declaration: "", gaps: [], approximations: [] }
+		let qs: ReadonlyArray<Built<Query>> = [...logins.queries, ...liftedQueries]
+		let us: ReadonlyArray<Built<UpdateProgram>> = logins.updatePrograms
+		for (let pass = 0; pass <= qs.length + us.length; pass++) {
+			const types = new Map(
+				Arr.map(qs, (q) => [q.value.name, new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))] as const)
+			)
+			const callee = (query: string, param: string): Type | undefined => {
+				const t = types.get(query)?.get(param)
+				return t?.kind === "scalar" ? t.type : undefined
+			}
+			const before = canonicalText(Arr.map(qs, (q) => q.value.params))
+			qs = Arr.map(qs, (q) => refinedParams(quiet, headings, named, callee, q))
+			us = Arr.map(us, (u) => refinedParams(quiet, headings, named, callee, u))
+			if (canonicalText(Arr.map(qs, (q) => q.value.params)) === before) {
+				break
+			}
+		}
+		const types = new Map(
+			Arr.map(qs, (q) => [q.value.name, new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))] as const)
+		)
+		const callee = (query: string, param: string): Type | undefined => {
+			const t = types.get(query)?.get(param)
+			return t?.kind === "scalar" ? t.type : undefined
+		}
+		return {
+			queries: Arr.map(qs, (q) => refinedParams(top, headings, named, callee, q)),
+			updatePrograms: Arr.map(us, (u) => refinedParams(top, headings, named, callee, u))
+		}
+	}
+	const { queries, updatePrograms } = refinedAll()
 	const left = new Set(Arr.map(gaps, (x) => x.declaration))
 	const relationLeft = (r: string) =>
 		Str.startsWith("enumeration ")(r) ? left.has(r) : left.has(`relation ${r}`)
@@ -1823,9 +1983,8 @@ export const importDesc = (shared: Json): Imported => {
 		for (const built of [
 			...Arr.flatMap(Arr.fromIterable(relations.values()), (b) => b),
 			...Arr.flatMap(Arr.fromIterable(constraints.values()), (b) => b),
-			...logins.queries,
-			...liftedQueries,
-			...logins.updatePrograms,
+			...queries,
+			...updatePrograms,
 			...logins.policies
 		]) {
 			if (!left.has(built.declaration)) {
@@ -1849,8 +2008,8 @@ export const importDesc = (shared: Json): Imported => {
 			(b) => b.value
 		)
 
-	const keptQueries = kept([...logins.queries, ...liftedQueries])
-	const keptPrograms = kept(logins.updatePrograms)
+	const keptQueries = kept(queries)
+	const keptPrograms = kept(updatePrograms)
 	const programs = new Set([
 		...Arr.map(keptQueries, (q) => q.name),
 		...Arr.map(keptPrograms, (u) => u.name)
@@ -1864,8 +2023,16 @@ export const importDesc = (shared: Json): Imported => {
 	}))
 	const principalNames = new Set(Arr.map(principals, (p) => p.name))
 	const policies = Arr.filter(kept(logins.policies), (p) => principalNames.has(p.principal))
+	/**
+	 * Every login role v1 declares, with every principal of it the import keeps; a principal the import leaves out (its declaration
+	 * gapped) is a gap of the role naming it, and a role none of whose principals is kept is a gap too, never dropped
+	 * unnamed.
+	 */
 	const loginRoles = Arr.flatMap(kept(logins.loginRoles), (l): ReadonlyArray<LoginRole> => {
 		const held = Arr.filter(l.principals, (p) => principalNames.has(p))
+		for (const p of Arr.filter(l.principals, (q) => !principalNames.has(q))) {
+			gap(within(top, `login role ${l.name}`), `a principal left out (${p})`)
+		}
 		return Arr.isReadonlyArrayNonEmpty(held) ? [{ ...l, principals: held }] : []
 	})
 	const endpoints = Arr.flatMap(kept(logins.endpoints), (e): ReadonlyArray<Endpoint> => {
