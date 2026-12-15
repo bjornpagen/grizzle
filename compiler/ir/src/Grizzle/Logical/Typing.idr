@@ -936,7 +936,7 @@ mutual
       InEveryArm => Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
       ArmName => Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
       InArms _ => if elem env.at env.armSafe then Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
-                    else refuse env (ArmClaimOutsideConjunct (nameText c) (nameText a))
+                    else refuse env (ArmClaimOutsideConjunct c a)
     ClaimRefused k => refuse env k
   inferRaw env ctx (ExprField a) = rowAttr env ctx (nameText a)
   inferRaw env ctx (ExprRow a) = rowAttr env ctx (nameText a)

@@ -110,17 +110,16 @@ export const moduleText = (checkout: string, file: string) => fileText(joinPath(
  */
 export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/analysis/src/Grizzle/Access/ErrorChannel.idr", 20],
-	["compiler/analysis/src/Grizzle/Access/ReadWrite.idr", 9],
+	["compiler/analysis/src/Grizzle/Access/ReadWrite.idr", 7],
 	["compiler/analysis/src/Grizzle/Access/Terms.idr", 8],
-	["compiler/analysis/src/Grizzle/Access/Views.idr", 3],
 	["compiler/analysis/src/Grizzle/Analysis/Bounds.idr", 4],
 	["compiler/analysis/src/Grizzle/Analysis/Bounds/Term.idr", 2],
-	["compiler/analysis/src/Grizzle/Analysis/Catalogue.idr", 14],
+	["compiler/analysis/src/Grizzle/Analysis/Catalogue.idr", 13],
 	["compiler/analysis/src/Grizzle/Analysis/Closure.idr", 3],
 	["compiler/analysis/src/Grizzle/Analysis/Cover.idr", 1],
 	["compiler/analysis/src/Grizzle/Analysis/Entails.idr", 4],
 	["compiler/analysis/src/Grizzle/Analysis/Index.idr", 1],
-	["compiler/analysis/src/Grizzle/Analysis/LockId.idr", 6],
+	["compiler/analysis/src/Grizzle/Analysis/LockId.idr", 2],
 	["compiler/analysis/src/Grizzle/Analysis/Robust.idr", 1],
 	["compiler/analysis/src/Grizzle/Analysis/SummaryGraph.idr", 2],
 	["compiler/compile/src/Grizzle/Compile/Answer.idr", 21],
@@ -154,13 +153,13 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	// Emit.Codecs) and a claim's record, a renamed column (ApplyingColumnRename: Migrate.Auth), an installed object's key
 	// parts (ChangingInstalled, ReplacingInstalled, DroppingRetainedDependency, UnsafeStatement: Migrate.Draft, Ddl.Key) and
 	// a generation conflict's relations (BesideConflict: Analysis.Robust).
-	["compiler/core/src/Grizzle/Refusal.idr", 94],
+	["compiler/core/src/Grizzle/Refusal.idr", 93],
 	["compiler/core/src/Grizzle/Refusal/Format.idr", 4],
 	["compiler/core/src/Grizzle/TypeSpelling.idr", 8],
 	["compiler/core/src/Grizzle/Types/Base.idr", 14],
 	["compiler/core/src/Grizzle/UserName.idr", 7],
 	["compiler/core/src/Grizzle/UserName/Literal.idr", 1],
-	["compiler/ddl/src/Grizzle/Ddl/Access.idr", 7],
+	["compiler/ddl/src/Grizzle/Ddl/Access.idr", 1],
 	["compiler/ddl/src/Grizzle/Ddl/Alter.idr", 9],
 	["compiler/ddl/src/Grizzle/Ddl/Codec.idr", 14],
 	["compiler/ddl/src/Grizzle/Ddl/CodecRead.idr", 10],
@@ -175,16 +174,14 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/ddl/src/Grizzle/Migrate/Axioms.idr", 2],
 	["compiler/ddl/src/Grizzle/Migrate/Crossing.idr", 38],
 	["compiler/ddl/src/Grizzle/Migrate/Draft.idr", 5],
-	["compiler/ddl/src/Grizzle/Migrate/Gate.idr", 3],
+	["compiler/ddl/src/Grizzle/Migrate/Gate.idr", 2],
 	["compiler/ddl/src/Grizzle/Migrate/Graph.idr", 3],
-	["compiler/ddl/src/Grizzle/Migrate/Installation.idr", 7],
 	["compiler/ddl/src/Grizzle/Migrate/Locks.idr", 1],
 	["compiler/den/src/Den/Check.idr", 5],
 	["compiler/den/src/Den/Flow.idr", 1],
 	["compiler/den/src/Den/Lower/Manifest.idr", 4],
 	["compiler/den/src/Den/Lower/Names.idr", 12],
 	["compiler/den/src/Den/Lower/Payload.idr", 1],
-	["compiler/den/src/Den/Lower/Programs.idr", 1],
 	["compiler/edsl/src/Grizzle/Edsl/Access.idr", 15],
 	["compiler/edsl/src/Grizzle/Edsl/Expr.idr", 6],
 	["compiler/edsl/src/Grizzle/Edsl/Install.idr", 31],
@@ -198,13 +195,12 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/ir/src/Grizzle/Check/Catalogue.idr", 81],
 	["compiler/ir/src/Grizzle/Check/Claims.idr", 5],
 	["compiler/ir/src/Grizzle/Check/Codebook.idr", 18],
-	["compiler/ir/src/Grizzle/Check/Contract.idr", 2],
-	["compiler/ir/src/Grizzle/Check/Installation.idr", 1],
+	["compiler/ir/src/Grizzle/Check/Contract.idr", 1],
 	["compiler/ir/src/Grizzle/Check/Program.idr", 38],
 	["compiler/ir/src/Grizzle/Check/Resolve.idr", 9],
 	["compiler/ir/src/Grizzle/Check/Schema/Computed.idr", 5],
 	["compiler/ir/src/Grizzle/Check/Schema/Derived.idr", 10],
-	["compiler/ir/src/Grizzle/Check/Schema/Fold.idr", 29],
+	["compiler/ir/src/Grizzle/Check/Schema/Fold.idr", 18],
 	["compiler/ir/src/Grizzle/Check/Schema/KeySize.idr", 10],
 	["compiler/ir/src/Grizzle/Check/Schema/Keys.idr", 1],
 	["compiler/ir/src/Grizzle/Check/Schema/Position.idr", 2],
@@ -214,14 +210,13 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/ir/src/Grizzle/Check/Schema/Temporal.idr", 6],
 	["compiler/ir/src/Grizzle/Check/Schema/TupleConstraint.idr", 14],
 	["compiler/ir/src/Grizzle/Check/Schema/Verdict.idr", 1],
-	["compiler/ir/src/Grizzle/Check/Watch.idr", 7],
+	["compiler/ir/src/Grizzle/Check/Watch.idr", 5],
 	["compiler/ir/src/Grizzle/Ddl/Function.idr", 2],
 	["compiler/ir/src/Grizzle/Emit/Contract.idr", 4],
 	["compiler/ir/src/Grizzle/Emit/Runtime.idr", 11],
 	["compiler/ir/src/Grizzle/Emit/TsAst.idr", 40],
-	["compiler/ir/src/Grizzle/Logical/Build.idr", 51],
+	["compiler/ir/src/Grizzle/Logical/Build.idr", 50],
 	["compiler/ir/src/Grizzle/Logical/Claim.idr", 5],
-	["compiler/ir/src/Grizzle/Logical/Crud.idr", 13],
 	["compiler/ir/src/Grizzle/Logical/Expr.idr", 36],
 	["compiler/ir/src/Grizzle/Logical/Rel.idr", 8],
 	["compiler/ir/src/Grizzle/Logical/SetWiseCheck.idr", 1],
@@ -253,18 +248,17 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/lower/src/Grizzle/Emit/LoginData.idr", 4],
 	["compiler/lower/src/Grizzle/Emit/Mcp.idr", 15],
 	["compiler/lower/src/Grizzle/Emit/OpenApi.idr", 5],
-	["compiler/lower/src/Grizzle/Lower/Locks.idr", 6],
+	["compiler/lower/src/Grizzle/Lower/Locks.idr", 5],
 	["compiler/lower/src/Grizzle/Lower/Login.idr", 2],
 	["compiler/lower/src/Grizzle/Lower/Program.idr", 17],
 	["compiler/plan/src/Grizzle/Opt/Passes.idr", 4],
 	["compiler/plan/src/Grizzle/Plan/Catalogue.idr", 1],
-	["compiler/plan/src/Grizzle/Plan/Rel.idr", 3],
 	["compiler/plan/src/Grizzle/Plan/Statement.idr", 2]
 ])
 
 /** The raw-Nat id aliases each module of the compiler holds, measured as stringPositionBounds is, held as it is. */
 export const natIdAliasBounds: ReadonlyMap<string, number> = new Map([
-	["compiler/analysis/src/Grizzle/Analysis/Delta/Shape.idr", 2]
+	["compiler/ir/src/Grizzle/Analysis/Delta/Shape.idr", 2]
 ])
 
 /** The cells of boundedModules, minted as a dictionary in its door (string-bound.dictionary.ts). */

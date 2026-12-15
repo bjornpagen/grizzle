@@ -81,4 +81,4 @@ principalContract cp p = JObject
                     , ("through", throughJson s (scopeThrough sc)) ]]
       else []
     openOf : Opened s -> List Json
-    openOf o = if o.principal == p then [str o.layer] else []
+    openOf o = if o.principal == p then [str o.layer.schemaText] else []

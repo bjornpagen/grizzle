@@ -191,7 +191,7 @@ scopePolicies s (MkSomeScope p sc) = concatMap one (filter (isBase s) (declarati
 openPolicies : (s : CheckedSchema) -> List (BuiltPolicy (rosterOf (envOf s))) -> Opened s -> List (BuiltPolicy (rosterOf (envOf s)))
 openPolicies s covered o =
   map (\r => MkBuiltPolicy (declPath (envOf s) o.principal) (declName (envOf s) r) (heading (envOf s) r) AllRows o.at FromOpen)
-      (filter (\r => isBase s r && (declName (envOf s) r).schema == MkSchemaName o.layer && not (reached r)) (declarations (envOf s) KRelation))
+      (filter (\r => isBase s r && (declName (envOf s) r).schema == o.layer && not (reached r)) (declarations (envOf s) KRelation))
   where
     reached : Decl (envOf s) KRelation -> Bool
     reached r = any (\b => b.principal == declPath (envOf s) o.principal && b.policyRelation == declName (envOf s) r) covered

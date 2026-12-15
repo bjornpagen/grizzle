@@ -450,10 +450,10 @@ data SqlToolFault : Type where
 ||| `arm`, which a sum holds as the name of its decoded arm.
 public export
 data ClaimArmFault : Type where
-  ArmUnknownAttribute : (arm : String) -> (attribute : String) -> ClaimArmFault
-  AttributeInNoArm : (attribute : String) -> ClaimArmFault
-  ArmNamedTwice : (arm : String) -> ClaimArmFault
-  ArmUnreachable : (arm : String) -> (after : String) -> ClaimArmFault
+  ArmUnknownAttribute : (arm : Name) -> (attribute : Name) -> ClaimArmFault
+  AttributeInNoArm : (attribute : Name) -> ClaimArmFault
+  ArmNamedTwice : (arm : Name) -> ClaimArmFault
+  ArmUnreachable : (arm : Name) -> (after : Name) -> ClaimArmFault
   ArmAttributeReserved : ClaimArmFault
 
 ||| Why a principal's release of a relation is refused: it names a base relation (a base relation is read through a
@@ -468,6 +468,13 @@ data ReleaseFault : Type where
   GuardedReleaseWrites : (written : QualName) -> ReleaseFault
   GatedUnderPsql : (claims : List QualName) -> ReleaseFault
 
+||| The value a scope rule compares its refinement by: its claim (`claims.attribute`), or its mapping's source or target.
+public export
+data ScopeValue : Type where
+  ScopeClaim : (claims : Name) -> (attribute : Name) -> ScopeValue
+  ScopeSource : (source : Name) -> ScopeValue
+  ScopeTarget : (target : Name) -> ScopeValue
+
 ||| Why a principal's policy or scope rule is refused: a policy over a relation no program the principal's logins serve
 ||| touches, and no psql login of it reads (a dead policy: it would grant nothing); a policy over a relation a scope rule
 ||| of the principal already covers (the relation holds an attribute of the scope's refinement: one rule reaches its
@@ -477,10 +484,10 @@ public export
 data PolicyFault : Type where
   DeadPolicy : PolicyFault
   BesideScope : (refinement : QualName) -> PolicyFault
-  ScopeSourceNotKey : (mapping : QualName) -> (source : String) -> PolicyFault
-  ScopeTypeMismatch : (refinement : QualName) -> (what : String) -> PolicyFault
+  ScopeSourceNotKey : (mapping : QualName) -> (source : Name) -> PolicyFault
+  ScopeTypeMismatch : (refinement : QualName) -> (by : ScopeValue) -> PolicyFault
   ||| An opened layer whose relation holds an attribute of one of the principal's scope refinements.
-  OpenBesideScope : (layer : String) -> (refinement : QualName) -> PolicyFault
+  OpenBesideScope : (layer : SchemaName) -> (refinement : QualName) -> PolicyFault
 
 ||| Why a literal is invalid: an integer outside the safe range [-(2^53 - 1), 2^53 - 1], or a text that is not the
 ||| description's decimal spelling.
@@ -708,6 +715,10 @@ data EmptySubject : Type where
   RelationParameterHeading : EmptySubject
   FunctionTuples : EmptySubject
 
+||| A wire met where one scalar stands (a COPY column, a page order, a claim): a field of another wire, or a sum inside a sum's arm.
+public export
+data NonScalarWire = WireComposite | WireArray | WireSum | WireEnumeration | WireNestedSum
+
 ||| A construct this engine does not implement yet, one arm each, carrying what its message names.
 public export
 data Unimplemented : Type where
@@ -877,7 +888,7 @@ data Unimplemented : Type where
   PageOrderOfNoColumn : Unimplemented
   PageOrderAcrossRelations : Unimplemented
   PageOrderedByComputed : Unimplemented
-  PageOrderOfNonScalar : (kind : String) -> Unimplemented
+  PageOrderOfNonScalar : (kind : NonScalarWire) -> Unimplemented
   PlanNestedReadBack : Unimplemented
   PlanFirstWriterWins : Unimplemented
   PlanInsertOtherFill : Unimplemented
@@ -956,9 +967,9 @@ data Unimplemented : Type where
   -- lowering
   TypeWireUnlowered : Unimplemented
   LoginPrincipalServesNothing : (login : QualName) -> (principal : QualName) -> Unimplemented
-  ClaimOfNonScalarType : (kind : String) -> (claims : String) -> (field : String) -> Unimplemented
+  ClaimOfNonScalarType : (kind : NonScalarWire) -> (claims : String) -> (field : String) -> Unimplemented
   ||| A COPY of a relation input's column whose value is no scalar (a sum, a composite, an array), by its kind and column.
-  CopiedNonScalar : (kind : String) -> (column : String) -> Unimplemented
+  CopiedNonScalar : (kind : NonScalarWire) -> (column : String) -> Unimplemented
   FirstWriterWinsReadBack : Unimplemented
   FoundingKeyUnbound : Unimplemented
   WriteReadBack : Unimplemented
@@ -1434,10 +1445,10 @@ data RefusalKind : Type where
   ||| A policy or program reading claims its principal does not hold.
   ClaimsNotHeld : (holder : DeclPath) -> (claims : QualName) -> RefusalKind
   ||| A claims sum whose arms cannot be decoded as declared.
-  ClaimArmRefused : (claims : String) -> (fault : ClaimArmFault) -> RefusalKind
+  ClaimArmRefused : (claims : Name) -> (fault : ClaimArmFault) -> RefusalKind
   ||| A claim of some arms only, read other than as one side of an `=` conjunct (directly, or through lowerAscii or
   ||| lowercase): outside its arms it holds no value, so only a conjunct that is false there may read it.
-  ArmClaimOutsideConjunct : (claims : String) -> (claim : String) -> RefusalKind
+  ArmClaimOutsideConjunct : (claims : Name) -> (claim : Name) -> RefusalKind
   -- GZ08xx: endpoints and flows
   ||| A den flow refused.
   FlowRefused : (flow : Name) -> (refusal : FlowRefusal) -> RefusalKind

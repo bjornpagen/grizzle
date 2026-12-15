@@ -45,6 +45,20 @@ public export
 quotedNames : NonEmpty String -> Doc
 quotedNames ne = joinDocs ", " (map quoted (neToList ne))
 
+-- The value a scope rule compares by, as its message names it.
+scopeValueDoc : ScopeValue -> Doc
+scopeValueDoc (ScopeClaim c a) = quoted (c.text ++ "." ++ a.text)
+scopeValueDoc (ScopeSource s) = quoted s.text
+scopeValueDoc (ScopeTarget t) = quoted t.text
+
+-- A wire met where one scalar stands, as its message names it.
+nonScalarDoc : NonScalarWire -> Doc
+nonScalarDoc WireComposite = "composite"
+nonScalarDoc WireArray = "array"
+nonScalarDoc WireSum = "sum"
+nonScalarDoc WireEnumeration = "enumeration"
+nonScalarDoc WireNestedSum = "nested sum"
+
 public export
 nearest : Nearest -> Doc
 nearest (NearestName n) = "; did you mean " <+> quoted n <+> "?"
@@ -756,7 +770,7 @@ unimplementedDoc PageOfAtMostOneRow = "a page of a read of at most one row"
 unimplementedDoc PageOrderOfNoColumn = "a page whose order is no column of its relations"
 unimplementedDoc PageOrderAcrossRelations = "a page whose order spans two relations, two directions or a computed column"
 unimplementedDoc PageOrderedByComputed = "a page ordered by a computed column"
-unimplementedDoc (PageOrderOfNonScalar k) = "a page whose order reads a " <+> EngineText k <+> " column"
+unimplementedDoc (PageOrderOfNonScalar k) = "a page whose order reads a " <+> nonScalarDoc k <+> " column"
 unimplementedDoc PlanNestedReadBack = "planning a nested read-back"
 unimplementedDoc PlanFirstWriterWins = "planning a first-writer-wins insert"
 unimplementedDoc PlanInsertOtherFill =
@@ -816,8 +830,8 @@ unimplementedDoc UnionOrderKeyPastOutput = "a union order key past its output co
 unimplementedDoc UnionOrderKeyNotOutput = "a union order key other than an output column"
 unimplementedDoc TypeWireUnlowered = "this type's wire"
 unimplementedDoc (LoginPrincipalServesNothing l p) = "the login " <+> Quote (QName l.name) <+> "'s principal " <+> Quote (QName p.name) <+> ", which serves no program"
-unimplementedDoc (ClaimOfNonScalarType k cs f) = "a claim of " <+> EngineText k <+> " type (" <+> Quote (QName (cs ++ "." ++ f)) <+> ")"
-unimplementedDoc (CopiedNonScalar k c) = "a COPY of the " <+> EngineText k <+> " column " <+> Quote (QName c)
+unimplementedDoc (ClaimOfNonScalarType k cs f) = "a claim of " <+> nonScalarDoc k <+> " type (" <+> Quote (QName (cs ++ "." ++ f)) <+> ")"
+unimplementedDoc (CopiedNonScalar k c) = "a COPY of the " <+> nonScalarDoc k <+> " column " <+> Quote (QName c)
 unimplementedDoc FirstWriterWinsReadBack = "a first-writer-wins insert's read-back"
 unimplementedDoc FoundingKeyUnbound = "a write-once group's member written at a key no parameter, claim or input field gives"
 unimplementedDoc WriteReadBack = "a write's read-back"
@@ -1191,18 +1205,18 @@ refusalDoc (NotRobust ws) =
 refusalDoc (AccessRefused role program reason) = declDoc program <+> " of " <+> declDoc role <+> " " <+> accessDoc reason
 refusalDoc (ClaimNotDeclared c claim) = "the claims " <+> quoted c <+> " hold no claim " <+> quoted claim <+> "; declare it in " <+> quoted c
 refusalDoc (ClaimArmRefused c (ArmUnknownAttribute a x)) =
-  "the arm " <+> quoted a <+> " of the claims " <+> quoted c <+> " names " <+> quoted x <+> ", which the claims do not declare; declare it among their attributes"
+  "the arm " <+> quoted a.text <+> " of the claims " <+> quoted c.text <+> " names " <+> quoted x.text <+> ", which the claims do not declare; declare it among their attributes"
 refusalDoc (ClaimArmRefused c (AttributeInNoArm x)) =
-  "no arm of the claims " <+> quoted c <+> " carries " <+> quoted x <+> ", so no token decodes it; name it in an arm or drop it"
+  "no arm of the claims " <+> quoted c.text <+> " carries " <+> quoted x.text <+> ", so no token decodes it; name it in an arm or drop it"
 refusalDoc (ClaimArmRefused c (ArmNamedTwice a)) =
-  "the claims " <+> quoted c <+> " name the arm " <+> quoted a <+> " twice; name each arm once"
+  "the claims " <+> quoted c.text <+> " name the arm " <+> quoted a.text <+> " twice; name each arm once"
 refusalDoc (ClaimArmRefused c (ArmUnreachable a b)) =
-  "the arm " <+> quoted a <+> " of the claims " <+> quoted c <+> " is never decoded: every token it would decode decodes the earlier arm " <+> quoted b
+  "the arm " <+> quoted a.text <+> " of the claims " <+> quoted c.text <+> " is never decoded: every token it would decode decodes the earlier arm " <+> quoted b.text
     <+> " first; put the arm carrying more attributes first"
 refusalDoc (ClaimArmRefused c ArmAttributeReserved) =
-  "the claims sum " <+> quoted c <+> " declares an attribute " <+> quoted "arm" <+> ", the name a sum holds its decoded arm's name by; rename the attribute"
+  "the claims sum " <+> quoted c.text <+> " declares an attribute " <+> quoted "arm" <+> ", the name a sum holds its decoded arm's name by; rename the attribute"
 refusalDoc (ArmClaimOutsideConjunct c x) =
-  "the claim " <+> quoted (c ++ "." ++ x) <+> " is carried by some arms only, so it is read only as one side of an equality conjunct (directly, or through lowerAscii or lowercase), false outside its arms; compare it there, or read a claim every arm carries"
+  "the claim " <+> quoted (c.text ++ "." ++ x.text) <+> " is carried by some arms only, so it is read only as one side of an equality conjunct (directly, or through lowerAscii or lowercase), false outside its arms; compare it there, or read a claim every arm carries"
 refusalDoc (ClaimsNotHeld holder c) =
   declDoc holder <+> " reads the claims " <+> qual c <+> ", which it does not hold; name them in its principal's claims, or read claims it holds"
 refusalDoc (EndpointProgramOutsidePrincipal e pr p) =
@@ -1235,11 +1249,11 @@ refusalDoc (PolicyRefused p r DeadPolicy) =
 refusalDoc (PolicyRefused p r (BesideScope n)) =
   declDoc p <+> " holds a policy over " <+> qual r <+> ", which its scope rule over " <+> qual n <+> " already reaches (it holds an attribute of that refinement); delete the policy"
 refusalDoc (PolicyRefused p r (ScopeSourceNotKey m a)) =
-  declDoc p <+> " scopes through " <+> qual m <+> " by " <+> quoted a <+> ", which is not that relation's whole key, so one claim could reach many values; map by its key"
+  declDoc p <+> " scopes through " <+> qual m <+> " by " <+> quoted a.text <+> ", which is not that relation's whole key, so one claim could reach many values; map by its key"
 refusalDoc (PolicyRefused p r (ScopeTypeMismatch n w)) =
-  declDoc p <+> " scopes " <+> qual n <+> " by " <+> quoted w <+> ", which is not of the type the rule compares it at"
+  declDoc p <+> " scopes " <+> qual n <+> " by " <+> scopeValueDoc w <+> ", which is not of the type the rule compares it at"
 refusalDoc (PolicyRefused p r (OpenBesideScope l n)) =
-  declDoc p <+> " opens the layer " <+> quoted l <+> ", whose relation " <+> qual r <+> " holds an attribute of " <+> qual n <+> ", which its scope rule reaches; a scoped relation is never opened: take the layer out of the opens"
+  declDoc p <+> " opens the layer " <+> quoted l.schemaText <+> ", whose relation " <+> qual r <+> " holds an attribute of " <+> qual n <+> ", which its scope rule reaches; a scoped relation is never opened: take the layer out of the opens"
 refusalDoc (ReleaseRefused p r ReleaseOfBase) =
   declDoc p <+> " releases " <+> qual r <+> ", a base relation; a base relation is read through a policy, and only a derived relation is released"
 refusalDoc (ReleaseRefused p r ReleaseBesidePolicy) =

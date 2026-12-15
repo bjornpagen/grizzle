@@ -2325,7 +2325,7 @@ claimsEntryOf tn (MkLayered layer p d) =
     withEarlier _ [] = []
     withEarlier seen (x :: xs) = (x, seen) :: withEarlier (seen ++ [x]) xs
     armFault : ClaimArmFault -> Refusal
-    armFault f = MkRefusal (InDescription (p ++ [AtKey "shape"])) (ClaimArmRefused d.name.text f)
+    armFault f = MkRefusal (InDescription (p ++ [AtKey "shape"])) (ClaimArmRefused d.name f)
     -- a sum's arms, each fault refused: an arm naming an undeclared attribute, an attribute no arm carries, an arm named
     -- twice, an arm an earlier arm shadows (its attributes a subset, so it decodes first whenever this one would)
     armsOf : ClaimsShapeDesc -> Outcome ClaimsArms
@@ -2334,12 +2334,12 @@ claimsEntryOf tn (MkLayered layer p d) =
       let arms0 = a0 :: as
           placed = withEarlier [] arms0
           reserved = if elem "arm" declared then [armFault ArmAttributeReserved] else []
-          faults = concatMap (\x => map (\n => armFault (ArmUnknownAttribute x.name.text n)) (filter (\n => not (elem n declared)) (armFields x))) arms0
+          faults = concatMap (\x => map (\n => armFault (ArmUnknownAttribute x.name n)) (filter (\n => not (elem n.text declared)) (neToList x.attributes))) arms0
                 ++ reserved
-                ++ map (\n => armFault (AttributeInNoArm n)) (filter (\n => not (any (\x => elem n (armFields x)) arms0)) declared)
-                ++ concatMap (\(x, earlier) => if any (\e => e.name.text == x.name.text) earlier then [armFault (ArmNamedTwice x.name.text)] else []) placed
+                ++ map (\a => armFault (AttributeInNoArm a.name)) (filter (\a => not (any (\x => elem a.name.text (armFields x)) arms0)) (neToList d.attributes))
+                ++ concatMap (\(x, earlier) => if any (\e => e.name.text == x.name.text) earlier then [armFault (ArmNamedTwice x.name)] else []) placed
                 ++ concatMap (\(x, earlier) => case findFirst (\e => all (\n => elem n (armFields x)) (armFields e)) earlier of
-                                                 Found e => [armFault (ArmUnreachable x.name.text e.name.text)]
+                                                 Found e => [armFault (ArmUnreachable x.name e.name)]
                                                  Missing => []) placed in
       case faults of
         (f :: fs) => Refused (MkNonEmpty f fs)

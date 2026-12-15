@@ -148,7 +148,7 @@ public export
 record Opened (s : CheckedSchema) where
   constructor MkOpened
   principal : Decl (envOf s) KPrincipal
-  layer : String
+  layer : SchemaName
   at : JsonPath
 
 ||| Every policy, scope rule and opened layer of s checked: at most one policy a (principal, relation) and one scope a
@@ -226,7 +226,7 @@ checkScope s nt p (at, sc) =
   where
     refuse : JsonPath -> RefusalKind -> Outcome a
     refuse w k = Refused (neSingleton (refuseAt w k))
-    mismatch : Decl (envOf s) KRefinement -> QualName -> String -> Outcome a
+    mismatch : Decl (envOf s) KRefinement -> QualName -> ScopeValue -> Outcome a
     mismatch n rel what = refuse at (PolicyRefused (declPath (envOf s) p) rel (ScopeTypeMismatch (declName (envOf s) n) what))
     namedColumn : (m : Decl (envOf s) KRelation) -> JsonPath -> Name -> Outcome (Column s m)
     namedColumn m w a = case userName a.text of
@@ -237,7 +237,7 @@ checkScope s nt p (at, sc) =
     through : Decl (envOf s) KRefinement -> ScalarTy (rosterOf (envOf s)) -> ScopeThroughDesc -> Outcome (CheckedThrough s)
     through n claimTy ThroughClaim =
       if claimTy == TyRefinement n.declSlot then Done ClaimDirect
-      else mismatch n (declName (envOf s) n) (sc.claims.text ++ "." ++ sc.attribute.text)
+      else mismatch n (declName (envOf s) n) (ScopeClaim sc.claims sc.attribute)
     through n claimTy (ThroughMapping rel src tgt) = case lookupName nt KRelation rel.text of
       Missing => refuse (at ++ [AtKey "through", AtKey "relation"]) (UnknownDeclaration DeclRelation rel.text NoNearest)
       Found m =>
@@ -245,16 +245,16 @@ checkScope s nt p (at, sc) =
         andThen (namedColumn m (at ++ [AtKey "through", AtKey "target"]) tgt) $ \tc =>
         case decEq (map Catalogue.columnPos (neToList (primaryKey s m))) [columnPos sc'] of
           No _ => refuse (at ++ [AtKey "through", AtKey "source"])
-                    (PolicyRefused (declPath (envOf s) p) (declName (envOf s) m) (ScopeSourceNotKey (declName (envOf s) m) src.text))
+                    (PolicyRefused (declPath (envOf s) p) (declName (envOf s) m) (ScopeSourceNotKey (declName (envOf s) m) src))
           Yes isKey =>
-            if columnType s sc' /= claimTy then mismatch n (declName (envOf s) m) src.text
-            else if columnType s tc /= TyRefinement n.declSlot then mismatch n (declName (envOf s) m) tgt.text
+            if columnType s sc' /= claimTy then mismatch n (declName (envOf s) m) (ScopeSource src)
+            else if columnType s tc /= TyRefinement n.declSlot then mismatch n (declName (envOf s) m) (ScopeTarget tgt)
             else Done (MappedBy m sc' tc isKey)
 
 -- One opened layer of p checked: a layer of the installation.
 checkOpen : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (JsonPath, Name) -> Outcome (Opened s)
 checkOpen s nt p (at, l) = case lookupName nt KLayer l.text of
-  Found _ => Done (MkOpened p l.text at)
+  Found _ => Done (MkOpened p (MkSchemaName l.text) at)
   Missing => Refused (neSingleton (refuseAt at (UnknownDeclaration DeclSchema l.text NoNearest)))
 
 -- A second policy of one (principal, relation), refused at the later one.
@@ -303,7 +303,7 @@ openBesideScope : (s : CheckedSchema) -> List (SomeScope s) -> Opened s -> List 
 openBesideScope s scs o = concatMap one scs
   where
     inLayer : Decl (envOf s) KRelation -> Bool
-    inLayer r = (declName (envOf s) r).schema == MkSchemaName o.layer
+    inLayer r = (declName (envOf s) r).schema == o.layer
     one : SomeScope s -> List Refusal
     one sc = if not (decided (decEqDecl sc.principal o.principal)) then [] else
       map (\r => refuseAt o.at (PolicyRefused (declPath (envOf s) o.principal) (declName (envOf s) r)

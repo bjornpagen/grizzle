@@ -157,7 +157,7 @@ programValue p logins = valueOf (shape p) (roles p)
       where
         mismatch : Outcome a
         mismatch = ice (LengthsDiffer PairCopyColumns WholeInstallation)
-        nonScalar : String -> PropKey -> Outcome a
+        nonScalar : NonScalarWire -> PropKey -> Outcome a
         nonScalar what k = Refused (neSingleton (MkRefusal (InDescription []) (NotImplemented (CopiedNonScalar what (keyText k)))))
         named : PropKey -> SqlIdent -> Outcome ()
         named k c = if identText c == keyText k then Done () else mismatch

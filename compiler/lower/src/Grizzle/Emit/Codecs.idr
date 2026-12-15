@@ -231,7 +231,7 @@ scalarWire (DomainOf d w) = Domain d (scalarWire w)
 public export
 data ScalarRead : Type where
   IsScalar  : ScalarWire -> ScalarRead
-  NotScalar : (kind : String) -> ScalarRead
+  NotScalar : (kind : NonScalarWire) -> ScalarRead
 
 export
 readScalar : Wire -> ScalarRead
@@ -241,10 +241,10 @@ readScalar (Bytea b c)  = IsScalar (ByteaOf b c)
 readScalar (Domain d w) = case readScalar w of
   IsScalar sw => IsScalar (DomainOf d sw)
   NotScalar k => NotScalar k
-readScalar (Record _) = NotScalar "composite"
-readScalar (Array _)    = NotScalar "array"
-readScalar (Sum _ _)    = NotScalar "sum"
-readScalar (EnumCodes _ _) = NotScalar "enumeration"
+readScalar (Record _) = NotScalar WireComposite
+readScalar (Array _)    = NotScalar WireArray
+readScalar (Sum _ _)    = NotScalar WireSum
+readScalar (EnumCodes _ _) = NotScalar WireEnumeration
 
 ||| A scalar's tag in every kit (Grizzle.Emit.Runtime): `c.int8`, `R.wire.int8`, `R.kit.keyPart.int8`, `R.json.of.int8`.
 public export

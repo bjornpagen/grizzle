@@ -99,7 +99,7 @@ fieldBase : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> Strin
 fieldBase cs render col t = case t of
   TyRefinement d => Done (sqlTypeOf render.catSpell render.sqlNames (refinementBaseTy cs (MkDecl d)))
   TyEnum _ => Done (TyBuiltin TInt2)
-  TySum _ => Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented (CopiedNonScalar "nested sum" col))) [])
+  TySum _ => Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented (CopiedNonScalar WireNestedSum col))) [])
   other => Done (sqlTypeOf render.catSpell render.sqlNames other)
 
 -- The checks of a named domain, from the installation's objects.
