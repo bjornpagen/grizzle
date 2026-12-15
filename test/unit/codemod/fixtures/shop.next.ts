@@ -166,3 +166,11 @@ export const resold = OrderSource.make.reseller({ sku: "ABC" })
 export const shopTag = SourceKind.value.shop
 export const sourceTags = SourceKind.values
 export type SourceTags = typeof SourceKind.values
+
+/** Change sets composed: a restock beside a discontinuation, then an order of the same call. */
+const restock = g.transition(Shop).params({ stock: g.tuplesOf(Stock) }).changes((u, p) => [u.insert(Stock, p.stock)])
+const retireOf = () => g.transition(Shop).params({ discontinued: g.tuplesOf(Discontinued) }).changes((u, p) => [u.insert(Discontinued, p.discontinued)])
+export const restockAndRetire = g.updateProgram("restockAndRetire", Shop, g.call, g.sequential(
+	g.parallel(restock, retireOf()),
+	g.transition(Shop).params({ order: g.tuplesOf(Order) }).changes((u, p) => [u.insert(Order, p.order)])
+), [], [], () => [])

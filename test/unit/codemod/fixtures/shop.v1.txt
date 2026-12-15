@@ -178,3 +178,11 @@ export const resold = OrderSource.make("reseller", { sku: "ABC" })
 export const shopTag = SourceKind.handle("shop")
 export const sourceTags = SourceKind.handles
 export type SourceTags = typeof SourceKind.handles
+
+/** Change sets composed: a restock beside a discontinuation, then an order of the same call. */
+const restock = g.ChangeSet.empty(Shop).insert(Stock, [])
+const retireOf = () => g.ChangeSet.empty(Shop).insert(Discontinued, [])
+export const restockAndRetire = g.ChangeSet.sequence(
+	g.ChangeSet.union(restock, retireOf()),
+	g.ChangeSet.empty(Shop).insert(Order, [])
+)

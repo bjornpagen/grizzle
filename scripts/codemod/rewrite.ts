@@ -2011,13 +2011,112 @@ export const rewrite = (
 		return undefined
 	}
 
+	/** The layer each change set rewritten to a transition writes, as written (its call no longer slices apart). */
+	const transitionLayers = new Map<AstNode, string>()
+	/** The change sets left a gap: a composition of one is a gap too, its operand's layer no longer written. */
+	const gappedChangeSets = new Set<AstNode>()
+
+	/** v1's change set compositions, each Next's composition of transitions. */
+	const COMPOSITIONS: ReadonlyMap<string, string> = new Map([
+		["ChangeSet.union", "parallel"],
+		["ChangeSet.sequence", "sequential"]
+	])
+
+	/** The calls composing change sets (`g.ChangeSet.union(a, b)`, `g.ChangeSet.sequence(a, b)`) this module makes. */
+	const compositions: ReadonlyArray<AstNode> = (() => {
+		const out: Array<AstNode> = []
+		const walk = (x: AstNode): void => {
+			if (x.type === "CallExpression" && COMPOSITIONS.has(gPath(child(x, "callee"))?.join(".") ?? "")) {
+				out.push(x)
+			}
+			childrenOf(x).forEach(walk)
+		}
+		walk(program)
+		return out
+	})()
+
+	/**
+	 * What a composition composes, so each is a transition and no program: an operand written in place, and the name of
+	 * an operand read by name (`filedText`) or made by a function (`stamped("opened")`).
+	 */
+	const composedOperands: ReadonlySet<AstNode> = new Set(
+		compositions.flatMap((c) => childList(c, "arguments").map((a) => bare(a) ?? a))
+	)
+	const composedNames: ReadonlySet<string> = new Set(
+		[...composedOperands].flatMap((a) => {
+			const name = a.type === "CallExpression" ? identName(child(a, "callee")) : identName(a)
+			return name === undefined ? [] : [name]
+		})
+	)
+
+	/** The name of the function a node is returned from, bound at a const (`const stamped = (k) => ...`). */
+	const enclosingFunctionName = (n: AstNode): string | undefined => {
+		let at = parents.get(n)
+		while (at !== undefined && !isFunction(at)) {
+			at = parents.get(at)
+		}
+		const declarator = at === undefined ? undefined : parents.get(at)
+		return declarator?.type === "VariableDeclarator" ? identName(child(declarator, "id")) : undefined
+	}
+
+	/** Whether a change set is a composition's operand: a transition, never a program of its own. */
+	const isComposed = (n: AstNode): boolean =>
+		composedOperands.has(n) ||
+		composedNames.has(boundName(n) ?? "") ||
+		(boundName(n) === undefined && composedNames.has(enclosingFunctionName(n) ?? ""))
+
+	/**
+	 * The layer a change set or a composition of them writes, as this module now writes it: a chain's
+	 * `g.ChangeSet.empty(L)`, through the consts and functions that name one and a composition's first operand.
+	 */
+	const composedLayer = (n: AstNode | undefined, seen: ReadonlySet<AstNode>): string | undefined => {
+		const at = bare(n)
+		if (at === undefined || seen.has(at)) {
+			return undefined
+		}
+		const next = new Set([...seen, at])
+		const written = transitionLayers.get(at)
+		if (written !== undefined || gappedChangeSets.has(at)) {
+			return written
+		}
+		const chain = changeSetChain(at)
+		const head = chain?.[0]
+		const layer = head === undefined ? undefined : childList(head.call, "arguments")[0]
+		if (layer !== undefined) {
+			return slice(layer)
+		}
+		const id = identName(at)
+		if (at.type === "Identifier" && id !== undefined) {
+			return composedLayer(localConstant(at, id) ?? constants.get(id), next)
+		}
+		if (at.type !== "CallExpression") {
+			return undefined
+		}
+		if (COMPOSITIONS.has(gPath(child(at, "callee"))?.join(".") ?? "")) {
+			return childList(at, "arguments").reduce<string | undefined>(
+				(found, a) => found ?? composedLayer(a, next),
+				undefined
+			)
+		}
+		const callee = child(at, "callee")
+		if (callee?.type === "MemberExpression") {
+			return composedLayer(child(callee, "object"), next)
+		}
+		const fnName = identName(callee)
+		const fn = fnName === undefined ? undefined : bare(localConstant(at, fnName) ?? constants.get(fnName))
+		const body = isFunction(fn) ? returned(fn) : undefined
+		return composedLayer(body, next)
+	}
+
 	const rewriteChangeSet = (outer: AstNode, links: ReadonlyArray<CsLink>): void => {
 		const refusal = changeSetRefusal(links)
-		const fromFactory = factoryNames.get(outer)
-		const name = fromFactory ?? servedOrBound(outer)
+		const composed = isComposed(outer)
+		const fromFactory = composed ? undefined : factoryNames.get(outer)
+		const name = composed ? "" : (fromFactory ?? servedOrBound(outer))
 		const head = links[0]
 		const layer = head === undefined ? undefined : childList(head.call, "arguments")[0]
 		if (refusal !== undefined || name === undefined || head === undefined || layer === undefined) {
+			gappedChangeSets.add(outer)
 			gap(outer, refusal ?? "changeSet.name")
 			return
 		}
@@ -2038,10 +2137,13 @@ export const rewrite = (
 			conflict: false
 		}
 		visit(layer, undefined)
+		transitionLayers.set(outer, slice(layer))
 		ms.overwrite(
 			head.call.start,
 			head.call.end,
-			`${G}.updateProgram(${fromFactory ?? JSON.stringify(name)}, ${slice(layer)}, ${G}.call, ${G}.transition(${slice(layer)})`
+			composed
+				? `${G}.transition(${slice(layer)})`
+				: `${G}.updateProgram(${fromFactory ?? JSON.stringify(name)}, ${slice(layer)}, ${G}.call, ${G}.transition(${slice(layer)})`
 		)
 		let prev = head.call
 		links.slice(1).forEach((l, i) => {
@@ -2154,7 +2256,7 @@ export const rewrite = (
 			head.call.end,
 			`.changes((${u}${ctx.params.size > 0 ? `, ${paramsName}` : ""}) => [`
 		)
-		ms.appendLeft(prev.end, "]), [], [], () => [])")
+		ms.appendLeft(prev.end, composed ? "])" : "]), [], [], () => [])")
 	}
 
 	/** Replaces a wrapper call by a gap whose argument is its first argument rewritten, the rest kept as a comment. */
@@ -2971,6 +3073,26 @@ export const rewrite = (
 				)
 				return true
 			}
+		}
+		const composition = COMPOSITIONS.get(key)
+		if (composition !== undefined && args.length > 0) {
+			const composed = isComposed(call)
+			const name = composed ? "" : servedOrBound(call)
+			const written = composed ? "" : composedLayer(call, new Set())
+			if (name === undefined || written === undefined) {
+				gap(call, name === undefined ? "changeSet.name" : `g.${key}`)
+				return true
+			}
+			visitArgs()
+			renameCallee(composition)
+			// The layer as its operand now writes it; an operand left a gap keeps the layer it was written with.
+			const layer = composedLayer(call, new Set()) ?? written
+			if (composed) {
+				return true
+			}
+			ms.appendLeft(call.start, `${G}.updateProgram(${JSON.stringify(name)}, ${layer}, ${G}.call, `)
+			ms.appendLeft(call.end, ", [], [], () => [])")
+			return true
 		}
 		if (key === "Numeric.zero") {
 			renameCallee("Decimal.zero")
