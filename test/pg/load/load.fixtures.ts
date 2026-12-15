@@ -841,8 +841,22 @@ export type WriteFunction = Readonly<{
 }>
 
 export const writeFunctionOf = (ddl: string): WriteFunction => {
-	const fn = /CREATE FUNCTION "__grizzle__Load"\.(w__[a-z0-9]+)\(([^)]*)\)/.exec(ddl)
-	if (fn === null) throw new Error("load.ddl.sql states no write function")
+	// addGraph's own write function: a load program (addGraphLoad, mode load) has one too, which its apply function
+	// (a__) calls, so the per-call oracle's is the one no apply function names.
+	const applied = Arr.flatMap(
+		Arr.filter(Str.split(ddl, "\n"), (line) =>
+			Str.startsWith('CREATE FUNCTION "__grizzle__Load".a__')(line)
+		),
+		(line: string): ReadonlyArray<string> =>
+			Arr.map(Array.from(Str.matchAll(/w__[a-z0-9]+/g)(line)), (m) => m[0])
+	)
+	const fns = Arr.filter(
+		Array.from(Str.matchAll(/CREATE FUNCTION "__grizzle__Load"\.(w__[a-z0-9]+)\(([^)]*)\)/g)(ddl)),
+		(m) => !Arr.contains(applied, m[1] ?? "")
+	)
+	const fn = fns[0]
+	if (fn === undefined || fns.length !== 1)
+		throw new Error("load.ddl.sql states no one write function of addGraph")
 	const types = Arr.map(Str.split(fn[2] ?? "", ", "), (p) =>
 		Str.trim(Str.replace(/^p__\d+ /, "")(p))
 	)
@@ -1013,8 +1027,8 @@ type StageColumn = Readonly<{ name: string; type: string }>
 type Stage = Readonly<{ table: string; columns: ReadonlyArray<StageColumn> }>
 
 /**
- * addGraph's set-based load as the golden states it (lane N-SUMS2's LOAD-STAGE): its function, which returns one row
- * per refused document, and the stage of each relation parameter, Node's (the one holding `id`) and Edge's.
+ * addGraphLoad's set-based load (addGraph's program in mode load) as the golden states it (lane N-SUMS2's LOAD-STAGE):
+ * its apply function (a__), which returns one row per refused document and applies the rest through its own w__, and the stage of each relation parameter, Node's (the one holding `id`) and Edge's.
  */
 export type LoadFunction = Readonly<{ name: string; nodes: Stage; edges: Stage }>
 
@@ -1034,7 +1048,7 @@ const items = (text: string): ReadonlyArray<string> => {
 }
 
 export const loadFunctionOf = (ddl: string): LoadFunction => {
-	const name = /CREATE FUNCTION "__grizzle__Load"\.(l__[a-z0-9]+)\(\)/.exec(ddl)?.[1]
+	const name = /CREATE FUNCTION "__grizzle__Load"\.(a__[a-z0-9]+)\(\)/.exec(ddl)?.[1]
 	if (name === undefined) throw new Error("load.ddl.sql states no load function")
 	const stages = Arr.map(
 		Array.from(
