@@ -621,7 +621,11 @@ planned _ (Left (TermRefused rs)) = Refused rs
 planned _ (Left (TermBroken ice)) = Internal ice
 planned at (Left RegionUnclosed) = refuseAt at (NotImplemented PlanUnclosedSelection)
 planned at (Left (FenceUnbuilt (FenceUngrounded _))) = refuseAt at (NotImplemented PlanUngroundedFence)
+<<<<<<< 4374779f9af4aaeb2ac75fba1531039e3f94735b:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Plan/Catalogue.idr
+=======
+planned at (Left (NoJoinPlan _ members edges)) = Internal (MkIce InPlanCatalogue (NoJoinPlan members edges (SubjectNode at)))
+>>>>>>> fe51f0478c2191d2a80d15c1f05b1ca91049254c:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 planned at (Left _) = Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
 =======
 planned at (Left x) = refuseAt at (NotImplemented (CallWhereConcurrencyProofReads (dbgWhy x)))
