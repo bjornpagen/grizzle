@@ -856,7 +856,6 @@ unimplementedDoc (LoginPrincipalServesNothing l p) = "the login " <+> Quote (QNa
 unimplementedDoc (ClaimOfNonScalarType k cs f) = "a claim of " <+> nonScalarDoc k <+> " type (" <+> Quote (QName (cs ++ "." ++ f)) <+> ")"
 unimplementedDoc (CopiedNonScalar k c) = "a COPY of the " <+> nonScalarDoc k <+> " column " <+> Quote (QName c)
 unimplementedDoc FirstWriterWinsReadBack = "a first-writer-wins insert's read-back"
-unimplementedDoc FoundingKeyUnbound = "a write-once group's member written at a key no parameter, claim or input field gives"
 unimplementedDoc ArrayColumnReadBack = "a read-back column of an array type"
 unimplementedDoc WriteOverParameterLimit = "a write of more than 100 parameters"
 unimplementedDoc LoadServedByRoute = "a load served by an HTTP route"
