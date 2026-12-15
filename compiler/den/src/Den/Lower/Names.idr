@@ -26,12 +26,12 @@ import Den.Flow
 ||| the namespace `ProgramsAndRelations`, so relation words are nouns and program words are verbs.
 public export
 data DenRelation = RRoot | RTask | RClaim | RAttemptEnd | RResult | RRequeue | RSpent | RAdmission | RPending | RGroup | RMember
-  | RSeat | RSeatRelease | RSeatTip | RPausing | RResumption | RPaused | RKindUses | RPausedKind | RAwaiting
-  | RSlot | RHold | RHoldRelease | RHoldTip | RFreeSlot | RFirstFree | RKindNeeds | RStarved | RRootTargets | RPausedRoot | RLease | RReadyFirst | RReadyAgain
+  | RSeat | RSeatRelease | RSeatOpen | RSeatFreed | RPausing | RResumption | RPaused | RKindUses | RPausedKind | RAwaiting
+  | RSlot | RHold | RHoldRelease | RFreeFirst | RFreeAgain | RFirstFree | RKindNeeds | RStarved | RRootTargets | RPausedRoot | RLease | RReadyFirst | RReadyAgain
 
 public export
 denRelations : List DenRelation
-denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember, RSeat, RSeatRelease, RSeatTip, RPausing, RResumption, RPaused, RKindUses, RPausedKind, RAwaiting, RSlot, RHold, RHoldRelease, RHoldTip, RFreeSlot, RFirstFree, RKindNeeds, RStarved, RRootTargets, RPausedRoot, RLease, RReadyFirst, RReadyAgain]
+denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember, RSeat, RSeatRelease, RSeatOpen, RSeatFreed, RPausing, RResumption, RPaused, RKindUses, RPausedKind, RAwaiting, RSlot, RHold, RHoldRelease, RFreeFirst, RFreeAgain, RFirstFree, RKindNeeds, RStarved, RRootTargets, RPausedRoot, RLease, RReadyFirst, RReadyAgain]
 
 public export
 relationWord : DenRelation -> String
@@ -48,7 +48,8 @@ relationWord RGroup = "Group"
 relationWord RMember = "Member"
 relationWord RSeat = "Seat"
 relationWord RSeatRelease = "SeatRelease"
-relationWord RSeatTip = "SeatTip"
+relationWord RSeatOpen = "SeatOpen"
+relationWord RSeatFreed = "SeatFreed"
 relationWord RPausing = "Pausing"
 relationWord RResumption = "Resumption"
 relationWord RPaused = "Paused"
@@ -58,8 +59,8 @@ relationWord RAwaiting = "Awaiting"
 relationWord RSlot = "Slot"
 relationWord RHold = "Hold"
 relationWord RHoldRelease = "HoldRelease"
-relationWord RHoldTip = "HoldTip"
-relationWord RFreeSlot = "FreeSlot"
+relationWord RFreeFirst = "FreeFirstSlot"
+relationWord RFreeAgain = "FreeAgainSlot"
 relationWord RFirstFree = "FirstFreeSlot"
 relationWord RKindNeeds = "KindNeeds"
 relationWord RStarved = "Starved"
@@ -201,26 +202,27 @@ inRelations RGroup = There (There (There (There (There (There (There (There (The
 inRelations RMember = There (There (There (There (There (There (There (There (There (There (Here))))))))))
 inRelations RSeat = There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))
 inRelations RSeatRelease = There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))
-inRelations RSeatTip = There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))
-inRelations RPausing = There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))
-inRelations RResumption = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))
-inRelations RPaused = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))
-inRelations RKindUses = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))
-inRelations RPausedKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))
-inRelations RAwaiting = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))
-inRelations RSlot = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))
-inRelations RHold = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))
-inRelations RHoldRelease = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))
-inRelations RHoldTip = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))
-inRelations RFreeSlot = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))
-inRelations RFirstFree = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))
-inRelations RKindNeeds = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))
-inRelations RStarved = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))
-inRelations RRootTargets = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))
-inRelations RPausedRoot = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))
-inRelations RLease = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))
-inRelations RReadyFirst = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
-inRelations RReadyAgain = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
+inRelations RSeatOpen = There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))
+inRelations RSeatFreed = There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))
+inRelations RPausing = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))
+inRelations RResumption = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))
+inRelations RPaused = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))
+inRelations RKindUses = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))
+inRelations RPausedKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))
+inRelations RAwaiting = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))
+inRelations RSlot = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))
+inRelations RHold = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))
+inRelations RHoldRelease = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))
+inRelations RFreeFirst = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))
+inRelations RFreeAgain = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))
+inRelations RFirstFree = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))
+inRelations RKindNeeds = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))
+inRelations RStarved = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))
+inRelations RRootTargets = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))
+inRelations RPausedRoot = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))
+inRelations RLease = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
+inRelations RReadyFirst = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
+inRelations RReadyAgain = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))
 
 export
 inEnumerations : (e : DenEnumeration) -> Elem e Names.denEnumerations
@@ -421,7 +423,8 @@ relCols (Fixed RGroup) = MkNonEmpty ColRoot [ColGroup, ColKind, ColParent, ColFi
 relCols (Fixed RMember) = MkNonEmpty ColRoot [ColTask, ColGroup]
 relCols (Fixed RSeat) = MkNonEmpty ColRoot [ColKind, ColSeat, ColTurn, ColAt]
 relCols (Fixed RSeatRelease) = MkNonEmpty ColKind [ColSeat, ColTurn, ColNext]
-relCols (Fixed RSeatTip) = MkNonEmpty ColKind [ColSeat, ColTurn]
+relCols (Fixed RSeatOpen) = MkNonEmpty ColRoot [ColKind, ColSeat, ColTurn]
+relCols (Fixed RSeatFreed) = MkNonEmpty ColKind [ColSeat, ColTurn, ColNext]
 relCols (Fixed RPausing) = MkNonEmpty ColTarget [ColTurn, ColAt]
 relCols (Fixed RResumption) = MkNonEmpty ColTarget [ColTurn, ColNext, ColAt]
 relCols (Fixed RPaused) = MkNonEmpty ColTarget [ColTurn]
@@ -431,9 +434,9 @@ relCols (Fixed RAwaiting) = MkNonEmpty ColRoot [ColTask]
 relCols (Fixed RSlot) = MkNonEmpty ColResource [ColSlot]
 relCols (Fixed RHold) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColResource, ColSlot, ColTurn, ColAt]
 relCols (Fixed RHoldRelease) = MkNonEmpty ColResource [ColSlot, ColTurn, ColNext]
-relCols (Fixed RHoldTip) = MkNonEmpty ColResource [ColSlot, ColTurn]
-relCols (Fixed RFreeSlot) = MkNonEmpty ColResource [ColSlot, ColTurn]
-relCols (Fixed RFirstFree) = MkNonEmpty ColResource [ColSlot]
+relCols (Fixed RFreeFirst) = MkNonEmpty ColResource [ColSlot]
+relCols (Fixed RFreeAgain) = MkNonEmpty ColResource [ColSlot, ColTurn, ColNext]
+relCols (Fixed RFirstFree) = MkNonEmpty ColResource [ColSlot, ColTurn]
 relCols (Fixed RKindNeeds) = MkNonEmpty ColKind [ColResource]
 relCols (Fixed RStarved) = MkNonEmpty ColKind []
 relCols (Fixed RRootTargets) = MkNonEmpty ColKind [ColTarget]

@@ -665,7 +665,13 @@ turnAfter t = ExprCompute FnAdd [t, literalInt8 1]
 |||   <P>SeatRelease(kind, seat, turn, next)   key (kind, seat, turn); a turn held (ReleaseOfSeat), released once, in
 |||                                            the statement writing its root finish's Result; next = turn + 1
 |||                                            (ReleaseNext), a key of its own (ReleaseNextKey)
-|||   <P>SeatTip(kind, seat, turn)             derived: each seat's latest turn (its MAX)
+|||   <P>SeatOpen(root, kind, seat, turn)      derived: a seat's turn not released (Seat antijoin SeatRelease), keyed
+|||                                            (root) by Seat's key: at most one a seat, the seat's live root
+|||   <P>SeatFreed(kind, seat, turn, next)     derived: a seat's released turn whose next no root took (SeatRelease
+|||                                            antijoin Seat at next), keyed (kind, seat, turn) by SeatRelease's key: at
+|||                                            most one a seat, the turn admission takes next
+|||
+||| Each is read at (kind, seat), never a MAX over the seat's turns; B1 stores them (antijoin bodies).
 |||
 ||| So a seat's turns are 0..m with every turn but the last released: at most one live root a seat, no turn twice, no gap.
 ||| Insert-only, their own clocks; no NULL (a first turn's want of a predecessor is the selection turn <> 0).
@@ -676,15 +682,22 @@ seatRelations ns =
       sha = Caller sha256
       kind : {0 s : RelShape} -> ColSpec s
       kind = Caller (TypeEnum (ns.enumeration ERootKind) SubsetEvery)
-      seatKey : {s : RelShape} -> {auto 0 k : HasCol s ColKind} -> {auto 0 e : HasCol s ColSeat} -> NonEmpty (ColOf s)
-      seatKey = MkNonEmpty (MkCol ColKind) [MkCol ColSeat] in
+      seat0 : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RSeat) c} -> ExprDesc
+      seat0 = attrOf (Fixed RSeat) (safeNat 0)
+      release0 : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RSeatRelease) c} -> ExprDesc
+      release0 = attrOf (Fixed RSeatRelease) (safeNat 0) in
   [ base ns RSeat rootKey (WriteInsertOnly ClockOwnRows) (MkHeading sha (kind :+ sha :+ Caller turnType :+ Stamped :+ HNil))
   , base ns RSeatRelease (MkNonEmpty (MkCol ColKind) [MkCol ColSeat, MkCol ColTurn]) (WriteInsertOnly ClockOwnRows)
       (MkHeading kind (sha :+ Caller turnType :+ Caller turnType :+ HNil))
-  , derived ns RSeatTip seatKey (MkHeading (TypeEnum (ns.enumeration ERootKind) SubsetEvery) (sha256 :+ turnType :+ HNil))
-      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RSeat)) []] []
-        (MkNonEmpty (Out ColKind (attrOf (Fixed RSeat) (safeNat 0) ColKind))
-          [Out ColSeat (attrOf (Fixed RSeat) (safeNat 0) ColSeat), OutAggregate ColTurn AggregateMax (attrOf (Fixed RSeat) (safeNat 0) ColTurn)])) []) ]
+  , derived ns RSeatOpen rootKey (MkHeading sha256 (TypeEnum (ns.enumeration ERootKind) SubsetEvery :+ sha256 :+ turnType :+ HNil))
+      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RSeat)) []]
+        [absent ns RSeatRelease [Bind ColKind (seat0 ColKind), Bind ColSeat (seat0 ColSeat), Bind ColTurn (seat0 ColTurn)]]
+        (MkNonEmpty (Out ColRoot (seat0 ColRoot)) [Out ColKind (seat0 ColKind), Out ColSeat (seat0 ColSeat), Out ColTurn (seat0 ColTurn)])) [])
+  , derived ns RSeatFreed (MkNonEmpty (MkCol ColKind) [MkCol ColSeat, MkCol ColTurn])
+      (MkHeading (TypeEnum (ns.enumeration ERootKind) SubsetEvery) (sha256 :+ turnType :+ turnType :+ HNil))
+      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RSeatRelease)) []]
+        [absent ns RSeat [Bind ColKind (release0 ColKind), Bind ColSeat (release0 ColSeat), Bind ColTurn (release0 ColNext)]]
+        (MkNonEmpty (Out ColKind (release0 ColKind)) [Out ColSeat (release0 ColSeat), Out ColTurn (release0 ColTurn), Out ColNext (release0 ColNext)])) []) ]
 
 export
 seatConstraints : FlowNames -> List ConstraintDesc
@@ -828,10 +841,12 @@ resourceValue ns r = ValueTyped (TypeEnum (ns.enumeration EResource) SubsetEvery
 |||   <P>HoldRelease(resource, slot, turn, next)       key (resource, slot, turn), a hold's (HoldReleaseOf), written by
 |||                                                    the statement that ends the attempt (any end, lapse included);
 |||                                                    next = turn + 1 (HoldReleaseNext), a key of its own
-|||   <P>HoldTip(resource, slot, turn)                 derived: each slot's latest turn (MAX)
-|||   <P>FreeSlot(resource, slot, turn)                derived: a slot never held (turn 0), or whose tip was released
-|||                                                    (its release's next)
-|||   <P>FirstFreeSlot(resource, slot)                 derived: each resource's least free slot (MIN)
+|||   <P>FreeFirstSlot(resource, slot)                 derived: a slot never held (its turn 0 untaken), keyed by Slot's key
+|||   <P>FreeAgainSlot(resource, slot, turn, next)     derived: a slot's released turn whose next no hold took
+|||                                                    (HoldRelease antijoin Hold at next), keyed by HoldRelease's key
+|||   <P>FirstFreeSlot(resource) -> (slot, turn)       a query: the resource's free slot of least number, its free turn
+|||                                                    (0, or the release's next), ordered by slot and limited to one, so
+|||                                                    a claim reads its slots by key, never a MAX or MIN over the holds
 |||   <P>KindNeeds(kind, resource)                     derived, constant: each kind and each resource it uses
 |||   <P>Starved(kind)                                 derived: a kind one of whose resources has no free slot
 |||
@@ -853,8 +868,8 @@ holdRelations ns f =
       slotKey = MkNonEmpty (MkCol ColResource) [MkCol ColSlot]
       held : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RHold) c} -> ExprDesc
       held c = attrOf (Fixed RHold) (safeNat 0) c
-      tip : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RHoldTip) c} -> ExprDesc
-      tip c = attrOf (Fixed RHoldTip) (safeNat 1) c
+      release : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RHoldRelease) c} -> ExprDesc
+      release c = attrOf (Fixed RHoldRelease) (safeNat 0) c
       slot : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RSlot) c} -> ExprDesc
       slot c = attrOf (Fixed RSlot) (safeNat 0) c in
   [ MkRelation (ns.relation RSlot) (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (colName ColResource) [colName ColSlot]))
@@ -864,29 +879,21 @@ holdRelations ns f =
       (MkHeading sha (sha :+ sha :+ resource :+ Caller turnType :+ Caller turnType :+ Stamped :+ HNil))
   , base ns RHoldRelease (MkNonEmpty (MkCol ColResource) [MkCol ColSlot, MkCol ColTurn]) (WriteInsertOnly ClockOwnRows)
       (MkHeading resource (Caller turnType :+ Caller turnType :+ Caller turnType :+ HNil))
-  , derived ns RHoldTip slotKey (MkHeading resourceTy (turnType :+ turnType :+ HNil))
-      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RHold)) []] []
-        (MkNonEmpty (Out ColResource (held ColResource)) [Out ColSlot (held ColSlot), OutAggregate ColTurn AggregateMax (held ColTurn)])) [])
-  , derived ns RFreeSlot slotKey (MkHeading resourceTy (turnType :+ turnType :+ HNil))
-      (MkNonEmpty
-        (rule [MkAtom (SourceRelation (ns.relation RSlot)) []]
-          [absent ns RHold [Bind ColResource (slot ColResource), Bind ColSlot (slot ColSlot), Bind ColTurn firstTurn]]
-          (MkNonEmpty (Out ColResource (slot ColResource)) [Out ColSlot (slot ColSlot), Out ColTurn firstTurn]))
-        [rule [ MkAtom (SourceRelation (ns.relation RSlot)) []
-              , atom ns RHoldTip [Bind ColResource (slot ColResource), Bind ColSlot (slot ColSlot)]
-              , atom ns RHoldRelease [Bind ColResource (slot ColResource), Bind ColSlot (slot ColSlot), Bind ColTurn (tip ColTurn)] ] []
-          (MkNonEmpty (Out ColResource (slot ColResource))
-            [Out ColSlot (slot ColSlot), Out ColTurn (attrOf (Fixed RHoldRelease) (safeNat 2) ColNext)])])
-  , derived ns RFirstFree (MkNonEmpty (MkCol ColResource) []) (MkHeading resourceTy (turnType :+ HNil))
-      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RFreeSlot)) []] []
-        (MkNonEmpty (Out ColResource (attrOf (Fixed RFreeSlot) (safeNat 0) ColResource))
-          [OutAggregate ColSlot AggregateMin (attrOf (Fixed RFreeSlot) (safeNat 0) ColSlot)])) [])
+  , derived ns RFreeFirst slotKey (MkHeading resourceTy (turnType :+ HNil))
+      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RSlot)) []]
+        [absent ns RHold [Bind ColResource (slot ColResource), Bind ColSlot (slot ColSlot), Bind ColTurn firstTurn]]
+        (MkNonEmpty (Out ColResource (slot ColResource)) [Out ColSlot (slot ColSlot)])) [])
+  , derived ns RFreeAgain (MkNonEmpty (MkCol ColResource) [MkCol ColSlot, MkCol ColTurn]) (MkHeading resourceTy (turnType :+ turnType :+ turnType :+ HNil))
+      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RHoldRelease)) []]
+        [absent ns RHold [Bind ColResource (release ColResource), Bind ColSlot (release ColSlot), Bind ColTurn (release ColNext)]]
+        (MkNonEmpty (Out ColResource (release ColResource)) [Out ColSlot (release ColSlot), Out ColTurn (release ColTurn), Out ColNext (release ColNext)])) [])
   , MkRelation (ns.relation RKindNeeds) (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (colName ColKind) [colName ColResource]))
       (MkNonEmpty (MkAttribute (colName ColKind) kindTy) [MkAttribute (colName ColResource) resourceTy])
       (RelValues (MkNonEmpty (MkAttribute (colName ColKind) kindTy) [MkAttribute (colName ColResource) resourceTy]) Refl needs) [])
   , derived ns RStarved (MkNonEmpty (MkCol ColKind) []) (MkHeading kindTy HNil)
       (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RKindNeeds)) []]
-        [absent ns RFirstFree [Bind ColResource (attrOf (Fixed RKindNeeds) (safeNat 0) ColResource)]]
+        [ absent ns RFreeFirst [Bind ColResource (attrOf (Fixed RKindNeeds) (safeNat 0) ColResource)]
+        , absent ns RFreeAgain [Bind ColResource (attrOf (Fixed RKindNeeds) (safeNat 0) ColResource)] ]
         (MkNonEmpty (Out ColKind (attrOf (Fixed RKindNeeds) (safeNat 0) ColKind)) [])) []) ]
   where
     indexList : Bits32 -> List Nat
@@ -916,6 +923,23 @@ holdConstraints ns =
   , c CHoldReleaseNext (tupleOn (Fixed RHoldRelease) (ns.relation RHoldRelease) (\r => ExprAnd (MkNonEmpty
       (ExprCompare CompareGe (cell r ColTurn) firstTurn) [ExprCompare CompareEq (cell r ColNext) (turnAfter (cell r ColTurn))])))
   , c CHoldReleaseNextKey (RuleKey (side ns RHoldRelease (MkNonEmpty (MkCol ColResource) [MkCol ColSlot, MkCol ColNext]) whole)) ]
+
+||| `<stem>FirstFreeSlot(resource)`: the resource's free slot of least number and the turn it is free at (FreeFirstSlot's
+||| at turn 0, or FreeAgainSlot's at its release's next), ordered by slot and limited to one: a seek of each by the
+||| resource, never an aggregate. A claim reads it as an atom at each resource its kind needs.
+export
+firstFreeQuery : FlowNames -> QueryDesc
+firstFreeQuery ns =
+  let resource = ExprParam (colName ColResource)
+      first = MkRule [atom ns RFreeFirst [Bind ColResource resource]] []
+                (MkNonEmpty (MkProjected (colName ColSlot) (HeadTerm (attrOf (Fixed RFreeFirst) (safeNat 0) ColSlot)))
+                  [MkProjected (colName ColTurn) (HeadTerm firstTurn)])
+      again = MkRule [atom ns RFreeAgain [Bind ColResource resource]] []
+                (MkNonEmpty (MkProjected (colName ColSlot) (HeadTerm (attrOf (Fixed RFreeAgain) (safeNat 0) ColSlot)))
+                  [MkProjected (colName ColTurn) (HeadTerm (attrOf (Fixed RFreeAgain) (safeNat 0) ColNext))]) in
+  MkQuery (ns.relation RFirstFree) Many [MkParam (colName ColResource) (ParamScalar (TypeEnum (ns.enumeration EResource) SubsetEvery))]
+    (RelTake (RelOrder (RelRules (MkNonEmpty first [again])) (MkNonEmpty (MkOrdering (colName ColSlot) Ascending) [])) (CountLiteral (MkSafeInt 1 Refl)))
+    [] [] PremiseNone
 
 -- The module ----------------------------------------------------------------------------------------------------------
 

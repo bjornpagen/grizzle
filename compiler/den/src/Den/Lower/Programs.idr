@@ -128,25 +128,25 @@ claimProgram ns awaiting bounding =
     againGuards = [ cmp CompareLe (own RRequeue ColDue) now
                   , absent ns RClaim (withTask [Bind ColAttempt (own RRequeue ColNext)]), unresulted ns ]
                   ++ unpaused (attrOf (Fixed RTask) (safeNat 1) ColKind)
-    -- each resource the kind needs (atom k), its first free slot (k + 1) and that slot's free turn (k + 2), held by the
-    -- claimed attempt: one Hold a resource, under the claim's own guards, in the claim's statement
-    holdRule : List AtomDesc -> List ExprDesc -> ExprDesc -> ExprDesc -> SafeNat -> SafeNat -> SafeNat -> RuleOf (Fixed RHold)
-    holdRule base gs kind attempt k ff fr =
+    -- each resource the kind needs (atom k) and its first free slot with that slot's free turn (k + 1, FirstFreeSlot
+    -- called at the resource), held by the claimed attempt: one Hold a resource, under the claim's own guards, in the
+    -- claim's statement
+    holdRule : List AtomDesc -> List ExprDesc -> ExprDesc -> ExprDesc -> SafeNat -> SafeNat -> RuleOf (Fixed RHold)
+    holdRule base gs kind attempt k ff =
       into RHold (base ++ [ atom ns RKindNeeds [Bind ColKind kind]
-                        , atom ns RFirstFree [Bind ColResource (attrOf (Fixed RKindNeeds) k ColResource)]
-                        , atom ns RFreeSlot [ Bind ColResource (attrOf (Fixed RKindNeeds) k ColResource)
-                                            , Bind ColSlot (attrOf (Fixed RFirstFree) ff ColSlot) ] ])
+                        , MkAtom (SourceQuery (ns.relation RFirstFree)
+                            [MkArgument (colName ColResource) (attrOf (Fixed RKindNeeds) k ColResource)] []) [] ])
         gs
         (ofTheTask [ Out ColAttempt attempt, Out ColResource (attrOf (Fixed RKindNeeds) k ColResource)
-                   , Out ColSlot (attrOf (Fixed RFirstFree) ff ColSlot), Out ColTurn (attrOf (Fixed RFreeSlot) fr ColTurn) ])
+                   , Out ColSlot (attrOf (Fixed RFirstFree) ff ColSlot), Out ColTurn (attrOf (Fixed RFirstFree) ff ColTurn) ])
     holdChanges : List ChangeDesc
     holdChanges = case bounding of
       Unbounded => []
       Bounded => [insert ns RHold (MkNonEmpty
         (holdRule [atom ns RTask theTask] firstGuards (own RTask ColKind) (firstAttempt (param PRoot) (param PTask))
-           (safeNat 1) (safeNat 2) (safeNat 3))
+           (safeNat 1) (safeNat 2))
         [holdRule [atom ns RRequeue theTask, atom ns RTask theTask] againGuards (attrOf (Fixed RTask) (safeNat 1) ColKind)
-           (own RRequeue ColNext) (safeNat 2) (safeNat 3) (safeNat 4)])]
+           (own RRequeue ColNext) (safeNat 2) (safeNat 3)])]
     first : RuleOf (Fixed RClaim)
     first = into RClaim [atom ns RTask theTask] firstGuards
               (ofTheTask [ Out ColAttempt (firstAttempt (param PRoot) (param PTask)), Out ColHolder (param PHolder)
@@ -856,7 +856,7 @@ flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() =
   both (readsOf at f appQueries appSnapshots inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (gatherAll (expiredQuery at ns f) (kinds f.sigs)))
   `andThen` \((taskReads, snapshotReads), (dues, expired)) =>
   both (endingsOf at ns f inputs outputs) (standingOf at ns f rs) `andThen` \((endingsReads, endingsQueries), (standingReads, standingQueries)) =>
-  let reads = taskReads ++ dues ++ expired ++ endingsQueries ++ standingQueries in
+  let reads = taskReads ++ dues ++ expired ++ (case boundingOf f of { Unbounded => []; Bounded => [firstFreeQuery ns] }) ++ endingsQueries ++ standingQueries in
   -- Two censuses: relations, programs, queries and enumerations share one namespace (a relation's row type is a
   -- type beside every enumeration); constraints another (each fixed constraint word and every composed one).
   both (distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads

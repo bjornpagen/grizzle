@@ -155,9 +155,10 @@ filesOf : (0 pg : Pg19Assumed) -> CompileInput -> Either String (List (String, S
 filesOf pg i0 = case expandFlows i0.description of
   Refused rs => Right [("refusals.txt", unlines (map plainLine (neToList rs)))]
   Internal m => Left ("ICE in den's expansion: " ++ (renderDoc (iceDoc m)))
-  Done e => case scannedClaimReads e of
-   (n :: ns) => Left ("a claim-cycle read declares a scan (it must walk its relation by key): " ++ concat (intersperse ", " (map (.text) (n :: ns))))
-   [] =>
+  Done e => case (scannedClaimReads e, wholeAggregates e) of
+   ((n :: ns), _) => Left ("a claim-cycle read declares a scan (it must walk its relation by key): " ++ concat (intersperse ", " (map (.text) (n :: ns))))
+   ([], (n :: ns)) => Left ("a den read aggregates a relation it does not bind by its group (a MAX, MIN or count over a whole relation): " ++ concat (intersperse ", " (map (\(r, a) => r.text ++ " reads " ++ a.text) (n :: ns))))
+   ([], []) =>
     let common = [ ("expanded.desc.json", encodeDesc e.description ++ "\n")
                  , ("origin.txt", unlines (map (\(x, y) => printJsonPath x ++ " <- " ++ printJsonPath y) (originEntries e.origin)))
                  , ("manifest.txt", unlines (concatMap manifestLines e.den)) ] in
@@ -179,6 +180,51 @@ filesOf pg i0 = case expandFlows i0.description of
       let layers = neToList (layerList e.description)
           qs = concatMap (.queries) layers in
       filter (\n => any (\q => q.name == n && not (isNil q.scans)) qs) (concatMap (\m => concatMap (\k => [k.due, k.expired]) m.kinds) e.den)
+
+    -- The plan contract on aggregates: every read in a den program, query or derived relation of an aggregating
+    -- derived relation (one whose rules project a MAX, MIN or count) binds each of its group columns (the columns its
+    -- rules project as terms), so the aggregate is over one group, never a whole relation (each claim-cycle read
+    -- reaches its tip, seat, slot or pause by key: no MAX or MIN over a history). Each pair is a reader and the
+    -- aggregate it reads unbound; GZ0307 refuses the whole read beneath it besides.
+    wholeAggregates : Expanded -> List (Name, Name)
+    wholeAggregates e =
+      let layers = neToList (layerList e.description)
+          rels = concatMap (.relations) layers
+          groupOf : RelationDesc -> Lookup (List Name)
+          groupOf r = case r.definition of
+            DefinitionDerived _ _ (RelRules rules) _ =>
+              let projs = concatMap (\ru => neToList ru.projection) (neToList rules) in
+              if any (\pj => case pj.head of { HeadTerm _ => False; _ => True }) projs
+                then Found (nub (map (.name) (filter (\pj => case pj.head of { HeadTerm _ => True; _ => False }) projs)))
+                else Missing
+            _ => Missing
+          aggs = concatMap (\r => case groupOf r of { Found g => [(r.name, g)]; Missing => [] }) rels
+          unbound : SourceDesc -> List BindingDesc -> List Name
+          unbound (SourceRelation n) bs = case lookup n aggs of
+            Just g => if all (\c => any (\(MkBinding a _) => a == c) bs) g then [] else [n]
+            Nothing => []
+          unbound _ _ = []
+          exprReads : ExprDesc -> List Name
+          exprReads (ExprAntijoin src bs) = unbound src bs
+          exprReads (ExprSemijoin src bs) = unbound src bs
+          exprReads _ = []
+          ruleReads : RuleDesc -> List Name
+          ruleReads ru = concatMap (\a => unbound a.source a.bindings) ru.atoms ++ concatMap exprReads ru.selection
+          bodyRules : RelationExprDesc -> List RuleDesc
+          bodyRules (RelRules rs) = neToList rs
+          bodyRules (RelOrder i _) = bodyRules i
+          bodyRules (RelTake i _) = bodyRules i
+          bodyRules _ = []
+          changeRules : ChangeDesc -> List RuleDesc
+          changeRules c = concatMap (\b => case b.tuples of { TuplesExpr x => bodyRules x; _ => [] }) (neToList c.branches)
+          programRules : UpdateProgramDesc -> List RuleDesc
+          programRules p = concatMap (\st => concatMap changeRules (neToList st.changes)) (neToList p.strata) ++ concatMap (\b => bodyRules b.body) p.reads
+          relRules : RelationDesc -> List RuleDesc
+          relRules r = case r.definition of { DefinitionDerived _ _ x _ => bodyRules x; _ => [] }
+          readers = map (\p => (p.name, programRules p)) (concatMap (.updatePrograms) layers)
+                    ++ map (\q => (q.name, bodyRules q.body)) (concatMap (.queries) layers)
+                    ++ map (\r => (r.name, relRules r)) rels in
+      nub (concatMap (\(n, rs) => map (\a => (n, a)) (concatMap ruleReads rs)) readers)
 
     -- Each declaration the expanded description holds, by layer, kind and name: what the check admitted.
     declared : SemanticDesc -> List String

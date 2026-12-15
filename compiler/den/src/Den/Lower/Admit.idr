@@ -40,8 +40,9 @@ windowGuards (UtcHours opens closes _) =
 ||| One request's rows: its Root, its Admission (admitted), its root's Group (the root's own: group = parent = root),
 ||| and its start's spawns in that group, every input field read from the request's row (Den.Lower.Spawn). An exclusive
 ||| root's request is admitted only as its seat's contender (the seat's pending request of least root), taking the
-||| seat's first turn where it has none (no Seat at turn 0), else the turn its tip's release names (the tip released);
-||| a held seat, or a contender of another root, leaves it pending (wait) or writes its Admission skipped (skip). Two
+||| seat's first turn where it has none (no Seat at turn 0), else the next its freed turn names (SeatFreed: a release
+||| whose next no root took); an open seat (SeatOpen: a turn not released), or a contender of another root, leaves it
+||| pending (wait) or writes its Admission skipped (skip). Two
 ||| admissions taking one turn meet on SeatTurn, the expected conflict SeatTaken.
 rowsOf : JsonPath -> FlowNames -> (f : Flow) -> FlowInputs f.sigs -> Request f.sigs -> Outcome Rows
 rowsOf at ns f inputs q =
@@ -52,7 +53,7 @@ rowsOf at ns f inputs q =
       let root = requestRoot q
           pending = MkAtom (SourceRelation q.relation.name) []
           -- a derived root reads its input through its query at its key (atom 1); the seat's atoms follow
-          (derivedAtoms, cAt, tAt, rAt) = derivation q.heading
+          (derivedAtoms, cAt, tAt) = derivation q.heading
           base = pending :: derivedAtoms
           gates = absent ns RAdmission [Bind ColRoot root] :: windowGuards r.window
           carried = \n => case findFirst (\s => s.field == n) q.sequences of
@@ -76,12 +77,12 @@ rowsOf at ns f inputs q =
               -- atom 1: this request as its seat's contender; or (`rival`) its seat's contender, whoever it is
               mine = MkAtom (SourceRelation contender.name) [MkBinding (colName ColSeat) seat, MkBinding (colName ColRoot) root]
               rival = MkAtom (SourceRelation contender.name) [MkBinding (colName ColSeat) seat]
-              -- atom 2: the seat's tip; atom 3: the tip's release, naming the next turn
-              tip = atom ns RSeatTip [Bind ColKind kind, Bind ColSeat seat]
-              tipTurn = attrOf (Fixed RSeatTip) tAt ColTurn
-              released = atom ns RSeatRelease [Bind ColKind kind, Bind ColSeat seat, Bind ColTurn tipTurn]
+              -- atom 2: the seat's released turn whose next no root took (SeatFreed), naming the turn to take; or the
+              -- seat's turn not released (SeatOpen), its live root: each read at (kind, seat), never a MAX of its turns
+              freed = atom ns RSeatFreed [Bind ColKind kind, Bind ColSeat seat]
+              open' = atom ns RSeatOpen [Bind ColKind kind, Bind ColSeat seat]
               first = MkSite (base ++ [mine]) (gates ++ [absent ns RSeat [Bind ColKind kind, Bind ColSeat seat, Bind ColTurn firstTurn]]) root
-              next = MkSite (base ++ [mine, tip, released]) gates root
+              next = MkSite (base ++ [mine, freed]) gates root
               seatRow : Site -> ExprDesc -> (Name, RuleDesc)
               seatRow site turn = (ns.relation RSeat, ruleDesc (into RSeat site.atoms site.guards
                                     (MkNonEmpty (Out ColRoot root) [Out ColKind kind, Out ColSeat seat, Out ColTurn turn])))
@@ -91,19 +92,19 @@ rowsOf at ns f inputs q =
               skips : Contended -> Rows
               skips ContendedWait = []
               skips ContendedSkip =
-                [ skipped (base ++ [mine, tip]) (gates ++ [absent ns RSeatRelease [Bind ColKind kind, Bind ColSeat seat, Bind ColTurn tipTurn]])
+                [ skipped (base ++ [mine, open']) gates
                 , skipped (base ++ [rival]) (gates ++ [ExprCompare CompareNe (ExprAttribute cAt (colName ColRoot)) root]) ] in
           admitted first [seatRow first firstTurn] `andThen` \a =>
-          admitted next [seatRow next (attrOf (Fixed RSeatRelease) rAt ColNext)] `andThen` \b =>
+          admitted next [seatRow next (attrOf (Fixed RSeatFreed) tAt ColNext)] `andThen` \b =>
           Done (a ++ b ++ skips contended)
   where
     -- A derived root's query, called at its key (the request row's identity fields), as an atom after the request:
-    -- its heading is the root's input. The seat's contender, tip and release atoms follow.
-    derivation : RequestHeading -> (List AtomDesc, SafeNat, SafeNat, SafeNat)
-    derivation (GivenHeading _ _) = ([], safeNat 1, safeNat 2, safeNat 3)
+    -- its heading is the root's input. The seat's contender and its freed or open turn follow.
+    derivation : RequestHeading -> (List AtomDesc, SafeNat, SafeNat)
+    derivation (GivenHeading _ _) = ([], safeNat 1, safeNat 2)
     derivation (DerivedHeading identity query) =
       ([MkAtom (SourceQuery query (map (\a => MkArgument a.name (ExprAttribute (safeNat 0) a.name)) (neToList identity)) []) []],
-       safeNat 2, safeNat 3, safeNat 4)
+       safeNat 2, safeNat 3)
     -- A derived root's input field, its query's attribute (atom 1); a given root's every field is its request's.
     derivedInput : RequestHeading -> Name -> Lookup Bound
     derivedInput (GivenHeading _ _) _ = Missing
