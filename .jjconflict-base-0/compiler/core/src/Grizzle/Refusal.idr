@@ -922,7 +922,6 @@ data EmptySubject : Type where
   UpdateProgramChanges : (program : QualName) -> EmptySubject
   AtomBindingVariable : (variable : Name) -> EmptySubject
   RuleProjection : EmptySubject
-  EnumeratedValues : (enumeration : QualName) -> EmptySubject
   SumArms : (sum : QualName) -> EmptySubject
   RelationAttributes : EmptySubject
   ConstantHeading : EmptySubject
@@ -1502,6 +1501,8 @@ data AggregateKind = AggregateCount | AggregateSum | AggregateMean | AggregateMi
 =======
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
   LexicalForm : (target : TypeSpelling) -> PartialPrecondition
+  ||| A range's lower endpoint proved below its upper where it stands (rangeOf: a range is never empty).
+  LowerBelowUpper : PartialPrecondition
 
 ||| A hard limit of PostgreSQL's a lowered statement can pass.
 public export

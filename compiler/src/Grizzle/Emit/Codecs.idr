@@ -193,6 +193,12 @@ literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
 =======
 >>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/lower/src/Grizzle/Emit/Codecs.idr
 
+||| A union of string literals, `never` when empty (an uninhabited enumeration's handles).
+export
+literals : List String -> TsType
+literals [] = TNever
+literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
+
 mutual
   ||| The TypeScript type of a wire value. Composites and sums print inline here; Emit.Dts names the composites of
   ||| a program's input and output (`<Prog>Input`, `<Prog>Row` and their members) and refers to them by name.

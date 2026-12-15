@@ -437,10 +437,13 @@ inProgram atom x =
 <<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/test/ir/src/LogicalTest.idr
   let env = MkTermEnv (InProgram ReadsNoClaim) constantResolver "Test" (RegionAtoms 1 0 [(atom, ratesOver atom)] NoAtoms)
               Missing Missing Missing (singletonMap "p" TyText) emptyMap [] [] [] in
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/test/ir/src/LogicalTest.idr
 =======
   let env = MkTermEnv (InProgram ReadsNoClaim) constantResolver "Test" (RegionAtoms 1 0 [(OfDecl atom, ratesOver atom)] NoAtoms)
               Missing Missing Missing (singletonMap (MkName "p" Refl) TyText) emptyMap [] [] in
 >>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/ir/test/src/LogicalTest.idr
+=======
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/ir/test/src/LogicalTest.idr
   case inferRaw env [ratesOver atom] x of
     Done (Typed (MkAnyExpr _ (ELit _ (LitTyped t)))) => "literal " ++ t
     Done (Typed (MkAnyExpr _ (ECol _ _))) => "column"

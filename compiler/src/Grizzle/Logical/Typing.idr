@@ -1042,7 +1042,11 @@ mutual
         Found e => Done e
         Missing => refuse env (ComputeAtTypes (wireWord computeWords Desc.Ast.FnRangeOf) [spellIn env.resolver.spell t, spellIn env.resolver.spell t])
       endpointOf t = case rangeBaseOfTy t of
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/src/Grizzle/Logical/Typing.idr
         IsRangeBase b => Done (RangeBuiltin AnyExtent b)
+=======
+        IsRangeBase b => Done (RangeBuiltin b)
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/ir/src/Grizzle/Logical/Typing.idr
         NotRangeBase => refuse env (ComputeAtTypes (wireWord computeWords Desc.Ast.FnRangeOf) [spellIn env.resolver.spell t, spellIn env.resolver.spell t])
   inferRaw env ctx (ExprCompute Desc.Ast.FnShard args) = shardTerm (under env [AtKey "args"]) ctx args
   -- A compute resolves at its arguments' own types; failing that, at their bases (each refinement-typed argument at

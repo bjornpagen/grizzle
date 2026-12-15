@@ -619,8 +619,11 @@ emptySubjectDoc RelationParameterAttributes = "the attributes of a relation para
 emptySubjectDoc (UpdateProgramChanges q) = "the changes of the update program " <+> Quote (QName q.name.userNameText)
 emptySubjectDoc (AtomBindingVariable v) = "an atom binding the variable " <+> Quote (QName v.text)
 emptySubjectDoc RuleProjection = "the projection of a rule"
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/src/Grizzle/Refusal/Format.idr
 <<<<<<< a76059a9bd4809c00233b3a36df8e8d6878aec07:compiler/src/Grizzle/Refusal/Format.idr
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Refusal/Format.idr
+=======
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/core/src/Grizzle/Refusal/Format.idr
 emptySubjectDoc (SumArms q) = "the arms of the sum type " <+> Quote (QName q.name)
 =======
 emptySubjectDoc (EnumeratedValues q) = "the values of the enumerated type " <+> Quote (QName q.name.userNameText)

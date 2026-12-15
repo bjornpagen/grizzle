@@ -79,6 +79,7 @@ desc : String
 desc =
   "{\"description\":{\"root\":\"S\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"S\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ joinBy "," (map relation (sort (map show (natsBelow tableCount))))
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/test/plan/src/PlanSearchTest.idr
 <<<<<<< 49a0d51f6d32621556b9c98d61c500f0484e301a:compiler/test/plan/src/PlanSearchTest.idr
 <<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/test/plan/src/PlanSearchTest.idr
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/test/plan/src/PlanSearchTest.idr
@@ -100,6 +101,9 @@ desc =
 =======
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
 >>>>>>> 8938cedc8e5291555071084add3a0e144a9970b3:compiler/plan/test/src/PlanSearchTest.idr
+=======
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/plan/test/src/PlanSearchTest.idr
   where
     relation : String -> String
     relation i =

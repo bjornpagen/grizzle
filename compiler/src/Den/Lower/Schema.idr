@@ -980,7 +980,7 @@ flowValue ns stem = ExprLiteral (ValueTyped (flowType ns) stem.text)
 watchedDecls : FlowNames -> Name -> Watching -> (List EnumerationDesc, List RelationDesc, List LockGroupDesc)
 watchedDecls _ _ Unwatched = ([], [], [])
 watchedDecls ns stem Watched =
-  ( [MkEnumeration (ns.enumeration EFlow) (ValuesUnordered (MkNonEmpty stem []))]
+  ( [MkEnumeration (ns.enumeration EFlow) (ValuesUnordered [stem])]
   , [base ns ROpen (MkNonEmpty (MkCol ColFlow) [MkCol ColRoot]) (WriteMutable ns.openLock) (MkHeading (Caller sha256) (Caller (flowType ns) :+ HNil))]
   , [MkLockGroup ns.openLock (MkNonEmpty (MkAttribute (colName ColFlow) (flowType ns)) []) FirstInsertAny LockingKeyed RetentionKept] )
 

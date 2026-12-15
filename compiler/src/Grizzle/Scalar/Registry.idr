@@ -68,7 +68,11 @@ netScalarTy NetInet = TyInet
 netScalarTy NetCidr = TyCidr
 
 ||| Ranges: their bounds, width, membership and Allen's relations (a mask of the 13), and the range [lo, hi) of two
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/src/Grizzle/Scalar/Registry.idr
 ||| endpoints (`Make`), never empty: its typing proves lo below hi where it stands (Logical.Typing's Below).
+=======
+||| endpoints (`Make`), never empty: its typing proves lo below hi where it stands (Logical.Typing's EndsOrdered).
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/ir/src/Grizzle/Scalar/Registry.idr
 public export
 data RangeOp = Lower | Upper | Width | PointIn | Allen | Make
 
@@ -637,7 +641,11 @@ rangeSig Upper e = MkScalarSig [TyRange e] (rangeElemTy e)
 rangeSig Width e = MkScalarSig [TyRange e] (widthTy e)
 rangeSig PointIn e = MkScalarSig [rangeElemTy e, TyRange e] TyBool
 rangeSig Allen e = MkScalarSig [TyRange e, TyInt4, TyRange e] TyBool
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/src/Grizzle/Scalar/Registry.idr
 rangeSig Make e = MkScalarSig [rangeElemTy e, rangeElemTy e] (TyRange (boundedOf e))
+=======
+rangeSig Make e = MkScalarSig [rangeElemTy e, rangeElemTy e] (TyRange e)
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/ir/src/Grizzle/Scalar/Registry.idr
 
 ||| Each function's parameter types and result type.
 public export

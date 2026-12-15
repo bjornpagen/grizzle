@@ -66,6 +66,7 @@ const goldenCases: ReadonlyArray<string> = [
 <<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e
 <<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
 	"pull-tally/checks",
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73
 	"lamb-laws/lamb"
 =======
 	"empty-enum/shop",
@@ -79,6 +80,11 @@ const goldenCases: ReadonlyArray<string> = [
 	"pull-tally/checks",
 	"lamb-laws/lamb"
 >>>>>>> 2704090b39281813e613957ec388bf65ccd99f35
+=======
+	"lamb-laws/lamb",
+	"empty-enum/shop",
+	"range-of/shop"
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
@@ -96,7 +102,11 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: invalidNotes reads Validity's invalid arm as rows: one row a person in the arm, none outside it",
 	"pg19-qti: an uninhabited enumeration's relation is proved empty: its writes are refused, its reads answer nothing, its write probes no check",
 	"pg19-qti: rangeOf writes [lo, hi) where lo is proved below hi, never an empty range: windows of the signs whose end passes their start, a span of every sign",
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73
 	"pg19-qti: a bounded range column refuses an empty or unbounded range, and its lower and upper bounds are computed columns of it",
+=======
+	"pg19-qti: a range column refuses an empty or unbounded range (every range is bounded), and its lower and upper bounds are computed columns of it",
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b
 	"pg19-qti: addGrants writes an Allowance holding an ExtendedTime in its arm, grants reads it back, the inner tag read through the arm",
 	"pg19-qti: every cell that is not exactly one arm is refused by its sum's domain",
 	"pg19-qti: a founded shelf holds its founding transaction's rows alone; an exact replay founds nothing and is accepted, a replay beside a new shelf founds it alone; a racing writer waits, then is refused or founds",

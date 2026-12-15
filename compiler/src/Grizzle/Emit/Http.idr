@@ -76,11 +76,14 @@ mutual
   jsonSchema (Array w)           = obj [("type", JString "array"), ("items", jsonSchema w)]
   jsonSchema (Sum _ (a ::: as)) = obj [("oneOf", JArray (armSchema a :: armSchemas as))]
   jsonSchema (EnumCodes _ hs)       = obj [("type", JString "string"), ("enum", JArray (map (JString . keyText . snd) hs))]
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/src/Grizzle/Emit/Http.idr
 =======
   jsonSchema (Array w)           = JObject [("type", JString "array"), ("items", jsonSchema w)]
   jsonSchema (Sum _ (a ::: as)) = JObject [("oneOf", JArray (armSchema a :: armSchemas as))]
   jsonSchema (EnumCodes _ hs)       = JObject [("type", JString "string"), ("enum", JArray (map (JString . keyText . snd) (forget hs)))]
 >>>>>>> f0a6cc728029dc7e90bb1322afdd0f2deab577b3:compiler/lower/src/Grizzle/Emit/Http.idr
+=======
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/lower/src/Grizzle/Emit/Http.idr
 
   ||| A closed object schema: every member required, no other member.
   export

@@ -1050,6 +1050,28 @@ export
 columns : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> NonEmpty (Column s r)
 columns s r = columnsFrom r (relEntry s r).inhabited
 
+||| A relation proved to hold no row: one of its columns is of a type no value inhabits (an enumeration of no label),
+||| so no row of it can be written, and every check whose violation needs a row of it holds by construction.
+public export
+data ProvedEmpty : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
+  ByColumnOfNoValue : (c : Column s r) -> (0 none : NoValue (rosterOf (envOf s)) (columnType s c)) -> ProvedEmpty s r
+
+||| Whether a relation is proved empty: its first column of a type no value inhabits, read off the roster alone.
+export
+provedEmpty : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Lookup (ProvedEmpty s r)
+provedEmpty s r = firstOf (neToList (columns s r))
+  where
+    firstOf : List (Column s r) -> Lookup (ProvedEmpty s r)
+    firstOf [] = Missing
+    firstOf (c :: cs) = case noValue (rosterOf (envOf s)) (columnType s c) of
+      Found none => Found (ByColumnOfNoValue c none)
+      Missing => firstOf cs
+
+||| Every relation proved empty, by name: the relations no write changes and no check over them probes.
+export
+emptyRelations : (s : CheckedSchema) -> List QualName
+emptyRelations s = concatMap (\r => case provedEmpty s r of { Found _ => [declName (envOf s) r]; Missing => [] }) (declarations (envOf s) KRelation)
+
 ||| A relation's declared digest fields, each tied to the field it digests: a computed column that is `sha256` of one
 ||| stored field, that field found in the heading by its name (Logical.Rel's DigestOf; a RelRef carries them).
 export
@@ -2846,7 +2868,7 @@ sumCycles sums = concatMap cycleOf sums
       Missing => []
 
 -- A sum's tags: the enumeration a sum names, its layer and its values in order.
-tagsEnumOf : TypeNames r -> Name -> Lookup (QualName, NonEmpty Name, OrderState)
+tagsEnumOf : TypeNames r -> Name -> Lookup (QualName, List Name, OrderState)
 tagsEnumOf sc n = case lookupKind DeclEnumeration n.text sc.declared of
   Found d => case indexList d.dSlot sc.enumerations of
     Found e => Found (case e.lDesc.values of
@@ -2867,7 +2889,7 @@ sumEntryOf sc res x =
     Found (tq, labels, _) => decided ts tq labels
     Missing => ice (Missed (LookupDecl (MkDeclPath DeclEnumeration (MkQualName x.lLayer x.lDesc.tags.text))))))
   where
-    decided : Slot r KEnum -> QualName -> NonEmpty Name -> Outcome (SumFact r)
+    decided : Slot r KEnum -> QualName -> List Name -> Outcome (SumFact r)
     decided ts tq labels =
       let q = MkQualName x.lLayer x.lDesc.name.text
           arms = indexed (neToList x.lDesc.arms)
@@ -2892,18 +2914,21 @@ sumEntryOf sc res x =
               Missing => ice (Unadmitted (AdmittedName (SubjectNode (armAt j))))
           arm = \(j, a) => andThen (outcomes (map (field j) (indexed a.attributes))) (\fs => mapOutcome (MkSumArmFact a.tag fs) (armCheck j a fs))
           strange = concatMap (\(j, a) =>
-                      if any (\l => l.text == a.tag.text) (neToList labels) then []
+                      if any (\l => l.text == a.tag.text) labels then []
                         else [refuseAt (armAt j ++ [AtKey "tag"]) (SumArmNotATag q tq a.tag)]) arms
           armless = concatMap (\l =>
                       if any (\(_, a) => a.tag.text == l.text) arms then []
-                        else [refuseAt (x.lPath ++ [AtKey "tags"]) (SumTagWithoutArm q tq l)]) (neToList labels)
+                        else [refuseAt (x.lPath ++ [AtKey "tags"]) (SumTagWithoutArm q tq l)]) labels
           -- Each value's arm, in the enumeration's order: one per value once the refusals above are clear.
           ofLabel = \l => case findFirst (\(_, a) => a.tag.text == l.text) arms of
             Found ja => arm ja
             Missing => ice (Missed (LookupMember MArm (SubjectDecl (MkDeclPath DeclSum q))))
-          MkNonEmpty l0 ls = labels
-      in closeWith (refusing (strange ++ armless ++ repeated ++ named))
-           (andThen (ofLabel l0) (\h => mapOutcome (\t => MkSumFact ts (MkNonEmpty h t)) (outcomes (map ofLabel ls))))
+      in case labels of
+           -- an uninhabited tags enumeration: no arm's tag is a value of it, the first arm's refusal leading
+           [] => let MkNonEmpty a0 _ = x.lDesc.arms in
+                 Refused (MkNonEmpty (refuseAt (armAt 0 ++ [AtKey "tag"]) (SumArmNotATag q tq a0.tag)) (drop 1 strange ++ repeated ++ named))
+           (l0 :: ls) => closeWith (refusing (strange ++ armless ++ repeated ++ named))
+             (andThen (ofLabel l0) (\h => mapOutcome (\t => MkSumFact ts (MkNonEmpty h t)) (outcomes (map ofLabel ls))))
 
 -- A claims declaration decided: each field's type at its node, its names the checked UserNames the name rules admitted
 -- (refused there, so here a name that is none is an internal error), and its origin. Its fields are a set the reader
@@ -2996,11 +3021,16 @@ claimsEntryOf tn (MkLayered layer p d) =
 -- The typer's resolver at check time, over the descriptions' types: every name it resolves is one the header declared.
 checkResolver : TypeNames r -> List (Layered LockGroupDesc) -> List (Layered SumTypeDesc) -> List (Layered FnDesc) -> List (Layered RelationDesc)
              -> (TypeResolver r)
-checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function constant (declaredNameIn tn.declared) tn.spell layout
+checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function constant (declaredNameIn tn.declared) tn.spell layout ranged
   where
+    -- a refinement's range, where the roster ranges it over a base
+    ranged : Slot r KRefinement -> Lookup (RangeTy r)
+    ranged d = case tn.refinementRange d of
+      RangesOver b => tn.refinedRange d b
+      NotRangeable => Missing
     -- Each sum's cell layout: its tags enumeration and every arm in that enumeration's order, each its handle and its
     -- fields at their base types (a refinement's base), as the arm's composite stores them; and each enumeration's
-    -- declared handles.
+    -- declared handles (none of an uninhabited one, which has no image).
     layout : SumLayout r
     layout = MkSumLayout (length sums) shapeOf handlesOf
       where
@@ -3037,7 +3067,7 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
           let q = tn.spell.slotName sl in
           case findFirst (\x => andB (x.lLayer == q.schema) (x.lDesc.name.text == q.name)) sums of
             Found x => case (lookupKind DeclEnumeration x.lDesc.tags.text tn.declared, tagsEnumOf tn x.lDesc.tags) of
-              (Found d, Found (_, MkNonEmpty l ls, _)) => case (enumSlot d.dSlot, armOf (neToList x.lDesc.arms) l, armsOf (neToList x.lDesc.arms) ls) of
+              (Found d, Found (_, l :: ls, _)) => case (enumSlot d.dSlot, armOf (neToList x.lDesc.arms) l, armsOf (neToList x.lDesc.arms) ls) of
                 (Found ts, Found a, Found as) => Found (MkSumShape ts (MkNonEmpty a as))
                 _ => Missing
               _ => Missing
@@ -3046,9 +3076,10 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
         handlesOf sl =
           let q = tn.spell.slotName sl in
           case findFirst (\x => andB (x.lLayer == q.schema) (x.lDesc.name.text == q.name)) tn.enumerations of
-            Found x => Found (case x.lDesc.values of
-              ValuesOrdered vs => vs
-              ValuesUnordered vs => vs)
+            Found x => case x.lDesc.values of
+              ValuesOrdered (v :: vs) => Found (MkNonEmpty v vs)
+              ValuesUnordered (v :: vs) => Found (MkNonEmpty v vs)
+              _ => Missing
             Missing => Missing
     -- a refinement an erasable group names its identity reads at no base (Typing's Widening)
     widening : Name -> SchemaName -> Widening
@@ -3617,7 +3648,7 @@ mutual
     andThen (atomHeadings 0 (rule.atoms)) (\atoms =>
       let n = length atoms
           ctx = reverse (map snd atoms)
-          env = MkTermEnv (InProgram ReadsNoClaim) cx.resolver (schemaText rel.schema) (RegionAtoms n 0 atoms NoAtoms) Missing Missing Missing scalars (mapFromList rows) rp [] in
+          env = MkTermEnv (InProgram ReadsNoClaim) cx.resolver (schemaText rel.schema) (RegionAtoms n 0 atoms NoAtoms) Missing Missing Missing scalars (mapFromList rows) rp [] [] in
       outcomes (map (\(j, MkProjected nm hd) => mapOutcome (\x => (nm, x)) (headTy (under env [AtKey "projection", AtIndex j, AtKey "head"]) ctx hd)) (indexed (neToList rule.projection))))
     where
       builtinAtom : BuiltinDesc -> (QualName, Heading h.roster)
@@ -4861,11 +4892,16 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
 -- The other tables
 --------------------------------------------------------------------------------
 
--- An enumeration's meta (its order and its label count less one) and its labels in their declared order.
-enumMetaOf : EnumerationDesc -> (EnumMeta, NonEmpty Name)
+-- An enumeration's meta (its order and its label count) and its labels in their declared order, as many as the meta counts.
+enumMetaOf : EnumerationDesc -> (m : EnumMeta ** Vect m.labelCount Name)
 enumMetaOf e = case e.values of
-  ValuesOrdered xs => (MkEnumMeta Ordered (length xs.neTail), xs)
-  ValuesUnordered xs => (MkEnumMeta Unordered (length xs.neTail), xs)
+  ValuesOrdered xs => (MkEnumMeta Ordered (length xs) ** fromList xs)
+  ValuesUnordered xs => (MkEnumMeta Unordered (length xs) ** fromList xs)
+
+-- Each enumeration's labels, indexed by its own meta.
+labelsOf : (ps : Vect n (m : EnumMeta ** Vect m.labelCount Name)) -> PerVect (\m => Vect m.labelCount Name) (map DPair.fst ps)
+labelsOf [] = PNil
+labelsOf ((_ ** v) :: ps) = PCons v (labelsOf ps)
 
 -- A refinement's range as its description states it (pass 0, syntactic): over the base PostgreSQL ranges, or none.
 refinementRangeOf : RefinementDesc -> RefinementRange
@@ -5374,10 +5410,11 @@ checkSchema pg input =
   in case top of
     Missing => closeWith (refusing first) (ice (Unadmitted (AdmittedName WholeInstallation)))
     Found bound =>
-     andThen (vectOfLength counts.nEnumerations (map fst enumParts)) (\metas =>
+     andThen (vectOfLength counts.nEnumerations enumParts) (\parts =>
      andThen (vectOfLength counts.nSums armCounts) (\arms =>
      andThen (vectOfLength counts.nRefinements (map (\x => refinementRangeOf x.lDesc) lRefs)) (\ranges =>
      andThen (vectOfLength counts.nRefinements (map (\x => refinementEqLeakproofOf refs x.lDesc) lRefs)) (\eqs =>
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Catalogue.idr
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
      let sc0 = typeNamesFor (MkRoster counts metas arms ranges eqs) names ds refs lEnums pg
@@ -5387,6 +5424,9 @@ checkSchema pg input =
 =======
      let sc0 = typeNamesFor (MkRoster counts metas arms ranges eqs) names ds refs (map (.lDesc) lSums) lEnums pg
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
+=======
+     let sc0 = typeNamesFor (MkRoster counts (map DPair.fst parts) arms ranges eqs) names ds refs (map (.lDesc) lSums) lEnums pg
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/ir/src/Grizzle/Check/Catalogue.idr
          refinementEntries = map (refinementOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lRefs
          sums = map (sumEntryOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lSums
          claims = map (claimsEntryOf sc0) lClaims
@@ -5400,11 +5440,11 @@ checkSchema pg input =
      andThen (vectOfLength counts.nSums ss) (\sf =>
      andThen (outcomes claims) (\cls =>
      andThen (outcomes fnSigs) (\fs =>
-     andThen (perOf (\m => m.labelsLess) metas (map (\p => neMap (.text) (snd p)) enumParts)) (\labels =>
      andThen (perOf (\k => k) arms (map (\f => sumArmsOf (neMap (\a => (a.tag, a.fields)) f.arms)) ss)) (\sumv =>
      andThen (vectOfLength counts.nFunctions fs) (\fv =>
      andThen (vectOfLength counts.nClaims cls) (\cv =>
      let (sigs ** checks) = splitRefinements rv
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Catalogue.idr
          MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts metas arms ranges eqs) names bound labels sigs fv cv sumv) (map (.facts) rv) checks sf
 <<<<<<< ecb6678cde7ac73e2db0a83dc2876d5d94fbcc15
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
@@ -5412,6 +5452,9 @@ checkSchema pg input =
          groups = map (lockGroupOf sc) lGroups
          constraints = checkConstraints (keyLimits pg) (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons)) (declaredNameIn ds) layers refs lCons
 =======
+=======
+         MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts (map DPair.fst parts) arms ranges eqs) names bound (labelsOf parts) sigs fv cv sumv) (map (.facts) rv) checks sf
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/ir/src/Grizzle/Check/Catalogue.idr
          sc = typeNamesFor h.roster h.names ds refs (map (.lDesc) lSums) lEnums pg
          groups = map (lockGroupOf sc) lGroups
          constraints = checkConstraints (keyLimits pg) (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons)) (declaredNameIn ds) layers (MkKeyTypes refs (map (.lDesc) lSums)) lCons
@@ -5473,11 +5516,15 @@ checkSchema pg input =
               andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex refs) (\s =>
 =======
               andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex (MkKeyTypes refs (map (.lDesc) lSums))) (\s =>
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Catalogue.idr
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
 =======
               andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex (MkKeyTypes refs (map (.lDesc) lSums))) (\s =>
 >>>>>>> 5f74a32555b0a9f653d47f8fe38a8e4405a66395
                 mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns lPrincipals policies))))))))))))))))))))))))))))
+=======
+                mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns lPrincipals policies)))))))))))))))))))))))))))
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/ir/src/Grizzle/Check/Catalogue.idr
   where
     mapV : Verdict a -> Verdict ()
     mapV (Accepted _) = Accepted ()

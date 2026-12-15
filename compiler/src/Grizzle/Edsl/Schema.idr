@@ -102,6 +102,7 @@ enumerationOf st vs =
 <<<<<<< 1ee6c7d4ab3ad0341b433a7808104bc2b69cc3ba:compiler/src/Grizzle/Edsl/Schema.idr
       s = name q
       values = gatherAll (nameOf at BearsEnumeratedValue) vs
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/src/Grizzle/Edsl/Schema.idr
 =======
 =======
 >>>>>>> 80974e9f6c25ef7bfde492b5e5e32d3c6f16d2ed:compiler/edsl/src/Grizzle/Edsl/Schema.idr
@@ -110,6 +111,8 @@ enumerationOf st vs =
                  [] => refuseAt at (NothingGiven (EnumeratedValues q))
                  (v :: rest) => gatherNE (nameOf at BearsEnumeratedValue) (MkNonEmpty v rest)
 >>>>>>> 825496a3f9e6726ccd969655f6c5d63584621c80:compiler/edsl/src/Grizzle/Edsl/Schema.idr
+=======
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/edsl/src/Grizzle/Edsl/Schema.idr
       ordered = \ns => case st of
                          Ordered => ValuesOrdered ns
                          Unordered => ValuesUnordered ns in

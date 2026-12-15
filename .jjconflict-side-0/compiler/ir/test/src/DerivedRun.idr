@@ -67,7 +67,7 @@ shapeTag = MkName "ShapeTag" Refl
 -- `tags`.
 describeTagged : NonEmpty Name -> SumTypeDesc -> SemanticDesc
 describeTagged tags s =
-  oneLayer (MkSchema layer noNames [] [MkEnumeration shapeTag (ValuesOrdered tags)] [s] [baseRel] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
+  oneLayer (MkSchema layer noNames [] [MkEnumeration shapeTag (ValuesOrdered (neToList tags))] [s] [baseRel] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
 
 -- A schema of the base relation and a sum type, its tags enumeration's values its arms' tags.
 describeSum : SumTypeDesc -> SemanticDesc

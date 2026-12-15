@@ -38,6 +38,7 @@ desc =
     ++ "],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Metis\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ relation "Item" [("id", int8), ("sku", boundedText), ("title", unboundedText)] "id" ++ ","
     ++ relation "Tag" [("item", int8), ("tid", int8)] "tid"
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73:compiler/test/analysis/src/IndexTest.idr
 <<<<<<< 49a0d51f6d32621556b9c98d61c500f0484e301a:compiler/test/analysis/src/IndexTest.idr
 <<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4:compiler/test/analysis/src/IndexTest.idr
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1:compiler/test/analysis/src/IndexTest.idr
@@ -59,6 +60,9 @@ desc =
 =======
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
 >>>>>>> 8938cedc8e5291555071084add3a0e144a9970b3:compiler/analysis/test/src/IndexTest.idr
+=======
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b:compiler/analysis/test/src/IndexTest.idr
   where
     int8 : String
     int8 = "{\"kind\":\"int8\"}"

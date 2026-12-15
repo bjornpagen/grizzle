@@ -67,6 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
+<<<<<<< a2b13ec1e44d39d68606b950b25e1fccd7526c73
 <<<<<<< 49a0d51f6d32621556b9c98d61c500f0484e301a
 <<<<<<< c83d9c0a332eb70feda55b16b6fbcf495975e1a4
 <<<<<<< 54e92009e35794fd20c088d53537146b011776c1
@@ -88,6 +89,9 @@ export const descVersion = 44
 =======
 export const descVersion = 44
 >>>>>>> 8938cedc8e5291555071084add3a0e144a9970b3
+=======
+export const descVersion = 44
+>>>>>>> aeb74b250566cacf1509da245658c34e6fdacc8b
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
