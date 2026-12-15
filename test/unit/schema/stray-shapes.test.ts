@@ -31,7 +31,12 @@ const cases = [
 	"import keyed by an omitted attribute",
 	"a bound query given a host literal",
 	"an attribute given a type's constructor uncalled",
-	"a relation parameter's attribute given a type's constructor uncalled"
+	"a relation parameter's attribute given a type's constructor uncalled",
+	"a parameter given a relation",
+	"a take given no count",
+	"a page given no form",
+	"an order given an attribute",
+	"a nested relation given no cardinality"
 ] as const
 type Case = (typeof cases)[number]
 
@@ -67,6 +72,14 @@ const says: Readonly<Record<Case, readonly [string, string]>> = {
 	"a relation parameter's attribute given a type's constructor uncalled": [
 		"GZ0102",
 		"attribute at of a relation parameter is a function, no type"
+	],
+	"a parameter given a relation": ["GZ0102", "parameter rows is an object, no parameter's type"],
+	"a take given no count": ["GZ0102", "a take's count is undefined, no count"],
+	"a page given no form": ["GZ0102", "a page's form is undefined, no form"],
+	"an order given an attribute": ["GZ0102", "an order's terms are an object, no order"],
+	"a nested relation given no cardinality": [
+		"GZ0102",
+		"a nested relation's cardinality is undefined, no cardinality"
 	]
 }
 
@@ -202,17 +215,76 @@ const uncalledExports = (c: Case): Readonly<Record<string, unknown>> => {
 	return { Base, p }
 }
 
+/**
+ * A query's stage given what is none of its arguments, as a codemod or plain JavaScript writes it (once each a
+ * TypeError inside describe, GZ0920 "spec.type is not a function", "reading 'param'", "reading 'pageForm'",
+ * "reading 'cardinality'", or a description of no order, GZ0001).
+ */
+const stageExports = (c: Case): Readonly<Record<string, unknown>> => {
+	const q = () =>
+		g.query("q", Base).rule((r) => {
+			const { t } = r.vars({ t: T })
+			return r.atom(T, { a: t.a, b: t.b }).project({ a: t.a, b: t.b })
+		})
+	const read =
+		c === "a parameter given a relation"
+			? untyped(
+					(rows: never) =>
+						g
+							.query("p", Base)
+							.params({ rows })
+							.rule((r) => {
+								const { t } = r.vars({ t: T })
+								return r.atom(T, { a: t.a, b: t.b }).project({ a: t.a })
+							}),
+					T
+				)
+			: c === "a take given no count"
+				? untyped(
+						(count: never) =>
+							q()
+								.orderBy((h) => [g.asc(h.a)])
+								.take(count),
+						undefined
+					)
+				: c === "a page given no form"
+					? untyped((form: never) => q().page((h) => [g.asc(h.a)], form), undefined)
+					: c === "an order given an attribute"
+						? q().orderBy((h) => untyped((terms: never) => terms, [h.a]))
+						: untyped(
+								(cardinality: never) =>
+									q().nest(
+										{
+											kids: (child) =>
+												child.rule((r) => {
+													const { t } = r.vars({ t: T })
+													return r.atom(T, { a: t.a, b: t.b }).project({ b: t.b })
+												})
+										},
+										cardinality
+									),
+								undefined
+							)
+	return { Base, q: read }
+}
+
 const exportsOf = (c: Case): Readonly<Record<string, unknown>> =>
-	c === "an attribute given a type's constructor uncalled" ||
-	c === "a relation parameter's attribute given a type's constructor uncalled"
-		? uncalledExports(c)
-		: c === "a bound query given a host literal"
-			? bindExports()
-			: c === "union arms of two headings"
-				? armsExports()
-				: c === "import of an omitted attribute" || c === "import keyed by an omitted attribute"
-					? importExports(c)
-					: paramExports(c)
+	c === "a parameter given a relation" ||
+	c === "a take given no count" ||
+	c === "a page given no form" ||
+	c === "an order given an attribute" ||
+	c === "a nested relation given no cardinality"
+		? stageExports(c)
+		: c === "an attribute given a type's constructor uncalled" ||
+			  c === "a relation parameter's attribute given a type's constructor uncalled"
+			? uncalledExports(c)
+			: c === "a bound query given a host literal"
+				? bindExports()
+				: c === "union arms of two headings"
+					? armsExports()
+					: c === "import of an omitted attribute" || c === "import keyed by an omitted attribute"
+						? importExports(c)
+						: paramExports(c)
 
 export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 	finite((source) => source.draw(element(cases))),
@@ -239,7 +311,7 @@ export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 			kind: "specification",
 			name: "program.ts relationGiven, query.ts rulesOf and schema.ts attributesNamed's JSDoc"
 		},
-		box: "tuplesOf and keysOf of undefined, a query, a cell and a request relation; two arms of differing headings; an import naming an omitted column in its attributes and in its key; a bound query given a bigint; a relation's and a relation parameter's attribute given g.transactionTime uncalled",
+		box: "tuplesOf and keysOf of undefined, a query, a cell and a request relation; two arms of differing headings; an import naming an omitted column in its attributes and in its key; a bound query given a bigint; a relation's and a relation parameter's attribute given g.transactionTime uncalled; a parameter given a relation, a take given no count, a page given no form, an order given an attribute, a nested relation given no cardinality",
 		kept: [],
 		kills: [
 			{

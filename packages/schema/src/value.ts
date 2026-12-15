@@ -243,16 +243,18 @@ export const givenTerm = <V extends string>(
 			)
 
 /** What a caller gave, as a refusal names it. */
-const givenKind = (value: unknown): string =>
+export const givenKind = (value: unknown): string =>
 	value === null
 		? "null"
-		: typeof value === "number"
-			? "a JavaScript number"
-			: typeof value === "object"
-				? typeof Reflect.get(value, "type") === "function"
-					? "a type"
-					: "an object"
-				: `a ${typeof value}`
+		: value === undefined
+			? "undefined"
+			: typeof value === "number"
+				? "a JavaScript number"
+				: typeof value === "object"
+					? typeof Reflect.get(value, "type") === "function"
+						? "a type"
+						: "an object"
+					: `a ${typeof value}`
 
 /** A term read as reading `V`: its variables are what it read where it was built. */
 const readingAsTerm = <V extends string>(e: Expr<Ty, string>): Expr<Ty, V> =>
