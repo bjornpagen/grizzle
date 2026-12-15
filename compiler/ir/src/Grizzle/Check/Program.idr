@@ -1563,23 +1563,31 @@ aggregatingQuery env n = case queryIn env n of
 
 ||| What a rule's terms name by `leaf` and its sources by `source`, wherever it reads one: an atom's source, a test's at
 ||| any depth, and every term (the bound queries' arguments included).
-ruleTerms : {0 a : Type} -> (ExprDesc -> List a) -> (SourceDesc -> List a) -> RuleDesc -> List a
-ruleTerms leaf source (MkRule atoms sel proj) =
-  concatMap atom atoms ++ concatMap (leafReads term) sel ++ concatMap projected (neToList proj)
+ruleTermsAt : {0 a : Type} -> (JsonPath -> ExprDesc -> List a) -> (JsonPath -> SourceDesc -> List a) -> RuleDesc -> List a
+ruleTermsAt leaf source (MkRule atoms sel proj) =
+  concat (zipWith atom [0 .. length atoms] atoms) ++ concat (zipWith (\k, e => leafReadsAt term [AtKey "selection", AtIndex k] e) [0 .. length sel] sel)
+    ++ concat (zipWith projected [0 .. length (neToList proj)] (neToList proj))
   where
-    term : ExprDesc -> List a
-    term e@(ExprSemijoin s _) = leaf e ++ source s
-    term e@(ExprAntijoin s _) = leaf e ++ source s
-    term e = leaf e
-    sourced : SourceDesc -> List a
-    sourced s@(SourceQuery _ bs _) = source s ++ argumentLeaves term bs
-    sourced s = source s
-    atom : AtomDesc -> List a
-    atom (MkAtom s bs) = sourced s ++ concatMap (\(MkBinding _ v) => leafReads term v) bs
-    projected : ProjectedDesc -> List a
-    projected (MkProjected _ (HeadTerm v)) = leafReads term v
-    projected (MkProjected _ (HeadAggregate _ v)) = leafReads term v
-    projected (MkProjected _ HeadCount) = []
+    term : JsonPath -> ExprDesc -> List a
+    term p e@(ExprSemijoin s _) = leaf p e ++ source (p ++ [AtKey "source"]) s
+    term p e@(ExprAntijoin s _) = leaf p e ++ source (p ++ [AtKey "source"]) s
+    term p e = leaf p e
+    sourced : JsonPath -> SourceDesc -> List a
+    sourced p s@(SourceQuery _ bs _) = source p s ++ argumentLeavesAt term (p ++ [AtKey "bind"]) 0 bs
+    sourced p s = source p s
+    atom : Nat -> AtomDesc -> List a
+    atom i (MkAtom s bs) =
+      let at = [AtKey "atoms", AtIndex i] in
+      sourced (at ++ [AtKey "source"]) s ++ concat (zipWith (\j, (MkBinding _ v) => leafReadsAt term (at ++ [AtKey "bindings", AtIndex j, AtKey "value"]) v) [0 .. length bs] bs)
+    projected : Nat -> ProjectedDesc -> List a
+    projected i (MkProjected _ (HeadTerm v)) = leafReadsAt term [AtKey "projection", AtIndex i, AtKey "head", AtKey "value"] v
+    projected i (MkProjected _ (HeadAggregate _ v)) = leafReadsAt term [AtKey "projection", AtIndex i, AtKey "head", AtKey "arg"] v
+    projected _ (MkProjected _ HeadCount) = []
+
+||| What a rule's terms name by `leaf` and its sources by `source`, wherever it reads one: an atom's source, a test's at
+||| any depth, and every term (the bound queries' arguments included).
+ruleTerms : {0 a : Type} -> (ExprDesc -> List a) -> (SourceDesc -> List a) -> RuleDesc -> List a
+ruleTerms leaf source = ruleTermsAt (\_ => leaf) (\_ => source)
 
 ||| A let a source reads: no query's rule states one (a let is an update program's, or binds the rows a reader states).
 letOf : SourceDesc -> List Name
@@ -1588,11 +1596,19 @@ letOf _ = []
 
 ||| The values a bound query's relation arguments state, other than a relation parameter's or a let's own rows: its
 ||| query, the parameter each binds, and the value.
+statedOfAt : JsonPath -> SourceDesc -> List (JsonPath, Name, Name, RelationExprDesc)
+statedOfAt p (SourceQuery q _ rs) =
+  concat (zipWith (\i, (MkRowsArgument n v) => case rowsOwn v of
+                      Found _ => []
+                      Missing => [(p ++ [AtKey "rows", AtIndex i, AtKey "value"], q, n, v)]) [0 .. length rs] rs)
+statedOfAt _ _ = []
+
 statedOf : SourceDesc -> List (Name, Name, RelationExprDesc)
-statedOf (SourceQuery q _ rs) = concatMap (\(MkRowsArgument n v) => case rowsOwn v of
-                                             Found _ => []
-                                             Missing => [(q, n, v)]) rs
-statedOf _ = []
+statedOf s = map (\(_, q, n, v) => (q, n, v)) (statedOfAt [] s)
+
+-- Each value a rule states with its own node: `ruleAt` the rule's node, the rest the walk that found the value.
+statedIn : JsonPath -> RuleDesc -> List (JsonPath, Name, Name, RelationExprDesc)
+statedIn ruleAt r = map (\(p, q, n, v) => (ruleAt ++ p, q, n, v)) (ruleTermsAt (\_, _ => []) statedOfAt r)
 
 ||| The scalar parameters a stated value's rules read.
 valueParams : RelationExprDesc -> List Name
@@ -1603,12 +1619,12 @@ valueParams (RelRules (MkNonEmpty a as)) = concatMap (ruleTerms param (const [])
     param _ = []
 valueParams _ = []
 
-||| A value a reader's rule states, the let that binds it: its name (letName), the node of the arm stating it, the query
-||| and parameter it binds, and the value.
+||| A value a rule states, the let that binds it: its name (letName), the value's own node in the description (its
+||| declaration's rule, then the walk that found it: statedIn), the query and parameter it binds, and the value.
 record StatedRows where
   constructor MkStatedRows
   name : String
-  armAt : List JsonSegment
+  valueNode : JsonPath
   query : Name
   param : Name
   value : RelationExprDesc
@@ -1623,13 +1639,13 @@ distinctStated _ [] = []
 distinctStated seen (l :: ls) = if elem l.name seen then distinctStated seen ls else l :: distinctStated (l.name :: seen) ls
 
 ||| The values a reader's arms state (their atoms' and tests' relation arguments, at any depth), each a let around them
-||| at the node of the arm stating it, each once, none `bound` already names: a bound query's relation parameter bound
-||| to a value reads the let named by the value's text (calleeChecked).
-statedLets : (bound : List String) -> NonEmpty (Nat, RuleDesc) -> List StatedRows
-statedLets bound arms = distinctStated bound (concatMap lets (neToList arms))
+||| at the value's own node (statedIn below the arms at `armsAt`), each once, none `bound` already names: a bound query's
+||| relation parameter bound to a value reads the let named by the value's text (calleeChecked).
+statedLets : (armsAt : JsonPath) -> (bound : List String) -> NonEmpty (Nat, RuleDesc) -> List StatedRows
+statedLets armsAt bound arms = distinctStated bound (concatMap lets (neToList arms))
   where
     lets : (Nat, RuleDesc) -> List StatedRows
-    lets (j, r) = map (\(q, n, v) => MkStatedRows (letName v) [AtIndex j] q n v) (ruleTerms (const []) statedOf r)
+    lets (j, r) = map (\(p, q, n, v) => MkStatedRows (letName v) p q n v) (statedIn (armsAt ++ [AtIndex j]) r)
 
 ||| The values the queries a reader's arms place state (their arms' atoms' and tests' relation arguments, through every
 ||| query placed in turn), each a let around the reader at the node of the arm reading the query, each once, none
@@ -1644,8 +1660,9 @@ calleeStated env bound arms = distinctStated bound (concatMap (\(j, r) => ruleSt
       if isAggregating (neToList proj) then []
       else concatMap (\b => if aggregatingQuery env b.query then [] else case queryIn env b.query of
                Found callee => case callee.desc.body of
-                 RelRules cs => concatMap (\c => map (\(q, n, v) => MkStatedRows (letName v) [AtIndex j] q n v) (ruleTerms (const []) statedOf c)
-                                                   ++ ruleStated f j c) (neToList cs)
+                 RelRules cs => concatMap (\(k, c) => map (\(p, q, n, v) => MkStatedRows (letName v) p q n v)
+                                                         (statedIn (callee.at ++ [AtKey "body", AtKey "arms", AtIndex k]) c)
+                                                   ++ ruleStated f j c) (indexed (neToList cs))
                  _ => []
                Missing => []) (boundAtoms atoms)
 
@@ -2370,11 +2387,11 @@ letBound : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (en
         -> ((Env s) -> (renv' : List (Heading (rosterOf (envOf s)))) -> Outcome (RelOut renv' cenv))
         -> Outcome (RelOut renv cenv)
 letBound env renv cenv [] body = body env renv
-letBound env renv cenv (MkStatedRows name armAt q p v :: rest) body =
-  let at = { term.atoms := NoAtoms } (under env armAt) in
+letBound env renv cenv (MkStatedRows name valueNode q p v :: rest) body =
+  let at = { term.atoms := NoAtoms, term.at := valueNode } env in
   case v of
     RelRules arms =>
-      andThen (unionOf at renv cenv (Inferred (MkQualName (MkSchemaName (envLayer env)) (nameText p))) (numberedArms arms))
+      andThen (unionOf (under at [AtKey "arms"]) renv cenv (Inferred (MkQualName (MkSchemaName (envLayer env)) (nameText p))) (numberedArms arms))
         (\(MkRelOut h bound) =>
           mapOutcome (\(MkRelOut h' inner) => MkRelOut h' (mkLet bound inner))
             (letBound ({ envLets $= ((name, 0, h) ::) } (shiftLet env)) (h :: renv) cenv rest body))
@@ -2390,7 +2407,7 @@ buildArms env renv cenv target arms = case envSite env of
   _ => case filter (\(_, r) => not (null (ruleTerms (const []) letOf r))) (indexed (neToList arms)) of
     (j, _) :: _ => notYet (under env [AtIndex j]) LetRead
     [] => let numbered = numberedArms arms in
-          letBound env renv cenv (statedLets [] numbered) (\env', renv' =>
+          letBound env renv cenv (statedLets env.term.at [] numbered) (\env', renv' =>
             letBound env' renv' cenv (calleeStated env' (map (\(n, _, _) => n) env'.envLets) numbered)
               (\env'', renv'' => unionOf env'' renv'' cenv target numbered))
 

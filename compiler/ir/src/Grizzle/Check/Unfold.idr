@@ -19,6 +19,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Spec
 import Grizzle.Json
+import Grizzle.Types
 import Grizzle.Refusal
 
 %default total
@@ -238,68 +239,88 @@ mutual
 
 
 mutual
-  ||| What a term's leaves name, by `leaf` (a node's own answer, then its subterms'): every node visited once.
+  ||| What a term's leaves name, by `leaf` given each node's path below `p` (a node's own answer, then its subterms'):
+  ||| every node visited once, its path the members this walk steps through (the description's own), so no caller
+  ||| composes a term's path by hand.
   export
-  leafReads : {0 a : Type} -> (ExprDesc -> List a) -> ExprDesc -> List a
-  leafReads f e = f e ++ leafChildren f e
+  leafReadsAt : {0 a : Type} -> (JsonPath -> ExprDesc -> List a) -> JsonPath -> ExprDesc -> List a
+  leafReadsAt f p e = f p e ++ leafChildrenAt f p e
 
-  leafChildren : {0 a : Type} -> (ExprDesc -> List a) -> ExprDesc -> List a
-  leafChildren f (ExprCompute _ args) = leafReadsAll f args
-  leafChildren f (ExprCompare _ x y) = leafReads f x ++ leafReads f y
-  leafChildren f (ExprAnd (MkNonEmpty x xs)) = leafReads f x ++ leafReadsAll f xs
-  leafChildren f (ExprOr (MkNonEmpty x xs)) = leafReads f x ++ leafReadsAll f xs
-  leafChildren f (ExprNot x) = leafReads f x
-  leafChildren f (ExprCond p t u) = leafReads f p ++ leafReads f t ++ leafReads f u
-  leafChildren f (ExprBetween x lo hi) = leafReads f x ++ leafReads f lo ++ leafReads f hi
-  leafChildren f (ExprIn x _) = leafReads f x
-  leafChildren f (ExprCast _ x) = leafReads f x
-  leafChildren f (ExprSumTag x) = leafReads f x
-  leafChildren f (ExprSumAttribute x _ _) = leafReads f x
-  leafChildren f (ExprConstantAt _ _ (MkNonEmpty x xs)) = leafReads f x ++ leafReadsAll f xs
-  leafChildren f (ExprConstantHas _ (MkNonEmpty x xs)) = leafReads f x ++ leafReadsAll f xs
-  leafChildren f (ExprSemijoin s bs) = sourceLeaves f s ++ bindingLeaves f bs
-  leafChildren f (ExprAntijoin s bs) = sourceLeaves f s ++ bindingLeaves f bs
-  leafChildren f (ExprCall _ args) = argumentLeaves f args
-  leafChildren f (ExprSumMake _ _ args) = argumentLeaves f args
-  leafChildren f (ExprCases x (MkNonEmpty (MkCaseArm _ v) as)) = leafReads f x ++ leafReads f v ++ armLeaves f as
-  leafChildren _ _ = []
+  leafChildrenAt : {0 a : Type} -> (JsonPath -> ExprDesc -> List a) -> JsonPath -> ExprDesc -> List a
+  leafChildrenAt f p (ExprCompute _ args) = leafReadsAllAt f (p ++ [AtKey "args"]) 0 args
+  leafChildrenAt f p (ExprCompare _ x y) = leafReadsAt f (p ++ [AtKey "left"]) x ++ leafReadsAt f (p ++ [AtKey "right"]) y
+  leafChildrenAt f p (ExprAnd (MkNonEmpty x xs)) = leafReadsAt f (p ++ [AtKey "args", AtIndex 0]) x ++ leafReadsAllAt f (p ++ [AtKey "args"]) 1 xs
+  leafChildrenAt f p (ExprOr (MkNonEmpty x xs)) = leafReadsAt f (p ++ [AtKey "args", AtIndex 0]) x ++ leafReadsAllAt f (p ++ [AtKey "args"]) 1 xs
+  leafChildrenAt f p (ExprNot x) = leafReadsAt f (p ++ [AtKey "arg"]) x
+  leafChildrenAt f p (ExprCond c t u) =
+    leafReadsAt f (p ++ [AtKey "pred"]) c ++ leafReadsAt f (p ++ [AtKey "whenTrue"]) t ++ leafReadsAt f (p ++ [AtKey "whenFalse"]) u
+  leafChildrenAt f p (ExprBetween x lo hi) =
+    leafReadsAt f (p ++ [AtKey "arg"]) x ++ leafReadsAt f (p ++ [AtKey "low"]) lo ++ leafReadsAt f (p ++ [AtKey "high"]) hi
+  leafChildrenAt f p (ExprIn x _) = leafReadsAt f (p ++ [AtKey "arg"]) x
+  leafChildrenAt f p (ExprCast _ x) = leafReadsAt f (p ++ [AtKey "arg"]) x
+  leafChildrenAt f p (ExprSumTag x) = leafReadsAt f (p ++ [AtKey "arg"]) x
+  leafChildrenAt f p (ExprSumAttribute x _ _) = leafReadsAt f (p ++ [AtKey "arg"]) x
+  leafChildrenAt f p (ExprConstantAt _ _ (MkNonEmpty x xs)) = leafReadsAt f (p ++ [AtKey "key", AtIndex 0]) x ++ leafReadsAllAt f (p ++ [AtKey "key"]) 1 xs
+  leafChildrenAt f p (ExprConstantHas _ (MkNonEmpty x xs)) = leafReadsAt f (p ++ [AtKey "key", AtIndex 0]) x ++ leafReadsAllAt f (p ++ [AtKey "key"]) 1 xs
+  leafChildrenAt f p (ExprSemijoin s bs) = sourceLeavesAt f (p ++ [AtKey "source"]) s ++ bindingLeavesAt f (p ++ [AtKey "bindings"]) 0 bs
+  leafChildrenAt f p (ExprAntijoin s bs) = sourceLeavesAt f (p ++ [AtKey "source"]) s ++ bindingLeavesAt f (p ++ [AtKey "bindings"]) 0 bs
+  leafChildrenAt f p (ExprCall _ args) = argumentLeavesAt f (p ++ [AtKey "args"]) 0 args
+  leafChildrenAt f p (ExprSumMake _ _ args) = argumentLeavesAt f (p ++ [AtKey "attributes"]) 0 args
+  leafChildrenAt f p (ExprCases x (MkNonEmpty (MkCaseArm _ v) as)) =
+    leafReadsAt f (p ++ [AtKey "subject"]) x ++ leafReadsAt f (p ++ [AtKey "arms", AtIndex 0, AtKey "value"]) v ++ armLeavesAt f (p ++ [AtKey "arms"]) 1 as
+  leafChildrenAt _ _ _ = []
 
-  leafReadsAll : {0 a : Type} -> (ExprDesc -> List a) -> List ExprDesc -> List a
-  leafReadsAll _ [] = []
-  leafReadsAll f (x :: xs) = leafReads f x ++ leafReadsAll f xs
+  leafReadsAllAt : {0 a : Type} -> (JsonPath -> ExprDesc -> List a) -> JsonPath -> Nat -> List ExprDesc -> List a
+  leafReadsAllAt _ _ _ [] = []
+  leafReadsAllAt f p i (x :: xs) = leafReadsAt f (p ++ [AtIndex i]) x ++ leafReadsAllAt f p (S i) xs
 
-  armLeaves : {0 a : Type} -> (ExprDesc -> List a) -> List CaseArmDesc -> List a
-  armLeaves _ [] = []
-  armLeaves f (MkCaseArm _ v :: rest) = leafReads f v ++ armLeaves f rest
+  armLeavesAt : {0 a : Type} -> (JsonPath -> ExprDesc -> List a) -> JsonPath -> Nat -> List CaseArmDesc -> List a
+  armLeavesAt _ _ _ [] = []
+  armLeavesAt f p i (MkCaseArm _ v :: rest) = leafReadsAt f (p ++ [AtIndex i, AtKey "value"]) v ++ armLeavesAt f p (S i) rest
 
   export
-  argumentLeaves : {0 a : Type} -> (ExprDesc -> List a) -> List ArgumentDesc -> List a
-  argumentLeaves _ [] = []
-  argumentLeaves f (MkArgument _ v :: rest) = leafReads f v ++ argumentLeaves f rest
+  argumentLeavesAt : {0 a : Type} -> (JsonPath -> ExprDesc -> List a) -> JsonPath -> Nat -> List ArgumentDesc -> List a
+  argumentLeavesAt _ _ _ [] = []
+  argumentLeavesAt f p i (MkArgument _ v :: rest) = leafReadsAt f (p ++ [AtIndex i, AtKey "value"]) v ++ argumentLeavesAt f p (S i) rest
 
-  bindingLeaves : {0 a : Type} -> (ExprDesc -> List a) -> List BindingDesc -> List a
-  bindingLeaves _ [] = []
-  bindingLeaves f (MkBinding _ v :: rest) = leafReads f v ++ bindingLeaves f rest
+  bindingLeavesAt : {0 a : Type} -> (JsonPath -> ExprDesc -> List a) -> JsonPath -> Nat -> List BindingDesc -> List a
+  bindingLeavesAt _ _ _ [] = []
+  bindingLeavesAt f p i (MkBinding _ v :: rest) = leafReadsAt f (p ++ [AtIndex i, AtKey "value"]) v ++ bindingLeavesAt f p (S i) rest
 
-  sourceLeaves : {0 a : Type} -> (ExprDesc -> List a) -> SourceDesc -> List a
-  sourceLeaves f (SourceQuery _ bs _) = argumentLeaves f bs
-  sourceLeaves f (SourceCall _ args) = argumentLeaves f args
-  sourceLeaves f (SourceBuiltin b) = builtinLeaves f b
-  sourceLeaves f (SourceSumArm c _) = f c
-  sourceLeaves _ (SourceRelation _) = []
-  sourceLeaves _ (SourceRelationParam _) = []
-  sourceLeaves _ (SourceLet _) = []
-  sourceLeaves _ (SourceAdded _) = []
-  sourceLeaves _ SourceSelf = []
-  sourceLeaves _ (SourceLet _) = []
-  sourceLeaves _ (SourceAdded _) = []
+  export
+  sourceLeavesAt : {0 a : Type} -> (JsonPath -> ExprDesc -> List a) -> JsonPath -> SourceDesc -> List a
+  sourceLeavesAt f p (SourceQuery _ bs _) = argumentLeavesAt f (p ++ [AtKey "bind"]) 0 bs
+  sourceLeavesAt f p (SourceCall _ args) = argumentLeavesAt f (p ++ [AtKey "args"]) 0 args
+  sourceLeavesAt f p (SourceBuiltin b) = builtinLeavesAt f p b
+  sourceLeavesAt f p (SourceSumArm c _) = f (p ++ [AtKey "cell"]) c
+  sourceLeavesAt _ _ (SourceRelation _) = []
+  sourceLeavesAt _ _ (SourceRelationParam _) = []
+  sourceLeavesAt _ _ (SourceLet _) = []
+  sourceLeavesAt _ _ (SourceAdded _) = []
+  sourceLeavesAt _ _ SourceSelf = []
 
-  builtinLeaves : {0 a : Type} -> (ExprDesc -> List a) -> BuiltinDesc -> List a
-  builtinLeaves f (BuiltinRest t p) = leafReads f t ++ leafReads f p
-  builtinLeaves f (BuiltinSplit t _) = leafReads f t
-  builtinLeaves f (BuiltinSplitLast t _) = leafReads f t
-  builtinLeaves f (BuiltinTokens t) = leafReads f t
-  builtinLeaves f (BuiltinSeries l h) = leafReads f l ++ leafReads f h
+  -- a builtin's members stand on its source's own node (the wire flattens the call into the source's arm)
+  builtinLeavesAt : {0 a : Type} -> (JsonPath -> ExprDesc -> List a) -> JsonPath -> BuiltinDesc -> List a
+  builtinLeavesAt f p (BuiltinRest t x) = leafReadsAt f (p ++ [AtKey "text"]) t ++ leafReadsAt f (p ++ [AtKey "prefix"]) x
+  builtinLeavesAt f p (BuiltinSplit t _) = leafReadsAt f (p ++ [AtKey "text"]) t
+  builtinLeavesAt f p (BuiltinSplitLast t _) = leafReadsAt f (p ++ [AtKey "text"]) t
+  builtinLeavesAt f p (BuiltinTokens t) = leafReadsAt f (p ++ [AtKey "text"]) t
+  builtinLeavesAt f p (BuiltinSeries l h) = leafReadsAt f (p ++ [AtKey "low"]) l ++ leafReadsAt f (p ++ [AtKey "high"]) h
+
+||| What a term's leaves name, by `leaf` (a node's own answer, then its subterms'): every node visited once.
+export
+leafReads : {0 a : Type} -> (ExprDesc -> List a) -> ExprDesc -> List a
+leafReads f = leafReadsAt (\_ => f) []
+
+export
+argumentLeaves : {0 a : Type} -> (ExprDesc -> List a) -> List ArgumentDesc -> List a
+argumentLeaves f = argumentLeavesAt (\_ => f) [] 0
+
+bindingLeaves : {0 a : Type} -> (ExprDesc -> List a) -> List BindingDesc -> List a
+bindingLeaves f = bindingLeavesAt (\_ => f) [] 0
+
+sourceLeaves : {0 a : Type} -> (ExprDesc -> List a) -> SourceDesc -> List a
+sourceLeaves f = sourceLeavesAt (\_ => f) []
 
 ||| An atom-`k` attribute leaf's name.
 leafOfAtom : Nat -> ExprDesc -> List String

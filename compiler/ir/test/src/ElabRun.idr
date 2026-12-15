@@ -302,7 +302,14 @@ rowsCases =
   , ("rows of another heading than the parameter's are refused at the bound query's source",
       "rows/another-heading.desc",
       Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
-              AtKey "atoms", AtIndex 1, AtKey "source"], "bound to rows whose heading is not the one it declares")) ]
+              AtKey "atoms", AtIndex 1, AtKey "source"], "bound to rows whose heading is not the one it declares"))
+    -- B23 (QTI's TimebackLists GZ0920 at `arms[0][0]`): a stated value's arms were built under the reader's arm and
+    -- indexed again; its own node comes from the walk that found it (ruleTermsAt, statedOfAt)
+  , ("a refusal inside the rows a reader states stands at that value's own node, never under the reader's arm indexed twice",
+      "rows/stated-value-refused.desc",
+      Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
+              AtKey "atoms", AtIndex 1, AtKey "source", AtKey "rows", AtIndex 0, AtKey "value", AtKey "arms", AtIndex 0,
+              AtKey "projection", AtIndex 0, AtKey "head", AtKey "value"], "nope")) ]
 
 ||| Each case's answer checked against its expectation; True when every one holds.
 export covering
