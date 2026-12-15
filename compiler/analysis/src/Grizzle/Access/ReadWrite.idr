@@ -23,6 +23,7 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Scalar.Registry
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
 import Grizzle.Logical.Rel
@@ -90,9 +91,9 @@ reportOf r = MkReadReport r.claimBound (touchesOf r)
 
 ||| Proves what a read program's caller sees.
 export
-readsWithin : (sp : RosterSpell r) -> Site -> ViewsFor {r} views principal -> (ir : ReadIR r) ->
+readsWithin : (sp : RosterSpell r) -> RefinementEq r -> Site -> ViewsFor {r} views principal -> (ir : ReadIR r) ->
               Outcome (ReadsDecision views principal (programPath (ReadLogical ir)) (programDigest sp (ReadLogical ir)))
-readsWithin _ s v ir = mapOutcome (\r => ReadsProved MkReadsWithin (reportOf r)) (readingOf s v (programTerms (ReadLogical ir)))
+readsWithin _ eq s v ir = mapOutcome (\r => ReadsProved MkReadsWithin (reportOf r)) (readingOf s eq v (programTerms (ReadLogical ir)))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Changes
@@ -184,20 +185,20 @@ noCascade s cs r = allOf (map one (inclusionsIn cs r))
 
 ||| An assignment's terms read only the input row; a call among them is refused (its reads are unknown). A term that may
 ||| raise reveals no hidden row here: the input row it reads is itself read-checked by the program's terms.
-assignmentCalls : Site -> Assignment {r} ctx fs -> Outcome ()
-assignmentCalls _ AssignNil = Done ()
-assignmentCalls s (AssignFrom e rest) = case effectsOf e of
+assignmentCalls : RefinementEq r -> Site -> Assignment {r} ctx fs -> Outcome ()
+assignmentCalls _ _ AssignNil = Done ()
+assignmentCalls eq s (AssignFrom e rest) = case effectsOf eq e of
   CallsFunction => notYet s CallWhereAccessProofReads
-  MayRaise => assignmentCalls s rest
-  Pure => assignmentCalls s rest
-assignmentCalls s (AssignFilled rest) = assignmentCalls s rest
-assignmentCalls s (AssignStamped _ rest) = assignmentCalls s rest
-assignmentCalls s (AssignChecked e rest) = case effectsOf e of
+  MayRaise => assignmentCalls eq s rest
+  Pure => assignmentCalls eq s rest
+assignmentCalls eq s (AssignFilled rest) = assignmentCalls eq s rest
+assignmentCalls eq s (AssignStamped _ rest) = assignmentCalls eq s rest
+assignmentCalls eq s (AssignChecked e rest) = case effectsOf eq e of
   CallsFunction => notYet s CallWhereAccessProofReads
-  MayRaise => assignmentCalls s rest
-  Pure => assignmentCalls s rest
-assignmentCalls s (AssignNow _ rest) = assignmentCalls s rest
-assignmentCalls s (AssignKept rest) = assignmentCalls s rest
+  MayRaise => assignmentCalls eq s rest
+  Pure => assignmentCalls eq s rest
+assignmentCalls eq s (AssignNow _ rest) = assignmentCalls eq s rest
+assignmentCalls eq s (AssignKept rest) = assignmentCalls eq s rest
 
 ||| One change against its operation's grant, with its touches. Its relation is found once, by the change's target
 ||| (relationNamed, the boundary until the IR carries its Decl); a changed relation the catalogue lacks is the
@@ -205,7 +206,7 @@ assignmentCalls s (AssignKept rest) = assignmentCalls s rest
 changeWithin : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Change (rosterOf (envOf cs)) -> Outcome (List Touch)
 changeWithin s cs v c = case relationNamed cs rel of
   Missing => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
-  Found r => mapOutcome fst (both (bySite r (siteOf c)) (allOf [assignmentCalls s (assignment c), noCascade s cs r]))
+  Found r => mapOutcome fst (both (bySite r (siteOf c)) (allOf [assignmentCalls (refinementEqOf (rosterOf (envOf cs))) s (assignment c), noCascade s cs r]))
   where
     heading : List String
     heading = map (attrNameText . attributeName) (attributes (targetHeading c))
@@ -232,4 +233,4 @@ writesWithin : Site -> (cs : CheckedSchema) -> {0 views : PolicyViews (rosterOf 
                Outcome (WritesDecision views principal (programPath (WriteLogical ir)) (programDigest (spellerOf (rosterNames (envOf cs))) (WriteLogical ir)))
 writesWithin s cs v ir =
   mapOutcome (\(r, ts) => WritesProved MkReadsWithin MkChangesWithin (MkWritePlan (reportOf r) (concat ts)))
-    (both (readingOf s v (programTerms (WriteLogical ir))) (gatherAll (changeWithin s cs v) (writeChanges ir)))
+    (both (readingOf s (refinementEqOf (rosterOf (envOf cs))) v (programTerms (WriteLogical ir))) (gatherAll (changeWithin s cs v) (writeChanges ir)))

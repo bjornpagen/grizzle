@@ -3289,7 +3289,7 @@ releaseReady deps ls facts k rl reader q =
                    (MkReadIR path at Many [] (OutNode _ []) (MkNestedPlan (bindDerivedReads (definitionsOf ls) body) ByResultKey NoChildren) Unpaged [] scans NoPremise)) $ \o =>
         case optimizedRead o of
           MkReadIR _ _ _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ =>
-            andThen (readingWith (MkSite reader path at) owned [MkSomeRel [] [] h' root]) $ \reading =>
+            andThen (readingWith (MkSite reader path at) (refinementEqOf (rosterOf (envOf (schemaOf ls)))) owned [MkSomeRel [] [] h' root]) $ \reading =>
             mapOutcome (\ds => MkReleaseReady rl path (releasedGates ls (declPath (envOf (schemaOf ls)) d.relDecl)) at (optimizedSizes o) scans h' root ds (columnsOf reading.readColumns))
               (demandsOfRel (schemaOf ls) deps scans path at root)
           _ => Internal (MkIce InPlanCatalogue (Missed (LookupDecl path)))

@@ -434,7 +434,7 @@ site : Site
 site = MkSite (MkDeclPath DeclPrincipal (qual "P")) (MkDeclPath DeclQuery (qual "q")) []
 
 admitted : Case -> Bool
-admitted c = case readingWith site (\q => if q == qual "Doc" then c.grant else NoRead) [c.term] of
+admitted c = case readingWith site (refinementEqOf EmptyRoster) (\q => if q == qual "Doc" then c.grant else NoRead) [c.term] of
   Done _ => True
   _ => False
 

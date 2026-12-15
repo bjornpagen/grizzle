@@ -10,6 +10,7 @@ module Grizzle.Access.Endpoint
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Scalar.Registry
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Logical.Program
@@ -259,7 +260,7 @@ export
 impliedByBase : (ls : LogicalSet) -> DeclPath -> (QualName -> ReadGrant (SetRoster ls)) -> QualName -> JsonPath -> Outcome ()
 impliedByBase ls p grants q at = case findFirst (\r => relationName r == q) (derivedRelations ls) of
   Found r => case relDefinition r of
-    Intensional body => mapOutcome (const ()) (readingWith (MkSite p (MkDeclPath DeclRelation q) at) grants
+    Intensional body => mapOutcome (const ()) (readingWith (MkSite p (MkDeclPath DeclRelation q) at) (refinementEqOf (rosterOf (envOf (schemaOf ls)))) grants
                                                  [MkSomeRel [] [] (relationHeading r) body])
     Extensional _ _ => Internal (MkIce InAccessEndpoint (Missed (LookupDecl (MkDeclPath DeclRelation q))))
   Missing => Internal (MkIce InAccessEndpoint (Missed (LookupDecl (MkDeclPath DeclRelation q))))

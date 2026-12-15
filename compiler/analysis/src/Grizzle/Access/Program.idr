@@ -8,6 +8,7 @@ module Grizzle.Access.Program
 
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Scalar.Registry
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
 import Grizzle.Logical.Rel
@@ -109,7 +110,7 @@ proveReadFor cs views principal ir = case viewsOf views principal of
   NoViews => Internal (MkIce InAccessProgram (Disagreed PrincipalViewless (SubjectDecl principal)))
   ViewsFound v =>
     mapOutcome (\(ReadsProved ok r) => MkReadProof principal ok r)
-      (readsWithin (spellerOf (rosterNames (envOf cs))) (MkSite principal (programPath (ReadLogical ir)) (programAt (ReadLogical ir))) v ir)
+      (readsWithin (spellerOf (rosterNames (envOf cs))) (refinementEqOf (rosterOf (envOf cs))) (MkSite principal (programPath (ReadLogical ir)) (programAt (ReadLogical ir))) v ir)
 
 ||| Proves one write for one principal, every refusal at the write's node: its WriteProof at the write's own reference.
 export

@@ -67,8 +67,10 @@ mutual
   conjuncts [] = []
   conjuncts (e :: rest) = conjunctsOf e ++ conjuncts rest
 
+-- A claim equality compares at the claim's base where it compares at the claim's own refinement (claimEqOf below), so
+-- no refinement's leakproofness is read here: one is decided leakproof only by its base, a built-in type.
 isLeakproof : (ScalarFn r) -> Bool
-isLeakproof f = case fnLeakproof f of
+isLeakproof f = case fnLeakproof (MkRefinementEq (\_ => False)) f of
   IsLeakproof => True
   NotLeakproof => False
 

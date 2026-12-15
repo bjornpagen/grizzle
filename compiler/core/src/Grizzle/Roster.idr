@@ -146,12 +146,15 @@ record Roster where
   enums : Vect counts.nEnumerations EnumMeta
   sumArmsLess : Vect counts.nSums Nat
   refinementRange : Vect counts.nRefinements RefinementRange
+  ||| Whether each refinement's `=` is leakproof: PostgreSQL compares a refinement by its base type's operator, so it is
+  ||| its base's, decided once where the roster is built from the refinement's base.
+  refinementEqLeakproof : Vect counts.nRefinements Bool
 
 ||| The roster of no declaration: what a term over built-in types alone is typed by, where no schema stands (a test's
 ||| hand-built terms).
 public export
 EmptyRoster : Roster
-EmptyRoster = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] []
+EmptyRoster = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] [] []
 
 
 ------------------------------------------------------------------------------------------------------------------------

@@ -61,7 +61,7 @@ qual n = MkQualName (MkSchemaName "Test") n
 -- The roster the checks type against: the refinements Qti.Moment (over int8) and Test.Day (over date), each ranging
 -- natively; the sum Test.S of two arms; its tags, the ordered enumeration Test.Tag of two labels.
 R : Roster
-R = MkRoster (MkCounts 0 2 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Ordered 1] [1] [RangesOver RangeInt8, RangesOver RangeDate]
+R = MkRoster (MkCounts 0 2 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Ordered 1] [1] [RangesOver RangeInt8, RangesOver RangeDate] [True, True]
 
 momentSlot : Slot R KRefinement
 momentSlot = MkSlot FZ

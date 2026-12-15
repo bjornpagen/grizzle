@@ -12,9 +12,11 @@ module Grizzle.Access.Privileges
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Scalar.Registry
 import Grizzle.Refusal
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Build
+import Grizzle.Logical.Definitions
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Access.Views
@@ -115,7 +117,7 @@ derivePrivileges ls served =
     bodyReads p r = case relDefinition r of
       Intensional body =>
         mapOutcome (\rd => mapToList rd.readColumns)
-          (readingWith (MkSite p (MkDeclPath DeclRelation (relationName r)) (declAt (envOf (schemaOf ls)) r.relDecl))
+          (readingWith (MkSite p (MkDeclPath DeclRelation (relationName r)) (declAt (envOf (schemaOf ls)) r.relDecl)) (refinementEqOf (rosterOf (envOf (schemaOf ls))))
                        owned [MkSomeRel [] [] (relationHeading r) body])
       Extensional _ _ => Done []
     -- a read touch through derived relations to the base relations their bodies read
@@ -163,8 +165,18 @@ deadPolicies ls d =
     psql : List DeclPath
     psql = psqlPrincipals ls
     dead : BuiltPolicy (SetRoster ls) -> List Refusal
+    -- a read of a derived relation reaches the proofs as its body (bound before they run), so its policy is live where
+    -- the principal's programs touch every base relation the body reads
+    touched : DeclPath -> QualName -> Bool
+    touched p q = touchedBy d p q || case findFirst (\r => relationName r == q) (derivedRelations ls) of
+      Found r => case relDefinition r of
+        Intensional body => case readsOf (definitionsOf ls) body of
+          [] => False
+          reads => all (\(b, _) => touchedBy d p b) reads
+        Extensional _ _ => False
+      Missing => False
     dead bp = case bp.origin of
-      FromPolicy => if touchedBy d bp.principal bp.policyRelation || elem bp.principal psql then []
+      FromPolicy => if touched bp.principal bp.policyRelation || elem bp.principal psql then []
                     else [MkRefusal (InDescription bp.policyAt) (PolicyRefused bp.principal bp.policyRelation DeadPolicy)]
       FromScope => []
       FromOpen => []

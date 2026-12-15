@@ -38,6 +38,7 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
 import Grizzle.Scalar.Send
+import Grizzle.Scalar.Registry
 import Data.List1
 import Grizzle.Logical.Rel
 import Grizzle.Check.Schema.Computed
@@ -3517,6 +3518,23 @@ refinementRangeOf r = case descRangeBase r.base of
   IsRangeBase b => RangesOver b
   NotRangeBase => NotRangeable
 
+||| Whether a refinement's `=` is leakproof, read off its base: PostgreSQL compares a refinement value by its base type's
+||| operator, so it is the base's (Scalar.Registry.leakproofCmp for a built-in base; a text's and a bytea's are texteq and
+||| byteaeq, an enumeration's enum_eq; a refinement of a refinement that one's, the chain no longer than the refinements).
+refinementEqLeakproofOf : List RefinementDesc -> RefinementDesc -> Bool
+refinementEqLeakproofOf refs r = go (length refs) r.base
+  where
+    go : Nat -> TypeDesc -> Bool
+    go _ (TypeScalar k) = leakproofCmp {r = EmptyRoster} (kindTy k)
+    go _ (TypeText _ _) = True
+    go _ (TypeBytea _ _) = True
+    go _ (TypeEnum _ _) = True
+    go Z (TypeRefinement _) = False
+    go (S k) (TypeRefinement n) = case findFirst (\x => x.name.text == n.text) refs of
+      Found x => go k x.base
+      Missing => False
+    go _ _ = False
+
 -- A sum's arms as the env holds them: each tag with its fields' types.
 sumArmsOf : NonEmpty (Name, List (Name, Typed r)) -> NonEmpty (SumArm r)
 sumArmsOf = neMap (\(t, fs) => MkSumArm t.text (map (\(n, x) => (n.text, x.ty)) fs))
@@ -3926,7 +3944,8 @@ checkSchema pg input =
      andThen (vectOfLength counts.nEnumerations (map fst enumParts)) (\metas =>
      andThen (vectOfLength counts.nSums armCounts) (\arms =>
      andThen (vectOfLength counts.nRefinements (map (\x => refinementRangeOf x.lDesc) lRefs)) (\ranges =>
-     let sc0 = typeNamesFor (MkRoster counts metas arms ranges) names ds refs lEnums pg
+     andThen (vectOfLength counts.nRefinements (map (\x => refinementEqLeakproofOf refs x.lDesc) lRefs)) (\eqs =>
+     let sc0 = typeNamesFor (MkRoster counts metas arms ranges eqs) names ds refs lEnums pg
          refinementEntries = map (refinementOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lRefs
          sums = map (sumEntryOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lSums
          claims = map (claimsEntryOf sc0) lClaims
@@ -3945,7 +3964,7 @@ checkSchema pg input =
      andThen (vectOfLength counts.nFunctions fs) (\fv =>
      andThen (vectOfLength counts.nClaims cls) (\cv =>
      let (sigs ** checks) = splitRefinements rv
-         MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts metas arms ranges) names bound labels sigs fv cv sumv) (map (.facts) rv) checks sf
+         MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts metas arms ranges eqs) names bound labels sigs fv cv sumv) (map (.facts) rv) checks sf
          sc = typeNamesFor h.roster h.names ds refs lEnums pg
          groups = map (lockGroupOf sc) lGroups
          constraints = checkConstraints (keyLimits pg) (declaredNameIn ds) layers refs lCons
@@ -3988,7 +4007,7 @@ checkSchema pg input =
               andThen (outcomes exported) (\ex =>
               andThen (domainPinsOf h sc lSums) (\pins =>
               andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex refs) (\s =>
-                mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns lPrincipals policies)))))))))))))))))))))))))))
+                mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns lPrincipals policies))))))))))))))))))))))))))))
   where
     mapV : Verdict a -> Verdict ()
     mapV (Accepted _) = Accepted ()

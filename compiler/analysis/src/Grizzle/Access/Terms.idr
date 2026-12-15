@@ -70,56 +70,56 @@ raisesUnless : Bool -> Effects
 raisesUnless True = Pure
 raisesUnless False = MayRaise
 
-leakproofFn : (ScalarFn r) -> Bool
-leakproofFn f = case fnLeakproof f of
+leakproofFn : RefinementEq r -> (ScalarFn r) -> Bool
+leakproofFn eq f = case fnLeakproof eq f of
   IsLeakproof => True
   NotLeakproof => False
 
 mutual
   export
-  effectsOf : Expr {r} ctx t -> Effects
-  effectsOf (ECol _ _) = Pure
-  effectsOf (EParam _ _) = Pure
-  effectsOf (EClaim _) = Pure
-  effectsOf (ELit _ _) = Pure
-  effectsOf ETransactionTime = Pure
-  effectsOf (EStamp _ _ _) = CallsFunction
+  effectsOf : RefinementEq r -> Expr {r} ctx t -> Effects
+  effectsOf eq (ECol _ _) = Pure
+  effectsOf eq (EParam _ _) = Pure
+  effectsOf eq (EClaim _) = Pure
+  effectsOf eq (ELit _ _) = Pure
+  effectsOf eq ETransactionTime = Pure
+  effectsOf eq (EStamp _ _ _) = CallsFunction
   -- a term reading no row (a function of claims, parameters and literals) evaluates alike on every row, so whether it
   -- raises reveals nothing of a hidden one: `folded = lowerAscii(Session.email)` is pure for the reading's purpose; its
   -- arguments keep their own effects (a call among them still calls)
-  effectsOf e@(EApply f as) = if null (exprCols e) then argsEffects as else joinEffects (raisesUnless (leakproofFn f)) (argsEffects as)
-  effectsOf (ECall _ _ _) = CallsFunction
-  effectsOf (EAnd x y ys) = joinEffects (effectsOf x) (joinEffects (effectsOf y) (listEffects ys))
-  effectsOf (EOr x y ys) = joinEffects (effectsOf x) (joinEffects (effectsOf y) (listEffects ys))
-  effectsOf (ENot x) = effectsOf x
-  effectsOf (ECond c a b) = joinEffects (effectsOf c) (joinEffects (effectsOf a) (effectsOf b))
-  effectsOf (EIn x _ _) = joinEffects (raisesUnless (leakproofFn (FnCompare CmpEq (exprTy x)))) (effectsOf x)
+  effectsOf eq e@(EApply f as) = if null (exprCols e) then argsEffects eq as else joinEffects (raisesUnless (leakproofFn eq f)) (argsEffects eq as)
+  effectsOf eq (ECall _ _ _) = CallsFunction
+  effectsOf eq (EAnd x y ys) = joinEffects (effectsOf eq x) (joinEffects (effectsOf eq y) (listEffects eq ys))
+  effectsOf eq (EOr x y ys) = joinEffects (effectsOf eq x) (joinEffects (effectsOf eq y) (listEffects eq ys))
+  effectsOf eq (ENot x) = effectsOf eq x
+  effectsOf eq (ECond c a b) = joinEffects (effectsOf eq c) (joinEffects (effectsOf eq a) (effectsOf eq b))
+  effectsOf eq (EIn x _ _) = joinEffects (raisesUnless (leakproofFn eq (FnCompare CmpEq (exprTy x)))) (effectsOf eq x)
   -- A sum's parts are outside what this cut proves leakproof.
-  effectsOf (ESumTag _ x) = joinEffects MayRaise (effectsOf x)
-  effectsOf (ESumField x _ _ _) = joinEffects MayRaise (effectsOf x)
-  effectsOf (ESumMake _ _ as) = joinEffects MayRaise (namedEffects as)
-  effectsOf (ECases x (MkCaseArm _ y) as) =
-    joinEffects MayRaise (joinEffects (effectsOf x) (joinEffects (effectsOf y) (armsEffects as)))
+  effectsOf eq (ESumTag _ x) = joinEffects MayRaise (effectsOf eq x)
+  effectsOf eq (ESumField x _ _ _) = joinEffects MayRaise (effectsOf eq x)
+  effectsOf eq (ESumMake _ _ as) = joinEffects MayRaise (namedEffects eq as)
+  effectsOf eq (ECases x (MkCaseArm _ y) as) =
+    joinEffects MayRaise (joinEffects (effectsOf eq x) (joinEffects (effectsOf eq y) (armsEffects eq as)))
 
-  argsEffects : Args {r} ctx ts -> Effects
-  argsEffects ArgNil = Pure
-  argsEffects (ArgCons x xs) = joinEffects (effectsOf x) (argsEffects xs)
+  argsEffects : RefinementEq r -> Args {r} ctx ts -> Effects
+  argsEffects eq ArgNil = Pure
+  argsEffects eq (ArgCons x xs) = joinEffects (effectsOf eq x) (argsEffects eq xs)
 
-  namedEffects : NamedArgs {r} ctx -> Effects
-  namedEffects NamedNil = Pure
-  namedEffects (NamedCons _ _ x xs) = joinEffects (effectsOf x) (namedEffects xs)
+  namedEffects : RefinementEq r -> NamedArgs {r} ctx -> Effects
+  namedEffects eq NamedNil = Pure
+  namedEffects eq (NamedCons _ _ x xs) = joinEffects (effectsOf eq x) (namedEffects eq xs)
 
-  listEffects : List (Expr {r} ctx t) -> Effects
-  listEffects [] = Pure
-  listEffects (x :: xs) = joinEffects (effectsOf x) (listEffects xs)
+  listEffects : RefinementEq r -> List (Expr {r} ctx t) -> Effects
+  listEffects eq [] = Pure
+  listEffects eq (x :: xs) = joinEffects (effectsOf eq x) (listEffects eq xs)
 
-  armsEffects : List (CaseArm {r} ctx t) -> Effects
-  armsEffects [] = Pure
-  armsEffects (MkCaseArm _ x :: rest) = joinEffects (effectsOf x) (armsEffects rest)
+  armsEffects : RefinementEq r -> List (CaseArm {r} ctx t) -> Effects
+  armsEffects eq [] = Pure
+  armsEffects eq (MkCaseArm _ x :: rest) = joinEffects (effectsOf eq x) (armsEffects eq rest)
 
-projEffects : Proj {r} ctx fs -> Effects
-projEffects ProjNil = Pure
-projEffects (ProjCons e rest) = joinEffects (effectsOf e) (projEffects rest)
+projEffects : RefinementEq r -> Proj {r} ctx fs -> Effects
+projEffects eq ProjNil = Pure
+projEffects eq (ProjCons e rest) = joinEffects (effectsOf eq e) (projEffects eq rest)
 
 projCols : Proj {r} ctx fs -> List (Nat, Nat)
 projCols ProjNil = []
@@ -307,11 +307,11 @@ orderSensitive AggMean TyFloat4 = True
 orderSensitive AggMean TyFloat8 = True
 orderSensitive _ _ = False
 
-groupingEffects : Grouping {r} ctx fs -> Effects
-groupingEffects GroupNil = Pure
-groupingEffects (GroupKey e rest) = joinEffects (effectsOf e) (groupingEffects rest)
-groupingEffects (GroupAgg fn {a = t} e _ rest) =
-  joinEffects (raisesUnless (not (orderSensitive fn t))) (joinEffects (effectsOf e) (groupingEffects rest))
+groupingEffects : RefinementEq r -> Grouping {r} ctx fs -> Effects
+groupingEffects eq GroupNil = Pure
+groupingEffects eq (GroupKey e rest) = joinEffects (effectsOf eq e) (groupingEffects eq rest)
+groupingEffects eq (GroupAgg fn {a = t} e _ rest) =
+  joinEffects (raisesUnless (not (orderSensitive fn t))) (joinEffects (effectsOf eq e) (groupingEffects eq rest))
 
 ||| An exact order over every column of the ordered row (row 0 of its context) decides every row; any other may tie.
 orderingOf : (h : (Heading r)) -> OrderSpec {r} cenv h -> RowOrdering
@@ -327,17 +327,17 @@ orderingOf h (ExactOrder (MkOrderBy k ks) _) =
     positions Z = []
     positions (S n) = n :: positions n
 
-orderEffects : OrderBy {r} ctx -> Effects
-orderEffects (MkOrderBy k ks) = foldl (\acc, (MkOrderKey e _) => joinEffects acc (effectsOf e)) Pure (k :: ks)
+orderEffects : RefinementEq r -> OrderBy {r} ctx -> Effects
+orderEffects eq (MkOrderBy k ks) = foldl (\acc, (MkOrderKey e _) => joinEffects acc (effectsOf eq e)) Pure (k :: ks)
 
-limitEffects : Limit {r} cenv -> Effects
-limitEffects Unlimited = Pure
-limitEffects (LimitTo e) = effectsOf e
+limitEffects : RefinementEq r -> Limit {r} cenv -> Effects
+limitEffects eq Unlimited = Pure
+limitEffects eq (LimitTo e) = effectsOf eq e
 
-doutEffects : DOut {r} k cenv l rh h -> Effects
-doutEffects SemiOut = Pure
-doutEffects AntiOut = Pure
-doutEffects (InnerOut _ p) = projEffects p
+doutEffects : RefinementEq r -> DOut {r} k cenv l rh h -> Effects
+doutEffects eq SemiOut = Pure
+doutEffects eq AntiOut = Pure
+doutEffects eq (InnerOut _ p) = projEffects eq p
 
 -- What each builtin of a region reads: its arguments' columns, as rows of the region's whole row context (`above` atoms
 -- are written after it, and its own row is below them), and its arguments' effects (a builtin's own functions raise on
@@ -355,54 +355,54 @@ atomsUsed above (AtomsBuiltin rest b hd) = map (\(r, c) => (r + S above, c)) (bu
     builtinCols (BSeries l h) = exprCols l ++ exprCols h
     builtinCols (BSumArm _ c _ _) = exprCols c
 
-atomsEffects : Atoms {r} renv cenv out -> Effects
-atomsEffects AtomsNil = Pure
-atomsEffects (AtomsSnoc rest _) = atomsEffects rest
-atomsEffects (AtomsBuiltin rest b hd) = joinEffects (builtinEffects b) (atomsEffects rest)
+atomsEffects : RefinementEq r -> Atoms {r} renv cenv out -> Effects
+atomsEffects eq AtomsNil = Pure
+atomsEffects eq (AtomsSnoc rest _) = atomsEffects eq rest
+atomsEffects eq (AtomsBuiltin rest b hd) = joinEffects (builtinEffects eq b) (atomsEffects eq rest)
   where
-    builtinEffects : Builtin ctx f -> Effects
-    builtinEffects (BRest t s) = joinEffects (effectsOf t) (effectsOf s)
-    builtinEffects (BSplit t _) = effectsOf t
-    builtinEffects (BSplitLast t _) = effectsOf t
-    builtinEffects (BTokens t) = effectsOf t
-    builtinEffects (BSeries l h) = joinEffects (effectsOf l) (effectsOf h)
-    builtinEffects (BSumArm _ c _ _) = effectsOf c
+    builtinEffects : RefinementEq r -> Builtin {r} ctx f -> Effects
+    builtinEffects eq (BRest t s) = joinEffects (effectsOf eq t) (effectsOf eq s)
+    builtinEffects eq (BSplit t _) = effectsOf eq t
+    builtinEffects eq (BSplitLast t _) = effectsOf eq t
+    builtinEffects eq (BTokens t) = effectsOf eq t
+    builtinEffects eq (BSeries l h) = joinEffects (effectsOf eq l) (effectsOf eq h)
+    builtinEffects eq (BSumArm _ c _ _) = effectsOf eq c
 
 mutual
   ||| Every region of a term checked, and what the term reads.
   export
-  termReading : Site -> (QualName -> (ReadGrant r)) -> Rel {r} renv cenv h -> Outcome Reading
-  termReading s v (Join _ atoms sel proj _ _) =
+  termReading : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> Rel {r} renv cenv h -> Outcome Reading
+  termReading s eq v (Join _ atoms sel proj _ _) =
     let used = concatMap exprCols sel ++ projCols proj ++ atomsUsed Z atoms in
     andThen (both (atomsAt s v (MkRegionFacts (claimEqs sel) (colEqsOf sel) (relsOf Z atoms)) used Z atoms)
-                  (conditionsOf s (joinEffects (atomsEffects atoms) (joinEffects (listEffects sel) (projEffects proj))))) $ \(r, c) =>
+                  (conditionsOf s (joinEffects (atomsEffects eq atoms) (joinEffects (listEffects eq sel) (projEffects eq proj))))) $ \(r, c) =>
     Done (withConditions c r)
-  termReading s v (GroupBy _ input g _) =
-    mapOutcome (uncurry (flip withConditions)) (both (termReading s v input) (conditionsOf s (groupingEffects g)))
-  termReading s v (OrderLimit input spec _) =
+  termReading s eq v (GroupBy _ input g _) =
+    mapOutcome (uncurry (flip withConditions)) (both (termReading s eq v input) (conditionsOf s (groupingEffects eq g)))
+  termReading s eq v (OrderLimit input spec _) =
     let ord = case headingOfRel input of MkHeadingOf h => orderingOf h spec in
     mapOutcome (\(r, c) => { ordering $= joinOrdering ord } (withConditions c r))
-      (both (termReading s v input) (conditionsOf s (joinEffects (orderEffects (specOrder spec)) (limitEffects (specLimit spec)))))
-  termReading s v (FacetUnion a b rest _) =
-    mapOutcome (\(x, (y, z)) => joinReading x (joinReading y z)) (both (termReading s v a) (both (termReading s v b) (armsReading s v rest)))
-  termReading s v (Fix base arm _) = mapOutcome (uncurry joinReading) (both (termReading s v base) (termReading s v arm))
-  termReading s v (Let bound body _) = mapOutcome (uncurry joinReading) (both (termReading s v bound) (termReading s v body))
-  termReading s v (DJoin _ left right out _) =
+      (both (termReading s eq v input) (conditionsOf s (joinEffects (orderEffects eq (specOrder spec)) (limitEffects eq (specLimit spec)))))
+  termReading s eq v (FacetUnion a b rest _) =
+    mapOutcome (\(x, (y, z)) => joinReading x (joinReading y z)) (both (termReading s eq v a) (both (termReading s eq v b) (armsReading s eq v rest)))
+  termReading s eq v (Fix base arm _) = mapOutcome (uncurry joinReading) (both (termReading s eq v base) (termReading s eq v arm))
+  termReading s eq v (Let bound body _) = mapOutcome (uncurry joinReading) (both (termReading s eq v bound) (termReading s eq v body))
+  termReading s eq v (DJoin _ left right out _) =
     mapOutcome (\(x, (y, c)) => withConditions c (joinReading x y))
-      (both (termReading s v left) (both (termReading s v right) (conditionsOf s (doutEffects out))))
+      (both (termReading s eq v left) (both (termReading s eq v right) (conditionsOf s (doutEffects eq out))))
 
-  armsReading : Site -> (QualName -> (ReadGrant r)) -> List (Rel {r} renv cenv h) -> Outcome Reading
-  armsReading _ _ [] = Done nothingRead
-  armsReading s v (a :: as) = mapOutcome (uncurry joinReading) (both (termReading s v a) (armsReading s v as))
+  armsReading : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> List (Rel {r} renv cenv h) -> Outcome Reading
+  armsReading _ _ _ [] = Done nothingRead
+  armsReading s eq v (a :: as) = mapOutcome (uncurry joinReading) (both (termReading s eq v a) (armsReading s eq v as))
 
 ||| Every term of a program checked against a principal's Read grants: what they read, or every refusal. A program
 ||| that reads a claim-bound relation and has a condition that may raise is refused (its evaluation order may reveal a
 ||| hidden row through the error). It mints no proof (Access.ReadWrite does, from `readingOf`), so it is exported for
 ||| the independent check (compiler/analysis/test AccessTest).
 export
-readingWith : Site -> (QualName -> (ReadGrant r)) -> List (SomeRel r) -> Outcome Reading
-readingWith s grants terms =
-  andThen (mapOutcome joinAll (gatherAll (\(MkSomeRel _ _ _ r) => termReading s grants r) terms)) $ \r =>
+readingWith : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> List (SomeRel r) -> Outcome Reading
+readingWith s eq grants terms =
+  andThen (mapOutcome joinAll (gatherAll (\(MkSomeRel _ _ _ r) => termReading s eq grants r) terms)) $ \r =>
   case (r.claimBound, r.conditions, r.ordering) of
     (_ :: _, SomeMayRaise, _) =>
       notYet s RaisingTermOverHiddenRow
@@ -412,8 +412,8 @@ readingWith s grants terms =
 
 ||| The terms checked against the principal's own views.
 export
-readingOf : Site -> ViewsFor {r} views p -> List (SomeRel r) -> Outcome Reading
-readingOf s v = readingWith s (readGrant v)
+readingOf : Site -> RefinementEq r -> ViewsFor {r} views p -> List (SomeRel r) -> Outcome Reading
+readingOf s eq v = readingWith s eq (readGrant v)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- What a change's new rows are pinned to

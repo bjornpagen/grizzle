@@ -922,7 +922,19 @@ fnCongruence _ = Congruent
 public export
 data Leakproof = IsLeakproof | NotLeakproof
 
--- The built-in types whose comparison operators pg_proc marks leakproof.
+||| Whether each refinement's `=` is leakproof (the roster's, its base's).
+public export
+record RefinementEq (0 r : Roster) where
+  constructor MkRefinementEq
+  eqLeakproof : Slot r KRefinement -> Bool
+
+||| The roster's own: each refinement's base decided it where the roster was built (Roster.refinementEqLeakproof).
+export
+refinementEqOf : (r : Roster) -> RefinementEq r
+refinementEqOf r = MkRefinementEq (\d => index d.slotIx r.refinementEqLeakproof)
+
+||| The built-in types whose comparison operators pg_proc marks leakproof.
+export
 leakproofCmp : (ScalarTy r) -> Bool
 leakproofCmp TyBool = True
 leakproofCmp TyInt2 = True
@@ -944,11 +956,13 @@ leakproofCmp (TyEnum _) = True
 leakproofCmp _ = False
 
 ||| pg_proc.proleakproof of the operator each function prints to (AxLeakproofCatalog): the comparisons of the
-||| built-in scalar types are leakproof; anything that can raise an error on a value is not.
+||| built-in scalar types are leakproof, and a refinement's are its base's (PostgreSQL compares it by its base type's
+||| operator); anything that can raise an error on a value is not.
 export
-fnLeakproof : (ScalarFn r) -> Leakproof
-fnLeakproof (FnCompare _ t) = if leakproofCmp t then IsLeakproof else NotLeakproof
-fnLeakproof _ = NotLeakproof
+fnLeakproof : RefinementEq r -> (ScalarFn r) -> Leakproof
+fnLeakproof eq (FnCompare _ (TyRefinement d)) = if eq.eqLeakproof d then IsLeakproof else NotLeakproof
+fnLeakproof _ (FnCompare _ t) = if leakproofCmp t then IsLeakproof else NotLeakproof
+fnLeakproof _ _ = NotLeakproof
 
 ||| The PostgreSQL facts a function's SQL relies on.
 export
