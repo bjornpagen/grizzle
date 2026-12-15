@@ -1401,6 +1401,8 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
 record MaintainedFn where
   constructor MkMaintainedFn
   function : FunctionObj
+  ||| The writer roles whose write functions call it (its EXECUTE grantees), each reaching it through the internals schema.
+  writers : List (RoleRef WriterRole)
   reads : List QualName
   stored : QualName
 
@@ -1449,7 +1451,7 @@ lowerMaintenance cs root cr rs advice writes m =
       let stmts = replace {p = \n => List1 (SqlBody n, Advice)} (sym (trans (keyParamsLength 0 (keyTypes cr m.keys)) (keyTypesLength cr m.keys)))
                     ((BodySelect m.lock, noAdvice) ::: bodies) in
       Done (MkMaintainedFn (mintMaintenance (spellIn (InternalsSchema root) m.name) (keyParams 0 (keyTypes cr m.keys)) fits owner stmts callers advice)
-              reads m.relation)
+              callers reads m.relation)
   where
     ownRelation : Occurrence {r = rosterOf (envOf cs)} ip -> List QualName
     ownRelation o = case o.owner of
@@ -1463,10 +1465,10 @@ lowerMaintenance cs root cr rs advice writes m =
 ||| (`<relation>__internals__maintain_<command>__policy`), so no caller's view hides a row of the definition from its
 ||| maintenance. Each privilege and policy once, however many functions need it.
 maintenanceObjects : (cs : CheckedSchema) -> RootName -> CatalogRender (rosterOf (envOf cs)) -> (authority : List (DbObject ev))
-                  -> List MaintainedFn -> Outcome (List (DbObject ev))
-maintenanceObjects cs root cr authority fns =
+                  -> (prior : List (DbObject ev)) -> List MaintainedFn -> Outcome (List (DbObject ev))
+maintenanceObjects cs root cr authority prior fns =
   andThen (traverseO objectsOf fns) $ \per =>
-  Done (map (DbFunction . (.function)) fns ++ once [] (concat per))
+  Done (map (DbFunction . (.function)) fns ++ once (map keyOf prior) (concat per))
   where
     owner : RoleRef InternalsRole
     owner = roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())
@@ -1505,14 +1507,18 @@ maintenanceObjects cs root cr authority fns =
                        , DbRlsPolicy (MkRlsPolicyObj nu t ForUpdate InternalsRole InternalsCommand owner (UpdateUsingCheck yes yes))
                        , DbRlsPolicy (MkRlsPolicyObj nd t ForDelete InternalsRole InternalsCommand owner (DeleteUsing yes)) ]
                   else []))
+    -- each caller reaches the function through the internals schema
+    calling : MaintainedFn -> List (DbObject ev)
+    calling f = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w)) f.writers
     objectsOf : MaintainedFn -> Outcome (List (DbObject ev))
-    objectsOf f = andThen (traverseO reading (nub (f.stored :: f.reads))) (\rs => mapOutcome (\ws => concat rs ++ ws) (writing f.stored))
-    -- each object once, by its statements
+    objectsOf f = andThen (traverseO reading (nub (f.stored :: f.reads))) (\rs => mapOutcome (\ws => calling f ++ concat rs ++ ws) (writing f.stored))
+    -- an object by its statements
+    keyOf : DbObject ev -> List String
+    keyOf o = map render (neToList (ddlSql o))
+    -- each object once, and none the installation's other objects already state (`prior`), by its statements
     once : List (List String) -> List (DbObject ev) -> List (DbObject ev)
     once _ [] = []
-    once seen (o :: os) =
-      let k = map render (neToList (ddlSql o)) in
-      if elem k seen then once seen os else o :: once (k :: seen) os
+    once seen (o :: os) = if elem (keyOf o) seen then once seen os else o :: once (keyOf o :: seen) os
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- An installation
@@ -1659,7 +1665,7 @@ objectsOf ls views privileges schema render installer advice released ps =
   andThen (claimAccessors (schemaOf ls) render.sqlNames ps.roles (readGatesOf ls)) (\claims =>
   andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released) (\surface =>
   andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
-  andThen (maintenanceObjects (schemaOf ls) ps.root render authority ps.maintained) (\maintenance =>
+  andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained) (\maintenance =>
   Done (MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface)
           schema clocks claims authority maintenance (surface ++ tools) ps.functions))))))))
 

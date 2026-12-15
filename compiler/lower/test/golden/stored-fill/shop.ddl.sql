@@ -111,8 +111,6 @@ CREATE TABLE "Shop"."Listed" ("name" text CONSTRAINT "name__not_null" NOT NULL, 
 INSERT INTO "Shop"."Listed" ("name", "sku") SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 WHERE g__0."name" <> E'hidden'::text;
 ALTER TABLE "Shop"."Product" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Shop"."Review" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
-GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
 GRANT SELECT ("name") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
 GRANT SELECT ("sku") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
 CREATE POLICY "clerk__select__policy" ON "Shop"."Product" AS PERMISSIVE FOR SELECT TO "r__Shop__clerk" USING (true);
@@ -130,6 +128,8 @@ GRANT INSERT ("body") ON TABLE "Shop"."Review" TO "w__Shop__clerk";
 GRANT INSERT ("productName") ON TABLE "Shop"."Review" TO "w__Shop__clerk";
 GRANT INSERT ("sku") ON TABLE "Shop"."Review" TO "w__Shop__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shop"."Review" AS PERMISSIVE FOR INSERT TO "w__Shop__clerk" WITH CHECK (true);
+GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
+GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";

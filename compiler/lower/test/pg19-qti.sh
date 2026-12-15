@@ -1071,3 +1071,80 @@ if required "$g/shop.ddl.sql"; then
 	expect "advanced" "$d" "$(sed -n 1p "$g/shop.statements.sql")" "'a'" "a|8" "Version__pkey"
 	expect "greatest" "$d" "$read" "'a'" "7" "Version__pkey"
 fi
+
+# A stored derived relation kept equal to its definition by every write (lane B1-HALFB; fixture stored-derived.desc:
+# Listed = the Product rows not named 'hidden', keyed by sku, stored, maintained by an internals-owned function each
+# write calls over the keys its rows reach). After each write of a sequence (inserts, renames that change a row, remove
+# its last support, bring a hidden row back, change nothing, and deletes, one of a row Listed never held), Listed holds
+# exactly its definition's rows (both differences empty), and every statement each call runs, the maintenance
+# function's among them, reaches each table by an index (auto_explain of the nested statements: no Seq Scan; Listed by
+# Listed__pkey). A writer whose privileges do not reach the column the definition selects by still keeps Listed: the
+# maintenance runs as the internals role, not the writer. Called directly, the function is no caller's to run but a writer's (EXECUTE
+# to the writer role alone), returns nothing, and, given keys its caller cannot see, leaves Listed equal to its
+# definition (it recomputes exactly those keys). A failing maintenance aborts its write under its own SQLSTATE with a
+# fixed message, leaving nothing behind.
+g="$here/golden/stored-derived"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install stored_derived "$g/shop.ddl.sql"
+	write_by() { # write_by <statement the write function runs>: the write's PREPARE line
+		local fn
+		fn=$(grep "^CREATE FUNCTION \"__grizzle__Shop\".w__.*$1" "$g/shop.ddl.sql" | grep -v "\"Shop\".\"Listed\"" | sed -n 's/^CREATE FUNCTION "__grizzle__Shop".\(w__[a-z0-9]*\)(.*/\1/p')
+		grep "$fn(" "$g/shop.statements.sql"
+	}
+	add=$(write_by 'INSERT INTO "Shop"."Product"'); rename=$(write_by 'UPDATE "Shop"."Product"'); drop=$(write_by 'DELETE FROM "Shop"."Product"')
+	maint=$(grep '^CREATE FUNCTION "__grizzle__Shop".w__.*DELETE FROM "Shop"."Listed"' "$g/shop.ddl.sql" | sed -n 's/^CREATE FUNCTION "__grizzle__Shop".\(w__[a-z0-9]*\)(.*/\1/p')
+	[ -n "$add" ] && [ -n "$rename" ] && [ -n "$drop" ] && [ -n "$maint" ] || { echo "pg19-qti: stored-derived's writes or its maintenance function are missing from the goldens" >&2; exit 1; }
+	listed_equal() { # listed_equal <after what>: Listed is exactly its definition's rows
+		local diff
+		diff=$(run "$d" -c "SELECT 'stored', name, sku FROM (SELECT name, sku FROM \"Shop\".\"Listed\" EXCEPT SELECT name, sku FROM \"Shop\".\"Product\" WHERE name <> 'hidden') x
+		                    UNION ALL SELECT 'defined', name, sku FROM (SELECT name, sku FROM \"Shop\".\"Product\" WHERE name <> 'hidden' EXCEPT SELECT name, sku FROM \"Shop\".\"Listed\") y")
+		[ -z "$diff" ] || { printf 'pg19-qti: after %s Listed differs from its definition:\n%s\n' "$1" "$diff" >&2; exit 1; }
+	}
+	stored_call() { # stored_call <what> <write PREPARE line> <args>: the call succeeds, seeks every table, and Listed equals its definition
+		local out
+		out=$(derived_call "$2" "$3")
+		grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: %s failed:\n%s\n' "$1" "$out" >&2; exit 1; }
+		grep -q "Seq Scan" <<<"$out" && { printf 'pg19-qti: %s scans a table:\n%s\n' "$1" "$out" >&2; exit 1; }
+		listed_equal "$1"
+		seen=$seen$out
+	}
+	seen=
+	stored_call "adding Tea, a hidden row and Cake" "$add" "'{\"Tea\",\"hidden\",\"Cake\"}', '{\"s1\",\"s2\",\"s3\"}'"
+	stored_call "adding Mug" "$add" "'{\"Mug\"}', '{\"s4\"}'"
+	stored_call "renaming Tea (a row changed)" "$rename" "'{\"Teapot\"}', '{\"s1\"}'"
+	stored_call "hiding Cake (its last support removed)" "$rename" "'{\"hidden\"}', '{\"s3\"}'"
+	stored_call "naming the hidden s2 (a row added by an update)" "$rename" "'{\"Vase\"}', '{\"s2\"}'"
+	stored_call "renaming Vase to itself (nothing changed)" "$rename" "'{\"Vase\"}', '{\"s2\"}'"
+	stored_call "renaming the hidden s3 hidden again (nothing Listed reads changed)" "$rename" "'{\"hidden\"}', '{\"s3\"}'"
+	stored_call "dropping Teapot" "$drop" "'{\"s1\"}'"
+	stored_call "dropping the hidden s3 (a row Listed never held)" "$drop" "'{\"s3\"}'"
+	[ "$(run "$d" -c "SELECT name || ':' || sku FROM \"Shop\".\"Listed\" ORDER BY sku" | tr '\n' ' ')" = "Vase:s2 Mug:s4 " ] \
+		|| { echo "pg19-qti: Listed holds $(run "$d" -c "SELECT name || ':' || sku FROM \"Shop\".\"Listed\" ORDER BY sku" | tr '\n' ' ')" >&2; exit 1; }
+	grep -q "Index.*Scan using \"\{0,1\}Listed__pkey\"\{0,1\} on \"\{0,1\}Listed\"\{0,1\} " <<<"$seen" \
+		|| { printf 'pg19-qti: no maintenance statement sought Listed by its key:\n%s\n' "$seen" >&2; exit 1; }
+	echo "pg19-qti: Listed equals its definition after each of nine writes, every maintenance statement an index seek"
+	# a writer that cannot read what the definition reads (Product's name, its column privilege revoked): its rename runs
+	# (it reads only the key it writes by), and its maintenance, the internals role's, still reads the name it selects by
+	run "$d" -c "REVOKE SELECT (\"name\") ON \"Shop\".\"Product\" FROM \"w__Shop__clerk\""
+	stored_call "renaming Mug by a writer that cannot read names" "$rename" "'{\"Lamp\"}', '{\"s4\"}'"
+	stored_call "hiding Lamp by a writer that cannot read names" "$rename" "'{\"hidden\"}', '{\"s4\"}'"
+	[ -z "$(run "$d" -c "SELECT sku FROM \"Shop\".\"Listed\" WHERE sku = 's4'")" ] || { echo "pg19-qti: maintenance read the writer's view, not the definition's rows" >&2; exit 1; }
+	echo "pg19-qti: a writer that cannot read the names Listed selects by still keeps Listed (its maintenance is the internals role's)"
+	# the function called directly: no reader may; a writer may, gets nothing back, and can make Listed state nothing but its definition
+	out=$(run "$d" -c 'SET ROLE "r__Shop__clerk"' -c "SELECT \"__grizzle__Shop\".$maint(ARRAY['s4']::\"Shop\".\"Sku\"[])" 2>&1 || true)
+	grep -q "permission denied for function $maint" <<<"$out" || { printf 'pg19-qti: a read role called the maintenance function:\n%s\n' "$out" >&2; exit 1; }
+	run "$d" -c "DELETE FROM \"Shop\".\"Listed\" WHERE sku = 's2'"
+	out=$(run "$d" -c 'SET ROLE "w__Shop__clerk"' -c "SELECT \"__grizzle__Shop\".$maint(ARRAY['s4', 's2', 's404']::\"Shop\".\"Sku\"[])" 2>&1)
+	[ -z "$out" ] || { printf 'pg19-qti: a direct call answered:\n%s\n' "$out" >&2; exit 1; }
+	listed_equal "a direct call over keys the writer cannot see"
+	echo "pg19-qti: a direct call returns nothing and sets only what the definition says at its keys"
+	# a failing maintenance statement aborts its write: the failure's own SQLSTATE, a fixed message carrying no row, nothing left
+	run "$d" -c "REVOKE INSERT ON \"Shop\".\"Listed\" FROM \"Shop__internals\""
+	out=$(derived_call "$add" "'{\"Lamp\"}', '{\"s7\"}'" || true)
+	grep -q "ERROR:  42501: grizzle: a stored relation's maintenance failed" <<<"$out" \
+		|| { printf 'pg19-qti: a failing maintenance did not abort its write with its SQLSTATE:\n%s\n' "$out" >&2; exit 1; }
+	[ -z "$(run "$d" -c "SELECT sku FROM \"Shop\".\"Product\" WHERE sku = 's7'")" ] || { echo "pg19-qti: a write whose maintenance failed left its row" >&2; exit 1; }
+	listed_equal "a write whose maintenance failed"
+	echo "pg19-qti: a failing maintenance aborts its write, its SQLSTATE kept, no row in its message"
+fi

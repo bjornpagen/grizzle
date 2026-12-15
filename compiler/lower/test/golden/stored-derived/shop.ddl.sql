@@ -111,8 +111,6 @@ CREATE TABLE "Shop"."Listed" ("name" text CONSTRAINT "name__not_null" NOT NULL, 
 INSERT INTO "Shop"."Listed" ("name", "sku") SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 WHERE g__0."name" <> E'hidden'::text;
 ALTER TABLE "Shop"."Product" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Shop"."Review" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
-GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
 GRANT SELECT ("name") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
 GRANT SELECT ("sku") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
 CREATE POLICY "clerk__select__policy" ON "Shop"."Product" AS PERMISSIVE FOR SELECT TO "r__Shop__clerk" USING (true);
@@ -140,6 +138,8 @@ GRANT INSERT ("body") ON TABLE "Shop"."Review" TO "w__Shop__clerk";
 GRANT INSERT ("productName") ON TABLE "Shop"."Review" TO "w__Shop__clerk";
 GRANT INSERT ("sku") ON TABLE "Shop"."Review" TO "w__Shop__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shop"."Review" AS PERMISSIVE FOR INSERT TO "w__Shop__clerk" WITH CHECK (true);
+GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
+GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
 GRANT "Shop__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "Shop__internals";
 CREATE FUNCTION "__grizzle__Shop".w__463lmd2lwqrq3omf2xawfegz2j35xbeeukzp5vnjqow3eypzkdoa(p__0 "Shop"."Sku"[]) RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__n bigint;\nBEGIN\n\tSET LOCAL pg_plan_advice.advice = E'''';\n\tSELECT count(*) INTO __n FROM (SELECT pg_catalog.pg_advisory_xact_lock(g__1.c__0) FROM (SELECT DISTINCT pg_catalog.hashtextextended(E''Shop.Listed'' || ROW(g__0."sku")::text, 0) AS c__0 FROM unnest($1) AS g__0("sku")) AS g__1 ORDER BY g__1.c__0) AS __c;\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@q__3 g__1@q__3) NO_GATHER(g__0@q__3) INDEX_SCAN(g__1@q__3 "Shop"."Product__pkey") NO_GATHER(g__1@q__3) NESTED_LOOP_PLAIN(g__1@q__3) JOIN_ORDER(q__3 g__2) NESTED_LOOP_PLAIN(g__2) INDEX_SCAN(g__2 "Shop"."Listed__pkey") NO_GATHER(q__3) NO_GATHER(g__2)'';\n\tDELETE FROM "Shop"."Listed" AS g__2 USING (SELECT g__0."sku" AS "sku" FROM unnest($1) AS g__0("sku") WHERE NOT EXISTS (SELECT 1 FROM "Shop"."Product" AS g__1 WHERE g__1."name" <> E''hidden''::text AND g__1."sku" = g__0."sku") OFFSET 0) AS q__3 WHERE g__2."sku" = q__3."sku";\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0@q__3 g__1@q__3) NO_GATHER(g__0@q__3) INDEX_SCAN(g__1@q__3 "Shop"."Product__pkey") NO_GATHER(g__1@q__3) NESTED_LOOP_PLAIN(g__1@q__3) JOIN_ORDER(q__3 g__2) NESTED_LOOP_PLAIN(g__2) INDEX_SCAN(g__2 "Shop"."Listed__pkey") NO_GATHER(q__3) NO_GATHER(g__2)'';\n\tUPDATE "Shop"."Listed" AS g__2 SET "name" = q__3."name" FROM (SELECT g__1."name" AS "name", g__1."sku" AS "sku" FROM unnest($1) AS g__0("sku") JOIN "Shop"."Product" AS g__1 ON g__0."sku" = g__1."sku" WHERE g__1."name" <> E''hidden''::text OFFSET 0) AS q__3 WHERE g__2."sku" = q__3."sku" AND pg_catalog.record_image_ne(ROW(g__2."name"), ROW(q__3."name"));\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0 g__1 g__2) NO_GATHER(g__0) INDEX_SCAN(g__1 "Shop"."Product__pkey") NO_GATHER(g__1) NESTED_LOOP_PLAIN(g__1) INDEX_SCAN(g__2 "Shop"."Listed__pkey") NO_GATHER(g__2) NESTED_LOOP_PLAIN(g__2)'';\n\tINSERT INTO "Shop"."Listed" AS g__3 ("name", "sku") SELECT g__1."name" AS "name", g__1."sku" AS "sku" FROM unnest($1) AS g__0("sku") JOIN "Shop"."Product" AS g__1 ON g__0."sku" = g__1."sku" WHERE g__1."name" <> E''hidden''::text AND NOT EXISTS (SELECT 1 FROM "Shop"."Listed" AS g__2 WHERE g__2."sku" = g__1."sku");\nEXCEPTION WHEN OTHERS THEN\n\tRAISE EXCEPTION USING ERRCODE = SQLSTATE, MESSAGE = ''grizzle: a stored relation''''s maintenance failed'';\nEND';
@@ -148,6 +148,7 @@ GRANT EXECUTE ON FUNCTION "__grizzle__Shop".w__463lmd2lwqrq3omf2xawfegz2j35xbeeu
 ALTER FUNCTION "__grizzle__Shop".w__463lmd2lwqrq3omf2xawfegz2j35xbeeukzp5vnjqow3eypzkdoa("Shop"."Sku"[]) OWNER TO "Shop__internals";
 REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "Shop__internals";
 REVOKE "Shop__internals" FROM CURRENT_USER;
+GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";
 GRANT USAGE ON SCHEMA "Shop" TO "Shop__internals";
 GRANT SELECT ("name") ON TABLE "Shop"."Listed" TO "Shop__internals";
 GRANT SELECT ("sku") ON TABLE "Shop"."Listed" TO "Shop__internals";
