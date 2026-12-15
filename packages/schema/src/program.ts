@@ -16,7 +16,9 @@ import {
 	type ReadScope,
 	paramsOf,
 	type AnyServed,
+	type RuleArms,
 	binders,
+	type OverBody,
 	type OverRead,
 	overRead,
 	type Served,
@@ -38,7 +40,6 @@ import {
 import {
 	type Joins,
 	joinsOf,
-	type Rule,
 	type Projected,
 	type ProjectedHeading,
 	projectionHeading,
@@ -240,9 +241,10 @@ export type OverParams<Ss extends ReadonlyArray<AnyServed>, Own extends ParamSpe
  * rows (bound at the reader's parameters of the same names), its projection.
  */
 export interface QueryOver<N extends string, P extends ParamSpecs, Own extends ParamSpecs, Rows> {
+	/** Its first rule; every further arm of its union reads the same served rows (`.rule` of the result). */
 	readonly rule: <Tags extends object>(
-		body: (r: Rule<N, never, never> & Joins<N>, p: ParamsOf<Own>, rows: Rows) => Projected<Tags>
-	) => Rules<N, P, Tags, QueryProgram<P> & Bindable<P, Tags>>
+		body: OverBody<N, Own, Rows, Tags>
+	) => RuleArms<N, P, Tags, QueryProgram<P> & Bindable<P, Tags>, OverBody<N, Own, Rows, Tags>>
 }
 
 /**
@@ -536,7 +538,13 @@ const queryScanned = <N extends string>(
 	const start = <P extends ParamSpecs>(specs: P, params: Params<P>): QueryBody<N, P> => ({
 		rule: (body) => {
 			const first = runRule(params.scope, body)
-			return rulesOf(params.scope, `query ${name}`, first, finishing(specs, params, first))
+			return rulesOf(
+				params.scope,
+				`query ${name}`,
+				first,
+				finishing(specs, params, first),
+				(b: typeof body) => runRule(params.scope, b)
+			)
 		},
 		recursiveRule: (arms) =>
 			recursiveOf(params.scope, arms, (first) => finishing(specs, params, first))
@@ -553,8 +561,15 @@ const queryScanned = <N extends string>(
 		const o = overOf<Ss, Ts, Own>(served, own, span, here(), `query ${name}`)
 		return {
 			rule: (body) => {
-				const first = runRule(o.params.scope, (r) => body(r, o.own, o.rows))
-				return rulesOf(o.params.scope, `query ${name}`, first, finishing(o.specs, o.params, first))
+				const run = (b: typeof body) => runRule(o.params.scope, (r) => b(r, o.own, o.rows))
+				const first = run(body)
+				return rulesOf(
+					o.params.scope,
+					`query ${name}`,
+					first,
+					finishing(o.specs, o.params, first),
+					run
+				)
 			}
 		}
 	}
@@ -655,7 +670,14 @@ const bodyRead = <N extends string, P>(
 ): BodyRead<N, P> => {
 	const held: BodyCardinality = { bodyCardinality: cardinality, bodyScans: scans }
 	return {
-		rule: (body) => rulesOf(scope, "a snapshot's body", runRule(scope, body), () => held),
+		rule: (body) =>
+			rulesOf(
+				scope,
+				"a snapshot's body",
+				runRule(scope, body),
+				() => held,
+				(b: typeof body) => runRule(scope, b)
+			),
 		over: overRead<N, P, BodyCardinality>(scope, "a snapshot's body", () => held),
 		recursiveRule: (arms) => recursiveOf(scope, arms, () => () => held)
 	}

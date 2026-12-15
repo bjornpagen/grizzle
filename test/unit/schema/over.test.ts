@@ -49,6 +49,7 @@ const cases = [
 	"a query over, its own parameters apart",
 	"a query over, its own parameter named as the served one's at another type",
 	"a query over two served queries of one parameter",
+	"a union over served queries, each arm reading them",
 	"a query over two served queries of one name at two types",
 	"a transition over",
 	"a nested read over",
@@ -86,6 +87,18 @@ const readerOf = (c: Case): unknown => {
 				.rule((r, _p, [rows, childRows]) => {
 					const { stage } = r.vars({ s: rows }).s
 					return r.atom(rows, { stage }).atom(childRows, { stage }).project({ stage })
+				})
+		case "a union over served queries, each arm reading them":
+			return g
+				.query("reader", Delivery)
+				.over([sittings, children], {})
+				.rule((r, _p, [rows]) => {
+					const { stage } = r.vars({ s: rows }).s
+					return r.atom(rows, { stage }).project({ stage })
+				})
+				.rule((r, _p, [, childRows]) => {
+					const { stage } = r.vars({ c: childRows }).c
+					return r.atom(childRows, { stage }).project({ stage })
 				})
 		case "a transition over":
 			return g.updateProgram(
@@ -210,6 +223,24 @@ export const servedQueriesAreReadOneWay = property.exhaust(
 							"one parameter, both bound at it"
 						)
 					}
+					case "a union over served queries, each arm reading them": {
+						const reader = readerIn(described)
+						assert.ok(reader?.body.kind === "rules", "the union is described")
+						return assert.deepEqual(
+							Arr.sort(
+								Arr.map(reader.body.arms, (arm) => JSON.stringify(arm.atoms[0]?.source)),
+								Order.String
+							),
+							Arr.sort(
+								[
+									JSON.stringify(boundAtLearner),
+									JSON.stringify({ ...boundAtLearner, name: "children" })
+								],
+								Order.String
+							),
+							"each arm reads its served query bound at the reader's parameter"
+						)
+					}
 					case "a full identity bind":
 						return assert.ok(
 							refusedWith(described, "read it with .over([sittings], own)"),
@@ -261,6 +292,13 @@ export const servedQueriesAreReadOneWay = property.exhaust(
 		box: "a query, a transition and a nested read over one served query; a parameter named twice; a full identity bind and a renamed one",
 		kept: [],
 		kills: [
+			{
+				file: "packages/schema/src/program.ts",
+				original: "\t\t\t\t\tfinishing(o.specs, o.params, first),\n\t\t\t\t\trun\n",
+				replacement:
+					"\t\t\t\t\tfinishing(o.specs, o.params, first),\n\t\t\t\t\t(b: typeof body) => run(b === body ? b : body)\n",
+				why: "A later arm of a union over served queries reads no served rows: it has no legal form."
+			},
 			{
 				file: "packages/schema/src/program.ts",
 				original: "return first < i && key !== firstKey",

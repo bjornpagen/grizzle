@@ -156,7 +156,9 @@ export {
 } from "#schema/query.ts"
 export type {
 	AnyServed,
+	RuleArms,
 	InductiveBody,
+	OverBody,
 	OverRead,
 	PageForm,
 	Param,

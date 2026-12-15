@@ -281,15 +281,31 @@ export interface Read<N extends string, P> {
 }
 
 /** The stages of a read, each holding `X` beside it (a query's declaration): rules, nested relations, order, take. */
-export type Rules<N extends string, P, Tags extends object, X extends object> = Nested<
+export type Rules<N extends string, P, Tags extends object, X extends object> = RuleArms<
+	N,
+	P,
+	Tags,
+	X,
+	RuleBody<N, P, Tags>
+>
+
+/** A union's stages, each further arm written by a body `B` (a rule's, or one over served queries' rows). */
+export type RuleArms<N extends string, P, Tags extends object, X extends object, B> = Nested<
 	N,
 	P,
 	Tags,
 	X
 > & {
 	/** Another arm of the union: its projection's tags must be this one's. */
-	readonly rule: (body: RuleBody<N, P, Tags>) => Rules<N, P, Tags, X>
+	readonly rule: (body: B) => RuleArms<N, P, Tags, X, B>
 }
+
+/** A rule's body over served queries: given the rule, the parameters `p` it reads and each served query's rows. */
+export type OverBody<N extends string, Own, Rows, Tags> = (
+	r: Rule<N, never, never> & Joins<N>,
+	p: ParamsOf<Own>,
+	rows: Rows
+) => Projected<Tags>
 
 export type Nested<N extends string, P, Tags extends object, X extends object> = Ordered<
 	Tags,
@@ -507,17 +523,18 @@ export const armsLowering = (arms: D.NonEmpty<Projected<object>>): Lowering<D.No
  * the first's heading, or is refused GZ0103 where its `.rule` was called, naming `site` and both headings (TypeScript
  * refuses it at `.rule`'s tags; a JavaScript caller, a codemod's output or a cast does not).
  */
-export const rulesOf = <N extends string, P, Tags extends object, X extends object>(
+export const rulesOf = <N extends string, P, Tags extends object, X extends object, B>(
 	scope: ReadScope<P>,
 	site: string,
 	first: Projected<Tags>,
-	finish: Finish<X>
-): Rules<N, P, Tags, X> => {
+	finish: Finish<X>,
+	arm: (body: B) => Projected<Tags>
+): RuleArms<N, P, Tags, X, B> => {
 	const names = attributeNames(first.tags)
 	const make = (
 		rest: ReadonlyArray<Projected<Tags>>,
 		strays: ReadonlyArray<Refusal>
-	): Rules<N, P, Tags, X> => ({
+	): RuleArms<N, P, Tags, X, B> => ({
 		...nested(
 			scope,
 			relExprOf(
@@ -529,16 +546,16 @@ export const rulesOf = <N extends string, P, Tags extends object, X extends obje
 		),
 		rule: (b) => {
 			const span = here()
-			const arm = runRule(scope, b)
+			const next = arm(b)
 			return make(
-				[...rest, arm],
+				[...rest, next],
 				[
 					...strays,
 					...refusedWhen(
-						attributeNames(arm.tags) !== names,
+						attributeNames(next.tags) !== names,
 						"GZ0103",
 						span,
-						`${site}'s arms project one heading: arm ${rest.length + 2} projects ${attributeNames(arm.tags)} beside its first arm's ${names}`
+						`${site}'s arms project one heading: arm ${rest.length + 2} projects ${attributeNames(next.tags)} beside its first arm's ${names}`
 					)
 				]
 			)
@@ -700,12 +717,8 @@ const servedAt = <Ts extends ReadonlyArray<object>>(
 /** A read's first rule over served queries: given the rule, its parameters and each served query's rows. */
 export interface ReadOver<N extends string, P, Ts extends ReadonlyArray<object>, X extends object> {
 	readonly rule: <Tags extends object>(
-		body: (
-			r: Rule<N, never, never> & Joins<N>,
-			p: ParamsOf<P>,
-			rows: ServedRows<Ts>
-		) => Projected<Tags>
-	) => Rules<N, P, Tags, X>
+		body: OverBody<N, P, ServedRows<Ts>, Tags>
+	) => RuleArms<N, P, Tags, X, OverBody<N, P, ServedRows<Ts>, Tags>>
 }
 
 /** A read's `.over`, binding served queries at its own parameters of the same names. */
@@ -734,12 +747,14 @@ export const overRead =
 		const o = servedAt<Ts>(served, terms, at, site)
 		return {
 			rule: (body) => {
-				const first = runRule(scope, (r, p) => body(r, p, o.rows))
+				const run = (b: typeof body) => runRule(scope, (r, p) => b(r, p, o.rows))
+				const first = run(body)
 				return rulesOf(
 					scope,
 					site,
 					{ ...first, refusals: [...first.refusals, ...o.refusals] },
-					finish
+					finish,
+					run
 				)
 			}
 		}
@@ -747,7 +762,14 @@ export const overRead =
 
 /** A read with no declaration of its own (a nested relation's child), in `scope`. */
 export const readOf = <N extends string, P>(scope: ReadScope<P>): Read<N, P> => ({
-	rule: (body) => rulesOf(scope, "a nested relation's read", runRule(scope, body), () => ({})),
+	rule: (body) =>
+		rulesOf(
+			scope,
+			"a nested relation's read",
+			runRule(scope, body),
+			() => ({}),
+			(b: typeof body) => runRule(scope, b)
+		),
 	over: overRead<N, P, object>(scope, "a nested relation's read", () => ({})),
 	recursiveRule: (arms) => recursiveOf(scope, arms, () => () => ({}))
 })
