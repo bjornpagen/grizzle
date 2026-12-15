@@ -2,8 +2,9 @@
  * An update program's let read by two changes (lane N-LET): `release` binds its transition's relation parameter `held`
  * to the query `heldBy`, so `held` is a let of the program, evaluated once at the call's start; one change inserts
  * each held item's release, reading the let joined to the item's shelf, and the other inserts each held item's
- * receipt, reading the let alone. The let's relation `Holding` is read by the let alone, so a write function that
- * evaluates it once reads `Holding` in one statement.
+ * receipt, reading the let alone; its read-back `released` reads the let after the changes, joined to the releases.
+ * The let's relation `Holding` is read by the let alone, so a write function that evaluates it once reads `Holding`
+ * in one statement, its read-back included.
  */
 
 import * as g from "@bjornpagen/grizzle/schema"
@@ -68,7 +69,16 @@ const releaseOf = g
 		u.insert(Receipt, (r) => {
 			const { h } = r.vars({ h: p.held })
 			return r.atom(p.held, { item: h.item }).project({ holder: p.holder, item: h.item })
-		})
+		}),
+		u.readBack("released", (q) =>
+			q.rule((r) => {
+				const { h, x } = r.vars({ h: p.held, x: Release })
+				return r
+					.atom(p.held, { item: h.item })
+					.atom(Release, { item: h.item, shelf: x.shelf, holder: p.holder })
+					.project({ item: h.item, shelf: x.shelf })
+			})
+		)
 	])
 
 /** Releases every item a holder holds, reading what it holds once. */

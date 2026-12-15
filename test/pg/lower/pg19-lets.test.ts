@@ -42,7 +42,8 @@ const empty = Template.database({
 
 /** A line each check prints once it held: a run that skipped one never prints it. */
 const finalLines = [
-	"pg19-lets: one call reads the let's relation once, though two changes read the let",
+	"pg19-lets: one call reads the let's relation once, though two changes and a read-back read the let",
+	"pg19-lets: the read-back reads the let's value the call fixed: each held item released, at its shelf",
 	"pg19-lets: each held item is released at its shelf",
 	"pg19-lets: each held item is received",
 	"pg19-lets: a holder holding nothing changes nothing",

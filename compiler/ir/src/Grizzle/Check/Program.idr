@@ -3805,8 +3805,10 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
     let env = paramsEnv c nt qs layer at params'
         -- a read after every stratum (a read-back, an outcome arm) reads the added tuples of every insert of the program
         afterAll = { envAdded := insertsOf (neToList strata) } env in
-    andThen (strataOf env [] NoLets byStratum) (\(MkBuiltStrata _ fin chain built _) =>
-    andThen (both (both (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under afterAll [AtKey "reads", AtIndex j]) fin r)
+    andThen (strataOf env [] NoLets byStratum) (\(MkBuiltStrata lenv fin chain built _) =>
+    -- a read-back reads the program's lets too, each by name at its place in their environment (an outcome arm reads none)
+    let backsEnv = { envAdded := insertsOf (neToList strata) } lenv in
+    andThen (both (both (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under backsEnv [AtKey "reads", AtIndex j]) fin r)
                                    (indexed reads))
                         (outcomeArmsOf c nt wr (paramWires params'.specs params'.facts) afterAll at (layerOf p) (map (.arm) expecteds) (map (.name) reads) arms))
                   (gatesOf c nt env at gates)) (\((backs, (ans, armWires)), gs) =>
@@ -3889,9 +3891,10 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
             else []) (take j es)
 
     -- A read-back: a read of the state after every change, built as a query's body is (any relation expression, its
-    -- root ordered as it leaves the database) under the program's parameters, typed under its lets (`ls`; a read of
-    -- one waits on read-backs inside the write function, refused LetRead until then). It answers its rows whole: a page has
-    -- no cursor to resume in a write's one transaction, so a paged read-back is refused at its body. Its result's wire
+    -- root ordered as it leaves the database) under the program's parameters and its lets (`ls`, each read by name, its
+    -- value the one its stratum's start fixed: the write function's read-back reads the let's split read's locals). It
+    -- answers its rows whole: a page has no cursor to resume in a write's one transaction, so a paged read-back is
+    -- refused at its body. Its result's wire
     -- facts are recorded beside it, as a query's are.
     readBack : List (ParamWire (rosterOf (envOf c))) -> Env c -> (ls : List (Heading (rosterOf (envOf c)))) -> ReadBackDesc -> Outcome (ReadBack (rosterOf (envOf c)) ls, List (Attribute (rosterOf (envOf c)), WireFacts))
     readBack pws env ls (Desc.Ast.MkReadBack n body) =

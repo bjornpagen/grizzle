@@ -5,7 +5,8 @@
 # the let's relation `Holding` exactly once (the let's own split read, filling its column's locals), never once per
 # change that reads it: within the call's transaction PostgreSQL counts one scan of `Holding`, and of the plans the
 # function runs, one reads `Holding` while the receipt's insert reads the let's rows by `unnest`. The rows written are
-# each held item's release and receipt, and a holder holding nothing changes nothing. `holdThenReceive`'s let is its
+# each held item's release and receipt, and a holder holding nothing changes nothing. Its read-back `released` reads the
+# let's value the call fixed, from the let's own locals. `holdThenReceive`'s let is its
 # second stratum's: filled after its first stratum's holdings are written, it reads them. Usage (after grizzle-lower-qti
 # built and its goldens hold), with PGHOST/PGPORT naming a PostgreSQL 19 server: `pg19-lets.sh`.
 set -euo pipefail
@@ -35,7 +36,7 @@ run -f "$g/lets.ddl.sql" >/dev/null
 # The writes' calls, each by its signature: release (its holder), stock (holdings' holder and item, then items' item and
 # shelf) and holdThenReceive (its holder, then holdings' holder and item).
 name() { sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1"; }
-releaseCall=$(grep -F '(int8) AS SELECT "__grizzle__Lets".w__' "$g/lets.statements.sql")
+releaseCall=$(grep -F '(int8) AS SELECT * FROM "__grizzle__Lets".w__' "$g/lets.statements.sql")
 stockCall=$(grep -F '(int8[], int8[], int8[], int8[]) AS SELECT' "$g/lets.statements.sql")
 holdCall=$(grep -F '(int8, int8[], int8[]) AS SELECT' "$g/lets.statements.sql")
 rn=$(name "$releaseCall"); sn=$(name "$stockCall"); hn=$(name "$holdCall")
@@ -50,9 +51,12 @@ run "${as[@]}" -c "EXECUTE $sn('{1,1,2}', '{10,11,10}', '{10,11,12}', '{100,110,
 
 # One call, in one transaction: the scans of Holding it made, of its table and its indexes (pg_stat_get_xact_numscans
 # counts this transaction's own).
-scans=$(run "${as[@]}" -c "BEGIN" -c "EXECUTE $rn(1)" -c "RESET ROLE" \
-	-c "SELECT sum(pg_stat_get_xact_numscans(c.oid)) FROM pg_class AS c WHERE c.oid = '\"Lets\".\"Holding\"'::regclass OR c.oid IN (SELECT indexrelid FROM pg_index WHERE indrelid = '\"Lets\".\"Holding\"'::regclass)" -c "COMMIT" | tail -1)
-expect "one call reads the let's relation once, though two changes read the let" "$scans" "1"
+called=$(run "${as[@]}" -c "BEGIN" -c "EXECUTE $rn(1)" -c "RESET ROLE" \
+	-c "SELECT sum(pg_stat_get_xact_numscans(c.oid)) FROM pg_class AS c WHERE c.oid = '\"Lets\".\"Holding\"'::regclass OR c.oid IN (SELECT indexrelid FROM pg_index WHERE indrelid = '\"Lets\".\"Holding\"'::regclass)" -c "COMMIT")
+scans=$(tail -1 <<<"$called")
+released=$(head -1 <<<"$called" | cut -d'|' -f2-)
+expect "one call reads the let's relation once, though two changes and a read-back read the let" "$scans" "1"
+expect "the read-back reads the let's value the call fixed: each held item released, at its shelf" "$released" "{10,11}|{100,110}"
 
 expect "each held item is released at its shelf" "$(run -c 'SELECT item, shelf, holder FROM "Lets"."Release" ORDER BY item')" \
 	"$(printf '10|100|1\n11|110|1')"
