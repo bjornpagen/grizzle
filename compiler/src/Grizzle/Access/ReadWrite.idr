@@ -126,6 +126,7 @@ readsColumns s v rel = case readGrant v rel of
   -- a write runs as its writer role, which reads no barrier view: an import is read by programs alone
   ReadThroughImport => refuse s (NoReadPolicy rel)
 
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Access/ReadWrite.idr
 -- A set-wise check's attribute of relation `q`, which Check.Schema.SetWise holds by its author's text: the attribute it
 -- names (admission resolved each against the relation, so a text no author's name spells is an internal error).
 authoredOf : QualName -> String -> Outcome AttrName
@@ -133,15 +134,23 @@ authoredOf q t = case userName t of
   IsUserName u => Done (Authored u)
   NotUserName _ _ => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclRelation q)))))
 
+=======
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
 ||| What an insert's statements read beside the rows it writes (Plan.Catalogue): its relation whole (ON CONFLICT on its
 ||| key, and the replay probe comparing the stored row of a submitted key), and each parent's columns a probe of an
 ||| inclusion out of it reads (a native foreign key's paired columns; a set-wise check's, with the parent's
 ||| selection), each a read touch. A set-wise check's probe locks its parent in the law's judge, the internals role's
 ||| (Lower.Program's maintenanceObjects grants it the row mark's UPDATE), so the writer touches no lock.
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Access/ReadWrite.idr
 insertReads : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Decl (envOf cs) KRelation -> List AttrName -> Outcome (List Touch)
 insertReads s cs v r heading =
   andThen (gatherAll parentReads (inclusionsOut cs r)) $ \parents =>
   let reads = (declName (envOf cs) r, heading) :: parents in
+=======
+insertReads : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Decl (envOf cs) KRelation -> List String -> Outcome (List Touch)
+insertReads s cs v r heading =
+  let reads = (declName (envOf cs) r, heading) :: concatMap parentReads (inclusionsOut cs r) in
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
   mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads))
     (allOf (map (\(q, _) => readsColumns s v q) reads))
   where
@@ -166,9 +175,15 @@ leaverTouches s cs v r = mapOutcome concat (gatherAll one (inclusionsIn cs r))
     one (SetWise sw) = case sw.probes of
       ProbeBothWays _ _ _ => case relationNamed cs sw.child of
         Found c =>
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Access/ReadWrite.idr
           let keyCols = map (\col => Authored (columnName cs col)) (neToList (primaryKey cs c)) in
           andThen (gatherAll (authoredOf sw.child . (.childAttribute)) (neToList sw.columns)) $ \paired =>
           mapOutcome (const [TouchRead sw.child (nub (paired ++ keyCols))]) (readsColumns s v sw.child)
+=======
+          let keyCols = map (\col => userNameText (columnName cs col)) (neToList (primaryKey cs c))
+              cols = nub (map (.childAttribute) (neToList sw.columns) ++ keyCols) in
+          mapOutcome (const [TouchRead sw.child cols]) (readsColumns s v sw.child)
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/analysis/src/Grizzle/Access/ReadWrite.idr
         Missing => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation sw.child))))
       _ => Done []
 

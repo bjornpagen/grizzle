@@ -62,6 +62,7 @@ const goldenCases: ReadonlyArray<string> = [
 	"greatest/shop",
 	"mutable-cycle/shop",
 	"load-sets/sets",
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3
 <<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e
 <<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
 	"pull-tally/checks",
@@ -74,6 +75,10 @@ const goldenCases: ReadonlyArray<string> = [
 	"pull-tally/checks",
 	"lamb-laws/lamb"
 >>>>>>> 097d0f9e2fdaa062348eb7e06bbce463ccdb9d94
+=======
+	"pull-tally/checks",
+	"lamb-laws/lamb"
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
@@ -211,7 +216,10 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 				why: "A founding check that refuses its own founder refuses every write to a write-once group."
 			},
 			{
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3
 <<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
+=======
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35
 				file: "compiler/lower/test/golden/founded/shelves.ddl.sql",
 				original: '(SELECT DISTINCT g__0."shelf" AS "shelf" FROM unnest(p__3) AS g__0("shelf")) AS g__2',
 				replacement: '(SELECT DISTINCT g__0."shelf" AS "shelf" FROM unnest(p__1) AS g__0("shelf")) AS g__2',

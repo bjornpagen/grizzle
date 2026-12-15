@@ -29,6 +29,7 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 <<<<<<< d3f89ad30aff38f96cc41623653597e894062233
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest degrees-collapsed work-inverted own-row-residual utf8-surrogate utf8-overlong utf8-beyond-max
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3
 <<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc
 <<<<<<< 97c1cc98eb16682757d86a73bf84a384f3058096
 	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread
@@ -59,6 +60,9 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 =======
 	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread group-keys-ignored union-side-unplanned lay-per-arm)
 >>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7
+=======
+	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread leavers-none-dropped)
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -323,6 +327,12 @@ mutate_self-equality-kept() {
 # drops an alias the advice names.
 mutate_pin-uncollapsed() {
 	edit "$1/compiler/plan/src/Grizzle/Opt/Rules/Region.idr" 's/^       HasCandidate c => pairOf atoms (force c.later) (force c.earlier)$/       HasCandidate c => NoPair/' 'HasCandidate c => NoPair'
+}
+
+# Drop the founded-key proof of no leavers: an insert under a derived parent's antijoin asks the leavers' probe even at
+# keys the call founds (Analysis.Catalogue's definedProbes, leaversNone), so lane PU's leavers case is refused GZ0090.
+mutate_leavers-none-dropped() {
+	edit "$1/compiler/analysis/src/Grizzle/Analysis/Catalogue.idr" 's/Inserts => not (kept q parent);/Inserts => True;/' 'Inserts => True;'
 }
 
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered

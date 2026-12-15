@@ -87,10 +87,16 @@ public export
 data StmtParam : (0 r : Roster) -> Type where
   ScalarArg : (param : String) -> (ScalarTy r) -> (StmtParam r)
   RowsArg : (param : String) -> (heading : Heading r) -> (StmtParam r)
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Statement.idr
   ||| One column of rows a stored relation's maintenance function holds one array a column, by their name: its reached
   ||| keys' (its caller passes the key columns it gathered), its kernels' captured rows' (internals to internals, no
   ||| caller's input).
   ColumnOf : (rows : MaintainedRows) -> (column : (Attribute r)) -> (StmtParam r)
+=======
+  ||| One column of the keys a write reached, a stored relation's maintenance function's parameter (one array a key column,
+  ||| internals to internals: its caller passes the key columns it gathered, no caller's input).
+  ReachedColumn : (column : (Attribute r)) -> (StmtParam r)
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Statement.idr
   SplitColumn : (splitRead : Nat) -> (column : (Attribute r)) -> (StmtParam r)
   ||| One column of the tuples the write's change of `relation` added (Logical.Rel's RowsAdded): an array the write
   ||| function fills as that change's statement returns its rows, read by every statement after it.

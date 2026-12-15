@@ -857,11 +857,16 @@ closeChange : (ls : List (Heading r)) -> Vect (length ls) Nat -> Change r ls -> 
 closeChange ls ns (MkChange op th tref ih input gs asg) = MkChange op th tref ih (closeLets ls ns input) gs asg
 
 ||| The name of a stored relation's maintenance function's keys parameter: the reached keys, one array per key attribute
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 ||| (ColumnOf).
+=======
+||| (ReachedColumn).
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 export
 reachedParam : String
 reachedParam = "reached"
 
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 ||| The rows a stored relation's maintenance captured, as a dependent's maintenance reads them: the rows its kernels
 ||| removed (an update's rows before it), and those they added (after it), each one array a captured column, each a rows
 ||| parameter of a name no author's parameter can spell (`#` is no name character).
@@ -873,6 +878,8 @@ Show CapturedRows where
   show RemovedRows = "#removed"
   show AddedRows = "#added"
 
+=======
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 -- The $n of each binding, by its position in the statement's parameters: a scalar parameter's one slot, of the type
 -- its term states; a relation parameter's one array per field, exactly its heading's fields in its heading's order.
 -- A name the statement does not bind, or binds at another type or heading, is an internal error: its terms are its
@@ -914,7 +921,11 @@ paramAt {r} ps key (ParamRows h) = case rowArg ps of
     go (SplitColumn rg a :: rest) = if ByName (show (MkSplitRows rg)) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (AddedColumn q a :: rest) = if AddedKey q == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (ParentField a :: rest) = if ParentKey == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
     go (ColumnOf m a :: rest) = if ByName (case m of { ReachedKeys => reachedParam; RemovedCaptured => show RemovedRows; AddedCaptured => show AddedRows }) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+=======
+    go (ReachedColumn a :: rest) = if ByName reachedParam == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
     go (_ :: rest) = map (map FS) (go rest)
 
 -- A statement's spelling over its parameters: the program's claims and stamp (the lowering's), each parameter the
@@ -2201,11 +2212,15 @@ fuseInto bound body@(Join _ _ _ _ _ _) = case regionFusion (mkLet bound body) of
   _ => Missing
 fuseInto bound (DJoin DSemi left right SemiOut _) = mapLookup (\(l, rg) => mkDJoin DSemi l rg SemiOut) (fuseSides bound left right)
 fuseInto bound (DJoin DAnti left right AntiOut _) = mapLookup (\(l, rg) => mkDJoin DAnti l rg AntiOut) (fuseSides bound left right)
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e:compiler/src/Grizzle/Plan/Catalogue.idr
+=======
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 -- a let whose body never reads the outer bound: the bound set into the inner let's bound (`let a = A in let b = B in
 -- y` is `let b = (A in B) in y`), the floated let for fuseLets to fuse
 fuseInto bound (Let inner body _) = case (fuseInto bound inner, dropOuterLet body) of
   (Found i, Dropped b) => Found (mkLet i b)
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 =======
 -- a let whose body never reads the outer bound: the bound set into the inner let's bound, and that let fused into its
 -- body where fusion sets it there, else kept (`let a = A in let b = B in y` is `let b = (A in B) in y`)
@@ -2214,6 +2229,8 @@ fuseInto bound (Let inner body _) = case (fuseInto bound inner, dropOuterLet bod
     Found t => t
     Missing => mkLet i b)
 >>>>>>> 097d0f9e2fdaa062348eb7e06bbce463ccdb9d94:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
   _ => Missing
 fuseInto _ _ = Missing
 
@@ -2238,7 +2255,10 @@ asBag (DJoin DSemi left right SemiOut _) = mkDJoin DSemi (asBag left) right Semi
 asBag (DJoin DAnti left right AntiOut _) = mkDJoin DAnti (asBag left) right AntiOut
 asBag rg = rg
 
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e:compiler/src/Grizzle/Plan/Catalogue.idr
+=======
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 -- A term's lets fused where they are read, in one pass, innermost first: a let's bound and body fused, then the bound
 -- set into the body (fuseInto), a let fuseInto floats into the body's own let set into that let's body in turn; a let
 -- fusion cannot set there is kept.
@@ -2252,6 +2272,7 @@ fuseLets (Let bound body _) = case fuseInto (fuseLets bound) (fuseLets body) of
     fuseAt i b = case fuseInto i b of
       Found t => t
       Missing => mkLet i b
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 =======
 -- A term's lets fused where they are read, in one pass: each let's bound fused first, then set into its body (through
 -- a let the body binds, fuseInto); a let fusion cannot set there is kept, its body fused under it.
@@ -2260,6 +2281,8 @@ fuseLets (Let bound body _) = let b = fuseLets bound in case fuseInto b body of
   Found t => t
   Missing => mkLet b (fuseLets body)
 >>>>>>> 097d0f9e2fdaa062348eb7e06bbce463ccdb9d94:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 fuseLets t = t
 
 -- A term of arrivals (Logical.Definitions.arrivalsThrough: each read of the inserted rows, or of a derived relation's
@@ -2295,21 +2318,31 @@ ownArrivals : Rel {r} [] [] h -> ArrivalLets {r} h
 ownArrivals t = MkArrivalLets [] t id
 
 -- An arrivals term as ArrivalLets: its lets fused (fuseLets), one let fusion cannot set kept around the core region.
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e:compiler/src/Grizzle/Plan/Catalogue.idr
 -- The kept let's bound, like the core, is read as a bag (asBag): its rows are read only under the probe's existence
 -- tests, which name each counterexample once whatever its multiplicity, so its set head would be a deduplication no
 -- reader needs, and the region the planner fences it as would be an existence test over a set-headed binding.
 =======
 >>>>>>> 097d0f9e2fdaa062348eb7e06bbce463ccdb9d94:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+-- The kept let's bound, like the core, is read as a bag (asBag): its rows are read only under the probe's existence
+-- tests, which name each counterexample once whatever its multiplicity, so its set head would be a deduplication no
+-- reader needs, and the region the planner fences it as would be an existence test over a set-headed binding.
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 arrivalLetsOf : Rel {r} [] [] h -> Lookup (ArrivalLets {r} h)
 arrivalLetsOf t = case fuseLets t of
   Let bound body _ => case (headingOfRel bound, body) of
     (_, Let _ _ _) => Missing
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e:compiler/src/Grizzle/Plan/Catalogue.idr
     (MkHeadingOf l, core) => Found (MkArrivalLets [l] (asBag core) (\x => mkLet (asBag bound) x))
 =======
     (MkHeadingOf l, core) => Found (MkArrivalLets [l] (asBag core) (\x => mkLet bound x))
 >>>>>>> 097d0f9e2fdaa062348eb7e06bbce463ccdb9d94:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+    (MkHeadingOf l, core) => Found (MkArrivalLets [l] (asBag core) (\x => mkLet (asBag bound) x))
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
   core => Found (MkArrivalLets [] (asBag core) id)
 
 ||| The rows an insert makes arrive in a derived relation `q` (heading `h`): each term of its definition's arrivals
@@ -2342,6 +2375,7 @@ tupleArrivals deps ls facts w irs c =
   in andThen (gatherAll (definedArrivalsOf w.at d q (heading (envOf (schemaOf ls)) (tupleCheckRelation c))) (filter (\ir => positive ir.target) irs)) $ \arrivals =>
      case keyHeadOf (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (neToList key) of
        Found (kh ** proj) =>
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
          gatherAll (\a => let term = readyTerm d $ a.wrap (probeOn a.core (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (MkLetIx 0 Refl))) [rejects] proj BagHead)) in
 <<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e:compiler/src/Grizzle/Plan/Catalogue.idr
@@ -2353,6 +2387,10 @@ tupleArrivals deps ls facts w irs c =
          gatherAll (\a => let term = probeOn a (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (MkLetIx 0 Refl))) [rejects] proj BagHead) in
                           mapOutcome (\query => MkProbeReady ref q kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at term))
 >>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+         gatherAll (\a => let term = readyTerm d $ a.wrap (probeOn a.core (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (MkLetIx 0 Refl))) [rejects] proj BagHead)) in
+                          mapOutcome (\ds => MkProbeReady ref q kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps noScans w.path w.at term))
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                    (concat arrivals)
        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation q)))
 
@@ -2568,6 +2606,7 @@ keyArrivals deps ls facts w irs c =
                         (concatMap (\ir => arrivalsThrough d ir.target ir.head ir.arrivals body) (filter (\ir => positive ir.target) irs))) $ \arrivals =>
      gatherAll (\(a, b) => case pairSideOf h b of
                   Found sb => case pairProbe h keyCols others a sb of
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
                     Found (kh ** term0) =>
                       let term = readyTerm d term0 in
@@ -2580,6 +2619,11 @@ keyArrivals deps ls facts w irs c =
                     Found (kh ** term) =>
                       mapOutcome (\query => MkProbeReady (keyCheckRef c) q kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)
 >>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+                    Found (kh ** term0) =>
+                      let term = readyTerm d term0 in
+                      mapOutcome (\ds => MkProbeReady (keyCheckRef c) q kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps noScans w.path w.at term)
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                     Missing => refuseAt w.at (NotImplemented ProbeDerivedKeyArm)
                   Missing => refuseAt w.at (NotImplemented ProbeDerivedKeyArm))
                [(a, b) | a <- arrivals, b <- armsOf body]
@@ -2694,13 +2738,17 @@ keyedGroups _ _ _ _ _ = GroupsUnplanned
 ||| The probes of a set-wise check over a derived side that the write's inserts make child rows arrive in: for each
 ||| insert into a relation the child reads positively, the child rows it adds (the child's own inserted rows, or each
 ||| term of its definition's arrivals, Logical.Definitions.arrivalsThrough, fused into one match region), each sought
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
+=======
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 ||| in the parent at the paired columns: a table parent by its paired columns, a derived one through its definition,
 ||| one existence test per arm: an arm restricted to the arrival's values (Logical.Definitions.restrictTo), every region
 ||| projecting a paired column bound by the arrival; an aggregating arm its groups at the arrivals' keys (keyedGroups),
 ||| let-bound around the probe and tested by the paired columns. Every region's relations are sought by the arrival (the
 ||| planner's seek demands, covered by the index plan; a relation no seek reaches is refused UndeclaredScan). A derived
 ||| relation has no table of its own, so it is never read by name. Each counterexample is named by the child's key.
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e:compiler/src/Grizzle/Plan/Catalogue.idr
 definedArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) ->  (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> SetWiseCheck (schemaOf ls)
 =======
@@ -2713,6 +2761,9 @@ definedArrivals : Dependencies -> (ls : LogicalSet) ->  (WriteIR (rosterOf (envO
 ||| table of its own, so it is never read by name. Each counterexample is named by the child's key.
 definedArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) ->  (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> SetWiseCheck (schemaOf ls)
 >>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+definedArrivals : Dependencies -> (ls : LogicalSet) ->  (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> SetWiseCheck (schemaOf ls)
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
 definedArrivals deps ls facts w irs k =
   let d = definitionsOf ls
@@ -2725,12 +2776,16 @@ definedArrivals deps ls facts w irs k =
   in case (sideReads (checkChildRows k), sideReads (checkParentRows k)) of
        ([], []) =>
          andThen (gatherAll (arrivalsOf d child ch) (filter (\ir => readPositively ir.target) irs)) $ \arrivals =>
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
+=======
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
          gatherAll (\a => andThen (parentTests d ch pairs a) $ \tests => case tests.tests of
                             [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MArm) (SubjectDecl path)))
                             (t :: ts) => case missingFromAll ch tests.arrivals (MkNonEmpty t ts) (neToList key) of
                               Found (kh ** term) =>
                                 let probe = readyTerm d (tests.wrap term) in
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< eac26bcf3fadb52784fe68c83e148d6472dc893e:compiler/src/Grizzle/Plan/Catalogue.idr
                                 mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at probe)
 =======
@@ -2743,6 +2798,10 @@ definedArrivals deps ls facts w irs k =
                               mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child kh query ReadsPlainly) (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)
                             Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
 >>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+                                mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child kh probe ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps noScans w.path w.at probe)
+                              Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                    (concat arrivals)
        -- a selection the probe would test on a definition's rows
        _ => refuseAt w.at (NotImplemented ProbeSelectedDerivedSide)
@@ -4109,15 +4168,25 @@ planInsert names sp sz w params ir ss =
 =======
                          (MkStmt stmt advice adv occs ir.fact.binds) checks], rest)
   where
-    -- the rows it adds, returned where a read-back reads them (`added R`: the write binds AddedColumn parameters of
-    -- its relation): every column of the relation's heading, in its order, as the function captures them (a skipped
-    -- conflict's row, and a put's identical replay, are no row it adds, and no row RETURNING answers)
+    -- the columns of the target the write binds AddedColumn parameters of, in their order
+    addedOf : List (StmtParam (rosterOf (envOf cs))) -> List (Attribute (rosterOf (envOf cs)))
+    addedOf [] = []
+    addedOf (AddedColumn q a :: rest) = if q == ir.target then a :: addedOf rest else addedOf rest
+    addedOf (_ :: rest) = addedOf rest
+    -- the rows it adds, returned where the write binds AddedColumn parameters of its relation (`added R`, every column
+    -- of the relation's heading, which a read-back reads; a founding member's lead, which Lower.Founding founds the keys
+    -- of): those columns, in the parameters' order, as the function captures them (a skipped conflict's row, and a
+    -- put's identical replay, are no row it adds, and no row RETURNING answers)
     returned : List SqlIdent
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:compiler/src/Grizzle/Plan/Catalogue.idr
     returned =
       if any (\p => case p of { AddedColumn q _ => q == ir.target; _ => False }) params
         then map (\a => catAttribute sp.catalogue a.attributeName) ir.head.attributes
         else []
 >>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+    returned = map (\a => catAttribute sp.catalogue a.attributeName) (addedOf params)
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/plan/src/Grizzle/Plan/Catalogue.idr
     keyIdents : (Heading (rosterOf (envOf cs))) -> List Nat -> Outcome (List1 SqlIdent)
     keyIdents h ks = case everyFound (\k => mapLookup (\a => catAttribute sp.catalogue a.attributeName) (indexList k h.attributes)) ks of
       Found (k :: more) => Done (k ::: more)
@@ -4478,14 +4547,14 @@ planMaintenances names sp sz (m :: ms) ss =
   let site = MkPlanSite (MkDeclPath DeclRelation m.relation) noScans m.at in
   let hooked = hookedColumns m.hooks
       hookedIdents = concatMap (\j => case indexList j (attributes m.stored) of { Found a => [catAttribute sp.catalogue a.attributeName]; Missing => [] }) hooked in
-  andThen (planKernels names sp sz site (map (RowsField reachedParam) (attributes m.keys)) hookedIdents m.kernels ss) $ \(sts, rest) =>
+  andThen (planKernels names sp sz site (map ReachedColumn (attributes m.keys)) hookedIdents m.kernels ss) $ \(sts, rest) =>
   case maintenanceLock m.relation (fromList (map (\a => catAttribute sp.catalogue a.attributeName) (attributes m.keys))) of
    Missing => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation m.relation)))
    Found lockStmt =>
     let lock = replace {p = SelectStmt} (lengthMap {f = \a => catAttribute sp.catalogue a.attributeName} (attributes m.keys)) lockStmt
         text = "maintain " ++ m.relation.schema.schemaText ++ "." ++ m.relation.name ++ "\n" ++ printSql (StmtSelect lock) ++ "\n"
                ++ concatMap (\(k, st) => kernelText k ++ "\n" ++ printAdvice st.advice ++ "\n" ++ printBody st.sql ++ "\n") sts
-        planned = MkPlannedMaintenance m.relation m.keys lock (replace {p = \n => List (KernelStatement, Stmt {r = rosterOf (envOf cs)} ixp n)} (lengthMap {f = RowsField reachedParam} (attributes m.keys)) sts) (Content WriteFn (contentOf WriteFn (bytesFromUtf8 text))) m.stored m.hooks hooked in
+        planned = MkPlannedMaintenance m.relation m.keys lock (replace {p = \n => List (KernelStatement, Stmt {r = rosterOf (envOf cs)} ixp n)} (lengthMap {f = ReachedColumn} (attributes m.keys)) sts) (Content WriteFn (contentOf WriteFn (bytesFromUtf8 text))) m.stored m.hooks hooked in
     mapOutcome (\(ps, left) => (planned :: ps, left)) (planMaintenances names sp sz ms rest)
 
 -- A write's call of a stored relation's maintenance planned: its reached keys' query planned with its own seeks, the

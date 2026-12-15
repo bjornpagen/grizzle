@@ -127,6 +127,11 @@ cases =
   , MkCase "fixtures/inferred-heads.desc" "golden/inferred-heads/" "shop"
   , MkCase "fixtures/counts.desc" "golden/counts/" "pulls"
   , MkCase "fixtures/mutable-cycle.desc" "golden/mutable-cycle/" "shop"
+  -- lane PU's leavers repro (qti-pie, 14 Dec): Unscored = Doc ▷ Score under the write-once ShelfUnit, Claim ⊆ Unscored;
+  -- foundShelf inserts Score at the shelves it founds, so it removes no Unscored row stood before the call (leaversNone)
+  -- and states no leavers' probe; leavers-positive, Score joined positively, its control
+  , MkCase "fixtures/leavers.desc" "golden/leavers/" "lv"
+  , MkCase "fixtures/leavers-positive.desc" "golden/leavers-positive/" "lv"
   , MkCase "fixtures/stored-derived.desc" "golden/stored-derived/" "shop"
   , MkCase "fixtures/stored-fill.desc" "golden/stored-fill/" "shop"
   , MkCase "fixtures/greatest.desc" "golden/greatest/" "shop"
@@ -184,6 +189,24 @@ filesOf pg c i = case (checkInstallation pg) Fresh authorsOnly i of
                           ++ map (\d => (login ++ ".mcp.json", printJson d ++ "\n")) (mcpCatalogue e.spec e.mcp))
         (openApiDocument e.spec e.spec.login.contractId e.http)
 
+||| The judges' content addressing, held on every case's DDL: a law's judge (`j__…`) is named by the digest of its whole
+||| definition, so each name is created once (one definition: two alike share it), and no two identical definitions stand
+||| under different names. Each line is a refusal of that law.
+judgesAddressed : String -> List String
+judgesAddressed ddl =
+  let fns = mapMaybe judge (lines ddl) in
+  concatMap (\(n, _) => if length (filter (\(n', _) => n' == n) fns) > 1 then ["a judge named " ++ n ++ " is created twice"] else []) fns
+    ++ concatMap (\(n, d) => if any (\(n', d') => n' /= n && d' == d) fns then ["judge " ++ n ++ "'s definition stands under another name"] else []) fns
+  where
+    -- a judge's name (its text up to its parameter list) and its definition (the rest)
+    judge : String -> Maybe (String, String)
+    judge l =
+      let lead = "CREATE FUNCTION " in
+      if isPrefixOf lead l && isInfixOf ".j__" (substr 0 120 l)
+        then let rest = substr (length lead) (length l) l
+                 (n, d) = break (== '(') rest in Just (n, d)
+        else Nothing
+
 covering
 runCase : (0 pg : Pg19Assumed) -> Bool -> Case -> IO Nat
 runCase pg write c = do
@@ -193,8 +216,15 @@ runCase pg write c = do
     NotDecoded u => do putStrLn (c.fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
     Decoded i => case (filesOf pg) c i of
       Left lines => do putStrLn (c.fixture ++ ": refused"); traverse_ putStrLn lines; pure 1
+<<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3:.jjconflict-side-0/compiler/lower/test/src/QtiLower.idr
       Right fs => if write || isPrefixOf "golden/la2-" c.golden then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
                   else check fs 0
+=======
+      Right fs => case concatMap (\(n, t) => if isSuffixOf ".ddl.sql" n then judgesAddressed t else []) fs of
+        [] => if write then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
+              else check fs 0
+        bad => do putStrLn (c.fixture ++ ": judges not content-addressed"); traverse_ putStrLn bad; pure 1
+>>>>>>> 2704090b39281813e613957ec388bf65ccd99f35:compiler/lower/test/src/QtiLower.idr
   where
     check : List (String, String) -> Nat -> IO Nat
     check [] n = pure n
@@ -257,6 +287,83 @@ runRefused pg (fixture, word) = do
                     else do putStrLn (fixture ++ ": refused, but not " ++ word); traverse_ putStrLn lines; pure 1
       Right _ => do putStrLn (fixture ++ ": lowered, but must be refused " ++ word); pure 1
 
+
+||| Cases the lowering must not refuse for one reason, by a word of that reason's line: qti-pie's content levels at its
+||| write-once PackageUnit binding (qti-pie 96e0fb28, held; installation-0 of R4-AGG's content-pu-held repro): its three
+||| uploader inserts (insertItemWrite, insertPackageWrite, insertTestWrite) insert DeclarationName and
+||| TypedDeclarationName rows at packages they found, which ItemTrait reads under its `unscored` arm's antijoin of
+||| ScoredItem, so no ItemTrait row stood there before the call and no leavers' probe is planned (leaversNone).
+notRefusedFor : List (String, String)
+notRefusedFor =
+  [ ("fixtures/qti-content-founded.desc", "removes from a derived parent")
+  -- ROW-ABI: a write takes one parameter per relation input (insertPackageWrite: 50, not its 261 fields), and a law's
+  -- judge only the parameters its probe reads, so none passes PostgreSQL's 100 arguments
+  , ("fixtures/qti-content-founded.desc", "more than 100 parameters") ]
+
+covering
+runNotRefused : (0 pg : Pg19Assumed) -> (String, String) -> IO Nat
+runNotRefused pg (fixture, word) = do
+  Right text <- readFile fixture
+    | Left e => do putStrLn (fixture ++ ": " ++ show e); pure 1
+  case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => do putStrLn (fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
+    Decoded i => case (filesOf pg) (MkCase fixture "" "m") i of
+      Left lines => if any (isInfixOf word) lines
+                      then do putStrLn (fixture ++ ": refused " ++ word); traverse_ putStrLn (filter (isInfixOf word) lines); pure 1
+                      else pure 0
+      Right _ => pure 0
+
+
+||| ROW-ABI's arity pins on qti-pie's content levels at their write-once binding (qti-content-founded.desc): each upload
+||| write lowers, and its call binds one parameter a relation input, whatever its fields (insertPackageWrite: 50 inputs,
+||| 261 fields, past PostgreSQL's 100 arguments one a field).
+arityPins : List (String, String, Nat)
+arityPins =
+  [ ("fixtures/qti-content-founded.desc", "insertStimulusWrite", 6)
+  , ("fixtures/qti-content-founded.desc", "insertItemWrite", 26)
+  , ("fixtures/qti-content-founded.desc", "insertTestWrite", 43)
+  , ("fixtures/qti-content-founded.desc", "insertPackageWrite", 50) ]
+
+-- The `$n` count of a program's one prepared call in the generated files: its statement's name read off programs.json,
+-- its PREPARE line's parameter types counted (a row type and a scalar type hold no comma).
+callArity : List (String, String) -> String -> Maybe Nat
+callArity fs program = do
+  progs <- map snd (find (\(n, _) => isSuffixOf ".programs.json" n) fs)
+  stmts <- map snd (find (\(n, _) => isSuffixOf ".statements.sql" n) fs)
+  let key = "\"" ++ program ++ "\":[\""
+  rest <- after key progs
+  let name = pack (takeWhile (/= '"') (unpack rest))
+  line <- find (isInfixOf ("PREPARE " ++ name ++ "(")) (lines stmts)
+  types <- after ("PREPARE " ++ name ++ "(") line
+  let inner = pack (takeWhile (/= ')') (unpack types))
+  pure (if inner == "" then 0 else S (length (filter (== ',') (unpack inner))))
+  where
+    after : String -> String -> Maybe String
+    after k s = case breakOn k s of
+      (_, "") => Nothing
+      (_, r) => Just (substr (length k) (length r) r)
+      where
+        breakOn : String -> String -> (String, String)
+        breakOn k' s' = go 0
+          where
+            go : Nat -> (String, String)
+            go i = if i > length s' then (s', "")
+                   else if isPrefixOf k' (substr i (length s') s') then (substr 0 i s', substr i (length s') s')
+                   else assert_total (go (S i))
+
+covering
+runArityPin : (0 pg : Pg19Assumed) -> (String, String, Nat) -> IO Nat
+runArityPin pg (fixture, program, n) = do
+  Right text <- readFile fixture
+    | Left e => do putStrLn (fixture ++ ": " ++ show e); pure 1
+  case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => do putStrLn (fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
+    Decoded i => case (filesOf pg) (MkCase fixture "" "m") i of
+      Left lines => do putStrLn (fixture ++ ": refused, so " ++ program ++ "'s arity is unread"); traverse_ putStrLn lines; pure 1
+      Right fs => case callArity fs program of
+        Just k => if k == n then pure 0 else do putStrLn (fixture ++ ": " ++ program ++ "'s call binds " ++ show k ++ " parameters, not " ++ show n); pure 1
+        Nothing => do putStrLn (fixture ++ ": " ++ program ++ "'s call is not in the generated files"); pure 1
+
 covering
 main : IO ()
 main = do
@@ -267,4 +374,6 @@ main = do
     rest => do
       bad <- traverse ((runCase pg) (rest == ["write"])) cases
       refused <- traverse (runRefused pg) refusedCases
-      if sum bad + sum refused == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad + sum refused) ++ " QTI lowering checks failed")
+      kept <- traverse (runNotRefused pg) notRefusedFor
+      pinned <- traverse (runArityPin pg) arityPins
+      if sum bad + sum refused + sum kept + sum pinned == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad + sum refused + sum kept + sum pinned) ++ " QTI lowering checks failed")
