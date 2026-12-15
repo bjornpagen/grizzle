@@ -2181,11 +2181,14 @@ ownArrivals : Rel {r} [] [] h -> ArrivalLets {r} h
 ownArrivals t = MkArrivalLets [] t id
 
 -- An arrivals term as ArrivalLets: its lets fused (fuseLets), one let fusion cannot set kept around the core region.
+-- The kept let's bound, like the core, is read as a bag (asBag): its rows are read only under the probe's existence
+-- tests, which name each counterexample once whatever its multiplicity, so its set head would be a deduplication no
+-- reader needs, and the region the planner fences it as would be an existence test over a set-headed binding.
 arrivalLetsOf : Rel {r} [] [] h -> Lookup (ArrivalLets {r} h)
 arrivalLetsOf t = case fuseLets t of
   Let bound body _ => case (headingOfRel bound, body) of
     (_, Let _ _ _) => Missing
-    (MkHeadingOf l, core) => Found (MkArrivalLets [l] (asBag core) (\x => mkLet bound x))
+    (MkHeadingOf l, core) => Found (MkArrivalLets [l] (asBag core) (\x => mkLet (asBag bound) x))
   core => Found (MkArrivalLets [] (asBag core) id)
 
 ||| The rows an insert makes arrive in a derived relation `q` (heading `h`): each term of its definition's arrivals
