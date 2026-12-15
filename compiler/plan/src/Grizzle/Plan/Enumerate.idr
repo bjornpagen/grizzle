@@ -967,7 +967,7 @@ roundOver {r} firstName rg done cl cs =
                                    (landed ++ laid.lateral)
                                    (map (\l => MkLocalPred l.pred (index l.rel land)) (filter singletonLocal rg.locals))
                                    rg.constants
-                                   (map (liftProbe laid.liftFrom) rg.probes)
+                                   rg.probes
                                    want rg.limit rg.rowsKind)
                                  Refl Refl laid.fences)
   where

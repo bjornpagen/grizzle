@@ -910,19 +910,20 @@ mutual
 -- The occurrences of a planned statement: every part's (its own, each arm's, each statement fence's); a problem's are
 -- its join plan's, then its constant probes' (each its relation's own key seek); a row's its constant probes' alone.
 occurrencesOf : (ixp : IndexPlan cs) -> PlanEntry {r} ixp h -> Outcome (List ((Occurrence {r}) ixp))
-occurrencesOf {r} ixp e = mapOutcome concat (gatherAll (\(_, p) => partOccurrences p) (problemsOf e.node))
+occurrencesOf {r} ixp e = mapOutcome concat (gatherAll (\(_, p) => partOccurrences p) (entryProblems e))
   where
-    -- a probe over one relation is its key seek's occurrence; one over a sublink fence has none of its own (the fence's
-    -- statement's occurrences are its problems', which problemsOf walks)
-    probeOccurrence : ConstProbe {r} ixp fv -> List ((Occurrence {r}) ixp)
+    -- a probe over one relation is its key seek's occurrence; one of a shared test has none of its own (the shared
+    -- test's body's occurrences are its parts', which entryProblems walks)
+    probeOccurrence : ConstProbe {r} ixp -> List ((Occurrence {r}) ixp)
     probeOccurrence (BySeek p) = [MkOccurrence p.occurrence (OwnRelation p.relation p.table)
                                     (IndexSeek p.seek.index p.seek.member p.seek.spelled p.seek.shape) Unlocked [MkScanPredicate p.pred.spell]]
-    probeOccurrence (ByFence _ _) = []
+    probeOccurrence (ByShared _ _) = []
     problemOccurrences : ProblemPlan {r} ixp h' -> Outcome (List ((Occurrence {r}) ixp))
     problemOccurrences pp = mapOutcome (++ concatMap probeOccurrence pp.top.region.probes) (occurrencesIn ixp pp.fences pp.top.region pp.top.plan)
     partOccurrences : PlanPart {r} ixp -> Outcome (List ((Occurrence {r}) ixp))
     partOccurrences (ProblemPart pp) = problemOccurrences pp
     partOccurrences (RowPart row) = Done (concatMap probeOccurrence row.rowProbes)
+    partOccurrences (SharedPart _ _ _) = Done []
 
 -- A keyset page's cursor: the result columns its root region's wanted order reads (Analysis.Closure's, each key
 -- the output column it orders by), in that order; the planner's anchor compares its parts with exactly these keys.
