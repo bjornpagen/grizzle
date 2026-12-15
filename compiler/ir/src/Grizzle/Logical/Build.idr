@@ -486,8 +486,9 @@ buildLogical s adm rels sp pol progs cb =
   where
     served : TotalMap DeclPath (List DeclPath) -> DeclPath -> LogicalProgram (rosterOf (envOf s)) -> ServedProgram (rosterOf (envOf s))
     served serving p prog = MkServed prog (lookupMapOr [] p serving)
-    -- every query, update program and snapshot body, but a query no principal serves that another query reads as an atom: its rules
-    -- are built into its readers (Check.Program.queriesRead), a definition and no program of its own
+    -- every query, update program and snapshot body, but a query no principal serves that some program reads (a query, a
+    -- snapshot body, a derived relation or an update program): its rules are built into its readers
+    -- (Check.Program.queriesRead), a definition and no program of its own
     programs : TotalMap DeclPath (List DeclPath) -> List (ServedProgram (rosterOf (envOf s)))
     programs serving =
       let inlined = queriesRead progs in
