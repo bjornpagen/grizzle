@@ -102,6 +102,7 @@ ruleBody _   SemijoinOneRow         q = semijoinOneRow q
 ruleBody _   SemijoinOverArms       q = semijoinOverArms q
 ruleBody _   SemijoinGate           q = semijoinGate q
 ruleBody (ExistenceEnv incs) SemijoinByInclusion q = semijoinByInclusion incs q
+ruleBody _   OwnRowTest             q = ownRowTest q
 ruleBody _   DecorrelateIndependent q = decorrelateIndependent q
 ruleBody (DecorrelationEnv sizes lets) DecorrelateLateral q = decorrelateLateral sizes lets q
 ruleBody _   SelfJoinCollapse       q = selfJoinCollapse q

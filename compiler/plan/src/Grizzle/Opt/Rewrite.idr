@@ -100,6 +100,10 @@ data RuleOf : PassId -> Type where
   ||| holding at the statement carries every column of L the read reads, and R's correlation with L is the
   ||| inclusion's on a key of L, R holding at most one row per L row (`Opt.Inclusion`: join elimination by inclusion).
   SemijoinByInclusion    : RuleOf Existence
+  ||| A semijoin or antijoin whose right side is itself a test of a one-atom region holding, for every left row, exactly
+  ||| the left row's own row (a residual-free correlation over a key the left region holds: `OwnRow`) is a test of the
+  ||| inner test's right side read at that row, the kinds composed (L ▷ (r ▷ T) = L ⋉ T').
+  OwnRowTest             : RuleOf Existence
   ||| A dependent join whose right side reads nothing of the left row is an uncorrelated join of the two.
   DecorrelateIndependent : RuleOf Decorrelation
   ||| A dependent join over a left side with no proved cap whose right side is a region is that region with the left
@@ -118,7 +122,7 @@ passRules : (p : PassId) -> List (RuleOf p)
 passRules Simplify =
   [ SelectFalse, EmptyRegion, EmptyInput, EmptyDependentJoin, EmptyArm, EmptyBinding, SelectTrue, SelectDuplicate
   , ConstantRow, LetDead, RegionFusion, OrderOfOneRow ]
-passRules Existence     = [SemijoinOverArms, SemijoinOneRow, SemijoinGate, SemijoinByInclusion]
+passRules Existence     = [SemijoinOverArms, SemijoinOneRow, SemijoinGate, SemijoinByInclusion, OwnRowTest]
 passRules Decorrelation = [DecorrelateIndependent, DecorrelateLateral]
 passRules Keys          = [SelfJoinCollapse, KeyedAggregation]
 
@@ -142,6 +146,7 @@ ruleScheduled SemijoinOverArms       = Here
 ruleScheduled SemijoinOneRow         = There Here
 ruleScheduled SemijoinGate           = There (There Here)
 ruleScheduled SemijoinByInclusion    = There (There (There Here))
+ruleScheduled OwnRowTest             = There (There (There (There Here)))
 ruleScheduled DecorrelateIndependent = Here
 ruleScheduled DecorrelateLateral     = There Here
 ruleScheduled SelfJoinCollapse       = Here
@@ -175,6 +180,7 @@ ruleTag DecorrelateIndependent = 16
 ruleTag DecorrelateLateral     = 17
 ruleTag OrderOfOneRow          = 18
 ruleTag SemijoinByInclusion    = 19
+ruleTag OwnRowTest             = 20
 
 ||| The rule a tag names, at compile time only (erased: nothing decodes a tag at run time). It exists to prove
 ||| `ruleTag` injective, so a tag reused by a new rule fails `ruleTagRoundtrip`'s clause for it.
@@ -198,7 +204,8 @@ tagRule 15 = MkRuleId SemijoinGate
 tagRule 16 = MkRuleId DecorrelateIndependent
 tagRule 17 = MkRuleId DecorrelateLateral
 tagRule 18 = MkRuleId OrderOfOneRow
-tagRule _  = MkRuleId SemijoinByInclusion
+tagRule 19 = MkRuleId SemijoinByInclusion
+tagRule _  = MkRuleId OwnRowTest
 
 0 ruleTagRoundtrip : (rl : RuleOf p) -> tagRule (ruleTag rl) = MkRuleId rl
 ruleTagRoundtrip SelectTrue             = Refl
@@ -221,6 +228,7 @@ ruleTagRoundtrip DecorrelateIndependent = Refl
 ruleTagRoundtrip DecorrelateLateral     = Refl
 ruleTagRoundtrip OrderOfOneRow          = Refl
 ruleTagRoundtrip SemijoinByInclusion    = Refl
+ruleTagRoundtrip OwnRowTest             = Refl
 
 ||| Two rules of one tag are one rule, so `Eq` and `Ord` by tag never merge two rules.
 export
@@ -272,6 +280,7 @@ ruleAxioms (MkRuleId DecorrelateIndependent) = []
 ruleAxioms (MkRuleId DecorrelateLateral)     = [AxUniqueKey]
 ruleAxioms (MkRuleId OrderOfOneRow)          = [AxUniqueKey]
 ruleAxioms (MkRuleId SemijoinByInclusion)    = [AxUniqueKey, AxForeignKey, AxRcSingleStmtSnapshot, AxEarlierWritesVisible, AxLocksHeldToCommit]
+ruleAxioms (MkRuleId OwnRowTest)             = [AxUniqueKey]
 
 --------------------------------------------------------------------------------------------------------------------
 -- What may raise
@@ -475,6 +484,17 @@ data LeftFate : Rel {r} renv cenv l -> Type where
 ||| constructor names the one subterm its rule touches, so a contractum dropping a subterm that may raise is no term
 ||| (OptTest's dropRaisingBad); a rule that touches no such evaluation (a literal true, a duplicate conjunct, a constant
 ||| row, one of two reads of one row) says so by its own constructor, which no other rule can take.
+||| The evidence that a test's one-atom region over relation X is, for every left row, exactly one row: the left
+||| row's own row of X. Its selection is the correlation alone (no residual condition on the atom's row), every column
+||| of the atom equated with a term of the left row (`row`, the atom's row as those terms), and the region fused into
+||| the left one (its atom one more atom of the left region, its correlation read through the left head) proves the
+||| atom one row with an atom of the left region (`Analysis.Closure.sameRowOf`: one relation of distinct rows, a key's
+||| columns in one class), so that row exists and is the only one (Opt.Rules.Existence.ownRowTest).
+public export
+data OwnRow : {0 r : Roster} -> (0 lc : List (Heading r)) -> (0 rh : Heading r) -> Type where
+  MkOwnRow : {0 q : SomeRel r} -> {0 at : RegionAt {r} q q} -> {0 x, y : AtomAt {r} q at}
+          -> (row : Proj {r} lc (attributes rh)) -> (0 same : SameRow {r} q at x y) -> OwnRow {r} lc rh
+
 public export
 data RaiseSafe : {0 p : PassId} -> RuleOf p -> Rel {r} renv cenv h -> Rel renv cenv h -> Type where
   ||| The whole redex is total: nothing it evaluates may raise.
@@ -512,6 +532,9 @@ data RaiseSafe : {0 p : PassId} -> RuleOf p -> Rel {r} renv cenv h -> Rel renv c
                        -> (0 ev : Eliminates incs (Let bound body m))
                        -> (0 boundTot : relGrade {r} bound = Total) -> (0 bodyTot : regionTermsGrade body = Total)
                        -> RaiseSafe {r} SemijoinByInclusion (Let bound body m) (eliminated ev)
+  ||| OwnRowTest: the inner region is the left row's own row (`OwnRow`) and total (the contractum no longer evaluates it).
+  OwnRowRegionTotal : {0 lc : List (Heading r)} -> {0 rh, ih : Heading r} -> {0 renv' : List (Heading r)} -> {0 inner : Rel {r} renv' lc ih}
+                   -> (0 ev : OwnRow {r} lc rh) -> (0 tot : relGrade {r} inner = Total) -> RaiseSafe {r} OwnRowTest q q'
 
 ||| The empty relation of a heading: a region over one constant atom of no row, with the identity head (a bag
 ||| head: no row to remove).

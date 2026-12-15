@@ -53,3 +53,4 @@ oracle/test/grizzle-oracle-test.ipkg run
 plan/test/grizzle-plan-search-test.ipkg run
 plan/test/grizzle-plan-test.ipkg run
 plan/test/grizzle-set-rows-unwritable.ipkg proved
+plan/test/grizzle-own-row-unwritable.ipkg proved
