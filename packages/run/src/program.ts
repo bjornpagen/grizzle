@@ -371,8 +371,19 @@ export interface Write<I, O, Ks extends RefusalKeys, L extends string, R extends
 	readonly calls: RoleCalls<I, R>
 	/** The outcome: the call's one row decoded, each read-back's rows read from its arrays (kit.back). */
 	readonly outcome: (rows: ReadonlyArray<Cells>) => O
+	/**
+	 * Each expected conflict the program answers itself: a unique violation (23505) of `constraint`, the key's name as
+	 * the compiler minted it, rolled the call back whole, and the call answers `answer`, one of its outcomes.
+	 */
+	readonly expected: ReadonlyArray<ExpectedArm<O>>
 	readonly refusals: ReadonlyArray<RefusalOf<I, Ks>>
 	readonly footprint: LockFootprint<I>
+}
+
+/** An expected conflict of a write: its key's constraint name and the outcome the call answers when it was met. */
+export interface ExpectedArm<O> {
+	readonly constraint: string
+	readonly answer: O
 }
 
 /** The members of an input I that are relation inputs: arrays of its rows. */

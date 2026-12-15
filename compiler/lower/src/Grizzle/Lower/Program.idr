@@ -49,6 +49,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Write
+import Grizzle.Logical.Arm
 import Grizzle.Logical.SetWiseCheck
 import Grizzle.Analysis.Index
 import Grizzle.Analysis.Entails
@@ -1320,11 +1321,14 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           andThen (traverseO (perRole members rps (fnParamsOf env.speller ns sent) binds gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
             case ir.mode of
               CallMode =>
+                -- each expected conflict: its key's name as the DDL mints it, and its arm
+                andThen (traverseO (\e => mapOutcome (\n => MkExpectedArmSpec (identText n) (userNameText (armTagName e.arm)))
+                                     (constraintIdent cs (MkDecl e.constraint))) ir.expected) (\arms =>
                 mapOutcome (\roles =>
                   (MkProgramSpec path (writeRef w).digest path.declName.name members
                      (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
-                     (WriteCase refusals backs footprint) roles Ungated, map (.object) calls, concatMap snd judged))
-                  (rolesMap (map (\c => (c.principal, c.call)) calls))
+                     (WriteCase refusals backs footprint arms) roles Ungated, map (.object) calls, concatMap snd judged))
+                  (rolesMap (map (\c => (c.principal, c.call)) calls)))
               LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls)))))))))))))))))))
   where
     -- the writer roles of the principals the write serves: the callers of its judges

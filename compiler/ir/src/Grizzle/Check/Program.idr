@@ -4024,27 +4024,20 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
         inserted (MkChange ChangePut (TargetRelation n) _) = case lookupName nt KRelation n.text of { Found r => [r]; Missing => [] }
         inserted _ = []
 
-    -- Whether a change can meet a conflict on a relation's key (it writes rows of it) or on an inclusion out of a child
-    -- into a parent (it writes rows of the child, or moves or removes rows of the parent).
+    -- Whether a change can meet a conflict on a relation's key: it writes rows of it.
     writesRows : Logical.Write.ChangeOp -> Bool
     writesRows DeleteOp = False
     writesRows (DeleteUnderOp) = False
     writesRows _ = True
-    movesRows : Logical.Write.ChangeOp -> Bool
-    movesRows UpdateOp = True
-    movesRows DeleteOp = True
-    movesRows DeleteUnderOp = True
-    movesRows _ = False
 
     -- The changes, by their place in the program's order, that can meet constraint `d`, or why it is no conflict.
     sitesOf : {0 ls : List (Heading (rosterOf (envOf c)))} -> List (Change (rosterOf (envOf c)) ls) -> Decl (envOf c) KConstraint -> Either ExpectedFault (List Nat)
     sitesOf cs d =
       let at' = \rel, ok => map fst (filter (\(_, x) => relRefName x.target == declName (envOf c) rel && ok x.op) (indexed cs)) in
       case constraintRole c d of
+        -- only a key's unique violation (23505) is answered as an arm: the call rolls back whole and the runtime reads
+        -- the key by the name the DDL minted; an overlap key (23P01), an inclusion or a law stays its own refusal
         KeyOf r _ => Right (at' r writesRows)
-        OverlapKeyOf r _ => Right (at' r writesRows)
-        InclusionOf child (NativeInclusion i) => Right (at' child writesRows ++ at' (nativeParent i) movesRows)
-        InclusionOf child (SetWise {parent} _) => Right (at' child writesRows ++ at' parent movesRows)
         _ => Left NoConflict
 
     -- The program's expected conflicts, each at its node `expected[j]`: its constraint resolved (a key or an

@@ -99,7 +99,7 @@ data DenConstraint
   | CRequeueNext | CRootAdmitted | CGroupOfRoot | CGroupParent | CGroupFinish | CMemberOfTask | CMemberOfGroup | CResultKind
   | CSeatOfRoot | CSeatTurn | CSeatAfterRelease | CReleaseOfSeat | CReleaseNext | CReleaseNextKey
   | CResumptionOfPausing | CPausingAfterResumption | CResumptionNext | CResumptionNextKey
-  | CHoldTurn | CHoldAfterRelease | CHoldReleaseOf | CHoldReleaseNext | CHoldReleaseNextKey | CHoldOfClaim | CClaimOnce | CLeaseOfClaim | CLeaseKind | CLeaseOnce | CRequeueKind | CPausedPausing
+  | CHoldTurn | CHoldAfterRelease | CHoldReleaseOf | CHoldReleaseNext | CHoldReleaseNextKey | CHoldOfClaim | CLeaseOfClaim | CLeaseKind | CRequeueKind | CPausedPausing
 
 public export
 denConstraints : List DenConstraint
@@ -108,7 +108,7 @@ denConstraints =
   , CRootAdmitted, CGroupOfRoot, CGroupParent, CGroupFinish, CMemberOfTask, CMemberOfGroup, CResultKind
   , CSeatOfRoot, CSeatTurn, CSeatAfterRelease, CReleaseOfSeat, CReleaseNext, CReleaseNextKey
   , CResumptionOfPausing, CPausingAfterResumption, CResumptionNext, CResumptionNextKey
-  , CHoldTurn, CHoldAfterRelease, CHoldReleaseOf, CHoldReleaseNext, CHoldReleaseNextKey, CHoldOfClaim, CClaimOnce, CLeaseOfClaim, CLeaseKind, CLeaseOnce, CRequeueKind, CPausedPausing ]
+  , CHoldTurn, CHoldAfterRelease, CHoldReleaseOf, CHoldReleaseNext, CHoldReleaseNextKey, CHoldOfClaim, CLeaseOfClaim, CLeaseKind, CRequeueKind, CPausedPausing ]
 
 public export
 constraintWord : DenConstraint -> String
@@ -143,10 +143,8 @@ constraintWord CHoldReleaseOf = "HoldReleaseOf"
 constraintWord CHoldReleaseNext = "HoldReleaseNext"
 constraintWord CHoldReleaseNextKey = "HoldReleaseNextKey"
 constraintWord CHoldOfClaim = "HoldOfClaim"
-constraintWord CClaimOnce = "ClaimOnce"
 constraintWord CLeaseOfClaim = "LeaseOfClaim"
 constraintWord CLeaseKind = "LeaseKind"
-constraintWord CLeaseOnce = "LeaseOnce"
 constraintWord CRequeueKind = "RequeueKind"
 constraintWord CPausedPausing = "PausedPausing"
 
@@ -273,12 +271,10 @@ inConstraints CHoldReleaseOf = There (There (There (There (There (There (There (
 inConstraints CHoldReleaseNext = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))
 inConstraints CHoldReleaseNextKey = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))
 inConstraints CHoldOfClaim = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))
-inConstraints CClaimOnce = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
-inConstraints CLeaseOfClaim = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
-inConstraints CLeaseKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))
-inConstraints CPausedPausing = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))))
-inConstraints CRequeueKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))
-inConstraints CLeaseOnce = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))
+inConstraints CLeaseOfClaim = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
+inConstraints CLeaseKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
+inConstraints CPausedPausing = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))
+inConstraints CRequeueKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))
 
 export
 inPrograms : (p : DenProgram) -> Elem p Names.denPrograms

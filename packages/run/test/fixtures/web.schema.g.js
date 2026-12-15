@@ -371,6 +371,7 @@ export const align = Object.freeze({
 	}),
 	reads: Object.freeze([]),
 	outcome: (rows) => Object.freeze({ item: text(rows[0]?.[0]), standard: text(rows[0]?.[1]) }),
+	expected: Object.freeze([]),
 	footprint: Object.freeze({ fixed: 4, perRow: Object.freeze([]) }),
 	refusals: Object.freeze([
 		Object.freeze({

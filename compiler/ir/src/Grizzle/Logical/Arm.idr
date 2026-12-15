@@ -17,28 +17,22 @@ data Writer : Type where
   ByAuthor : Writer
   ByDen : Writer
 
-||| The arms den's programs answer: a conflict met under concurrency (a second claim, end or result; a seat or a
-||| resource a concurrent call took first). Den's whole vocabulary: a den program names no other arm.
+||| The arms den's programs answer: a resource's slot a concurrent claim of another root took first (a root's own
+||| programs serialize on its lock, so a second claim, end or result of one root is read back, never met; admissions
+||| serialize on the lock group they delete Unadmitted under, so two never meet on a seat's turn). Den's whole
+||| vocabulary: a den program names no other arm.
 public export
 data DenArm : Type where
-  AlreadyClaimed : DenArm
-  AlreadyEnded : DenArm
-  AlreadyResulted : DenArm
-  SeatTaken : DenArm
   ResourceBusy : DenArm
 
 ||| Every den arm, once.
 public export
 denArms : List DenArm
-denArms = [AlreadyClaimed, AlreadyEnded, AlreadyResulted, SeatTaken, ResourceBusy]
+denArms = [ResourceBusy]
 
 ||| A den arm's name: the tag its outcome carries on the wire.
 public export
 denArmName : DenArm -> UserName
-denArmName AlreadyClaimed = userNameLit "alreadyClaimed"
-denArmName AlreadyEnded = userNameLit "alreadyEnded"
-denArmName AlreadyResulted = userNameLit "alreadyResulted"
-denArmName SeatTaken = userNameLit "seatTaken"
 denArmName ResourceBusy = userNameLit "resourceBusy"
 
 ||| Den's arm of a name, if den names one so.
@@ -46,7 +40,7 @@ export
 denArmNamed : String -> Lookup DenArm
 denArmNamed n = findFirst (\d => (denArmName d).userNameText == n) denArms
 
-||| The tag a call answers when it committed and states no outcome arm (`{tag: "committed", ...readBacks}`): no arm
+||| The tag a call answers when it committed and states no outcome arm (`{tag: "committed", row}`, `row` its read-backs): no arm
 ||| takes it.
 public export
 committedTag : String

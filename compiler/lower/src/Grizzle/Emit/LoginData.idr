@@ -81,7 +81,7 @@ programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase card) calls g) =
   JObject (header "RoleRead" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
                                   , ("gate", gateJson g), ("cardinality", cardinalityJson card) ])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _ g) = JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson g)])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs fp) calls _) =
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs fp _) calls _) =
   JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
                                , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
 programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs fp) calls _) =

@@ -427,6 +427,62 @@ export const anUnclaimedViolationOnAServingInstallationIsADefectNeverStale = pro
 	}
 )
 
+/**
+ * A write's expected conflict is an outcome, never a refusal: its own statement failing 23505 under the program's
+ * expected constraint answers that arm as the call's value, and the same SQLSTATE under another constraint of the same
+ * program, one a refusal claims, stays that refusal.
+ */
+export const anExpectedConflictAnswersItsArmAndNoOtherConstraintDoes = property.exhaust(
+	finite((source) => source.draw(element(["alignment_turn", "alignment_pkey"] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (constraint) =>
+			Effect.gen(function* () {
+				const script = (sent: Sent): Reply =>
+					sent.name === "s_align"
+						? {
+								tag: "Server",
+								code: "23505",
+								schema: "qti",
+								dataType: "",
+								constraint,
+								detail: "i_1",
+								fatal: false
+							}
+						: ordinary(sent)
+				const { outcome } = yield* runScripted("write", script, deadlineMillis)
+				assert.deepEqual(
+					outcome,
+					constraint === "alignment_turn"
+						? { tag: "Value", value: "busy" }
+						: { tag: "Error", error: "Refused", detail: "Alignment.key Confirmed i_1" },
+					"the expected constraint answers its arm; another constraint stays its refusal"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "DEN-LIVE-CLAIMS (a): run.write maps only (23505, the program's expected constraint) to its arm"
+		},
+		box: "the write's own statement failing 23505 under its expected constraint and under a refusal's",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/run.ts",
+				original: "Arr.findFirst(expected, (e) => e.constraint === target.constraint),",
+				replacement: "Arr.head(expected),",
+				why: "Any unique violation answers the expected arm, so a refused key reads as a met conflict."
+			},
+			{
+				file: "packages/run/src/run.ts",
+				original: 'failure.code.tag !== "23505") return Option.none()',
+				replacement: 'failure.code.tag !== "23514") return Option.none()',
+				why: "A met expected conflict reads as a failure, never as the arm its program declares."
+			}
+		]
+	}
+)
+
 /** A caller's pattern ARE refuses (2201B, a read's pattern parameter) is the input's refusal, never Unavailable. */
 export const aPatternTheServerRefusesIsTheInputsRefusal = property.exhaust(
 	finite((source) => source.draw(element(["read", "write"] as const))),

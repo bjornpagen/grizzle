@@ -1199,7 +1199,7 @@ refusalDoc (BranchesMayOverlap r i j) =
     <+> " may write one key in one call: give one a semijoin and the other an antijoin of one source under one binding, each over parameters, claims or literals"
 refusalDoc (ExpectedConflictRefused c ExpectedTwice) = "the expected conflict " <+> qual c <+> " is named twice; name it once"
 refusalDoc (ExpectedConflictRefused c NoConflict) =
-  "the expected conflict " <+> qual c <+> " is no key or inclusion, so no write meets it as a conflict; expect a key or an inclusion"
+  "the expected conflict " <+> qual c <+> " is no unique key: a write answers only a key's unique violation as an arm, rolled back whole; expect a key, or let this constraint refuse"
 refusalDoc (ExpectedConflictRefused c NoChangeMeets) =
   "no change of this program writes where " <+> qual c <+> " can be met; drop its expected entry"
 refusalDoc (ExpectedConflictRefused c (ArmOverlaps arm other j)) =

@@ -72,7 +72,7 @@ routable : (c : CaseSpec ev k) -> Routable c
 routable (ReadCase _ _ _) = IsRoute RouteRead
 routable (RoleReadCase _) = IsRoute RouteRoleRead
 routable (PageCase _) = IsRoute RoutePage
-routable (WriteCase _ _ _) = IsRoute RouteWrite
+routable (WriteCase _ _ _ _) = IsRoute RouteWrite
 routable (LoadCase _ _ _) = IsLoad
 routable (SnapshotCase _) = IsSnapshot
 
@@ -117,7 +117,7 @@ routeOf s specs r =
     (IsLoad, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented LoadServedByRoute)))
     (IsSnapshot, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented SnapshotServedByEndpoint)))
     (IsRoute _, MethodGet, PageCase _) => Refused (neSingleton (MkRefusal at (NotImplemented PageServedByGet)))
-    (IsRoute _, MethodGet, WriteCase _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
+    (IsRoute _, MethodGet, WriteCase _ _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
     (IsRoute ok, m, _) =>
       mapOutcome (\segs => MkRoute spec ok (Declared m segs))
         (gatherNE (segmentOf (routeParams r) (input spec) prog) (segmentsOf (routeCheckedPath r)))
@@ -198,7 +198,7 @@ fieldOf ep at tool ms f = case f of
 confirmOf : DeclPath -> JsonPath -> Name -> (ms : List InputMember) -> (c : CaseSpec ev (length ms)) -> ConfirmDesc
          -> Outcome (Confirm (length ms) c)
 confirmOf _ _ _ _ _ ConfirmNone = Done NoConfirm
-confirmOf ep at tool ms (WriteCase rs bs _) (ConfirmElicit m fs) = case checkBool (m == "") of
+confirmOf ep at tool ms (WriteCase rs bs _ _) (ConfirmElicit m fs) = case checkBool (m == "") of
   IsTrue _ => mcpRefuse at ep (MessageEmpty tool)
   IsFalse said => mapOutcome (Elicit (MkMessage m said)) (gatherAll (fieldOf ep at tool ms) fs)
 confirmOf ep at tool _ _ (ConfirmElicit _ _) = mcpRefuse at ep (ConfirmOfRead tool)

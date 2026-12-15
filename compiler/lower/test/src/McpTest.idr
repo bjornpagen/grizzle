@@ -57,5 +57,5 @@ readUnderReads = ReadsOnly Refl
 -- bug B23 (control readUnderReads): under `apps: reads`, a write an app may call, refused at run time by checkMcp
 -- (AppToolWritesUnderReads).
 failing "Mismatch between: False and True"
-  writeUnderReads : {0 ok : AppsRead e} -> AppLegal (AppsReadsOnly {e} ok) NoUi (WriteCase rs bs fp)
+  writeUnderReads : {0 ok : AppsRead e} -> AppLegal (AppsReadsOnly {e} ok) NoUi (WriteCase rs bs fp es)
   writeUnderReads = ReadsOnly Refl

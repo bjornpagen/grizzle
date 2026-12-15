@@ -63,8 +63,6 @@ const endText = (end: den.EndOutcome): string => {
 	switch (end.tag) {
 		case "ended":
 			return end.how
-		case "alreadyEnded":
-			return "already ended"
 		case "leaseLost":
 			return "lease lost"
 	}

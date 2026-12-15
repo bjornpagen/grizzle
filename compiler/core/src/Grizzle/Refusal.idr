@@ -190,8 +190,9 @@ public export
 data CaseArmFault = UnknownArm String | RepeatedArm String | MissingArms (NonEmpty String)
 
 ||| Why an update program's expected conflict is no arm it can answer: the constraint is named by two entries; it is
-||| no key or inclusion (a tuple check, a sequence, a fold, a proved or dense constraint is a refusal or holds by
-||| construction, never a conflict a write meets); no change of the program writes where it can be met; or its arm also
+||| no unique key (an expected conflict is a key's unique violation, 23505, which rolls the call back whole and answers
+||| its arm; an inclusion, an overlap key, a tuple check or any law stays its own refusal); no change of the program
+||| writes where it can be met; or its arm also
 ||| answers another constraint one change can meet beside it, so the arm would not say which was met.
 public export
 data ExpectedFault : Type where

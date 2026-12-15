@@ -1007,6 +1007,15 @@ data ViolatingSpec : (0 ev : Evidence) -> Nat -> Type where
   ViolatingFromDetail : ViolatingSpec ev k
   ViolatingFromRead   : PreparedSpec ev k WholeInput -> ViolatingSpec ev k
 
+||| An expected conflict a write answers itself: a unique violation (23505) of `constraintName`, the compiler's own name
+||| of the key it minted (Ddl.ConstraintName.constraintIdent), rolls the call back whole and answers its arm `{ tag: arm }`
+||| as the call's outcome, never a refusal (WriteIR.expected: only a key's conflict, Check.Program).
+public export
+record ExpectedArmSpec where
+  constructor MkExpectedArmSpec
+  constraintName : String
+  arm : String
+
 public export
 record RefusalSpec (0 ev : Evidence) (k : Nat) where
   constructor MkRefusalSpec
@@ -1067,7 +1076,7 @@ data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
   PageCase  : PageSpec ev k -> CaseSpec ev k
   ||| A write: its refusals, its read-backs and its lock footprint (each role's call of its own write function is the
   ||| program's `roles`, `CallOf`).
-  WriteCase : List (RefusalSpec ev k) -> List ReadBackSpec -> CallFootprint k -> CaseSpec ev k
+  WriteCase : List (RefusalSpec ev k) -> List ReadBackSpec -> CallFootprint k -> List ExpectedArmSpec -> CaseSpec ev k
   ||| A load: its COPYs, its refusals and its lock footprint (each role's call of its own apply function is the program's
   ||| `roles`).
   LoadCase  : List1 (CopySpec k) -> List (RefusalSpec ev k) -> CallFootprint k -> CaseSpec ev k
@@ -1093,7 +1102,7 @@ applyCallOf s with (stmtParams s) proof eq
 ||| writer owns it), any other case's role nothing.
 public export
 CallOf : {k : Nat} -> CaseSpec ev k -> Type
-CallOf (WriteCase _ _ _)  = PreparedSpec ev k WholeInput
+CallOf (WriteCase _ _ _ _)  = PreparedSpec ev k WholeInput
 CallOf (LoadCase _ _ _) = ApplyCall ev
 CallOf (ReadCase _ _ _) = ()
 CallOf (RoleReadCase _) = PreparedSpec ev k WholeInput
@@ -1295,7 +1304,7 @@ loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims)
 ||| Emit.Http's `RouteCase`).
 public export
 caseWrites : CaseSpec ev k -> Bool
-caseWrites (WriteCase _ _ _)  = True
+caseWrites (WriteCase _ _ _ _)  = True
 caseWrites (LoadCase _ _ _) = True
 caseWrites _                = False
 
@@ -1347,7 +1356,12 @@ programType p logins =
        PageCase (KeysetSpec _ _ _) => TRun TyPage [i, row, TLitString "Keyset", ls, rs]
        PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", ls, rs]
        PageCase (PositionedSpec _) => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
-       WriteCase refusals _ _ => TRun TyWrite [i, row, refusalKeys refusals, ls, rs]
+       WriteCase refusals _ _ [] => TRun TyWrite [i, row, refusalKeys refusals, ls, rs]
+       -- a program answering expected conflicts: its committed answer (tag `committed`, its read-backs its `row`) or an arm's
+       WriteCase refusals _ _ (a :: as) =>
+         TRun TyWrite [ i, TUnion (TRecord [MkTsField (propKey "tag") (TLitString "committed"), MkTsField (propKey "row") row]
+                                  ::: map (\x => TRecord [MkTsField (propKey "tag") (TLitString x.arm)]) (a :: as))
+                      , refusalKeys refusals, ls, rs]
        LoadCase _ refusals _  => TRun TyLoad [i, refusalKeys refusals, ls, rs]
        SnapshotCase _         => TRun TySnapshot [i, row, ls, rs]
   where
