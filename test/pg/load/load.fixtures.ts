@@ -11,7 +11,18 @@ import * as Gen from "@bjornpagen/testing/gen"
  * own transaction, in document order (perCall); the sequential model states what that application answers (sequential).
  */
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
-import { Array as Arr, Effect, Order, Result, String as Str } from "effect"
+import { Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	Option,
+	Order,
+	Record as Rec,
+	Result,
+	Schema,
+	String as Str
+} from "effect"
 import * as Pg from "pg"
 
 /** A Validity cell as it is written: its tag (0 `invalid`, 1 `valid`, ValidityTag's codes) and its arm's array. */
@@ -20,7 +31,8 @@ export type Cell = Readonly<{
 	arm: ReadonlyArray<Readonly<{ change: number; note: string }>>
 }>
 
-export type NodeRow = Readonly<{ id: string; validity: Cell }>
+/** A Node row as written: its id, its Label (a text refinement: at most 8 bytes, `^[a-z]+$`) and its cell. */
+export type NodeRow = Readonly<{ id: string; label: string; validity: Cell }>
 export type EdgeRow = Readonly<{ src: string; dst: string }>
 
 /** One call's input: addGraph's two relation parameters. */
@@ -96,6 +108,34 @@ const laws = {
 	nodeKey: { sqlstate: "23505", constraint: "Node__pkey" }
 } as const
 
+/** A Node row's payload as the model compares it and the database reads it back: `<label>|<cell>`. */
+const payloadText = (n: NodeRow): string => `${n.label}|${cellText(n.validity)}`
+
+/**
+ * Label's domain checks (golden/load/load.ddl.sql's CREATE DOMAIN "Load"."Label"), in the order PostgreSQL tests them:
+ * by name.
+ */
+const labelChecks: ReadonlyArray<readonly [string, (label: string) => boolean]> = [
+	["bytes__check", (l) => new TextEncoder().encode(l).length <= 8],
+	["pattern__check", (l) => /^[a-z]+$/u.test(l)]
+]
+
+/**
+ * The witness a document's call raises as it binds its arguments, in their order: Label's array (its first element
+ * failing a check, and of that element the first check by name), then Validity's (arms__check); none when every
+ * element holds.
+ */
+const boundWitness = (doc: Doc): Option.Option<Witness> => {
+	for (const n of doc.nodes) {
+		for (const [name, holds] of labelChecks) {
+			if (!holds(n.label)) return Option.some({ sqlstate: "23514", constraint: name, detail: "" })
+		}
+	}
+	return Arr.every(doc.nodes, (n) => cellHolds(n.validity))
+		? Option.none()
+		: Option.some({ ...laws.cell, detail: "" })
+}
+
 const byEdgeKey = Order.combine(
 	Order.mapInput(Order.String, (e: EdgeRow) => e.src),
 	Order.mapInput(Order.String, (e: EdgeRow) => e.dst)
@@ -112,12 +152,11 @@ const byEdgeKey = Order.combine(
 export const sequential = (batch: Batch): Outcome => {
 	const nodes = new Map<string, string>()
 	const edges = new Set<string>()
-	for (const n of batch.seed.nodes) nodes.set(n.id, cellText(n.validity))
+	for (const n of batch.seed.nodes) nodes.set(n.id, payloadText(n))
 	for (const e of batch.seed.edges) edges.add(edgeText(e))
 	const verdicts = Arr.map(batch.docs, (doc): Verdict => {
-		if (!Arr.every(doc.nodes, (n) => cellHolds(n.validity))) {
-			return { kind: "Refused", witness: { ...laws.cell, detail: "" } }
-		}
+		const bound = boundWitness(doc)
+		if (Option.isSome(bound)) return { kind: "Refused", witness: bound.value }
 		const known = (id: string): boolean => nodes.has(id) || Arr.some(doc.nodes, (n) => n.id === id)
 		const inserted = Arr.sort(
 			Arr.filter(doc.edges, (e) => !edges.has(edgeText(e))),
@@ -141,7 +180,7 @@ export const sequential = (batch: Batch): Outcome => {
 				...(nodes.has(id) ? [nodes.get(id) ?? ""] : []),
 				...Arr.map(
 					Arr.filter(doc.nodes, (n) => n.id === id),
-					(n) => cellText(n.validity)
+					(n) => payloadText(n)
 				)
 			])
 			return cells.length > 1
@@ -152,7 +191,7 @@ export const sequential = (batch: Batch): Outcome => {
 				witness: { ...laws.nodeKey, detail: keysDetail(Arr.map(clashing, (id) => [id])) }
 			}
 		}
-		for (const n of doc.nodes) nodes.set(n.id, cellText(n.validity))
+		for (const n of doc.nodes) nodes.set(n.id, payloadText(n))
 		for (const e of doc.edges) edges.add(edgeText(e))
 		return { kind: "Applied" }
 	})
@@ -160,7 +199,7 @@ export const sequential = (batch: Batch): Outcome => {
 		verdicts,
 		contents: {
 			nodes: Arr.sort(
-				Arr.map(Array.from(nodes), ([id, cell]) => `${id}|${cell}`),
+				Arr.map(Array.from(nodes), ([id, payload]) => `${id}|${payload}`),
 				Order.String
 			),
 			edges: Arr.sort(Array.from(edges), Order.String)
@@ -171,7 +210,8 @@ export const sequential = (batch: Batch): Outcome => {
 /**
  * The situations a batch's shapes reach, each a pattern of cross-document dependence the set-based load decides apart
  * from the per-call write (lanes/LOAD-LAWS.md's rulings): a key clash against the seed; an inclusion miss; a bad sum
- * cell; a forward reference (a parent only a later document writes); a clash whose first writer is refused by another
+ * cell; one document whose rows fail different checks of one domain (Label: its byte bound, its pattern);
+ * a forward reference (a parent only a later document writes); a clash whose first writer is refused by another
  * law, so the next writer wins; an equal replay (two documents, one row, both applied); a cross-key clash (Z < A < B:
  * A loses K2 to Z, so B wins K1); a chain of inclusions whose first document is refused (each later one refused in
  * turn); and a chain whose every document applies.
@@ -180,6 +220,7 @@ export const shapes = [
 	"keyClash",
 	"inclusionMiss",
 	"badCell",
+	"mixedDomain",
 	"forwardReference",
 	"winnerRefused",
 	"equalReplay",
@@ -230,6 +271,35 @@ const badCell: Gen.Gen<Cell> = Gen.oneOf<Cell>([
 	Gen.constant<Cell>({ tag: 0, arm: [] })
 ])
 
+/** A label within Label's checks. */
+const goodLabel: Gen.Gen<string> = Gen.string(Gen.characterOf(["a", "b", "z"]), { min: 1, max: 8 })
+
+/**
+ * A label failing Label's checks, by which: its byte bound alone (too long), its pattern alone (a capital, or a
+ * decomposed letter, which the pattern's letters exclude), or its byte bound and its pattern (too long, with a capital).
+ */
+const badLabels = {
+	bytes: Gen.string(Gen.characterOf(["a", "b"]), { min: 9, max: 12 }),
+	pattern: Gen.string(Gen.characterOf(["A", "1", "-"]), { min: 1, max: 4 }),
+	nfc: Gen.constant("e\u0301"),
+	bytesAndPattern: Gen.map(
+		Gen.string(Gen.characterOf(["A", "b"]), { min: 8, max: 11 }),
+		(s) => `A${s}`
+	)
+} as const
+
+const badLabel: Gen.Gen<string> = Gen.oneOf([
+	badLabels.bytes,
+	badLabels.pattern,
+	badLabels.nfc,
+	badLabels.bytesAndPattern
+])
+
+const anyLabel: Gen.Gen<string> = Gen.weighted<string>([
+	[12, goodLabel],
+	[1, badLabel]
+])
+
 const anyCell: Gen.Gen<Cell> = Gen.weighted<Cell>([
 	[12, goodCell],
 	[1, badCell]
@@ -246,16 +316,17 @@ const pool = ["a", "b", "c", "d", "e", "f"] as const
 const poolId: Gen.Gen<string> = Gen.element(pool)
 
 const fillerDoc: Gen.Gen<Doc> = (s) => ({
-	nodes: Gen.array<NodeRow>((t) => ({ id: poolId(t), validity: anyCell(t) }), { min: 0, max: 3 })(
-		s
-	),
+	nodes: Gen.array<NodeRow>((t) => ({ label: anyLabel(t), id: poolId(t), validity: anyCell(t) }), {
+		min: 0,
+		max: 3
+	})(s),
 	edges: Gen.array<EdgeRow>((t) => ({ src: poolId(t), dst: poolId(t) }), { min: 0, max: 2 })(s)
 })
 
 /** A valid seed of the filler's ids: distinct nodes of good cells, and edges between them. */
 const fillerSeed: Gen.Gen<Doc> = (s) => {
 	const ids = Gen.subset(pool, { min: 0, max: 4 })(s)
-	const nodes = Arr.map(ids, (id) => ({ id, validity: goodCell(s) }))
+	const nodes = Arr.map(ids, (id) => ({ id, label: goodLabel(s), validity: goodCell(s) }))
 	const edges =
 		ids.length === 0
 			? []
@@ -284,8 +355,8 @@ const shapeOf =
 				const c = goodCell(s)
 				return {
 					shape,
-					seed: { nodes: [{ id: id("k"), validity: c }], edges: [] },
-					docs: [{ nodes: [{ id: id("k"), validity: otherCell(c)(s) }], edges: [] }],
+					seed: { nodes: [{ label: "l", id: id("k"), validity: c }], edges: [] },
+					docs: [{ nodes: [{ label: "l", id: id("k"), validity: otherCell(c)(s) }], edges: [] }],
 					expect: ["Refused"]
 				}
 			}
@@ -295,7 +366,7 @@ const shapeOf =
 					seed: none,
 					docs: [
 						{
-							nodes: [{ id: id("p"), validity: goodCell(s) }],
+							nodes: [{ label: "l", id: id("p"), validity: goodCell(s) }],
 							edges: Gen.boolean(s)
 								? [{ src: id("p"), dst: id("q") }]
 								: [{ src: id("q"), dst: id("p") }]
@@ -303,11 +374,36 @@ const shapeOf =
 					],
 					expect: ["Refused"]
 				}
+			case "mixedDomain": {
+				// One document whose rows fail different checks of Label's domain, in a drawn order among good rows: the
+				// witness is the first failing element's first failing check, as the call's coercion meets them.
+				const bad = [badLabels.bytes, badLabels.pattern, badLabels.nfc, badLabels.bytesAndPattern]
+				const labels = [
+					...Arr.map(bad, (g) => g(s)),
+					...Gen.array(goodLabel, { min: 0, max: 2 })(s)
+				]
+				const rows = Gen.shuffled(labels, { min: labels.length, max: labels.length })(s)
+				return {
+					shape,
+					seed: none,
+					docs: [
+						{
+							nodes: Arr.map(rows, (label, k) => ({
+								label,
+								id: id(String(k)),
+								validity: goodCell(s)
+							})),
+							edges: []
+						}
+					],
+					expect: ["Refused"]
+				}
+			}
 			case "badCell":
 				return {
 					shape,
 					seed: none,
-					docs: [{ nodes: [{ id: id("k"), validity: badCell(s) }], edges: [] }],
+					docs: [{ nodes: [{ label: "l", id: id("k"), validity: badCell(s) }], edges: [] }],
 					expect: ["Refused"]
 				}
 			case "forwardReference":
@@ -316,10 +412,10 @@ const shapeOf =
 					seed: none,
 					docs: [
 						{
-							nodes: [{ id: id("c"), validity: goodCell(s) }],
+							nodes: [{ label: "l", id: id("c"), validity: goodCell(s) }],
 							edges: [{ src: id("p"), dst: id("c") }]
 						},
-						{ nodes: [{ id: id("p"), validity: goodCell(s) }], edges: [] }
+						{ nodes: [{ label: "l", id: id("p"), validity: goodCell(s) }], edges: [] }
 					],
 					expect: ["Refused", "Applied"]
 				}
@@ -330,15 +426,18 @@ const shapeOf =
 					seed: none,
 					docs: [
 						Gen.boolean(s)
-							? { nodes: [{ id: id("k"), validity: c }], edges: [{ src: id("k"), dst: id("q") }] }
+							? {
+									nodes: [{ label: "l", id: id("k"), validity: c }],
+									edges: [{ src: id("k"), dst: id("q") }]
+								}
 							: {
 									nodes: [
-										{ id: id("k"), validity: c },
-										{ id: id("m"), validity: badCell(s) }
+										{ label: "l", id: id("k"), validity: c },
+										{ label: "l", id: id("m"), validity: badCell(s) }
 									],
 									edges: []
 								},
-						{ nodes: [{ id: id("k"), validity: otherCell(c)(s) }], edges: [] }
+						{ nodes: [{ label: "l", id: id("k"), validity: otherCell(c)(s) }], edges: [] }
 					],
 					expect: ["Refused", "Applied"]
 				}
@@ -347,10 +446,15 @@ const shapeOf =
 				const c = goodCell(s)
 				return {
 					shape,
-					seed: Gen.boolean(s) ? { nodes: [{ id: id("k"), validity: c }], edges: [] } : none,
+					seed: Gen.boolean(s)
+						? { nodes: [{ label: "l", id: id("k"), validity: c }], edges: [] }
+						: none,
 					docs: [
-						{ nodes: [{ id: id("k"), validity: c }], edges: [] },
-						{ nodes: [{ id: id("k"), validity: c }], edges: [{ src: id("k"), dst: id("k") }] }
+						{ nodes: [{ label: "l", id: id("k"), validity: c }], edges: [] },
+						{
+							nodes: [{ label: "l", id: id("k"), validity: c }],
+							edges: [{ src: id("k"), dst: id("k") }]
+						}
 					],
 					expect: ["Applied", "Applied"]
 				}
@@ -362,15 +466,15 @@ const shapeOf =
 					shape,
 					seed: none,
 					docs: [
-						{ nodes: [{ id: id("2"), validity: z }], edges: [] },
+						{ nodes: [{ label: "l", id: id("2"), validity: z }], edges: [] },
 						{
 							nodes: [
-								{ id: id("1"), validity: a },
-								{ id: id("2"), validity: otherCell(z)(s) }
+								{ label: "l", id: id("1"), validity: a },
+								{ label: "l", id: id("2"), validity: otherCell(z)(s) }
 							],
 							edges: []
 						},
-						{ nodes: [{ id: id("1"), validity: otherCell(a)(s) }], edges: [] }
+						{ nodes: [{ label: "l", id: id("1"), validity: otherCell(a)(s) }], edges: [] }
 					],
 					expect: ["Applied", "Refused", "Applied"]
 				}
@@ -379,11 +483,17 @@ const shapeOf =
 			case "validChain": {
 				const depth = Gen.int(1, 4)(s)
 				const first: Doc = {
-					nodes: [{ id: id("0"), validity: shape === "refusedChain" ? badCell(s) : goodCell(s) }],
+					nodes: [
+						{
+							label: "l",
+							id: id("0"),
+							validity: shape === "refusedChain" ? badCell(s) : goodCell(s)
+						}
+					],
 					edges: []
 				}
 				const links = Arr.makeBy(depth, (i): Doc => ({
-					nodes: [{ id: id(String(i + 1)), validity: goodCell(s) }],
+					nodes: [{ label: "l", id: id(String(i + 1)), validity: goodCell(s) }],
 					edges: [{ src: id(String(i)), dst: id(String(i + 1)) }]
 				}))
 				return {
@@ -468,19 +578,25 @@ export const installable = (ddl: string): string =>
 	)
 
 /** addGraph's columns, each the argument it is bound to. */
-const columns = ["dst", "src", "id", "validity"] as const
+const columns = ["dst", "src", "id", "label", "validity"] as const
 type Column = (typeof columns)[number]
 
 /**
  * addGraph's write function as the golden states it: its name, each argument's column (read off the unnest each
  * relation parameter is read through) and the Validity arm's composite type.
  */
-export type WriteFunction = Readonly<{ name: string; args: ReadonlyArray<Column>; arm: string }>
+export type WriteFunction = Readonly<{
+	name: string
+	args: ReadonlyArray<Readonly<{ column: Column; type: string }>>
+	arm: string
+}>
 
 export const writeFunctionOf = (ddl: string): WriteFunction => {
 	const fn = /CREATE FUNCTION "__grizzle__Load"\.(w__[a-z0-9]+)\(([^)]*)\)/.exec(ddl)
 	if (fn === null) throw new Error("load.ddl.sql states no write function")
-	const arity = Str.split(fn[2] ?? "", ",").length
+	const types = Arr.map(Str.split(fn[2] ?? "", ", "), (p) =>
+		Str.trim(Str.replace(/^p__\d+ /, "")(p))
+	)
 	const bound = new Map<number, Column>()
 	for (const m of Str.matchAll(/unnest\(([^)]*)\) AS g__\d+\(([^)]*)\)/g)(ddl)) {
 		const args = Arr.map(Str.split(m[1] ?? "", ","), (a) => Number(/\$(\d+)/.exec(a)?.[1]))
@@ -490,10 +606,10 @@ export const writeFunctionOf = (ddl: string): WriteFunction => {
 			for (const column of Arr.filter(columns, (c) => c === name)) bound.set(a, column)
 		}
 	}
-	const args = Arr.makeBy(arity, (k) => {
+	const args = Arr.map(types, (type, k) => {
 		const column = bound.get(k + 1)
 		if (column === undefined) throw new Error(`load.ddl.sql binds no column to $${String(k + 1)}`)
-		return column
+		return { column, type }
 	})
 	const cell = /CREATE DOMAIN "Load"\."Validity" AS ([^ ]+) /.exec(ddl)?.[1]
 	const arm =
@@ -526,17 +642,20 @@ const callOf = (
 	const plain: Record<Exclude<Column, "validity">, ReadonlyArray<string>> = {
 		dst: Arr.map(doc.edges, (e) => e.dst),
 		src: Arr.map(doc.edges, (e) => e.src),
-		id: Arr.map(doc.nodes, (n) => n.id)
+		id: Arr.map(doc.nodes, (n) => n.id),
+		label: Arr.map(doc.nodes, (n) => n.label)
 	}
 	const values: Array<unknown> = []
-	const args = Arr.map(w.args, (column) => {
+	const args = Arr.map(w.args, ({ column, type }) => {
 		if (column === "validity") {
 			const at = values.length + 1
 			values.push(...cellArrays(Arr.map(doc.nodes, (n) => n.validity)))
 			return cellsSql(w, at)
 		}
 		values.push(plain[column])
-		return `$${String(values.length)}::text[]`
+		return type === "text[]"
+			? `$${String(values.length)}::text[]`
+			: `$${String(values.length)}::text[]::${type}`
 	})
 	return { text: `SELECT "__grizzle__Load".${w.name}(${Arr.join(args, ", ")})`, values }
 }
@@ -568,8 +687,12 @@ export const seeded = (client: Pg.Client, w: WriteFunction, seed: Doc) =>
 	Effect.gen(function* () {
 		yield* query(
 			client,
-			`INSERT INTO "Load"."Node" (id, validity) SELECT i.id, v.v FROM unnest($1::text[]) WITH ORDINALITY AS i(id, o) JOIN (SELECT u.o, ROW(u.t::"Load"."ValidityTag", CASE WHEN u.k THEN ARRAY[ROW(u.c, u.n)::${w.arm}] ELSE '{}'::${w.arm}[] END)::"Load"."Validity" AS v FROM unnest($2::int2[], $3::bool[], $4::int8[], $5::text[]) WITH ORDINALITY AS u(t, k, c, n, o)) AS v USING (o)`,
-			[Arr.map(seed.nodes, (n) => n.id), ...cellArrays(Arr.map(seed.nodes, (n) => n.validity))]
+			`INSERT INTO "Load"."Node" (id, label, validity) SELECT i.id, i.label, v.v FROM unnest($1::text[], $6::text[]) WITH ORDINALITY AS i(id, label, o) JOIN (SELECT u.o, ROW(u.t::"Load"."ValidityTag", CASE WHEN u.k THEN ARRAY[ROW(u.c, u.n)::${w.arm}] ELSE '{}'::${w.arm}[] END)::"Load"."Validity" AS v FROM unnest($2::int2[], $3::bool[], $4::int8[], $5::text[]) WITH ORDINALITY AS u(t, k, c, n, o)) AS v USING (o)`,
+			[
+				Arr.map(seed.nodes, (n) => n.id),
+				...cellArrays(Arr.map(seed.nodes, (n) => n.validity)),
+				Arr.map(seed.nodes, (n) => n.label)
+			]
 		)
 		yield* query(
 			client,
@@ -583,7 +706,7 @@ export const contentsOf = (client: Pg.Client) =>
 	Effect.gen(function* () {
 		const nodes = yield* query<{ r: string }>(
 			client,
-			`SELECT r FROM (SELECT id || '|' || concat_ws(':', (validity).c__0, (((validity).c__1)[1]).c__0, (((validity).c__1)[1]).c__1) AS r FROM "Load"."Node") AS t ORDER BY r COLLATE "C"`
+			`SELECT r FROM (SELECT id || '|' || label || '|' || concat_ws(':', (validity).c__0, (((validity).c__1)[1]).c__0, (((validity).c__1)[1]).c__1) AS r FROM "Load"."Node") AS t ORDER BY r COLLATE "C"`
 		)
 		const edges = yield* query<{ r: string }>(
 			client,
@@ -629,3 +752,313 @@ export const perCall = (client: Pg.Client, w: WriteFunction, docs: ReadonlyArray
 			return verdict
 		})
 	)
+
+/** A stage's column, as the golden states it. */
+type StageColumn = Readonly<{ name: string; type: string }>
+
+/** A stage: its table, and its columns in order. */
+type Stage = Readonly<{ table: string; columns: ReadonlyArray<StageColumn> }>
+
+/**
+ * addGraph's set-based load as the golden states it (lane N-SUMS2's LOAD-STAGE): its function, which returns one row
+ * per refused document, and the stage of each relation parameter, Node's (the one holding `id`) and Edge's.
+ */
+export type LoadFunction = Readonly<{ name: string; nodes: Stage; edges: Stage }>
+
+/** A column list's top-level items: its definitions and its table constraints. */
+const items = (text: string): ReadonlyArray<string> => {
+	const out: Array<string> = []
+	let depth = 0
+	let item = ""
+	for (const ch of text) {
+		depth += ch === "(" ? 1 : ch === ")" ? -1 : 0
+		if (ch === "," && depth === 0) {
+			out.push(Str.trim(item))
+			item = ""
+		} else item += ch
+	}
+	return [...out, Str.trim(item)]
+}
+
+export const loadFunctionOf = (ddl: string): LoadFunction => {
+	const name = /CREATE FUNCTION "__grizzle__Load"\.(l__[a-z0-9]+)\(\)/.exec(ddl)?.[1]
+	if (name === undefined) throw new Error("load.ddl.sql states no load function")
+	const stages = Arr.map(
+		Array.from(
+			Str.matchAll(
+				/^CREATE (?:UNLOGGED )?TABLE "__grizzle__Load"\.("?st_[a-z0-9_]+"?) \((.*)\)[^)]*;$/gm
+			)(ddl)
+		),
+		(m): Stage => ({
+			table: `"__grizzle__Load".${m[1] ?? ""}`,
+			columns: Arr.flatMap(items(m[2] ?? ""), (def) => {
+				const c = /^"?([A-Za-z_][A-Za-z0-9_]*)"? ([a-z0-9_".]+(?:\[\])?)/.exec(def)
+				return c === null || c[1] === "CONSTRAINT" ? [] : [{ name: c[1] ?? "", type: c[2] ?? "" }]
+			})
+		})
+	)
+	const holding = (column: string): Stage => {
+		const found = Arr.filter(stages, (s) => Arr.some(s.columns, (c) => c.name === column))
+		const stage = found[0]
+		if (stage === undefined || found.length !== 1)
+			throw new Error(`load.ddl.sql states no one stage holding ${column}`)
+		return stage
+	}
+	return { name, nodes: holding("id"), edges: holding("src") }
+}
+
+/** One staged row's value for a stage's column: its document, its ordinal, its own columns, a cell's tag and arm. */
+const stagedValue = (
+	column: string,
+	at: Readonly<{ doc: number; o: number }>,
+	row: Readonly<Partial<NodeRow & EdgeRow>>
+): unknown => {
+	const arm = row.validity?.arm[0]
+	switch (column) {
+		case "o":
+			return at.o
+		case "load_document":
+			return at.doc
+		case "id":
+		case "label":
+		case "src":
+		case "dst":
+			return row[column]
+		case "validity__tag":
+		case "validity_tag":
+			return row.validity?.tag
+		case "validity__invalid__change":
+			return arm === undefined ? [] : [arm.change]
+		case "validity__invalid__note":
+			return arm === undefined ? [] : [arm.note]
+	}
+	throw new Error(`a stage column the load's proof does not know: ${column}`)
+}
+
+/** The rows of every document for one stage, in document order, each with its document and its ordinal. */
+const stageRows = (
+	stage: Stage,
+	docs: ReadonlyArray<Doc>,
+	rows: (doc: Doc) => ReadonlyArray<Partial<NodeRow & EdgeRow>>
+): ReadonlyArray<Record<string, unknown>> => {
+	const written = Arr.filter(stage.columns, (c) => c.name !== "xact")
+	let o = 0
+	return Arr.flatMap(docs, (doc, k) =>
+		Arr.map(rows(doc), (row) => {
+			o += 1
+			return Rec.fromEntries(
+				Arr.map(written, (c) => [c.name, stagedValue(c.name, { doc: k, o }, row)] as const)
+			)
+		})
+	)
+}
+
+/** The INSERT that stages `rows` into `stage`, its columns read off one jsonb array of records. */
+const stagingOf = (stage: Stage): string => {
+	const written = Arr.filter(stage.columns, (c) => c.name !== "xact")
+	const names = Arr.join(
+		Arr.map(written, (c) => `"${c.name}"`),
+		", "
+	)
+	return `INSERT INTO ${stage.table} (${names}) SELECT ${names} FROM jsonb_to_recordset($1::jsonb) AS r(${Arr.join(
+		Arr.map(written, (c) => `"${c.name}" ${c.type}`),
+		", "
+	)})`
+}
+
+/** A stage's rows as the jsonb text its INSERT reads. */
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
+
+/** What one load answers: each document's verdict, and the passes it took. */
+export type Loaded = Readonly<{ verdicts: ReadonlyArray<Verdict>; passes: number }>
+
+/**
+ * The set-based load of a whole batch: every document's rows staged, as the clerk, in one READ COMMITTED transaction,
+ * the load function called once in it, its refused documents read off its rows (any other document Applied) and its
+ * pass count off grizzle_l.passes, then committed.
+ */
+export const loaded = (client: Pg.Client, l: LoadFunction, docs: ReadonlyArray<Doc>) =>
+	Effect.gen(function* () {
+		yield* query(client, "BEGIN ISOLATION LEVEL READ COMMITTED")
+		yield* query(client, `SET LOCAL ROLE "r__Load__clerk"`)
+		yield* query(client, `SET LOCAL grizzle_r.claims = '{}'`)
+		const nodeRows = yield* Effect.orDie(encodeJson(stageRows(l.nodes, docs, (d) => d.nodes)))
+		const edgeRows = yield* Effect.orDie(encodeJson(stageRows(l.edges, docs, (d) => d.edges)))
+		yield* query(client, stagingOf(l.nodes), [nodeRows])
+		yield* query(client, stagingOf(l.edges), [edgeRows])
+		const refused = yield* query<{
+			load_document: number
+			pass: number
+			sqlstate: string
+			constraint_id: string
+			detail: string
+		}>(
+			client,
+			`SELECT load_document, pass, sqlstate, constraint_id, detail FROM "__grizzle__Load".${l.name}()`
+		)
+		const passes = yield* query<{ passes: string }>(
+			client,
+			`SELECT current_setting('grizzle_l.passes') AS passes`
+		)
+		yield* query(client, "COMMIT")
+		const byDoc = new Map(Arr.map(refused.rows, (r) => [r.load_document, r] as const))
+		const verdicts = Arr.map(docs, (_, k): Verdict => {
+			const r = byDoc.get(k)
+			return r === undefined
+				? { kind: "Applied" }
+				: {
+						kind: "Refused",
+						witness: { sqlstate: r.sqlstate, constraint: r.constraint_id, detail: r.detail }
+					}
+		})
+		const out: Loaded = { verdicts, passes: Number(passes.rows[0]?.passes) }
+		return out
+	})
+
+/**
+ * The CPU a worker may spend building the template: root Load's installation, from its golden DDL.
+ *
+ * @limitKind provisional
+ * @owner the set-based load's PostgreSQL tests (test/pg/load)
+ * @unit milliseconds of CPU
+ * @scope one template build of root Load's installation on one member
+ * @guards a build that hangs holds a worker without bound
+ */
+const templateBudgetMillis = 10_000
+
+export const installed = Template.database({
+	declaredIn: import.meta,
+	name: "load-graph",
+	content: "compiler/lower/test/golden/load/load.ddl.sql, root Load's installation, empty",
+	from: Template.cluster,
+	budget: templateBudgetMillis,
+	build: (target: TemplateDatabase) =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const ddl = yield* Effect.orDie(fs.readFileString(goldenDdl))
+				const client = yield* superuser(target.member, target.name)
+				yield* Effect.promise(() => client.query(installable(ddl)))
+			})
+		)
+})
+
+/** Every shape at least once: a batch aimed at one holds it among filler; any other holds a drawn few. */
+export const batches = Gen.aimed<Drawn, Shape>(
+	(s) => batchOf(Arr.filter(shapes, () => s.choose(0, 3) === 0))(s),
+	{
+		keyClash: batchOf(["keyClash"]),
+		inclusionMiss: batchOf(["inclusionMiss"]),
+		badCell: batchOf(["badCell"]),
+		mixedDomain: batchOf(["mixedDomain"]),
+		forwardReference: batchOf(["forwardReference"]),
+		winnerRefused: batchOf(["winnerRefused"]),
+		equalReplay: batchOf(["equalReplay"]),
+		crossKey: batchOf(["crossKey"]),
+		refusedChain: batchOf(["refusedChain"]),
+		validChain: batchOf(["validChain"])
+	}
+)
+
+const good = (change: number): Cell => invalid(change, "")
+
+/** A chain of `depth` inclusion edges: document 0 writes c0, document i writes ci and the edge (c(i-1), ci). */
+const chain = (depth: number, first: Cell): ReadonlyArray<Doc> => [
+	{ nodes: [{ label: "l", id: "c0", validity: first }], edges: [] },
+	...Arr.makeBy(depth, (i) => ({
+		nodes: [{ label: "l", id: `c${String(i + 1)}`, validity: valid }],
+		edges: [{ src: `c${String(i)}`, dst: `c${String(i + 1)}` }]
+	}))
+]
+
+/** The pass-count cases LOAD-LAWS.md's PASS COUNTS rules, each a named batch and the passes its load takes. */
+/**
+ * `docs` with `pad` independent documents laid between them (each a Node of its own and an edge to itself), so a load's
+ * staged rows grow while its dependence chain stays: its passes must not grow with them.
+ */
+const padded = (docs: ReadonlyArray<Doc>, pad: number): ReadonlyArray<Doc> => {
+	const own = (i: number): Doc => ({
+		nodes: [{ label: "l", id: `p${String(i)}`, validity: good(i % 100) }],
+		edges: [{ src: `p${String(i)}`, dst: `p${String(i)}` }]
+	})
+	const all = Arr.makeBy(pad, own)
+	return Arr.flatMap(docs, (d, k) => [d, ...Arr.filter(all, (_, j) => j % docs.length === k)])
+}
+
+/** A pass-count case: its name, its batch, and the passes its load takes. */
+export type PassCase = Readonly<{ name: string; batch: Batch; passes: number }>
+
+export const passCases: Arr.NonEmptyReadonlyArray<PassCase> = [
+	{
+		name: "independent documents",
+		batch: {
+			seed: none,
+			docs: Arr.makeBy(3, (i) => ({
+				nodes: [{ label: "l", id: `i${String(i)}`, validity: valid }],
+				edges: []
+			}))
+		},
+		passes: 1
+	},
+	...Arr.flatMap([2, 3, 4], (k) => [
+		{
+			name: `${String(k)} same-key clashes`,
+			batch: {
+				seed: none,
+				docs: Arr.makeBy(k, (i) => ({
+					nodes: [{ label: "l", id: "k", validity: good(i) }],
+					edges: []
+				}))
+			},
+			passes: 1
+		}
+	]),
+	...Arr.flatMap([1, 2, 3, 4], (d) => [
+		{
+			name: `a valid chain of depth ${String(d)}`,
+			batch: { seed: none, docs: chain(d, valid) },
+			passes: d + 1
+		},
+		{
+			name: `a chain of depth ${String(d)} whose document 0 is refused`,
+			batch: { seed: none, docs: chain(d, good(100)) },
+			passes: d + 1
+		}
+	]),
+	...Arr.flatMap([2, 4], (d) =>
+		Arr.map([10, 100], (pad) => ({
+			name: `a valid chain of depth ${String(d)} among ${String(pad)} independent documents`,
+			batch: { seed: none, docs: padded(chain(d, valid), pad) },
+			passes: d + 1
+		}))
+	),
+	...Arr.map([10, 100], (pad) => ({
+		name: `3 same-key clashes among ${String(pad)} independent documents`,
+		batch: {
+			seed: none,
+			docs: padded(
+				Arr.makeBy(3, (i) => ({ nodes: [{ label: "l", id: "k", validity: good(i) }], edges: [] })),
+				pad
+			)
+		},
+		passes: 1
+	})),
+	{
+		name: "a cross-key clash Z < A < B",
+		batch: {
+			seed: none,
+			docs: [
+				{ nodes: [{ label: "l", id: "K2", validity: good(1) }], edges: [] },
+				{
+					nodes: [
+						{ label: "l", id: "K1", validity: good(1) },
+						{ label: "l", id: "K2", validity: good(2) }
+					],
+					edges: []
+				},
+				{ nodes: [{ label: "l", id: "K1", validity: good(2) }], edges: [] }
+			]
+		},
+		passes: 2
+	}
+]

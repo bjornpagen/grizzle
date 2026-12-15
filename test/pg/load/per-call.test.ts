@@ -12,70 +12,24 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
+import { Database } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem } from "effect"
 import {
-	batchOf,
+	batches,
 	contentsOf,
 	type Drawn,
 	goldenDdl,
-	installable,
+	installed,
 	perCall,
 	seeded,
 	sequential,
 	type Shape,
-	shapes,
 	superuser,
 	writeFunctionOf
 } from "#test/pg/load/load.fixtures.ts"
 
-/**
- * The CPU a worker may spend building the template: root Load's installation, from its golden DDL.
- *
- * @limitKind provisional
- * @owner the set-based load's PostgreSQL tests (test/pg/load)
- * @unit milliseconds of CPU
- * @scope one template build of root Load's installation on one member
- * @guards a build that hangs holds a worker without bound
- */
-const templateBudgetMillis = 10_000
-
-const installed = Template.database({
-	declaredIn: import.meta,
-	name: "load-graph",
-	content: "compiler/lower/test/golden/load/load.ddl.sql, root Load's installation, empty",
-	from: Template.cluster,
-	budget: templateBudgetMillis,
-	build: (target: TemplateDatabase) =>
-		Effect.scoped(
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem
-				const ddl = yield* Effect.orDie(fs.readFileString(goldenDdl))
-				const client = yield* superuser(target.member, target.name)
-				yield* Effect.promise(() => client.query(installable(ddl)))
-			})
-		)
-})
-
-/** Every shape at least once: a batch aimed at one holds it among filler; any other holds a drawn few. */
-const space = aimed<Drawn, Shape>(
-	(s) => batchOf(Arr.filter(shapes, () => s.choose(0, 3) === 0))(s),
-	{
-		keyClash: batchOf(["keyClash"]),
-		inclusionMiss: batchOf(["inclusionMiss"]),
-		badCell: batchOf(["badCell"]),
-		forwardReference: batchOf(["forwardReference"]),
-		winnerRefused: batchOf(["winnerRefused"]),
-		equalReplay: batchOf(["equalReplay"]),
-		crossKey: batchOf(["crossKey"]),
-		refusedChain: batchOf(["refusedChain"]),
-		validChain: batchOf(["validChain"])
-	}
-)
-
-export const thePerCallWriteAnswersSequentialApplication = property.explore(space, {
+export const thePerCallWriteAnswersSequentialApplication = property.explore(batches, {
 	needs: { db: Database.fresh(installed) },
 	check:
 		({ db }, c: Case<Shape>) =>
@@ -116,6 +70,12 @@ export const thePerCallWriteAnswersSequentialApplication = property.explore(spac
 				'ALTER TABLE "Load"."Edge" ADD CONSTRAINT "edgeSrc" FOREIGN KEY ("src") REFERENCES "Load"."Node" ("id");',
 			replacement: 'ALTER TABLE "Load"."Edge" VALIDATE CONSTRAINT "edgeDst";',
 			why: "An inclusion the installation does not enforce admits an edge whose source no Node holds."
+		},
+		{
+			file: "compiler/lower/test/golden/load/load.ddl.sql",
+			original: "CHECK (pg_catalog.octet_length(VALUE) <= 8)",
+			replacement: "CHECK (pg_catalog.octet_length(VALUE) <= 80)",
+			why: "A refinement's byte bound left loose admits a label past it, and a row failing two checks is named by the wrong one."
 		},
 		{
 			file: "compiler/lower/test/golden/load/load.ddl.sql",
