@@ -7,6 +7,61 @@ import type { Json } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Data } from "effect"
 import type { InputFault, StaleReason } from "#run/program.ts"
 
+/** A declaration's qualified name: its schema and its name, as the author declared them. */
+export interface QualName {
+	readonly schema: string
+	readonly name: string
+}
+
+/** Where a law is declared in its author's source: its file (project-relative) and its 1-based line and column. */
+export interface Span {
+	readonly file: string
+	readonly line: number
+	readonly column: number
+}
+
+/** The rule a declared constraint states (the schema's constraint rules, one word each). */
+export type ConstraintRule =
+	| "Key"
+	| "Inclusion"
+	| "Tuple"
+	| "Denial"
+	| "FirstWriterWinsKey"
+	| "DenseSequence"
+	| "Sequence"
+	| "Hierarchy"
+	| "Fold"
+
+/** Which check of a domain refused: its byte bound, its NFC, its pattern, or a check its author declared. */
+export type DomainCheck = "Bytes" | "Nfc" | "Pattern" | "Declared"
+
+/**
+ * A law of the schema, as its author declared it: what the database judged. A generated module states every law its
+ * installation can raise (`Laws`), each at its declaration's span; a refusal answers the law, never a physical name.
+ */
+export type Law =
+	| { readonly tag: "Key"; readonly relation: QualName; readonly span: Span }
+	| { readonly tag: "Constraint"; readonly constraint: QualName; readonly rule: ConstraintRule; readonly span: Span }
+	| { readonly tag: "Guard"; readonly write: QualName; readonly span: Span }
+	| { readonly tag: "Computed"; readonly relation: QualName; readonly attribute: string; readonly span: Span }
+	| { readonly tag: "Domain"; readonly domain: QualName; readonly check: DomainCheck; readonly span: Span }
+
+/**
+ * Every physical constraint an installation can raise, to its law: a table's by `${schema}.${table}.${constraint}`
+ * and a domain's by `${schema}.${domain}.${constraint}`, pg's own error fields. Total: the compiler prints it from the
+ * description the DDL is printed from, so no physical constraint stands without its law.
+ */
+export interface Laws {
+	readonly tables: { readonly [physical: string]: Law }
+	readonly domains: { readonly [physical: string]: Law & { readonly tag: "Domain" } }
+}
+
+/**
+ * How a refusal broke its law: a key held twice by the write (`Conflict`), a key the write named that no row holds
+ * (`Unheld`), a key the write named twice (`Twice`), or any other law's violation (`Violated`).
+ */
+export type Breach = "Conflict" | "Unheld" | "Twice" | "Violated"
+
 /** The input broke a check its types cannot state (NFC or a byte bound); nothing was sent. */
 export class InputRefused extends Data.TaggedError("InputRefused")<{
 	readonly fault: InputFault
