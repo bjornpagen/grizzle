@@ -48,6 +48,16 @@ helperDefinition HelperUtf8Bytes =
   Defined (MkHelperDef HelperUtf8Bytes [TyBuiltin TText] Refl (TyBuiltin TBytea) (EFnCall (Catalog FnConvertTo) [EParam 0, utf8]))
 helperDefinition HelperUtf8Text =
   Defined (MkHelperDef HelperUtf8Text [TyBuiltin TBytea] Refl (TyBuiltin TText) (EFnCall (Catalog FnConvertFrom) [EParam 0, utf8]))
+-- `t + ms * interval '1 millisecond'`: an interval of time alone (no days or months) moves an instant by the same
+-- microseconds in every TimeZone, so the helper is IMMUTABLE as its contract states.
+helperDefinition HelperPlusMillis =
+  Defined (MkHelperDef HelperPlusMillis [TyBuiltin TTimestamptz, TyBuiltin TInt8] Refl (TyBuiltin TTimestamptz)
+    (EBinOp OpAdd (EParam 0) (EBinOp OpMul (EParam 1) (ELit (LitTyped (TyBuiltin TInterval) (pgText "1 millisecond"))))))
+-- The hour of an instant in UTC: date_part over the instant read at UTC (both IMMUTABLE), an integral double, cast.
+helperDefinition HelperUtcHour =
+  Defined (MkHelperDef HelperUtcHour [TyBuiltin TTimestamptz] Refl (TyBuiltin TInt4)
+    (ECast (EFnCall (Catalog FnDatePart) [ELit (LitText (pgText "hour")), EFnCall (Catalog FnTimezone) [ELit (LitText (pgText "UTC")), EParam 0]])
+      (TyBuiltin TInt4)))
 helperDefinition _ = Undefined
 
 -- A placeholder argument: what a function's SQL calls does not depend on its arguments.

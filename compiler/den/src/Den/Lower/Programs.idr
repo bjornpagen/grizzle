@@ -662,9 +662,9 @@ retryExpected ns (SomeOnce _ _) = [expected ns CRequeueOfEnd, expected ns CResul
 ||| kind's end fails it instead, retryEnds).
 requeueing : FlowNames -> Bounding -> Retries -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
 requeueing ns b r p e ps lease how due =
-  let requeue = \g => one (into RRequeue (atom ns RClaim (claimOf e) :: kindAtoms ns g)
+  let requeue = \g => one (into RRequeue [atom ns RClaim (claimOf e), atom ns RTask theTask]
                   ([lease, absent ns RRequeue theAttempt, unresulted ns] ++ kindSelection ns g)
-                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColDue due])) in
+                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind), Out ColDue due])) in
   oneStratumProgram (ns.program p) ModeCall (paramsOf e ++ ps) (retryEnds ns b r e lease how requeue)
     (case e of { ByHolder => holderBacks ns; ByAnyone => [endedBack ns] })
     (retryExpected ns r) []
@@ -696,15 +696,14 @@ rungOf count = foldr (\(c, r), rest => ExprCond (cmp CompareEq count (literalInt
 spendProgram : FlowNames -> Bounding -> Retries -> UpdateProgramDesc
 spendProgram ns b r =
   let requeueRow : ExprDesc -> NonEmpty (OutOf (Fixed RRequeue))
-      requeueRow due = ofTheTask [Out ColAttempt (param PAttempt), Out ColDue due]
-      -- the kinds' rows: the claim (atom 0), the task where the kinds are guarded (atom 1), then Spent
+      requeueRow due = ofTheTask [Out ColAttempt (param PAttempt), Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind), Out ColDue due]
+      -- the kinds' rows: the claim (atom 0), the task (atom 1: its kind, guarded where the kinds are), then Spent
       requeues : KindGuard -> NonEmpty (RuleOf (Fixed RRequeue))
       requeues g =
         let guards = [holds, absent ns RRequeue theAttempt, unresulted ns] ++ kindSelection ns g
-            spentAt = case g of { AnyKind => safeNat 1; OfKinds _ => safeNat 2 }
-            counted = into RRequeue ((atom ns RClaim heldAttempt :: kindAtoms ns g) ++ [atom ns RSpent theTask]) guards
-                        (requeueRow (plusMillis now (rungOf (attrOf (Fixed RSpent) spentAt ColSpent))))
-            first = into RRequeue (atom ns RClaim heldAttempt :: kindAtoms ns g) (absent ns RSpent theTask :: guards)
+            counted = into RRequeue [atom ns RClaim heldAttempt, atom ns RTask theTask, atom ns RSpent theTask] guards
+                        (requeueRow (plusMillis now (rungOf (attrOf (Fixed RSpent) (safeNat 2) ColSpent))))
+            first = into RRequeue [atom ns RClaim heldAttempt, atom ns RTask theTask] (absent ns RSpent theTask :: guards)
                       (requeueRow (plusMillis now (rungOf (literalInt8 0)))) in
         MkNonEmpty counted [first] in
   oneStratumProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)

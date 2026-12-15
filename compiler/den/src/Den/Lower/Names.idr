@@ -98,7 +98,7 @@ data DenConstraint
   | CRequeueNext | CRootAdmitted | CGroupOfRoot | CGroupParent | CGroupFinish | CMemberOfTask | CMemberOfGroup | CResultKind
   | CSeatOfRoot | CSeatTurn | CSeatAfterRelease | CReleaseOfSeat | CReleaseNext | CReleaseNextKey
   | CResumptionOfPausing | CPausingAfterResumption | CResumptionNext | CResumptionNextKey
-  | CHoldTurn | CHoldAfterRelease | CHoldReleaseOf | CHoldReleaseNext | CHoldReleaseNextKey | CHoldOfClaim | CClaimOnce | CLeaseOfClaim | CLeaseKind | CLeaseOnce
+  | CHoldTurn | CHoldAfterRelease | CHoldReleaseOf | CHoldReleaseNext | CHoldReleaseNextKey | CHoldOfClaim | CClaimOnce | CLeaseOfClaim | CLeaseKind | CLeaseOnce | CRequeueKind
 
 public export
 denConstraints : List DenConstraint
@@ -107,7 +107,7 @@ denConstraints =
   , CRootAdmitted, CGroupOfRoot, CGroupParent, CGroupFinish, CMemberOfTask, CMemberOfGroup, CResultKind
   , CSeatOfRoot, CSeatTurn, CSeatAfterRelease, CReleaseOfSeat, CReleaseNext, CReleaseNextKey
   , CResumptionOfPausing, CPausingAfterResumption, CResumptionNext, CResumptionNextKey
-  , CHoldTurn, CHoldAfterRelease, CHoldReleaseOf, CHoldReleaseNext, CHoldReleaseNextKey, CHoldOfClaim, CClaimOnce, CLeaseOfClaim, CLeaseKind, CLeaseOnce ]
+  , CHoldTurn, CHoldAfterRelease, CHoldReleaseOf, CHoldReleaseNext, CHoldReleaseNextKey, CHoldOfClaim, CClaimOnce, CLeaseOfClaim, CLeaseKind, CLeaseOnce, CRequeueKind ]
 
 public export
 constraintWord : DenConstraint -> String
@@ -146,6 +146,7 @@ constraintWord CClaimOnce = "ClaimOnce"
 constraintWord CLeaseOfClaim = "LeaseOfClaim"
 constraintWord CLeaseKind = "LeaseKind"
 constraintWord CLeaseOnce = "LeaseOnce"
+constraintWord CRequeueKind = "RequeueKind"
 
 ||| den's fixed programs of a flow: claim a task's next attempt, fail the claimed attempt, requeue it: spent (due at
 ||| the retry ladder's rung), or transient, later or fenced (due after the delay asked); lapse an attempt whose lease
@@ -239,20 +240,20 @@ inEnumerations EStandingFinish = There (There (There (There (There (There (There
 export
 inConstraints : (c : DenConstraint) -> Elem c Names.denConstraints
 inConstraints CTaskOfRoot = Here
-inConstraints CClaimOfTask = There Here
-inConstraints CClaimAfterEnd = There (There Here)
-inConstraints CClaimLease = There (There (There Here))
-inConstraints CEndOfClaim = There (There (There (There Here)))
-inConstraints CResultOfEnd = There (There (There (There (There Here))))
-inConstraints CRequeueOfEnd = There (There (There (There (There (There Here)))))
-inConstraints CRequeueNext = There (There (There (There (There (There (There Here))))))
-inConstraints CRootAdmitted = There (There (There (There (There (There (There (There Here)))))))
-inConstraints CGroupOfRoot = There (There (There (There (There (There (There (There (There Here))))))))
-inConstraints CGroupParent = There (There (There (There (There (There (There (There (There (There Here)))))))))
-inConstraints CGroupFinish = There (There (There (There (There (There (There (There (There (There (There Here))))))))))
-inConstraints CMemberOfTask = There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))
-inConstraints CMemberOfGroup = There (There (There (There (There (There (There (There (There (There (There (There (There Here))))))))))))
-inConstraints CResultKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There Here)))))))))))))
+inConstraints CClaimOfTask = There (Here)
+inConstraints CClaimAfterEnd = There (There (Here))
+inConstraints CClaimLease = There (There (There (Here)))
+inConstraints CEndOfClaim = There (There (There (There (Here))))
+inConstraints CResultOfEnd = There (There (There (There (There (Here)))))
+inConstraints CRequeueOfEnd = There (There (There (There (There (There (Here))))))
+inConstraints CRequeueNext = There (There (There (There (There (There (There (Here)))))))
+inConstraints CRootAdmitted = There (There (There (There (There (There (There (There (Here))))))))
+inConstraints CGroupOfRoot = There (There (There (There (There (There (There (There (There (Here)))))))))
+inConstraints CGroupParent = There (There (There (There (There (There (There (There (There (There (Here))))))))))
+inConstraints CGroupFinish = There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))
+inConstraints CMemberOfTask = There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))
+inConstraints CMemberOfGroup = There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))
+inConstraints CResultKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))
 inConstraints CSeatOfRoot = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))
 inConstraints CSeatTurn = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))
 inConstraints CSeatAfterRelease = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))
@@ -272,6 +273,7 @@ inConstraints CHoldOfClaim = There (There (There (There (There (There (There (Th
 inConstraints CClaimOnce = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))
 inConstraints CLeaseOfClaim = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
 inConstraints CLeaseKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))
+inConstraints CRequeueKind = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))
 inConstraints CLeaseOnce = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))
 
 export
@@ -415,7 +417,7 @@ relCols (Fixed RTask) = MkNonEmpty ColRoot [ColTask, ColKind, ColDue]
 relCols (Fixed RClaim) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColHolder, ColAt, ColUntil]
 relCols (Fixed RAttemptEnd) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColHow, ColAt]
 relCols (Fixed RResult) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColOutcome, ColKind]
-relCols (Fixed RRequeue) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColDue, ColNext]
+relCols (Fixed RRequeue) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColKind, ColDue, ColNext]
 relCols (Fixed RSpent) = MkNonEmpty ColRoot [ColTask, ColSpent]
 relCols (Fixed RAdmission) = MkNonEmpty ColRoot [ColOutcome, ColAt]
 relCols (Fixed RPending) = MkNonEmpty ColRoot [ColGroup]

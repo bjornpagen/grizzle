@@ -34,6 +34,7 @@ import Den.Flow
 import Den.Lower.Programs
 import Den.Lower.Manifest
 import Den.Lower.Due
+import Grizzle.Lower.Prepared
 import Grizzle.Desc.History
 
 %default total
@@ -166,7 +167,8 @@ filesOf pg i0 = case expandFlows i0.description of
       Done c => case lower BootstrapSuperuser AdviceOff c noBundleImports of
         -- admitted and lowered: the installation's DDL, one statement per object in creation order, what a PG19
         -- proof installs
-        Done lp => Right (("checked.txt", unlines (declared e.description)) :: ("installation.sql", unlines (installationDdl (loweredObjects lp))) :: common)
+        Done lp => Right (("checked.txt", unlines (declared e.description)) :: ("installation.sql", unlines (installationDdl (loweredObjects lp)))
+                          :: ("statements.sql", unlines (prepares (loweredPrograms lp))) :: common)
         Refused rs => Right (("checked.txt", unlines (declared e.description)) :: ("lowering.txt", unlines (map (refusalLine e) (neToList rs))) :: common)
         Internal m => Left ("ICE in the lowering: " ++ (renderDoc (iceDoc m)))
       Refused rs => Right (("refusals.txt", unlines (map (refusalLine e) (neToList rs))) :: common)
@@ -280,6 +282,35 @@ runCase pg write c = do
                    Left _ => do putStrLn ("MISSING " ++ c.golden ++ f); pure 1) fs
       pure (length stale + foldl (+) 0 diffs)
 
+-- the relations whose policies the check found serving nothing (their programs are left out), when those are
+-- all it refused: their policies are dropped and the check runs again
+readsUnused : List Refusal -> Lookup (List String)
+readsUnused rs = if all isUnused rs then Found (map relOf rs) else Missing
+  where
+    isUnused : Refusal -> Bool
+    isUnused r = case r.kind of { PolicyRefused _ _ _ => True; _ => False }
+    relOf : Refusal -> String
+    relOf r = case r.kind of { PolicyRefused _ q _ => q.name; _ => "" }
+covering
+readsAttempt : (0 pg : Pg19Assumed) -> String -> Expanded -> EmitMap -> Nat -> NonEmpty SchemaDesc -> IO ()
+readsAttempt pg dir e em fuel ls = case stackLayers ls of
+  Left _ => do putStrLn "layers do not stack"; exitWith (ExitFailure 1)
+  Right d => case (checkInstallation pg) Fresh (unspanned d em) of
+    Done c => case lower BootstrapSuperuser AdviceOff c noBundleImports of
+      Done lp => do
+        _ <- writeFile (dir ++ "/installation.sql") (unlines (installationDdl (loweredObjects lp)))
+        _ <- writeFile (dir ++ "/statements.sql") (unlines (prepares (loweredPrograms lp)))
+        putStrLn ("reads lowered: " ++ dir)
+      Refused rs => retry rs
+      Internal m => do putStrLn (renderDoc (iceDoc m)); exitWith (ExitFailure 1)
+    Refused rs => retry rs
+    Internal m => do putStrLn (renderDoc (iceDoc m)); exitWith (ExitFailure 1)
+  where
+    retry : NonEmpty Refusal -> IO ()
+    retry rs = case (fuel, readsUnused (neToList rs)) of
+      (S k, Found qs) => readsAttempt pg dir e em k (neMap (\l => { policies $= filter (\p => not (elem p.relation.text qs)) } l) ls)
+      _ => do traverse_ (putStrLn . refusalLine e) (neToList rs); exitWith (ExitFailure 1)
+
 covering
 main : IO ()
 main = do
@@ -289,7 +320,8 @@ main = do
     [] => runAll pg False
     ["write"] => runAll pg True
     ["check", file] => checkOne pg file
-    _ => do putStrLn "usage: grizzle-den-request [write | check <file>]"; exitWith (ExitFailure 2)
+    ["reads", file, dir] => readsOnly pg file dir
+    _ => do putStrLn "usage: grizzle-den-request [write | check <file> | reads <file> <dir>]"; exitWith (ExitFailure 2)
   where
     -- `check <file>`: one description's verdict, printed (den's refusals or the check's, or what it admitted), for a
     -- repro sent to another lane; exit 1 unless the description is read and given a verdict.
@@ -300,6 +332,19 @@ main = do
       case (filesOf pg) i of
         Left m => do putStrLn m; exitWith (ExitFailure 1)
         Right fs => traverse_ (\(n, t) => if n == "refusals.txt" || n == "checked.txt" then putStr t else pure ()) fs
+
+    -- `reads <file> <dir>`: the PG19 proof's input for a flow's reads alone: den's expansion with every update program
+    -- (and each principal's updates) left out, checked and lowered as any installation; its DDL and prepared statements
+    -- written to <dir> (installation.sql, statements.sql), else its refusals printed and exit 1. The programs are proved
+    -- by the whole installation's goldens once they lower; this proves the reads they would sit beside.
+    readsOnly : (0 pg : Pg19Assumed) -> String -> String -> IO ()
+    readsOnly pg file dir = do
+      Right i <- inputOf file
+        | Left m => do putStrLn m; exitWith (ExitFailure 1)
+      case expandFlows i.description of
+        Done e => readsAttempt pg dir e i.emit 8 (neMap (\l => { updatePrograms := [], principals $= map ({ updates := [] }) } l) (layerList e.description))
+        Refused rs => do traverse_ (putStrLn . plainLine) (neToList rs); exitWith (ExitFailure 1)
+        Internal m => do putStrLn (renderDoc (iceDoc m)); exitWith (ExitFailure 1)
 
     runAll : (0 pg : Pg19Assumed) -> Bool -> IO ()
     runAll pg write = do

@@ -35,6 +35,7 @@ import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
 import Grizzle.Emit.Dts
 import Grizzle.Lower.Program
+import Grizzle.Lower.Prepared
 import Grizzle.Lower.Endpoints
 import Grizzle.Emit.Http
 import Grizzle.Emit.Mcp
@@ -118,30 +119,6 @@ failure : Outcome a -> List String
 failure (Done _) = []
 failure (Refused rs) = map refusalLine (neToList rs)
 failure (Internal m) = ["ICE " ++ (renderDoc (iceDoc m))]
-
-||| Each read's statement and each write's call (one a role, in role order) as psql prepares it, each once (two programs
-||| may run one statement), under its plan advice as the runtime's prologue sets it: `SET pg_plan_advice.advice =
-||| <advice>; PREPARE <name>(<params>) AS <text>;`, what the PG19 proof (pg19-qti.sh) runs against the installed DDL, in
-||| a session that loaded pg_plan_advice (as the server's preload does for the runtime).
-prepares : List (ProgramSpec ev) -> List String
-prepares ps = nub (concatMap prepare ps)
-  where
-    -- PostgreSQL refuses an empty parameter list: a statement of none prepares without one.
-    types : List SqlType -> String
-    types [] = ""
-    types ts = "(" ++ joinBy ", " (map wireTypeText ts) ++ ")"
-    line : Stmt ev -> String
-    line st = "SET pg_plan_advice.advice = " ++ printTextLiteral (printAdvice (stmtAdvice st)) ++ "; PREPARE "
-              ++ identText (stmtName st) ++ types (stmtParams st) ++ " AS " ++ stmtText st ++ ";"
-    prepare : (ProgramSpec ev) -> List String
-    prepare (MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ sp _) _ g) = gated g ++ [line sp.statement]
-      where
-        gated : CallGate ev -> List String
-        gated Ungated = []
-        gated (GatedBy s) = [line s]
-    prepare (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _ backs _) roles _) =
-      map (\(_, sp) => line sp.statement) (mapToList roles) ++ map (\b => line b.prepared.statement) backs
-    prepare _ = []
 
 ||| Every golden file of a case, or why it has none.
 filesOf : (0 pg : Pg19Assumed) -> Case -> CompileInput -> Either (List String) (List (String, String))

@@ -11,7 +11,7 @@
 |||                                           its claim's (LeaseOfClaim), of its task's kind (LeaseKind)
 |||   <P>Result(root, task, attempt, outcome, kind) key (root, task)        in DenRoot: a task has one result; its kind
 |||                                               the task's (ResultKind), so a value beside it is held by kind
-|||   <P>Requeue(root, task, attempt, next, due)  key (root, task, attempt) in DenRoot: an attempt's one successor and
+|||   <P>Requeue(root, task, attempt, kind, next, due)  key (root, task, attempt) in DenRoot: an attempt's one successor, its task's kind (RequeueKind), and
 |||                                               its due; next = framedSha256(attempt), computed in the row
 |||   <P>Group(root, group, kind, parent, finish) key (root, group)        in DenRoot: a root's group (group = parent =
 |||                                               root) or a group's (spawned in its parent); finish =
@@ -544,7 +544,7 @@ relations ns =
   , base ns RAttemptEnd attemptKey inRoot (MkHeading sha (sha :+ sha :+ enum EHow :+ Stamped :+ HNil))
   , base ns RLease attemptKey (WriteMutable rootLockGroup) (MkHeading sha (sha :+ sha :+ enum ETaskKind :+ sha :+ Caller timestamp :+ HNil))
   , base ns RResult taskKey inRoot (MkHeading sha (sha :+ sha :+ Caller (outcomeType ns) :+ enum ETaskKind :+ HNil))
-  , base ns RRequeue attemptKey inRoot (MkHeading sha (sha :+ sha :+ Caller timestamp :+ FramedOf (MkNonEmpty (MkCol ColAttempt) []) [] :+ HNil))
+  , base ns RRequeue attemptKey inRoot (MkHeading sha (sha :+ sha :+ enum ETaskKind :+ Caller timestamp :+ FramedOf (MkNonEmpty (MkCol ColAttempt) []) [] :+ HNil))
   , base ns RAdmission rootKey (WriteInsertOnly ClockOwnRows) (MkHeading sha (enum EAdmission :+ Stamped :+ HNil))
   , base ns RGroup (MkNonEmpty (MkCol ColRoot) [MkCol ColGroup]) inRoot
       (MkHeading sha (sha :+ enum EGroupKind :+ sha :+ FramedOf (MkNonEmpty (MkCol ColGroup) [MkCol ColKind]) [] :+ HNil))
@@ -567,12 +567,11 @@ relations ns =
   , derived ns RReadyAgain attemptKey
       (MkHeading sha256 (sha256 :+ sha256 :+ TypeEnum (ns.enumeration ETaskKind) SubsetEvery :+ timestamp :+ HNil))
       (MkNonEmpty
-        (rule [ MkAtom (SourceRelation (ns.relation RRequeue)) []
-              , atom ns RTask [Bind ColRoot (requeue0 ColRoot), Bind ColTask (requeue0 ColTask)] ]
+        (rule [MkAtom (SourceRelation (ns.relation RRequeue)) []]
           [ absent ns RClaim [Bind ColRoot (requeue0 ColRoot), Bind ColTask (requeue0 ColTask), Bind ColAttempt (requeue0 ColNext)]
           , absent ns RResult [Bind ColRoot (requeue0 ColRoot), Bind ColTask (requeue0 ColTask)] ]
           (MkNonEmpty (Out ColRoot (requeue0 ColRoot))
-            [Out ColTask (requeue0 ColTask), Out ColAttempt (requeue0 ColNext), Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind), Out ColDue (requeue0 ColDue)])) [])
+            [Out ColTask (requeue0 ColTask), Out ColAttempt (requeue0 ColNext), Out ColKind (requeue0 ColKind), Out ColDue (requeue0 ColDue)])) [])
   , derived ns RSpent (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColSpent]) (MkHeading sha256 (sha256 :+ TypeScalar ScalarInt8 :+ HNil))
       (MkNonEmpty (rule
         [ MkAtom (SourceRelation (ns.relation RAttemptEnd)) []
@@ -605,6 +604,8 @@ constraints ns =
       (ExprCompare CompareGt (cell r ColUntil) (cell r ColAt))
       [ExprCompare CompareLe (cell r ColUntil) (plusMillis (cell r ColAt) longestLease)])))
   , c CLeaseOnce (RuleKey (side ns RLease attemptKey whole))
+  , c CRequeueKind (RuleInclusion (side ns RRequeue (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColKind]) whole)
+      (side ns RTask (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColKind]) whole))
   , c CLeaseOfClaim (RuleInclusion (side ns RLease leaseClaim whole) (side ns RClaim leaseClaim whole))
   , c CLeaseKind (RuleInclusion (side ns RLease (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColKind]) whole)
       (side ns RTask (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColKind]) whole))

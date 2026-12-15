@@ -16,7 +16,6 @@ Jobs relation BlueprintPoolReadyAgain
 Jobs relation BlueprintPoolSpent
 Jobs relation BlueprintPoolPausing
 Jobs relation BlueprintPoolResumption
-Jobs relation BlueprintPoolPausingTip
 Jobs relation BlueprintPoolPaused
 Jobs relation BlueprintPoolKindUses
 Jobs relation BlueprintPoolPausedKind
