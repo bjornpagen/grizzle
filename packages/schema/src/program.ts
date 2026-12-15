@@ -1503,7 +1503,7 @@ export interface Scope {
 /** `g.scope(PersonId, Session, "sub")`: every attribute of refinement PersonId equals the claim `Session.sub`. */
 export const scope = <C extends Heading>(
 	refinement: Refinement<string, Ty, never>,
-	claims: Claims<C>,
+	claims: Claims<C, string>,
 	attribute: keyof C & string
 ): Scope => ({
 	span: here(),
@@ -1522,7 +1522,7 @@ export const scope = <C extends Heading>(
  */
 export const scopeThrough = <C extends Heading, H extends Heading>(
 	refinement: Refinement<string, Ty, never>,
-	claims: Claims<C>,
+	claims: Claims<C, string>,
 	attribute: keyof C & string,
 	mapping: Relation<string, H, "insertOnly" | "mutable">,
 	columns: (row: Row<H>) => readonly [Field<Ty, keyof H & string>, Field<Ty, keyof H & string>]
@@ -1561,7 +1561,7 @@ export const scopeThrough = <C extends Heading, H extends Heading>(
 export const principal = (
 	name: string,
 	layer: ReadLayer<string>,
-	claims: ReadonlyArray<Claims<Heading>>,
+	claims: ReadonlyArray<Claims<Heading, string>>,
 	readable: ReadonlyArray<AnyProgram | AnyRelation>,
 	updates: ReadonlyArray<AnyProgram | RequestOf>,
 	releases: ReadonlyArray<Release>,

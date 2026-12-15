@@ -1272,10 +1272,14 @@ export const fromTokenClaim = (claim: string): ClaimsSource => ({
 })
 export const attested: ClaimsSource = { claimsSource: { kind: "attested" } }
 
-/** A principal's typed claims: one tuple, each attribute read as a term (`Session.claim.sub`). */
-export interface Claims<C extends Heading> extends Member {
+/**
+ * A principal's typed claims: one tuple, each attribute read as a term (`Session.claim.sub`), and its arms by name (a
+ * sum's, `A`; a product has none), which `g.holdsArm` names one of.
+ */
+export interface Claims<C extends Heading, A extends string> extends Member {
 	readonly name: string
 	readonly claim: { readonly [K in keyof C]: Expr<C[K]["ty"], never> }
+	readonly arms: { readonly [K in A]: K }
 }
 
 type ArmsUnion<U> = (U extends unknown ? (u: U) => void : never) extends (i: infer I) => void
@@ -1299,6 +1303,9 @@ export const arms = <const A extends Readonly<Record<string, Heading>>>(of: A): 
 /** The heading a claims declaration reads: its attributes, or the union of its arms' (each attribute at one type). */
 export type ClaimsHeading<C> = C extends Arms<infer A> ? ArmsUnion<A[keyof A]> & Heading : C
 
+/** The names of the arms a claims declaration holds: a sum's, or none of a product's. */
+export type ArmNames<C> = C extends Arms<infer A> ? keyof A & string : never
+
 const isArms = (
 	c: Heading | Arms<Readonly<Record<string, Heading>>>
 ): c is Arms<Readonly<Record<string, Heading>>> =>
@@ -1312,7 +1319,7 @@ export const claims = <
 	name: N,
 	of: C,
 	source: ClaimsSource
-): Claims<ClaimsHeading<C>> => {
+): Claims<ClaimsHeading<C>, ArmNames<C>> => {
 	const span = here()
 	const armList: ReadonlyArray<readonly [string, Heading]> = isArms(of)
 		? Object.entries(of.arms)
@@ -1384,6 +1391,7 @@ export const claims = <
 	return {
 		...decl,
 		name,
+		arms: recordOf(armList.map(([arm]) => [arm, arm] as const)),
 		claim: recordOf(
 			Object.entries(attributes).map(
 				([attribute, t]) =>

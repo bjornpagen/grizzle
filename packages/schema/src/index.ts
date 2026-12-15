@@ -10,7 +10,7 @@ import { Sha256, type Sha256Fault, type Sha256Read } from "@bjornpagen/grizzle-t
 import { regex as arkRegex } from "arkregex"
 import { recordAs, resultAs, readingAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
-import type { Accumulated, Constant, NoExtra, Plane, ReadOf } from "#schema/schema.ts"
+import type { Accumulated, Claims, Constant, NoExtra, Plane, ReadOf } from "#schema/schema.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	type BaseField,
@@ -222,6 +222,7 @@ export type {
 	Arms,
 	ArmTerms,
 	Claims,
+	ArmNames,
 	ClaimsHeading,
 	ReadOf,
 	Constant,
@@ -979,6 +980,25 @@ export const lt: Comparison<Ordered> = compare("lt")
 export const le: Comparison<Ordered> = compare("le")
 export const gt: Comparison<Ordered> = compare("gt")
 export const ge: Comparison<Ordered> = compare("ge")
+
+/**
+ * `g.holdsArm(Session, "Verified")`: the caller's claims sum decoded that arm. A sum holds the name of its decoded arm
+ * as its claim `arm`, which the edge writes per call, so this is `Session.arm = 'Verified'`, read wherever a claim is;
+ * `arm` is one of the sum's arms by its type, and a product, of no arm, takes none.
+ */
+export const holdsArm = <C extends Heading, A extends string>(claims: Claims<C, A>, arm: NoInfer<A>): Expr<Bool, never> =>
+	expr(
+		boolTy,
+		(l) => ({
+			kind: "compare",
+			op: "eq",
+			left: { kind: "claim", claims: l.ref(claims), attribute: "arm" },
+			right: { kind: "literal", value: { kind: "text", text: arm } }
+		}),
+		[],
+		[],
+		[]
+	)
 
 type Connective = <V extends string>(
 	first: Expr<Bool, V>,
