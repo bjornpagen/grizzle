@@ -37,9 +37,9 @@ public export
 record SumSpelling (0 r : Roster) where
   constructor MkSumSpelling
   sumTag : {0 a : Nat} -> SqlExpr a NotNull -> SqlExpr a NotNull
-  sumTagOf : {0 a : Nat} -> ScalarTy r -> (tag : String) -> Outcome (SqlExpr a NotNull)
-  sumField : {0 a : Nat} -> (ScalarTy r) -> SqlExpr a NotNull -> (tag : String) -> (field : String) -> Outcome (SqlExpr a NotNull)
-  sumMake : {0 a : Nat} -> (ScalarTy r) -> (tag : String) -> List (String, SqlExpr a NotNull) -> Outcome (SqlExpr a NotNull)
+  sumTagOf : {0 a : Nat} -> ScalarTy r -> (tag : Name) -> Outcome (SqlExpr a NotNull)
+  sumField : {0 a : Nat} -> (ScalarTy r) -> SqlExpr a NotNull -> (tag : Name) -> (field : Name) -> Outcome (SqlExpr a NotNull)
+  sumMake : {0 a : Nat} -> (ScalarTy r) -> (tag : Name) -> List (String, SqlExpr a NotNull) -> Outcome (SqlExpr a NotNull)
   sumArmUnnest : ScalarTy r -> (tag : String) -> Outcome ArmUnnest
 
 ||| The installation's half of a rendering, built once (Logical.Build's `baseRender`): how catalogue names are
@@ -211,14 +211,14 @@ initLast x (y :: ys) = case initLast y ys of
   (i, l) => (x :: i, l)
 
 -- The arms (tag, value) as a simple CASE over the tag, the last arm its ELSE.
-simpleCase : {0 ar : Nat} -> (String -> Outcome (SqlExpr ar NotNull)) -> SqlExpr ar NotNull -> (String, SqlExpr ar NotNull) -> List (String, SqlExpr ar NotNull) -> Outcome (SqlExpr ar NotNull)
+simpleCase : {0 ar : Nat} -> (Name -> Outcome (SqlExpr ar NotNull)) -> SqlExpr ar NotNull -> (Name, SqlExpr ar NotNull) -> List (Name, SqlExpr ar NotNull) -> Outcome (SqlExpr ar NotNull)
 simpleCase tagOf tag first rest = case initLast first rest of
   ([], (_, e)) => Done e
   (w :: ws, (_, e)) => andThen (toWhen w) (\w' => mapOutcome (\ws' => ECaseSimple tag (w' ::: ws') e) (outcomeList ws))
   where
-    toWhen : (String, SqlExpr ar NotNull) -> Outcome (SqlExpr ar NotNull, SqlExpr ar NotNull)
+    toWhen : (Name, SqlExpr ar NotNull) -> Outcome (SqlExpr ar NotNull, SqlExpr ar NotNull)
     toWhen (h, v) = mapOutcome (\l => (l, v)) (tagOf h)
-    outcomeList : List (String, SqlExpr ar NotNull) -> Outcome (List (SqlExpr ar NotNull, SqlExpr ar NotNull))
+    outcomeList : List (Name, SqlExpr ar NotNull) -> Outcome (List (SqlExpr ar NotNull, SqlExpr ar NotNull))
     outcomeList [] = Done []
     outcomeList (x :: xs) = andThen (toWhen x) (\x' => mapOutcome (x' ::) (outcomeList xs))
 
@@ -270,10 +270,10 @@ mutual
   listSql r (x :: xs) = mapOutcome (\(x', xs') => x' :: xs') (both (exprSql r x) (listSql r xs))
 
   -- Each arm's tag and value.
-  armSql : SqlRender r ar -> CaseArm {r} ctx tp -> Outcome (String, SqlExpr ar NotNull)
+  armSql : SqlRender r ar -> CaseArm {r} ctx tp -> Outcome (Name, SqlExpr ar NotNull)
   armSql r (MkCaseArm h v) = mapOutcome (\v' => (h, v')) (exprSql r v)
 
-  armsSql : SqlRender r ar -> List (CaseArm {r} ctx tp) -> Outcome (List (String, SqlExpr ar NotNull))
+  armsSql : SqlRender r ar -> List (CaseArm {r} ctx tp) -> Outcome (List (Name, SqlExpr ar NotNull))
   armsSql _ [] = Done []
   armsSql r (y :: ys) = mapOutcome (\(y', ys') => y' :: ys') (both (armSql r y) (armsSql r ys))
 

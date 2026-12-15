@@ -233,11 +233,11 @@ sumSpelling : SqlNames -> (s : CheckedSchema) -> SumSpelling (rosterOf (envOf s)
 sumSpelling ns s =
   let cells = sumCells ns s in
   MkSumSpelling cellTag
-    (\t, h => andThen cells (\cs => andThen (cellArm cs t (\n => n.text == h)) (\(c, arm) => Done (tagSql c (armTag arm)))))
-    (\t, x, h, f => andThen cells (\cs => andThen (cellArm cs t (\n => n.text == h)) (\(c, arm) => case arm of
-       Slotted _ s => fieldSql c s x (\n => n.text == f)
+    (\t, h => andThen cells (\cs => andThen (cellArm cs t (== h)) (\(c, arm) => Done (tagSql c (armTag arm)))))
+    (\t, x, h, f => andThen cells (\cs => andThen (cellArm cs t (== h)) (\(c, arm) => case arm of
+       Slotted _ s => fieldSql c s x (== f)
        Fieldless _ => ice (Missed (LookupMember MField (SubjectDecl (MkDeclPath DeclSum c.sum)))))))
-    (\t, h, args => andThen cells (\cs => andThen (cellArm cs t (\n => n.text == h)) (\(c, arm) =>
+    (\t, h, args => andThen cells (\cs => andThen (cellArm cs t (== h)) (\(c, arm) =>
        makeSql c arm (\n => case lookupAssoc n.text args of
          Found e => Done e
          Missing => ice (Missed (LookupMember MField (SubjectDecl (MkDeclPath DeclSum c.sum))))))))
