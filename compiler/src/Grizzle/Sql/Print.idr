@@ -2021,6 +2021,7 @@ maintainSql (MkMaintainBody own arrays stmts hooks) =
     <+> block (line (local LocalDiscard <~> kw KBigint <+> semi)
       ++ concatMap (\(v, t) => line (ident v <~> sqlType t <+> semi)) arrays)
     <+> kw KBegin <+> nl
+<<<<<<< 60de2421193d6abcb91077c81923bc8b88e699db:compiler/src/Grizzle/Sql/Print.idr
 <<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:compiler/src/Grizzle/Sql/Print.idr
     <+> block (run (head stmts)
       ++ concatMap (\(v, _) => line (ident v <~> pu PAssign <~> plain PlainEmptyArray <+> semi)) arrays
@@ -2028,6 +2029,9 @@ maintainSql (MkMaintainBody own arrays stmts hooks) =
 =======
     <+> block (concatMap (\(b, a, c) => adviceLine a ++ runLines param b c) (forget stmts)
 >>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/ir/src/Grizzle/Sql/Print.idr
+=======
+    <+> block (concatMap (\(b, a, c) => runLines bare a b c) (forget stmts)
+>>>>>>> da0fb6baac62ab82a6212d525dbbaa3b8d8d18d5:compiler/ir/src/Grizzle/Sql/Print.idr
       ++ concatMap (\(f, vs) => line (kw KPerform <~> qual f <+> parens (commaSep (map ident (forget vs))) <+> semi)) hooks)
     <+> kws [KException, KWhen, KOthers, KThen] <+> nl
     <+> block (line (raise [ assign (kw KErrcode) (kw KSqlstateVar), assign (kw KMessage) (plain (PlainMessage MaintenanceFailed)) ]))
