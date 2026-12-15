@@ -119,7 +119,10 @@ type AlignKeys = {
 
 const itemJson = (key: { readonly item: string }) => json.object([["item", json.of.text(key.item)]])
 
-/** A write whose function can be refused for `Alignment.key` (a Detail violating) or `Alignment.item` (a Read violating). */
+/**
+ * A write whose function can be refused for `Alignment.key` (a Detail violating) or `Alignment.item` (a Read violating),
+ * and whose one expected conflict, a unique violation of `alignment_turn`, answers `busy`.
+ */
 const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"> = {
 	tag: "Write",
 	name: "align",
@@ -133,6 +136,7 @@ const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"
 		}
 	},
 	outcome: (rows) => rows[0]?.[0] ?? "",
+	expected: [{ constraint: "alignment_turn", answer: "busy" }],
 	footprint: { fixed: 4, perRow: [] },
 	refusals: [
 		{

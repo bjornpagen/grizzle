@@ -112,7 +112,7 @@ data RouteCase : CaseSpec ev k -> Type where
   RouteRead  : RouteCase (ReadCase c ps kids)
   RouteRoleRead : RouteCase (RoleReadCase c)
   RoutePage  : RouteCase (PageCase f)
-  RouteWrite : RouteCase (WriteCase rs bs fp)
+  RouteWrite : RouteCase (WriteCase rs bs fp es)
 
 ||| A segment of a route's path over its program's input of `k` members: a literal, or a member the path binds, by
 ||| position, with its scalar wire (Check.Access proved it a scalar parameter of the program, bound once).
@@ -306,7 +306,7 @@ authorizeOf l role p routable = go (shape p) routable
     go (PageCase f) RoutePage =
       ERun AuthorizePage
         [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (inputFields (input p)), ERun JsonPage [rowOut]]
-    go (WriteCase _ _ _) RouteWrite =
+    go (WriteCase _ _ _ _) RouteWrite =
       ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
 
 ||| The most bytes a route's JSON body may hold: its input within the encoder's budget at its worst-case JSON, a

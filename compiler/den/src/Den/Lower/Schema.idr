@@ -36,9 +36,9 @@
 ||| attempt has at most one Requeue, its key). The retry ladder reads the task's spent ends (Spent), never a counter.
 ||| A result is an end whose `how` is its outcome (ResultOfEnd), a requeue an end that is not a result
 ||| (RequeueOfEnd), and a claim other than the first is the attempt a requeue queued (ClaimAfterEnd), so a commit concurrent with a
-||| lapse of the same attempt meets on AttemptEnd's key: one ends it, the other's end is refused by the key and read
-||| back as AlreadyEnded. Every relation of a root's graph leads its key with the root, under the flow's lock group <P>RootLock
-||| (written once a key), so every program of one root serializes on its lock and decides on what committed before.
+||| lapse of the same attempt never both end it: every relation of a root's graph leads its key with the root, under
+||| the flow's lock group <P>RootLock, so every program of one root serializes on its lock and decides on what committed
+||| before (the later end reads the earlier one back, `ended`).
 module Den.Lower.Schema
 
 import Data.List
@@ -63,10 +63,6 @@ import Den.Lower.Names
 ||| The success arm a program answers a conflict on, as the description spells it.
 public export
 conflictName : DenArm -> Name
-conflictName AlreadyClaimed = MkName "alreadyClaimed" Refl
-conflictName AlreadyEnded = MkName "alreadyEnded" Refl
-conflictName AlreadyResulted = MkName "alreadyResulted" Refl
-conflictName SeatTaken = MkName "seatTaken" Refl
 conflictName ResourceBusy = MkName "resourceBusy" Refl
 
 export
@@ -78,26 +74,22 @@ export
 conflictNamesRead : map (\c => (Schema.conflictName c).text) Arm.denArms = map (\c => (denArmName c).userNameText) Arm.denArms
 conflictNamesRead = Refl
 
-||| Where an expected conflict is raised: a relation's primary key, or a named constraint. Never "every constraint
-||| of a relation": a constraint not listed here is a refusal.
+||| Where an expected conflict is raised: a named key, its unique violation rolling the call back whole. Never "every
+||| constraint of a relation": a constraint not listed here is a refusal.
 public export
-data ConflictSite = PrimaryKeyOf DenRelation | Named DenConstraint
+data ConflictSite = Named DenConstraint
 
-||| The expected conflicts of every attempt program: a second claim of an attempt, a second end of an attempt (by its
-||| key, or by a result or requeue whose end another call already made), a second result of a task. The one table a
-||| program's expected conflict is read from (`expected`).
+||| The expected conflicts of den's programs: a key a concurrent call of another root took first, a resource's slot (a
+||| claim). The one table a program's expected conflict is read from (`expected`).
 public export
 conflictTable : NonEmpty (ConflictSite, DenArm)
-conflictTable = MkNonEmpty (Named CClaimOnce, AlreadyClaimed)
-  [ (Named CLeaseOnce, AlreadyClaimed), (PrimaryKeyOf RAttemptEnd, AlreadyEnded), (Named CResultOfEnd, AlreadyEnded), (Named CRequeueOfEnd, AlreadyEnded)
-  , (PrimaryKeyOf RResult, AlreadyResulted), (PrimaryKeyOf RRequeue, AlreadyEnded), (Named CSeatTurn, SeatTaken), (Named CHoldTurn, ResourceBusy) ]
+conflictTable = MkNonEmpty (Named CHoldTurn, ResourceBusy) []
 
 ||| The conflict the table lists for a named constraint.
 public export
 namedConflict : DenConstraint -> List (ConflictSite, DenArm) -> Lookup DenArm
 namedConflict _ [] = Missing
 namedConflict c ((Named d, x) :: rest) = if constraintWord c == constraintWord d then Found x else namedConflict c rest
-namedConflict c ((PrimaryKeyOf _, _) :: rest) = namedConflict c rest
 
 public export
 listed : Lookup a -> Bool
@@ -600,7 +592,6 @@ constraints : FlowNames -> List ConstraintDesc
 constraints ns =
   let c = \k, rule => MkConstraint (ns.constraint k) Hidden rule in
   [ c CTaskOfRoot (RuleInclusion (side ns RTask rootKey whole) (side ns RRoot rootKey whole))
-  , c CClaimOnce (RuleKey (side ns RClaim attemptKey whole))
   , c CClaimOfTask (RuleInclusion (side ns RClaim taskKey whole) (side ns RTask taskKey whole))
   , c CClaimAfterEnd (RuleInclusion
       (side ns RClaim attemptKey (\r => [ExprCompare CompareNe (cell r ColAttempt) (firstAttempt (cell r ColRoot) (cell r ColTask))]))
@@ -608,7 +599,6 @@ constraints ns =
   , c CClaimLease (tupleOn (Fixed RClaim) (ns.relation RClaim) (\r => ExprAnd (MkNonEmpty
       (ExprCompare CompareGt (cell r ColUntil) (cell r ColAt))
       [ExprCompare CompareLe (cell r ColUntil) (plusMillis (cell r ColAt) longestLease)])))
-  , c CLeaseOnce (RuleKey (side ns RLease attemptKey whole))
   , c CRequeueKind (RuleInclusion (side ns RRequeue (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColKind]) whole)
       (side ns RTask (MkNonEmpty (MkCol ColRoot) [MkCol ColTask, MkCol ColKind]) whole))
   , c CLeaseOfClaim (RuleInclusion (side ns RLease leaseClaim whole) (side ns RClaim leaseClaim whole))
@@ -665,7 +655,7 @@ turnAfter t = ExprCompute FnAdd [t, literalInt8 1]
 
 ||| A seat is a chain of turns, by keys (an exclusive root kind holds at most one live root per seat):
 |||
-|||   <P>Seat(root, kind, seat, turn, at)      key (root); (kind, seat, turn) SeatTurn, the expected conflict SeatTaken
+|||   <P>Seat(root, kind, seat, turn, at)      key (root); (kind, seat, turn) SeatTurn, never met: admissions serialize
 |||                                            of two admissions taking one turn; a turn past the first only after the
 |||                                            turn before it was released (SeatAfterRelease)
 |||   <P>SeatRelease(kind, seat, turn, next)   key (kind, seat, turn); a turn held (ReleaseOfSeat), released once, in

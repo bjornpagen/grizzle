@@ -108,7 +108,7 @@ claimProgram ns awaiting bounding =
     , MkReadBack (claimChannelName RbHeld) (RelRules (one held))
     , MkReadBack (claimChannelName RbResulted) (RelRules (one resulted))
     , MkReadBack (claimChannelName RbDue) (RelRules (MkNonEmpty firstDue [againDue])) ]
-    (expected ns CClaimOnce :: expected ns CLeaseOnce :: case bounding of { Unbounded => []; Bounded => [expected ns CHoldTurn] }) []
+    (case bounding of { Unbounded => []; Bounded => [expected ns CHoldTurn] }) []
   where
     until : ExprDesc
     until = plusMillis now (param PLease)
@@ -291,8 +291,7 @@ holdReleases ns Bounded e lease g =
     (MkNonEmpty (Out ColResource (hold ColResource)) [Out ColSlot (hold ColSlot), Out ColTurn (hold ColTurn), Out ColNext (turnAfter (hold ColTurn))])))]
 
 ||| A result's end: AttemptEnd(outcome) and Result(outcome) under the holder's lease, and the seat's release where it may
-||| end an exclusive root. The Result is guarded by its own absence alone; if the attempt was already ended otherwise,
-||| its ResultOfEnd is the expected conflict AlreadyEnded.
+||| end an exclusive root. The Result is guarded by its own absence alone (the root's lock serializes its ends).
 ||| Whether a result may end a live root of a watched flow (Schema.Watching): the flow's value and the kinds that finish
 ||| its roots, or nothing to close (an unwatched flow keeps no <P>Open).
 data Closing = Closes ExprDesc (List Name) | Stays
@@ -337,7 +336,7 @@ failProgram ns cl f = case filter untyped (failureKinds f) of
     [] => []
     (k :: ks) =>
       [oneStratumProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns (boundingOf f) cl (map fst (k :: ks)) (OfKinds (MkNonEmpty (fst k) (map fst ks))) (releasingOf f (map fst (k :: ks))) Failed_) (holderBacks ns)
-        [expected ns CResultOfEnd] []]
+        [] []]
   where
     untyped : (Name, Failure) -> Bool
     untyped (_, NeverFails) = True
@@ -444,7 +443,7 @@ commitProgram at ns cl f app inputs end output ix arms =
     (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) outFields
        ++ map (\(_, fd, q) => MkParam q (ParamScalar fd.type)) armPs ++ seqParams ++ appParams)
     (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges)) (holderBacks ns ++ appReads)
-    (expected ns CResultOfEnd :: appExpected) [])
+    appExpected [])
   where
     k : Name
     k = kindName f.sigs ix
@@ -743,13 +742,6 @@ retryEnds ns b cl (SomeOnce os rest) e lease how requeues =
       MkNonEmpty (insert ns RAttemptEnd (MkNonEmpty (endRule ns e lease how again) [onceEnd]))
         (insert ns RRequeue (requeues again) :: common)
 
-||| A requeueing end's expected conflicts: its end's (RequeueOfEnd) where a kind goes again, and a once kind's result's
-||| (ResultOfEnd); an end every kind of which goes once writes no Requeue, so it expects no RequeueOfEnd.
-retryExpected : FlowNames -> Retries -> List ExpectedDesc
-retryExpected ns EveryKindRetries = [expected ns CRequeueOfEnd]
-retryExpected ns (SomeOnce _ []) = [expected ns CResultOfEnd]
-retryExpected ns (SomeOnce _ (_ :: _)) = [expected ns CRequeueOfEnd, expected ns CResultOfEnd]
-
 ||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `lease` of the claim `e` names (a once
 ||| kind's end fails it instead, retryEnds).
 requeueing : FlowNames -> Bounding -> Closing -> Retries -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
@@ -759,7 +751,7 @@ requeueing ns b cl r p e ps lease how due =
                   (ofTheTask [Out ColAttempt (param PAttempt), Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind), Out ColDue due])) in
   oneStratumProgram (ns.program p) ModeCall (paramsOf e ++ ps) (retryEnds ns b cl r e lease how requeue)
     (case e of { ByHolder => holderBacks ns; ByAnyone => [endedBack ns] })
-    (retryExpected ns r) []
+    [] []
 
 -- The retry ladder --------------------------------------------------------------------------------------------------
 
@@ -804,7 +796,7 @@ spendProgram ns b cl r =
   oneStratumProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
     (retryEnds ns b cl r ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) requeues)
     (holderBacks ns)
-    (retryExpected ns r) []
+    [] []
 
 requeueProgram : FlowNames -> Bounding -> Closing -> Retries -> UpdateProgramDesc
 requeueProgram ns b cl r =

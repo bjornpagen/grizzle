@@ -58,27 +58,25 @@ export type Lapsable =
 /**
  * What a claim came to, one arm per outcome den's claim program answers (its read-back channels and its expected
  * conflict, each tag the Desc's name): this holder's claim until `untilMillis` (epoch milliseconds); another holder's
- * live claim; the task already resulted; the task not due before `dueMillis`; a concurrent claim of the same attempt; or
- * no seat of a resource the kind holds is free (resourceBusy: the claim took no slot and wrote nothing).
+ * live claim; the task already resulted; the task not due before `dueMillis`; or no seat of a resource the kind holds is
+ * free (resourceBusy: another root's claim took the last seat first, and this claim was rolled back whole).
  */
 export type ClaimOutcome =
 	| { readonly tag: "claimed"; readonly attempt: string; readonly untilMillis: number }
 	| { readonly tag: "held" }
 	| { readonly tag: "resulted" }
 	| { readonly tag: "due"; readonly dueMillis: number }
-	| { readonly tag: "alreadyClaimed" }
 	| { readonly tag: "resourceBusy" }
 
 /**
  * What an end program came to, one arm per outcome den's end programs answer (each tag the Desc's name): this call
- * ended the attempt `how`; another call ended it first; or this holder's lease had passed, so the end wrote nothing.
+ * ended the attempt `how`, or this holder's lease had passed, so the end wrote nothing.
  */
 export type EndOutcome =
 	| {
 			readonly tag: "ended"
 			readonly how: "done" | "failed" | "spent" | "transient" | "later" | "lapsed"
 	  }
-	| { readonly tag: "alreadyEnded" }
 	| { readonly tag: "leaseLost" }
 
 /** A task's handler's ending: its output, its failure, or a requeue after `delayMillis`. */
@@ -122,8 +120,8 @@ export interface KindPrograms<R extends string, In, Out, Fail, Env> {
 /** Any kind of a flow, whatever its payloads (its ends take what its own kind declares). */
 export type AnyKind<R extends string, Env> = KindPrograms<R, unknown, never, never, Env>
 
-/** What an admission pass came to: its requests admitted, or a seat a concurrent pass took first (retried next pass). */
-export type AdmitOutcome = { readonly tag: "admitted" } | { readonly tag: "seatTaken" }
+/** What an admission pass came to: its requests admitted (admissions serialize, so no seat is ever met). */
+export type AdmitOutcome = { readonly tag: "admitted" }
 
 /** A flow's manifest: its kinds' programs, and its fixed programs. */
 export interface Flow<
@@ -144,7 +142,7 @@ export interface Flow<
 	) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
 	readonly spend: (attempt: Attempt) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
 	readonly lapse: (attempt: AttemptRef) => Call<R, EndOutcome, WriteError<RefusalKeys>, Env>
-	/** Admits pending requests: `seatTaken` when a concurrent admission took a seat first, retried next pass. */
+	/** Admits pending requests; admissions serialize on their lock group, so none meets another's seat. */
 	readonly admit: Call<R, AdmitOutcome, WriteError<RefusalKeys>, Env>
 	readonly finishGroups: Call<R, void, WriteError<RefusalKeys>, Env>
 	/** Each scheduled root kind of the flow (`tick`). */

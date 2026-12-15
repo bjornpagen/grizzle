@@ -210,10 +210,19 @@ programValue p logins = valueOf (shape p) (roles p)
     ||| A write's outcome, `(rows) => ({ <name>: R.kit.back(rows, at, width).map(decode), ... })`: each read-back's rows,
     ||| which the call's one row answers as `width` arrays from column `at` on (the commit mark is column 0, then each
     ||| read-back's columns in the program's order), each row its columns' values at one position.
-    writeOutcome : List ReadBackSpec -> TsExpr
-    writeOutcome [] = EArrow [unread PRows] (EObject [])
-    writeOutcome bs = EArrow [param PRows] (EObject (fields 1 bs))
+    ||| An expected conflict: the key's constraint name (the compiler's own), and the answer the call gives when a unique
+    ||| violation of it rolled the call back.
+    expectedArm : ExpectedArmSpec -> TsExpr
+    expectedArm a = EObject [("constraint", str a.constraintName), ("answer", EObject [("tag", str a.arm)])]
+
+    ||| A program answering expected conflicts answers its committed call as `{ tag: "committed", row }`, `row` its
+    ||| read-backs; one answering none, its read-backs alone.
+    writeOutcome : List ExpectedArmSpec -> List ReadBackSpec -> TsExpr
+    writeOutcome arms bs = EArrow [if isNil bs then unread PRows else param PRows] (answer arms (EObject (fields 1 bs)))
       where
+        answer : List ExpectedArmSpec -> TsExpr -> TsExpr
+        answer [] row = row
+        answer (_ :: _) row = EObject [("tag", str "committed"), ("row", row)]
         fields : Integer -> List ReadBackSpec -> List (PropKey, TsExpr)
         fields _ [] = []
         fields at (b :: rest) =
@@ -245,9 +254,10 @@ programValue p logins = valueOf (shape p) (roles p)
         [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))]))
     valueOf (PageCase form) _ =
       Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out)]))
-    valueOf (WriteCase refusals backs fp) calls =
+    valueOf (WriteCase refusals backs fp arms) calls =
       Done (EObject (common "Write" ++
-          [ ("calls", byRole calls), ("outcome", writeOutcome backs)
+          [ ("calls", byRole calls), ("outcome", writeOutcome arms backs)
+          , ("expected", EArray (map expectedArm arms))
           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
     valueOf (LoadCase copies refusals fp) calls =
       mapOutcome

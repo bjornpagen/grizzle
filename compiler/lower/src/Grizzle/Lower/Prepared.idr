@@ -27,7 +27,7 @@ statementsOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ sp _) _ g _) = gated g ++ 
     gated : CallGate ev -> List (Stmt ev)
     gated Ungated = []
     gated (GatedBy s) = [s]
-statementsOf (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _ _ _) roles _ _) = map (\(_, sp) => sp.statement) (mapToList roles)
+statementsOf (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _ _ _ _) roles _ _) = map (\(_, sp) => sp.statement) (mapToList roles)
 statementsOf _ = []
 
 export
