@@ -31,6 +31,8 @@ import Grizzle.Roster
 import Grizzle.PgAxiom
 import Data.List
 import Data.List1
+import Data.List.Elem
+import Data.Fin
 import Data.String
 import System.File
 import Grizzle.Logical.Claim
@@ -155,6 +157,28 @@ problemFacts pp =
 planFacts : PlanEntry {r} ip h -> List ProblemFacts
 planFacts e = concatMap (\(_, p) => case p of { ProblemPart pp => [problemFacts pp]; RowPart _ => [] }) (problemsOf e.node)
 
+||| One size a fence's work counts in (Plan.Node.Degree), named by what it reads: a scan's relation, its index (the
+||| plan's name for it, `whole` for a read of the relation whole) and the index columns its probe binds (its prefix);
+||| or a parameter's length, a fence's rows or one run of one.
+data SizeFacts = ScanSize String String Nat | OtherSize String
+
+Eq SizeFacts where
+  ScanSize a b c == ScanSize d e f = a == d && b == e && c == f
+  OtherSize a == OtherSize b = a == b
+  _ == _ = False
+
+Show SizeFacts where
+  show (ScanSize r i k) = r ++ "." ++ i ++ "/" ++ show k
+  show (OtherSize s) = s
+
+||| A tested fence of a read as its own plan states it: its name and its work (Plan.Node.Work), each term a count
+||| times its sizes, the rows its scans visit for one row of the outer side.
+record FenceFacts where
+  constructor MkFenceFacts
+  fenceName : String
+  work : List (Nat, List SizeFacts)
+
+
 ||| A keyset page's statement after its anchor, as a Read's own statement is held: its SQL, its parameters, its plan
 ||| and its cursor's columns.
 record AfterFacts where
@@ -206,6 +230,8 @@ record Read where
   after : List AfterFacts
   ||| Each child of a nested read, its own statement.
   children : List ChildFacts
+  ||| Each region fence of its plan, with its work.
+  fences : List FenceFacts
 
 -- A planned index as the checks read it: its relation's name, its columns' positions, whether it is a key's, and its
 -- name.
@@ -218,6 +244,39 @@ record IndexFacts where
   descending : Bool
   ident : QualIdent
 
+-- Each size of a fence region's work by what it reads: relation `p`'s scan by index member `m`, its prefix the index's
+-- columns but the `rest` the probe leaves unbound.
+sizeOf : List IndexFacts -> {n : Nat} -> JoinRegion {r} ip fv n -> Degree -> SizeFacts
+sizeOf names rg (ScanDegree p m _ rest) = case natToFin p n of
+  Nothing => OtherSize ("scan " ++ show p)
+  Just i => case (relAt rg i).source of
+    TableRel _ q _ => case m of
+      Z => ScanSize q.name "whole" 0
+      S k => case filter (\(mem, _) => mem == k) (members (neToList (relAt rg i).accesses)) of
+        ((_, cols) :: _) => case filter (\ix => ix.rel == q.name && ix.cols == cols) names of
+          (ix :: _) => ScanSize q.name (identText ix.ident.name) (minus (length cols) rest)
+          [] => ScanSize q.name ("index " ++ show k) (minus (length cols) rest)
+        [] => ScanSize q.name ("index " ++ show k) 0
+    _ => OtherSize ("scan " ++ show p)
+  where
+    members : List (Access {r} ip n src) -> List (Nat, List Bits32)
+    members [] = []
+    members (a :: as) = case a.scan of
+      IndexScan ts => (elemToNat ts.member, map columnAt (neToList ts.index.indexCols)) :: members as
+      _ => members as
+sizeOf _ _ (ArrayLength _) = OtherSize "array"
+sizeOf _ _ (FenceRows a b) = OtherSize ("fence rows " ++ show a ++ " " ++ show b)
+sizeOf _ _ (FenceRun a b) = OtherSize ("fence run " ++ show a ++ " " ++ show b)
+
+-- Each region-bodied fence of each problem of a read's plan, by its name, with its work.
+fenceFacts : List IndexFacts -> PlanEntry {r} ip h -> List FenceFacts
+fenceFacts names e = concatMap (\(_, p) => case p of { ProblemPart pp => fencesOf pp.fences; RowPart _ => [] }) (problemsOf e.node)
+  where
+    fencesOf : Tele (FencePlan {r} ip) k -> List FenceFacts
+    fencesOf Lin = []
+    fencesOf (rest :< MkFencePlan (MkFence _ nm _ _) (ChosenRegion rp)) =
+      fencesOf rest ++ [MkFenceFacts (identText (fenceIdent nm)) (map (\t => (t.count, map (sizeOf names rp.region) t.sizes)) rp.cost.work.terms)]
+    fencesOf (rest :< MkFencePlan (MkFence _ _ _ _) ChosenStatement) = fencesOf rest
 factsOf : (cs : CheckedSchema) -> List (Index cs, QualIdent) -> List IndexFacts
 factsOf cs = map (\(ix, n) => MkIndexFacts (declName (envOf cs) ix.indexRel).name.userNameText (map columnAt (neToList ix.indexCols)) (isKeyIndex ix) (not (isNil (descendingOf ix))) n)
 
@@ -267,7 +326,7 @@ readsOf names = map (\rg => MkRead (case readRef rg of MkProgramRef (MkDeclPath 
                                PositionedPage _ _ => []
                                KeysetPage a cursor => [MkAfterFacts (printSelect (afterPrinted a).statement) (map paramText (afterParams a))
                                                          (planFacts (afterPlan a)) (map (\c => attrNameText c.attributeName) (forget cursor))])
-                            (childrenFacts names (readChildren rg)))
+                            (childrenFacts names (readChildren rg)) (fenceFacts names (readPlan rg)))
 
 -- The installation's index names, as the plan carries them.
 record Planned where
@@ -1093,8 +1152,10 @@ mixedChecks (MkPlannedReads rs names _) = case filter (\rg => isSuffixOf "recent
 -- with its antijoin and semijoin readers, ownerUnmet and ownerMet, each over the owned live entries, LiveEntry by hasOwner).
 -- ownerMeets' inner side joins two atoms, the clauses parameter and DocumentOwner, and nests `semijoin(clauses, field :=
 -- "owner")`, which reads only the parameter's rows. The bound: each live entry one keyed probe of DocumentOwner (its key
--- bound by the entry) under each clause, inside one EXISTS over the two-atom inner side (a semijoin or an antijoin edge
--- whose right side is that join); the nested test hoisted out as a constant sublink PostgreSQL runs once (an InitPlan
+-- bound by the entry), then the clauses under it, inside one EXISTS over the two-atom inner side (a semijoin or an
+-- antijoin edge whose right side is that join), DocumentOwner first: one probe per entry, not one per entry and clause
+-- (PG19, owner-whole over 20,000 entries and two clauses: ownerMet 13,335 index searches against 26,536 clauses first,
+-- ownerUnmet 20,000 against 39,801, the same answers); the nested test hoisted out as a constant sublink PostgreSQL runs once (an InitPlan
 -- exists_<k> its advice names), never left inside the EXISTS: ownerMet is `c ∧ L ⋉ R`, one region; ownerUnmet is
 -- `σ¬c L ∪ σc (L ▷ R)`, two disjoint arms under UNION ALL.
 -- liveOwnerMet and liveOwnerUnmet read liveOwnerMeets, whose inner side nests `antijoin(LiveEntry, identifier := d.identifier,
@@ -1132,16 +1193,21 @@ ownerMeetsChecks (MkPlannedReads rs _ _) =
     read : String -> Bool -> Nat -> List String
     read suffix anti arms = case filter (\rg => isSuffixOf suffix rg.name) rs of
       [rg] =>
+<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/test/plan/src/CatalogueTest.idr
         let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM unnest($1) AS "
             inner = between " JOIN \"FilterStored\".\"DocumentOwner\" AS " ") AND " rg.sql in
+=======
+        let test = (if anti then "NOT EXISTS" else "EXISTS") ++ " (SELECT 1 FROM \"FilterStored\".\"DocumentOwner\" AS "
+            inner = between " JOIN unnest($1, $2, $3) AS " ") AND " rg.sql in
+>>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/test/src/CatalogueTest.idr
         (if length rg.plan == arms then [] else [suffix ++ ": is " ++ show (length rg.plan) ++ " problems, not " ++ show arms])
         ++ (if arms == 1 || isInfixOf " UNION ALL " rg.sql then [] else [suffix ++ ": its arms are not one UNION ALL: " ++ rg.sql])
         ++ (case filter (\p => any (\s => s.relation == "DocumentOwner") p.scans) rg.plan of
               [p] => probed suffix p ++ (if p.fences == 0 then [] else [suffix ++ ": fences its region"])
               ps => [suffix ++ ": " ++ show (length ps) ++ " arms join the inner side, not one"])
-        -- one EXISTS over the join of the clauses and DocumentOwner, nothing nested in it
-        ++ (if isInfixOf test rg.sql && isInfixOf " JOIN \"FilterStored\".\"DocumentOwner\" AS " rg.sql then []
-            else [suffix ++ ": its inner side is not one " ++ test ++ "... JOIN DocumentOwner: " ++ rg.sql])
+        -- one EXISTS over the join of DocumentOwner and the clauses, DocumentOwner first, nothing nested in it
+        ++ (if isInfixOf test rg.sql && isInfixOf " JOIN unnest($1, $2, $3) AS " rg.sql then []
+            else [suffix ++ ": its inner side is not one " ++ test ++ "... JOIN unnest(clauses): " ++ rg.sql])
         ++ (if isInfixOf "EXISTS" inner then [suffix ++ ": an EXISTS stands inside its inner side: " ++ rg.sql] else [])
         -- the hoisted test: an EXISTS over the clauses alone in each arm, each a sublink its advice names
         ++ (if count "unnest($1)" rg.sql == S arms then [] else [suffix ++ ": does not read the clauses once per arm beside its inner side: " ++ rg.sql])
@@ -1552,6 +1618,7 @@ currentCountsChecks (MkPlannedReads rs names _) =
       , "JOIN_ORDER(g__6@q__16 (g__7@q__16 g__8@q__16) (g__9@q__16 g__10@q__16))"
       , "NO_GATHER(q__15@exists_1)", "NO_GATHER(q__16@exists_2)" ]
   ++ keyedAt "currentPassCounts" "q__18" ["q__15", "q__18"] ["g__4@q__15"]
+<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/test/plan/src/CatalogueTest.idr
 =======
 currentCountsChecks (MkPlannedReads rs _ _) =
   one "currentPassCounts" ["q__15", "q__16"]
@@ -1566,6 +1633,9 @@ currentCountsChecks (MkPlannedReads rs _ _) =
 >>>>>>> 23c689b85a99a86370b4580f64a13695fa03c203
 =======
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
+=======
+  ++ oneFanOut "currentPassCounts" ["q__15"]
+>>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/test/src/CatalogueTest.idr
   ++ one "currentRefusedCounts" ["q__16", "q__17", "q__18"]
       [ "JOIN_ORDER(g__0@q__20 g__1@q__20 (g__14@q__20 g__15@q__20))", "SEQ_SCAN(g__0@q__20)"
       , "INDEX_SCAN(g__1@q__20 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
@@ -1574,6 +1644,7 @@ currentCountsChecks (MkPlannedReads rs _ _) =
 <<<<<<< d3f89ad30aff38f96cc41623653597e894062233
       , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
   ++ keyedAt "currentRefusedCounts" "q__20" ["q__16", "q__18"] ["g__4@q__16", "g__12@q__18"]
+<<<<<<< 1e7c752c65af682ac2dfbeed378ece6105890e47:compiler/test/plan/src/CatalogueTest.idr
 =======
       , "JOIN_ORDER(g__3@q__16 (g__4@q__16 (g__2@q__16 g__5@q__16)))"
       , "JOIN_ORDER(g__12@q__18 (g__11@q__18 g__13@q__18))"
@@ -1584,7 +1655,20 @@ currentCountsChecks (MkPlannedReads rs _ _) =
       , "JOIN_ORDER(g__12@q__18 (g__11@q__18 g__13@q__18))"
       , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
+=======
+  ++ oneFanOut "currentRefusedCounts" ["q__16", "q__18"]
+>>>>>>> 49ecc77173c761d2f07dd78bb7593240b88418f3:compiler/plan/test/src/CatalogueTest.idr
   where
+    -- the work law at `tested`: every term of each tested fence's work (Plan.Node.Work) counts in at most one size, so
+    -- the rows its scans visit for one outer row grow with one fan-out, never with one nested in another
+    oneFanOut : String -> List String -> List String
+    oneFanOut name tested = case filter (\rg => rg.name == name) rs of
+      [rg] => concatMap (\f => if elem f.fenceName tested
+                                 then concatMap (\(c, ss) => if length ss <= 1 then []
+                                                            else [name ++ ": " ++ f.fenceName ++ "'s work holds a term of " ++ show (length ss) ++ " sizes: " ++ show c ++ " * " ++ show ss]) f.work
+                                 else []) rg.fences
+              ++ concatMap (\q => if any (\f => f.fenceName == q) rg.fences then [] else [name ++ ": no fence " ++ q ++ " among " ++ show (map (.fenceName) rg.fences)]) tested
+      _ => [name ++ " is not planned once: " ++ show (map (.name) rs)]
     -- the law at `regions`: every alias there but the walk g__0 (occurrence n is alias g__n) is reached by a seek bound
     -- by a prefix of its index (a key, prefix, range or filtered seek), never a walk of the index or a whole read, and is
     -- advised INDEX_SCAN, never SEQ_SCAN; each alias of `whole` binds its whole key (at most one row an outer row); the

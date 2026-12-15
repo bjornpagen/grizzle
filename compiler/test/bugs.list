@@ -7,7 +7,7 @@ B02 designed DECL-REF
 B03 designed SQL-IDENT
 B04 designed ARITY-POSITION
 B05 designed SQL-TYPE
-B06 designed FALLBACK  # its row-term speller instance typed: plan/test/src/FallbackControl.idr guessed (control held); planner lookups R4-TOTAL
+B06 designed FALLBACK  # its row-term speller instance typed: plan/test/src/FallbackControl.idr guessed (control held); its region-rows instance typed: plan/test/src/CountControl.idr uncounted (control countedRegion); planner lookups R4-TOTAL
 B07 designed MAYBE
 B08 designed SCOPE  # its planner instance typed: plan/test/src/ScopeControl.idr innerColumn (control outerColumn); SQL aliases at large are R5 SQL-SCOPE's
 B09 designed UNCOVERED-READ
