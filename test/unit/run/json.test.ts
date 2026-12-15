@@ -12,7 +12,16 @@ import { json } from "@bjornpagen/grizzle-run"
 import { readJson, writeJson, type Json } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { array, boolean, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import {
+	array,
+	boolean,
+	constant,
+	element,
+	finite,
+	type Gen,
+	int,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 
@@ -224,7 +233,8 @@ const readArms = (payload: Json, maxBytes: number) =>
  * `email`: under a budget of `sub`'s bytes alone the Unverified arm still reads, so the refused arm's bytes were not
  * charged.
  */
-export const aClaimsSumReadsItsFirstArmWhoseEveryMemberReads = property.explore(armGen, {
+export const aClaimsSumReadsItsFirstArmWhoseEveryMemberReads = property.exhaust(finite(armGen), {
+	box: "each arm (Verified with each of two emails, Unverified, none) over each of two subjects",
 	needs: {},
 	situations: [
 		"a verified arm",
