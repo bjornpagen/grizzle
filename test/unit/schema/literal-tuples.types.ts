@@ -9,7 +9,7 @@ import * as g from "@bjornpagen/grizzle-schema"
 const Level = g.enumeration("Level", ["a", "b"])
 const Grade = g.relation(
 	"Grade",
-	{ level: Level.one, points: g.int4, at: g.transactionTime },
+	{ level: Level.one, points: g.int4, at: g.transactionTime(g.timestamp) },
 	(r) => [r.level]
 )
 const L = g.schema("Grades", [Grade], [])

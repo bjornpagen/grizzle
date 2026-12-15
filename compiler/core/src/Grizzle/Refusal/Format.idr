@@ -1053,7 +1053,7 @@ refusalDoc (ConnectionsPastLimit n _) =
 refusalDoc (NumericTypmodOutOfRange p s) =
   "numeric(" <+> Numeral p <+> ", " <+> Numeral s <+> ") is not a PostgreSQL type: precision is 1 to 1000 and scale -1000 to 1000"
 refusalDoc (TransactionTimeNotTimestamp r a) =
-  quoted a <+> " of " <+> qual r <+> " is written as the transaction time, the database's commit clock, a timestamp; declare it timestamp"
+  quoted a <+> " of " <+> qual r <+> " is written as the transaction time, the database's commit clock: a timestamp, or epoch microseconds in an int8 or a refinement over one; declare it so"
 refusalDoc (StampNotMicros r a) =
   "the attribute " <+> quoted a <+> " of " <+> qual r <+> " is written as a stamp, which holds microseconds since the Unix epoch on the database's clock: declare it int8 or a refinement over int8"
 refusalDoc (PredecessorNotNatural r a) =

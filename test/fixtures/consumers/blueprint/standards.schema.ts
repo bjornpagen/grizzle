@@ -170,13 +170,13 @@ export const LoadRequested = g.relation("LoadRequested", { release }, (l) => [l.
 /** metis standards src (schema module) line 262: a release loaded whole, at the transaction's timestamp. */
 export const ReleaseLoaded = g.relation(
 	"ReleaseLoaded",
-	{ graph: KnowledgeGraph.one, at: g.transactionTime, release },
+	{ graph: KnowledgeGraph.one, at: g.transactionTime(g.timestamp), release },
 	(l) => [l.graph, l.at]
 )
 /** metis standards src (schema module) line 270: a cut-over, its release's load timestamp beside it. */
 export const ReleaseActivation = g.relation(
 	"ReleaseActivation",
-	{ graph: KnowledgeGraph.one, at: g.transactionTime, release, loaded: g.timestamp },
+	{ graph: KnowledgeGraph.one, at: g.transactionTime(g.timestamp), release, loaded: g.timestamp },
 	(a) => [a.graph, a.at]
 )
 

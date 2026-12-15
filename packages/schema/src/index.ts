@@ -688,13 +688,18 @@ const written = <T extends Ty, W extends WriteKind>(
 	refusals: [...type.refusals, ...refusals]
 })
 
-/** The transaction-time timestamp: the database's commit time of the update program that writes the tuple. */
-export const transactionTime: BaseField<Prim<"timestamp">, "transactionTime"> = written(
-	timestamp,
-	"transactionTime",
-	() => ({ kind: "transactionTime" }),
-	[]
-)
+/** The types a transaction time is written at: a timestamp, or epoch microseconds in an int8 or a refinement over one. */
+export type ClockType = Prim<"timestamp"> | Prim<"int8"> | Refined<Prim<"int8">>
+
+/**
+ * `g.transactionTime(g.timestamp)`, `g.transactionTime(DocumentInstant)`: an attribute the database writes with the
+ * writing transaction's instant (PostgreSQL's transaction_timestamp(), one value per call) at its declared type: a
+ * timestamp as itself, an int8 type as epoch microseconds, PostgreSQL's own resolution.
+ */
+export const transactionTime = <T extends ClockType>(
+	type: FieldType<T>
+): BaseField<T, "transactionTime"> =>
+	written(type, "transactionTime", () => ({ kind: "transactionTime" }), [])
 
 /**
  * The transaction's timestamp as a term: the database's clock at the instant the call's transaction began

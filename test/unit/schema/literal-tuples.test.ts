@@ -19,7 +19,7 @@ type Case = (typeof cases)[number]
 const Level = g.enumeration("Level", ["a", "b"])
 const Grade = g.relation(
 	"Grade",
-	{ points: g.int4, level: Level.one, at: g.transactionTime },
+	{ points: g.int4, level: Level.one, at: g.transactionTime(g.timestamp) },
 	(r) => [r.level]
 )
 const L = g.schema("Grades", [Grade], [])

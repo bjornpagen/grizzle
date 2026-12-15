@@ -469,6 +469,7 @@ filling _ _ _ _ (StoredTable _ _) Maintained = Done Supplied
 filling s r _ _ BaseTable Maintained = ice (Unproduced ShapeMaintainedBase (SubjectDecl (declPath (envOf s) r)))
 filling _ _ _ _ _ ByCaller = Done Supplied
 filling _ _ _ _ _ AtTransactionTime = Done Supplied
+filling _ _ _ _ _ (AtTransactionMicros _) = Done Supplied
 filling s r render _ _ (Computed rt) = mapOutcome GeneratedStored (computedColumnSql s r render rt)
 filling _ _ _ p _ (Position _) = notYet p PositionAttributeStored
 filling _ _ _ _ _ Accumulated = Done Supplied

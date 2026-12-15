@@ -26,7 +26,7 @@ const BuyerNote = g.relationUnder(
  */
 const Receipt = g.relation(
 	"Receipt",
-	g.withComputed({ id: g.int8, buyer: BuyerId, at: g.transactionTime }, (r) => ({
+	g.withComputed({ id: g.int8, buyer: BuyerId, at: g.transactionTime(g.timestamp) }, (r) => ({
 		digest: g.computed(g.sha256, g.framedSha256(r.id, r.buyer)),
 		echo: g.computed(g.int8, r.id)
 	})),

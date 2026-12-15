@@ -187,6 +187,7 @@ resolvesExactly s r = all (\c => case column s r (columnName s c) of
 roleText : ColumnRole s r t -> String
 roleText ByCaller = "caller"
 roleText AtTransactionTime = "transactionTime"
+roleText (AtTransactionMicros _) = "transactionMicros"
 roleText (ClockStamp MicrosInt8) = "stamp int8"
 roleText (ClockStamp (MicrosRefined _ _)) = "stamp refined"
 roleText (Computed _) = "computed"

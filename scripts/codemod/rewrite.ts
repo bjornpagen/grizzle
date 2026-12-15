@@ -4587,7 +4587,7 @@ export const rewrite = (
 			}
 		}
 		if (n.type === "MemberExpression" && gPath(n)?.join(".") === "instant") {
-			ms.overwrite(n.start, n.end, `${G}.transactionTime`)
+			ms.overwrite(n.start, n.end, `${G}.transactionTime(${G}.timestamp)`)
 			return
 		}
 		const renamedMember =

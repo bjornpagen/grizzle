@@ -140,6 +140,7 @@ writeFillOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> (c : Colu
            -> Outcome WriteFill
 writeFillOf _ _ _ ByCaller = Done GivenByCaller
 writeFillOf _ _ _ AtTransactionTime = Done FilledNow
+writeFillOf _ _ _ (AtTransactionMicros _) = Done FilledNow
 writeFillOf s r c (ClockStamp _) = mapOutcome FilledStamped (stampFillOf s r c)
 writeFillOf _ _ _ (Computed _) = Done FilledComputed
 writeFillOf _ _ _ (Position _) = Done FilledByDatabase
@@ -3410,8 +3411,17 @@ assignmentAt sp at rel kind key modes input fs =
         filled = case md of
           FilledNow => case decEq (attributeTy f) TyTimestamp of
             Yes prf => Done (AssignNow prf)
-            -- a transaction time held in a refinement (its own domain) is filled by its stamp's rule, not this term
-            No _ => Done AssignFilled
+            -- an int8 transaction time: the transaction's instant in epoch microseconds, a refinement over int8 its
+            -- cast to that refinement
+            No _ => let epoch = FnTime (Epoch ResolutionMicros) in
+              andThen (argsAt (paramList (scalarSig epoch)) [Typed (MkAnyExpr TyTimestamp ETransactionTime)]) (\es =>
+                let micros = MkAnyExpr _ (EApply epoch es) in
+                case asTyped (attributeTy f) micros of
+                  IsTyped e => Done (AssignFrom e)
+                  NotTyped _ => let cast = FnCast TyInt8 (attributeTy f) in
+                    andThen (argsAt (paramList (scalarSig cast)) [Typed micros]) (\as => case asTyped (attributeTy f) (MkAnyExpr _ (EApply cast as)) of
+                      IsTyped e => Done (AssignFrom e)
+                      NotTyped found => refusedAt (TypeMismatch (spellIn sp (attributeTy f)) (spellIn sp found))))
           FilledStamped fill => Done (AssignStamped fill)
           _ => Done AssignFilled
 

@@ -282,6 +282,7 @@ stampRole c = roleOf (columnRole s c)
     roleOf (ClockStamp d) = Found (d ** Refl)
     roleOf ByCaller = Missing
     roleOf AtTransactionTime = Missing
+    roleOf (AtTransactionMicros _) = Missing
     roleOf (Computed _) = Missing
     roleOf (Position _) = Missing
     roleOf Accumulated = Missing

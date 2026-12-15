@@ -334,6 +334,10 @@ data RawOrder : Nat -> Type where
 data RawRole : (h : EnvBase) -> Nat -> Heading h.roster -> ScalarTy h.roster -> Type where
   RByCaller : RawRole h n st t
   RAtTransactionTime : RawRole h n st TyTimestamp
+  ||| A transaction time in epoch microseconds: an int8, or a refinement over int8 (RAtTransactionMicrosRefined).
+  RAtTransactionMicros : RawRole h n st TyInt8
+  RAtTransactionMicrosRefined : (d : Fin h.roster.counts.nRefinements) -> (0 base : (index d h.refinements).baseTy = TyInt8)
+                             -> RawRole h n st (TyRefinement (MkSlot d))
   RStampInt8 : RawRole h n st TyInt8
   ||| A computed column's term, typed once at the column's type over the stored heading (N-COMPUTED's RowTerm).
   RComputed : RowTerm st t -> RawRole h n st t
@@ -872,6 +876,9 @@ public export
 data ColumnRole : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> (ScalarTy (rosterOf (envOf s))) -> Type where
   ByCaller : ColumnRole s r t
   AtTransactionTime : ColumnRole s r TyTimestamp
+  ||| A transaction time in epoch microseconds, in its domain (an int8, or a refinement over int8): the writing
+  ||| transaction's instant at PostgreSQL's own resolution.
+  AtTransactionMicros : (d : StampDomain s t) -> ColumnRole s r t
   ||| A stamp (N-TEMPORAL's Check.Schema.Stamp decides its clock and source): microseconds since the Unix epoch on
   ||| the database's clock, in its domain.
   ClockStamp : (d : StampDomain s t) -> ColumnRole s r t
@@ -900,6 +907,8 @@ tupleAt s r t = rewrite headingIs s r in t
 roleOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> {0 t : ScalarTy (rosterOf (envOf s))} -> RawRole s.envBase (Arity (relEntry s r).heading) (relEntry s r).stored t -> ColumnRole s r t
 roleOf _ _ RByCaller = ByCaller
 roleOf _ _ RAtTransactionTime = AtTransactionTime
+roleOf _ _ RAtTransactionMicros = AtTransactionMicros MicrosInt8
+roleOf s _ (RAtTransactionMicrosRefined d base) = AtTransactionMicros (stampRefined s d base)
 roleOf _ _ RStampInt8 = ClockStamp MicrosInt8
 roleOf s _ (RStampRefined d base) = ClockStamp (stampRefined s d base)
 roleOf s r (RComputed rt) = Computed (computedAt s r rt)
@@ -2806,6 +2815,17 @@ stampDomainDesc rs (TypeRefinement n) = case refinementNamed n.text rs of
   Missing => False
 stampDomainDesc _ _ = False
 
+-- A transaction time's type: a timestamp, an int8 (epoch microseconds) or a refinement over one of them.
+transactionTimeType : List RefinementDesc -> TypeDesc -> Bool
+transactionTimeType _ (TypeScalar ScalarTimestamp) = True
+transactionTimeType _ (TypeScalar ScalarInt8) = True
+transactionTimeType rs (TypeRefinement n) = case refinementNamed n.text rs of
+  Found r => case r.base of
+    TypeScalar ScalarInt8 => True
+    _ => False
+  Missing => False
+transactionTimeType _ _ = False
+
 -- Each attribute's writing refused where its type is not its writing's: a transaction time at no timestamp, a stamp
 -- outside microseconds (a computed or position attribute is decided by its own module, its role typed once).
 writingRefusals : List RefinementDesc -> QualName -> JsonPath -> (Nat, BaseAttributeDesc) -> List Refusal
@@ -2813,9 +2833,8 @@ writingRefusals rs rel p (j, a) =
   let at = p ++ [AtKey "definition", AtKey "attributes", AtIndex j] in
   case a.writing of
     WritingCaller => []
-    WritingTransactionTime => case a.type of
-      TypeScalar ScalarTimestamp => []
-      _ => [refuseAt at (TransactionTimeNotTimestamp rel a.name.text)]
+    -- a timestamp, or epoch microseconds in an int8 or a refinement over one
+    WritingTransactionTime => if transactionTimeType rs a.type then [] else [refuseAt at (TransactionTimeNotTimestamp rel a.name.text)]
     WritingStamp => if stampDomainDesc rs a.type then [] else [refuseAt at (StampNotMicros rel a.name.text)]
     WritingComputed _ => []
     WritingPosition => []
@@ -2869,6 +2888,11 @@ roleAt : (h : EnvBase) -> (TypeResolver h.roster) -> (rel : QualName) -> (hd : (
       -> (accumulating : Nat) -> WritingDesc -> Outcome (RawRole h (Arity hd) st t)
 roleAt _ _ _ _ _ _ _ _ _ _ _ WritingCaller = Done RByCaller
 roleAt _ _ _ _ _ _ _ TyTimestamp _ _ _ WritingTransactionTime = Done RAtTransactionTime
+-- epoch microseconds, at an int8 or a refinement over one (writingRefusals refused any other base)
+roleAt _ _ _ _ _ _ _ TyInt8 _ _ _ WritingTransactionTime = Done RAtTransactionMicros
+roleAt h _ rel _ _ _ _ (TyRefinement (MkSlot d)) _ _ _ WritingTransactionTime = case isInt8 (index d h.refinements).baseTy of
+  Found base => Done (RAtTransactionMicrosRefined d base)
+  Missing => ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
 roleAt _ _ rel _ _ _ _ _ _ _ _ WritingTransactionTime = ice (Unadmitted (AdmittedRole MColumn (SubjectRelation rel)))
 roleAt _ _ _ _ _ _ _ TyInt8 _ _ _ WritingStamp = Done RStampInt8
 roleAt h _ rel _ _ _ _ (TyRefinement (MkSlot d)) _ _ _ WritingStamp = case isInt8 (index d h.refinements).baseTy of
