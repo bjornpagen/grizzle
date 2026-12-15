@@ -729,8 +729,10 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
 ||| table walked (a relation parameter's, a VALUES list's, a let binding's, a call's) and the tables whose own probe
 ||| binds a column, then by every probe that binds a column of an atom from a reached atom's row (the planner's
 ||| accesses are exactly these probes, demandsOfRegion's). A text of no byte bound binds no seek column (it filters
-||| after one), so it reaches nothing. Of the atoms left, the first in region order is one a plan must walk: it is
-||| named, taken as reached and the rest closed again, so a join of two unbound tables names the first alone.
+||| after one), so it reaches nothing. Of the atoms left, a plan must walk one whose rows no other's are included in
+||| (an inclusion b ⊆ a over a key of `b`, which the join equates, makes `b` the smaller walk and `a` its probe), the first such in region order: it
+||| is named, taken as reached and the rest closed again, so a join of two unbound tables names one alone, the smaller
+||| side where the schema's inclusions order them.
 export
 wholeReads : {0 r : Roster} -> {0 q, sub : SomeRel r} -> {0 at : RegionAt q sub} -> Dependencies -> Facts {r} q at -> List (Bits32, QualName)
 wholeReads deps f = go (length (atomsOf f)) (close (length (atomsOf f)) (filter (bindsFrom []) (atomsOf f)))
@@ -756,11 +758,41 @@ wholeReads deps f = go (length (atomsOf f)) (close (length (atomsOf f)) (filter 
         [] => reached
         more => close k (reached ++ more)
 
+    -- the class of column `c` of atom `a`
+    classAt : AtomAt {r} q at -> Bits32 -> Lookup (ClassAt {r} q at)
+    classAt a c = indexList (cast c) (columnClasses f a)
+
+    -- whether `b`'s rows map one to one into `a`'s: a declared inclusion b(cs) ⊆ a(ps) whose child columns cover a key
+    -- of `b` (so no two rows of `b` share an image) and every pair of which the region equates (so the join pairs each
+    -- row of `b` with its image), `b`'s row probing `a`: `b` has at most `a`'s rows
+    includedIn : AtomAt {r} q at -> AtomAt {r} q at -> Bool
+    includedIn b a = case ((atomOf b).atomSource, (atomOf a).atomSource) of
+      (Table rb, Table ra) => case lookupMap rb deps.relations of
+        Found rd =>
+          andB (bindsFrom (columnClasses f b) a)
+               (any (\inc => andB (inc.incDep.from == rb) (andB (inc.incDep.to == ra)
+                       (andB (any (\k => all (\c => elem c (fromCols inc.incDep)) (neToList k)) (neToList rd.relKeys))
+                             (all (\(cb, ca) => case (classAt b cb, classAt a ca) of
+                                                  (Found x, Found y) => x == y
+                                                  _ => False) (neToList inc.incDep.pairs))))) deps.inclusions)
+        Missing => False
+      _ => False
+
+    -- the walk the plan must make among the unreached atoms: one no other unreached atom's rows are included in (its
+    -- rows a subset of that atom's, by an inclusion the join states), so the whole read is the smallest the schema's
+    -- inclusions allow and the larger side a probe; the first in region order where every one is (a cycle of
+    -- inclusions, equal sets)
+    walked : List (AtomAt {r} q at) -> Lookup (AtomAt {r} q at)
+    walked [] = Missing
+    walked un@(first :: _) = case filter (\a => not (any (\b => andB (not (b == a)) (includedIn b a)) un)) un of
+      (a :: _) => Found a
+      [] => Found first
+
     go : Nat -> List (AtomAt {r} q at) -> List (Bits32, QualName)
     go Z _ = []
-    go (S k) reached = case filter (\a => not (elem a reached)) (atomsOf f) of
-      [] => []
-      (a :: _) =>
+    go (S k) reached = case walked (filter (\a => not (elem a reached)) (atomsOf f)) of
+      Missing => []
+      Found a =>
         let rest = go k (close (length (atomsOf f)) (a :: reached)) in
         case (atomOf a).atomSource of
           Table rel => (atomPosition a, rel) :: rest

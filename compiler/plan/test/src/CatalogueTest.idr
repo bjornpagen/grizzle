@@ -1228,25 +1228,27 @@ selfJoinedChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "tagge
 -- `Ran ▷ Refusal`. The aggregation's input is that bare antijoin chain, no reader over it, so it is the tested binding
 -- read by the identity reader (planChain), the one path a chain bound by a let takes; the nested antijoin is a NOT EXISTS
 -- inside the NOT EXISTS. The bound: under each run, one key probe of Ran (check, digest) and one prefix seek of
--- Refusal's key; only Pull, the declared scan, is read whole. Left-deep: PullTest sought by (store, source) under each
--- Pull, never inside a composite PostgreSQL would read unparameterized (Plan.Node paramsReachable).
+-- Refusal's key. The read walks PullDone, its declared scan, the smallest whole read the inclusions allow (PullDone ⊆
+-- Pull on PullDone's key, Analysis.Index wholeReads): the output is every done pull, so Pull is a key probe, never a
+-- walk over pulls not done. Left-deep: Pull by its key, PullTest sought by (store, source) under each, never inside a
+-- composite PostgreSQL would read unparameterized (Plan.Node paramsReachable).
 nestedAntiChecks : Planned -> List String
 nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullRefusedCounts") rs of
   [rg] => (if isInfixOf "WHERE NOT EXISTS (SELECT 1 FROM \"Checks\".\"Ran\" AS g__4 WHERE NOT EXISTS (SELECT 1 FROM \"Checks\".\"Refusal\" AS g__5 WHERE g__5.\"check\" = g__4.\"check\" AND g__5.\"digest\" = g__4.\"digest\") AND (g__4.\"check\" = g__3.\"check\" AND g__4.\"digest\" = g__2.\"digest\"))" rg.sql
              then [] else ["pullRefusedCounts does not nest Refusal's NOT EXISTS inside Ran's: " ++ rg.sql])
           ++ (if isInfixOf " GROUP BY " rg.sql then [] else ["pullRefusedCounts does not group: " ++ rg.sql])
           ++ concatMap (\it => if elem it rg.items then [] else ["pullRefusedCounts: its advice lacks " ++ it ++ ": " ++ rg.advice])
-               [ "JOIN_ORDER(g__0@q__7 g__2@q__7 g__3@q__7 (g__4@q__7 g__5@q__7) g__1@q__7)"
+               [ "JOIN_ORDER(g__1@q__7 g__0@q__7 g__2@q__7 g__3@q__7 (g__4@q__7 g__5@q__7))"
                , "INDEX_SCAN(g__2@q__7 \"Checks\".\"PullTest__pkey\")", "INDEX_SCAN(g__3@q__7 \"Checks\".\"Ran__pkey\")"
                , "INDEX_SCAN(g__4@q__7 \"Checks\".\"Ran__pkey\")", "INDEX_SCAN(g__5@q__7 \"Checks\".\"Refusal__pkey\")"
-               , "INDEX_SCAN(g__1@q__7 \"Checks\".\"PullDone__pkey\")" ]
+               , "INDEX_SCAN(g__0@q__7 \"Checks\".\"Pull__pkey\")" ]
           ++ concatMap (\p => concatMap scanned p.scans) rg.plan
   _ => ["pullRefusedCounts is not planned once: " ++ show (map (.name) rs)]
   where
     scanned : ScanFacts -> List String
     scanned s = case (s.relation, s.shape == Missing, s.bound) of
       ("", _, _) => []
-      ("Pull", _, _) => []
+      ("PullDone", _, _) => []
       (rel, True, _) => ["pullRefusedCounts reads " ++ rel ++ " by a whole scan"]
       (rel, False, False) => ["pullRefusedCounts seeks " ++ rel ++ " bound by no row"]
       _ => []

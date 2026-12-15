@@ -26,7 +26,7 @@ mkdir -p "$scratch"
 controls=(engine-absent engine-main-broken test-import-missing library-import-missing test-fails test-package-deleted
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
-	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached utf8-surrogate utf8-overlong utf8-beyond-max)
+	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max)
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -164,6 +164,13 @@ mutate_bare-chain-refused() {
 # PostgreSQL never parameterizes (it walks PullTest whole under every PullDone row).
 mutate_composite-params-reached() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Node.idr" 's/^paramsReachable rg s p =$/paramsReachable rg s p = True\nparamsReachableUnused : JoinRegion {r} ip fv n -> (s : RelSet n) -> (p : RelSet n) -> Bool\nparamsReachableUnused rg s p =/' 'paramsReachable rg s p = True'
+}
+
+# Walk the first unreached atom whatever the inclusions say: wholeReads names the larger side of an inclusion over the
+# smaller's key as the walk, so pullRefusedCounts (nested-antijoin-grouped.desc, its scan PullDone) is refused
+# UndeclaredScan for Pull, walked over every pull not yet done.
+mutate_walk-not-smallest() {
+	edit "$1/compiler/analysis/src/Grizzle/Analysis/Index.idr" 's/^    walked un@(first :: _) = case filter/    walked un@(first :: _) = Found first\n    walkedUnused : List (AtomAt {r} q at) -> Lookup (AtomAt {r} q at)\n    walkedUnused [] = Missing\n    walkedUnused un@(first :: _) = case filter/' 'walked un@(first :: _) = Found first'
 }
 
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered
