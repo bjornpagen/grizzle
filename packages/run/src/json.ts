@@ -4,6 +4,7 @@
  * byte budget as an encoder, the first refusal answered as InputRefused with its path; and writers of a program's
  * output back to JSON. Timestamps and dates travel as PostgreSQL's ISO text, bytes and digests as base64.
  */
+import type { Sha256 } from "@bjornpagen/grizzle-text/digest"
 import {
 	type Json,
 	type JsonObject,
@@ -55,7 +56,7 @@ export interface JsonCheck {
 	readonly cidr: (json: Json, path: Path) => string
 	readonly money: (json: Json, path: Path) => string
 	readonly bytea: (json: Json, maxBytes: number, content: ByteContent, path: Path) => Uint8Array
-	readonly sha256: (json: Json, path: Path) => Uint8Array
+	readonly sha256: (json: Json, path: Path) => Sha256
 	/** An enumeration's handle, refused unless one of `codes`' keys. */
 	readonly handle: <H extends string>(
 		json: Json,
