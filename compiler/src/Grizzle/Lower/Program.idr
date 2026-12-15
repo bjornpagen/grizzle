@@ -1389,6 +1389,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           andThen (traverseO (perRole members rps (fnParamsOf env.speller ns sent) binds gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
             case ir.mode of
               CallMode =>
+<<<<<<< dea121aac48519870e4f024d969200662f0e94f7:compiler/src/Grizzle/Lower/Program.idr
                 -- each expected conflict: its key's name as the DDL mints it, and its arm
                 andThen (traverseO (\e => mapOutcome (\n => MkExpectedArmSpec n (armTagName e.arm))
                                      (constraintIdent cs (MkDecl e.constraint))) ir.expected) (\arms =>
@@ -1397,6 +1398,12 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                      (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
                      (WriteCase refusals backs footprint arms) roles Ungated adm, map (.object) calls, concatMap snd judged))
                   (rolesMap (map (\c => (c.principal, c.call)) calls)))
+=======
+                Done
+                  (MkProgramSpec path (writeRef w).digest path.declName.name members
+                     (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
+                     (WriteCase refusals backs footprint) (mapFromList (map (\c => (c.principal, c.call)) calls)) Ungated adm, map (.object) calls, concatMap snd judged)
+>>>>>>> a8529aa93fea020867a5cca4c5b42d5efb37fa73:compiler/lower/src/Grizzle/Lower/Program.idr
               LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls adm))))))))))))))))))))
   where
     -- the writer roles of the principals the write serves: the callers of its judges
@@ -1534,12 +1541,6 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
               mapOutcome (\prepared => MkRoleWrite principal.declName.name prepared (fnObject spec writerRole readRole advice) content name writerRole readRole)
                 (preparedOf call members rps)
 
-    -- A gate's SQL in the write function: its claims the writer side's accessors (the function copied the
-    -- prologue's claims into grizzle_w.claims first), its literals the catalogue's. A gate's context is empty, so it
-    -- names no column; a parameter is not read by a gate yet.
-    rolesMap : List (String, a) -> Outcome (TotalMap String a)
-    rolesMap xs = Done (mapFromList xs)
-
     -- Each stage's COPY, of the relation input of its parameter.
     copiesOf : (members : List InputMember) -> List (InputStage (rosterOf (envOf cs))) -> List StagingTableCopy -> Outcome (List (CopySpec (length members)))
     copiesOf ms (i :: is) (c :: cs') = case memberAt ms i.param of
@@ -1598,11 +1599,10 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       case copies of
         [] => ice (WasEmpty (EmptyOf MParameter) (SubjectDecl path))
         (c :: cc) =>
-          mapOutcome (\roles =>
+          Done
             (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
-               (LoadCase (c ::: cc) refusals footprint) roles Ungated adm,
-             map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) calls))
-            (rolesMap (map fst applies))
+               (LoadCase (c ::: cc) refusals footprint) (mapFromList (map fst applies)) Ungated adm,
+             map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) calls)
 
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -1712,6 +1712,15 @@ lowerMaintenance cs root cr rs advice writes m =
     hookCalls : List (QualIdent, List1 SqlIdent)
     hookCalls = map (\h => (h.function, map (fst . arraysAtColumn) h.columns ++ map (snd . arraysAtColumn) h.columns)) m.hooks
 
+-- A command a maintenance policy grants the internals role, its name's last part (`maintain_<command>`).
+data MaintainCommand = MaintainSelect | MaintainInsert | MaintainUpdate | MaintainDelete
+
+maintainName : MaintainCommand -> UserName
+maintainName MaintainSelect = userNameLit "maintain_select"
+maintainName MaintainInsert = userNameLit "maintain_insert"
+maintainName MaintainUpdate = userNameLit "maintain_update"
+maintainName MaintainDelete = userNameLit "maintain_delete"
+
 ||| Each maintenance function's objects: the function, then the internals role's privileges it runs with (USAGE on each
 ||| schema it reads or writes, SELECT on every column of each relation it reads and of the stored relation, INSERT of
 ||| every column, UPDATE of each column outside its key and DELETE on the stored relation), and, on each of those
@@ -1756,15 +1765,15 @@ maintenanceObjects cs root cr authority prior fns judges =
     columnsOf q = case relationNamed cs q of
       Found d => Done (d, map (\a => cr.catAttribute a.attributeName) (attributes (heading (envOf cs) d)))
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
-    policyName : QualName -> String -> Outcome SqlIdent
-    policyName q op = case (userName q.name, userName "internals", userName ("maintain_" ++ op)) of
-      (IsUserName t, IsUserName p, IsUserName o) => Done (spell (TableConstraint t (PolicyOf p o)))
-      _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))
+    policyName : QualName -> MaintainCommand -> Outcome SqlIdent
+    policyName q op = case userName q.name of
+      IsUserName t => Done (spell (TableConstraint t (PolicyOf (userNameLit "internals") (maintainName op))))
+      NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))
     reading : QualName -> Outcome (List (DbObject ev))
     reading q =
       let t = cr.catTable q in
       andThen (columnsOf q) $ \(_, cols) =>
-      andThen (policyName q "select") $ \n =>
+      andThen (policyName q MaintainSelect) $ \n =>
       Done (DbGrant InternalsRole (GrantUsage t.schema owner) :: map (\c => DbGrant InternalsRole (GrantSelect t c owner)) cols
             ++ (if governed t then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect InternalsRole InternalsCommand owner (SelectUsing yes))] else []))
     -- a relation a judge's probe locks rows of: UPDATE on its first column (PostgreSQL's privilege for a row lock) and,
@@ -1774,7 +1783,7 @@ maintenanceObjects cs root cr authority prior fns judges =
     locking q =
       let t = cr.catTable q in
       andThen (columnsOf q) $ \(_, cols) =>
-      andThen (policyName q "update") $ \nu =>
+      andThen (policyName q MaintainUpdate) $ \nu =>
       case cols of
         [] => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
         (c :: _) => Done (DbGrant InternalsRole (GrantUpdate InternalsWrites t c owner)
@@ -1784,9 +1793,9 @@ maintenanceObjects cs root cr authority prior fns judges =
       let t = cr.catTable q in
       andThen (columnsOf q) $ \(d, cols) =>
       let keyCols = map (\c => cr.catAttribute (Authored (columnName cs c))) (neToList (primaryKey cs d)) in
-      andThen (policyName q "insert") $ \ni =>
-      andThen (policyName q "update") $ \nu =>
-      andThen (policyName q "delete") $ \nd =>
+      andThen (policyName q MaintainInsert) $ \ni =>
+      andThen (policyName q MaintainUpdate) $ \nu =>
+      andThen (policyName q MaintainDelete) $ \nd =>
       Done (map (\c => DbGrant InternalsRole (GrantInsert InternalsWrites t c owner)) cols
             ++ map (\c => DbGrant InternalsRole (GrantUpdate InternalsWrites t c owner)) (filter (\c => not (elem c keyCols)) cols)
             ++ [DbGrant InternalsRole (GrantDelete InternalsWrites t owner)]
