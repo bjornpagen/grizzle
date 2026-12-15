@@ -11,6 +11,7 @@ module Grizzle.Plan.Enumerate
 import Data.Bits
 import Data.List
 import Data.List1
+import Data.List.Elem
 import Data.Fin
 import Data.Vect
 import Control.WellFounded
@@ -158,7 +159,9 @@ csgCmpPairs rg =
 
 ||| A plan of the relations `rels`: `params` are the relations outside them its probes read (only a nested loop with
 ||| them on its outer side may run it); `consumed` are the inner sides of the semijoins and antijoins inside it, whose
-||| rows it filters by and never outputs; `rows` bounds its rows per binding of `params`.
+||| rows it filters by and never outputs; `rows` bounds its rows per binding of `params`, and `sized` states them over
+||| the work's sizes (Plan.Node.Degree: each scan's own size, never N), which a nested loop above it runs its inner side
+||| per.
 public export
 record Cand {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} {0 n : Nat} (0 rg : JoinRegion {r} ip fv n) where
   constructor MkCand
@@ -167,6 +170,7 @@ record Cand {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} {0 n : Nat
   params : RelSet n
   consumed : RelSet n
   rows : CardBound
+  sized : Monomial
   ordering : List (SortKey n)
   cost : PlanCost
   ||| The alternative each fence its fenced scans read takes, by (fence, alternative): the fence's own plan is chosen
@@ -178,11 +182,35 @@ record Cand {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} {0 n : Nat
 rowsOfCand : JoinRegion {r} ip fv n -> RelSet n -> RelSet n -> RelSet n -> CardBound
 rowsOfCand rg s p c = rg.rowsOf (without s c) p
 
-||| A fenced scan's cost under a fence alternative of cost `fc`: the fence's plan run once (materialized) or once per
-||| probe (lateral), its worst rows at least the scan's, its code the scan's followed by the fence plan's (both
-||| prefix-free, so two alternatives never tie).
-fencedCost : CardBound -> Fin n -> AccessRef as -> PlanCost -> PlanCost
-fencedCost rows i k fc = { worstRows := largerBound fc.worstRows rows, tieBreak := FencedKey (finToNat i) (accessNumber k) fc.tieBreak } fc
+||| A fenced scan's cost under a fence alternative `j` of fence `f`, of cost `fc`: the fence's plan run once
+||| (materialized) or once per probe (lateral), its worst rows at least the scan's, its work one run of the fence's plan
+||| and the fence's rows (each its own size), its code the scan's followed by the fence plan's (both prefix-free, so
+||| two alternatives never tie).
+fencedCost : CardBound -> Fin n -> AccessRef as -> Nat -> Nat -> PlanCost -> PlanCost
+fencedCost rows i k f j fc =
+  { worstRows := largerBound fc.worstRows rows
+  , work := addWork (oneWork (MkMonomial 1 [FenceRun f j])) (oneWork (monomialOf (FenceRows f j) rows))
+  , tieBreak := FencedKey (finToNat i) (accessNumber k) fc.tieBreak } fc
+
+||| The size one probe of relation `i` by access `a` counts in (Plan.Node.Degree): its relation's place, its index, its
+||| seek's shape and the index columns after its bound prefix (those the access delivers in order: a longer prefix bound,
+||| fewer rows); a read of the relation whole, by a sequential scan or the walk of any index, its relation's place alone
+||| (the same rows, one size).
+degreeOf : Fin n -> Access {r} ip n source -> Degree
+degreeOf i a = case a.scan of
+  IndexScan ts => if ts.shape == IndexWalk then whole else ScanDegree (finToNat i) (S (elemToNat ts.member)) (shapeNumber ts.shape) (length a.order)
+  _ => whole
+  where
+    shapeNumber : SeekShape -> Nat
+    shapeNumber KeySeek = 0
+    shapeNumber PrefixSeek = 1
+    shapeNumber RangeSeek = 2
+    shapeNumber FilteredSeek = 3
+    shapeNumber IndexWalk = 4
+
+    -- a read of the relation whole (a sequential scan, or the walk of any of its indexes): its rows, one size
+    whole : Degree
+    whole = ScanDegree (finToNat i) 0 0 0
 
 ||| The candidates scanning relation `i` by its access number `k`: one, or for a fenced scan one per alternative of
 ||| its fence's frontier (`fenceAlts`, one per fence the region may read).
@@ -192,13 +220,15 @@ leafCand rg fenceAlts i k =
       a = ra.access
       rows = rg.rowsOf (single i) a.needs
       plan = Scan i k
-      mk = \c, ch => MkCand plan (single i) a.needs noRels rows a.order c ch
+      own = degreeOf i a
+      mk = \sz, c, ch => MkCand plan (single i) a.needs noRels rows sz a.order c ch
    in case ra.rel.source of
         FencedRel _ f => let fcs = index f fenceAlts in
-          zipWith (\j, fc => mk (fencedCost rows i k fc) [(finToNat f, j)]) (natsBelow (length fcs)) fcs
+          zipWith (\j, fc => mk (monomialOf (FenceRows (finToNat f) j) rows) (fencedCost rows i k (finToNat f) j fc) [(finToNat f, j)])
+            (natsBelow (length fcs)) fcs
         _ =>
           let g = accessGrowth OConst a
-           in [mk (MkPlanCost g (largerBound a.visits rows) (if g == OFullScan then 1 else 0) 0
+           in [mk (monomialOf own rows) (MkPlanCost g (largerBound a.visits rows) (oneWork (monomialOf own a.visits)) (if g == OFullScan then 1 else 0) 0
                      (if fetchesHeap a then 1 else 0) 0 0 (planKey plan)) []]
 
 ||| The scan candidates of relation `i`: one per planned access and fence alternative.
@@ -289,12 +319,21 @@ joinCost rg plan m sh probed rows o i =
   MkPlanCost
     (joinGrowth rg m probed o i)
     (largerBound rows (largerBound o.cost.worstRows i.cost.worstRows))
+    (addWork o.cost.work (innerWork m))
     (o.cost.unboundedPasses + i.cost.unboundedPasses + (if andB (m == HashJoin) (not (isBounded i.rows)) then 1 else 0))
     (o.cost.cappedWork + i.cost.cappedWork + (if isConstantBound o.rows then o.rows.factor else 0))
     (o.cost.heapFetches + i.cost.heapFetches)
     (o.cost.materializations + i.cost.materializations + materializes m + (if madeUnique sh then 1 else 0))
     (o.cost.methodRank + i.cost.methodRank + methodCost m)
     (planKey plan)
+  where
+    -- the rows the inner side visits under this join: once per outer row for a plain or memoized nested loop (a
+    -- memoized one at most so often), once into a materialization the outer rows then scan, once for a hash or merge join
+    innerWork : JoinMethod -> Work
+    innerWork NestedLoopPlain = timesWork o.sized i.cost.work
+    innerWork NestedLoopMemoize = timesWork o.sized i.cost.work
+    innerWork NestedLoopMaterialize = addWork i.cost.work (oneWork (timesMonomial o.sized i.sized))
+    innerWork _ = i.cost.work
 
 ascending : List (ColRef n) -> List (SortKey n)
 ascending = map (\c => MkSortKey (SortColumn c) SortAsc)
@@ -341,8 +380,16 @@ joinWith rg m sh o i =
       consumed = union (union o.consumed i.consumed) sh.consumes
       rows = rowsOfCand rg s params consumed
       plan = Join m sh.shape sh.preds o.plan i.plan
-   in MkCand plan s params consumed rows (deliveredOrder rg plan) (joinCost rg plan m sh.shape probed rows o i)
+   in MkCand plan s params consumed rows (sizedOf sh.shape) (deliveredOrder rg plan) (joinCost rg plan m sh.shape probed rows o i)
         (o.fenceChoice ++ i.fenceChoice)
+  where
+    -- its rows over the work's sizes: an inner join's both sides' (each inner row per outer row, or the product of
+    -- two independent sides); a semijoin's or antijoin's outer side's (its inner side only filters); a semijoin run
+    -- over its outer side made unique, its inner side's
+    sizedOf : JoinShape -> Monomial
+    sizedOf ShapeInner = timesMonomial o.sized i.sized
+    sizedOf ShapeSemiUniqueOuter = i.sized
+    sizedOf _ = o.sized
 
 ||| Every candidate joining `o` (outer) to `i` (inner): none where the outer side reads the inner's rows, and none
 ||| where the join reads an outer row PostgreSQL would not hand it (`paramsReachable`: a join of two relations or more
@@ -414,28 +461,39 @@ substitutes rg ints a b =
 
 ||| Cost `x` dominates cost `y` (of a plan `x`'s plan substitutes for): in every parent context the parent over `a` costs no more at the root.
 ||| Growth and worst rows are combined by monotone maxima (joinGrowthOf, checked case by case in PlanSearchTest, and
-||| largerBound under compareBound), so `a` must be no worse in each; the counts (passes, capped work, heap fetches,
-||| materializations, method rank) are combined by adding the parent's own, which depend only on facts `substitutes`
-||| fixes, and lexicographic order on them is invariant under adding one vector to both, so `a` must be no worse
-||| lexicographically; the root compares growth, then worst rows, then the counts, then the structural code, so `a` is
-||| no worse there. Where the counts are equal the code must be no greater too, even when growth or worst rows are
-||| strictly better: a parent's maxima can erase that advantage and leave the root to the code (prefix-free, so a
-||| parent's code orders as its children's do).
+||| largerBound under compareBound), so `a` must be no worse in each; the work is combined by adding the parent's own
+||| and multiplying by a side's rows over the work's sizes (Cand.sized, which `dominates` holds not above), so `a`'s less work
+||| (workOrder below) dominates, and more never; work the sizes leave apart (workOrder apart, or the same) falls to the
+||| order below, as every cost did before the work, so the frontier keeps no more plans than that order keeps; the counts (passes, capped work,
+||| heap fetches, materializations, method rank) are combined by adding the parent's own, which depend only on facts
+||| `substitutes` fixes, and lexicographic order on them is invariant under adding one vector to both, so `a` must be no
+||| worse lexicographically. The root first drops every plan another outranks (Plan.Node.leastPlan: class, worst rows,
+||| work), then compares class, worst rows, the counts and the structural code, so `a` is no worse there. Where the
+||| counts are equal the code must be no greater too, even when growth or worst rows are strictly better: a parent's
+||| maxima can erase that advantage and leave the root to the code (prefix-free, so a parent's code orders as its
+||| children's do).
 export
 costDominates : PlanCost -> PlanCost -> Bool
 costDominates x y =
   andB (growthRank x.growth <= growthRank y.growth)
     (andB (not (compareBound x.worstRows y.worstRows == GT))
-      (case compare (tail x) (tail y) of
-         LT => True
-         GT => False
-         EQ => not (compareKey x.tieBreak y.tieBreak == GT)))
+      (case workOrder x.work y.work of
+         SizeBelow => True
+         SizeAbove => False
+         SizeApart => False
+         SizeSame => case compare (tail x) (tail y) of
+                LT => True
+                GT => False
+                EQ => not (compareKey x.tieBreak y.tieBreak == GT)))
   where
     tail : PlanCost -> List Nat
     tail c = [c.unboundedPasses, c.cappedWork, c.heapFetches, c.materializations, c.methodRank]
 
 dominates : Cand {r} rg -> Cand {r} rg -> Bool
-dominates a b = costDominates a.cost b.cost
+dominates a b = case sizedOrder a.sized b.sized of
+  SizeAbove => False
+  SizeApart => False
+  _ => costDominates a.cost b.cost
 
 ||| The exact nondominated frontier: a candidate is kept unless a candidate that substitutes for it dominates it, and
 ||| it removes those it substitutes for and dominates. Incomparable candidates are both kept.
