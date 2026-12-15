@@ -442,10 +442,14 @@ atomOf env _ _ (SourceRelation n) = case lookupName (envNames env) KRelation (na
       ProgramRule _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
       _ => notYet env ReadOfImported
     -- a derived relation the storage plan stores is the table holding its rows, which a program's rule reads as one;
-    -- any other has no table: it is read through its definition
-    DerivedBody _ => case siteQueries (envSite env) of
-      Found qs => case storageOf qs.storage (declName (envOf s) r) of
-        Found (Stored _) => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
+    -- any other has no table: it is read through its definition, a list of values as its own literal rows (a test
+    -- over it probes them where it stands, never a read of the relation by its name)
+    DerivedBody dr => case siteQueries (envSite env) of
+      Found qs => case (storageOf qs.storage (declName (envOf s) r), dr.body) of
+        (Found (Stored _), _) => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))
+        (_, RelValues _ _ tuples) =>
+          mapOutcome (\rows => MkSomeAtom (heading (envOf s) r) (AtomValues (heading (envOf s) r) rows))
+            (outcomeList (\t => litRowOf (attributes (heading (envOf s) r)) (vectList t)) tuples)
         _ => Done (derivedAtomOf s r)
       Missing => Done (derivedAtomOf s r)
     BaseInsertOnly _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))

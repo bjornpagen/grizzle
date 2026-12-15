@@ -398,9 +398,23 @@ atWidth {r} {fv} ds es ls ks =
           (x :: xs, y :: ys) => CrossEdge (MkSide x (fromMembers xs)) (MkSide y (fromMembers ys)) :: go b bs
           _ => go b bs
 
+    -- A test's inner side whose atoms no predicate connects (a one-row constant atom detached between them, Opt's
+    -- ConstantRow, leaves its neighbours joined by literals alone): a cross edge between each of its components, so
+    -- the inner side the test's edge stands over is one connected set, crossed inside its EXISTS.
+    innerCrosses : List (Edge {r} (length ds)) -> List (Edge {r} (length ds))
+    innerCrosses found = concatMap (\e => case e of
+                                       SemiEdge _ inner _ _ => within (sideSet inner)
+                                       AntiEdge _ inner _ _ => within (sideSet inner)
+                                       _ => []) found
+      where
+        within : RelSet (length ds) -> List (Edge {r} (length ds))
+        within s = crossEdges (filter (\c => any (\i => elem i (members s)) c)
+                                      (components (filter (\e => subsetOf (union e.left e.right) s) found)))
+
     allEdges : Either PlanRefusal (List (Edge {r} (length ds)))
     allEdges = case (traverseE edge es, traverseE lateral (zip (natsBelow (length ds)) ds)) of
-      (Right xs, Right ls) => let found = xs ++ concat ls in Right (found ++ crossEdges (components found))
+      (Right xs, Right ls) => let found = xs ++ concat ls
+                                  inner = innerCrosses found in Right (found ++ inner ++ crossEdges (components (found ++ inner)))
       (Left why, _) => Left why
       (_, Left why) => Left why
 
@@ -538,8 +552,13 @@ selectList {r} cat n occOf columnsOf hd p = go hd.attributes p
     go _ _ = Right []
 
 ||| A relation parameter's columns as its `unnest` names them.
-paramColumns : (Heading r) -> Either PlanRefusal (List SqlIdent)
-paramColumns h = Right (map (\a => columnIdent a.attributeName) h.attributes)
+||| Rows read as column arrays as a region relation: a relation parameter's, spelled under the statement that binds
+||| them, or a values list's constants, written in the statement; its one access reads them all, `visits` rows.
+arraysRel : CatalogRender r -> OccId -> (h : Heading r) -> RowsOrigin
+         -> ({0 a : Nat} -> (StatementSpelling r) a -> Outcome (List1 (SqlExpr a NotNull))) -> CardBound -> DraftRel {r} ip fv
+arraysRel cat occ h src arraysOf visits =
+  MkDraftRel (ArrayRows occ (MkRowsSpell src (\st, al, cs => andThen (arraysOf st) (\arrays => arraysItem cat src h arrays al cs))))
+             h (map (\a => (occ, columnIdent a.attributeName)) h.attributes) (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) [])
 
 ||| Whether an existence test keeps the rows its inner side holds a row for or the rows it holds none for: a semijoin
 ||| or an antijoin, never an inner join.
@@ -554,12 +573,13 @@ negateTest : TestKind -> TestKind
 negateTest MustExist = MustNotExist
 negateTest MustNotExist = MustExist
 
-||| One atom of an existence test's inner side at the row it pushes (`h`): a relation's rows, a relation parameter's, or a
-||| let's (by its position: its body's statement fence).
+||| One atom of an existence test's inner side at the row it pushes (`h`): a relation's rows, a relation parameter's, a
+||| list of values' (its literal rows), or a let's (by its position: its body's statement fence).
 public export
 data InnerRead : (0 r : Roster) -> (Heading r) -> Type where
   InnerTable : QualName -> (h : (Heading r)) -> InnerRead r h
   InnerRows : RowsSource -> (h : (Heading r)) -> InnerRead r h
+  InnerValues : (h : (Heading r)) -> List (LitRow {r} (attributes h)) -> InnerRead r h
   InnerLet : (position : Nat) -> (h : (Heading r)) -> InnerRead r h
 
 ||| An inner side's atoms by the rows they push, its last atom first (row 0): each read stands at its own row's heading.
@@ -814,6 +834,7 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
     readNames : SomeRead r -> List SqlIdent
     readNames (MkSomeRead (InnerTable _ h)) = map (\a => catAttribute inp.catalogue a.attributeName) h.attributes
     readNames (MkSomeRead (InnerRows _ h)) = map (\a => columnIdent a.attributeName) h.attributes
+    readNames (MkSomeRead (InnerValues h _)) = map (\a => columnIdent a.attributeName) h.attributes
     readNames (MkSomeRead (InnerLet _ h)) = map (\a => columnIdent a.attributeName) h.attributes
 
     -- Column p of the test's own row; its terms are typed against its heading, so a p past it is a compiler bug.
@@ -892,6 +913,23 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
                 else Left (FormNotPlanned ExistenceBeyondOneRegion)
             (o :: os, _, _, TopLevel) => nestedIn >>= correlated st' sz reads filtered (o ::: os)
         where
+          -- an EXISTS (or NOT EXISTS) over rows read as column arrays (a relation parameter's, or a values list's
+          -- constants) under the test's own conjuncts, reading none of the region's relations: PostgreSQL runs it once
+          constRows : (h : Heading r) -> RowsOrigin -> ({0 a : Nat} -> (StatementSpelling r) a -> Outcome (List1 (SqlExpr a NotNull)))
+                   -> Either PlanRefusal (TestsAdded {r} ip lf.count, Next)
+          constRows h src arraysOf =
+            let occ = occOf nx.occ
+                occ' = \i => if i == st.depth then occ else st.occAt i
+                cols = map (\a => columnIdent a.attributeName) h.attributes
+                test = MkConstTest nx.pred (probedBy t.kind) occ (\st0 =>
+                          let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
+                                             else Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)) in
+                          andThen (arraysOf st0) (\arrays =>
+                            andThen (arraysItem inp.catalogue src h arrays (aliasIdent occ) cols) (\item =>
+                            mapOutcome (\ws => existsBody item (map Holds ws))
+                              (gatherAll (exprSql (renderBound (MkSqlRender inp.catalogue st0) (S st.depth) occ' own)) t.conj)))) in
+            Right ({ constants := [Testing test] } noTests, { pred $= S, occ $= S } nx)
+
           -- its conjuncts read its own row (occurrence occ) and the statement's parameters alone
           constant : RegionSize -> InnerRead r h -> (List Bits32 -> Bool) -> Either PlanRefusal (TestsAdded {r} ip lf.count, Next)
           constant sz rd filtered =
@@ -918,16 +956,9 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
                     Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
                       Right ({ probes := [MkConstProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred spell)] } noTests, nx')
                     Right (MkDraftAccess (WholeScan _) _ _ _ :: _) => Left (SeekNotPlanned nx.occ)
-              InnerRows param h =>
-                let cols = map (\a => columnIdent a.attributeName) h.attributes
-                    test = MkConstTest nx.pred (probedBy t.kind) occ (\st0 =>
-                              let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
-                                                 else Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)) in
-                              andThen (st0.stmtParam (rowsKey param) (ParamRows h)) (\arrays =>
-                                andThen (arraysItem inp.catalogue (OfRows param) h arrays (aliasIdent occ) cols) (\item =>
-                                mapOutcome (\ws => existsBody item (map Holds ws))
-                                  (gatherAll (exprSql (renderBound (MkSqlRender inp.catalogue st0) (S st.depth) occ' own)) t.conj)))) in
-                Right ({ constants := [Testing test] } noTests, nx')
+              InnerRows param h => constRows h (OfRows param) (\st0 => st0.stmtParam (rowsKey param) (ParamRows h))
+              -- a values list's rows reading none of the region's: its constants, run once alike
+              InnerValues h rows => constRows h OfConstants (\_ => valuesArrays inp.catalogue h rows)
               -- a let's rows reading none of the region's: its statement fence is read by a region relation only
               InnerLet _ _ => Left (FormNotPlanned ExistenceOverOtherTerm)
 
@@ -943,13 +974,11 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
                 Right [] => Left (SeekNotPlanned (nx.occ + j))
                 Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.catalogue rel)) h (map (\c => (occ, c)) cols) (MkNonEmpty a as))
           ownRel sz _ _ (j, MkSomeRead (InnerRows param h)) =
-            let occ = occOf (nx.occ + j)
-                cols = map (\a => columnIdent a.attributeName) h.attributes in
-            case sized (sz.atomRows j) of
-              Left why => Left why
-              Right visits =>
-                Right (MkDraftRel (ArrayRows occ (MkRowsSpell (OfRows param) (\st0, al, cs => andThen (st0.stmtParam (rowsKey param) (ParamRows h)) (\arrays => arraysItem inp.catalogue (OfRows param) h arrays al cs)))) h (map (\c => (occ, c)) cols)
-                         (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) []))
+            map (arraysRel inp.catalogue (occOf (nx.occ + j)) h (OfRows param) (\st0 => st0.stmtParam (rowsKey param) (ParamRows h)))
+                (sized (sz.atomRows j))
+          -- a values list: its constants, at most as many rows as it lists
+          ownRel _ _ _ (j, MkSomeRead (InnerValues h rows)) =
+            Right (arraysRel inp.catalogue (occOf (nx.occ + j)) h OfConstants (\_ => valuesArrays inp.catalogue h rows) (atMost (length rows)))
 
           -- a let's rows: its statement fence (letFences, at this atom's occurrence), read whole once
           ownRel sz _ _ (j, MkSomeRead (InnerLet _ h)) = case (fenceReadBy (nx.occ + j) lf.readBy, sized (sz.atomRows j)) of
@@ -1253,18 +1282,12 @@ planRegionOf {r} inp base facts hd atoms sel proj sob want limit sizes tests =
                 Right [] => Left (SeekNotPlanned i)
                 Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.catalogue rel)) h cols (MkNonEmpty a as))
     relOf f _ n reads locals crossing occOf (i, RowsRead p h) =
-      let occ = occOf i
-          visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
-       in map (\names => MkDraftRel (ArrayRows occ (MkRowsSpell (OfRows p) (\st, al, cs => andThen (st.stmtParam (rowsKey p) (ParamRows h)) (\arrays => arraysItem inp.catalogue (OfRows p) h arrays al cs)))) h (map (\c => (occ, c)) names)
-                             (MkNonEmpty (MkDraftAccess ValuesScan [] visits []) []))
-              (paramColumns h)
+      Right (arraysRel inp.catalogue (occOf i) h (OfRows p) (\st => st.stmtParam (rowsKey p) (ParamRows h))
+                       (boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses))
     -- a values list: its constants unnested as a rows parameter's arrays are, written in the statement, at most as many
     -- rows as it lists
     relOf _ _ _ _ _ _ occOf (i, ValuesRead h rows) =
-      let occ = occOf i
-       in map (\names => MkDraftRel (ArrayRows occ (MkRowsSpell OfConstants (\_, al, cs => andThen (valuesArrays inp.catalogue h rows) (\arrays => arraysItem inp.catalogue OfConstants h arrays al cs)))) h (map (\c => (occ, c)) names)
-                             (MkNonEmpty (MkDraftAccess ValuesScan [] (atMost (length rows)) []) []))
-              (paramColumns h)
+      Right (arraysRel inp.catalogue (occOf i) h OfConstants (\_ => valuesArrays inp.catalogue h rows) (atMost (length rows)))
     -- a builtin: its call over the atoms before it (its arguments spelled over their rows, row j atom k - 1 - j), one
     -- function scan under each row of the atoms its arguments read (`needs`), at most one row a probe for rest and
     -- splitLast, as many as its arguments decide for split, tokens and series
@@ -1315,6 +1338,8 @@ innerAtoms (AtomsSnoc rest (AtomRows p h)) =
   map (\(MkInnerOf ins as same) => MkInnerOf (h :: ins) (InnerLast (InnerRows p h) as) (cong (h ::) same)) (innerAtoms rest)
 innerAtoms (AtomsSnoc rest (AtomLet h ix)) =
   map (\(MkInnerOf ins as same) => MkInnerOf (h :: ins) (InnerLast (InnerLet (letPos ix) h) as) (cong (h ::) same)) (innerAtoms rest)
+innerAtoms (AtomsSnoc rest (AtomValues h rows)) =
+  map (\(MkInnerOf ins as same) => MkInnerOf (h :: ins) (InnerLast (InnerValues h rows) as) (cong (h ::) same)) (innerAtoms rest)
 innerAtoms (AtomsSnoc _ _) = Left (FormNotPlanned ExistenceOverOtherTerm)
 innerAtoms (AtomsBuiltin _ _ _) = Left (FormNotPlanned ExistenceOverOtherTerm)
 

@@ -1135,6 +1135,55 @@ derivedTestChecks arm anti (MkPlannedReads rs _ _) = case filter (\r => r.name =
              else [r.name ++ (if anti then ": its antijoin is no NOT EXISTS: " else ": its semijoin is a NOT EXISTS: ") ++ r.sql])
   _ => [arm ++ " is not planned once: " ++ show (map (.name) rs)]
 
+-- The derived-write case (lower's derived-write.desc): update programs testing derived relations by name, each test
+-- read through its definition where it stands, keyed by the written row. addFreshReviews antijoins Reviewer (rules over
+-- Review); finishGroups antijoins SweepPending, two arms each holding an antijoin of its own (den's sweeps); claimTasks
+-- antijoins PausedKind, a list of values (PauseKinds) joined to Paused (Pausing under an antijoin of Resumption, den's
+-- pause guard); claimRoots antijoins PausedRoot, Root joined to a list of values (RootTargets) and Paused; claimNone
+-- antijoins PausedNone over a list of no values. A list of values is read as its literal rows, never by its name. The
+-- read freeRoots tests PausedRoot under an ordered limit: its one-row values list is detached into literals (Opt's
+-- ConstantRow), so Root and Pausing meet by no predicate inside the test and are crossed there. Every statement reads no
+-- derived relation's table, lays no statement fence, scans nothing, and seeks each relation it reads by the index named.
+derivedWriteChecks : Planned -> List String
+derivedWriteChecks (MkPlannedReads rs _ ws) =
+  concatMap (\(w, ixs) => case filter (\(n, _) => isSuffixOf w n) ws of
+                            [(_, sts)] => checks w (concat sts) ixs
+                            _ => [w ++ " is not planned once: " ++ show (map fst ws)])
+            [ ("addFreshReviews", ["Review__pkey"])
+            , ("finishGroups", ["SweepGroup__parent__root__idx", "SweepResult__pkey", "SweepMember__pkey"])
+            , ("claimTasks", ["Pausing__pkey", "Resumption__pkey"])
+            , ("claimRoots", ["Root__pkey", "Pausing__pkey", "Resumption__pkey"])
+            , ("claimNone", []) ]
+  ++ (case filter (\rg => rg.name == "freeRoots") rs of
+        [rg] => checks "freeRoots" (rg.sql ++ rg.advice) ["Root__pkey", "Pausing__pkey", "Resumption__pkey"]
+                  -- the crossed sides inside its NOT EXISTS: Root sought by the outer row's key, Pausing by the literal
+                  -- target its values list held (a bound prefix), Resumption by its key; none walked or read whole
+                  ++ (if any (isPrefixOf "own Root seek Root__pkey key ") rg.occurrences then [] else ["freeRoots seeks no Root by its key: " ++ show rg.occurrences])
+                  ++ map (\o => "freeRoots reads a crossed side by no bound seek: " ++ o)
+                         (filter (\o => (isPrefixOf "own Pausing " o || isPrefixOf "own Resumption " o) && not (seekBound o)) rg.occurrences)
+        _ => ["freeRoots is not planned once: " ++ show (map (.name) rs)])
+  ++ (case filter (\(n, _) => isSuffixOf "claimTasks" n) ws of
+        [(_, sts)] => if isInfixOf "unnest(ARRAY[E'sweep'::text]::text[], ARRAY[E'sweeps'::text]::text[])" (concat sts) then []
+                      else ["claimTasks does not read PauseKinds as its literal rows: " ++ show sts]
+        _ => [])
+  where
+    derivedNames : List String
+    derivedNames = ["Reviewer", "SweepPending", "PauseKinds", "Paused", "PausedKind", "RootTargets", "PausedRoot", "NoKinds", "PausedNone"]
+    -- an occurrence read by a seek binding its index's key or a prefix of it (a range or a filter beside), never a walk
+    -- of the whole index or a scan
+    seekBound : String -> Bool
+    seekBound o = isInfixOf " seek " o && not (isInfixOf " walk at-scan" o)
+    -- each `own` occurrence of a statement read by no bound seek
+    unseeked : String -> List String
+    unseeked sql = filter (\t => isPrefixOf "own " t && not (seekBound t)) (forget (split (== '"') sql))
+    checks : String -> String -> List String -> List String
+    checks w sql ixs =
+      concatMap (\d => if isInfixOf ("\"Shop\".\"" ++ d ++ "\"") sql then [w ++ " reads a table of derived " ++ d ++ ": " ++ sql] else []) derivedNames
+      ++ (if isInfixOf "MATERIALIZED" sql then [w ++ " lays a statement fence: " ++ sql] else [])
+      ++ (if isInfixOf "SEQ_SCAN(" sql then [w ++ " scans: " ++ sql] else [])
+      ++ (if w /= "freeRoots" && not (isNil (unseeked sql)) then [w ++ " reads " ++ show (unseeked sql) ++ " by no seek: " ++ sql] else [])
+      ++ concatMap (\ix => if isInfixOf ("\"Shop\".\"" ++ ix ++ "\")") sql then [] else [w ++ " is not advised " ++ ix ++ "'s seek: " ++ sql]) ixs
+
 -- The read-back of write `w` reads Entry (`reads`) or does not: the semijoin stands where the write's call wrote a
 -- relation the inclusion's sides read before it, and is a read of EntryOwner alone where it wrote neither.
 readBackChecks : String -> Bool -> Planned -> List String
@@ -1749,6 +1798,9 @@ catalogueFailures = do
   lt <- (fixtureFailures pg) "fixtures/let-tested.desc" letTestedChecks
   -- den's standing, due and expired reads: an unlimited ordered union sorts itself alone, a limited one orders each arm
   ds <- (fixtureFailures pg) "fixtures/den-standing.desc" denStandingChecks
+  -- update programs testing derived relations by name (rules, nested tests, lists of values): each test read through its
+  -- definition where it stands, keyed by the written row; no derived table, statement fence or scan
+  dw <- (fixtureFailures pg) "../../lower/test/fixtures/derived-write.desc" derivedWriteChecks
   -- a program union whose arms mix a placed query and a relation, read directly or as a derived relation's rules
   pu <- (fixtureFailures pg) "fixtures/program-union.desc" programUnionChecks
   -- an existence test whose inner side is itself a tested query: a nested test, its let the let's fence
@@ -1784,4 +1836,4 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
-  pure (cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ ds ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)
+  pure (cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)

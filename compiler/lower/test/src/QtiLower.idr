@@ -118,7 +118,8 @@ cases =
   , MkCase "fixtures/counts.desc" "golden/counts/" "pulls"
   , MkCase "fixtures/stored-derived.desc" "golden/stored-derived/" "shop"
   , MkCase "fixtures/stored-fill.desc" "golden/stored-fill/" "shop"
-  , MkCase "fixtures/greatest.desc" "golden/greatest/" "shop" ]
+  , MkCase "fixtures/greatest.desc" "golden/greatest/" "shop"
+  , MkCase "fixtures/derived-write.desc" "golden/derived-write/" "shop" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)

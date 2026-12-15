@@ -26,7 +26,8 @@ mkdir -p "$scratch"
 controls=(engine-absent engine-main-broken test-import-missing library-import-missing test-fails test-package-deleted
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
-	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max)
+	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max
+	values-inner-refused inner-cross-dropped)
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -199,6 +200,20 @@ mutate_utf8-overlong() {
 # The same with four-byte leads past F4 (code points above U+10FFFF).
 mutate_utf8-beyond-max() {
 	edit "$1/compiler/core/src/Grizzle/Base/Bytes.idr" 's/else if b0 < 0xF5 then case rest of/else if b0 < 0xF8 then case rest of/' 'b0 < 0xF8 then case rest of'
+}
+
+# A test over a derived relation of values (den's PausedKind over KindUses) reads its literal rows inside the test:
+# Plan.Rel's inner sides refuse a one-row list of values (ExistenceOverOtherTerm). Its observer: plan-test's
+# derived-write contract (claimTasks, claimRoots).
+mutate_values-inner-refused() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^innerAtoms (AtomsSnoc rest (AtomValues h rows)) =$/innerAtoms (AtomsSnoc rest (AtomValues h rows@(_ :: _ :: _))) =/' 'rows@(_ :: _ :: _)'
+}
+
+# A test whose inner atoms meet by no predicate (a one-row values list detached into literals between them) gets no
+# cross edge inside its EXISTS: no plan joins its inner side (the planner failed a read). Its observers: plan-test's
+# derived-write (freeRoots) and den-standing (SweepsDueScan) contracts.
+mutate_inner-cross-dropped() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/inner = innerCrosses found in Right/inner = the (List (Edge {r} (length ds))) [] in Right/' 'inner = the (List'
 }
 
 # --- Running -------------------------------------------------------------------------------------------------------
