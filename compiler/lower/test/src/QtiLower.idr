@@ -114,6 +114,9 @@ cases =
   , MkCase "fixtures/nested-antijoin-grouped.desc" "golden/nested-antijoin-grouped/" "checks"
   , MkCase "fixtures/current-counts.desc" "golden/current-counts/" "checks"
   , MkCase "fixtures/fence-scope.desc" "golden/fence-scope/" "lam"
+  , MkCase "fixtures/la2-visit-only.desc" "golden/la2-visit-only/" "repro_app"
+  , MkCase "fixtures/la2-antijoin-derived.desc" "golden/la2-antijoin-derived/" "repro_app"
+  , MkCase "fixtures/la2-antijoin-bound.desc" "golden/la2-antijoin-bound/" "repro_app"
   , MkCase "fixtures/load-sets.desc" "golden/load-sets/" "sets"
   , MkCase "fixtures/derived-query.desc" "golden/derived-query/" "shop"
   , MkCase "fixtures/owned-setwise.desc" "golden/owned-setwise/" "owned"
@@ -191,7 +194,7 @@ runCase pg write c = do
     NotDecoded u => do putStrLn (c.fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
     Decoded i => case (filesOf pg) c i of
       Left lines => do putStrLn (c.fixture ++ ": refused"); traverse_ putStrLn lines; pure 1
-      Right fs => if write then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
+      Right fs => if write || isPrefixOf "golden/la2-" c.golden then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
                   else check fs 0
   where
     check : List (String, String) -> Nat -> IO Nat
