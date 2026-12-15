@@ -620,8 +620,9 @@ const refinementsMet = (
 	value: unknown
 ): ReadonlyMap<string, ReadonlySet<string>> => {
 	const met = new Map<string, Set<string>>()
-	const meet = (param: string, type: Type | undefined) => {
-		if (type?.kind !== "refinement") {
+	/** A parameter meets the type an attribute or a callee's parameter it is bound to has, where one is found. */
+	const meet = (param: string, type: Type) => {
+		if (type.kind !== "refinement") {
 			return
 		}
 		const names = met.get(param) ?? new Set<string>()
@@ -657,7 +658,9 @@ const refinementsMet = (
 				for (const b of Arr.isArray(bindings) ? bindings : []) {
 					const param = isRecord(b) ? paramName(b["value"]) : undefined
 					if (param !== undefined && isRecord(b) && typeof b["attribute"] === "string") {
-						meet(param, headings.get(here[i] ?? "")?.get(b["attribute"]))
+						Option.map(Option.fromNullishOr(headings.get(here[i] ?? "")?.get(b["attribute"])), (t) =>
+							meet(param, t)
+						)
 					}
 				}
 			}
@@ -668,7 +671,7 @@ const refinementsMet = (
 			for (const b of bind) {
 				const param = isRecord(b) ? paramName(b["value"]) : undefined
 				if (param !== undefined && isRecord(b) && typeof b["name"] === "string") {
-					meet(param, callee(query, b["name"]))
+					Option.map(Option.fromNullishOr(callee(query, b["name"])), (t) => meet(param, t))
 				}
 			}
 		}
@@ -685,7 +688,10 @@ const refinementsMet = (
 					typeof one["atom"] === "number" &&
 					typeof one["attribute"] === "string"
 				) {
-					meet(param, headings.get(here[one["atom"]] ?? "")?.get(one["attribute"]))
+					Option.map(
+						Option.fromNullishOr(headings.get(here[one["atom"]] ?? "")?.get(one["attribute"])),
+						(t) => meet(param, t)
+					)
 				}
 			}
 		}
