@@ -101,6 +101,7 @@ data Outer
   | OAgain
   | ODue
   | OClockEntry
+  | OConflict
   | OCommit
   | OFlowRows
   | OFlowRead
@@ -207,6 +208,7 @@ OuterTy OErrorPayload = ErrorPayloadDesc
 OuterTy OAgain = AgainDesc
 OuterTy ODue = DueDesc
 OuterTy OClockEntry = ClockEntryDesc
+OuterTy OConflict = ConflictDesc
 OuterTy OCommit = CommitDesc
 OuterTy OFlowRows = FlowRowsDesc
 OuterTy OFlowRead = FlowReadDesc
@@ -313,6 +315,7 @@ OuterArms OErrorPayload = errorPayloadObj.arms
 OuterArms OAgain = againObj.arms
 OuterArms ODue = [[], [SafeInt], [Name]]
 OuterArms OClockEntry = clockEntryObj.arms
+OuterArms OConflict = conflictObj.arms
 OuterArms OCommit = commitObj.arms
 OuterArms OFlowRows = flowRowsObj.arms
 OuterArms OFlowRead = flowReadObj.arms
@@ -419,6 +422,7 @@ outerShape OErrorPayload = errorPayloadObj.shape
 outerShape OAgain = againObj.shape
 outerShape ODue = Sum dueArms
 outerShape OClockEntry = clockEntryObj.shape
+outerShape OConflict = conflictObj.shape
 outerShape OCommit = commitObj.shape
 outerShape OFlowRows = flowRowsObj.shape
 outerShape OFlowRead = flowReadObj.shape
@@ -916,8 +920,11 @@ outerSteps ODue (FS FZ) FZ = \[m] => dueAfterMillis {m}
 outerSteps ODue (FS (FS FZ)) FZ = \[a] => dueAtAttribute {a}
 outerSteps OClockEntry FZ FZ = \[p, r] => clockEntryParam {c = MkClockEntry p r}
 outerSteps OClockEntry FZ (FS FZ) = \[p, r] => clockEntryResolution {c = MkClockEntry p r}
-outerSteps OCommit (FS FZ) FZ = \[c, u] => commitThroughClock {c} {u}
-outerSteps OCommit (FS FZ) (FS FZ) = \[c, u] => commitThroughUpdateProgram {c} {u}
+outerSteps OConflict FZ FZ = \[a, e] => conflictArm {c = MkConflict a e}
+outerSteps OConflict FZ (FS FZ) = \[a, e] => conflictEnd {c = MkConflict a e}
+outerSteps OCommit (FS FZ) FZ = \[c, cf, u] => commitThroughClock {c} {cf} {u}
+outerSteps OCommit (FS FZ) (FS FZ) = \[c, cf, u] => commitThroughConflicts {c} {cf} {u}
+outerSteps OCommit (FS FZ) (FS (FS FZ)) = \[c, cf, u] => commitThroughUpdateProgram {c} {cf} {u}
 outerSteps OFlowRows FZ FZ = \[p, s, t] => flowRowsParam {r = MkFlowRows p s t}
 outerSteps OFlowRows FZ (FS FZ) = \[p, s, t] => flowRowsSequence {r = MkFlowRows p s t}
 outerSteps OFlowRows FZ (FS (FS FZ)) = \[p, s, t] => flowRowsTuple {r = MkFlowRows p s t}
@@ -1172,7 +1179,8 @@ outerReach OErrorPayload = ((), ((OPayload ** Refl), ()))
 outerReach OAgain = ((), ())
 outerReach ODue = ((), (((), ()), ((), ())))
 outerReach OClockEntry = ((), ((), ()))
-outerReach OCommit = ((), ((OClockEntry ** Refl), ((), ())))
+outerReach OConflict = ((), ((), ()))
+outerReach OCommit = ((), ((OClockEntry ** Refl), ((OConflict ** Refl), ((), ()))))
 outerReach OFlowRows = ((), ((), ((), ())))
 outerReach OFlowRead = ((), ((), ((), ((OFlowRows ** Refl), ()))))
 outerReach OKeyedRow = ((), ((), ()))
