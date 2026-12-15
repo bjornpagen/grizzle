@@ -128,6 +128,7 @@ cases =
   , MkCase "fixtures/stored-derived.desc" "golden/stored-derived/" "shop"
   , MkCase "fixtures/stored-fill.desc" "golden/stored-fill/" "shop"
   , MkCase "fixtures/stored-positioned.desc" "golden/stored-positioned/" "shop"
+  , MkCase "fixtures/live-entry.desc" "golden/live-entry/" "shop"
   , MkCase "fixtures/greatest.desc" "golden/greatest/" "shop"
   , MkCase "fixtures/derived-write.desc" "golden/derived-write/" "shop"
   , MkCase "fixtures/marks.desc" "golden/marks/" "owned"

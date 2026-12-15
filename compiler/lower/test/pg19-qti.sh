@@ -1734,6 +1734,53 @@ if required "$g/shop.ddl.sql"; then
 	rank_write "dropping Teapot" "$rdrop" "'{\"s1\"}'"
 	echo "pg19-qti: Listed's rank index is kept by its maintenance's row hook: every write leaves each page at each position OFFSET's rows"
 fi
+
+# QTI's LiveEntry, stored (lane B1-HALFB, R4-POS's paging over it; golden/live-entry: LiveEntry = DocumentChange
+# standing 'live' ⋈ DocumentKey ⋈ VersionListing at the change's version ▷ a later change of the document, keyed by
+# (identifier, kind), read by a keyset page pinned by kind): each write (keys, versions, changes: a first change, a
+# document's next version, a withdrawal) keeps LiveEntry exactly its definition, every maintenance statement a seek, and
+# the page walks LiveEntry's (kind, createdAt, identifier) index, never sorting.
+g="$here/golden/live-entry"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install live_entry "$g/shop.ddl.sql"
+	le_prepare() { grep "PREPARE $(grep -o "\"$1\"[^}]*calls: { clerk: { statement: { name: \"s__[a-z0-9]*\"" "$g/shop.schema.g.ts" | sed -n 's/.*name: "\(s__[a-z0-9]*\)"$/\1/p')(" "$g/shop.statements.sql"; }
+	keys=$(le_prepare addKeys); versions=$(le_prepare addVersions); changes=$(le_prepare addChanges)
+	[ -n "$keys" ] && [ -n "$versions" ] && [ -n "$changes" ] || { echo "pg19-qti: live-entry's writes are missing from the goldens" >&2; exit 1; }
+	defined="SELECT c.\"createdAt\", c.identifier, c.kind, v.title, c.version FROM \"Shop\".\"DocumentChange\" c JOIN \"Shop\".\"DocumentKey\" k ON k.identifier = c.identifier AND k.kind = c.kind JOIN \"Shop\".\"VersionListing\" v ON v.identifier = c.identifier AND v.kind = c.kind AND v.number = c.version WHERE c.standing = 'live' AND NOT EXISTS (SELECT 1 FROM \"Shop\".\"DocumentChange\" n WHERE n.identifier = c.identifier AND n.kind = c.kind AND n.prior = c.seq)"
+	stored="SELECT \"createdAt\", identifier, kind, title, version FROM \"Shop\".\"LiveEntry\""
+	le_call() { # le_call <what> <statement> <args>: succeeds, seeks every table, LiveEntry its definition
+		local name out
+		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$2")
+		out=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+			-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+			-c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' -c "SET grizzle_r.claims = '{}'" -c "$2" -c "EXECUTE $name($3)" 2>&1 || true)
+		if grep -q "ERROR" <<<"$out" || grep -q "Seq Scan" <<<"$out"; then printf 'pg19-qti: %s failed or scanned a table:\n%s\n' "$1" "$out" >&2; exit 1; fi
+		[ "$(run "$d" -c "SELECT count(*) FROM (($stored EXCEPT $defined) UNION ALL ($defined EXCEPT $stored)) x")" = 0 ] \
+			|| { printf 'pg19-qti: after %s LiveEntry differs from its definition:\n%s\n' "$1" "$(run "$d" -c "$stored")" >&2; exit 1; }
+		seen=$seen$out
+	}
+	seen=
+	le_call "two documents' keys" "$keys" "'{d1,d2}', '{item,item}'"
+	le_call "their first versions" "$versions" "'{d1,d2}', '{item,item}', '{1,1}', '{T1,T2}'"
+	le_call "their first live changes" "$changes" "'{10,20}', '{d1,d2}', '{item,item}', '{0,0}', '{1,1}', '{live,live}', '{1,1}'"
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Shop\".\"LiveEntry\"")" = 2 ] || { echo "pg19-qti: LiveEntry lacks the live documents" >&2; exit 1; }
+	le_call "d1's second version" "$versions" "'{d1}', '{item}', '{2}', '{T1b}'"
+	le_call "d1's change to it (the earlier change superseded)" "$changes" "'{10}', '{d1}', '{item}', '{1}', '{2}', '{live}', '{2}'"
+	[ "$(run "$d" -c "SELECT title || ':' || version FROM \"Shop\".\"LiveEntry\" WHERE identifier = 'd1'")" = "T1b:2" ] || { echo "pg19-qti: LiveEntry kept d1's superseded version" >&2; exit 1; }
+	le_call "d2 withdrawn" "$changes" "'{20}', '{d2}', '{item}', '{1}', '{2}', '{withdrawn}', '{1}'"
+	[ -z "$(run "$d" -c "SELECT 1 FROM \"Shop\".\"LiveEntry\" WHERE identifier = 'd2'")" ] || { echo "pg19-qti: LiveEntry kept a withdrawn document" >&2; exit 1; }
+	grep -q 'Index.*Scan using "\{0,1\}LiveEntry__pkey"\{0,1\} on "\{0,1\}LiveEntry"\{0,1\} ' <<<"$seen" || { printf 'pg19-qti: no maintenance statement sought LiveEntry by its key:\n%s\n' "$seen" >&2; exit 1; }
+	# the page: its first statement, under its generic plan, walks the kind's (createdAt, identifier) order of LiveEntry
+	page=$(perl -ne 'print $1 if /livePage.*?first: \{ statement: \{ name: "[^"]+", text: "((?:[^"\\]|\\.)*)"/' "$g/shop.schema.g.ts" | sed 's/\\"/"/g')
+	[ -n "$page" ] || { echo "pg19-qti: livePage's first statement is missing" >&2; exit 1; }
+	run "$d" -c "INSERT INTO \"Shop\".\"LiveEntry\" SELECT i, 'x' || i, 'item', 't', 1 FROM generate_series(1, 20000) i" -c "ANALYZE"
+	plan=$(run "$d" -c "SET plan_cache_mode = force_generic_plan" -c "PREPARE lp(text, int8) AS $page" -c "EXPLAIN (COSTS OFF) EXECUTE lp('item', 10)")
+	if grep -qE 'Sort|Seq Scan' <<<"$plan" || ! grep -q 'LiveEntry__kind__createdAt__identifier__idx' <<<"$plan"; then
+		printf 'pg19-qti: livePage does not walk LiveEntry'"'"'s page index:\n%s\n%s\n' "$page" "$plan" >&2; exit 1
+	fi
+	echo "pg19-qti: LiveEntry, stored, equals its definition after six writes, every maintenance statement a seek; its page walks (kind, createdAt, identifier), no Sort"
+fi
 # A bulk lock group (lane N-BULKLOCK; fixture bulk.desc, QTI's TimebackKey: keyed by (identifier text, kind), bulk by
 # kind). patchMany, a batch put, holds one advisory lock per kind it writes, exclusive, whatever its row count; patchOne,
 # a put of one key, holds its kind's lock shared and its (identifier, kind) lock exclusive. Its first call is a text
