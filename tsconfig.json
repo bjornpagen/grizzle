@@ -249,6 +249,7 @@
 							"scripts/codemod/layers.ts",
 							"scripts/codemod/redirect.ts",
 							"scripts/codemod/law-names.ts",
+							"scripts/codemod/physical-names.ts",
 							"compiler/lower/test/detail-keys.ts"
 						],
 						"options": {

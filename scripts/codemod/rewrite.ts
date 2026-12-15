@@ -54,6 +54,8 @@ import {
 	fittedName as fitted,
 	inclusionNames,
 	keyNames as lawKeyNames,
+	type Candidates,
+	declaredNames,
 	type Side,
 	wordOf
 } from "#scripts/codemod/law-names.ts"
@@ -453,7 +455,8 @@ export const rewrite = (
 	program: AstNode,
 	surface: Surface,
 	project: Project,
-	layerNames: ReadonlyMap<string, string>
+	layerNames: ReadonlyMap<string, string>,
+	usedNames: Map<string, number>
 ): Rewritten => {
 	const ms = editsOf(source)
 	const gaps: Array<Gap> = []
@@ -2338,23 +2341,23 @@ export const rewrite = (
 		if (of === undefined) {
 			return undefined
 		}
-		const relation =
-			of.type === "CallExpression" && gPath(child(of, "callee"))?.join(".") === "select"
-				? `${original(childList(of, "arguments")[0] ?? of)}_where`
-				: original(of)
+		const selected = of.type === "CallExpression" && gPath(child(of, "callee"))?.join(".") === "select"
+		const table = selected ? original(childList(of, "arguments")[0] ?? of) : original(of)
+		const relation = selected ? `${table}_where` : table
 		const attributes = terms.map((t) => {
 			const shifted =
 				t.type === "CallExpression" ? stringValue(childList(t, "arguments")[0]) : undefined
 			return wordOf(stringValue(t) ?? (shifted === undefined ? original(t) : `pred_${shifted}`))
 		})
-		return { relation: wordOf(relation), attributes: attributes.join("_") }
+		return { relation: wordOf(relation), attributes: attributes.join("_"), table: wordOf(table) }
 	}
 
-	/** The names given in this module, so a derived constraint name is used once. */
-	const usedNames = new Map<string, number>()
 
-	/** A derived law name PostgreSQL holds whole (law-names.ts), used once in this module; undefined where none fits. */
-	const fittedName = (candidates: ReadonlyArray<string>): string | undefined => fitted(candidates, usedNames)
+	/**
+	 * A law's name whose every physical name PostgreSQL holds whole (law-names.ts), used once in the installation
+	 * (`usedNames`, the run's law names so far, a repeat numbered); undefined where none fits.
+	 */
+	const fittedName = (candidates: Candidates): string | undefined => fitted(candidates, usedNames)
 
 	const inclusionName = (
 		from: AstNode | undefined,
@@ -2364,6 +2367,9 @@ export const rewrite = (
 		const t = sideOf(to)
 		return f === undefined || t === undefined ? undefined : fittedName(inclusionNames(f, t))
 	}
+
+	/** A name an author gave a law, used once in the installation (its repeat numbered), where it fits. */
+	const authorName = (name: string): string | undefined => fittedName(declaredNames(name))
 
 	const keyName = (stated: AstNode | undefined): string | undefined => {
 		const side = sideOf(stated)
@@ -3271,8 +3277,8 @@ export const rewrite = (
 				const ownerWord = wordOf(original(owner))
 				const name = fittedName(
 					inclusionNames(
-						{ relation: memberWord, attributes: wordOf(at) },
-						{ relation: ownerWord, attributes: "" }
+						{ relation: memberWord, attributes: wordOf(at), table: memberWord },
+						{ relation: ownerWord, attributes: "", table: ownerWord }
 					)
 				)
 				if (name === undefined) {
@@ -3532,7 +3538,8 @@ export const rewrite = (
 			return true
 		}
 		if (key === "contained" && args.length === 2) {
-			const name = lawNames.get(call) ?? inclusionName(args[0], args[1])
+			const named = lawNames.get(call)
+			const name = named === undefined ? inclusionName(args[0], args[1]) : authorName(named)
 			if (name === undefined) {
 				gap(call, "g.contained")
 				return true
@@ -3551,8 +3558,8 @@ export const rewrite = (
 			const p = inLaw ? parents.get(law) : law
 			const [a, b] = args
 			const named = lawNames.get(call)
-			const ab = named ?? inclusionName(a, b)
-			const ba = named === undefined ? inclusionName(b, a) : `${named}_back`
+			const ab = named === undefined ? inclusionName(a, b) : authorName(named)
+			const ba = named === undefined ? inclusionName(b, a) : authorName(`${named}_back`)
 			if (
 				p?.type !== "ArrayExpression" ||
 				a === undefined ||
@@ -3574,7 +3581,8 @@ export const rewrite = (
 			return true
 		}
 		if (key === "key" && args.length === 1 && args[0] !== undefined) {
-			const name = lawNames.get(call) ?? keyName(args[0])
+			const named = lawNames.get(call)
+			const name = named === undefined ? keyName(args[0]) : authorName(named)
 			if (name === undefined) {
 				gap(call, "g.key")
 				return true
@@ -3584,10 +3592,15 @@ export const rewrite = (
 			return true
 		}
 		if (key === "check" && args.length === 3 && args[0] !== undefined) {
+			const named = lawNames.get(call) ?? stringValue(args[0])
+			const name = named === undefined ? undefined : authorName(named)
+			if (named !== undefined && name === undefined) {
+				gap(call, "g.check.name")
+				return true
+			}
 			renameCallee("tupleConstraint")
-			const named = lawNames.get(call)
-			if (named !== undefined) {
-				ms.overwrite(args[0].start, args[0].end, JSON.stringify(named))
+			if (name !== undefined) {
+				ms.overwrite(args[0].start, args[0].end, JSON.stringify(name))
 			}
 			ms.appendLeft(args[0].end, `, ${G}.hidden`)
 			visitArgs()

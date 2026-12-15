@@ -181,7 +181,7 @@ export const AdaptiveSectionPlacementRowHistory = g.relation("AdaptiveSectionPla
 export const Placements = g.schema(
 	"placements",
 	[AdaptivePoolItemPlacementHistory, AdaptiveSectionPlacementRowHistory],
-	[g.inclusion("AdaptiPoolItemPlacemHistor_in_AdaptiSectioPlacemRowHistor", g.hidden, g.on(AdaptivePoolItemPlacementHistory, (x) => [x.pkg, x.section]), g.on(AdaptiveSectionPlacementRowHistory, (x) => [x.pkg, x.section]))]
+	[g.inclusion("APIPH_in_ASPRH", g.hidden, g.on(AdaptivePoolItemPlacementHistory, (x) => [x.pkg, x.section]), g.on(AdaptiveSectionPlacementRowHistory, (x) => [x.pkg, x.section]))]
 )
 
 /** A source's digest, by the sum's own SHA-256 image. */
