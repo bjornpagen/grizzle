@@ -269,7 +269,11 @@ main = do
            , ("an arm no token can reach (Unverified first, its attributes a subset of Verified's) is refused GZ0716 at the claims. shape",
                (refusedOnce pg) (replaceFirst armsVerifiedFirst armsUnverifiedFirst arms) "$.schemas[0].claims[0].shape" "GZ0716")
            , ("an arm naming an attribute the claims do not declare is refused GZ0716",
-               (refusedOnce pg) (replaceFirst "\"attributes\":[\"sub\"],\"name\":\"Unverified\"" "\"attributes\":[\"nope\",\"sub\"],\"name\":\"Unverified\"" arms) "$.schemas[0].claims[0].shape" "GZ0716") ]
+               (refusedOnce pg) (replaceFirst "\"attributes\":[\"sub\"],\"name\":\"Unverified\"" "\"attributes\":[\"nope\",\"sub\"],\"name\":\"Unverified\"" arms) "$.schemas[0].claims[0].shape" "GZ0716")
+           , ("an attribute a claims sum declares as `arm`, the name it holds its decoded arm by, is refused GZ0716 at the claims' shape",
+               (refusedOnce pg) (replaceFirst "\"attributes\":[\"email\",\"sub\"],\"name\":\"Verified\"" "\"attributes\":[\"arm\",\"email\",\"sub\"],\"name\":\"Verified\""
+                 (replaceFirst "\"attributes\":[{\"name\":\"email\"" "\"attributes\":[{\"name\":\"arm\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}},{\"name\":\"email\"" arms))
+                 "$.schemas[0].claims[0].shape" "GZ0716") ]
       results = (fixtureChecks pg) text ++ edits
   traverse_ (\(l, r) => putStrLn (case r of { Right () => "ok   " ++ l; Left e => "FAIL " ++ l ++ ": " ++ e })) results
   if all (\(_, r) => case r of { Right () => True; Left _ => False }) results

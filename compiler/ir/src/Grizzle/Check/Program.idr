@@ -284,7 +284,7 @@ under env segs = { term := Typing.under env.term segs } env
 -- A program's terms: the slice
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A leaf operand (an attribute, its parent row's attribute in a nested read, or a parameter), a literal (typed by the
+||| A leaf operand (an attribute, its parent row's attribute in a nested read, a parameter, or a claim of its caller), a literal (typed by the
 ||| term it meets, or by its own type), or a computed operand: a call of a typed function, a conditional, a cast, the
 ||| transaction's time, or a sum's tag, arm field, made arm or case, typed by its own term.
 data OperandKind = LeafOperand | LiteralOperand | ComputedOperand
@@ -301,6 +301,7 @@ mutual
   sliceTerm : (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (SliceTerm {r} ctx)
   sliceTerm env ctx x@(ExprAttribute _ _) = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprParam _) = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x)
+  sliceTerm env ctx x@(ExprClaim _ _) = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprOuter _) = mapOutcome (SliceOperand LeafOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprLiteral _) = mapOutcome (SliceOperand LiteralOperand) (inferRaw env ctx x)
   sliceTerm env ctx x@(ExprCompute _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)

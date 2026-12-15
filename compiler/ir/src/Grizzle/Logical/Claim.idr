@@ -32,15 +32,17 @@ Eq ClaimOrigin where
   _ == _ = False
 
 ||| Where a claim stands among its declaration's arms: in every arm (a product's, or one every arm of a sum carries),
-||| read anywhere; or in some arms only, named, read only as one side of an `=` conjunct, which is false outside them
-||| (its accessor holds no value there, so the comparison never matches).
+||| read anywhere; in some arms only, named, read only as one side of an `=` conjunct, which is false outside them
+||| (its accessor holds no value there, so the comparison never matches); or a sum's `arm`, the name of the arm its
+||| decoder chose, which no token carries: the edge writes it per call, so it is read anywhere, as `arm = 'Verified'`.
 public export
-data ClaimPresence = InEveryArm | InArms (List1 UserName)
+data ClaimPresence = InEveryArm | InArms (List1 UserName) | ArmName
 
 export
 Eq ClaimPresence where
   InEveryArm == InEveryArm = True
   InArms a == InArms b = a == b
+  ArmName == ArmName = True
   _ == _ = False
 
 ||| One arm of a checked claims sum: its name and the fields it carries, in the declaration's field order.

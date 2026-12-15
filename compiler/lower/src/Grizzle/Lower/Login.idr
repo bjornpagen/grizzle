@@ -130,16 +130,23 @@ principalClaimsOf s wireOfClaim p = case principalSlice s p of
       x <- a
       rest <- combos b bs
       pure (x ::: forget rest)
-    -- a combination's arm: its name and the claims its arms carry alone
+    -- a combination's arm: its name, the claims its arms carry alone, and each of its sums' `arm` member (ArmName)
+    -- with that sum's arm name
     armOf : List (ClaimSpec (rosterOf (envOf s)), (PropKey, Claim)) -> List1 (QualName, UserName) -> ClaimsArm
     armOf pairs combo =
       MkClaimsArm (joinBy "/" (map (\(_, n) => userNameText n) (forget combo)))
         (mapFromList (map snd (filter (\(k, _) => inCombo k (forget combo)) pairs)))
+        (concatMap armNameOf pairs)
       where
         inCombo : ClaimSpec (rosterOf (envOf s)) -> List (QualName, UserName) -> Bool
         inCombo k cs = case claimPresence k of
           InEveryArm => False
+          ArmName => False
           InArms ns => any (\(q, n) => q == claimDeclaration k && elem n (forget ns)) cs
+        armNameOf : (ClaimSpec (rosterOf (envOf s)), (PropKey, Claim)) -> List (PropKey, String)
+        armNameOf (k, (m, _)) = case claimPresence k of
+          ArmName => map (\(_, n) => (m, userNameText n)) (filter (\(q, _) => q == claimDeclaration k) (forget combo))
+          _ => []
 
 -- The seconds of a list of pairs, as long as its firsts.
 seconds : (xs : List (a, b)) -> Vect (length (map Builtin.fst xs)) b

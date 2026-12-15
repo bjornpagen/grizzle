@@ -2251,13 +2251,23 @@ sumEntryOf sc res x =
 claimsEntryOf : TypeNames r -> Layered ClaimsDesc -> Outcome (ClaimsEntry r)
 claimsEntryOf tn (MkLayered layer p d) =
   andThen (armsOf d.shape) $ \arms =>
-  case (outcomes (map (field arms) (neIndexed d.attributes)), asUser d.name.text) of
-    (Done (f :: fs), Found u) => Done (MkClaimsEntry u (MkNonEmpty f fs) arms (originOf d.source))
-    (Done (_ :: _), Missing) => ice (Unadmitted (AdmittedName (SubjectNode p)))
-    (Done [], _) => ice (WasEmpty (EmptyOf MField) (SubjectNode p))
-    (Refused rs, _) => Refused rs
-    (Internal e, _) => Internal e
+  case (outcomes (map (field arms) (neIndexed d.attributes)), asUser d.name.text, asUser "arm") of
+    (Done (f :: fs), Found u, Found armU) => Done (MkClaimsEntry u (withArm arms armU (MkNonEmpty f fs)) arms (originOf d.source))
+    (Done (_ :: _), _, _) => ice (Unadmitted (AdmittedName (SubjectNode p)))
+    (Done [], _, _) => ice (WasEmpty (EmptyOf MField) (SubjectNode p))
+    (Refused rs, _, _) => Refused rs
+    (Internal e, _, _) => Internal e
   where
+    -- a sum's fields with its `arm` among them, in name order: the name of the arm its decoder chose, which no token
+    -- carries (ArmName); a product's as declared
+    withArm : ClaimsArms -> UserName -> NonEmpty (ClaimFieldEntry r) -> NonEmpty (ClaimFieldEntry r)
+    withArm ProductClaims _ fs = fs
+    withArm (SumClaims _) a (MkNonEmpty f fs) =
+      let armField = MkClaimFieldEntry a TyText TyText ArmName
+          (before, after) = span (\e => userNameText e.name < "arm") (f :: fs) in
+      case before of
+        [] => MkNonEmpty armField after
+        (g :: gs) => MkNonEmpty g (gs ++ armField :: after)
     declared : List String
     declared = map (\a => a.name.text) (neToList d.attributes)
     armFields : ClaimArmDesc -> List String
@@ -2275,7 +2285,9 @@ claimsEntryOf tn (MkLayered layer p d) =
     armsOf (ClaimsSum (MkNonEmpty a0 as)) =
       let arms0 = a0 :: as
           placed = withEarlier [] arms0
+          reserved = if elem "arm" declared then [armFault ArmAttributeReserved] else []
           faults = concatMap (\x => map (\n => armFault (ArmUnknownAttribute x.name.text n)) (filter (\n => not (elem n declared)) (armFields x))) arms0
+                ++ reserved
                 ++ map (\n => armFault (AttributeInNoArm n)) (filter (\n => not (any (\x => elem n (armFields x)) arms0)) declared)
                 ++ concatMap (\(x, earlier) => if any (\e => e.name.text == x.name.text) earlier then [armFault (ArmNamedTwice x.name.text)] else []) placed
                 ++ concatMap (\(x, earlier) => case findFirst (\e => all (\n => elem n (armFields x)) (armFields e)) earlier of

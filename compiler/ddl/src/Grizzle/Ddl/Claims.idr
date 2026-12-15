@@ -63,6 +63,7 @@ accessorSpec sp names side c = case textLit (claimMember c) of
   IsTextLit member =>
     let domain = case claimPresence c of
           InEveryArm => TyNamed (domainName names.root c)
+          ArmName => TyNamed (domainName names.root c)
           InArms _ => sqlTypeOf sp names (claimBase c)
         value = ECast (EFnCall (Catalog FnJsonbExtractPathText)
                          [ECast (ECurrentSetting (settingOf side)) (TyBuiltin TJsonb), ELit member]) domain

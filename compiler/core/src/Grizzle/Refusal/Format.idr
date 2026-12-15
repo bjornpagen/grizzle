@@ -1175,6 +1175,8 @@ refusalDoc (ClaimArmRefused c (ArmNamedTwice a)) =
 refusalDoc (ClaimArmRefused c (ArmUnreachable a b)) =
   "the arm " <+> quoted a <+> " of the claims " <+> quoted c <+> " is never decoded: every token it would decode decodes the earlier arm " <+> quoted b
     <+> " first; put the arm carrying more attributes first"
+refusalDoc (ClaimArmRefused c ArmAttributeReserved) =
+  "the claims sum " <+> quoted c <+> " declares an attribute " <+> quoted "arm" <+> ", the name a sum holds its decoded arm's name by; rename the attribute"
 refusalDoc (ArmClaimOutsideConjunct c x) =
   "the claim " <+> quoted (c ++ "." ++ x) <+> " is carried by some arms only, so it is read only as one side of an equality conjunct (directly, or through lowerAscii or lowercase), false outside its arms; compare it there, or read a claim every arm carries"
 refusalDoc (ClaimsNotHeld holder c) =

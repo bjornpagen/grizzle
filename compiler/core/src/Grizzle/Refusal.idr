@@ -414,14 +414,16 @@ data SqlToolFault : Type where
   SqlToolAuditUnshaped : (program : DeclPath) -> SqlToolFault
 
 ||| Why a claims sum's arms cannot be decoded as declared: an arm naming an attribute the claims do not declare, an
-||| attribute no arm carries (never decoded), two arms of one name, or an arm no token can reach (an earlier arm's
-||| attributes are a subset of its own, so the earlier one decodes first whenever it would).
+||| attribute no arm carries (never decoded), two arms of one name, an arm no token can reach (an earlier arm's
+||| attributes are a subset of its own, so the earlier one decodes first whenever it would), or an attribute named
+||| `arm`, which a sum holds as the name of its decoded arm.
 public export
 data ClaimArmFault : Type where
   ArmUnknownAttribute : (arm : String) -> (attribute : String) -> ClaimArmFault
   AttributeInNoArm : (attribute : String) -> ClaimArmFault
   ArmNamedTwice : (arm : String) -> ClaimArmFault
   ArmUnreachable : (arm : String) -> (after : String) -> ClaimArmFault
+  ArmAttributeReserved : ClaimArmFault
 
 ||| Why a principal's release of a relation is refused: it names a base relation (a base relation is read through a
 ||| policy, never released); or a relation the principal's Read policy already reads (one read, one grant); or it is guarded and the principal writes a relation the released body reads, so its

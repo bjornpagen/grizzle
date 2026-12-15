@@ -783,12 +783,15 @@ export
 clerkTokenBytes : Bits64
 clerkTokenBytes = 4096
 
-||| One arm of a claims sum a role holds: its name (the decoded claims' `tag`) and the claims it alone carries.
+||| One arm of a claims sum a role holds: its name (the decoded claims' `tag`), the claims it alone carries, and each
+||| sum's `arm` member it fixes (a role holding two sums decodes a combination of one arm of each) with that sum's arm
+||| name, which the prologue's JSON states beside the claims the token carried.
 public export
 record ClaimsArm where
   constructor MkClaimsArm
   armName : String
   armClaims : TotalMap PropKey Claim
+  armNames : List (PropKey, String)
 
 ||| A role's claims: those every call holds, and the arms of its claims sum (none: a product, decoded as one record),
 ||| each in the order the decoder tries them (Check.Catalogue's ClaimsArms, the first whose every member reads).
@@ -834,7 +837,7 @@ claimEntry v (m, MkClaim _ _ w) = EArray [EString (keyText m), ERun (JsonOf (rea
 ||| The claims' canonical JSON for the prologue (`grizzle_r.claims`): members in ascending order of their UTF-8 bytes
 ||| (the map's own order, code points ordering as UTF-8 bytes do), as docs/desc.md's canonical JSON
 ||| (`R.json.canonical` writes them without whitespace). A sum's is its decoded arm's (`R.json.canonicalArm`, dispatched
-||| by `tag`): the common members and that arm's own, never another arm's.
+||| by `tag`): the common members, that arm's own (never another arm's) and each sum's `arm`, the name of its decoded arm.
 export
 claimsJson : RoleClaimSet -> TsExpr
 claimsJson (ProductRole claims) =
@@ -846,7 +849,8 @@ claimsJson (SumRole claims arms) =
     armWriter : ClaimsArm -> (PropKey, TsExpr)
     armWriter a =
       let cs = mapToList claims ++ mapToList a.armClaims in
-      (propKey a.armName, EArrow [paramFor cs PArm] (EArray (map (claimEntry (local PArm)) cs)))
+      (propKey a.armName, EArrow [paramFor cs PArm]
+        (EArray (map (claimEntry (local PArm)) cs ++ map (\(m, n) => EArray [EString (keyText m), EString n]) a.armNames)))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The program view Emit.Dts and Emit.Js print from
