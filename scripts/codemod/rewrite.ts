@@ -876,7 +876,9 @@ export const rewrite = (
 					ms.overwrite(
 						nameArg.start,
 						delivery.end,
-						`{ ${keyText(key)}: (q, o) => q.rule((r${own.length === 0 ? "" : ", p"}) => { const source = ${child0}.bind({ ${binds} }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) }) }, ${G}.${stringValue(delivery) === "one" ? "one" : "many"}`
+						fields.length === 0 && constants0.length === 0 && own.length > 0
+							? `{ ${keyText(key)}: (q) => q.over([${child0}]).rule((r, _p, [source]) => { const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) }) }, ${G}.${stringValue(delivery) === "one" ? "one" : "many"}`
+							: `{ ${keyText(key)}: (q, o) => q.rule((r${own.length === 0 ? "" : ", p"}) => { const source = ${child0}.bind({ ${binds} }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) }) }, ${G}.${stringValue(delivery) === "one" ? "one" : "many"}`
 					)
 				} else {
 					gap(l.call, "query.attach.child")
@@ -1053,14 +1055,13 @@ export const rewrite = (
 				continue
 			}
 			info.params.forEach((t, k0) => query.params.set(k0, t))
-			const binds = [...info.params.keys()]
-				.map((k0) => `${keyText(k0)}: ${paramsName}.${k0}`)
-				.join(", ")
 			const heading = info.head.map((h) => `${keyText(h)}: row.${h}`).join(", ")
 			ms.overwrite(
 				p.start,
 				p.end,
-				`${keyText(key)}: ${q}.rule((r${info.params.size === 0 ? "" : `, ${paramsName}`}) => { const source = ${id}.bind({ ${binds} }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) })`
+				info.params.size === 0
+					? `${keyText(key)}: ${q}.rule((r) => { const source = ${id}.bind({  }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) })`
+					: `${keyText(key)}: ${q}.over([${id}]).rule((r, _p, [source]) => { const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) })`
 			)
 		}
 		ms.overwrite(property.start, property.end, "bodies")
@@ -1136,18 +1137,25 @@ export const rewrite = (
 		}
 		ms.overwrite(base.start, base.end, `${G}.query(${name}, ${info.layer})`)
 		rewriteChain([{ method: "query", call: base, member: undefined }, ...links], query, undefined)
-		const binds = [...info.params.keys()].map((k) => `${keyText(k)}: ${paramsName}.${k}`).join(", ")
 		const heading = info.head.map((h) => `${keyText(h)}: row.${h}`).join(", ")
-		if (query.params.size > 0) {
+		const own = [...query.params].filter(([k]) => !info.params.has(k))
+		if (info.params.size > 0) {
 			ms.appendLeft(
 				base.end,
-				`.params({ ${[...query.params].map(([k, t]) => `${keyText(k)}: ${t}`).join(", ")} })`
+				`.over([${baseName}], { ${own.map(([k, t]) => `${keyText(k)}: ${t}`).join(", ")} }).rule((r, _p, [source]) => { const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) })`
+			)
+		} else {
+			if (own.length > 0) {
+				ms.appendLeft(
+					base.end,
+					`.params({ ${own.map(([k, t]) => `${keyText(k)}: ${t}`).join(", ")} })`
+				)
+			}
+			ms.appendLeft(
+				base.end,
+				`.rule((r) => { const source = ${baseName}.bind({  }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) })`
 			)
 		}
-		ms.appendLeft(
-			base.end,
-			`.rule((r${info.params.size === 0 ? "" : `, ${paramsName}`}) => { const source = ${baseName}.bind({ ${binds} }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) })`
-		)
 	}
 
 	const rewriteQuery = (outer: AstNode, links: ReadonlyArray<Link>): void => {
@@ -2158,6 +2166,24 @@ export const rewrite = (
 			extraTypes: new Map(),
 			conflict: false
 		}
+		/**
+		 * The reads the transition reads at its own parameters of the same names, each by the name its body reads its
+		 * rows by: Next's `.over`, the one way to read a query at its reader's parameters.
+		 */
+		const served: Array<{
+			readonly read: string
+			readonly alias: string
+			readonly keys: ReadonlyArray<string>
+		}> = []
+		const servedAlias = (read: string, keys: ReadonlyArray<string>): string => {
+			const had = served.find((x) => x.read === read)
+			if (had !== undefined) {
+				return had.alias
+			}
+			const alias = [`${read}Rows`, `${read}Served`].find((c) => !taken.has(c)) ?? `${read}Rows`
+			served.push({ read, alias, keys })
+			return alias
+		}
 		visit(layer, undefined)
 		transitionLayers.set(outer, slice(layer))
 		ms.overwrite(
@@ -2202,11 +2228,15 @@ export const rewrite = (
 						return `${keyText(k)}: ${paramsName}${IDENTIFIER.test(k) ? `.${k}` : `[${tsString(k)}]`}`
 					})
 					const heading = info.head.map((h) => `${keyText(h)}: row.${h}`).join(", ")
+					const source =
+						binds.length === 0
+							? `${declared}.bind({  })`
+							: servedAlias(declared, [...info.params.keys()])
 					ms.overwrite(prev.end, first.start, `${lead}${u}.readBack(`)
 					ms.overwrite(
 						second.start,
 						second.end,
-						`(q) => q.rule((r${binds.length === 0 ? "" : `, ${paramsName}`}) => { const source = ${declared}.bind({ ${binds.join(", ")} }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) })`
+						`(q) => q.rule((r) => { const source = ${source}; const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) })`
 					)
 					prev = l.call
 					return
@@ -2254,10 +2284,14 @@ export const rewrite = (
 						return `${keyText(k)}: ${paramsName}${IDENTIFIER.test(k) ? `.${k}` : `[${tsString(k)}]`}`
 					})
 					const heading = (info?.head ?? []).map((h) => `${keyText(h)}: row.${h}`).join(", ")
+					const source =
+						binds.length === 0
+							? `${read}.bind({  })`
+							: servedAlias(read, [...(info?.params.keys() ?? [])])
 					ms.overwrite(
 						second.start,
 						second.end,
-						`(r${binds.length === 0 ? "" : `, ${paramsName}`}) => { const source = ${read}.bind({ ${binds.join(", ")} }); const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) }`
+						`(r) => { const source = ${source}; const { row } = r.vars({ row: source }); return r.atom(source, { ${heading} }).project({ ${heading} }) }`
 					)
 				} else if (form !== undefined) {
 					rewriteRule(form, ctx)
@@ -2272,11 +2306,19 @@ export const rewrite = (
 		}
 		if (ctx.params.size > 0) {
 			const entries = [...ctx.params].map(([k, t]) => `${keyText(k)}: ${t}`).join(", ")
-			ms.appendLeft(head.call.end, `.params({ ${entries} })`)
+			ms.appendLeft(
+				head.call.end,
+				served.length === 0
+					? `.params({ ${entries} })`
+					: `.over([${served.map((x) => x.read).join(", ")}], { ${[...ctx.params]
+							.filter(([k]) => !served.some((x) => x.keys.includes(k)))
+							.map(([k, t]) => `${keyText(k)}: ${t}`)
+							.join(", ")} })`
+			)
 		}
 		ms.appendLeft(
 			head.call.end,
-			`.changes((${u}${ctx.params.size > 0 ? `, ${paramsName}` : ""}) => [`
+			`.changes((${u}${ctx.params.size > 0 ? `, ${paramsName}` : ""}${served.length === 0 ? "" : `, [${served.map((x) => x.alias).join(", ")}]`}) => [`
 		)
 		ms.appendLeft(prev.end, composed ? "])" : "]), [], [], () => [])")
 	}
@@ -2440,16 +2482,12 @@ export const rewrite = (
 		name: string,
 		form: string
 	): string => {
-		const params = [...info.params]
-		const binds = params.map(([k]) => `${keyText(k)}: p.${k}`).join(", ")
 		const heading = info.head.map((h) => `${keyText(h)}: row.${h}`).join(", ")
 		return [
 			`${G}.query(${name}, ${info.layer})`,
-			params.length === 0
-				? ""
-				: `.params({ ${params.map(([k, t]) => `${keyText(k)}: ${t}`).join(", ")} })`,
-			`.rule((r${params.length === 0 ? "" : ", p"}) => {`,
-			`const source = ${base}.bind({ ${binds} }); `,
+			info.params.size === 0
+				? `.rule((r) => {const source = ${base}.bind({  }); `
+				: `.over([${base}], {}).rule((r, _p, [source]) => { `,
 			`const { row } = r.vars({ row: source }); `,
 			`return r.atom(source, { ${heading} }).project({ ${heading} }) })`,
 			form === "" ? `.orderBy(${terms})` : `.page(${terms}, ${form})`

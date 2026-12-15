@@ -259,6 +259,8 @@ export const positioned: PageForm = { pageForm: "positioned" }
 /** Starts a read: its first rule, or a recursive rule. */
 export interface Read<N extends string, P> {
 	readonly rule: <Tags extends object>(body: RuleBody<N, P, Tags>) => Rules<N, P, Tags, object>
+	/** `child.over([itemsOf]).rule((r, p, [items]) => ...)`: the read over served queries, bound at its parameters. */
+	readonly over: OverRead<N, P, object>
 	readonly recursiveRule: <Tags extends object>(
 		arms: RecursiveArms<N, P, Tags>
 	) => Nested<N, P, Tags, object>
@@ -611,9 +613,128 @@ export const recursiveOf = <N extends string, P, Tags extends object, X extends 
 	return nested(scope, relExprOf(first.tags, refusals, body), finish(first))
 }
 
+/**
+ * A query another reads the rows of at its own parameters (`.over`): its name, its parameters, its declaration and
+ * its head's tags; what a factory bounds a served query by (`S extends g.Served<g.ParamSpecs, SittingTags>`).
+ */
+export type Served<
+	P extends Readonly<Record<string, ParamSpec>>,
+	Tags extends object
+> = RelExpr<Tags> & {
+	readonly query: true
+	readonly name: string
+	readonly params: P
+	readonly decl: object
+}
+
+/** Any served query, whatever its parameters and head. */
+export type AnyServed = Served<Readonly<Record<string, ParamSpec>>, object>
+
+/**
+ * Each served query's rows at the reader's parameters, as its rule's atoms read them: a source of its head, at the
+ * head its reader states of it (a factory's bound), never a head a type parameter defers.
+ */
+export type ServedRows<Ts extends ReadonlyArray<object>> = {
+	readonly [I in keyof Ts]: Source<never, ProjectedHeading<Ts[I]>, never>
+}
+
+/**
+ * Each built query's binding, as `.over` binds it at its reader's parameters: registered by its declaration when the
+ * query is built (each stage of it a copy holding that one declaration).
+ */
+export const binders: WeakMap<
+	object,
+	(given: Readonly<Record<string, unknown>>, at: SourceSpan) => Source<never, Heading, never>
+> = new WeakMap()
+
+/**
+ * Each served query's rows at a read's own parameters, the parameters of the same names (a nested or a snapshot's
+ * read, whose parameters its reader declares): a served query of a parameter the read lacks refused GZ0103 at `at`.
+ */
+const servedAt = <Ts extends ReadonlyArray<object>>(
+	served: ReadonlyArray<AnyServed>,
+	terms: Readonly<Record<string, unknown>>,
+	at: SourceSpan,
+	site: string
+): { readonly rows: ServedRows<Ts>; readonly refusals: ReadonlyArray<Refusal> } => ({
+	rows: recordAs<ServedRows<Ts>>(
+		served.flatMap((q) => {
+			const bind = binders.get(q.decl)
+			return bind === undefined
+				? []
+				: [bind(Object.fromEntries(Object.keys(q.params).map((n) => [n, terms[n]])), at)]
+		})
+	),
+	refusals: served.flatMap((q) => [
+		...refusedWhen(
+			!binders.has(q.decl),
+			"GZ0102",
+			at,
+			`${site} reads ${q.name} over, which is no query`
+		),
+		...Object.keys(q.params).flatMap((n) =>
+			refusedWhen(
+				!Object.hasOwn(terms, n),
+				"GZ0103",
+				at,
+				`${site} reads ${q.name} over, whose parameter ${n} the read does not declare`
+			)
+		)
+	])
+})
+
+/** A read's first rule over served queries: given the rule, its parameters and each served query's rows. */
+export interface ReadOver<N extends string, P, Ts extends ReadonlyArray<object>, X extends object> {
+	readonly rule: <Tags extends object>(
+		body: (
+			r: Rule<N, never, never> & Joins<N>,
+			p: ParamsOf<P>,
+			rows: ServedRows<Ts>
+		) => Projected<Tags>
+	) => Rules<N, P, Tags, X>
+}
+
+/** A read's `.over`, binding served queries at its own parameters of the same names. */
+export type OverRead<N extends string, P, X extends object> = <
+	const Ss extends readonly [AnyServed, ...Array<AnyServed>],
+	const Ts extends readonly [object, ...Array<object>]
+>(
+	served: Ss & { readonly [I in keyof Ts]: Served<Readonly<Record<string, ParamSpec>>, Ts[I]> }
+) => ReadOver<N, P, Ts, X>
+
+/** A read over served queries in `scope`, its rules finished by `finish` (a nested read's, a snapshot body's). */
+export const overRead =
+	<N extends string, P, X extends object>(
+		scope: ReadScope<P>,
+		site: string,
+		finish: Finish<X>
+	): OverRead<N, P, X> =>
+	<
+		const Ss extends readonly [AnyServed, ...Array<AnyServed>],
+		const Ts extends readonly [object, ...Array<object>]
+	>(
+		served: Ss
+	): ReadOver<N, P, Ts, X> => {
+		const at = here()
+		const terms: Readonly<Record<string, unknown>> = scope.terms
+		const o = servedAt<Ts>(served, terms, at, site)
+		return {
+			rule: (body) => {
+				const first = runRule(scope, (r, p) => body(r, p, o.rows))
+				return rulesOf(
+					scope,
+					site,
+					{ ...first, refusals: [...first.refusals, ...o.refusals] },
+					finish
+				)
+			}
+		}
+	}
+
 /** A read with no declaration of its own (a nested relation's child), in `scope`. */
 export const readOf = <N extends string, P>(scope: ReadScope<P>): Read<N, P> => ({
 	rule: (body) => rulesOf(scope, "a nested relation's read", runRule(scope, body), () => ({})),
+	over: overRead<N, P, object>(scope, "a nested relation's read", () => ({})),
 	recursiveRule: (arms) => recursiveOf(scope, arms, () => () => ({}))
 })
 

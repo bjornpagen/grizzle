@@ -15,6 +15,12 @@ import {
 	type ParamsOf,
 	type ReadScope,
 	paramsOf,
+	type AnyServed,
+	binders,
+	type OverRead,
+	overRead,
+	type Served,
+	type ServedRows,
 	type Read,
 	type ReadLayer,
 	type RecursiveArms,
@@ -218,12 +224,6 @@ export interface QueryBody<N extends string, P extends ParamSpecs> {
 	) => Nested<N, P, Tags, QueryProgram<P> & Bindable<P, Tags>>
 }
 
-/** A query another reads the rows of at its own parameters (`.over`): its parameters, and its head's tags. */
-export type Served<P extends ParamSpecs, Tags extends object> = QueryProgram<P> & RelExpr<Tags>
-
-/** Any served query, whatever its parameters and head. */
-export type AnyServed = Served<ParamSpecs, object>
-
 /** Each of a union's members, intersected: the parameters of every served query a reader declares as its own. */
 type Intersected<U> = (U extends unknown ? (u: U) => void : never) extends (i: infer I) => void
 	? I
@@ -236,15 +236,6 @@ export type OverParams<Ss extends ReadonlyArray<AnyServed>, Own extends ParamSpe
 	Own
 
 /**
- * Each served query's rows at the reader's parameters, as its rule's atoms read them: a source of its head, at the
- * head its reader states of it (a factory's bound, `S extends g.Served<g.ParamSpecs, SittingTags>`), never a head
- * a type parameter defers.
- */
-export type ServedRows<Ts extends ReadonlyArray<object>> = {
-	readonly [I in keyof Ts]: Source<never, ProjectedHeading<Ts[I]>, never>
-}
-
-/**
  * A reader's first rule over served queries: given the rule with its joins, its own parameters and each served query's
  * rows (bound at the reader's parameters of the same names), its projection.
  */
@@ -252,6 +243,102 @@ export interface QueryOver<N extends string, P extends ParamSpecs, Own extends P
 	readonly rule: <Tags extends object>(
 		body: (r: Rule<N, never, never> & Joins<N>, p: ParamsOf<Own>, rows: Rows) => Projected<Tags>
 	) => Rules<N, P, Tags, QueryProgram<P> & Bindable<P, Tags>>
+}
+
+/**
+ * A query bound with every one of its parameters to its reader's parameter of the same name, refused GZ0103: that is
+ * `.over`'s binding, the one way to write it; a partial or renamed binding is `.bind`'s.
+ */
+const identityRefusals = (
+	name: string,
+	specs: ParamSpecs,
+	given: object,
+	at: SourceSpan
+): ReadonlyArray<Refusal> => {
+	const names = Object.keys(specs)
+	const identity =
+		names.length > 0 &&
+		names.every((n) => {
+			const v: unknown = Reflect.get(given, n)
+			return typeof v === "object" && v !== null && Reflect.get(v, "param") === n
+		})
+	return refusedWhen(
+		identity,
+		"GZ0103",
+		at,
+		`query ${name} is bound at its reader's parameters of the same names: read it with .over([${name}], own)`
+	)
+}
+
+/** A reader's parameters over served queries, its own as its body reads them, and each served query's rows. */
+interface OverOf<P, Own extends ParamSpecs, Rows> {
+	readonly specs: P
+	readonly params: Params<P>
+	readonly own: ParamsOf<Own>
+	readonly rows: Rows
+}
+
+/**
+ * The one binding of served queries at their reader's parameters (a query's `.over`, a transition's): the reader's
+ * parameters each served query's and its own (a name two declare refused GZ0103 at `at`, naming both), and each
+ * served query bound at the reader's parameters of the same names.
+ */
+const overOf = <
+	Ss extends ReadonlyArray<AnyServed>,
+	Ts extends ReadonlyArray<object>,
+	Own extends ParamSpecs
+>(
+	served: Ss,
+	own: Own,
+	span: SourceSpan,
+	at: SourceSpan,
+	site: string
+): OverOf<OverParams<Ss, Own>, Own, ServedRows<Ts>> => {
+	const declared = [
+		...served.map((q): readonly [string, ParamSpecs] => [`query ${q.name}`, q.params]),
+		["the reader", own] as const
+	]
+	const names = declared.flatMap(([who, ps]) => Object.keys(ps).map((n) => [n, who] as const))
+	const twice = names.flatMap(([n, who], i) => {
+		const first = names.findIndex(([m]) => m === n)
+		const [, before] = names[first] ?? [n, who]
+		return first < i
+			? [
+					{
+						code: "GZ0103",
+						span: at,
+						message: `${site}'s parameter ${n} is ${before}'s and ${who}'s: name each once`
+					}
+				]
+			: []
+	})
+	const specs = recordAs<OverParams<Ss, Own>>(
+		Object.assign({}, ...served.map((q) => q.params), own)
+	)
+	const made = paramsOf(specs, span)
+	const terms: Readonly<Record<string, unknown>> = made.scope.terms
+	const unbound = served.flatMap((q) =>
+		refusedWhen(
+			!binders.has(q.decl),
+			"GZ0102",
+			at,
+			`${site} reads ${q.name} over, which is no query`
+		)
+	)
+	const rows = recordAs<ServedRows<Ts>>(
+		served.flatMap((q) => {
+			const bind = binders.get(q.decl)
+			return bind === undefined
+				? []
+				: [bind(Object.fromEntries(Object.keys(q.params).map((n) => [n, terms[n]])), at)]
+		})
+	)
+	return {
+		specs,
+		params: { ...made, refusals: [...made.refusals, ...twice, ...unbound] },
+		own: recordAs<ParamsOf<Own>>(made.scope.terms),
+		rows
+	}
 }
 
 /** A query's start past its gates: its parameters, then its rules; or its rules, with no parameters. */
@@ -355,57 +442,69 @@ const queryScanned = <N extends string>(
 				),
 				bind: (given) => {
 					const at = here()
-					const entries: ReadonlyArray<readonly [string, unknown]> = Object.entries(given)
-					const scalars = entries.flatMap(([p, v]) => (isTerm(v) ? [[p, v] as const] : []))
-					const rows = entries.flatMap(([p, v]) => (isRows(v) ? [[p, v] as const] : []))
-					// A JavaScript caller's value that is neither (a host literal, a cell): refused where it is bound.
-					const strays = entries.flatMap(([p, v]) =>
-						isTerm(v) || isRows(v)
-							? []
-							: givenTerm(v, at, `parameter ${p} of the bound query ${name}`).refusals
-					)
-					const terms = scalars.map(([, t]) => t)
-					const heading = projectionHeading(first)
+					const bound = boundAt(given, at)
 					return {
-						relations: [],
-						heading,
-						reads: allReadingAs(terms),
-						origins: [...terms.flatMap((t) => t.origins), ...rows.flatMap(([, r]) => r.origins)],
-						refusals: [
-							...strays,
-							...terms.flatMap((t) => t.refusals),
-							...Object.entries(specs).flatMap(([p, spec]) => {
-								const v: unknown = given[p]
-								return v === undefined
-									? [
-											{
-												code: "GZ0103",
-												span: at,
-												message: `the bound query ${name} lacks its parameter ${p}`
-											}
-										]
-									: isTerm(v) || isRows(v)
-										? bindRefusals(name, p, spec, v, at)
-										: []
-							}),
-							...entries.flatMap(([p]) =>
-								refusedWhen(
-									!Object.hasOwn(specs, p),
-									"GZ0103",
-									at,
-									`query ${name} takes no parameter ${p}`
-								)
-							)
-						],
-						source: (l) => ({
-							kind: "query",
-							name: l.ref(program),
-							bind: scalars.map(([p, t]) => ({ name: p, value: t.expr(l) })),
-							rows: rows.flatMap(([p, r]) => wholeRows(p, r.source(l), r.heading))
-						})
+						...bound,
+						refusals: [...bound.refusals, ...identityRefusals(name, specs, given, at)]
 					}
 				}
 			}
+			/** The query bound at `given`, as `.bind` reads it and `.over` binds it at its reader's parameters. */
+			const boundAt = (
+				given: Readonly<Record<string, unknown>>,
+				at: SourceSpan
+			): Source<never, ProjectedHeading<Tags>, never> => {
+				const entries: ReadonlyArray<readonly [string, unknown]> = Object.entries(given)
+				const scalars = entries.flatMap(([p, v]) => (isTerm(v) ? [[p, v] as const] : []))
+				const rows = entries.flatMap(([p, v]) => (isRows(v) ? [[p, v] as const] : []))
+				// A JavaScript caller's value that is neither (a host literal, a cell): refused where it is bound.
+				const strays = entries.flatMap(([p, v]) =>
+					isTerm(v) || isRows(v)
+						? []
+						: givenTerm(v, at, `parameter ${p} of the bound query ${name}`).refusals
+				)
+				const terms = scalars.map(([, t]) => t)
+				const heading = projectionHeading(first)
+				return {
+					relations: [],
+					heading,
+					reads: allReadingAs(terms),
+					origins: [...terms.flatMap((t) => t.origins), ...rows.flatMap(([, r]) => r.origins)],
+					refusals: [
+						...strays,
+						...terms.flatMap((t) => t.refusals),
+						...Object.entries(specs).flatMap(([p, spec]) => {
+							const v: unknown = given[p]
+							return v === undefined
+								? [
+										{
+											code: "GZ0103",
+											span: at,
+											message: `the bound query ${name} lacks its parameter ${p}`
+										}
+									]
+								: isTerm(v) || isRows(v)
+									? bindRefusals(name, p, spec, v, at)
+									: []
+						}),
+						...entries.flatMap(([p]) =>
+							refusedWhen(
+								!Object.hasOwn(specs, p),
+								"GZ0103",
+								at,
+								`query ${name} takes no parameter ${p}`
+							)
+						)
+					],
+					source: (l) => ({
+						kind: "query",
+						name: l.ref(program),
+						bind: scalars.map(([p, t]) => ({ name: p, value: t.expr(l) })),
+						rows: rows.flatMap(([p, r]) => wholeRows(p, r.source(l), r.heading))
+					})
+				}
+			}
+			binders.set(program.decl, boundAt)
 			return program
 		}
 	const start = <P extends ParamSpecs>(specs: P, params: Params<P>): QueryBody<N, P> => ({
@@ -425,42 +524,11 @@ const queryScanned = <N extends string>(
 		served: Ss,
 		own: Own
 	): QueryOver<N, OverParams<Ss, Own>, Own, ServedRows<Ts>> => {
-		const at = here()
-		const declared = [
-			...served.map((q): readonly [string, ParamSpecs] => [`query ${q.name}`, q.params]),
-			["the reader", own] as const
-		]
-		const names = declared.flatMap(([who, ps]) => Object.keys(ps).map((n) => [n, who] as const))
-		const twice = names.flatMap(([n, who], i) => {
-			const first = names.findIndex(([m]) => m === n)
-			const [, before] = names[first] ?? [n, who]
-			return first < i
-				? [
-						{
-							code: "GZ0103",
-							span: at,
-							message: `query ${name}'s parameter ${n} is ${before}'s and ${who}'s: name each once`
-						}
-					]
-				: []
-		})
-		const specs = recordAs<OverParams<Ss, Own>>(
-			Object.assign({}, ...served.map((q) => q.params), own)
-		)
-		const made = paramsOf(specs, span)
-		const params: Params<OverParams<Ss, Own>> = { ...made, refusals: [...made.refusals, ...twice] }
-		const terms: Readonly<Record<string, unknown>> = params.scope.terms
-		const rows = recordAs<ServedRows<Ts>>(
-			served.map((q) =>
-				Reflect.apply(Reflect.get(q, "bind"), q, [
-					Object.fromEntries(Object.keys(q.params).map((n) => [n, terms[n]]))
-				])
-			)
-		)
+		const o = overOf<Ss, Ts, Own>(served, own, span, here(), `query ${name}`)
 		return {
 			rule: (body) => {
-				const first = runRule(params.scope, (r, p) => body(r, recordAs<ParamsOf<Own>>(p), rows))
-				return rulesOf(params.scope, `query ${name}`, first, finishing(specs, params, first))
+				const first = runRule(o.params.scope, (r) => body(r, o.own, o.rows))
+				return rulesOf(o.params.scope, `query ${name}`, first, finishing(o.specs, o.params, first))
 			}
 		}
 	}
@@ -503,6 +571,8 @@ export interface BodyRead<N extends string, P> {
 	readonly rule: <Tags extends object>(
 		body: RuleBody<N, P, Tags>
 	) => Rules<N, P, Tags, BodyCardinality>
+	/** The body over served queries, bound at the snapshot's parameters of the same names. */
+	readonly over: OverRead<N, P, BodyCardinality>
 	readonly recursiveRule: <Tags extends object>(
 		arms: RecursiveArms<N, P, Tags>
 	) => Nested<N, P, Tags, BodyCardinality>
@@ -560,6 +630,7 @@ const bodyRead = <N extends string, P>(
 	const held: BodyCardinality = { bodyCardinality: cardinality, bodyScans: scans }
 	return {
 		rule: (body) => rulesOf(scope, "a snapshot's body", runRule(scope, body), () => held),
+		over: overRead<N, P, BodyCardinality>(scope, "a snapshot's body", () => held),
 		recursiveRule: (arms) => recursiveOf(scope, arms, () => () => held)
 	}
 }
@@ -1181,10 +1252,13 @@ const transitionOf = <N extends string, P extends ParamSpecs>(
  * bind sees each one the query declares and none can be dropped.
  */
 const queryRows = (q: AnyQueryProgram & Bindable<never, object>): Projected<object> => {
-	const params = paramsOf(q.params, here())
-	const source = recordAs<Source<never, Heading, never>>(
-		q.bind(recordAs<never>(params.scope.terms))
-	)
+	const at = here()
+	const params = paramsOf(q.params, at)
+	const bind = binders.get(q.decl)
+	const source =
+		bind === undefined
+			? recordAs<Source<never, Heading, never>>(q.bind(recordAs<never>(params.scope.terms)))
+			: bind(params.scope.terms, at)
 	return runRule(params.scope, (r) => {
 		const { rows: vars } = r.vars({ rows: source })
 		return r.atom(source, recordAs<never>(vars)).project(recordAs<never>(vars))
@@ -1327,6 +1401,27 @@ export interface TransitionStart<N extends string> {
 	readonly params: <const P extends ParamSpecs>(
 		params: P
 	) => { readonly changes: (body: ProgramBody<N, P>) => Transition<N, P> }
+	/**
+	 * `g.transition(L).over([sittings], { rows: g.tuplesOf(R) }).changes((u, p, [sittings]) => [...])`: a transition
+	 * over served queries, as a query's `.over`: its parameters each served query's and its own, its body its own
+	 * parameters and each served query's rows bound at its parameters of the same names.
+	 */
+	readonly over: <
+		const Ss extends readonly [AnyServed, ...Array<AnyServed>],
+		const Ts extends readonly [object, ...Array<object>],
+		const Own extends ParamSpecs
+	>(
+		served: Ss & { readonly [I in keyof Ts]: Served<ParamSpecs, Ts[I]> },
+		own: Own
+	) => {
+		readonly changes: (
+			body: (
+				u: Update<N, OverParams<Ss, Own>>,
+				p: ParamsOf<Own>,
+				rows: ServedRows<Ts>
+			) => ReadonlyArray<Change | ReadBack>
+		) => Transition<N, OverParams<Ss, Own>>
+	}
 	readonly changes: (body: ProgramBody<N, NoParams>) => Transition<N, NoParams>
 }
 
@@ -1380,8 +1475,28 @@ export const transition = <N extends string>(layer: ReadLayer<N>): TransitionSta
 			)
 		}
 	const none: NoParams = {}
+	const over: TransitionStart<N>["over"] = <
+		const Ss extends readonly [AnyServed, ...Array<AnyServed>],
+		const Ts extends readonly [object, ...Array<object>],
+		const Own extends ParamSpecs
+	>(
+		served: Ss,
+		own: Own
+	) => {
+		const o = overOf<Ss, Ts, Own>(served, own, span, here(), "the transition")
+		return {
+			changes: (
+				body: (
+					u: Update<N, OverParams<Ss, Own>>,
+					p: ParamsOf<Own>,
+					rows: ServedRows<Ts>
+				) => ReadonlyArray<Change | ReadBack>
+			) => stratum(o.specs, o.params)((u) => body(u, o.own, o.rows))
+		}
+	}
 	return {
 		params: (p) => ({ changes: stratum(p, paramsOf(p, span)) }),
+		over,
 		changes: stratum(none, noParams)
 	}
 }

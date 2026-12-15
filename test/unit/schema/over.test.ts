@@ -1,9 +1,11 @@
 /**
- * A read over served queries (`.over`) describes as the reader would write it by hand: its parameters each served
- * query's and its own, each served query an atom bound at the reader's parameters of the same names; a parameter two
- * of them declare is refused GZ0103 where `.over` was called, naming both.
+ * Served queries are read at their reader's parameters one way, `.over`: a query's, a transition's, a nested read's.
+ * A reader over served queries describes as the binding written out (its parameters each served query's and its own,
+ * each served query an atom bound at the reader's parameters of the same names); a parameter two of them declare is
+ * refused GZ0103 at `.over`, naming both; and a `.bind` of every parameter to the reader's of the same name, what
+ * `.over` states, is refused GZ0103 naming `.over`, while a partial or renamed binding stays `.bind`'s.
  *
- * Oracle: the specification, program.ts QueryGated.over's JSDoc.
+ * Oracle: the specification, program.ts QueryGated.over's and identityRefusals' JSDoc, query.ts overRead's.
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
@@ -16,7 +18,8 @@ import { Array as Arr, Effect, Order, String as Str } from "effect"
 import { repoRoot } from "#test/support/files.ts"
 
 const Sitting = g.relation("Sitting", { stage: g.int8, child: g.int8 }, (r) => [r.stage])
-const Delivery = g.schema("Delivery", [Sitting], [])
+const Mark = g.relation("Mark", { stage: g.int8 }, (r) => [r.stage])
+const Delivery = g.schema("Delivery", [Sitting, Mark], [])
 
 const sittings = g
 	.query("sittings", Delivery)
@@ -26,19 +29,92 @@ const sittings = g
 		return r.atom(Sitting, { stage, child }).select(g.eq(child, p.learner)).project({ stage })
 	})
 
-const cases = ["own parameters apart", "a parameter named twice"] as const
+const cases = [
+	"a query over, its own parameters apart",
+	"a query over, a parameter named twice",
+	"a transition over",
+	"a nested read over",
+	"a full identity bind",
+	"a renamed bind"
+] as const
 type Case = (typeof cases)[number]
 
-const readerOf = (c: Case) =>
-	g
-		.query("reader", Delivery)
-		.over([sittings], c === "own parameters apart" ? { floor: g.int8 } : { learner: g.int8 })
-		.rule((r, _p, [rows]) => {
-			const { stage } = r.vars({ s: rows }).s
-			return r.atom(rows, { stage }).project({ stage })
-		})
+/** The query reading the sitting's rows, as each case writes it. */
+const readerOf = (c: Case): unknown => {
+	switch (c) {
+		case "a query over, its own parameters apart":
+		case "a query over, a parameter named twice":
+			return g
+				.query("reader", Delivery)
+				.over(
+					[sittings],
+					c === "a query over, its own parameters apart" ? { floor: g.int8 } : { learner: g.int8 }
+				)
+				.rule((r, _p, [rows]) => {
+					const { stage } = r.vars({ s: rows }).s
+					return r.atom(rows, { stage }).project({ stage })
+				})
+		case "a transition over":
+			return g.updateProgram(
+				"reader",
+				Delivery,
+				g.call,
+				g
+					.transition(Delivery)
+					.over([sittings], {})
+					.changes((u, _p, [rows]) => [
+						u.readBack("marked", (q) =>
+							q.rule((r) => {
+								const { stage } = r.vars({ s: rows }).s
+								return r.atom(rows, { stage }).project({ stage })
+							})
+						),
+						u.insert(Mark, g.tuples(Mark, [{ stage: 1n }]))
+					]),
+				[],
+				[],
+				() => []
+			)
+		case "a nested read over":
+			return g
+				.query("reader", Delivery)
+				.params({ learner: g.int8 })
+				.rule((r) => {
+					const { stage } = r.vars({ m: Mark }).m
+					return r.atom(Mark, { stage }).project({ stage })
+				})
+				.nest(
+					{
+						sittings: (child) =>
+							child.over([sittings]).rule((r, _p, [rows]) => {
+								const { stage } = r.vars({ s: rows }).s
+								return r.atom(rows, { stage }).project({ stage })
+							})
+					},
+					g.many
+				)
+		case "a full identity bind":
+			return g
+				.query("reader", Delivery)
+				.params({ learner: g.int8 })
+				.rule((r, p) => {
+					const rows = sittings.bind({ learner: p.learner })
+					const { stage } = r.vars({ s: rows }).s
+					return r.atom(rows, { stage }).project({ stage })
+				})
+		case "a renamed bind":
+			return g
+				.query("reader", Delivery)
+				.params({ who: g.int8 })
+				.rule((r, p) => {
+					const rows = sittings.bind({ learner: p.who })
+					const { stage } = r.vars({ s: rows }).s
+					return r.atom(rows, { stage }).project({ stage })
+				})
+	}
+}
 
-/** The reader's description: its parameters' names, and its atom's source. */
+/** The reader's query in the description, when it is one. */
 const readerIn = (described: ReturnType<typeof descOf>): D.Query | undefined =>
 	described.kind === "described"
 		? Arr.flatMap(described.inputs, (i) =>
@@ -46,7 +122,19 @@ const readerIn = (described: ReturnType<typeof descOf>): D.Query | undefined =>
 			)[0]
 		: undefined
 
-export const aReadOverServedQueriesIsItsBindingWrittenOut = property.exhaust(
+const refusedWith = (described: ReturnType<typeof descOf>, text: string): boolean =>
+	described.kind === "refused" &&
+	Arr.some(described.refusals, (r) => r.code === "GZ0103" && Str.includes(text)(r.message))
+
+/** The served query bound at the reader's parameter `learner`, the atom `.over` writes. */
+const boundAtLearner: D.Source = {
+	kind: "query",
+	name: "sittings",
+	bind: [{ name: "learner", value: { kind: "param", name: "learner" } }],
+	rows: []
+}
+
+export const servedQueriesAreReadOneWay = property.exhaust(
 	finite((source) => source.draw(element(cases))),
 	{
 		needs: {},
@@ -58,54 +146,74 @@ export const aReadOverServedQueriesIsItsBindingWrittenOut = property.exhaust(
 					{ module: "over.schema.ts", export: "sittings", value: sittings },
 					{ module: "over.schema.ts", export: "reader", value: readerOf(c) }
 				])
-				if (c === "a parameter named twice") {
-					assert.ok(
-						described.kind === "refused" &&
-							Arr.some(
-								described.refusals,
-								(r) =>
-									r.code === "GZ0103" &&
-									Str.includes("parameter learner is query sittings's and the reader's")(r.message)
+				switch (c) {
+					case "a query over, a parameter named twice":
+						return assert.ok(
+							refusedWith(described, "parameter learner is query sittings's and the reader's"),
+							"a parameter two declare is refused, naming both"
+						)
+					case "a full identity bind":
+						return assert.ok(
+							refusedWith(described, "read it with .over([sittings], own)"),
+							"a bind of every parameter at the reader's of the same name is refused, naming .over"
+						)
+					case "a transition over":
+						return assert.ok(
+							described.kind === "described",
+							"the transition over a served query is described"
+						)
+					case "a renamed bind":
+						return assert.ok(described.kind === "described", "a renamed bind is described")
+					case "a nested read over": {
+						const reader = readerIn(described)
+						assert.ok(reader?.body.kind === "nest", "the reader nests a read")
+						const child = reader.body.child
+						assert.ok(child.kind === "rules", "its child is one rule")
+						return assert.deepEqual(
+							child.arms[0].atoms[0]?.source,
+							boundAtLearner,
+							"the nested read binds the served query at the query's parameter of the same name"
+						)
+					}
+					case "a query over, its own parameters apart": {
+						const reader = readerIn(described)
+						assert.ok(reader !== undefined, "the reader is described")
+						assert.deepEqual(
+							Arr.sort(
+								Arr.map(reader.params, (p) => p.name),
+								Order.String
 							),
-						"a parameter two declare is refused, naming both"
-					)
-					return
+							["floor", "learner"],
+							"its parameters are the served query's and its own"
+						)
+						const body = reader.body
+						assert.ok(body.kind === "rules", "one rule")
+						return assert.deepEqual(
+							body.arms[0].atoms[0]?.source,
+							boundAtLearner,
+							"bound at its own"
+						)
+					}
 				}
-				const reader = readerIn(described)
-				assert.ok(reader !== undefined, "the reader is described")
-				assert.deepEqual(
-					Arr.sort(
-						Arr.map(reader.params, (p) => p.name),
-						Order.String
-					),
-					["floor", "learner"],
-					"its parameters are the served query's and its own"
-				)
-				const body = reader.body
-				assert.ok(body.kind === "rules", "one rule")
-				const [arm] = body.arms
-				const [atom] = arm.atoms
-				assert.ok(atom !== undefined, "an atom")
-				assert.deepEqual(
-					atom.source,
-					{
-						kind: "query",
-						name: "sittings",
-						bind: [{ name: "learner", value: { kind: "param", name: "learner" } }],
-						rows: []
-					},
-					"the served query bound at the reader's parameter of the same name"
-				)
 			}),
-		oracle: { kind: "specification", name: "program.ts QueryGated.over's JSDoc" },
-		box: "a reader over one served query, its own parameters apart and one named as the served query's",
+		oracle: {
+			kind: "specification",
+			name: "program.ts QueryGated.over's and identityRefusals' JSDoc, query.ts overRead's"
+		},
+		box: "a query, a transition and a nested read over one served query; a parameter named twice; a full identity bind and a renamed one",
 		kept: [],
 		kills: [
 			{
 				file: "packages/schema/src/program.ts",
-				original: "\t\t\treturn first < i\n",
-				replacement: "\t\t\treturn false\n",
+				original: "\t\treturn first < i\n",
+				replacement: "\t\treturn false\n",
 				why: "A parameter two declare is merged into one, the served query's read at the reader's own."
+			},
+			{
+				file: "packages/schema/src/program.ts",
+				original: "\t\tnames.length > 0 &&\n",
+				replacement: "\t\tnames.length < 0 &&\n",
+				why: "A full identity bind is a second way to write .over."
 			}
 		]
 	}

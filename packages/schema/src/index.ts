@@ -112,7 +112,6 @@ export type {
 	AnyProgram,
 	AnyTransition,
 	AnyQueryProgram,
-	AnyServed,
 	Bindable,
 	BindArgs,
 	NoParams,
@@ -122,8 +121,6 @@ export type {
 	QueryBody,
 	QueryOver,
 	OverParams,
-	Served,
-	ServedRows,
 	SqlTool,
 	QueryProgram,
 	AnySnapshotProgram,
@@ -156,12 +153,17 @@ export {
 	relationParam
 } from "#schema/query.ts"
 export type {
+	AnyServed,
 	InductiveBody,
+	OverRead,
 	PageForm,
 	Param,
+	ReadOver,
 	RecursiveArms,
 	RuleBody,
-	RelationParam
+	RelationParam,
+	Served,
+	ServedRows
 } from "#schema/query.ts"
 export {
 	added,
