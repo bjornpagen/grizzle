@@ -1994,3 +1994,77 @@ if required "$g/lam.ddl.sql"; then
 	fi
 	echo "pg19-qti: itemAnswer runs every statement it holds, its fences naming only the relations their FROM holds"
 fi
+
+# A set-wise check into a derived parent through an aggregate arm (fixtures/pull-tally.desc, qti-pie Checks' law
+# CheckPulls.in_10: PullDone[store, source, tests] ⊆ TestTally[store, source, n], TestTally = (Pull ▷ PullTest, n = 0)
+# ∪ γ count(PullTest) by (source, store)). closePull's commit-time probe reads TestTally through its definition at the
+# call's keys alone: arm (A) seeks Pull by its key under an antijoin seeking PullTest by its (store, source) prefix; arm
+# (B) counts each of the call's keys' groups over PullTest's (store, source) prefix (the keys a set, one group each),
+# compared to `tests`. Plan contract: the probe seeks Pull by Pull__pkey and PullTest by PullTest__pkey, scans no table,
+# and its PullTest index searches are k for a call of k closings at their counts (one group counted each; the arm (A)
+# test runs only for a closing arm (B) does not hold), the same over twice the table. A closing whose count is its pull's tests (or 0 where it holds none) is
+# accepted; any other is refused 23514 in_10 with exactly its key in DETAIL. Neither closePull nor openPull locks.
+g="$here/golden/pull-tally"
+if required "$g/checks.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install pull_tally "$g/checks.ddl.sql"
+	load_pulls() { # load_pulls <first> <last> <tests each>: pulls of store st, each holding its tests; 50 tests named
+		run "$d" -c "INSERT INTO \"Checks\".\"Subject\" (\"digest\", \"registry\", \"test\") SELECT sha256(convert_to('t' || i, 'UTF8')), decode(repeat('11', 32), 'hex'), 't' || i FROM generate_series(1, 50) AS i ON CONFLICT DO NOTHING" \
+			-c "INSERT INTO \"Checks\".\"Pull\" (\"kind\", \"registry\", \"source\", \"store\") SELECT 0, decode(repeat('11', 32), 'hex'), s, 'st' FROM generate_series($1, $2) AS s" \
+			-c "INSERT INTO \"Checks\".\"PullTest\" (\"digest\", \"registry\", \"source\", \"store\", \"test\") SELECT sha256(convert_to('t' || i, 'UTF8')), decode(repeat('11', 32), 'hex'), s, 'st', 't' || i FROM generate_series($1, $2) AS s, generate_series(1, $3) AS i" \
+			-c "ANALYZE"
+	}
+	load_pulls 1 2000 50
+	load_pulls 2001 2100 0
+	close=$(grep "$(grep '^CREATE FUNCTION "__grizzle__CheckPulls".w__.*INSERT INTO "Checks"."PullDone"' "$g/checks.ddl.sql" | sed -n 's/^CREATE FUNCTION "__grizzle__CheckPulls".\(w__[a-z0-9]*\)(.*/\1/p')(" "$g/checks.statements.sql")
+	cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$close")
+	tally_call() { # tally_call <args>: closePull as the loader's principal, rolled back, each nested plan analyzed
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+			-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET auto_explain.log_analyze = on" \
+			-c "SET auto_explain.log_timing = off" -c "SET client_min_messages = log" \
+			-c 'SET ROLE "l__CheckPulls__check_loader"' -c 'SET ROLE "r__CheckPulls__check_loader_loader"' -c "SET grizzle_r.claims = '{}'" \
+			-c "$close" -c "BEGIN" -c "EXECUTE $cname($1)" -c "ROLLBACK" 2>&1
+	}
+	# the probe's plan: from its statement's text to the next statement's
+	probe_plan() { awk '/Query Text: .*WITH q__/ {on = 1; print; next} /Query Text:/ {on = 0} on' <<<"$1"; }
+	# PullTest__pkey's index searches in the probe, summed over its nodes
+	searches() { probe_plan "$1" | awk '/Index.*Scan using "PullTest__pkey"/ {s = 1; next} s && /Index Searches:/ {n += $NF; s = 0} END {print n + 0}'; }
+	keys() { # keys <first> <count> <tests>: closePull's four arrays for count closings of store st from source first
+		local refused="" source="" store="" tests="" i
+		for i in $(seq "$1" $(($1 + $2 - 1))); do refused+="0,"; source+="$i,"; store+="st,"; tests+="$3,"; done
+		echo "'{${refused%,}}', '{${source%,}}', '{${store%,}}', '{${tests%,}}'"
+	}
+	out=$(tally_call "$(keys 7 1 50)")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a closing of its count was refused:\n%s\n' "$out" >&2; exit 1; }
+	plan=$(probe_plan "$out")
+	if grep -q "Seq Scan" <<<"$plan" || ! grep -q 'Index.*Scan using "Pull__pkey" on "Pull"' <<<"$plan" || ! grep -q 'Index.*Scan using "PullTest__pkey" on "PullTest"' <<<"$plan"; then
+		printf 'pg19-qti: closePull'"'"'s probe of TestTally does not seek Pull and PullTest by their keys alone:\n%s\n' "$plan" >&2
+		exit 1
+	fi
+	out=$(tally_call "$(keys 2050 1 0)")
+	grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: a closing of a pull holding no test, at 0, was refused:\n%s\n' "$out" >&2; exit 1; }
+	out=$(tally_call "$(keys 3 1 49)" || true)
+	if ! grep -q "ERROR:  23514:" <<<"$out" || ! grep -q 'CONSTRAINT NAME:  in_10$' <<<"$out" || ! grep -qF 'DETAIL:  {"(3,st)"}' <<<"$out"; then
+		printf 'pg19-qti: a closing at 49 of a pull holding 50 tests was not refused 23514 in_10 with its key:\n%s\n' "$out" >&2; exit 1
+	fi
+	out=$(tally_call "$(keys 2051 1 1)" || true)
+	if ! grep -q "ERROR:  23514:" <<<"$out" || ! grep -qF 'DETAIL:  {"(2051,st)"}' <<<"$out"; then
+		printf 'pg19-qti: a closing at 1 of a pull holding no test was not refused 23514 in_10 with its key:\n%s\n' "$out" >&2; exit 1
+	fi
+	one=$(searches "$(tally_call "$(keys 100 1 50)")")
+	eight=$(searches "$(tally_call "$(keys 100 8 50)")")
+	load_pulls 2101 4100 50
+	doubled=$(searches "$(tally_call "$(keys 100 8 50)")")
+	if [ "$one" != 1 ] || [ "$eight" != 8 ] || [ "$doubled" != 8 ]; then
+		printf 'pg19-qti: closePull'"'"'s probe searched PullTest__pkey %s times for 1 closing and %s for 8, %s for 8 over twice the table; 1, 8 and 8 bound it\n' "$one" "$eight" "$doubled" >&2
+		exit 1
+	fi
+	# no lock: TestTally reads Pull positively and Pull only gains rows, so openPull can only add parent rows and undoes
+	# no find; PullTest, read under the antijoin and the count, has no served writer. Neither write takes an advisory
+	# lock (a PullTest writer, once one compiles, takes the check's (store, source) key lock, and this law turns red).
+	if grep '^CREATE FUNCTION "__grizzle__CheckPulls".w__' "$g/checks.ddl.sql" | grep -q pg_advisory; then
+		printf 'pg19-qti: a write of pull-tally takes an advisory lock, though no served write can remove a TestTally row\n' >&2
+		exit 1
+	fi
+	echo "pg19-qti: closePull's probe of TestTally through its aggregate arm admits its count and refuses another, seeking Pull and PullTest by their keys, k PullTest searches for k closings whatever the table holds"
+fi
