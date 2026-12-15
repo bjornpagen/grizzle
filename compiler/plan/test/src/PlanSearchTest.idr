@@ -692,7 +692,11 @@ failing "Can't find an implementation for Applies (CrossEdge"
   crossBounds = MkBounding (CrossEdge (MkSide 0 noRels) (MkSide 1 noRels)) %search
 
 innerBounds : Bounding {r = R0} 2
+<<<<<<< d3f89ad30aff38f96cc41623653597e894062233
 innerBounds = MkBounding (InnerEdge (MkSide 0 noRels) (MkSide 1 noRels) (MkPredRef 0 (Condition (MkSpell [] (\_, _ => Done (ELit (LitBool True)))))) NoEquiKeys) %search
+=======
+innerBounds = MkBounding (InnerEdge (MkSide 0 noRels) (MkSide 1 noRels) (MkPredRef 0 (MkSpell [] (\_, _ => Done (ELit (LitBool True))))) NoEquiKeys) %search
+>>>>>>> 23c689b85a99a86370b4580f64a13695fa03c203
 
 main : IO ()
 main = do

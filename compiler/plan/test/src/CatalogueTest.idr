@@ -1500,6 +1500,7 @@ nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullR
 -- of the work (Plan.Node.leastPlan): held by that law (`keyedAt`), never by one join order, the counts and then the
 -- plans' printed order breaking the tie deterministically; the outer order starts with the walk of g__0.
 currentCountsChecks : Planned -> List String
+<<<<<<< d3f89ad30aff38f96cc41623653597e894062233
 currentCountsChecks (MkPlannedReads rs names _) =
   one "currentPassCounts" ["q__15", "q__16"]
       [ "SEQ_SCAN(g__0@q__18)"
@@ -1508,12 +1509,29 @@ currentCountsChecks (MkPlannedReads rs names _) =
       , "JOIN_ORDER(g__6@q__16 (g__7@q__16 g__8@q__16) (g__9@q__16 g__10@q__16))"
       , "NO_GATHER(q__15@exists_1)", "NO_GATHER(q__16@exists_2)" ]
   ++ keyedAt "currentPassCounts" "q__18" ["q__15", "q__18"] ["g__4@q__15"]
+=======
+currentCountsChecks (MkPlannedReads rs _ _) =
+  one "currentPassCounts" ["q__15", "q__16"]
+      [ "JOIN_ORDER(g__0@q__18 (g__12@q__18 (g__11@q__18 g__13@q__18)) g__1@q__18 g__14@q__18)", "SEQ_SCAN(g__0@q__18)"
+      , "INDEX_SCAN(g__1@q__18 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__18 \"checks_core\".\"Refusal__pkey\")"
+      , "INDEX_SCAN(g__11@q__18 \"checks_core\".\"Pull__kind__store__source__idx\")"
+      , "JOIN_ORDER(g__3@q__15 (g__4@q__15 (g__2@q__15 g__5@q__15)))"
+      , "INDEX_SCAN(g__2@q__15 \"checks_core\".\"PullTest__store__test__source__idx\")"
+      , "JOIN_ORDER(g__6@q__16 (g__7@q__16 g__8@q__16) (g__9@q__16 g__10@q__16))"
+      , "NO_GATHER(q__15@exists_1)", "NO_GATHER(q__16@exists_2)" ]
+>>>>>>> 23c689b85a99a86370b4580f64a13695fa03c203
   ++ one "currentRefusedCounts" ["q__16", "q__17", "q__18"]
       [ "JOIN_ORDER(g__0@q__20 g__1@q__20 (g__14@q__20 g__15@q__20))", "SEQ_SCAN(g__0@q__20)"
       , "INDEX_SCAN(g__1@q__20 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
       , "INDEX_SCAN(g__15@q__20 \"checks_core\".\"Refusal__pkey\")"
+<<<<<<< d3f89ad30aff38f96cc41623653597e894062233
       , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
   ++ keyedAt "currentRefusedCounts" "q__20" ["q__16", "q__18"] ["g__4@q__16", "g__12@q__18"]
+=======
+      , "JOIN_ORDER(g__3@q__16 (g__4@q__16 (g__2@q__16 g__5@q__16)))"
+      , "JOIN_ORDER(g__12@q__18 (g__11@q__18 g__13@q__18))"
+      , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
+>>>>>>> 23c689b85a99a86370b4580f64a13695fa03c203
   where
     -- the law at `regions`: every alias there but the walk g__0 (occurrence n is alias g__n) is reached by a seek bound
     -- by a prefix of its index (a key, prefix, range or filtered seek), never a walk of the index or a whole read, and is
