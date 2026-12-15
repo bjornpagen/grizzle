@@ -274,8 +274,126 @@ derivedChecks = do
              _ => False)
   dk6 <- check "a key declared over a rule under an antijoin its body does not prove is probed at commit"
           (declaredKeyProbes pg [otherBase, derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty (antiOver other) []))] (MkNonEmpty y []) == Found 1)
-  pure (all id (the (List Bool) [d1, d2, k1, k2, k3, k4, k5, k6, k7, k8, g1, g2, s1, s2, s3, s4, s5, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, t1, t2, t3, t4, t5, t6, t7, dk1, dk2, dk3, dk4, dk5, dk6]))
+  inf1 <- check "an inclusion from a derived relation's inferred refinement attribute (cast) onto a matching refinement target is admitted (BLK-14)"
+          (case (checkSchema pg) (inputOf $ inferredSchema [stageKeyRef] [rawIntRel, targetStageRel, derivedStageRel] [inclDerived derivedStageName targetStageName (MkNonEmpty stageAttr [])]) of
+             Done _ => True
+             _ => False)
+  inf2 <- check "control: an inclusion from an inferred refinement attribute onto a distinct checked refinement is still refused GZ0402"
+          (refusedTypes pg (inferredSchema [stageKeyRef, otherKeyRef] [rawIntRel, targetOtherRel, derivedStageRel] [inclDerived derivedStageName targetOtherName (MkNonEmpty stageAttr [])]))
+  inf3 <- check "a derived-over-derived inferred refinement chain satisfies both inclusion and declared-key checks"
+          (case (checkSchema pg) (inputOf $ inferredSchema [stageKeyRef] [rawIntRel, targetStageRel, derivedStageRel, derivedStage2Rel]
+                   [ inclDerived derivedStage2Name targetStageName (MkNonEmpty stageAttr [])
+                   , MkConstraint (MkName "DerivedStage2Key" Refl) Hidden (RuleKey (MkSide derivedStage2Name (MkNonEmpty (TermAttribute stageAttr) []) [])) ]) of
+             Done _ => True
+             _ => False)
+  inf4 <- check "control: an inferred unbounded text expression into a byte-bounded text target is still refused GZ0402"
+          (refusedTypes pg (inferredSchema [] [rawTextRel, boundedTargetRel, derivedLowerRel] [inclDerived derivedLowerName boundedTargetName (MkNonEmpty labelAttr [])]))
+  inf5 <- check "an inclusion from derived inferred cast and conditional refinement attributes (SittingLimit shape) is admitted"
+          (case (checkSchema pg) (inputOf $ inferredSchema [stageKeyRef, microsRef] [rawLimitRel, targetLimitRel, derivedLimitRel]
+                   [inclDerived derivedLimitName targetLimitName (MkNonEmpty stageAttr [microsAttr])]) of
+             Done _ => True
+             _ => False)
+  pure (all id (the (List Bool) [d1, d2, k1, k2, k3, k4, k5, k6, k7, k8, g1, g2, s1, s2, s3, s4, s5, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, t1, t2, t3, t4, t5, t6, t7, dk1, dk2, dk3, dk4, dk5, dk6, inf1, inf2, inf3, inf4, inf5]))
   where
+    stageKeyName, otherKeyName, microsName, rawIntName, targetStageName, targetOtherName, derivedStageName, derivedStage2Name : Name
+    stageKeyName = MkName "StageKey" Refl
+    otherKeyName = MkName "OtherKey" Refl
+    microsName = MkName "Micros" Refl
+    rawIntName = MkName "RawInt" Refl
+    targetStageName = MkName "TargetStage" Refl
+    targetOtherName = MkName "TargetOther" Refl
+    derivedStageName = MkName "DerivedStage" Refl
+    derivedStage2Name = MkName "DerivedStage2" Refl
+
+    rawTextName, boundedTargetName, derivedLowerName, rawLimitName, targetLimitName, derivedLimitName : Name
+    rawTextName = MkName "RawText" Refl
+    boundedTargetName = MkName "BoundedTarget" Refl
+    derivedLowerName = MkName "DerivedLower" Refl
+    rawLimitName = MkName "RawLimit" Refl
+    targetLimitName = MkName "TargetLimit" Refl
+    derivedLimitName = MkName "DerivedLimit" Refl
+
+    nAttr, stageAttr, labelAttr, microsAttr, flagAttr, altAttr : Name
+    nAttr = MkName "n" Refl
+    stageAttr = MkName "stage" Refl
+    labelAttr = MkName "label" Refl
+    microsAttr = MkName "micros" Refl
+    flagAttr = MkName "flag" Refl
+    altAttr = MkName "alt" Refl
+
+    int8T, stageKeyT, otherKeyT, microsT, unboundedTextT, boundedTextT : TypeDesc
+    int8T = TypeScalar ScalarInt8
+    stageKeyT = TypeRefinement stageKeyName
+    otherKeyT = TypeRefinement otherKeyName
+    microsT = TypeRefinement microsName
+    unboundedTextT = TypeText [] BytesUnbounded
+    boundedTextT = TypeText [] (BytesAtMost (MkSafeInt 32 Refl))
+
+    nonNegCheck : CheckDesc
+    nonNegCheck = case checkBool (isIntegerText "0") of
+      IsTrue p => CheckPredicate (ExprCompare CompareGe ExprValue (ExprLiteral (ValueInteger (MkIntegerText "0" p))))
+      IsFalse _ => CheckNone
+
+    stageKeyRef, otherKeyRef, microsRef : RefinementDesc
+    stageKeyRef = MkRefinement stageKeyName int8T nonNegCheck
+    otherKeyRef = MkRefinement otherKeyName int8T nonNegCheck
+    microsRef = MkRefinement microsName int8T nonNegCheck
+
+    rawIntRel, targetStageRel, targetOtherRel, derivedStageRel, derivedStage2Rel : RelationDesc
+    rawIntRel = MkRelation rawIntName (DefinitionBase (MkNonEmpty nAttr []) (WriteInsertOnly ClockOwnRows)
+                  (MkNonEmpty (MkBaseAttribute nAttr int8T WritingCaller) []))
+    targetStageRel = MkRelation targetStageName (DefinitionBase (MkNonEmpty stageAttr []) (WriteInsertOnly ClockOwnRows)
+                       (MkNonEmpty (MkBaseAttribute stageAttr stageKeyT WritingCaller) []))
+    targetOtherRel = MkRelation targetOtherName (DefinitionBase (MkNonEmpty stageAttr []) (WriteInsertOnly ClockOwnRows)
+                       (MkNonEmpty (MkBaseAttribute stageAttr otherKeyT WritingCaller) []))
+    derivedStageRel = MkRelation derivedStageName (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty stageAttr []))
+                        (MkNonEmpty (MkAttribute stageAttr TypeInferred) [])
+                        (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelation rawIntName) []] []
+                          (MkNonEmpty (MkProjected stageAttr (HeadTerm (ExprCast stageKeyT (ExprAttribute (safeNat 0) nAttr)))) [])) [])) [])
+    derivedStage2Rel = MkRelation derivedStage2Name (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty stageAttr []))
+                         (MkNonEmpty (MkAttribute stageAttr TypeInferred) [])
+                         (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelation derivedStageName) []] []
+                           (MkNonEmpty (MkProjected stageAttr (HeadTerm (ExprAttribute (safeNat 0) stageAttr))) [])) [])) [])
+
+    rawTextRel, boundedTargetRel, derivedLowerRel : RelationDesc
+    rawTextRel = MkRelation rawTextName (DefinitionBase (MkNonEmpty nAttr []) (WriteInsertOnly ClockOwnRows)
+                   (MkNonEmpty (MkBaseAttribute nAttr int8T WritingCaller) [MkBaseAttribute labelAttr unboundedTextT WritingCaller]))
+    boundedTargetRel = MkRelation boundedTargetName (DefinitionBase (MkNonEmpty labelAttr []) (WriteInsertOnly ClockOwnRows)
+                         (MkNonEmpty (MkBaseAttribute labelAttr boundedTextT WritingCaller) []))
+    derivedLowerRel = MkRelation derivedLowerName (DefinitionDerived DerivedKeyInferred
+                        (MkNonEmpty (MkAttribute labelAttr TypeInferred) [])
+                        (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelation rawTextName) []] []
+                          (MkNonEmpty (MkProjected labelAttr (HeadTerm (ExprCompute FnLower [ExprAttribute (safeNat 0) labelAttr]))) [])) [])) [])
+
+    rawLimitRel, targetLimitRel, derivedLimitRel : RelationDesc
+    rawLimitRel = MkRelation rawLimitName (DefinitionBase (MkNonEmpty nAttr []) (WriteInsertOnly ClockOwnRows)
+                    (MkNonEmpty (MkBaseAttribute nAttr int8T WritingCaller)
+                      [ MkBaseAttribute flagAttr boolT WritingCaller
+                      , MkBaseAttribute microsAttr int8T WritingCaller
+                      , MkBaseAttribute altAttr int8T WritingCaller ]))
+    targetLimitRel = MkRelation targetLimitName (DefinitionBase (MkNonEmpty stageAttr [microsAttr]) (WriteInsertOnly ClockOwnRows)
+                       (MkNonEmpty (MkBaseAttribute stageAttr stageKeyT WritingCaller)
+                         [MkBaseAttribute microsAttr microsT WritingCaller]))
+    derivedLimitRel = MkRelation derivedLimitName (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty stageAttr [microsAttr]))
+                        (MkNonEmpty (MkAttribute stageAttr TypeInferred) [MkAttribute microsAttr TypeInferred])
+                        (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelation rawLimitName) []] []
+                          (MkNonEmpty (MkProjected stageAttr (HeadTerm (ExprCast stageKeyT (ExprAttribute (safeNat 0) nAttr))))
+                            [MkProjected microsAttr (HeadTerm (ExprCond (ExprAttribute (safeNat 0) flagAttr)
+                              (ExprCast microsT (ExprAttribute (safeNat 0) microsAttr))
+                              (ExprCast microsT (ExprAttribute (safeNat 0) altAttr))))])) [])) [])
+
+    inferredSchema : List RefinementDesc -> List RelationDesc -> List ConstraintDesc -> SemanticDesc
+    inferredSchema rfs rs cs = oneLayer (MkSchema layer noNames rfs [] [] rs cs [] [] [] [] [] [] [] [] [] [] [] [] [] [])
+
+    inclDerived : Name -> Name -> NonEmpty Name -> ConstraintDesc
+    inclDerived f t as = MkConstraint (MkName "DerivedIncl" Refl) Hidden
+      (RuleInclusion (MkSide f (neMap TermAttribute as) []) (MkSide t (neMap TermAttribute as) []))
+
+    refusedTypes : (0 pg : Pg19Assumed) -> SemanticDesc -> Bool
+    refusedTypes pg d = case (checkSchema pg) (inputOf d) of
+      Refused qs => any (\q => case q.kind of { InclusionDependencyTypes _ _ _ => True; _ => False }) (neToList qs)
+      _ => False
+
     cycles : (0 pg : Pg19Assumed) -> List RelationDesc -> Nat
     cycles pg rs = length (filter cycle ((kinds pg) rs))
 

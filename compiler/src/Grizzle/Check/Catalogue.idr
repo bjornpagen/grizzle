@@ -2009,11 +2009,94 @@ nameRefusals : (0 ax : Holds AxNameDataLen) -> Lookup RootName -> List (Nat, Sch
 nameRefusals ax root layers =
   (case root of
      Found r => derivedAt ax [AtKey "root"] r.identNameText [InternalsSchema r, MaintainerRole r, PolicyReaderRole r, InternalsRole r,
-                                                      ReaderOwnerRole r, ReaderSchema r, PublisherRole r, ImportRole r,
+                                                      HubRole r, ReaderOwnerRole r, ReaderSchema r, PublisherRole r, ImportRole r,
                                                       PublishedSchema r, ImportsSchema r]
      Missing => [])
   ++ concatMap (\(i, s) => layerNames root i s) layers
   where
+    allRefinements : List RefinementDesc
+    allRefinements = concatMap (\(_, sh) => sh.refinements) layers
+
+    allRelations : List RelationDesc
+    allRelations = concatMap (\(_, sh) => sh.relations) layers
+
+    hasWatches : Bool
+    hasWatches = any (\(_, sh) => not (isNil sh.watches)) layers
+
+    psqlPrincipals : List String
+    psqlPrincipals = concatMap (\(_, sh) => concatMap (\pl => map (.text) (neToList pl.principals)) sh.psqlLogins) layers
+
+    isStamp : BaseAttributeDesc -> Bool
+    isStamp a = case a.writing of
+      WritingStamp => True
+      _ => False
+
+    stampedGroups : List String
+    stampedGroups = concatMap (\r => case r.definition of
+      DefinitionBase _ wm attrs =>
+        if any isStamp (neToList attrs)
+          then case wm of
+            WriteMutable g => [g.text]
+            WriteInsertOnly (ClockUnderGroup g) => [g.text]
+            WriteInsertOnly ClockOwnRows => []
+          else []
+      _ => []) allRelations
+
+    -- Column CHECK tags emitted by Ddl.Objects / Ddl.ConstraintName for a column's declared type (bounded depth over
+    -- refinements). Every non-empty pattern list emits "pattern" (7 chars), which dominates "nfc" (3 chars), so "nfc"
+    -- is checked directly only when no pattern is declared.
+    typeCheckTags : Nat -> TypeDesc -> List String
+    typeCheckTags _ (TypeText pats bytes) =
+      (case bytes of { BytesUnbounded => []; _ => ["bytes"] })
+      ++ (if isNil pats then ["nfc"]
+            else map (\j => case j of { Z => "pattern"; S k => "pattern" ++ show (S (S k)) }) (map fst (indexed pats)))
+    typeCheckTags _ (TypeBytea bytes ContentOpaque) = case bytes of { BytesUnbounded => []; _ => ["bytes"] }
+    typeCheckTags _ (TypeBytea _ ContentUtf8) = ["utf8"]
+    typeCheckTags _ (TypeScalar ScalarNatural) = ["natural"]
+    typeCheckTags _ (TypeScalar ScalarSha256) = ["sha256"]
+    typeCheckTags _ (TypeNumeric PrecisionIntegral) = ["integral"]
+    typeCheckTags _ (TypeRange ep) =
+      "bounded" :: (case ep of
+        TypeRefinement rn => case findFirst (\rf => rf.name.text == rn.text) allRefinements of
+          Found rf => case rf.check of { CheckPredicate _ => ["predicate"]; CheckNone => [] }
+          Missing => []
+        _ => [])
+    typeCheckTags _ (TypeEnum _ (SubsetSome _)) = ["only"]
+    typeCheckTags (S k) (TypeRefinement rn) = case findFirst (\rf => rf.name.text == rn.text) allRefinements of
+      Found rf => typeCheckTags k rf.base ++ (case rf.check of { CheckPredicate _ => ["predicate"]; CheckNone => [] })
+      Missing => []
+    typeCheckTags _ _ = []
+
+    columnChecksOf : IdentName -> IdentName -> BaseAttributeDesc -> List Obj
+    columnChecksOf tu au a =
+      let writeTags = case a.writing of { WritingComputed _ => ["derived"]; _ => [] }
+          tags = typeCheckTags 2 a.type ++ writeTags in
+      concatMap (\tag => case asUser tag of { Found g => [TableConstraint tu (ColumnCheck au g)]; Missing => [] }) tags
+
+    termUser : TermDesc -> Lookup IdentName
+    termUser (TermAttribute n) = asUser n.text
+    termUser (TermOverlap n) = asUser n.text
+    termUser (TermPred n) = asUser n.text
+
+    allUser : List TermDesc -> Lookup (List IdentName)
+    allUser [] = Found []
+    allUser (x :: xs) = case (termUser x, allUser xs) of
+      (Found u, Found us) => Found (u :: us)
+      _ => Missing
+
+    isOverlapSide : SideDesc -> Bool
+    isOverlapSide side = any (\t => case t of { TermOverlap _ => True; _ => False }) (neToList side.terms)
+
+    plainTermNames : List TermDesc -> Lookup (List String)
+    plainTermNames [] = Found []
+    plainTermNames (TermAttribute n :: rest) = mapLookup (n.text ::) (plainTermNames rest)
+    plainTermNames _ = Missing
+
+    needsReferencedUnique : Name -> SideDesc -> Bool
+    needsReferencedUnique relName side = case (findFirst (\r => r.name.text == relName.text) allRelations, plainTermNames (neToList side.terms)) of
+      (Found r, Found ts) => map (.text) (neToList (definedKey r)) /= ts
+      _ => False
+
     attributeNames : JsonPath -> Lookup IdentName -> List (Nat, Name) -> List Refusal
     attributeNames at t as = concatMap (\(j, a) =>
       let p = at ++ [AtIndex j] in
@@ -2022,9 +2105,33 @@ nameRefusals ax root layers =
             (Found tu, Found au) => derivedAt ax p a.text [TableConstraint tu (NotNullOf au)]
             _ => [])) as
 
+    baseAttributeNames : JsonPath -> Lookup IdentName -> Lookup IdentName -> NonEmpty Name -> WriteModeDesc -> List (Nat, BaseAttributeDesc) -> List Refusal
+    baseAttributeNames at l t key wm as = concatMap (\(j, a) =>
+      let p = at ++ [AtIndex j] in
+      userNameAt p a.name
+      ++ (case (t, asUser a.name.text) of
+            (Found tu, Found au) =>
+              let nn = [TableConstraint tu (NotNullOf au)]
+                  cks = columnChecksOf tu au a
+                  ch = case (hasWatches, l) of
+                    (True, Found lu) => [ChangeNotNull lu tu (ChangeRouteColumn au)]
+                    _ => []
+                  clk = case (wm, a.writing, l) of
+                    (WriteInsertOnly ClockOwnRows, WritingStamp, Found lu) =>
+                      let ck = ColumnClockKey lu tu au
+                          keyNns = concatMap (\kn => case asUser kn.text of { Found ku => [ClockHeadNotNull ck (HeadKeyColumn ku)]; Missing => [] }) (neToList key) in
+                      [ClockHead ck, ClockStamp ck, ClockHeadKey ck] ++ keyNns
+                    _ => [] in
+              derivedAt ax p a.name.text (nn ++ cks ++ ch ++ clk)
+            _ => [])) as
+
+    policyObjs : IdentName -> List String -> List Obj
+    policyObjs pu = concatMap (\op => case asUser op of { Found ou => [TableConstraint pu (PolicyOf pu ou)]; Missing => [] })
+
     layerNames : Lookup IdentName -> Nat -> SchemaDesc -> List Refusal
     layerNames root i s =
       let lp = layerPath i
+          lu = asUser s.name.text
           at : String -> Nat -> JsonPath
           at member j = lp ++ [AtKey member, AtIndex j]
           held : String -> List (Nat, Name) -> List Refusal
@@ -2043,11 +2150,14 @@ nameRefusals ax root layers =
          ++ concatMap (\(j, r) =>
               let p = at "relations" j
                   t = asUser r.name.text
+                  watchObjs = case (hasWatches, lu, t, r.definition) of
+                    (True, Found l, Found tu, DefinitionBase _ _ _) => [ChangeTable l tu, ChangeTableKey l tu]
+                    _ => []
               in userNameAt p r.name
-                 ++ (case t of { Found tu => derivedAt ax p r.name.text [Derived PrimaryKeyName (OnUser tu [])]; Missing => [] })
+                 ++ (case t of { Found tu => derivedAt ax p r.name.text (Derived PrimaryKeyName (OnUser tu []) :: watchObjs); Missing => [] })
                  ++ (case r.definition of
-                       DefinitionBase _ _ attrs =>
-                         attributeNames (p ++ [AtKey "definition", AtKey "attributes"]) t (indexed (map (\a => a.name) (neToList attrs)))
+                       DefinitionBase key wm attrs =>
+                         baseAttributeNames (p ++ [AtKey "definition", AtKey "attributes"]) lu t key wm (indexed (neToList attrs))
                        DefinitionDerived _ hd _ _ =>
                          attributeNames (p ++ [AtKey "definition", AtKey "heading"]) t (indexed (map (\a => a.name) (neToList hd)))
                        DefinitionImported _ src hd =>
@@ -2062,12 +2172,43 @@ nameRefusals ax root layers =
               in userNameAt p c.name
                  ++ (case (c.rule, k) of
                        (RuleKey side, Found ku) => case asUser side.relation.text of
+                         Found tu =>
+                           if isOverlapSide side
+                             then case allUser (neToList side.terms) of
+                               Found cols => derivedAt ax p c.name.text [Derived ExclusionName (OnUser tu cols)]
+                               Missing => []
+                             else derivedAt ax p c.name.text [Derived UniqueName (OnUser tu [ku])]
+                         Missing => []
+                       (RuleHierarchy member _ _ _, Found ku) => case asUser member.relation.text of
                          Found tu => derivedAt ax p c.name.text [Derived UniqueName (OnUser tu [ku])]
                          Missing => []
+                       (RuleInclusion _ to, Found ku) =>
+                         if not (needsReferencedUnique to.relation to) then []
+                         else case asUser to.relation.text of
+                           Found tu => derivedAt ax p c.name.text [Derived UniqueName (OnUser tu [ku])]
+                           Missing => []
                        _ => []))
               (indexed s.constraints)
-         ++ concatMap (\(j, g) => userNameAt (at "lockGroups" j) g.name
-              ++ concatMap (\(k, a) => userNameAt (at "lockGroups" j ++ [AtKey "key", AtIndex k]) a.name) (neIndexed g.key))
+         ++ concatMap (\(j, g) =>
+              let gp = at "lockGroups" j
+                  gu = asUser g.name.text
+                  isWriteOnce = case g.firstInsert of { FirstInsertWriteOnce => True; FirstInsertAny => False }
+                  isClocked = elem g.name.text stampedGroups
+                  groupObjs = case (lu, gu) of
+                    (Found l, Found u) =>
+                      (if isWriteOnce then [Founding l u, FoundingKey l u] else [])
+                      ++ (if isClocked then let ck = GroupClockKey l u in [ClockHead ck, ClockStamp ck, ClockHeadKey ck] else [])
+                    _ => []
+              in userNameAt gp g.name
+                 ++ derivedAt ax gp g.name.text groupObjs
+                 ++ concatMap (\(k, a) =>
+                      let kp = gp ++ [AtKey "key", AtIndex k]
+                          keyObjs = case (lu, gu, asUser a.name.text) of
+                            (Found l, Found u, Found au) =>
+                              (if isWriteOnce then [FoundingNotNull l u (FoundingKeyColumn au)] else [])
+                              ++ (if isClocked then [ClockHeadNotNull (GroupClockKey l u) (HeadKeyColumn au)] else [])
+                            _ => []
+                      in userNameAt kp a.name ++ derivedAt ax kp a.name.text keyObjs) (neIndexed g.key))
               (indexed s.lockGroups)
          ++ held "functions" (map (\(j, x) => (j, x.name)) (indexed s.functions))
          ++ concatMap (\(j, c) => userNameAt (at "claims" j) c.name
@@ -2080,9 +2221,24 @@ nameRefusals ax root layers =
               (indexed s.claims)
          ++ concatMap (\(j, x) => let p = at "principals" j in
               userNameAt p x.name
-              ++ (case (root, asUser x.name.text) of
-                    (Found r, Found u) => derivedAt ax p x.name.text [ReadRole r u, WriterRole r u]
-                    _ => []))
+              ++ (case asUser x.name.text of
+                    Found u =>
+                      let roleObjs = case root of
+                            Found r => [ReadRole r u, WriterRole r u]
+                            Missing => []
+                          readOps = if orB (not (isNil x.reads)) (orB (not (isNil x.releases)) (not (isNil x.opens))) then ["select"] else []
+                          writeOps = if orB (not (isNil x.updates)) (not (isNil x.requests))
+                                       then ["writer_select", "insert", "update", "delete", "append_select", "append"] else []
+                          polObjs = policyObjs u (readOps ++ writeOps)
+                          readerObjs = if elem x.name.text psqlPrincipals
+                            then concatMap (\rn => if any (\rel => rel.name.text == rn.text) allRelations
+                                                     then case asUser rn.text of
+                                                       Found ru => [ReaderEntry u ru, TableConstraint ru (PolicyOf u ru)]
+                                                       Missing => []
+                                                     else []) (x.reads ++ map (.relation) x.releases)
+                            else [] in
+                      derivedAt ax p x.name.text (roleObjs ++ polObjs ++ readerObjs)
+                    Missing => []))
               (indexed s.principals)
          ++ concatMap (\(j, x) => let p = at "loginRoles" j in
               userNameAt p x.name
@@ -2092,9 +2248,11 @@ nameRefusals ax root layers =
               (indexed s.loginRoles)
          ++ concatMap (\(j, x) => let p = at "psqlLogins" j in
               userNameAt p x.name
-              ++ (case (root, asUser x.name.text) of
-                    (Found r, Found u) => derivedAt ax p x.name.text [PsqlLoginRole r u]
-                    _ => []))
+              ++ (case asUser x.name.text of
+                    Found u =>
+                      let roleObjs = case root of { Found r => [PsqlLoginRole r u]; Missing => [] } in
+                      derivedAt ax p x.name.text (SqlToolFn u :: roleObjs)
+                    Missing => []))
               (indexed s.psqlLogins)
          ++ concatMap (\(j, x) => let p = at "publications" j in
               userNameAt p x.name
@@ -3287,6 +3445,91 @@ mutual
             AggDefined r _ => Done r
             AggUndefined => Refused (MkNonEmpty (refuseAt aenv.at (ComputeAtTypes (wireWord aggregateWords fn) [spellIn cx.resolver.spell t])) [])))
   inferredHead _ _ _ p _ _ _ = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "body"]) (NotImplemented InferredHeadOverBody)) [])
+
+-- The description type of an inferred scalar type, for resolving `TypeInferred` attributes of derived headings before
+-- constraint, key-size, erasure and publication checks read them. Non-inferred attributes keep their stated TypeDesc
+-- verbatim (preserving text bounds, patterns, bytea content and enumeration subsets that ScalarTy erases).
+scalarToTypeDesc : RosterSpell r -> ScalarTy r -> Lookup TypeDesc
+scalarToTypeDesc _ TyBool = Found (TypeScalar ScalarBool)
+scalarToTypeDesc _ TyInt2 = Found (TypeScalar ScalarInt2)
+scalarToTypeDesc _ TyInt4 = Found (TypeScalar ScalarInt4)
+scalarToTypeDesc _ TyInt8 = Found (TypeScalar ScalarInt8)
+scalarToTypeDesc _ TyNatural = Found (TypeScalar ScalarNatural)
+scalarToTypeDesc _ TyFloat4 = Found (TypeScalar ScalarFloat4)
+scalarToTypeDesc _ TyFloat8 = Found (TypeScalar ScalarFloat8)
+scalarToTypeDesc _ TyMoney = Found (TypeScalar ScalarMoney)
+scalarToTypeDesc _ TyDate = Found (TypeScalar ScalarDate)
+scalarToTypeDesc _ TyTimestamp = Found (TypeScalar ScalarTimestamp)
+scalarToTypeDesc _ TyUuid = Found (TypeScalar ScalarUuid)
+scalarToTypeDesc _ TyBytea = Found (TypeBytea BytesUnbounded ContentOpaque)
+scalarToTypeDesc _ TySha256 = Found (TypeScalar ScalarSha256)
+scalarToTypeDesc _ TyInet = Found (TypeScalar ScalarInet)
+scalarToTypeDesc _ TyCidr = Found (TypeScalar ScalarCidr)
+scalarToTypeDesc _ (TyNumeric NumericAny) = Found (TypeNumeric PrecisionAny)
+scalarToTypeDesc _ (TyNumeric NumericIntegral) = Found (TypeNumeric PrecisionIntegral)
+scalarToTypeDesc _ (TyNumeric (NumericFixed p s _)) = case (mkSafeInt (cast p), mkSafeInt (cast s)) of
+  (IsSafeInt sp, IsSafeInt ss) => Found (TypeNumeric (PrecisionFixed sp ss))
+  _ => Missing
+scalarToTypeDesc _ TyText = Found (TypeText [] BytesUnbounded)
+scalarToTypeDesc _ (TyRange (RangeBuiltin RangeInt4)) = Found (TypeRange (TypeScalar ScalarInt4))
+scalarToTypeDesc _ (TyRange (RangeBuiltin RangeInt8)) = Found (TypeRange (TypeScalar ScalarInt8))
+scalarToTypeDesc _ (TyRange (RangeBuiltin RangeNumeric)) = Found (TypeRange (TypeNumeric PrecisionAny))
+scalarToTypeDesc _ (TyRange (RangeBuiltin RangeDate)) = Found (TypeRange (TypeScalar ScalarDate))
+scalarToTypeDesc _ (TyRange (RangeBuiltin RangeTimestamp)) = Found (TypeRange (TypeScalar ScalarTimestamp))
+scalarToTypeDesc sp (TyRange (RangeRefined d _ _)) = case mkName (sp.slotName d).name.userNameText of
+  IsName n => Found (TypeRange (TypeRefinement n))
+  EmptyName => Missing
+scalarToTypeDesc _ (TyVector d _) = case mkSafeInt (cast d) of
+  IsSafeInt sd => Found (TypeVector sd)
+  OutOfRange => Missing
+scalarToTypeDesc _ (TySearch c) = Found (TypeSearch c)
+scalarToTypeDesc sp (TyRefinement d) = case mkName (sp.slotName d).name.userNameText of
+  IsName n => Found (TypeRefinement n)
+  EmptyName => Missing
+scalarToTypeDesc sp (TySum d) = case mkName (sp.slotName d).name.userNameText of
+  IsName n => Found (TypeSum n)
+  EmptyName => Missing
+scalarToTypeDesc sp (TyEnum d) = case mkName (sp.slotName d).name.userNameText of
+  IsName n => Found (TypeEnum n SubsetEvery)
+  EmptyName => Missing
+scalarToTypeDesc sp (TySet d) = case mkName (sp.slotName d).name.userNameText of
+  IsName n => Found (TypeSet n)
+  EmptyName => Missing
+scalarToTypeDesc _ (TyPattern (MkMatchMode c d)) =
+  Found (TypePattern ((if c then [MatchCaseless] else []) ++ (if d then [MatchDotAll] else [])))
+
+-- Resolve `TypeInferred` attributes of a derived relation's heading via `inferredHead`, keeping every non-inferred
+-- attribute verbatim. If inference fails (refused body or cycle), leave `TypeInferred` untouched so `checkRelation`
+-- reports the refusal at its exact term node.
+resolveDerivedRelation : (h : EnvBase) -> Ctx h -> Layered RelationDesc -> Layered RelationDesc
+resolveDerivedRelation h cx r = case r.lDesc.definition of
+  DefinitionDerived key hd body gs =>
+    if any (\a => isInferred a.type) (neToList hd)
+      then case inferredHead cx (h.roster.counts.nRelations + h.roster.counts.nQueries) (lQual r) (r.lPath ++ [AtKey "definition"]) emptyMap [] body of
+        Done inferred =>
+          let pairs = map (\(m, x) => (m.text, x)) inferred
+              resolvedHd = neMap (\a => case a.type of
+                TypeInferred => case lookupAssoc a.name.text pairs of
+                  Found x => case scalarToTypeDesc cx.typeNames.spell x of
+                    Found td => { type := td } a
+                    Missing => a
+                  Missing => a
+                _ => a) hd in
+          { lDesc := { definition := DefinitionDerived key resolvedHd body gs } r.lDesc } r
+        Refused _ => r
+        Internal _ => r
+      else r
+  _ => r
+
+-- Apply resolved derived headings to each schema layer so `checkConstraints`, `publicationRefusals` and `publicationOf`
+-- read resolved types rather than raw `TypeInferred`.
+resolveDerivedLayers : List (Layered RelationDesc) -> List (Nat, SchemaDesc) -> List (Nat, SchemaDesc)
+resolveDerivedLayers resolvedRels = map (\(i, s) => (i, { relations := map (resolveIn s.name.text) s.relations } s))
+  where
+    resolveIn : String -> RelationDesc -> RelationDesc
+    resolveIn layerName rel = case findFirst (\lr => lr.lLayer.schemaText == layerName && lr.lDesc.name.text == rel.name.text) resolvedRels of
+      Found lr => lr.lDesc
+      Missing => rel
 
 checkRelation : (h : EnvBase) -> Ctx h -> Layered RelationDesc -> Outcome (RelDraft h)
 checkRelation h cx (MkLayered layer p r lname) =
@@ -4795,27 +5038,34 @@ checkSchema pg input =
          MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts (map DPair.fst parts) arms ranges eqs ords) names bound (labelsOf parts) sigs fv cv sumv) (map (.facts) rv) checks sf
          sc = typeNamesFor h.roster h.names ds refs (map (.lDesc) lSums) lEnums pg
          groups = map (lockGroupOf sc) lGroups
-         constraints = checkConstraints (keyLimits pg) (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons)) (declaredNameIn ds) layers (MkKeyTypes refs (map (.lDesc) lSums)) lCons
-         cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons))
-                   (\n => findFirst (\l => l.lDesc.name.text == n.text) lRels)
-                   (\n => findFirst (\l => l.lDesc.name.text == n.text) lQueries) ds
+         -- Resolve `TypeInferred` attributes on derived headings before constraints, erasure and publications read them.
+         cx0 = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons))
+                     (\n => findFirst (\l => l.lDesc.name.text == n.text) lRels)
+                     (\n => findFirst (\l => l.lDesc.name.text == n.text) lQueries) ds
+         resolvedRels = map (resolveDerivedRelation h cx0) lRels
+         resolvedLayers = resolveDerivedLayers resolvedRels layers
+         sourceKeys = sourceKeysOf (map (.lDesc) resolvedRels) (map (.lDesc) lCons)
+         cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns resolvedRels) lCons sourceKeys
+                    (\n => findFirst (\l => l.lDesc.name.text == n.text) resolvedRels)
+                    (\n => findFirst (\l => l.lDesc.name.text == n.text) lQueries) ds
+         constraints = checkConstraints (keyLimits pg) sourceKeys (declaredNameIn ds) resolvedLayers (MkKeyTypes refs (map (.lDesc) lSums)) lCons
          principals = map (principalOf h.roster.counts ds) lPrincipals
          logins = map (loginOf h.roster.counts ds) lLogins
          psqls = map (psqlLoginOf h.roster.counts ds) lPsqls
          watched = map (watchOf h.roster.counts ds) lWatches
          exported = map (exportOf h.roster.counts ds) (input.emit.exports ++ eraseExports (layerList d) input.emit.exports)
-         relations = map (\r => mapOutcome (\dr => (lQual r, dr)) (checkRelation h cx r)) lRels
+         relations = map (\r => mapOutcome (\dr => (lQual r, dr)) (checkRelation h cx r)) resolvedRels
          checked = concatMap gathered relations
-                   <+> refusing (concatMap (publicationRefusals layers (boundName h.top)) lPubs)
-                   <+> refusing (importRefusals (boundName h.top) lRels lPrincipals)
+                   <+> refusing (concatMap (publicationRefusals resolvedLayers (boundName h.top)) lPubs)
+                   <+> refusing (importRefusals (boundName h.top) resolvedRels lPrincipals)
                    <+> concatMap gathered groups
                    <+> refusing (groupErasureRefusals sc lGroups)
-                   <+> refusing (inclusionErasureRefusals sc (erasableGroups sc lGroups) lRels lCons)
+                   <+> refusing (inclusionErasureRefusals sc (erasableGroups sc lGroups) resolvedRels lCons)
                    <+> concatMap gathered constraints
                    <+> refusing (derivedCycles (concatMap (\r => case r.lDesc.definition of
                          DefinitionDerived _ _ body _ => [MkDerivedReads r.lPath r.lDesc.name.text (derivedReads body)]
                          DefinitionImported _ _ _ => []
-                         DefinitionBase _ _ _ => []) lRels))
+                         DefinitionBase _ _ _ => []) resolvedRels))
                    <+> concatMap gathered principals
                    <+> concatMap gathered logins
                    <+> concatMap gathered psqls
@@ -4832,7 +5082,7 @@ checkSchema pg input =
               andThen (outcomes logins) (\ls =>
               andThen (outcomes psqls) (\qs =>
               andThen (outcomes watched) (\ws =>
-              andThen (outcomes (map (publicationOf h rels sc lSums layers) lPubs)) (\pubs =>
+              andThen (outcomes (map (publicationOf h rels sc lSums resolvedLayers) lPubs)) (\pubs =>
               andThen (outcomes exported) (\ex =>
               andThen (domainPinsOf h sc lSums) (\pins =>
               andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex (MkKeyTypes refs (map (.lDesc) lSums))) (\s =>
