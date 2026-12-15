@@ -31,6 +31,8 @@ import Grizzle.Roster
 import Grizzle.PgAxiom
 import Data.List
 import Data.List1
+import Data.List.Elem
+import Data.Fin
 import Data.String
 import System.File
 import Grizzle.Logical.Claim
@@ -155,6 +157,28 @@ problemFacts pp =
 planFacts : PlanEntry {r} ip h -> List ProblemFacts
 planFacts e = concatMap (\(_, p) => case p of { ProblemPart pp => [problemFacts pp]; RowPart _ => []; SharedPart _ _ _ => [] }) (entryProblems e)
 
+||| One size a fence's work counts in (Plan.Node.Degree), named by what it reads: a scan's relation, its index (the
+||| plan's name for it, `whole` for a read of the relation whole) and the index columns its probe binds (its prefix);
+||| or a parameter's length, a fence's rows or one run of one.
+data SizeFacts = ScanSize String String Nat | OtherSize String
+
+Eq SizeFacts where
+  ScanSize a b c == ScanSize d e f = a == d && b == e && c == f
+  OtherSize a == OtherSize b = a == b
+  _ == _ = False
+
+Show SizeFacts where
+  show (ScanSize r i k) = r ++ "." ++ i ++ "/" ++ show k
+  show (OtherSize s) = s
+
+||| A tested fence of a read as its own plan states it: its name and its work (Plan.Node.Work), each term a count
+||| times its sizes, the rows its scans visit for one row of the outer side.
+record FenceFacts where
+  constructor MkFenceFacts
+  fenceName : String
+  work : List (Nat, List SizeFacts)
+
+
 ||| A keyset page's statement after its anchor, as a Read's own statement is held: its SQL, its parameters, its plan
 ||| and its cursor's columns.
 record AfterFacts where
@@ -206,6 +230,8 @@ record Read where
   after : List AfterFacts
   ||| Each child of a nested read, its own statement.
   children : List ChildFacts
+  ||| Each region fence of its plan, with its work.
+  fences : List FenceFacts
 
 -- A planned index as the checks read it: its relation's name, its columns' positions, whether it is a key's, and its
 -- name.
@@ -218,6 +244,39 @@ record IndexFacts where
   descending : Bool
   ident : QualIdent
 
+-- Each size of a fence region's work by what it reads: relation `p`'s scan by index member `m`, its prefix the index's
+-- columns but the `rest` the probe leaves unbound.
+sizeOf : List IndexFacts -> {n : Nat} -> JoinRegion {r} ip fv n -> Degree -> SizeFacts
+sizeOf names rg (ScanDegree p m _ rest) = case natToFin p n of
+  Nothing => OtherSize ("scan " ++ show p)
+  Just i => case (relAt rg i).source of
+    TableRel _ q _ => case m of
+      Z => ScanSize q.name "whole" 0
+      S k => case filter (\(mem, _) => mem == k) (members (neToList (relAt rg i).accesses)) of
+        ((_, cols) :: _) => case filter (\ix => ix.rel == q.name && ix.cols == cols) names of
+          (ix :: _) => ScanSize q.name (identText ix.ident.name) (minus (length cols) rest)
+          [] => ScanSize q.name ("index " ++ show k) (minus (length cols) rest)
+        [] => ScanSize q.name ("index " ++ show k) 0
+    _ => OtherSize ("scan " ++ show p)
+  where
+    members : List (Access {r} ip n src) -> List (Nat, List Bits32)
+    members [] = []
+    members (a :: as) = case a.scan of
+      IndexScan ts => (elemToNat ts.member, map columnAt (neToList ts.index.indexCols)) :: members as
+      _ => members as
+sizeOf _ _ (ArrayLength _) = OtherSize "array"
+sizeOf _ _ (FenceRows a b) = OtherSize ("fence rows " ++ show a ++ " " ++ show b)
+sizeOf _ _ (FenceRun a b) = OtherSize ("fence run " ++ show a ++ " " ++ show b)
+
+-- Each region-bodied fence of each problem of a read's plan, by its name, with its work.
+fenceFacts : List IndexFacts -> PlanEntry {r} ip h -> List FenceFacts
+fenceFacts names e = concatMap (\(_, p) => case p of { ProblemPart pp => fencesOf pp.fences; RowPart _ => [] }) (problemsOf e.node)
+  where
+    fencesOf : Tele (FencePlan {r} ip) k -> List FenceFacts
+    fencesOf Lin = []
+    fencesOf (rest :< MkFencePlan (MkFence _ nm _ _) (ChosenRegion rp)) =
+      fencesOf rest ++ [MkFenceFacts (identText (fenceIdent nm)) (map (\t => (t.count, map (sizeOf names rp.region) t.sizes)) rp.cost.work.terms)]
+    fencesOf (rest :< MkFencePlan (MkFence _ _ _ _) ChosenStatement) = fencesOf rest
 factsOf : (cs : CheckedSchema) -> List (Index cs, QualIdent) -> List IndexFacts
 factsOf cs = map (\(ix, n) => MkIndexFacts (declName (envOf cs) ix.indexRel).name (map columnAt (neToList ix.indexCols)) (isKeyIndex ix) (not (isNil (descendingOf ix))) n)
 
@@ -265,7 +324,7 @@ readsOf names = map (\rg => MkRead (case readRef rg of MkProgramRef (MkDeclPath 
                                NoPage => []
                                KeysetPage a cursor => [MkAfterFacts (printSelect (afterPrinted a).statement) (map paramText (afterParams a))
                                                          (planFacts (afterPlan a)) (map (\c => attrNameText c.attributeName) (forget cursor))])
-                            (childrenFacts names (readChildren rg)))
+                            (childrenFacts names (readChildren rg)) (fenceFacts names (readPlan rg)))
 
 -- The installation's index names, as the plan carries them.
 record Planned where
@@ -1562,6 +1621,7 @@ currentCountsChecks (MkPlannedReads rs names _) =
       , "JOIN_ORDER(g__6@q__16 (g__7@q__16 g__8@q__16) (g__9@q__16 g__10@q__16))"
       , "NO_GATHER(q__15@exists_1)", "NO_GATHER(q__16@exists_2)" ]
   ++ keyedAt "currentPassCounts" "q__18" ["q__15", "q__18"] ["g__4@q__15"]
+  ++ oneFanOut "currentPassCounts" ["q__15"]
   ++ one "currentRefusedCounts" ["q__16", "q__17", "q__18"]
       [ "JOIN_ORDER(g__0@q__20 g__1@q__20 (g__14@q__20 g__15@q__20))", "SEQ_SCAN(g__0@q__20)"
 <<<<<<< 93bbcf52e38d819ce891c80018b9fb07510e78dc:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
@@ -1575,7 +1635,18 @@ currentCountsChecks (MkPlannedReads rs names _) =
 >>>>>>> 8e5572a7aa510ec6cbacca0a35f6bf21a6ded0f7:compiler/plan/test/src/CatalogueTest.idr
       , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
   ++ keyedAt "currentRefusedCounts" "q__20" ["q__16", "q__18"] ["g__4@q__16", "g__12@q__18"]
+  ++ oneFanOut "currentRefusedCounts" ["q__16", "q__18"]
   where
+    -- the work law at `tested`: every term of each tested fence's work (Plan.Node.Work) counts in at most one size, so
+    -- the rows its scans visit for one outer row grow with one fan-out, never with one nested in another
+    oneFanOut : String -> List String -> List String
+    oneFanOut name tested = case filter (\rg => rg.name == name) rs of
+      [rg] => concatMap (\f => if elem f.fenceName tested
+                                 then concatMap (\(c, ss) => if length ss <= 1 then []
+                                                            else [name ++ ": " ++ f.fenceName ++ "'s work holds a term of " ++ show (length ss) ++ " sizes: " ++ show c ++ " * " ++ show ss]) f.work
+                                 else []) rg.fences
+              ++ concatMap (\q => if any (\f => f.fenceName == q) rg.fences then [] else [name ++ ": no fence " ++ q ++ " among " ++ show (map (.fenceName) rg.fences)]) tested
+      _ => [name ++ " is not planned once: " ++ show (map (.name) rs)]
     -- the law at `regions`: every alias there but the walk g__0 (occurrence n is alias g__n) is reached by a seek bound
     -- by a prefix of its index (a key, prefix, range or filtered seek), never a walk of the index or a whole read, and is
     -- advised INDEX_SCAN, never SEQ_SCAN; each alias of `whole` binds its whole key (at most one row an outer row); the

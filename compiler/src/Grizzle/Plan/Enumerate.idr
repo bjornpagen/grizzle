@@ -435,7 +435,7 @@ interestingOrders : JoinRegion {r} ip fv n -> List (List (SortKey n))
 interestingOrders rg =
   (if isNil rg.want then [] else [rg.want])
   ++ concatMap (\e => case e.equi of
-                        HasEquiKeys ks => [ascending (map fst (forget ks)), ascending (map snd (forget ks))]
+                        HasEquiKeys ks => [ascending (map (.keyLeft) (forget ks)), ascending (map (.keyRight) (forget ks))]
                         NoEquiKeys => []) rg.edges
 
 ||| The interesting orders a candidate delivers, by their positions.
@@ -650,16 +650,27 @@ reKey f k = case k.term of
 reSide : Renumber n m -> (RelSet n -> RelSet m) -> Side n -> Either FenceRefusal (Side m)
 reSide f fs s = map (\a => MkSide a (fs s.rest)) (f s.first)
 
-reKeys : Renumber n m -> EquiKeys n -> Either FenceRefusal (EquiKeys m)
-reKeys _ NoEquiKeys = Right NoEquiKeys
-reKeys f (HasEquiKeys ks) = map HasEquiKeys (traverse (\kv => [| MkPair (reCol f (fst kv)) (reCol f (snd kv)) |]) ks)
+||| An edge's keys renumbered into a region holding the relations `inside`: a key whose class reaches a relation outside
+||| them (a fence's provider, its parameter there) is no join clause there, so it is no key; none left, no keys.
+reKeys : Renumber n m -> (RelSet n -> RelSet m) -> RelSet n -> EquiKeys n -> Either FenceRefusal (EquiKeys m)
+reKeys _ _ _ NoEquiKeys = Right NoEquiKeys
+reKeys f fs inside (HasEquiKeys ks) = map keysOf (traverse pairIn (forget ks))
+  where
+    pairIn : EquiPair n -> Either FenceRefusal (List (EquiPair m))
+    pairIn kp = if subsetOf kp.classRels inside
+                  then [| (\a, b => [MkEquiPair a b (fs kp.classRels)]) (reCol f kp.keyLeft) (reCol f kp.keyRight) |]
+                  else Right []
+    keysOf : List (List (EquiPair m)) -> EquiKeys m
+    keysOf ps = case concat ps of
+      [] => NoEquiKeys
+      (p :: more) => HasEquiKeys (p ::: more)
 
-reEdge : Renumber n m -> (RelSet n -> RelSet m) -> Edge {r} n -> Either FenceRefusal (Edge {r} m)
-reEdge f fs (InnerEdge l rg p k) = [| InnerEdge (reSide f fs l) (reSide f fs rg) (pure p) (reKeys f k) |]
-reEdge f fs (SemiEdge l rg p k) = [| SemiEdge (reSide f fs l) (reSide f fs rg) (pure p) (reKeys f k) |]
-reEdge f fs (AntiEdge l rg p k) = [| AntiEdge (reSide f fs l) (reSide f fs rg) (pure p) (reKeys f k) |]
-reEdge f fs (LateralEdge k l rg) = [| (\a, b => LateralEdge k a b) (reSide f fs l) (reSide f fs rg) |]
-reEdge f fs (CrossEdge l rg) = [| CrossEdge (reSide f fs l) (reSide f fs rg) |]
+reEdge : Renumber n m -> (RelSet n -> RelSet m) -> RelSet n -> Edge {r} n -> Either FenceRefusal (Edge {r} m)
+reEdge f fs inside (InnerEdge l rg p k) = [| InnerEdge (reSide f fs l) (reSide f fs rg) (pure p) (reKeys f fs inside k) |]
+reEdge f fs inside (SemiEdge l rg p k) = [| SemiEdge (reSide f fs l) (reSide f fs rg) (pure p) (reKeys f fs inside k) |]
+reEdge f fs inside (AntiEdge l rg p k) = [| AntiEdge (reSide f fs l) (reSide f fs rg) (pure p) (reKeys f fs inside k) |]
+reEdge f fs _ (LateralEdge k l rg) = [| (\a, b => LateralEdge k a b) (reSide f fs l) (reSide f fs rg) |]
+reEdge f fs _ (CrossEdge l rg) = [| CrossEdge (reSide f fs l) (reSide f fs rg) |]
 
 reAccess : (g : Fin a -> Fin b) -> Renumber n m -> (RelSet n -> RelSet m) -> Access {r} ip n source
            -> Either FenceRefusal (Access {r} ip m (liftSource g source))
@@ -838,7 +849,7 @@ buildFence {r} rg cl cs land lift nm ms =
      Left why => Left why
      Right (_ ** AttributeTwice name) => Left (ExposedTwice name)
      Right (_ ** HeadingOk heading _) =>
-      case ( traverse (reEdge into (restrictTo ms)) within
+      case ( traverse (reEdge into (restrictTo ms) c) within
            , traverse (\l => map (MkLocalPred l.pred) (into l.rel)) (filter (\l => member l.rel c) rg.locals)
            , applied ) of
         (Left why, _, _) => Left why
@@ -1015,7 +1026,7 @@ roundOver {r} firstName rg done cl cs =
           let landF = \x => Right (index x land)
               kept = filter (\e => andB (not (insideOne e)) (not (any (\p => elem p laid.inlined) (edgePreds e))))
                             rg.edges
-           in case (traverse (\e => reEdge landF (landSet cs) e >>= apart) kept, traverse (reKey landF) rg.want) of
+           in case (traverse (\e => reEdge landF (landSet cs) (allRels n) e >>= apart) kept, traverse (reKey landF) rg.want) of
                 (Left why, _) => Left why
                 (_, Left why) => Left why
                 (Right landed, Right want) =>

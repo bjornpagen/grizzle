@@ -737,13 +737,25 @@ export
 sideOf : {n : Nat} -> RelSet n -> Lookup (Side n)
 sideOf s = mapLookup (\i => MkSide i (without s (single i))) (leastMember s)
 
+||| One equi-join key of an edge: its first side's column, its second side's, and the relations whose columns share
+||| their class (the equalities of the region's edges, transitively). PostgreSQL joins by the equality only where every
+||| member of that class is a relation it joins: one fixed by a constant, a parameter or an outer row makes each side a
+||| filter by that value and leaves no join clause, so no key is formed over such a class (Plan.Rel), and a fence keeps a
+||| key only where its class lies inside the fence (its providers are its parameters).
+public export
+record EquiPair (n : Nat) where
+  constructor MkEquiPair
+  keyLeft : ColRef n
+  keyRight : ColRef n
+  classRels : RelSet n
+
 ||| An edge's equi-join keys: none, or its column pairs (its first side's column first), its predicate exactly their
 ||| equalities, so a hash or merge join may join by them and a semijoin over them may run over its inner side made
 ||| unique.
 public export
 data EquiKeys : Nat -> Type where
   NoEquiKeys : EquiKeys n
-  HasEquiKeys : List1 (ColRef n, ColRef n) -> EquiKeys n
+  HasEquiKeys : List1 (EquiPair n) -> EquiKeys n
 
 ||| One join predicate as a hyperedge (Moerkotte and Neumann's (u, v)), by what it joins: an inner join's predicate
 ||| between its two sides; a semijoin's or antijoin's correlated predicate (one EXISTS or NOT EXISTS sub-select), its
@@ -1472,7 +1484,7 @@ methodViable rg m sh o i =
       hashOk = any hasEquiKeys across
       mergeOk = hashOk
       ordered = any (\e => case e.equi of
-                            HasEquiKeys ks => inKeyOrderOf rg o i (relsOf o) e ks
+                            HasEquiKeys ks => inKeyOrderOf rg o i (relsOf o) e (map (\kp => (kp.keyLeft, kp.keyRight)) ks)
                             NoEquiKeys => False) across
    in if andB (sh == ShapeSemiUniqueInner) probed then False else case m of
         NestedLoopPlain => True
