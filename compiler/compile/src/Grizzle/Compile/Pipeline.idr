@@ -369,6 +369,7 @@ changeOf d@(Drafted _ _ _ next) =
 recheck : (0 pg : Pg19Assumed) -> Snapshot -> Outcome CheckedInstallation
 recheck pg s = expandFlows (snapshotDesc s) `andThen` (\e => checkInstallation pg (Installed (snapshotCodebook s)) (denNodesOf e.origin) (unspanned e.description (MkEmitMap [])))
 
+<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
 -- The contract a generation may keep beside its own: the committed generation's, when it serves another one. Whether
 -- it does is the draft's (Migrate.Draft.place: adjacent, or alone when the generations cannot serve together and the
 -- installation declares the retirement); a generation serving the committed contract again keeps none.
@@ -377,6 +378,37 @@ predecessorOf Fresh _ = []
 predecessorOf (Installed old) bundle =
   let committed = snapshotCurrent old in
   if contractId committed == contractId bundle then [] else [committed]
+=======
+windowChange : {0 prior : Previous} -> {0 goal : Target lockEv} ->
+               List InstallationContract -> Draft prior goal -> Outcome Change
+windowChange [] d = Done (changeOf d)
+windowChange (_ :: _) Unchanged = Done Unchanged
+windowChange (_ :: _) _ = refuseNotYet [] "changing a live rollback window without a coordinated plan"
+
+-- An installation's next migration (Migrate.Draft), from its one check and its one lowering: its target is the
+-- objects, catalogue and lock plan the lowering installs, the contracts its logins serve, its description's digest and
+-- the project's plan-advice switch; then its answer: unchanged, or the folder of the draft's files and its snapshot.
+draftedOf : (0 pg : Pg19Assumed) -> MigrationAuth -> Installation -> Outcome Change
+draftedOf pg auth i =
+  andThen (checkInstallation Grizzle.Desc.History.Fresh i.input) (\c =>
+  andThen (lower c) (\lp =>
+  andThen (previousOf (schemaRoot (installationSchema c)) i) (\prev =>
+  case map (\l => MkMember (identText l.login.name) l.login.contractId) (loweredLogins lp) of
+    [] => refuseNotYet [] "migration without a login contract"
+    m :: ms => case mkContract (m ::: ms) of
+      RepeatedLogin n => refuseNotYet [] ("repeated login " ++ n)
+      ContractIs bundle =>
+        let retaining = others prev bundle
+            target = MkTarget (schemaRoot (installationSchema c)) (descDigest i.input.description) i.advice
+                      bundle retaining (loweredObjects lp) (loweredCatalogue lp) (loweredRobust lp) in
+        case i.installer of
+          BootstrapSuperuser => andThen (draft pg prev target auth) (windowChange retaining)
+          ManagedAdministrator => refuseNotYet [] "managed installer policy")))
+
+-- A plan's verdict, after the one check: not computed yet, refused at the description, so its outcome holds no value.
+checkedThen : String -> Installation -> Outcome Void
+checkedThen construct i = andThen (checkInstallation Grizzle.Desc.History.Fresh i.input) (\_ => refuseNotYet [] construct)
+>>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
 
 -- Each refusal at the object holding its path in the description the request carried (the installation's
 -- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's

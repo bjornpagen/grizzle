@@ -16,6 +16,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
+import DraftBeside
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Snapshot
@@ -55,7 +56,11 @@ target root rel user key title projection =
        ([DbSchema schema, DbTable tableObj, DbRole (MkRoleObj rn ReadRole ()),
         DbGrant ReadRole (GrantUsage schema ref)] ++
         map (\c => DbGrant ReadRole (GrantSelect table c ref)) (neToList selection))
+<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
        cat (plannedOf cat) (committedOwn cat) emptyCodebook
+=======
+       cat (plannedOf cat)
+>>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
 
 covering
 draftText : (0 pg : Pg19Assumed) -> History Snapshot -> Target NoLocks -> Either String (String, History Snapshot)

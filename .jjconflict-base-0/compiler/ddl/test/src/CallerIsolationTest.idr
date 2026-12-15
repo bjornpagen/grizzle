@@ -32,6 +32,7 @@ import Grizzle.Refusal
 import Grizzle.Ddl.Snapshot
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
+import DraftBeside
 import System
 
 %default total
@@ -124,7 +125,7 @@ shared base bs =
       ++ concatMap (\b => [DbSchema (sourceName b).schema, DbSchema (importName b).schema]) bs)
 
 targetOf : RootName -> List (DbObject Ev) -> Target Ev
-targetOf r os = let cat = MkCatalogue [] [] in MkTarget r (sha256Utf8 "d") AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 "d"))) [] os cat (coarsePlan cat)
+targetOf r os = let cat = MkCatalogue [] [] in MkTarget r (sha256Utf8 "d") AdviceOff (singleContract (MkMember "l__test__app" (sha256Utf8 "d"))) [] os cat (plannedOf cat)
 
 -- The plan's statements, or none.
 planText : Outcome (Draft prior goal) -> List String

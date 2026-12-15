@@ -61,6 +61,7 @@ import Grizzle.Migrate.Steps
 -- The inputs --------------------------------------------------------------------------------------------------------
 
 ||| What the accepted schema compiles to: the installation's root, the digest of its description, the plan-advice mode,
+<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
 ||| its installation contract (every login's member), the committed generation's contract when it serves another one (the
 ||| predecessor its draft keeps adjacent or retires: Migrate.Draft.place; Migrate.Coordinated reads it as its window),
 ||| every object it installs, its program catalogue, the lock plan proved for it (Analysis.Robust), the committed
@@ -68,6 +69,11 @@ import Grizzle.Migrate.Steps
 ||| codebook (the checked installation's).
 ||| The committed generation's lock plan with its catalogue, re-planned from the description the committed snapshot
 ||| holds (Compile.Pipeline lowers it again), or none: a fresh installation serves no write function yet.
+=======
+||| its installation contract (every login's member), the prior contracts it keeps accepting (the rollback-eligible ones),
+||| every object it installs, its program catalogue and the lock plan proved for that catalogue (Analysis.Robust: robust
+||| under READ COMMITTED and deadlock-free), which a migration's gate decides against the committed generation's.
+>>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
 public export
 data Committed : Type where
   NothingCommitted : Committed
@@ -84,8 +90,11 @@ record Target (0 ev : Evidence) where
   objects     : List (DbObject ev)
   catalogue   : Catalogue
   locks       : RobustPlan catalogue
+<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
   committed   : Committed
   codebook    : Codebook
+=======
+>>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
 
 ||| The schema's own objects (Ddl.Objects) as the objects an installation holds: its schemas, domains, tables, foreign
 ||| keys and indexes.
@@ -176,6 +185,7 @@ export
 nextObjects : History Snapshot -> Target ev -> List StoredObject
 nextObjects prior goal = let next = map storedOf (targetObjects goal) in next ++ retainedOf prior next
 
+<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
 ||| Whether a plan's write functions may serve beside the committed generation's (Analysis.Robust.checkAcross: the
 ||| union of both generations' programs, each under its own locks, has no dangerous cycle and a row order).
 public export
@@ -204,6 +214,17 @@ public export
 data Admitted : History Snapshot -> Target ev -> Type where
   ServesBeside : (0 beside : RunsBeside prior goal) -> Admitted prior goal
   RetiresCommitted : (0 apart : ApartFrom goal.committed goal.locks) -> Admitted (Installed s) goal
+=======
+||| Whether a target's write functions may serve beside its committed generation's: a fresh installation has none; an
+||| installed one's recorded catalogue and lock plan run together with the target's (Analysis.Robust.checkAcross:
+||| the union of both generations' programs, each under its own locks, has no dangerous cycle and a row order), so
+||| activating the new generation while bindings of the old one still serve can neither lose READ COMMITTED
+||| robustness nor deadlock.
+public export
+RunsBeside : Previous -> Target lockEv -> Type
+RunsBeside FreshInstallation _ = ()
+RunsBeside (Installed s) t = checkAcross (snapshotCatalogue s) (snapshotLocks s) t.locks = RunsTogether
+>>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
 
 ||| A migration drafted from a previous snapshot to a target: nothing to write (the next snapshot is the committed
 ||| one), the snapshot alone written (the description or the bound contracts changed and no installed object did, or a
@@ -213,6 +234,7 @@ data Admitted : History Snapshot -> Target ev -> Type where
 ||| folder's changes are a proposal of its installation's steps: their dependency order is proved by Migrate.Coordinated
 ||| over every installation's catalog at once, since an import's steps read objects its publisher holds.
 public export
+<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
 data Draft : {0 ev : Evidence} -> History Snapshot -> Target ev -> Type where
   Unchanged : {0 prior : History Snapshot} -> {0 goal : Target ev}
            -> {0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (previousObjects prior)) [] (storedCatalog (nextObjects prior goal))}
@@ -223,6 +245,14 @@ data Draft : {0 ev : Evidence} -> History Snapshot -> Target ev -> Type where
   Drafted   : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {0 admitted : Admitted prior goal} -> (plan : NonEmpty (DdlChange ev))
            -> (0 inTx : All RunsInTransaction (neToList plan))
            -> (0 ok : Verified (previousObjects prior) (nextObjects prior goal) Graph.noRenames [InOne plan inTx])
+=======
+data Draft : {0 lockEv : DeclPath -> List LockKey -> Type} -> Previous -> Target lockEv -> Type where
+  Unchanged : {0 prior : Previous} -> {0 goal : Target lockEv} -> Draft prior goal
+  Restamped : {0 prior : Previous} -> {0 goal : Target lockEv} -> {auto 0 beside : RunsBeside prior goal} -> (next : Snapshot)
+           -> Draft prior goal
+  Drafted   : {0 prior : Previous} -> {0 goal : Target lockEv} -> {auto 0 beside : RunsBeside prior goal} -> (plan : NonEmpty (DdlChange lockEv))
+           -> (0 ok : Verified (previousObjects prior) (nextObjects prior goal) Graph.noRenames [InOne plan])
+>>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
            -> (next : Snapshot) -> Draft prior goal
 
 -- Printing a plan ---------------------------------------------------------------------------------------------------
@@ -379,11 +409,18 @@ changes drops creates alters steps =
   let gone = mapFromList (map (\o => (o.key, ())) (filter (\o => case o.kind of { KTable => True; _ => False }) drops)) in
   map createChange creates ++ alters ++ steps ++ map DropStored (filter (not . ofDroppedTable gone) drops)
 
+<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
 -- The next snapshot at an ordinal, keeping this window, or the engine's own fault (a contract id or an object key given
 -- twice, or a window the ordinal cannot hold).
 snapshotAt : Nat -> Keeps -> History Snapshot -> Target ev -> Outcome Snapshot
 snapshotAt n keeps prior t =
   case mkSnapshot t.root t.description t.adviceMode n t.contract keeps (nextObjects prior t) t.codebook of
+=======
+-- The next snapshot at an ordinal, or the engine's own fault (a contract id or an object key given twice).
+snapshotAt : Nat -> Previous -> Target lockEv -> Outcome Snapshot
+snapshotAt n prior t =
+  case mkSnapshot t.root t.description t.adviceMode n t.contract t.retained (nextObjects prior t) t.catalogue t.locks.plan of
+>>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
     Built s => Done s
     DuplicateContract _ => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceContract WholeInstallation))
     DuplicateObject k => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
@@ -438,12 +475,20 @@ lockRefusal u = notYet (InDescription []) (StatementOutsideTransaction (unsafeSt
 -- Migrate.Coordinated, whose one transaction is what runs: an import's steps read its publisher's objects, which no
 -- installation's own catalog holds), verified as the one transaction it prints: the lock gate, the views' identity and the roles. A lock
 -- refusal is the author's change needing a non-transactional statement; a view or role refusal is the drafter's own fault.
+<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
 verified : (0 pg : Pg19Assumed) -> (prior : History Snapshot) -> (goal : Target ev) -> (0 _ : Admitted prior goal)
         -> (plan : NonEmpty (DdlChange ev)) -> (0 inTx : All RunsInTransaction (neToList plan)) -> Snapshot
         -> Outcome (Draft prior goal)
 verified pg prior goal admitted plan inTx next =
   case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames [InOne plan inTx] of
     MigrationPasses ok => Done (Drafted {admitted} plan inTx ok next)
+=======
+verified : (0 pg : Pg19Assumed) -> (prior : Previous) -> (goal : Target lockEv) -> (0 _ : RunsBeside prior goal)
+        -> NonEmpty (DdlChange lockEv) -> Snapshot -> Outcome (Draft prior goal)
+verified pg prior goal together plan next =
+  case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames [InOne plan] of
+    MigrationPasses ok => Done (Drafted {beside = together} plan ok next)
+>>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
     LocksRejected (MkNonEmpty u us) => Refused (MkNonEmpty (lockRefusal u) (map lockRefusal us))
     ViewsRejected _ => Internal (MkIce InMigrateDraft (Rejected ViewIdentityLost WholeInstallation))
     RolesRejected _ => Internal (MkIce InMigrateDraft (Rejected RoleBroken WholeInstallation))
@@ -453,6 +498,7 @@ sameRoot : History Snapshot -> Target ev -> Bool
 sameRoot Fresh _ = True
 sameRoot (Installed s) t = snapshotRoot s == t.root
 
+<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
 -- A refusal of the installation's declared retirement (the configuration's `retirements` entry for its root, carried as
 -- its request entry's retirePredecessor), at the installation: its message names the entry and the fix.
 retireRefusal : RefusalKind -> Outcome a
@@ -494,6 +540,20 @@ place (Installed s) t retires =
     undeclared n same = andThen (across t.committed t.locks) (\a => case a of
       Together ok => Done (if same then KeepsAlone AloneSame else KeepsPrevious (snapshotCurrent s), ServesBeside ok)
       Apart cs _ => retireRefusal (RetireUndeclared n (neMap besideConflict cs)))
+=======
+-- The decision of RunsBeside: its proof, or why the two generations cannot serve side by side.
+beside : (prior : Previous) -> (t : Target lockEv) -> Either (NonEmpty ConflictReason) (RunsBeside prior t)
+beside FreshInstallation _ = Right ()
+beside (Installed s) t with (checkAcross (snapshotCatalogue s) (snapshotLocks s) t.locks) proof eq
+  _ | RunsTogether = Right Refl
+  _ | Conflicts rs = Left rs
+
+-- A conflict refused: the new generation's write functions cannot serve beside the committed one's until the old
+-- bindings are drained, which no migration does yet.
+besideRefusal : ConflictReason -> Refusal
+besideRefusal c =
+  notYet (InDescription []) ("activating a generation whose write functions cannot serve beside the committed ones (drain the old bindings first): " ++ renderConflict c)
+>>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
 
 ||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
 ||| installs, under the author's authorization, its data steps run after every creation and before every drop (a folder
@@ -507,9 +567,14 @@ draft pg previous target auth =
   if not (null (conflictingKeys target))
     then Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
     else
+<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
   andThen (place previous target auth.retires) (\(keeps, admitted) =>
   andThen (traverseO (stepCall target.root (targetObjects target) target.catalogue) auth.steps) (\steps =>
   andThen (nextSnapshot previous target keeps steps) (\decided =>
+=======
+  either (\(MkNonEmpty c cs) => Refused (MkNonEmpty (besideRefusal c) (map besideRefusal cs))) (\together =>
+  andThen (nextSnapshot previous target) (\decided =>
+>>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
   let next = nextOf decided
       olds = previousObjects previous
       news = snapshotObjects next in
@@ -534,6 +599,7 @@ draft pg previous target auth =
       refusedOr refusals (
         andThen (ordered (.key) (.deps) (dropped ++ revoked)) (\dropOrder =>
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
+<<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
         case neFromList (changes (reverse dropOrder) createOrder alters steps) of
           EmptyList => case sequenced {ev} (previousObjects previous) (nextObjects previous target) [] of
             EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
@@ -541,3 +607,8 @@ draft pg previous target auth =
               Done (case decided of { SnapshotUnchanged _ => Unchanged {settled}; SnapshotAdvanced s => Restamped {admitted} {settled} s })
           HasElements (MkNonEmpty c cs) => let plan = MkNonEmpty (InstallExtensions (objExtensions (targetObjects target))) (c :: cs) in
             verified pg previous target admitted plan (allInTransaction (neToList plan)) next))))))
+=======
+        case neFromList (changes (reverse dropOrder) createOrder) of
+          EmptyList => Done (case decided of { SnapshotUnchanged _ => Unchanged; SnapshotAdvanced s => Restamped {beside = together} s })
+          HasElements plan => verified pg previous target together plan next))))) (beside previous target)
+>>>>>>> 3196ccaeff006b7a4a6244e0e5e61b8f45c34511
