@@ -91,13 +91,9 @@ fenceReads rg = concatMap (\i => case (index i rg.rels).source of
                                    FencedRel sig f => [(i, sig, finToNat f)]
                                    _ => []) (everyRel n)
 
-||| The fences a region's constant probes test (each its SublinkExists fence, read by no relation).
-probeReads : JoinRegion {r} ip fv n -> List Nat
-probeReads rg = concatMap (\p => case p of { ByFence _ f => [finToNat f]; BySeek _ => [] }) rg.probes
-
 ||| Every predicate ordinal a region applies.
 ordinalsOf : JoinRegion {r} ip fv n -> List Nat
-ordinalsOf rg = map (.ord) (concatMap (\e => edgePreds e) rg.edges ++ map (.pred) rg.locals) ++ map constOrd rg.constants ++ concatMap (\p => case p of { BySeek q => [q.pred.ord]; ByFence _ _ => [] }) rg.probes
+ordinalsOf rg = map (.ord) (concatMap (\e => edgePreds e) rg.edges ++ map (.pred) rg.locals) ++ map constOrd rg.constants ++ concatMap (\p => case p of { BySeek q => [q.pred.ord]; ByShared _ _ => [] }) rg.probes
 
 ||| What a relation reads: an occurrence of its own, or fence `f`.
 data RelReads = OwnOccurrence OccId | ThroughFence Nat
@@ -176,12 +172,8 @@ problemFaults {r} p sql =
                                         Missing => [])
                               (zip (natsBelow p.fenceCount) fences)
       topFaults = regionFaults statementFence TopRegion p.top
-      reads = concatMap (\f => case regionOf f.item of { Found (_ ** rg) => map (\x => snd (snd x)) (fenceReads rg) ++ probeReads rg; Missing => [] }) fences
-              ++ map (\x => snd (snd x)) (fenceReads p.top) ++ probeReads p.top
-              -- a mark over a closed side reads its sublink fence from the select list, by the fence's plan name
-              ++ concatMap (\m => case m of
-                                    MarkByFence nm => map fst (filter (\kf => (snd kf).item.name == nm) (zip (natsBelow p.fenceCount) fences))
-                                    MarkBySeek _ _ => []) sql.marks
+      reads = concatMap (\f => case regionOf f.item of { Found (_ ** rg) => map (\x => snd (snd x)) (fenceReads rg); Missing => [] }) fences
+              ++ map (\x => snd (snd x)) (fenceReads p.top)
       counts = concatMap (\k => let c = length (filter (== k) reads) in if c == 1 then [] else [FenceReadCount k c])
                          (natsBelow p.fenceCount)
       names = map (\f => f.item.name) fences
@@ -297,10 +289,11 @@ rowCost = MkPlanCost OConst (atMost 1) 0 0 0 0 0 (ArmsKey [])
 partCost : PlanPart {r} ip -> PlanCost
 partCost (ProblemPart pp) = pp.top.cost
 partCost (RowPart _) = rowCost
+partCost (SharedPart _ _ _) = rowCost
 
 ||| A statement fence's cost, as a reader of it costs it: its parts' worst cost.
 statementCost : PlanEntry {r} ip h -> PlanCost
-statementCost e = case map (\(_, p) => partCost p) (problemsOf e.node) of
+statementCost e = case map (\(_, p) => partCost p) (entryProblems e) of
   [] => rowCost
   (c :: cs) => foldl (\b, y => if compareCost y b == GT then y else b) c cs
 
@@ -349,8 +342,6 @@ resolveFences {k = S j} (t :< fa) choice =
     ([ix], _, _) => case indexList ix (forget fa.alts) of
       Found alt => map (\ps => ps :< MkFencePlan fa.fence alt.chosen) (resolveFences t (alt.below ++ choice))
       Missing => Left (NoCompletePlan (FenceRegion j))
-    -- a sublink fence is read by no relation, so no alternative chooses it: its statement is its one plan
-    ([], SublinkExists, alt ::: []) => map (\ps => ps :< MkFencePlan fa.fence alt.chosen) (resolveFences t (alt.below ++ choice))
     _ => Left (NoCompletePlan (FenceRegion j))
 
 ||| A problem planned, with the fact that its top region is the problem's.
@@ -404,7 +395,7 @@ selectPlan p sql d =
     Left why => Left why
     Right pps =>
       let pp = leastOf (\x => x.planned.top.cost) pps
-       in Right (MkPlanEntry (OneProblem pp.planned))
+       in Right (MkPlanEntry (OneProblem pp.planned) [])
 
 ||| A join problem as the region builder states it: its problem (whose output is the statement's) and its SQL.
 public export
@@ -549,7 +540,7 @@ selectArms {r} h arms order limit rk =
               names = concatMap (\np => fst np :: choiceFences (snd np)) (forget planned)
            in case filter (\nm => length (filter (== nm) names) > 1) names of
                 (nm :: _) => Left (ProblemMalformed (PlanNameTwice nm ::: []))
-                [] => map (\aps => MkPlanEntry (UnionArms rk aps order limit)) (armPlans rk planned)
+                [] => map (\aps => MkPlanEntry (UnionArms rk aps order limit) []) (armPlans rk planned)
   where
     labelsOf : ArmInput {r} ip h -> List SqlIdent
     labelsOf a = map fst (armSql a).select

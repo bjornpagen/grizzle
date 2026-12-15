@@ -1297,8 +1297,11 @@ if required "$g/owned.ddl.sql"; then
 	marked unblockedMark 1 "SELECT e.\"identifier\", e.\"flagged\" AND NOT EXISTS (SELECT 1 FROM \"Owned\".\"Blocked\" b WHERE b.\"identifier\" = e.\"identifier\") FROM \"Owned\".\"Entry\" e WHERE e.\"kind\" = 5"
 	marked twoMarks 3 "SELECT e.\"identifier\", EXISTS (SELECT 1 FROM \"Owned\".\"EntryOwner\" o WHERE o.\"identifier\" = e.\"identifier\"), EXISTS (SELECT 1 FROM \"Owned\".\"EntryOwner\" o WHERE o.\"identifier\" = e.\"identifier\") AND NOT EXISTS (SELECT 1 FROM \"Owned\".\"Blocked\" b WHERE b.\"identifier\" = e.\"identifier\") FROM \"Owned\".\"Entry\" e WHERE e.\"kind\" = 5"
 	# A closed mark (anyHeld: `held` is whether heldOf, a union of two rules of two relations each bound by the call's
-	# parameters alone, holds a row; QTI's putAdvanced marks its PUT's facts so): one statement under its sublink fence,
-	# run once as the InitPlan exists_1, never per row. The contract: its rows are the reference query's; 	# InitPlan exists_1, run once (its node loops=1), and no SubPlan, no Seq Scan, no hashed or alternative plan; and every advice item the statement carries matches its plan. The bound: the
+	# parameters alone, holds a row; QTI's putAdvanced marks its PUT's facts so): its statement's shared test,
+	# a one-row CTE over the union (UNION ALL), read once as the InitPlan exists_1, never per row. The contract: its rows
+	# are the reference query's; InitPlan exists_1, run once (its node loops=1), and no SubPlan, no Seq Scan, no hashed or
+	# alternative plan, no sort or aggregate over the union; and every advice item the statement carries matches its plan.
+	# The bound: the
 	# union's keyed reads once per statement, then one row per Entry row.
 	n=$(grep "^export const owned_reader_app_reader_anyHeld:" "$g/owned.schema.g.ts" | grep -o 's__[a-z0-9]*' | tail -1)
 	stmt=$(grep "PREPARE $n(" "$g/owned.statements.sql")
@@ -1311,13 +1314,13 @@ if required "$g/owned.ddl.sql"; then
 		exit 1
 	fi
 	plan=$(run "$d" "${gen[@]}" -c "EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY OFF) EXECUTE $sname(5, 'o5')")
-	if ! grep -qE 'InitPlan exists_1\b' <<<"$plan" || grep -qiE 'SubPlan|hashed|Alternative|Seq Scan' <<<"$plan" \
+	if ! grep -qE 'InitPlan exists_1\b' <<<"$plan" || grep -qiE 'SubPlan|hashed|Alternative|Seq Scan|Sort|HashAggregate|Unique' <<<"$plan" \
 		|| [ "$(awk '/InitPlan exists_1/ { getline; print ($0 ~ /loops=1\)/) ? "once" : "again" }' <<<"$plan")" != "once" ]; then
-		printf 'pg19-qti: anyHeld does not read its closed side once, as an InitPlan:\n%s\n%s\n' "$stmt" "$plan" >&2
+		printf 'pg19-qti: anyHeld does not read its closed side once, as an InitPlan, unsorted:\n%s\n%s\n' "$stmt" "$plan" >&2
 		exit 1
 	fi
 	advice=$(sed -n "s/^SET pg_plan_advice.advice = \(.*\); PREPARE .*/SET pg_plan_advice.advice = \1/p" <<<"$stmt")
-	query=$(sed -n 's/.* AS \(SELECT .*\);$/\1/p' <<<"$stmt" | sed -e 's/\$1::int8/5::int8/g' -e "s/\\\$2::text/'o5'::text/g")
+	query=$(sed -n 's/.*PREPARE [^ ]*([^)]*) AS \(.*\);$/\1/p' <<<"$stmt" | sed -e 's/\$1::int8/5::int8/g' -e "s/\\\$2::text/'o5'::text/g")
 	feedback=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "$advice" -c "EXPLAIN (COSTS OFF, PLAN_ADVICE) $query")
 	if ! grep -q '/\* matched \*/' <<<"$feedback" || grep -qE 'not matched|failed|inapplicable|partially' <<<"$feedback"; then
 		printf 'pg19-qti: anyHeld'"'"'s advice is not every item matched:\n%s\n' "$feedback" >&2

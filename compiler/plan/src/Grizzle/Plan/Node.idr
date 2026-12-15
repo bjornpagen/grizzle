@@ -332,18 +332,16 @@ isOrderPrefix (w :: ws) (h :: hs) = andB (w == h) (isOrderPrefix ws hs)
 ||| FROM LATERAL (... OFFSET 0) AS q_k)`, its correlation inside it: PostgreSQL never pulls a sub-select whose FROM
 ||| reads the parent up into a join (subselect.c convert_EXISTS_sublink_to_join), so it runs the test as the SubPlan
 ||| exists_<n> once per row of its providers, its relations keyed by their columns, and the region reading it joins no
-||| relation for it (Plan.Project's `sublinked`); or the statement an existence test reading no row of its region tests,
-||| read by no relation: `[NOT] EXISTS (SELECT 1 FROM (... OFFSET 0) AS q_k)`, run once as an InitPlan (ConstProbe's
-||| ByFence).
+||| relation for it (Plan.Project's `sublinked`). A test reading no row of its region reads no fence: its statement is
+||| one of the statement's shared tests (SharedTest), probed by name (ConstProbe's ByShared).
 public export
-data FenceKind = MaterializedCte | LateralOffsetZero | TestedOffsetZero | SublinkExists
+data FenceKind = MaterializedCte | LateralOffsetZero | TestedOffsetZero
 
 export
 isLateral : FenceKind -> Bool
 isLateral LateralOffsetZero = True
 isLateral TestedOffsetZero = True
 isLateral MaterializedCte = False
-isLateral SublinkExists = False
 
 export
 Eq FenceKind where
@@ -372,7 +370,7 @@ public export
 record ItemSpell (0 r : Roster) where
   constructor MkItemSpell
   reads : List (OccId, List SqlIdent)
-  ||| Its spelling, its occurrences' columns bound, and each sublink fence it marks by (its body, by the fence's plan name).
+  ||| Its spelling, its occurrences' columns bound, and the EXISTS body of each shared test it marks by (by the shared test's CTE name).
   spelling : {0 a : Nat} -> (StatementSpelling r) a -> (OccId -> Nat -> Outcome (SqlExpr a NotNull)) -> (PlanName -> Outcome (SelectStmt a))
           -> Outcome (ItemExpr a)
 
@@ -808,7 +806,7 @@ armRowsKind ArmSet = SetRows
 armRowsKind ArmBag = BagRows
 armRowsKind RuleSet = DedupedRows
 
-export
+public export
 unionKind : ArmRows -> UnionKind
 unionKind RuleSet = UnionDistinct
 unionKind ArmSet = UnionAll
@@ -834,19 +832,13 @@ record SeekProbe {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   pred : (PredRef r)
 
 ||| An existence test reading none of its region's relations: over one relation by its key seek (SeekProbe), or over
-||| an inner side of several relations, nested tests or a union that reads no row of the region at all, planned as a
-||| statement of its own, the region's fence `fence` (of kind SublinkExists), printed `[NOT] EXISTS (SELECT 1 FROM
-||| (<its statement> OFFSET 0) AS q_<fence>)` and run once, as an InitPlan.
+||| an inner side of several relations, nested tests or a union that reads no row of the region at all: a constant,
+||| the statement's shared test whose CTE `shared` names (SharedTest, computed once for the whole statement, however
+||| many arms test it), printed `[NOT] EXISTS (SELECT 1 FROM q_<shared>)` and run once, as an InitPlan.
 public export
-data ConstProbe : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (fv : Nat) -> Type where
-  BySeek : SeekProbe {r} ip -> ConstProbe {r} ip fv
-  ByFence : Probed -> (fence : Fin fv) -> ConstProbe {r} ip fv
-
-||| A constant probe read at another telescope of fences (`g`, each fence's position there).
-export
-liftProbe : (Fin a -> Fin b) -> ConstProbe {r} ip a -> ConstProbe {r} ip b
-liftProbe _ (BySeek p) = BySeek p
-liftProbe g (ByFence k f) = ByFence k (g f)
+data ConstProbe : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Type where
+  BySeek : SeekProbe {r} ip -> ConstProbe {r} ip
+  ByShared : Probed -> (shared : PlanName) -> ConstProbe {r} ip
 
 ||| An existence test over a relation parameter's rows that reads no relation of its region (an uncorrelated EXISTS,
 ||| which PostgreSQL runs once, as an InitPlan exists_<n>): its predicate ordinal, whether a row must exist, the
@@ -889,7 +881,7 @@ record JoinRegion {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (fv 
   edges : List (Edge {r} n)
   locals : List (LocalPred {r} n)
   constants : List (ConstPred r)
-  probes : List (ConstProbe {r} ip fv)
+  probes : List (ConstProbe {r} ip)
   want : List (SortKey n)
   limit : (RowLimit r)
   rowsKind : RowsKind
@@ -1130,11 +1122,11 @@ largerBound a b = case compareBound a b of
 
 ||| A mark its select list prints (Plan.Rel's mark sublinks), PostgreSQL's SubPlan or InitPlan exists_<n>: one relation
 ||| read under its occurrence by the index seek `index` (a keyed probe per row), or a closed side, a statement of its own
-||| read through its sublink fence by the fence's plan name (once per statement).
+||| read as its statement's shared test, by its CTE name (once per statement).
 public export
 data MarkSql : Type where
   MarkBySeek : (occurrence : OccId) -> (index : QualIdent) -> MarkSql
-  MarkByFence : (fence : PlanName) -> MarkSql
+  MarkOfShared : (shared : PlanName) -> MarkSql
 
 ||| The output columns a statement prints, each a (Spell r) (its predicates are held where they are applied, (PredRef r)),
 ||| and the marks they print, in the order they print them (the select list's, each term's in its own: a term reading a
@@ -1400,7 +1392,7 @@ record ConstRow {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   constructor MkConstRow
   rowSql : RegionSql r
   rowConstants : List (ConstPred r)
-  rowProbes : List (ConstProbe {r} ip 0)
+  rowProbes : List (ConstProbe {r} ip)
   rowLimit : RowLimit r
 
 ||| What a union's kind of rows asks of each arm's: a set for a union of disjoint sets, nothing for a deduplicated
@@ -1491,12 +1483,40 @@ mutual
     Grouped : {inner : (Heading r)} -> (problem : ProblemPlan {r} ip inner) -> (items : GroupItems {r} inner (attributes h))
            -> (order : List (SqlIdent, SortDir)) -> (limit : (RowLimit r)) -> PlanNode {r} ip h
 
-  ||| A statement's plan entry: its plan, each problem holding the proof its own rows are a set where its region's are.
-  ||| Its index seeks are its scans' own (each an element of `ip`).
+  ||| A statement's plan entry: its plan, each problem holding the proof its own rows are a set where its region's are,
+  ||| and its shared tests, each closed test its regions probe (ConstProbe's ByShared) computed once for the whole
+  ||| statement, however many of its arms or regions test it. Its index seeks are its scans' own (each an element of `ip`).
   public export
   record PlanEntry {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h : (Heading r)) where
     constructor MkPlanEntry
     node : PlanNode {r} ip h
+    shared : List (SharedTest {r} ip)
+
+  ||| A closed test (one reading no row of the statement testing it) is a constant: its statement `body`, planned once,
+  ||| printed at its statement's top as `WITH q_<name> AS MATERIALIZED (SELECT 1 FROM (<body> OFFSET 0) AS
+  ||| q_<bodyName> LIMIT 1)`, one row where the body holds one, none elsewhere, and every probe of it `[NOT] EXISTS
+  ||| (SELECT 1 FROM q_<name>)`, the InitPlan exists_<k> reading that one CTE. The body is planned under q_<bodyName>,
+  ||| that subquery under the CTE's plan q_<name>.
+  public export
+  record SharedTest {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
+    constructor MkShared
+    name : PlanName
+    bodyName : PlanName
+    {bodyHeading : Heading r}
+    body : PlanEntry {r} ip bodyHeading
+    ||| Its body is read only for whether it holds a row, and is printed so: a union of its arms' rows as they come, UNION
+    ||| ALL and in no order, so its CTE's LIMIT 1 stops at the first arm that holds one (no sort or hash over the union).
+    0 tested : ExistenceShaped body.node
+
+  ||| A statement shaped for an existence test (a shared test's body): a union only as UNION ALL in no order (a
+  ||| deduplicating or ordered union would sort or hash every arm's rows before the first could answer); any other plan as
+  ||| planned.
+  public export
+  data ExistenceShaped : PlanNode {r} ip h -> Type where
+    UnionAsBag : {0 arms : List1 (ArmPlan {r} ip h rk)} -> (0 all : unionKind rk = UnionAll) -> ExistenceShaped (UnionArms rk arms [] lim)
+    ProblemTested : ExistenceShaped (OneProblem p)
+    RowTested : ExistenceShaped (OneRow row)
+    GroupsTested : ExistenceShaped (Grouped p items order lim)
 
 ||| What a region reading a fence knows of it.
 export
@@ -1527,6 +1547,34 @@ public export
 data PlanPart : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Type where
   ProblemPart : {0 output : Heading r} -> ProblemPlan {r} ip output -> PlanPart {r} ip
   RowPart : ConstRow {r} ip -> PlanPart {r} ip
+  ||| A shared test's own query, planned as the CTE q_<cte>: the subquery q_<body> its body is planned under, read once,
+  ||| and, where its body is a union (UNION ALL: ExistenceShaped), the append of its `arms` under q_<body>.
+  SharedPart : (cte : PlanName) -> (body : PlanName) -> (arms : List PlanName) -> PlanPart {r} ip
+
+||| A statement read only for whether it holds a row (a shared test's body), shaped so (ExistenceShaped): a union as
+||| UNION ALL in no order, its arms' rows a bag (whether a union holds a row is whether an arm does, so neither its
+||| deduplication nor its order is any part of the answer); any other plan as planned.
+export
+forExistence : PlanEntry {r} ip h -> (e : PlanEntry {r} ip h ** ExistenceShaped e.node)
+forExistence (MkPlanEntry (UnionArms _ arms _ lim) shared) = (MkPlanEntry (UnionArms ArmBag (map asBag arms) [] lim) shared ** UnionAsBag Refl)
+  where
+    asBag : ArmPlan {r} ip h rk -> ArmPlan {r} ip h ArmBag
+    asBag (ProblemArm nm pp _) = ProblemArm nm pp ()
+    asBag (RowArm nm row _) = RowArm nm row ()
+forExistence (MkPlanEntry (OneProblem p) shared) = (MkPlanEntry (OneProblem p) shared ** ProblemTested)
+forExistence (MkPlanEntry (OneRow row) shared) = (MkPlanEntry (OneRow row) shared ** RowTested)
+forExistence (MkPlanEntry (Grouped p items order lim) shared) = (MkPlanEntry (Grouped p items order lim) shared ** GroupsTested)
+
+||| The plan name an arm is planned under.
+public export
+armNameOf : ArmPlan {r} ip h rk -> PlanName
+armNameOf (ProblemArm nm _ _) = nm
+armNameOf (RowArm nm _ _) = nm
+
+||| The plan names of a union's arms; none for any other plan.
+unionArmNames : PlanNode {r} ip h -> List PlanName
+unionArmNames (UnionArms _ arms _ _) = map armNameOf (forget arms)
+unionArmNames _ = []
 
 ||| Every part of a plan, each with the plan name it is planned under: none for a single problem or row, its arm's for
 ||| an arm, a statement fence's for the parts of the statement it fences.
@@ -1534,9 +1582,23 @@ public export
 data ArmName = NoArm | ArmNamed PlanName
 
 mutual
-  ||| Every part of a statement, in the order PostgreSQL plans them: each statement fence's first (a CTE is planned
-  ||| before the query reading it), under the fence's plan name, then its own.
+  ||| Every part of a statement, in the order PostgreSQL plans them: its shared tests' first (CTEs of its top, planned
+  ||| before the query reading them), each its CTE's query, then its body's parts under the body's plan name; then its
+  ||| plan's.
   export
+  entryProblems : PlanEntry {r} ip h -> List (ArmName, PlanPart {r} ip)
+  entryProblems (MkPlanEntry node shared) = planParts node shared
+
+  planParts : PlanNode {r} ip h -> List (SharedTest {r} ip) -> List (ArmName, PlanPart {r} ip)
+  planParts node shared = sharedProblems shared ++ problemsOf node
+
+  sharedProblems : List (SharedTest {r} ip) -> List (ArmName, PlanPart {r} ip)
+  sharedProblems [] = []
+  sharedProblems (MkShared name bodyName body _ :: ts) =
+    ((ArmNamed name, SharedPart name bodyName (unionArmNames body.node)) :: map (\(a, p) => (under bodyName a, p)) (entryProblems body)) ++ sharedProblems ts
+
+  ||| A plan's parts, in the order PostgreSQL plans them: each statement fence's first (a CTE is planned before the
+  ||| query reading it), under the fence's plan name, then its own.
   problemsOf : PlanNode {r} ip h -> List (ArmName, PlanPart {r} ip)
   problemsOf (OneProblem p) = withFences NoArm p
   problemsOf (UnionArms _ (a ::: as) _ _) = armProblems a ++ armsProblems as
@@ -1557,8 +1619,8 @@ mutual
 
   statementProblems : Tele (FencePlan {r} ip) k -> List (ArmName, PlanPart {r} ip)
   statementProblems Lin = []
-  statementProblems (fs :< MkFencePlan (MkFence _ nm (StatementBody (MkPlanEntry node)) _) _) =
-    statementProblems fs ++ map (\(a, p) => (under nm a, p)) (problemsOf node)
+  statementProblems (fs :< MkFencePlan (MkFence _ nm (StatementBody (MkPlanEntry node shared)) _) _) =
+    statementProblems fs ++ map (\(a, p) => (under nm a, p)) (planParts node shared)
   statementProblems (fs :< MkFencePlan (MkFence _ _ (RegionBody _ _) _) _) = statementProblems fs
 
   under : PlanName -> ArmName -> ArmName
@@ -1573,10 +1635,5 @@ topRowsKind (UnionArms rk _ _ _) = armRowsKind rk
 topRowsKind (OneRow _) = BagRows
 topRowsKind (Grouped _ _ _ _) = DedupedRows
 
-||| The plan name an arm is planned under.
-public export
-armNameOf : ArmPlan {r} ip h rk -> PlanName
-armNameOf (ProblemArm nm _ _) = nm
-armNameOf (RowArm nm _ _) = nm
 
 
