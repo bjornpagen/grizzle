@@ -1601,6 +1601,53 @@ if required "$g/shop.ddl.sql"; then
 	listed_equal "a write whose maintenance failed"
 	echo "pg19-qti: a failing maintenance aborts its write, its SQLSTATE kept, no row in its message"
 fi
+
+# A stored relation's row hook (lane B1-HALFB, R4-POS's rank index upkeep; golden/stored-hooked: stored-derived.desc
+# lowered with one row hook on Listed over (sku, name), QtiLower's hooksOf): its maintenance appends each kernel's
+# RETURNING to the hooked columns' arrays (the DELETE's rows removed, the INSERT's added, an UPDATE's before as removed and
+# after as added) and performs the hook once, after the kernels, over (removed sku, removed name, added sku, added
+# name). Here the hook records each call; after each write it was called exactly once with exactly the rows that left
+# and arrived in Listed, and Listed equals its definition.
+g="$here/golden/stored-hooked"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install stored_hooked "$g/shop.ddl.sql"
+	maint=$(grep '^CREATE FUNCTION "__grizzle__Shop".w__.*DELETE FROM "Shop"."Listed"' "$g/shop.ddl.sql" | sed -n 's/^CREATE FUNCTION "__grizzle__Shop".\(w__[a-z0-9]*\)(.*/\1/p')
+	grep -q 'PERFORM "__grizzle__Shop".x__9(' "$g/shop.ddl.sql" || { echo "pg19-qti: stored-hooked's maintenance performs no row hook" >&2; exit 1; }
+	# the hook: records its arrays as `-sku:name` and `+sku:name` lines in call order
+	run "$d" -c "CREATE TABLE \"__grizzle__Shop\".hook_calls (n serial PRIMARY KEY, removed text, added text)" \
+		-c "CREATE FUNCTION \"__grizzle__Shop\".x__9(rs \"Shop\".\"Sku\"[], rn text[], ads \"Shop\".\"Sku\"[], adn text[]) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS \$\$
+			INSERT INTO \"__grizzle__Shop\".hook_calls (removed, added) SELECT
+				coalesce((SELECT string_agg(s::text || ':' || nm, ' ' ORDER BY s, nm) FROM unnest(rs, rn) AS r(s, nm)), ''),
+				coalesce((SELECT string_agg(s::text || ':' || nm, ' ' ORDER BY s, nm) FROM unnest(ads, adn) AS a(s, nm)), '')
+		\$\$"
+	hook_write() { # hook_write <what> <statement> <args> <removed> <added>: one hook call, exactly these rows, Listed its definition
+		local name out got want
+		run "$d" -c "TRUNCATE \"__grizzle__Shop\".hook_calls"
+		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$2")
+		out=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' -c "SET grizzle_r.claims = '{}'" -c "$2" -c "EXECUTE $name($3)" 2>&1 || true)
+		grep -q ERROR <<<"$out" && { printf 'pg19-qti: %s failed:\n%s\n' "$1" "$out" >&2; exit 1; }
+		got=$(run "$d" -c "SELECT removed || '|' || added FROM \"__grizzle__Shop\".hook_calls ORDER BY n")
+		want="$4|$5"
+		[ "$got" = "$want" ] || { printf 'pg19-qti: after %s the hook saw:\n%s\nnot:\n%s\n' "$1" "$got" "$want" >&2; exit 1; }
+		[ "$(run "$d" -c "SELECT count(*) FROM ((SELECT name, sku FROM \"Shop\".\"Listed\" EXCEPT SELECT name, sku FROM \"Shop\".\"Product\" WHERE name <> 'hidden') UNION ALL (SELECT name, sku FROM \"Shop\".\"Product\" WHERE name <> 'hidden' EXCEPT SELECT name, sku FROM \"Shop\".\"Listed\")) x")" = 0 ] \
+			|| { echo "pg19-qti: after $1 Listed differs from its definition" >&2; exit 1; }
+	}
+	hwrite_by() {
+		local fn
+		fn=$(grep "^CREATE FUNCTION \"__grizzle__Shop\".w__.*$1" "$g/shop.ddl.sql" | grep -v "\"Shop\".\"Listed\"" | sed -n 's/^CREATE FUNCTION "__grizzle__Shop".\(w__[a-z0-9]*\)(.*/\1/p')
+		grep "$fn(" "$g/shop.statements.sql"
+	}
+	hadd=$(hwrite_by 'INSERT INTO "Shop"."Product"'); hrename=$(hwrite_by 'UPDATE "Shop"."Product"'); hdrop=$(hwrite_by 'DELETE FROM "Shop"."Product"')
+	[ -n "$hadd" ] && [ -n "$hrename" ] && [ -n "$hdrop" ] || { echo "pg19-qti: stored-hooked's writes are missing from the goldens" >&2; exit 1; }
+	hook_write "adding Tea, a hidden row and Cake" "$hadd" "'{\"Tea\",\"hidden\",\"Cake\"}', '{\"s1\",\"s2\",\"s3\"}'" "" "s1:Tea s3:Cake"
+	hook_write "renaming Tea (a row changed)" "$hrename" "'{\"Teapot\"}', '{\"s1\"}'" "s1:Tea" "s1:Teapot"
+	hook_write "hiding Cake (a row removed)" "$hrename" "'{\"hidden\"}', '{\"s3\"}'" "s3:Cake" ""
+	hook_write "naming the hidden s2 (a row added by an update)" "$hrename" "'{\"Vase\"}', '{\"s2\"}'" "" "s2:Vase"
+	hook_write "renaming Vase to itself (nothing changed)" "$hrename" "'{\"Vase\"}', '{\"s2\"}'" "" ""
+	hook_write "dropping Teapot" "$hdrop" "'{\"s1\"}'" "s1:Teapot" ""
+	echo "pg19-qti: Listed's row hook is performed once per write, over exactly the rows that left and arrived, Listed its definition"
+fi
 # A bulk lock group (lane N-BULKLOCK; fixture bulk.desc, QTI's TimebackKey: keyed by (identifier text, kind), bulk by
 # kind). patchMany, a batch put, holds one advisory lock per kind it writes, exclusive, whatever its row count; patchOne,
 # a put of one key, holds its kind's lock shared and its (identifier, kind) lock exclusive. Its first call is a text

@@ -130,7 +130,7 @@ sourceRefs (RefusingSource _ (WriteFenced i q)) acc = insertRefs i (selectRefs q
 sourceRefs (RefusingSource _ (Moved u)) acc = updateRefs u acc
 sourceRefs (DeclaredBody _ _ _) acc = acc
 sourceRefs (CursorSource _ _) acc = acc
-sourceRefs (MaintainSource stmts) acc = foldr (\(b, _) => sqlBodyRefs b) acc (forget stmts)
+sourceRefs (MaintainSource m) acc = foldr (\(b, _, _) => sqlBodyRefs b) acc (forget m.statements)
 sourceRefs (JudgeSource v _ _) acc = selectRefs v acc
 
 securityRefs : FnSecurity -> Acc

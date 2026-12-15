@@ -465,6 +465,31 @@ maintenanceLock rel {n} keys = case (textLit (rel.schema.schemaText ++ "." ++ re
              [MkOrderItem (ECol d ident) SortAsc] NoLimit NoOffset)
     _ => Missing
 
+||| A row hook of a stored relation: a function the relation's maintenance performs once, after its kernels, over the
+||| rows they removed and then those they added, each as one array a column (`columns`, positions in the stored
+||| heading, in the hook's own order), so a structure kept beside the table (a rank index's counts) moves with its rows
+||| in the same transaction, by the same keys, never by a trigger.
+public export
+record RowHook where
+  constructor MkRowHook
+  function : QualIdent
+  columns : List1 Nat
+
+||| The row hooks of each stored relation, by its name: what an installation keeps beside its stored tables.
+public export
+RowHooks : Type
+RowHooks = QualName -> List RowHook
+
+||| No stored relation keeps anything beside its table.
+export
+noRowHooks : RowHooks
+noRowHooks _ = []
+
+||| The hooks' columns, each once, in heading order.
+export
+hookedColumns : List RowHook -> List Nat
+hookedColumns hs = sort (nub (concatMap (\h => forget h.columns) hs))
+
 ||| A stored relation's maintenance function planned: its relation, its reached keys' heading (its parameters are the
 ||| reached keys' arrays, one a key attribute in heading order, $1 … $k), its kernel's statements in order, each with its plan's advice,
 ||| and its name in the installation's internals, the digest of exactly what it runs (a changed body is another
@@ -478,6 +503,13 @@ record PlannedMaintenance {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan
   lock : SelectStmt (length (attributes keys))
   statements : List (KernelStatement, Stmt {r} plan (length (attributes keys)))
   name : Obj
+  ||| The stored relation's heading, and the row hooks its kernels feed (each kernel's RETURNING of `hooked`, the hooks'
+  ||| columns by heading position, labelled `c_<j>` in `hooked`'s order: removed rows' first, an update's added ones'
+  ||| after them, `c_<length hooked + j>`).
+  stored : Heading r
+  hooks : List RowHook
+  hooked : List Nat
+
 
 
 ||| A publication of a derived relation read binding its declared key's first `bound` columns, planned: its advice.
@@ -2869,6 +2901,7 @@ record StoredRel (ls : LogicalSet) where
   others : Lookup (List1 AttrName)
   body : Rel {r = SetRoster ls} [] [] hd
   arms : List (StoredArm {r = SetRoster ls} hd)
+  hooks : List RowHook
 
 -- A keyed stored relation read off the logical set, at its node.
 storedRel : (ls : LogicalSet) -> QualName -> JsonPath -> Outcome (StoredRel ls)
@@ -2889,7 +2922,7 @@ storedRel ls rel at = case relationNamed (schemaOf ls) rel of
         (Found (kh ** kp), Found keyAttrs) => case list1 (map attributeName keyAttrs) of
           Found key =>
             let others = list1 (filter (\n => not (elem n (map attributeName keyAttrs))) (map attributeName (attributes hd))) in
-            Done (MkStoredRel rel at dr hd table keys keyAttrs kh kp key others body arms)
+            Done (MkStoredRel rel at dr hd table keys keyAttrs kh kp key others body arms [])
           Missing => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation rel)))
         _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation rel)))
 
@@ -2967,6 +3000,8 @@ record MaintenanceReady {0 r : Roster} (0 s : CheckedSchema) where
   at : JsonPath
   keys : Heading r
   kernels : List (KernelReady {r} s)
+  stored : Heading r
+  hooks : List RowHook
 
 ||| A stored relation's maintenance (Analysis.Storage.Decide's keyed kernel) over any reached keys, the rows of its
 ||| parameter `reached`: DeleteRemoved (the reached keys whose definition rows are none: the reached keys antijoined
@@ -2997,7 +3032,7 @@ maintenanceReady deps ls st =
       andThen (gatherAll (\n => case unheldRows st.hd st.table st.keys n of
                                 Found t => mapOutcome (AddedReady st.rel st.hd t) (demands path t)
                                 Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation st.rel)))) rows) $ \adds =>
-      Done (MkMaintenanceReady st.rel st.at st.kh (removes ++ changes ++ adds))
+      Done (MkMaintenanceReady st.rel st.at st.kh (removes ++ changes ++ adds) st.hd st.hooks)
     _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation st.rel)))
   where
     -- each key attribute's (heading position, reached position)
@@ -3773,10 +3808,38 @@ dmlStmt path statement occs entry shape = case projectDml statement shape entry 
 -- rows' query planned as any probe's, fed to the DELETE, UPDATE or INSERT of the stored table (Plan.Dml), the UPDATE's
 -- and DELETE's target reached by the planned seek of its primary key (their SeekProof), an UPDATE setting only a row
 -- that differs (record_image_ne, as a put's).
+||| The label of a kernel's `j`-th returned hooked column, `c_<j>`: a removed or added row's, an update's added ones
+||| numbered after its removed ones.
+export
+hookLabel : Nat -> SqlIdent
+hookLabel j = spell (FenceColumn (cast j))
+
+||| An UPDATE's names for its row before and after (RETURNING OLD AS … NEW AS …), of a class the planner never spells.
+hookOld : SqlIdent
+hookOld = spell (LowerAlias 0)
+
+hookNew : SqlIdent
+hookNew = spell (LowerAlias 1)
+
+-- A DELETE's or INSERT's RETURNING of the hooked columns of its row (alias `g`), labelled from `from`; none without hooks.
+hookRows : SqlIdent -> Nat -> List SqlIdent -> RowsReturning ar
+hookRows _ _ [] = NoRowsReturned
+hookRows g from (c :: cs) = ReturningRows (map (\(j, x) => SelectExpr (ECol g x) (Labelled (hookLabel (from + j)))) (zip (0 ::: [1 .. length cs]) (c ::: cs)))
+
+-- An UPDATE's RETURNING of the hooked columns before (`c_<j>`) and after (`c_<n + j>`) its change; none without hooks.
+hookOldNew : List SqlIdent -> ReturningClause ar
+hookOldNew [] = NoReturning
+hookOldNew (c :: cs) =
+  let n = length (c :: cs)
+      ix = zip (0 ::: [1 .. length cs]) (c ::: cs) in
+  ReturningItems (CustomReturningAliases hookOld hookNew)
+    (map (\(j, x) => SelectExpr (ECol hookOld x) (Labelled (hookLabel j))) ix
+       ++ map (\(j, x) => SelectExpr (ECol hookNew x) (Labelled (hookLabel (n + j)))) ix)
+
 planKernel : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> PlanSite
-          -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (k : KernelReady {r = rosterOf (envOf cs)} cs) -> {ws : List (SeekDemand cs)}
+          -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (hooked : List SqlIdent) -> (k : KernelReady {r = rosterOf (envOf cs)} cs) -> {ws : List (SeekDemand cs)}
           -> Seeks ixp (kernelDemands k ++ ws) -> Outcome ((KernelStatement, Stmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
-planKernel names sp sz site params (RemovedReady rel t kh key rows ds) (sk :: ss) =
+planKernel names sp sz site params hooked (RemovedReady rel t kh key rows ds) (sk :: ss) =
   let (mine, rest) = splitSeeks {xs = ds} ss in
   andThen (rowsPlanned names sp sz site ds mine rows) $ \(pr, occs) =>
   let occ = MkOccId pr.nextFree
@@ -3784,8 +3847,8 @@ planKernel names sp sz site params (RemovedReady rel t kh key rows ds) (sk :: ss
   mapOutcome (\st => ((DeleteRemoved, st), rest))
     (dmlStmt site.path (paramSpelling sp WriterClaims params) occs pr.entry
        (DmlDelete (catTable sp.catalogue rel) occ (seekIndex sk) (nameAt names (seekIndex sk) (seekMember sk))
-          (MkSeekProof _ sk Refl (BindsColumn Refl)) (map (\c => (c, c)) cols) [] (MkPlanName (occ.occNumber + 1)) NoRowsReturned))
-planKernel names sp sz site params (ChangedReady rel t hd key others rows ds) (sk :: ss) =
+          (MkSeekProof _ sk Refl (BindsColumn Refl)) (map (\c => (c, c)) cols) [] (MkPlanName (occ.occNumber + 1)) (hookRows (aliasIdent occ) 0 hooked)))
+planKernel names sp sz site params hooked (ChangedReady rel t hd key others rows ds) (sk :: ss) =
   let (mine, rest) = splitSeeks {xs = ds} ss in
   andThen (rowsPlanned names sp sz site ds mine rows) $ \(pr, occs) =>
   let occ = MkOccId pr.nextFree
@@ -3799,8 +3862,8 @@ planKernel names sp sz site params (ChangedReady rel t hd key others rows ds) (s
     (dmlStmt site.path (paramSpelling sp WriterClaims params) occs pr.entry
        (DmlUpdate (catTable sp.catalogue rel) occ (seekIndex sk) (nameAt names (seekIndex sk) (seekMember sk))
           (MkSeekProof _ sk Refl (BindsColumn Refl)) (map (\c => (c, c)) cols) (map (\c => MkSetAssign c (ECol q c)) sets)
-          [differs] src NoReturning))
-planKernel names sp sz site params (AddedReady rel hd rows ds) ss =
+          [differs] src (hookOldNew hooked)))
+planKernel names sp sz site params hooked (AddedReady rel hd rows ds) ss =
   let (mine, rest) = splitSeeks {xs = ds} ss in
   andThen (rowsPlanned names sp sz site ds mine rows) $ \(pr, occs) =>
   case map (\a => catAttribute sp.catalogue a.attributeName) (attributes hd) of
@@ -3808,15 +3871,15 @@ planKernel names sp sz site params (AddedReady rel hd rows ds) ss =
     (c :: more) =>
       mapOutcome (\st => ((InsertAdded, st), rest))
         (dmlStmt site.path (paramSpelling sp WriterClaims params) occs pr.entry
-           (DmlInsert (catTable sp.catalogue rel) (MkOccId pr.nextFree) (c ::: more) RefuseConflict NoRowsReturned AsPlanned))
+           (DmlInsert (catTable sp.catalogue rel) (MkOccId pr.nextFree) (c ::: more) RefuseConflict (hookRows (aliasIdent (MkOccId pr.nextFree)) 0 hooked) AsPlanned))
 
 planKernels : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> PlanSite
-           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (ks : List (KernelReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
+           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (hooked : List SqlIdent) -> (ks : List (KernelReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
            -> Seeks ixp (maintainDemands ks ws) -> Outcome (List (KernelStatement, Stmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
-planKernels _ _ _ _ _ [] ss = Done ([], ss)
-planKernels names sp sz site params (k :: ks) ss =
-  andThen (planKernel names sp sz site params k ss) $ \(st, rest) =>
-  mapOutcome (\(sts, left) => (st :: sts, left)) (planKernels names sp sz site params ks rest)
+planKernels _ _ _ _ _ _ [] ss = Done ([], ss)
+planKernels names sp sz site params hooked (k :: ks) ss =
+  andThen (planKernel names sp sz site params hooked k ss) $ \(st, rest) =>
+  mapOutcome (\(sts, left) => (st :: sts, left)) (planKernels names sp sz site params hooked ks rest)
 
 
 kernelText : KernelStatement -> String
@@ -3837,14 +3900,16 @@ planMaintenances : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ix
 planMaintenances _ _ _ [] ss = Done ([], ss)
 planMaintenances names sp sz (m :: ms) ss =
   let site = MkPlanSite (MkDeclPath DeclRelation m.relation) noScans m.at in
-  andThen (planKernels names sp sz site (map (RowsField reachedParam) (attributes m.keys)) m.kernels ss) $ \(sts, rest) =>
+  let hooked = hookedColumns m.hooks
+      hookedIdents = concatMap (\j => case indexList j (attributes m.stored) of { Found a => [catAttribute sp.catalogue a.attributeName]; Missing => [] }) hooked in
+  andThen (planKernels names sp sz site (map (RowsField reachedParam) (attributes m.keys)) hookedIdents m.kernels ss) $ \(sts, rest) =>
   case maintenanceLock m.relation (fromList (map (\a => catAttribute sp.catalogue a.attributeName) (attributes m.keys))) of
    Missing => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation m.relation)))
    Found lockStmt =>
     let lock = replace {p = SelectStmt} (lengthMap {f = \a => catAttribute sp.catalogue a.attributeName} (attributes m.keys)) lockStmt
         text = "maintain " ++ m.relation.schema.schemaText ++ "." ++ m.relation.name ++ "\n" ++ printSql (StmtSelect lock) ++ "\n"
                ++ concatMap (\(k, st) => kernelText k ++ "\n" ++ printAdvice st.advice ++ "\n" ++ printBody st.sql ++ "\n") sts
-        planned = MkPlannedMaintenance m.relation m.keys lock (replace {p = \n => List (KernelStatement, Stmt {r = rosterOf (envOf cs)} ixp n)} (lengthMap {f = RowsField reachedParam} (attributes m.keys)) sts) (Content WriteFn (contentOf WriteFn (bytesFromUtf8 text))) in
+        planned = MkPlannedMaintenance m.relation m.keys lock (replace {p = \n => List (KernelStatement, Stmt {r = rosterOf (envOf cs)} ixp n)} (lengthMap {f = RowsField reachedParam} (attributes m.keys)) sts) (Content WriteFn (contentOf WriteFn (bytesFromUtf8 text))) m.stored m.hooks hooked in
     mapOutcome (\(ps, left) => (planned :: ps, left)) (planMaintenances names sp sz ms rest)
 
 -- A write's call of a stored relation's maintenance planned: its reached keys' query planned with its own seeks, the
@@ -4074,8 +4139,9 @@ storedRelations ls = map (.name) (filter (\d => case d.storage of { Stored _ => 
 export
 planCatalogue : (ls : LogicalSet) -> (ap : AccessProofs (SetRoster ls)) -> Spelling (SetRoster ls)
              -> (indexName : Index (schemaOf ls) -> Outcome QualIdent) -> ImportViews -> (laws : List (SeekDemand (schemaOf ls)))
+             -> (rowHooks : RowHooks)
              -> Outcome (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws)
-planCatalogue ls ap sp indexName iv laws =
+planCatalogue ls ap sp indexName iv laws rowHooks =
   let storage = storagePlanOf ls
       sz = catalogueEnv (declaredCallBounds (schemaOf ls)) (map extentOf (relationsIR ls)) in
   andThen (dependenciesOf (schemaOf ls)) $ \deps =>
@@ -4093,7 +4159,7 @@ planCatalogue ls ap sp indexName iv laws =
   -- a fill runs in the migration's transaction, under whatever it wrote before: read as in any transaction
   andThen (gatherAll (\q => releaseReady deps ls anyTx ForFill q (MkDeclPath DeclRelation q) q) (storedRelations ls)) $ \fls =>
   andThen (mapOutcome concat (gatherAll (pubKeyReady deps ls anyTx) derivedPublications)) $ \keyeds =>
-  andThen (gatherAll (\(rel, at) => andThen (storedRel ls rel at) (maintenanceReady deps ls)) (maintainedRelations storage)) $ \mrs =>
+  andThen (gatherAll (\(rel, at) => andThen (storedRel ls rel at) (\st => maintenanceReady deps ls ({ hooks := rowHooks rel } st))) (maintainedRelations storage)) $ \mrs =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   andThen (mapOutcome concat (gatherAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)))) $ \ws =>
   andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))))) $ \(MkPlanned ixp seeks) =>

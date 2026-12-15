@@ -390,7 +390,7 @@ sourceWords (RefusingSource r how)             = (KPlpgsql, esc (EscSql (refusin
 sourceWords (DeclaredBody PlPgSqlLanguage t p) = (KPlpgsql, esc (EscText (MkPgText t p)))
 sourceWords (DeclaredBody SqlLanguage t p)     = (KSqlLanguage, esc (EscText (MkPgText t p)))
 sourceWords (CursorSource b _)                 = (KPlpgsql, esc (EscSql (cursorSql (natToInteger b))))
-sourceWords (MaintainSource stmts)              = (KPlpgsql, esc (EscSql (maintainSql stmts)))
+sourceWords (MaintainSource m)                  = (KPlpgsql, esc (EscSql (maintainSql m)))
 sourceWords (JudgeSource v a ks)                = (KPlpgsql, esc (EscSql (judgeSql v a ks)))
 
 securityWords : FnSecurity -> Sql

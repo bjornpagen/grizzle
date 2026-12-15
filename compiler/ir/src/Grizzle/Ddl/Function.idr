@@ -45,6 +45,8 @@ outColumns : FnResult -> Nat
 outColumns (ResultTable fs) = neLength fs
 outColumns _                = 0
 
+
+
 -- A function other than a write or apply function, of `arity` parameters: its body is SQL stating at most those parameters
 -- (`$1` … `$arity`; a body naming its parameters states none), an internals function's refusing PL/pgSQL, or its
 -- author's declared text.
@@ -57,9 +59,10 @@ data FnSource : (arity : Nat) -> Type where
   ||| An MCP endpoint's SQL tool's cursor body (Sql.Print.cursorSql), of one parameter, its statements: PL/pgSQL whose
   ||| one variable is its answer's budget in characters.
   CursorSource : (budget : Nat) -> (0 positive : IsSucc budget) -> FnSource 1
-  ||| A stored relation's maintenance (Sql.Print.maintainSql): PL/pgSQL running each statement for its effect under its
-  ||| plan's advice, binding the function's own parameters, an error of any raised again with its SQLSTATE alone.
-  MaintainSource : List1 (SqlBody arity, Advice) -> FnSource arity
+  ||| A stored relation's maintenance (Sql.Print.maintainSql): PL/pgSQL running each statement under its plan's advice,
+  ||| binding the function's own parameters, keeping what its capture keeps, then each row hook; an error of any raised
+  ||| again with its SQLSTATE alone.
+  MaintainSource : MaintainBody arity -> FnSource arity
   ||| A write's commit-time law judge (Sql.Print.judgeSql): PL/pgSQL running the law's violation query under its plan's
   ||| advice, binding its own parameters, answering the violating keys' texts.
   JudgeSource : SelectStmt arity -> Advice -> List1 SqlIdent -> FnSource arity
@@ -273,10 +276,10 @@ mintCursor n b positive login =
 ||| sets the table's rows at them to its definition's there, so no call of it can make the table state another fact.
 export
 mintMaintenance : (name : QualIdent) -> (ps : List FnParam) -> (0 _ : (length ps + 0 <= 100) = True)
-               -> RoleRef InternalsRole -> List1 (SqlBody (length ps), Advice) -> (writers : List (RoleRef WriterRole))
+               -> RoleRef InternalsRole -> MaintainBody (length ps) -> (writers : List (RoleRef WriterRole))
                -> AdviceMode -> FunctionObj
-mintMaintenance n ps fits owner stmts ws advice =
-  MkFunctionObj n ps ResultVoid fits Volatile (DefinerOwnedBy (roleIdent owner) advice) (MaintainSource stmts) (map roleIdent ws)
+mintMaintenance n ps fits owner body ws advice =
+  MkFunctionObj n ps ResultVoid fits Volatile (DefinerOwnedBy (roleIdent owner) advice) (MaintainSource body) (map roleIdent ws)
 
 ||| A write's commit-time law judge: VOLATILE PL/pgSQL of the write body's parameters, SECURITY DEFINER owned by the internals
 ||| role (a law is a fact of the installation, so its probe reads every row it reads, whatever views the writer holds),

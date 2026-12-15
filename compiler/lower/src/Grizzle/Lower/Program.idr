@@ -1580,20 +1580,45 @@ lowerMaintenance cs root cr rs advice writes m =
       callers = writersWhere AnyCall
       keyReaders = writersWhere ReadingStored
       reads = nub (concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.statements) in
-  let bodies = map (\(_, st) => (st.sql, st.advice)) m.statements in
-  -- the reached keys' locks first (they name no relation: no advice), then the kernel's statements
+  let bodies = map (\(k, st) => (st.sql, st.advice, captureOf k)) m.statements in
+  -- the reached keys' locks first (they name no relation: no advice), then the kernel's statements, then the row hooks
   case decEq (length (keyParams 0 (keyTypes cr m.keys)) + 0 <= 100) True of
     No _ => notYet [] WriteOverParameterLimit
     Yes fits =>
-      let stmts = replace {p = \n => List1 (SqlBody n, Advice)} (sym (trans (keyParamsLength 0 (keyTypes cr m.keys)) (keyTypesLength cr m.keys)))
-                    ((BodySelect m.lock, noAdvice) ::: bodies) in
-      Done (MkMaintainedFn (mintMaintenance (spellIn (InternalsSchema root) m.name) (keyParams 0 (keyTypes cr m.keys)) fits owner stmts callers advice)
+      let stmts = replace {p = \n => List1 (SqlBody n, Advice, Capture)} (sym (trans (keyParamsLength 0 (keyTypes cr m.keys)) (keyTypesLength cr m.keys)))
+                    ((BodySelect m.lock, noAdvice, NoCapture) ::: bodies) in
+      Done (MkMaintainedFn (mintMaintenance (spellIn (InternalsSchema root) m.name) (keyParams 0 (keyTypes cr m.keys)) fits owner (MkMaintainBody stmts hookArrays hookCalls) callers advice)
               callers keyReaders reads m.relation)
   where
     ownRelation : Occurrence {r = rosterOf (envOf cs)} ip -> List QualName
     ownRelation o = case o.owner of
       OwnRelation q _ => [q]
       _ => []
+    -- each hooked column (by its place among the hooks' columns) and its two arrays, the rows the kernels removed and
+    -- those they added, named past the function's parameters
+    hookedAt : List (Nat, Nat)
+    hookedAt = zip [0 .. length m.hooked] m.hooked
+    arraysOf : Nat -> (SqlIdent, SqlIdent)
+    arraysOf j = let nk = length (attributes m.keys) in (spell (ParamName (cast (nk + 2 * j))), spell (ParamName (cast (nk + 2 * j + 1))))
+    hookArrays : List (SqlIdent, SqlType)
+    hookArrays = concatMap (\(j, pos) => case indexList pos (attributes m.stored) of
+                   Found a => let t = TyArray (sqlTypeOf cr.catSpell cr.sqlNames a.attributeTy) in [(fst (arraysOf j), t), (snd (arraysOf j), t)]
+                   Missing => []) hookedAt
+    arraysAtColumn : Nat -> (SqlIdent, SqlIdent)
+    arraysAtColumn pos = case findFirst (\(_, p) => p == pos) hookedAt of
+      Found (j, _) => arraysOf j
+      Missing => arraysOf 0
+    -- what a kernel keeps for the hooks: a DELETE's removed rows, an INSERT's added ones, an UPDATE's rows before (its
+    -- first labels) as removed and after as added; nothing without hooks
+    captureOf : KernelStatement -> Capture
+    captureOf k = case (k, hookedAt) of
+      (DeleteRemoved, (x :: xs)) => AppendColumns (map (\(j, _) => (hookLabel j, fst (arraysOf j))) (x ::: xs))
+      (InsertAdded, (x :: xs)) => AppendColumns (map (\(j, _) => (hookLabel j, snd (arraysOf j))) (x ::: xs))
+      (UpdateChanged, (x :: xs)) => AppendColumns (map (\(j, _) => (hookLabel j, fst (arraysOf j))) (x ::: xs)
+                                                   ++ map (\(j, _) => (hookLabel (length m.hooked + j), snd (arraysOf j))) (x ::: xs))
+      _ => NoCapture
+    hookCalls : List (QualIdent, List1 SqlIdent)
+    hookCalls = map (\h => (h.function, map (fst . arraysAtColumn) h.columns ++ map (snd . arraysAtColumn) h.columns)) m.hooks
 
 ||| Each maintenance function's objects: the function, then the internals role's privileges it runs with (USAGE on each
 ||| schema it reads or writes, SELECT on every column of each relation it reads and of the stored relation, INSERT of
@@ -2040,13 +2065,13 @@ importViewsOf cs b =
 
 ||| The front half of an installation's lowering, each part derived once: its imports' views, its constraint plans,
 ||| storage, access proofs, spelling and planned catalogue, handed to `k`.
-planWith : (i : CheckedInstallation) -> BundleImports
+planWith : (i : CheckedInstallation) -> RowHooks -> BundleImports
         -> ((plans : ConstraintPlans) -> (sp : StoragePlan) -> (proofs : AccessProofs (SetRoster (installationLogical i)))
             -> (spelling : Spelling (SetRoster (installationLogical i)))
             -> (pc : PlannedCatalogue {r = SetRoster (installationLogical i)} (schemaOf (installationLogical i)) proofs)
             -> List (LoadSeeks (schemaOf (installationLogical i)) (catalogueIndexes pc)) -> Outcome a)
         -> Outcome a
-planWith i imports k =
+planWith i hooks imports k =
   andThen (importViewsOf (schemaOf (installationLogical i)) imports) (\iv =>
   andThen (entailConstraints (schemaOf (installationLogical i)) (installationLogical i)) (\plans =>
   let sp = storagePlanOf (installationLogical i) in
@@ -2054,10 +2079,11 @@ planWith i imports k =
   andThen (spellingOf (schemaOf (installationLogical i)) (installationCodebook i)) (\spelling =>
   -- a load's law probes are demands of the index plan: its laws are built first
   andThen (loadPlansOf (installationLogical i) (installationCodebook i) spelling) (\loads =>
-  andThen (planCatalogue (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads)) (\(pc ** seeks) =>
+  andThen (planCatalogue (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads) hooks) (\(pc ** seeks) =>
   k plans sp proofs spelling pc (loadSeeksOf loads seeks)))))))
 
-||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
+||| The one lowering of a checked installation (under `hooks`, the row hooks each stored relation's maintenance feeds),
+||| the one the CLI's generate answers from and every test lowers by: its
 ||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,
 ||| then its programs, objects and logins. The codebook is read once, before anything is spelled, so the plan's
 ||| literals, the domains' CHECKs and the wire codecs read the same live codes: the checked installation's
@@ -2065,10 +2091,10 @@ planWith i imports k =
 ||| request's import contracts (Check.Published): a program reading an import of this installation reads it through
 ||| each calling principal's barrier view.
 export
-lower : InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
-lower installer advice i imports =
+lowerWith : RowHooks -> InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
+lowerWith hooks installer advice i imports =
   let cb = installationCodebook i in
-  planWith i imports (\plans, sp, proofs, spelling, pc, loads =>
+  planWith i hooks imports (\plans, sp, proofs, spelling, pc, loads =>
   -- the installation's schema objects, once: its tables and domains, which a load's stages read, and its DDL
   andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp (plannedFills pc)) (\schema =>
   andThen (lowerParts (installationLogical i) cb spelling schema advice pc loads) (\ps =>
@@ -2077,6 +2103,11 @@ lower installer advice i imports =
   andThen (derivedSourcesOf pc) (\derived =>
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived (publisherPlansOf pc))
     (loginEndpointsOf (installationLogical i) proofs ps.programs logins)))))))
+
+||| An installation lowered with no row hook on any stored relation (lowerWith).
+export
+lower : InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
+lower = lowerWith noRowHooks
 
 ||| The DDL of an installation, one statement per object, in its order.
 export

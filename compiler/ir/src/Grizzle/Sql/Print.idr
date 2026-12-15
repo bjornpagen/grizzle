@@ -1963,17 +1963,20 @@ export
 printRefusing : InternalRaise -> Refusing -> String
 printRefusing r how = render (refusingSql r how)
 
-||| A stored relation's maintenance body (Ddl.Function's MaintainSource), `BEGIN … EXCEPTION … END`: each statement run
-||| for its effect under its own advice, its parameters the function's own (`$1` …); any error it raises is raised again
-||| under its own SQLSTATE (a serialization failure stays one, so its caller retries) with a fixed message, so no error
-||| of it carries a row its caller could not read.
+||| A stored relation's maintenance body (Ddl.Function's MaintainSource), `DECLARE … BEGIN … EXCEPTION … END`: each
+||| statement run under its own advice, keeping what its capture keeps (a kernel's RETURNING appended to the row hooks'
+||| arrays, each declared empty), then each row hook performed over its arrays; its parameters the function's own (`$1`
+||| …); any error it raises is raised again under its own SQLSTATE (a serialization failure stays one, so its caller
+||| retries) with a fixed message, so no error of it carries a row its caller could not read.
 export
-maintainSql : List1 (SqlBody p, Advice) -> Sql
-maintainSql stmts =
+maintainSql : MaintainBody p -> Sql
+maintainSql (MkMaintainBody stmts arrays hooks) =
   kw KDeclare <+> nl
-    <+> block (line (local LocalDiscard <~> kw KBigint <+> semi))
+    <+> block (line (local LocalDiscard <~> kw KBigint <+> semi)
+      ++ concatMap (\(v, t) => line (ident v <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi)) arrays)
     <+> kw KBegin <+> nl
-    <+> block (concatMap (\(b, a) => adviceLine a ++ runLines bare b NoCapture) (forget stmts))
+    <+> block (concatMap (\(b, a, c) => adviceLine a ++ runLines bare b c) (forget stmts)
+      ++ concatMap (\(f, vs) => line (kw KPerform <~> qual f <+> parens (commaSep (map ident (forget vs))) <+> semi)) hooks)
     <+> kws [KException, KWhen, KOthers, KThen] <+> nl
     <+> block (line (raise [ assign (kw KErrcode) (kw KSqlstateVar), assign (kw KMessage) (plain (PlainMessage MaintenanceFailed)) ]))
     <+> kw KEnd

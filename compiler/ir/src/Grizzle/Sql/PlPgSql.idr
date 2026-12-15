@@ -491,3 +491,14 @@ raiseSqlstate FenceRefused = SqlFenceRefused
 raiseSqlstate TransitionRefused = SqlTransitionRefused
 raiseSqlstate LargeObjectStored = SqlLargeObjectStored
 raiseSqlstate GateRefused = SqlGateRefused
+
+||| A stored relation's maintenance body: its statements, each with its plan's advice and what it keeps (a kernel's
+||| RETURNING appended to the arrays a row hook reads: Plan.Catalogue's RowHook); the arrays, each `type[]` starting
+||| empty; and each row hook, `PERFORM hook(arrays…)` after the statements, its arrays the rows each kernel removed then
+||| those it added, column by column.
+public export
+record MaintainBody (arity : Nat) where
+  constructor MkMaintainBody
+  statements : List1 (SqlBody arity, Advice, Capture)
+  arrays : List (SqlIdent, SqlType)
+  hooks : List (QualIdent, List1 SqlIdent)
