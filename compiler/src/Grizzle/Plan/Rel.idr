@@ -1894,22 +1894,48 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
               fixed = (case atomAt f i of
                         Found ai => fixedColumns f [] ai
                         Missing => [])
+              cols = map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes
               draft : ImportRead rel -> Either PlanRefusal (DraftRel {r} ip fv)
-              draft rd = Right (MkDraftRel (ImportView occ rel t.view rd) h (map (\a => (occ, catAttribute inp.catalogue a.attributeName)) h.attributes)
-                         (MkNonEmpty (MkDraftAccess ViewScan [] visits []) [])) in
-          -- a read binding a prefix of the import's key seeks the publisher's key index; any other scans the relation whole, written
-          -- only under the program's declared scan of it (Analysis.Index refused every undeclared one already)
+              draft rd = Right (MkDraftRel (ImportView occ rel t.view rd) h cols (MkNonEmpty (MkDraftAccess ViewScan [] visits []) []))
+              -- each other atom whose row binds what `bound` needs of the import, with the columns it fixes: a probe of
+              -- the barrier view per row of that atom, which Plan.Enumerate lays as a lateral fence of the import alone
+              -- (PostgreSQL pushes no join qual into the security_barrier view's subquery, allpaths.c set_subquery_pathlist)
+              byAtoms : (List Bits32 -> Bool) -> List (Nat, List Bits32)
+              byAtoms bound = case atomAt f i of
+                Found ai => filter (\(_, cs) => bound cs)
+                              (map (\o => (toNat (atomPosition o), fixedColumns f (columnClasses f o) ai)) (filter (/= ai) (atomsOf f)))
+                Missing => []
+              probed : ImportRead rel -> List (Nat, List Bits32) -> Either PlanRefusal (DraftRel {r} ip fv)
+              probed rd ((b, cs) :: more) =
+                let perProbe = \fx => case atomAt f i of
+                                        Found ai => seekVisits inp.sizes f ai fx
+                                        Missing => visits
+                    acc = \(x, fx) => MkDraftAccess ViewScan [x] (perProbe fx) [] in
+                Right (MkDraftRel (ImportView occ rel t.view rd) h cols (MkNonEmpty (acc (b, cs)) (map acc more)))
+              probed _ [] = Left (SeekNotPlanned i) in
+          -- a read binding a prefix of the import's key seeks the publisher's key index: by its own bound columns, or per
+          -- row of an atom binding it (a lateral probe); any other scans the relation whole, written only under the
+          -- program's declared scan of it (Analysis.Index refused every undeclared one already)
           case t.plan of
-            SeeksKey ix cols => if (case cols of { c :: _ => elem c fixed; [] => False }) then draft (KeyedImport ix) else case scanDecision inp.scans rel of
-              Declared declared => draft (WholeImport declared)
-              Undeclared => Left (SeekNotPlanned i)
-            -- a derived publication bound at a prefix of its key is read as its publisher planned the longest prefix
-            -- bound; one bound at none is read whole, as its publisher planned that
-            SeeksDerived whole prefixes => case last' (filter (\p => all (\c => elem c fixed) p.columns) prefixes) of
-              Just p => draft (KeyedDerivedImport p.advice)
-              Nothing => case scanDecision inp.scans rel of
-                Declared declared => draft (DerivedImport whole declared)
+            SeeksKey ix keyCols => case keyCols of
+              c :: _ => if elem c fixed then draft (KeyedImport ix) else case byAtoms (elem c) of
+                bs@(_ :: _) => probed (KeyedImport ix) bs
+                [] => case scanDecision inp.scans rel of
+                  Declared declared => draft (WholeImport declared)
+                  Undeclared => Left (SeekNotPlanned i)
+              [] => case scanDecision inp.scans rel of
+                Declared declared => draft (WholeImport declared)
                 Undeclared => Left (SeekNotPlanned i)
+            -- a derived publication bound at a prefix of its key is read as its publisher planned the longest prefix
+            -- bound (alone, or per row of the atom binding the longest one); one bound at none is read whole, as its
+            -- publisher planned that
+            SeeksDerived wholeAdvice prefixes => case last' (filter (\p => all (\c => elem c fixed) p.columns) prefixes) of
+              Just p => draft (KeyedDerivedImport p.advice)
+              Nothing => case last' (filter (\p => not (isNil (byAtoms (\cs => all (\c => elem c cs) p.columns)))) prefixes) of
+                Just p => probed (KeyedDerivedImport p.advice) (byAtoms (\cs => all (\c => elem c cs) p.columns))
+                Nothing => case scanDecision inp.scans rel of
+                  Declared declared => draft (DerivedImport wholeAdvice declared)
+                  Undeclared => Left (SeekNotPlanned i)
         Missing =>
           -- a non-equality conjunct of this atom alone, or of it and another atom (a join predicate filtering its rows
           -- after the read), that is no comparison of a column the seek ranges over
