@@ -144,7 +144,6 @@ const addWideOf = (shape: Shape): Plain => ({
 	gates: [],
 	outcome: [],
 	reads: [],
-	scans: [],
 	params: Arr.map(inputsOf(shape), (w) => ({
 		name: w,
 		type: {
