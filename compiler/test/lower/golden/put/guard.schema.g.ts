@@ -10,13 +10,13 @@ export interface documentOf$Input {
 }
 
 export interface documentOf$Row {
-	readonly digest: Uint8Array;
+	readonly digest: R.Sha256;
 	readonly previous: bigint;
 	readonly revision: bigint;
 }
 
 export interface publish$Input {
-	readonly documents: ReadonlyArray<{ readonly digest: Uint8Array; readonly identifier: DocumentIdentifier; readonly kind: "item" | "stimulus" | "test"; readonly previous: bigint; readonly revision: bigint }>;
+	readonly documents: ReadonlyArray<{ readonly digest: R.Sha256; readonly identifier: DocumentIdentifier; readonly kind: "item" | "stimulus" | "test"; readonly previous: bigint; readonly revision: bigint }>;
 }
 
 export type publish$Row = Readonly<Record<string, never>>;

@@ -409,6 +409,8 @@ data RType : Nat -> Type where
   TyDenEnd    : RType 3
   ||| `R.FlowOf<M>`: the den flow a manifest of type `M` binds.
   TyFlowOf    : RType 1
+  ||| `R.Sha256`: a SHA-256 digest's branded 32 bytes (docs/generated-module.md).
+  TySha256    : RType 0
 
 export
 typeRef : RType n -> (Import, String)
@@ -427,6 +429,7 @@ typeRef TyAdmin     = (Runtime, "Admin")
 typeRef TyEndpoints = (Edge, "Endpoints")
 typeRef TyDenEnd    = (Runtime, "DenEnd")
 typeRef TyFlowOf    = (Runtime, "FlowOf")
+typeRef TySha256    = (Runtime, "Sha256")
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The whole table
@@ -508,7 +511,7 @@ allMembers =
      , method EncodeKit MPosition, method JsonKit JAt, method JsonKit JMember, method JsonKit JRecord
      , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional, method JsonKit JFirstArm ]
   ++ [ type TyRead, type TyRoleRead, type TyPage, type TyWrite, type TyLoad, type TySnapshot, type TyLogin, type TyRole, type TyPattern, type TyNonEmpty
-     , type TyQuery, type TyAdmin, type TyEndpoints, type TyDenEnd, type TyFlowOf ]
+     , type TyQuery, type TyAdmin, type TyEndpoints, type TyDenEnd, type TyFlowOf, type TySha256 ]
 
 ||| An entry's identity: where it lives and its path (a type and a value never share a path's text).
 export

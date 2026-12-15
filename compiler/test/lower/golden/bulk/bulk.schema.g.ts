@@ -5,13 +5,13 @@ import * as R from "@bjornpagen/grizzle/run";
 export type Identifier = string;
 
 export interface patchMany$Input {
-	readonly keys: ReadonlyArray<{ readonly digest: Uint8Array; readonly identifier: Identifier; readonly kind: "item" | "stimulus" | "test" }>;
+	readonly keys: ReadonlyArray<{ readonly digest: R.Sha256; readonly identifier: Identifier; readonly kind: "item" | "stimulus" | "test" }>;
 }
 
 export type patchMany$Row = Readonly<Record<string, never>>;
 
 export interface patchOne$Input {
-	readonly digest: Uint8Array;
+	readonly digest: R.Sha256;
 	readonly identifier: Identifier;
 	readonly kind: "item" | "stimulus" | "test";
 }

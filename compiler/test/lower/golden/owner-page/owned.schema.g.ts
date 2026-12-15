@@ -7,7 +7,7 @@ import * as R from "@bjornpagen/grizzle/run";
 export interface owned_reader_app_reader_pageOwnerIdentifierAsc$Input {
 	readonly kind: bigint;
 	readonly owner: string;
-	readonly ownerDigest: Uint8Array;
+	readonly ownerDigest: R.Sha256;
 }
 
 export interface owned_reader_app_reader_pageOwnerIdentifierAsc$Row {

@@ -5,12 +5,12 @@ import * as E from "@bjornpagen/grizzle/edge";
 import * as R from "@bjornpagen/grizzle/run";
 
 export interface author_app_author_packageOf$Input {
-	readonly package: Uint8Array;
+	readonly package: R.Sha256;
 }
 
 export interface author_app_author_packageOf$Row {
-	readonly digest: Uint8Array;
-	readonly package: Uint8Array;
+	readonly digest: R.Sha256;
+	readonly package: R.Sha256;
 }
 
 export type author_app$author_app_author$Claims = Readonly<Record<string, never>>;

@@ -5,21 +5,21 @@ import * as E from "@bjornpagen/grizzle/edge";
 import * as R from "@bjornpagen/grizzle/run";
 
 export interface timeback_reader_app_reader_modulePathsOf$Input {
-	readonly digests: ReadonlyArray<{ readonly configDigest: Uint8Array }>;
+	readonly digests: ReadonlyArray<{ readonly configDigest: R.Sha256 }>;
 }
 
 export interface timeback_reader_app_reader_modulePathsOf$Row {
-	readonly configDigest: Uint8Array;
+	readonly configDigest: R.Sha256;
 	readonly module: string;
 	readonly path: string;
 }
 
 export interface timeback_writer_app_writer_modulePathsOf$Input {
-	readonly digests: ReadonlyArray<{ readonly configDigest: Uint8Array }>;
+	readonly digests: ReadonlyArray<{ readonly configDigest: R.Sha256 }>;
 }
 
 export interface timeback_writer_app_writer_modulePathsOf$Row {
-	readonly configDigest: Uint8Array;
+	readonly configDigest: R.Sha256;
 	readonly module: string;
 	readonly path: string;
 }

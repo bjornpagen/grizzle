@@ -21,7 +21,7 @@ export interface subjectPage$Row {
 	readonly createdAt: bigint;
 	readonly identifier: string;
 	readonly kind: string;
-	readonly valueDigest: Uint8Array;
+	readonly valueDigest: R.Sha256;
 }
 
 export interface digestPage$Input {
@@ -32,7 +32,7 @@ export interface digestPage$Row {
 	readonly identifier: string;
 	readonly kind: string;
 	readonly number: bigint;
-	readonly titleDigest: Uint8Array;
+	readonly titleDigest: R.Sha256;
 }
 
 export interface addChanges$Input {

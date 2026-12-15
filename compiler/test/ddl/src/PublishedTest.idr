@@ -73,17 +73,50 @@ publisher recipients =
   ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
   ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
 
+-- QTI's publisher with two publications over the same Item table (verifies deduplication of publisher RLS policy and column SELECT grants).
+twoPubsOnItem : List String -> String
+twoPubsOnItem recipients =
+  let recs = joinBy "," (map (\r => "{\"installation\":\"" ++ r ++ "\",\"principal\":\"visitor\"}") recipients) in
+  "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],"
+  ++ "\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],"
+  ++ "\"principals\":[],\"psqlLogins\":[],\"publications\":[{\"attributes\":[\"id\",\"title\"],\"name\":\"items\","
+  ++ "\"recipients\":[" ++ recs ++ "],\"relation\":\"Item\"},{\"attributes\":[\"id\"],\"name\":\"itemIds\","
+  ++ "\"recipients\":[" ++ recs ++ "],\"relation\":\"Item\"}],"
+  ++ "\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},"
+  ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
+  ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
+  ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+-- The publisher's FOR SELECT RLS policies emitted for a role on a table.
+publisherPoliciesOn : QualIdent -> SqlIdent -> List (DbObject Ev) -> List SqlIdent
+publisherPoliciesOn table role = concatMap one
+  where
+    one : DbObject Ev -> List SqlIdent
+    one (DbRlsPolicy (MkRlsPolicyObj n t ForSelect PublisherRole ReadsAsPublisher r (SelectUsing (ELit (LitBool True))))) =
+      if t == table && roleIdent r == role then [n] else []
+    one _ = []
+
+-- Every SELECT grant on a table to a role, with repeats kept (checks deduplication).
+selectsOn : QualIdent -> SqlIdent -> List (DbObject Ev) -> List SqlIdent
+selectsOn table role = concatMap one
+  where
+    one : DbObject Ev -> List SqlIdent
+    one (DbGrant _ (GrantSelect q c r)) = if q == table && roleIdent r == role then [c] else []
+    one _ = []
+
 -- The e2e fixture, rooted at `root`, importing Zone(id int4) keyed by id from Qti's Qti.items.
 consumer : String -> String -> String
 consumer root =
-  replaceAll "\"Web\"" ("\"" ++ root ++ "\"")
+  replaceAll "\"reads\":[],\"scans\":[],\"strata\":" "\"reads\":[],\"strata\":"
+  . replaceAll "\"Web\"" ("\"" ++ root ++ "\"")
   . replaceFirst "\"name\":\"Tag\"}],\"snapshots\":[],\"sums\":"
       ("\"name\":\"Tag\"},{\"definition\":{\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"key\":[\"id\"],\"kind\":\"imported\","
         ++ "\"source\":{\"definition\":{\"digest\":\"62bf8397d69e5277b89dc54e976d0819aca1ee7695197733088bc1b651e1c26b\",\"kind\":\"pinnedDigest\"},\"installation\":\"Qti\",\"publication\":\"items\",\"publicationSchema\":\"Qti\"}},"
         ++ "\"name\":\"Zone\"}],\"snapshots\":[],\"sums\":")
 
 installation : (0 pg : Pg19Assumed) -> String -> Either String CheckedInstallation
-installation pg text = case decodeInputBytes (bytesFromUtf8 text) of
+installation pg text = case decodeInputBytes (bytesFromUtf8 (trim text)) of
   NotDecoded (MkUnreadable _ _ m) => Left ("does not decode: " ++ m)
   Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
     Done c => Right c
@@ -180,16 +213,27 @@ checkPublished pg = do
     | Left e => do putStrLn ("FAILED: the e2e fixture is unreadable: " ++ show e); exitFailure
   let one = objectsOf pg [publisher ["Wbr"], consumer "Wbr" e2e]
       two = objectsOf pg [publisher ["Web", "Wex"], consumer "Web" e2e, consumer "Wex" e2e]
-  case (one, two) of
-    (Right os, Right ts) => do
+      shared = objectsOf pg [twoPubsOnItem ["Wbr"], consumer "Wbr" e2e]
+  case (one, two, shared) of
+    (Right os, Right ts, Right ss) => do
       let qti = identLit (userNameLit "Qti")
+          item = identLit (userNameLit "Item")
+          qtiItem = spellIn (UserSchema qti) (UserRelation item)
+          qtiPub = spell (PublisherRole qti)
+          qtiObjs = concatMap (\(_, o) => o) (filter (\(r, _) => r == "Qti") os)
+          sharedQtiObjs = concatMap (\(_, o) => o) (filter (\(r, _) => r == "Qti") ss)
           wbr = identLit (userNameLit "Wbr")
           web = identLit (userNameLit "Web")
           wex = identLit (userNameLit "Wex")
           visitor = identLit (userNameLit "visitor")
           checks =
             [ ("the publisher role alone reads the publisher's relation",
-                selectorsOn (UserSchema qti) os == [spell (PublisherRole qti)])
+                selectorsOn (UserSchema qti) os == [qtiPub])
+            , ("the publisher role holds one FOR SELECT USING (true) RLS policy on every published table",
+                length (publisherPoliciesOn qtiItem qtiPub qtiObjs) == 1)
+            , ("two publications over one table emit one publisher RLS policy and deduplicate column SELECT grants",
+                length (publisherPoliciesOn qtiItem qtiPub sharedQtiObjs) == 1
+                && let cs = selectsOn qtiItem qtiPub sharedQtiObjs in length (nub cs) == length cs)
             , ("the consumer's import role alone reads the source view offered to it",
                 selectorsOn (PublishedSchema qti) os == [spell (ImportRole wbr)])
             , ("the visitor's read role alone reads its barrier view, never the source or the relation",
@@ -203,12 +247,13 @@ checkPublished pg = do
             , ("each view is ordered after its owner and the grants its creation reads through: a source view after the publisher's grants, a barrier view after the offers to its import role",
                 ordered os)
             , ("each installation's objects read only its own and its publishers': the publisher's part, then each consumer's, install in order",
-                partsInOrder os && partsInOrder ts) ]
+                partsInOrder os && partsInOrder ts && partsInOrder ss) ]
       case filter (not . snd) checks of
         [] => do
           Right () <- writeFile "golden/published.Qti-Wbr.sql" (golden os)
             | Left e => do putStrLn ("FAILED: writing the golden: " ++ show e); exitFailure
           putStrLn ("grizzle-ddl: published objects (" ++ show (length checks) ++ " checks; golden written)")
         fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
-    (Left e, _) => do putStrLn ("FAILED: the one-consumer bundle: " ++ e); exitFailure
-    (_, Left e) => do putStrLn ("FAILED: the two-consumer bundle: " ++ e); exitFailure
+    (Left e, _, _) => do putStrLn ("FAILED: the one-consumer bundle: " ++ e); exitFailure
+    (_, Left e, _) => do putStrLn ("FAILED: the two-consumer bundle: " ++ e); exitFailure
+    (_, _, Left e) => do putStrLn ("FAILED: the two-publications-on-one-table bundle: " ++ e); exitFailure

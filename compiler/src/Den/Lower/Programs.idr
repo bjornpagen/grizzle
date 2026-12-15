@@ -952,7 +952,7 @@ indexedLayers d = let MkNonEmpty s ss = layerList d in MkNonEmpty (0, s) (zip (r
 ||| each step either takes a layer not yet taken or drops a name already taken, so as many steps as there are layers,
 ||| times one more than that, cover every base a layer can reach.
 basesOf : SemanticDesc -> SchemaDesc -> List SchemaDesc
-basesOf d s = go (S (length every) * S (length every)) s.bases.names []
+basesOf d s = go (S (length every) * S (length every)) s.bases.names [s.name]
   where
     every : List SchemaDesc
     every = neToList (layerList d)
@@ -1082,19 +1082,19 @@ appended i sec base adds = go (length base) base adds []
       let here = map (\d => (sectionPath i sec d, at)) (rangeFrom k (length ys)) in
       go (k + length ys) (acc ++ ys) rest (origin ++ here)
 
-||| A schema layer with its flows' declarations appended (after the author's, so no author's node moves), each flow's
-||| lock groups its own, and each flow's writer granted its requests.
-expandLayer : Nat -> SchemaDesc -> List FlowDecls -> Outcome (SchemaDesc, List (JsonPath, JsonPath))
-expandLayer _ s [] = Done (s, [])
-expandLayer i s (f :: fs) =
-  let ds = f :: fs
-      (es, o1) = appended i SecEnumerations s.enumerations (map (\d => (d.at, d.enumerations)) ds)
+||| A schema layer with its flows' declarations appended (after the author's, so no author's node moves), any requester
+||| policies for base-layer flows appended to its policies, each flow's lock groups its own, and each flow's writer
+||| granted its requests.
+expandLayer : Nat -> SchemaDesc -> List FlowDecls -> List (JsonPath, List PolicyDesc) -> Outcome (SchemaDesc, List (JsonPath, JsonPath))
+expandLayer _ s [] [] = Done (s, [])
+expandLayer i s ds extraPolicies =
+  let (es, o1) = appended i SecEnumerations s.enumerations (map (\d => (d.at, d.enumerations)) ds)
       (rs, o2) = appended i SecRelations s.relations (map (\d => (d.at, d.relations)) ds)
       (cs, o3) = appended i SecConstraints s.constraints (map (\d => (d.at, d.constraints)) ds)
       (ps, o4) = appended i SecUpdatePrograms s.updatePrograms (map (\d => (d.at, d.programs)) ds)
       (qrs, o7) = appended i SecQueries s.queries (map (\d => (d.at, d.queries)) ds)
       (sns, o8) = appended i SecSnapshots s.snapshots (map (\d => (d.at, d.snapshots)) ds)
-      (qs, o5) = appended i SecPolicies s.policies (map (\d => (d.at, d.policies)) ds)
+      (qs, o5) = appended i SecPolicies s.policies (map (\d => (d.at, d.policies)) ds ++ extraPolicies)
       (ls, o6) = appended i SecLockGroups s.lockGroups (map (\d => (d.at, d.lockGroups)) ds) in
   grant s.principals ds `andThen` \pr =>
   Done ({ enumerations := es, relations := rs, constraints := cs, updatePrograms := ps, policies := qs
@@ -1121,49 +1121,43 @@ appendedIn k es fs = go (drop k es) fs
     go xs (((_ ** fa), n) :: rest) = map (\(x ** xa) => insertion {x} xa fa) (take n xs) ++ go (drop n xs) rest
 
 -- Every declaration den inserted into the expanded description `e` of the author's `d`, each layer's flows' in the
--- order expandLayer appended them (one FlowDecls per flow of the layer, in flow order).
-insertionsOf : (d : SemanticDesc) -> (e : SemanticDesc) -> List (List FlowDecls) -> List Insertion
+-- order expandLayer appended them (one FlowDecls per flow of the layer, in flow order, plus any cross-layer requester
+-- policies attributed to the base layer's flow that owns the request relation).
+insertionsOf : (d : SemanticDesc) -> (e : SemanticDesc) -> List (List FlowDecls, List (JsonPath, List PolicyDesc)) -> List Insertion
 insertionsOf d e perLayer =
-  concat (zipWith3 layerOf (neToList (withPlaces1 _ (places1 (descriptionSchemas (rootAt d)))))
-                           (neToList (withPlaces1 _ (places1 (descriptionSchemas (rootAt e))))) perLayer)
+  let origLayers = neToList (withPlaces1 _ (places1 (descriptionSchemas (rootAt d))))
+      expLayers  = neToList (withPlaces1 _ (places1 (descriptionSchemas (rootAt e))))
+      allFlows : List (JsonPath, (f : FlowDesc ** At f))
+      allFlows = concatMap (\(i, (_ ** sa)) =>
+                   let fls = withPlaces _ (places (schemaFlows sa)) in
+                   zip (map (sectionPath i SecFlows) (rangeFrom 0 (length fls))) fls)
+                   (zip (rangeFrom 0 (length origLayers)) origLayers) in
+  concat (zipWith3 (layerOf allFlows) origLayers expLayers perLayer)
   where
-    layerOf : (s : SchemaDesc ** At s) -> (x : SchemaDesc ** At x) -> List FlowDecls -> List Insertion
-    layerOf (s ** sa) (x ** xa) fds =
+    layerOf : List (JsonPath, (f : FlowDesc ** At f)) -> (s : SchemaDesc ** At s) -> (x : SchemaDesc ** At x)
+           -> (List FlowDecls, List (JsonPath, List PolicyDesc)) -> List Insertion
+    layerOf allFlows (s ** sa) (x ** xa) (fds, extraPolicies) =
       let flows = withPlaces _ (places (schemaFlows sa))
           counts : (FlowDecls -> Nat) -> List ((f : FlowDesc ** At f), Nat)
           counts n = zip flows (map n fds)
-          lockCounts = zip flows (map (\x => length x.lockGroups) fds) in
+          extraCounts : List ((f : FlowDesc ** At f), Nat)
+          extraCounts = concatMap (\(at, ps) => case findFirst (\(p, _) => p == at) allFlows of
+                                                  Found (_, flowAt) => [(flowAt, length ps)]
+                                                  Missing => []) extraPolicies
+          lockCounts = zip flows (map (\f => length f.lockGroups) fds) in
       appendedIn (length s.enumerations) (withPlaces _ (places (schemaEnumerations xa))) (counts (\f => length f.enumerations))
         ++ appendedIn (length s.relations) (withPlaces _ (places (schemaRelations xa))) (counts (\f => length f.relations))
         ++ appendedIn (length s.constraints) (withPlaces _ (places (schemaConstraints xa))) (counts (\f => length f.constraints))
         ++ appendedIn (length s.updatePrograms) (withPlaces _ (places (schemaUpdatePrograms xa))) (counts (\f => length f.programs))
         ++ appendedIn (length s.queries) (withPlaces _ (places (schemaQueries xa))) (counts (\f => length f.queries))
         ++ appendedIn (length s.snapshots) (withPlaces _ (places (schemaSnapshots xa))) (counts (\f => length f.snapshots))
-        ++ appendedIn (length s.policies) (withPlaces _ (places (schemaPolicies xa))) (counts (\f => length f.policies))
+        ++ appendedIn (length s.policies) (withPlaces _ (places (schemaPolicies xa))) (counts (\f => length f.policies) ++ extraCounts)
         ++ appendedIn (length s.lockGroups) (withPlaces _ (places (schemaLockGroups xa))) lockCounts
 
-||| Two flows of one layer declaring a root kind of one name, refused at the later flow: a principal's `requests` entry
-||| names a root kind alone, so within a layer each name is one flow's.
-rootsMeet : List FlowDecls -> Outcome ()
-rootsMeet fds = go [] fds
-  where
-    -- each root kind seen so far, with the stem of the flow declaring it
-    go : List (Name, Name) -> List FlowDecls -> Outcome ()
-    go _ [] = Done ()
-    go seen (d :: rest) = case met seen d.rootRequests of
-        Found (r, other) => Refused (one (denRefusal d.at d.stem (RootsMeet r other)))
-        Missing => go (map (\(x, _) => (x, d.stem)) d.rootRequests ++ seen) rest
-      where
-        -- the first of `rs` some flow seen already declares, with that flow
-        met : List (Name, Name) -> List (Name, Name) -> Lookup (Name, Name)
-        met _ [] = Missing
-        met seen' ((r, _) :: rs) = case findFirst (\(s, _) => s == r) seen' of
-          Found (_, other) => Found (r, other)
-          Missing => met seen' rs
-
 ||| Each principal of layer `i` with the request program of every root kind it names among its `requests` added to its
-||| updates: the root resolved to the one flow of the layer declaring it (rootsMeet), refused as RequestOfNoRoot at the
-||| entry when no flow of the layer declares it. The principal's `requests` stand as written.
+||| updates: the root resolved to the one flow visible to the layer (its own or a transitive base layer's, unique by
+||| `visibleRoots`), refused as RequestOfNoRoot at the entry when no visible flow declares it. The principal's
+||| `requests` stand as written.
 resolvedPrincipals : Nat -> List PrincipalDesc -> List (Name, Name) -> Outcome (List PrincipalDesc)
 resolvedPrincipals i prs roots = gatherAll principal (zip (rangeFrom 0 (length prs)) prs)
   where
@@ -1176,9 +1170,10 @@ resolvedPrincipals i prs roots = gatherAll principal (zip (rangeFrom 0 (length p
     principal (j, p) = gatherAll (program j p) (zip (rangeFrom 0 (length p.requests)) p.requests) `andThen` \progs =>
       Done ({ updates := p.updates ++ filter (\g => not (elem g p.updates)) progs } p)
 
-||| A flow's requesters: every principal of the layer (but its writer, granted every den relation) whose updates hold a
-||| program writing one of the flow's request relations (den's request program, or an app program writing the relation),
-||| granted inserting and reading that relation. Who requests a root is this fact, never a list the root states.
+||| A flow's requesters: every principal of a layer (but the flow's writer, granted every den relation) whose updates
+||| hold a program writing one of the flow's request relations (den's request program, or an app program writing the
+||| relation), granted inserting and reading that relation. Who requests a root is this fact, never a list the root
+||| states.
 requesterPolicies : List PrincipalDesc -> List UpdateProgramDesc -> FlowDecls -> List PolicyDesc
 requesterPolicies prs progs d =
     concatMap (\p => if p.name == d.writer then [] else requested p (filter (writtenBy p) d.requestRelations)) prs
@@ -1195,54 +1190,119 @@ requesterPolicies prs progs d =
     requested _ [] = []
     requested p rs = concatMap (grantsOf p.name) (rs ++ d.pendingRelations)
 
+||| A layer paired with its own checked flows.
+record LayerFlows where
+  constructor MkLayerFlows
+  index  : Nat
+  schema : SchemaDesc
+  flows  : List ((JsonPath, FlowDesc), CheckedFlow)
+
+||| A layer with its own flows' root relations computed (Pass 1a).
+record LayerRoots where
+  constructor MkLayerRoots
+  layer : LayerFlows
+  roots : List FlowRoots
+
+||| A layer after its own flows have been lowered to FlowDecls (Pass 2).
+record LayerLowered where
+  constructor MkLayerLowered
+  index  : Nat
+  schema : SchemaDesc
+  decls  : List FlowDecls
+
+||| A layer with its app update programs marked pending across all visible flows (Pass 3a).
+record LayerMarked where
+  constructor MkLayerMarked
+  index  : Nat
+  schema : SchemaDesc
+  decls  : List FlowDecls
+  marked : List UpdateProgramDesc
+
+||| One layer's expanded result: its expanded schema, origin entries, own FlowDecls, and base-flow requester policies.
+record LayerExpanded where
+  constructor MkLayerExpanded
+  schema        : SchemaDesc
+  origin        : List (JsonPath, JsonPath)
+  decls         : List FlowDecls
+  extraPolicies : List (JsonPath, List PolicyDesc)
+
 ||| Every flow of the description, checked (Den.Check) and lowered to its declarations, appended to its layer: each
-||| layer's flows are checked with every other layer's (their stems prefix-free across the installation), then each
-||| is lowered against its own layer's programs and queries (those its commits run through and its tasks read).
+||| layer's flows are checked with every other layer's (their stems prefix-free across the installation); every layer's
+||| request sources and targets resolve against its own flows and its transitive base layers' flows (`visibleRoots`,
+||| refusing any root-name collision); each flow lowers against the resolved programs and queries of its layer and its
+||| bases; and every app program writing a request relation of its own or a base layer marks its requests pending and
+||| grants its calling principals requester policies.
 ||| Its constructor is this module's: the expansion the pipeline checks (Compile.Pipeline.expandedOf) and the milestone harness drives.
 export
 expandFlows : SemanticDesc -> Outcome Expanded
 expandFlows d = case flowPaths d of
   -- no flow declares a root, so a principal requesting one is refused at its entry
-  [] => gatherAll (\(i, s) => both (resolvedPrincipals i s.principals []) (resolveLayer i [] s)) (neToList (indexedLayers d)) `andThen` \_ =>
+  [] => gatherAll (\(i, s) => both (resolvedPrincipals i s.principals []) (resolveLayer i noVisibleRoots s)) (neToList (indexedLayers d)) `andThen` \_ =>
     Done (MkExpanded d (MkOrigin [] []) [])
   (p :: ps) => checkFlows (p :: ps) `andThen` \cs =>
-    let MkNonEmpty l ls = indexedLayers d in
-    layer cs.flows l cs.flows `andThen` \(((s0, o0), f0), remaining) =>
-    layers cs.flows ls remaining `andThen` \(rest, origin, fs) =>
-    -- each layer keeps its name and bases, so the expanded layers stack as the description's did
-    case stackLayers (MkNonEmpty s0 rest) of
-      Right expanded =>
-        Done (MkExpanded expanded (MkOrigin (o0 ++ origin) (insertionsOf d expanded (f0 :: fs))) (concatMap (map (.manifest)) (f0 :: fs)))
-      Left _ => Internal (MkIce InDenLower (Missed (LookupMember MLayer WholeInstallation)))
+    let paired = splitChecked (neToList (indexedLayers d)) cs.flows in
+    -- Pass 1: per-layer own FlowRoots, then resolve every layer against its transitive bases' + own FlowRoots
+    gatherAll (\lf =>
+      gatherAll (\((at, _), c) => mapOutcome (MkFlowRoots at c.flow.stem) (rootRelationsOf at c.flow)) lf.flows
+      `andThen` \own => Done (MkLayerRoots lf own)) paired `andThen` \withRoots =>
+    gatherAll (\lr =>
+      let vis = concatMap (\b => rootsOf withRoots b.name) (basesOf d lr.layer.schema) ++ lr.roots in
+      visibleRoots vis `andThen` \vr =>
+      resolveLayer lr.layer.index vr lr.layer.schema `andThen` \s =>
+      Done (MkLayerFlows lr.layer.index s lr.layer.flows)) withRoots `andThen` \resolved =>
+    -- Pass 2: lower each layer's flows against resolved programs/queries/snapshots of itself and its transitive bases
+    gatherAll (\lf =>
+      let below = concatMap (\b => resolvedOf resolved b.name) (basesOf d lf.schema) in
+      gatherAll (\((at, _), c) => flowDecls (lf.schema.updatePrograms ++ concatMap (.updatePrograms) below)
+                                             (lf.schema.queries ++ concatMap (.queries) below) (lf.schema.snapshots ++ concatMap (.snapshots) below) at
+                                             (watchingOf cs.flows c) c) lf.flows
+      `andThen` \fds0 => Done (MkLayerLowered lf.index lf.schema fds0)) resolved `andThen` \lowered =>
+    -- Pass 3: mark every app program writing any visible request relation pending, resolve principals' `requests`,
+    -- attach requester policies (own flows in `fds`, base flows in `extraPolicies`), and expand each layer
+    let markedAll = map (\ll =>
+          let visFds = concatMap (\b => fds0Of lowered b.name) (basesOf d ll.schema) ++ ll.decls in
+          MkLayerMarked ll.index ll.schema ll.decls (map (\pr => foldr (\fd, acc => fd.pending acc) pr visFds) ll.schema.updatePrograms)) lowered in
+    gatherAll (\lm =>
+      let baseFds = concatMap (\b => fds0Of lowered b.name) (basesOf d lm.schema)
+          visFds  = baseFds ++ lm.decls in
+      resolvedPrincipals lm.index lm.schema.principals (concatMap (.rootRequests) visFds) `andThen` \prs =>
+      let visProgs = lm.marked ++ concatMap (\b => markedOf markedAll b.name) (basesOf d lm.schema) ++ concatMap (.programs) visFds
+          fds = map (\fd => { policies $= (++ requesterPolicies prs visProgs fd) } fd) lm.decls
+          extraPolicies = concatMap (\fd => case requesterPolicies prs visProgs fd of
+                                              [] => []
+                                              ep => [(fd.at, ep)]) baseFds
+          s' = { principals := prs, updatePrograms := lm.marked } lm.schema in
+      expandLayer lm.index s' fds extraPolicies `andThen` \(sOut, oOut) =>
+      Done (MkLayerExpanded sOut oOut fds extraPolicies)) markedAll
+    `andThen` \expandedLayers =>
+    case expandedLayers of
+      [] => Internal (MkIce InDenLower (Missed (LookupMember MLayer WholeInstallation)))
+      (e0 :: rest) =>
+        -- each layer keeps its name and bases, so the expanded layers stack as the description's did
+        case stackLayers (MkNonEmpty e0.schema (map (.schema) rest)) of
+          Right expanded =>
+            let allExp = e0 :: rest
+                origin = concatMap (.origin) allExp
+                perLayer = map (\le => (le.decls, le.extraPolicies)) allExp
+                manifests = concatMap (map (.manifest) . (.decls)) allExp in
+            Done (MkExpanded expanded (MkOrigin origin (insertionsOf d expanded perLayer)) manifests)
+          Left _ => Internal (MkIce InDenLower (Missed (LookupMember MLayer WholeInstallation)))
   where
-    -- Each layer expanded by its own flows, which `checked` holds in layer order, with its flows' manifests; `every`
-    -- is every flow of the description, whose idle preconditions decide which flows keep their live roots.
-    layer : (every : List CheckedFlow) -> (Nat, SchemaDesc) -> List CheckedFlow
-         -> Outcome (((SchemaDesc, List (JsonPath, JsonPath)), List FlowDecls), List CheckedFlow)
-    layer every (i, s0) checked =
-      let own = layerFlows i s0
-          mine = zip own (take (length own) checked) in
-      -- every request the layer names resolved to its relation first, so the flows lower against the app's relations
-      gatherAll (\((at, _), c) => rootRelationsOf at c.flow) mine `andThen` \roots =>
-      resolveLayer i (concat roots) s0 `andThen` \s =>
-      -- a flow's tasks read and commit through the programs of its layer and of every layer it stands on
-      let below = basesOf d s0 in
-      gatherAll (\((at, _), c) => flowDecls (s.updatePrograms ++ concatMap (.updatePrograms) below)
-                                             (s.queries ++ concatMap (.queries) below) (s.snapshots ++ concatMap (.snapshots) below) at
-                                             (watchingOf every c) c) mine
-      `andThen` \fds0 =>
-      rootsMeet fds0 `andThen` \() =>
-      resolvedPrincipals i s.principals (concatMap (.rootRequests) fds0) `andThen` \prs =>
-      -- every app program writing a request relation marks its requests pending in a stratum after its own
-      let marked = map (\p => foldr (\d, acc => d.pending acc) p fds0) s.updatePrograms
-          progs = marked ++ concatMap (.programs) fds0
-          s' = { principals := prs, updatePrograms := marked } s
-          fds = map (\d => { policies $= (++ requesterPolicies prs progs d) } d) fds0 in
-      expandLayer i s' fds `andThen` \x => Done ((x, fds), drop (length own) checked)
+    splitChecked : List (Nat, SchemaDesc) -> List CheckedFlow -> List LayerFlows
+    splitChecked [] _ = []
+    splitChecked ((i, s0) :: rest) checked =
+      let own = layerFlows i s0 in
+      MkLayerFlows i s0 (zip own (take (length own) checked)) :: splitChecked rest (drop (length own) checked)
 
-    layers : (every : List CheckedFlow) -> List (Nat, SchemaDesc) -> List CheckedFlow
-          -> Outcome (List SchemaDesc, List (JsonPath, JsonPath), List (List FlowDecls))
-    layers _ [] _ = Done ([], [], [])
-    layers every (l :: rest) checked = layer every l checked `andThen` \(((s', o), f), remaining) =>
-      layers every rest remaining `andThen` \(rest', o', f') => Done (s' :: rest', o ++ o', f :: f')
+    rootsOf : List LayerRoots -> Name -> List FlowRoots
+    rootsOf rs n = concatMap (\lr => if lr.layer.schema.name == n then lr.roots else []) rs
+
+    resolvedOf : List LayerFlows -> Name -> List SchemaDesc
+    resolvedOf rs n = concatMap (\lf => if lf.schema.name == n then [lf.schema] else []) rs
+
+    fds0Of : List LayerLowered -> Name -> List FlowDecls
+    fds0Of ls n = concatMap (\ll => if ll.schema.name == n then ll.decls else []) ls
+
+    markedOf : List LayerMarked -> Name -> List UpdateProgramDesc
+    markedOf ms n = concatMap (\lm => if lm.schema.name == n then lm.marked else []) ms
 

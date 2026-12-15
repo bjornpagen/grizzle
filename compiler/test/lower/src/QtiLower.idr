@@ -60,6 +60,7 @@ import Grizzle.Access.Endpoint
 import Grizzle.Plan.Catalogue
 import Data.List1
 import Grizzle.Desc.History
+import Den.Lower.Programs
 
 %default total
 
@@ -402,6 +403,119 @@ runArityPin pg (fixture, program, n) = do
         Just k => if k == n then pure 0 else do putStrLn (fixture ++ ": " ++ program ++ "'s call binds " ++ show k ++ " parameters, not " ++ show n); pure 1
         Nothing => do putStrLn (fixture ++ ": " ++ program ++ "'s call is not in the generated files"); pure 1
 
+-- Transitive base-layer Den request resolution (BLK-15 / GZ0811): a layer with no flows of its own standing
+-- transitively on a base layer declaring a flow resolves TargetRequest/SourceRequest/principal requests, applies
+-- withPending and requesterPolicies (attributed to the base layer's flow), and refuses cross-layer root collisions
+-- (GZ0810 RootsMeet).
+denTransitiveChecks : IO Nat
+denTransitiveChecks = do
+  let checks =
+        [ ("transitive base-layer Den request resolution (Base <- Mid <- Publishing)", checkTransitive)
+        , ("cross-layer Den RootsMeet refusal (Base <- Derived)", checkCollision)
+        , ("diamond base-layer Den RootsMeet refusal (Left + Right <- Top)", checkDiamond) ]
+  bad <- traverse (\(label, res) => case res of
+    Right () => pure Z
+    Left err => do putStrLn ("DEN TRANSITIVE FAIL (" ++ label ++ "): " ++ err); pure (S Z)) checks
+  pure (sum bad)
+  where
+    flowJson : String -> String -> String
+    flowJson stem rootName =
+      "{\"edges\":[],\"groups\":[],\"name\":\"" ++ stem ++ "\",\"pauseHandles\":[],\"resources\":[],"
+      ++ "\"roots\":[{\"exclusive\":{\"kind\":\"shared\"},\"finish\":{\"commit\":{\"kind\":\"nothing\"},\"error\":{\"kind\":\"never\"},\"output\":{\"attributes\":[]},\"reads\":[],\"retry\":{\"kind\":\"untilSettled\"},\"uses\":[],\"waits\":{\"kind\":\"untilSettled\"}},"
+      ++ "\"input\":{\"attributes\":[]},\"name\":\"" ++ rootName ++ "\",\"precondition\":{\"kind\":\"none\"},\"source\":{\"kind\":\"given\"},\"start\":[],\"trigger\":{\"kind\":\"commanded\"},\"window\":{\"kind\":\"always\"}}],"
+      ++ "\"tasks\":[],\"writer\":\"" ++ stem ++ "Writer\"}"
+
+    flowLayerJson : String -> String -> String -> String -> String
+    flowLayerJson name bases stem rootName =
+      "{\"bases\":[" ++ bases ++ "],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],"
+      ++ "\"flows\":[" ++ flowJson stem rootName ++ "],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"" ++ name ++ "\",\"policies\":[],"
+      ++ "\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"" ++ stem ++ "Writer\",\"opens\":[],\"reads\":[],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],"
+      ++ "\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}"
+
+    transitiveDesc : String
+    transitiveDesc =
+      let baseLayer = flowLayerJson "Base" "" "Compiles" "Compile"
+          midLayer =
+            "{\"bases\":[\"Base\"],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],"
+            ++ "\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Mid\",\"policies\":[],\"principals\":[],"
+            ++ "\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}"
+          pubLayer =
+            "{\"bases\":[\"Mid\"],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],"
+            ++ "\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Publishing\",\"policies\":[],"
+            ++ "\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"publisher\",\"opens\":[],\"reads\":[\"pendingCompiles\"],\"releases\":[],\"requests\":[\"Compile\"],\"scopes\":[],\"updates\":[\"requestCompile\"]}],"
+            ++ "\"psqlLogins\":[],\"publications\":[],"
+            ++ "\"queries\":[{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"request\",\"root\":\"Compile\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"key\",\"kind\":\"attribute\"}},\"name\":\"key\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"pendingCompiles\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}],"
+            ++ "\"refinements\":[],\"relations\":[],\"snapshots\":[],\"sums\":[],"
+            ++ "\"updatePrograms\":[{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"requestCompile\",\"outcome\":[],"
+            ++ "\"params\":[{\"name\":\"rows\",\"type\":{\"heading\":[{\"name\":\"key\",\"type\":{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\",\"patterns\":[]}}],\"kind\":\"relation\"}}],"
+            ++ "\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"rows\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"request\",\"root\":\"Compile\"}}],\"lets\":[]}]}],"
+            ++ "\"watches\":[]}" in
+      "{\"description\":{\"root\":\"Publishing\",\"schemas\":[" ++ baseLayer ++ "," ++ midLayer ++ "," ++ pubLayer ++ "]},"
+      ++ "\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+    checkTransitive : Either String ()
+    checkTransitive = case decodeInputBytes (bytesFromUtf8 transitiveDesc) of
+      NotDecoded u => Left ("decode failed: " ++ u.message)
+      Decoded inp => case expandFlows inp.description of
+        Refused rs => Left ("refused: " ++ joinBy "; " (map refusalCode (neToList rs)))
+        Internal e => Left ("ICE: " ++ renderDoc (iceDoc e))
+        Done ex => case findFirst (\s => s.name.text == "Publishing") (neToList (layerList ex.description)) of
+          Missing => Left "Publishing layer missing"
+          Found pub =>
+            let progOk = case findFirst (\p => p.name.text == "requestCompile") pub.updatePrograms of
+                  Found p =>
+                    let strata = neToList p.strata
+                        targets = concatMap (\st => map (.target) (neToList st.changes)) strata
+                        hasReq = any (\t => case t of { TargetRelation n => n.text == "CompilesCompileRequest"; _ => False }) targets
+                        hasUnad = any (\t => case t of { TargetRelation n => n.text == "CompilesUnadmitted"; _ => False }) targets in
+                    length strata == 2 && hasReq && hasUnad
+                  Missing => False
+                queryOk = case findFirst (\q => q.name.text == "pendingCompiles") pub.queries of
+                  Found q => case q.body of
+                    RelRules (MkNonEmpty (MkRule (MkAtom (SourceRelation n) _ :: _) _ _) _) => n.text == "CompilesCompileRequest"
+                    _ => False
+                  Missing => False
+                princOk = case findFirst (\p => p.name.text == "publisher") pub.principals of
+                  Found pr => any (\u => u.text == "CompilesRequestCompile") pr.updates
+                  Missing => False
+                polRels = map (\pl => pl.relation.text) (filter (\pl => pl.principal.text == "publisher") pub.policies)
+                polOk = elem "CompilesCompileRequest" polRels && elem "CompilesUnadmitted" polRels && elem "CompilesAdmission" polRels
+                origOk = originOf ex.origin [AtKey "schemas", AtIndex 2, AtKey "policies", AtIndex 0]
+                           == [AtKey "schemas", AtIndex 0, AtKey "flows", AtIndex 0] in
+            if progOk && queryOk && princOk && polOk && origOk then Right ()
+            else Left ("prog=" ++ show progOk ++ " query=" ++ show queryOk ++ " princ=" ++ show princOk ++ " pol=" ++ show polOk ++ " orig=" ++ show origOk)
+
+    checkRootsMeet : String -> JsonPath -> Either String ()
+    checkRootsMeet desc wantAt = case decodeInputBytes (bytesFromUtf8 desc) of
+      NotDecoded u => Left ("decode failed: " ++ u.message)
+      Decoded inp => case expandFlows inp.description of
+        Refused (MkNonEmpty r []) =>
+          let atOk = case r.at of { InDescription p => p == wantAt; _ => False } in
+          if refusalCode r == "GZ0810" && atOk then Right ()
+          else Left ("unexpected refusal: " ++ refusalCode r ++ " " ++ renderDoc (refusalMessage r))
+        Refused rs => Left ("expected 1 refusal, got " ++ show (length (neToList rs)))
+        Done _ => Left "expected GZ0810 RootsMeet refusal, got Done"
+        Internal e => Left ("ICE: " ++ renderDoc (iceDoc e))
+
+    checkCollision : Either String ()
+    checkCollision = checkRootsMeet
+      ("{\"description\":{\"root\":\"Derived\",\"schemas\":["
+       ++ flowLayerJson "Base" "" "Cleans" "Sweep" ++ "," ++ flowLayerJson "Derived" "\"Base\"" "Sweeps" "Sweep"
+       ++ "]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}")
+      [AtKey "schemas", AtIndex 1, AtKey "flows", AtIndex 0]
+
+    checkDiamond : Either String ()
+    checkDiamond =
+      let topLayer =
+            "{\"bases\":[\"Left\",\"Right\"],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],"
+            ++ "\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Top\",\"policies\":[],\"principals\":[],"
+            ++ "\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}" in
+      checkRootsMeet
+        ("{\"description\":{\"root\":\"Top\",\"schemas\":["
+         ++ flowLayerJson "Left" "" "Cleans" "Sweep" ++ "," ++ flowLayerJson "Right" "" "Sweeps" "Sweep" ++ "," ++ topLayer
+         ++ "]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}")
+        [AtKey "schemas", AtIndex 1, AtKey "flows", AtIndex 0]
+
 covering
 main : IO ()
 main = do
@@ -415,5 +529,6 @@ main = do
       kept <- traverse (runNotRefused pg) notRefusedFor
       pinned <- traverse (runArityPin pg) arityPins
       whole <- traverse (runLowered pg) loweredWhole
-      let failed = sum bad + sum refused + sum kept + sum pinned + sum whole
+      denBad <- denTransitiveChecks
+      let failed = sum bad + sum refused + sum kept + sum pinned + sum whole + denBad
       if failed == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show failed ++ " QTI lowering checks failed")

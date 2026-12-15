@@ -156,10 +156,10 @@ pathOf = foldl EProp
 -- ---------------------------------------------------------------------------------------------------------------
 -- Types: one TypeScript type per wire type
 
-||| A scalar's TypeScript type: exact integers `bigint`, numerics their canonical decimal text, digests their 32 bytes,
+||| A scalar's TypeScript type: exact integers `bigint`, numerics their canonical decimal text, digests `R.Sha256`,
 ||| transaction-time timestamps `bigint` epoch microseconds, dates `number` epoch days, bytes `Uint8Array`; network
 ||| addresses and money their PostgreSQL text.
-export
+public export
 scalarType : WireScalar -> TsType
 scalarType WBool      = TBoolean
 scalarType WInt2      = TNumber
@@ -176,16 +176,16 @@ scalarType WUuid      = TString
 scalarType WInet      = TString
 scalarType WCidr      = TString
 scalarType WMoney     = TString
-scalarType WSha256    = TBytes
+scalarType WSha256    = TRun TySha256 []
 
 ||| A domain's TypeScript type: its alias by name (Emit.Dts declares `export type <Name> = R.Pattern<"...">` for a
 ||| pattern domain, its base type otherwise), so tsc evaluates each pattern once, wherever the domain is used.
-export
+public export
 domainType : DomainRef -> TsType
 domainType d = TRef (tsIdent d.decl.name.userNameText) []
 
 ||| A union of string literals, `never` when empty (an uninhabited enumeration's handles).
-export
+public export
 literals : List String -> TsType
 literals [] = TNever
 literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
@@ -193,7 +193,7 @@ literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
 mutual
   ||| The TypeScript type of a wire value. Composites and sums print inline here; Emit.Dts names the composites of
   ||| a program's input and output (`<Prog>Input`, `<Prog>Row` and their members) and refers to them by name.
-  export
+  public export
   wireType : Wire -> TsType
   wireType (Scalar s)     = scalarType s
   wireType (Text _)       = TString

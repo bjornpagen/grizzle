@@ -71,16 +71,34 @@ reading q columns r =
 granted : {k : RoleKind} -> List (GrantObj k) -> List (DbObject ev)
 granted = map (DbGrant k)
 
--- A phase's objects with each USAGE grant kept once: the same schema's USAGE to the same role is one privilege.
+-- A phase's objects deduplicated: USAGE once per (schema, role), column SELECT once per (table, column, role),
+-- and an RLS policy once per (table, policy name) when multiple publications share an underlying table.
 onceEach : List (DbObject ev) -> List (DbObject ev)
-onceEach = go []
+onceEach = go [] [] []
   where
-    go : List (SqlIdent, SqlIdent) -> List (DbObject ev) -> List (DbObject ev)
-    go _ [] = []
-    go seen (o@(DbGrant _ (GrantUsage s r)) :: rest) =
+    go : List (SqlIdent, SqlIdent) -> List (QualIdent, SqlIdent, SqlIdent) -> List (QualIdent, SqlIdent)
+      -> List (DbObject ev) -> List (DbObject ev)
+    go _ _ _ [] = []
+    go seenU seenS seenP (o@(DbGrant _ (GrantUsage s r)) :: rest) =
       let key = (s, roleIdent r) in
-      if elem key seen then go seen rest else o :: go (key :: seen) rest
-    go seen (o :: rest) = o :: go seen rest
+      if elem key seenU then go seenU seenS seenP rest else o :: go (key :: seenU) seenS seenP rest
+    go seenU seenS seenP (o@(DbGrant _ (GrantSelect q c r)) :: rest) =
+      let key = (q, c, roleIdent r) in
+      if elem key seenS then go seenU seenS seenP rest else o :: go seenU (key :: seenS) seenP rest
+    go seenU seenS seenP (o@(DbRlsPolicy (MkRlsPolicyObj n t _ _ _ _ _)) :: rest) =
+      let key = (t, n) in
+      if elem key seenP then go seenU seenS seenP rest else o :: go seenU seenS (key :: seenP) rest
+    go seenU seenS seenP (o :: rest) = o :: go seenU seenS seenP rest
+
+-- The publisher role's FOR SELECT RLS policy on a table a source view reads: <root>__publisher is NOBYPASSRLS, so
+-- without an explicit policy PostgreSQL's RLS default-deny hides every row of an RLS-enabled table from cross-root
+-- reads. Named `publisher__published__policy` in the table's constraint namespace (principals use program operations,
+-- never `published`).
+publisherPolicy : IdentName -> QualIdent -> RoleRef PublisherRole -> DbObject ev
+publisherPolicy table base owner =
+  DbRlsPolicy (MkRlsPolicyObj
+    (spell (TableConstraint table (PolicyOf (identLit (userNameLit "publisher")) (identLit (userNameLit "published")))))
+    base ForSelect PublisherRole ReadsAsPublisher owner (SelectUsing (ELit (LitBool True))))
 
 ||| A publication of a derived relation as its source view reads it: the derived relation's every row read as its owner
 ||| (Plan.Catalogue's planned publication read, its statement and the attributes it reads of each relation). Its statement
@@ -94,18 +112,20 @@ record DerivedSource where
   body : SelectStmt 0
   reads : List (QualName, List AttrName)
 
--- The publisher role's grants on one relation a derived publication's body reads: the attributes it reads of it.
-readsOf : RoleRef PublisherRole -> (QualName, List AttrName) -> Outcome (List (GrantObj PublisherRole))
+-- The publisher role's grants and RLS read policy on one table a derived publication's body reads.
+readsOf : RoleRef PublisherRole -> (QualName, List AttrName) -> Outcome (List (GrantObj PublisherRole), List (DbObject ev))
 readsOf owner (q, as) =
   andThen (admitted (LayerOf q)) (\layer =>
   andThen (admitted (NameOf q)) (\table =>
   case concatMap (\a => case a of { Authored u => [u]; Positional _ _ => [] }) as of
-    [] => Done []
-    c :: cs => Done (reading (spellIn (UserSchema layer) (UserRelation table)) (MkNonEmpty c cs) owner)))
+    [] => Done ([], [])
+    c :: cs =>
+      let base = spellIn (UserSchema layer) (UserRelation table) in
+      Done (reading base (MkNonEmpty c cs) owner, [publisherPolicy table base owner])))
 
 -- One publication's source view at its current definition (named by its content: Check.Published.sourceViewName), in
--- its publisher's published schema, and the publisher role's grants that the view's
--- creation reads through: on its relation's published columns, or (a derived relation's) on what its planned read reads.
+-- its publisher's published schema, the publisher role's grants that the view's creation reads through (on its relation's
+-- published columns, or a derived relation's underlying read tables), and its FOR SELECT RLS policy on each table read.
 sourceOf : RootName -> (s : CheckedSchema) -> List DerivedSource -> Decl (envOf s) KPublication -> Outcome (List (DbObject ev))
 sourceOf root s derived p =
   let r = publicationRelation s p
@@ -117,15 +137,15 @@ sourceOf root s derived p =
   case definition s r of
     DerivedBody _ => case findFirst (\d => d.publication == pub) derived of
       Found d =>
-        andThen (mapOutcome concat (traverseO (readsOf owner) d.reads)) (\reach =>
-          Done (granted reach ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) d.body)]))
+        andThen (mapOutcome (\xs => (concatMap fst xs, concatMap snd xs)) (traverseO (readsOf owner) d.reads)) (\(reach, policies) =>
+          Done (granted reach ++ policies ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) d.body)]))
       Missing => Internal (MkIce InDdlPublished (Missed (LookupDecl (MkDeclPath DeclPublication pub))))
     _ =>
       andThen (admitted (LayerOf rel)) (\layer =>
       andThen (admitted (NameOf rel)) (\table =>
       let base = spellIn (UserSchema layer) (UserRelation table)
           reach = reading base columns owner in
-      Done (granted reach ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting (spell (Alias 0)) base columns))])))
+      Done (granted reach ++ [publisherPolicy table base owner, DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting (spell (Alias 0)) base columns))])))
 
 -- One import's offer and barrier views: its import role's USAGE and SELECT on the imported columns of its publisher's
 -- source view (the reach every barrier view's creation reads through), and one barrier view per principal it is

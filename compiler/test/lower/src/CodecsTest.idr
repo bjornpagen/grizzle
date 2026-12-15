@@ -49,6 +49,12 @@ numericNegativeScale = Refl
     = EKit (MScalar TagNumeric (EveryScalar EncodeNotCopy)) [local PValue, EArray [EString "n"]]
 numericAnyUnbounded = Refl
 
+||| Digests emit the branded runtime type `R.Sha256` (docs/generated-module.md), distinct from raw `bytea` (`Uint8Array`).
+0 sha256TypeDistinctFromBytea :
+  ( wireType (Scalar WSha256) = TRun TySha256 []
+  , wireType (Bytea 32 ContentOpaque) = TBytes )
+sha256TypeDistinctFromBytea = (Refl, Refl)
+
 -- A login's claims are its roles', one per role in the roles' order (Emit.Codecs' LoginSpec), so claims are never looked
 -- up by a role's name and silently missed: claims for a role the login lacks do not type-check.
 failing "Can't solve constraint between: S (length (l .roles)) and length (l .roles)"

@@ -265,6 +265,9 @@ data PolicyGrantee : PolicyCommand -> RoleKind -> Type where
   ReadsAsPolicyReader : PolicyGrantee ForSelect PolicyReaderRole
   ||| The reader owner reads every row of a table a reader entry reads (Ddl.Reader): its entries state the rows.
   ReadsAsReaderOwner  : PolicyGrantee ForSelect ReaderOwnerRole
+  ||| The publisher role reads every row of a table a source view reads (Ddl.Published): the source view runs as
+  ||| <root>__publisher (NOBYPASSRLS), so without a FOR SELECT policy PostgreSQL's RLS default-deny hides every row.
+  ReadsAsPublisher    : PolicyGrantee ForSelect PublisherRole
   WriterCommand       : PolicyGrantee c WriterRole
   MaintainerCommand   : PolicyGrantee c MaintainerRole
   ||| The internals role reads and writes what a stored relation's maintenance does (Lower.Program), every row.

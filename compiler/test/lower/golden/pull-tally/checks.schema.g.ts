@@ -11,7 +11,7 @@ export interface closePull$Input {
 export type closePull$Row = Readonly<Record<string, never>>;
 
 export interface openPull$Input {
-	readonly Pull: ReadonlyArray<{ readonly kind: "plan" | "subset-reading" | "whole-reading"; readonly registry: Uint8Array; readonly source: bigint; readonly store: string }>;
+	readonly Pull: ReadonlyArray<{ readonly kind: "plan" | "subset-reading" | "whole-reading"; readonly registry: R.Sha256; readonly source: bigint; readonly store: string }>;
 }
 
 export type openPull$Row = Readonly<Record<string, never>>;

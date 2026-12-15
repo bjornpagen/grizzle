@@ -19,7 +19,7 @@ export interface openTotals$Input {
 export type openTotals$Row = Readonly<Record<string, never>>;
 
 export interface publish$Input {
-	readonly documents: ReadonlyArray<{ readonly digest: Uint8Array; readonly identifier: DocumentId; readonly kind: "item" | "stimulus" | "test" }>;
+	readonly documents: ReadonlyArray<{ readonly digest: R.Sha256; readonly identifier: DocumentId; readonly kind: "item" | "stimulus" | "test" }>;
 }
 
 export type publish$Row = Readonly<Record<string, never>>;

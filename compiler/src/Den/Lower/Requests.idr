@@ -1,10 +1,10 @@
 ||| Den.Lower.Requests: a root's request and request sequences, named by the root itself, resolved to the relations den
 ||| declares for them. An author reads a root's requests (`{kind:"request", root}`, `{kind:"requestSequence", root,
 ||| field}` as an atom's source) and writes them (a change's target) without naming a relation den mints: each names a
-||| root kind of a flow of its own layer (root kind names are one flow's in a layer, Programs.rootsMeet), resolved here
-||| to `<stem><Root>Request` and `<stem><Root>Request<Field>` before any check reads the description, so the engine reads
-||| relations alone. A root no flow of the layer declares, or a field that is no sequence of its input, is refused at the
-||| declaration naming it.
+||| commanded root kind of a flow of its own layer or of any transitive base layer (root kind names are unique across a
+||| layer and its transitive bases, `visibleRoots`), resolved here to `<stem><Root>Request` and
+||| `<stem><Root>Request<Field>` before any check reads the description, so the engine reads relations alone. A root no
+||| visible flow declares, or a field that is no sequence of its input, is refused at the declaration naming it.
 module Den.Lower.Requests
 
 import Data.List
@@ -33,11 +33,16 @@ record RootRelations where
   request   : Name
   sequences : List (Name, Name)
 
-||| The request relations of every root kind of a checked flow, by the names den mints for them.
+||| The request relations of every commanded root kind of a checked flow, by the names den mints for them.
 export
 rootRelationsOf : JsonPath -> Flow -> Outcome (List RootRelations)
-rootRelationsOf at f = gatherAll one (rootsIndexed f.sigs)
+rootRelationsOf at f = gatherAll one (commanded (rootsIndexed f.sigs))
   where
+    commanded : List (Fin (S f.sigs.nExtraRoots), RootKind) -> List (Fin (S f.sigs.nExtraRoots), RootKind)
+    commanded [] = []
+    commanded ((i, r) :: rs) = case r.entry of
+      Commanded _ => (i, r) :: commanded rs
+      Scheduled _ _ => commanded rs
     seqFields : RootKind -> List Name
     seqFields r = case r.entry of
       Commanded Given => concatMap (\p => case p of { Sequence n _ => [n]; _ => [] }) r.input.fields
@@ -46,6 +51,46 @@ rootRelationsOf at f = gatherAll one (rootsIndexed f.sigs)
     one (i, r) = mintComposed at f.stem f.sigs (RequestRelation i) `andThen` \rel =>
       gatherAll (\fld => mapOutcome (fld,) (mintComposed at f.stem f.sigs (RequestSeqDecl i fld SeqRelation))) (seqFields r)
       `andThen` \seqs => Done (MkRootRelations r.name rel seqs)
+
+||| One flow's commanded root relations, beside the flow's place and stem for ambiguity checks across a layer and its
+||| transitive base layers.
+public export
+record FlowRoots where
+  constructor MkFlowRoots
+  at    : JsonPath
+  stem  : Name
+  roots : List RootRelations
+
+||| The root relations visible to a layer (its own flows' and its transitive base layers'), proved free of duplicate
+||| root kind names across those flows (`visibleRoots` refuses any collision as `RootsMeet`).
+public export
+record VisibleRoots where
+  constructor MkVisibleRoots
+  entries : List RootRelations
+
+||| No visible flow's root relations.
+export
+noVisibleRoots : VisibleRoots
+noVisibleRoots = MkVisibleRoots []
+
+||| Checks that no two flows visible to a layer declare a commanded root kind of the same name (`RootsMeet` at the
+||| later flow), returning their combined root relations. Callers pass base layers' flows before the layer's own so a
+||| collision in a derived layer reports at that layer's flow.
+export
+visibleRoots : List FlowRoots -> Outcome VisibleRoots
+visibleRoots frs = go [] [] frs
+  where
+    met : List (Name, Name) -> List RootRelations -> Lookup (Name, Name)
+    met _ [] = Missing
+    met seen (r :: rs) = case findFirst (\(s, _) => s == r.root) seen of
+      Found (_, other) => Found (r.root, other)
+      Missing => met seen rs
+
+    go : List (Name, Name) -> List RootRelations -> List FlowRoots -> Outcome VisibleRoots
+    go _ acc [] = Done (MkVisibleRoots acc)
+    go seen acc (fr :: rest) = case met seen fr.roots of
+      Found (r, other) => Refused (MkNonEmpty (denRefusal fr.at fr.stem (RootsMeet r other)) [])
+      Missing => go (map (\x => (x.root, fr.stem)) fr.roots ++ seen) (acc ++ fr.roots) rest
 
 ||| Where a request is resolved: its layer's roots, and the declaration naming it (where a refusal stands).
 record Site where
@@ -217,9 +262,10 @@ rq_derived s r = case r.definition of
   _ => Done r
 
 ||| A layer's requests resolved: each query, snapshot, derived relation and update program of layer `i`, its every
-||| request source and target named by a root of `roots` (the layer's flows'), each to its relation.
+||| request source and target named by a root of `roots` (the flows visible to the layer, its own and its transitive
+||| bases'), each to its relation.
 export
-resolveLayer : Nat -> List RootRelations -> SchemaDesc -> Outcome SchemaDesc
+resolveLayer : Nat -> VisibleRoots -> SchemaDesc -> Outcome SchemaDesc
 resolveLayer i roots sch =
   lift2 (\(qs, sn), (rs, ps) => { queries := qs, snapshots := sn, relations := rs, updatePrograms := ps } sch)
     (lift2 (,) (gatherAll (\(j, q) => rq_query (site (AtKey "queries") j q.name) q) (indexed sch.queries))
@@ -228,6 +274,6 @@ resolveLayer i roots sch =
                (gatherAll (\(j, p) => rq_program (site (AtKey "updatePrograms") j p.name) p) (indexed sch.updatePrograms)))
   where
     site : JsonSegment -> Nat -> Name -> Walk
-    site sec j n = requestWalk (MkSite roots [AtKey "schemas", AtIndex i, sec, AtIndex j] n)
+    site sec j n = requestWalk (MkSite roots.entries [AtKey "schemas", AtIndex i, sec, AtIndex j] n)
     indexed : List a -> List (Nat, a)
     indexed xs = zip [0 .. length xs] xs
