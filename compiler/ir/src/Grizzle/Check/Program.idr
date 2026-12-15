@@ -44,6 +44,7 @@ import Grizzle.Check.Schema.SetWise
 import Grizzle.Check.Reads
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+import Grizzle.Logical.KeyedGroups
 import Grizzle.Logical.Write
 import Grizzle.Logical.Program
 import Grizzle.Logical.Scan
@@ -1571,10 +1572,17 @@ finishRegion env renv cenv target (MkTypedRegion out ratoms bs cs th) = case low
          OverRegion items => buildHead env renv' cenv out atoms (concat bs ++ cs) target items
          OverRow b pb djs marks items => case markedOf b marks of
            MkHeadingOf bm =>
-             let cur = foldl applyCorrelation (mkJoin b atoms (concat bs ++ cs) pb BagHead) (map (letsCorrelation t) djs) in
-             andThen (markChain env b cur (letsMarks t marks)) (\curM =>
-               mapOutcome (\(MkSetOut hd body) => MkSetOut hd (MkSetRel (mkLet curM body.setRel) body.isSet))
-                 (buildHead env (bm :: renv') cenv (bm :: cenv) (AtomsSnoc AtomsNil (AtomLet bm (MkLetIx 0 Refl))) [] target items)))
+             -- each test over an aggregation's value its conjuncts key, its aggregation bound around the region at
+             -- those keys alone (KeyedGroups.keyedTests)
+             case keyedTests (mkJoin b atoms (concat bs ++ cs) pb BagHead)
+                    (map (\(MkCorrelation k h inner) => (k, MkInner h inner)) (map (letsCorrelation t) djs)) of
+               GroupedByOuterRow => refuse env (NotImplemented ExistenceOverOuterKeyedGroups)
+               TestsKeyed (MkKeyed renv2 hs binding tests) =>
+                 let cur = foldl applyCorrelation binding (map (\(k, MkInner h inner) => MkCorrelation k h inner) tests) in
+                 andThen (markChain env b cur (letsMarks (thinTrans t (hoistThin hs)) marks)) (\curM =>
+                   mapOutcome (\(MkSetOut hd body) =>
+                                 MkSetOut hd (MkSetRel (wrapHoist hs (mkLet curM body.setRel)) (trans (wrapHoistRows hs (mkLet curM body.setRel)) body.isSet)))
+                     (buildHead env (bm :: renv2) cenv (bm :: cenv) (AtomsSnoc AtomsNil (AtomLet bm (MkLetIx 0 Refl))) [] target items)))
 
 ||| A callee's typed arm as its reader reads it: its head's terms at the callee's heading `hq`. A callee whose head states
 ||| a mark is bound as a set, never placed (bindsOf), so no arm holds one.
@@ -1740,6 +1748,14 @@ groupKeyed {s} d reads (MkNonEmpty a as) = case (keyed a, keyedAll as) of
       else case mkHeading kept of
         HeadingOk h _ => Found h
         AttributeTwice _ => Missing
+
+||| The group keys of an aggregating relation's rules a test's bindings (`reads`) do not bind, each once: a rule of no
+||| key binds none (one group, over every row).
+unboundKeys : NonEmpty RuleDesc -> List String -> List String
+unboundKeys arms reads =
+  nub (concatMap (\rule => case groupKeys rule of
+                    Found ks => filter (\k => not (elem k reads)) (map (\(MkProjected n _) => nameText n) (neToList ks))
+                    Missing => []) (neToList arms))
 
 unfoldedIndex : Unfolded s -> Nat
 unfoldedIndex (ByQuery b) = b.index
@@ -2280,6 +2296,12 @@ mutual
       -- an aggregating relation read by its group keys alone is its rules' bodies under those keys (groupKeyed)
       Found (d, arms) => case (aggregatingArms arms, groupKeyed d (map (\(MkBinding a _) => a.text) bindings) arms) of
         (True, Found (hk, keyArms)) => testedThrough fuel at renv cenv b (TestsDerived n d hk keyArms) bindings
+        -- one that reads an aggregate's value is read at its keys alone (KeyedGroups), each bound by the test
+        (True, Missing) => case unboundKeys arms (map (\(MkBinding a _) => a.text) bindings) of
+          (u :: us) => andThen (gatherAll attrName (u :: us)) (\ns => case ns of
+            (x :: xs) => refuse at (NotImplemented (ProbeGroupKeyUnbound (declName (envOf s) d) (MkNonEmpty (Authored x) (map Authored xs))))
+            [] => testedThrough fuel at renv cenv b (TestsDerived n d (heading (envOf s) d) arms) bindings)
+          [] => testedThrough fuel at renv cenv b (TestsDerived n d (heading (envOf s) d) arms) bindings
         _ => testedThrough fuel at renv cenv b (TestsDerived n d (heading (envOf s) d) arms) bindings
       Missing => innerAtom at renv cenv b src bindings
     _ => innerAtom at renv cenv b src bindings
