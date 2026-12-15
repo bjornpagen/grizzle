@@ -1199,6 +1199,30 @@ programUnionChecks (MkPlannedReads rs _ _) =
       ++ (if occurrences (unpack "ORDER BY") (unpack rg.sql) == 1 then [] else [rg.name ++ ": not sorted once: " ++ rg.sql])
       ++ (if occurrences (unpack "\"sku\" = $1") (unpack rg.sql) >= 2 then [] else [rg.name ++ ": an arm does not seek its sku: " ++ rg.sql])
 
+-- The self-joined test (ir's rows/self-joined-test.desc, served and its scans declared; QTI's filterFacet matchAll):
+-- taggedItems tests each Item against `tagged`, a query whose where itself tests Tag against `want`, the rows its reader
+-- states over `mine` joined with itself, a let. The inner tested query is a nested test, its let read as the let's
+-- statement fence: one EXISTS of Tag, sought by its key's index under each Item (never a whole read), the fence's test
+-- nested inside it, keyed by the fence's column; no relation is read by a scan beyond the outer's declared walk of
+-- Item's key.
+selfJoinedChecks : Planned -> List String
+selfJoinedChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "taggedItems") rs of
+  [rg] => concatMap (\(part, what) => if isInfixOf part rg.sql then [] else ["taggedItems " ++ what ++ ": " ++ rg.sql])
+            [ ("WITH q__4(c__0) AS MATERIALIZED (SELECT g__0.\"tag\" AS \"tag\" FROM unnest($1) AS g__0(\"tag\")", "does not lay the stated rows as a statement fence")
+            , ("FROM \"Web\".\"Item\" AS g__1 WHERE EXISTS (SELECT 1 FROM \"Web\".\"Tag\" AS g__2 WHERE EXISTS (SELECT 1 FROM q__4 AS q__4 WHERE q__4.c__0 = g__2.\"tag\") AND g__2.\"item\" = g__1.\"id\")", "does not nest the fence's test inside Tag's") ]
+          ++ concatMap (\it => if elem it rg.items then [] else ["taggedItems: its advice lacks " ++ it ++ ": " ++ rg.advice])
+               [ "INDEX_SCAN(g__1 \"Web\".\"Item__pkey\")", "INDEX_SCAN(g__2 \"Web\".\"Tag__pkey\")", "SEMIJOIN_NON_UNIQUE((g__2 q__4))" ]
+          ++ concatMap (\p => concatMap scanned p.scans) rg.plan
+  _ => ["taggedItems is not planned once: " ++ show (map (.name) rs)]
+  where
+    scanned : ScanFacts -> List String
+    scanned s = case (s.relation, s.shape) of
+      ("", _) => []
+      (rel, Missing) => ["taggedItems reads " ++ rel ++ " by a whole scan"]
+      ("Tag", Found PrefixSeek) => if s.bound then [] else ["taggedItems: its Tag seek is bound by no Item row"]
+      ("Tag", _) => ["taggedItems: Tag is not one prefix seek of its key under each Item"]
+      _ => []
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : (0 pg : Pg19Assumed) -> String -> (Planned -> List String) -> IO (List String)
@@ -1693,6 +1717,8 @@ catalogueFailures = do
   ds <- (fixtureFailures pg) "fixtures/den-standing.desc" denStandingChecks
   -- a program union whose arms mix a placed query and a relation, read directly or as a derived relation's rules
   pu <- (fixtureFailures pg) "fixtures/program-union.desc" programUnionChecks
+  -- an existence test whose inner side is itself a tested query: a nested test, its let the let's fence
+  lt <- map (lt ++) ((fixtureFailures pg) "fixtures/self-joined-test.desc" selfJoinedChecks)
   cd <- (refusedExactly pg) "fixtures/cardinality.desc"
           [ "`Cardinality.callerClaim` claims exactly one row but its parameters are the caller's"
           , "`Cardinality.rootOnly` claims exactly one row but its parameters do not bind the key of `Cardinality.CardInput`"

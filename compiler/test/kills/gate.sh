@@ -26,7 +26,7 @@ mkdir -p "$scratch"
 controls=(engine-absent engine-main-broken test-import-missing library-import-missing test-fails test-package-deleted
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
-	merge-unordered output-column-erased utf8-surrogate utf8-overlong utf8-beyond-max)
+	merge-unordered output-column-erased nested-let-test-refused utf8-surrogate utf8-overlong utf8-beyond-max)
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -141,6 +141,14 @@ mutate_mixed-delta-dropped() {
 	edit "$1/compiler/analysis/src/Grizzle/Analysis/Delta.idr" \
 		's/^         (a.terms ++ map (withOld (changedOf a.positions)) b.terms)$/         (map (withOld (changedOf b.positions)) a.terms ++ map (withOld (changedOf a.positions)) b.terms)/' \
 		'(map (withOld (changedOf b.positions)) a.terms'
+}
+
+# Refuse a let read inside an existence test: innerAtoms reads a test's let atom no longer as its fence (InnerLet), so a
+# test whose inner side is itself a tested query over stated rows (plan-test's self-joined-test.desc, QTI's filterFacet
+# matchAll) is refused ExistenceOverOtherTerm, as before the nested and fenced existence tests.
+mutate_nested-let-test-refused() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" '/^innerAtoms (AtomsSnoc rest (AtomLet h ix)) =$/,+1d' 'innerAtoms (AtomsSnoc _ _) = Left (FormNotPlanned ExistenceOverOtherTerm)'
+	! grep -qF 'innerAtoms (AtomsSnoc rest (AtomLet h ix))' "$1/compiler/plan/src/Grizzle/Plan/Rel.idr"
 }
 
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered
