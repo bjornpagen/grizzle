@@ -35,6 +35,9 @@ data ComputedReason : Type where
   ||| A distinct at its output would key each row's multiplicity by the whole row, too wide for an index entry.
   RowTooWideForMultiplicity : ComputedReason
   NotIncrementalIn : (program : DeclPath) -> NonEmpty Gap -> ComputedReason
+  ||| Its definition reads a stored relation's table: a write's maintenance reaches the relations it changes, never a
+  ||| relation read over one of theirs, so stored its rows could state what its definition no longer does.
+  ReadsStoredRelation : ComputedReason
 
 ||| A stored relation's maintenance in one program.
 public export
@@ -297,12 +300,19 @@ decideAll : List QualName -> StorageInput -> Progress -> List DerivedInput -> Ei
 decideAll _ _ acc [] = Right acc
 decideAll derived input acc (d :: ds) = do
   shape <- resolve derived acc.resolved d.definition
-  let storage = decideOne ({ programs := acc.programs } input) d shape
+  let storage = overStored (decideOne ({ programs := acc.programs } input) d shape)
   readAs <- readAsOf acc.resolved d shape storage
   let acc' = MkProgress (acc.decided ++ [(d.name, storage)])
                         (insertMap d.name readAs acc.resolved)
                         (map (withStored d.name storage) acc.programs)
   decideAll derived input acc' ds
+  where
+    storedIn : QualName -> Bool
+    storedIn n = any (\(q, s) => andB (q == n) (case s of { Stored _ => True; _ => False })) acc.decided
+    -- a relation over a stored relation's table is computed (ReadsStoredRelation)
+    overStored : Storage -> Storage
+    overStored s@(Stored _) = if any storedIn (readsDerived derived d) then Computed ReadsStoredRelation else s
+    overStored s = s
 
 ||| A program's maintenance actions: each stored relation it changes, dependencies first, then each denial constraint
 ||| whose violation it may add, read through the decisions.
