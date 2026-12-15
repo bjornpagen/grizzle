@@ -201,8 +201,8 @@ primaryKey (n, k) = named n <~> kws [KPrimary, KKey] <~> parens (keyColumns k)
 export
 tableConstraint : TableConstraint -> Sql
 tableConstraint (UniqueKey n k)         = named n <~> kw KUnique <~> parens (keyColumns k)
-tableConstraint (RowCheck n e)          = named n <~> kw KCheck <~> parens (exprOf e)
-tableConstraint (ColumnCheck n col _ p) = namedCheck n (EUnqualCol col) p
+tableConstraint (RowCheck n e _)        = named n <~> kw KCheck <~> parens (exprOf e)
+tableConstraint (ColumnCheck n col _ p _) = namedCheck n (EUnqualCol col) p
 
 tableSql : TableObj -> Sql
 tableSql t =

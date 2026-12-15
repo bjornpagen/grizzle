@@ -74,7 +74,8 @@ const expected = JSON.stringify({
 		["***=a", 'InputRefused ["like"]'],
 		["(", 'InputRefused ["like"]']
 	],
-	tags: ["2:t"]
+	tags: ["2:t"],
+	words: ["Success", "DomainRefused Column Patterns.PatternWord.word Pattern"]
 })
 
 /**
@@ -88,7 +89,8 @@ const clientProgram = Arr.join(
 		`import * as T from "./qti/Patterns.schema.g.js"`,
 		`const call = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login: T.patterns_app, deploymentId: "pattern", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } })))).then((r) => r, (e) => ({ _tag: "Defect", e: String(e) }))`,
 		`const p = G.principal(T.patterns_app.roles.patterns_app_reader, {})`,
-		`const tagOf = (r) => r._tag === "Failure" ? (r.failure._tag === "InputRefused" ? "InputRefused " + JSON.stringify(r.failure.fault.path) : r.failure._tag) : r._tag === "Defect" ? "Defect " + r.e : r._tag`,
+		`const lawOf = (l) => l.tag === "Column" ? "Column " + l.relation.schema + "." + l.relation.name + "." + l.attribute + " " + l.check : l.tag`,
+		`const tagOf = (r) => r._tag === "Failure" ? (r.failure._tag === "InputRefused" ? "InputRefused " + JSON.stringify(r.failure.fault.path) : r.failure._tag === "DomainRefused" ? "DomainRefused " + lawOf(r.failure.law) : r.failure._tag) : r._tag === "Defect" ? "Defect " + r.e : r._tag`,
 		`const w = await call(G.write(T.docsWrite, { docs: [{ id: 1n, title: "Alpha" }, { id: 2n, title: "beta" }, { id: 3n, title: "alps\\nx" }] }, p))`,
 		`const ids = async (q, like) => { const r = await call(G.read(q, { like }, p)); return r._tag === "Success" ? r.success.map((row) => String(row.id)).sort() : tagOf(r) }`,
 		`const out = { docs: tagOf(w), reads: [] }`,
@@ -97,6 +99,7 @@ const clientProgram = Arr.join(
 		`for (const [id, like] of [[2n, "^B"], [1n, "^z"], [1n, "(?i)a"], [1n, "***=a"], [1n, "("]]) out.writes.push([like, tagOf(await call(G.write(T.tagMatching, { id, like, tag: "t" }, p)))])`,
 		`const t = await call(G.read(T.tags, {}, p))`,
 		`out.tags = t._tag === "Success" ? t.success.map((row) => String(row.id) + ":" + row.tag) : tagOf(t)`,
+		`out.words = [tagOf(await call(G.write(T.wordsWrite, { words: [{ id: 1n, word: "ab" }] }, p))), tagOf(await call(G.write(T.wordsWrite, { words: [{ id: 2n, word: "a b" }] }, p)))]`,
 		`console.log(JSON.stringify(out))`
 	],
 	"\n"

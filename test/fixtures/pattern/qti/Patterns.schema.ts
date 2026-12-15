@@ -11,7 +11,12 @@ const within = (bytes: number) => g.str.matchingWithin(g.regexDotAll("^.*$"), by
 
 export const Doc = g.relation("PatternDoc", { id: g.int8, title: within(64) }, (d) => [d.id])
 export const Tag = g.relation("PatternTag", { id: g.int8, tag: within(16) }, (t) => [t.id, t.tag])
-export const Patterns = g.schema("Patterns", [Doc, Tag], [])
+export const Word = g.relation(
+	"PatternWord",
+	{ id: g.int8, word: g.str.matchingWithin(g.regex("^[a-z]+$"), 64) },
+	(w) => [w.id]
+)
+export const Patterns = g.schema("Patterns", [Doc, Tag, Word], [])
 
 /** Each document whose title the caller's pattern matches, case-insensitive (`.` stops at a line break). */
 export const titled = g
@@ -57,6 +62,16 @@ export const docsWrite = g.updateProgram(
 )
 
 /** The caller's tag on its document, where the document's title its pattern matches, case-insensitive. */
+export const wordsWrite = g.updateProgram(
+	"wordsWrite",
+	Patterns,
+	g.call,
+	g.transition(Patterns).params({ words: g.tuplesOf(Word) }).changes((u, p) => [u.insert(Word, p.words)]),
+	[],
+	[],
+	() => []
+)
+
 export const tagMatching = g.updateProgram(
 	"tagMatching",
 	Patterns,
@@ -85,10 +100,10 @@ export const patterns_app_reader = g.principal(
 	Patterns,
 	[],
 	[...reads],
-	[docsWrite, tagMatching],
+	[docsWrite, tagMatching, wordsWrite],
 	[],
 	[],
-	[g.policy(Doc, g.allTuples), g.policy(Tag, g.allTuples)],
+	[g.policy(Doc, g.allTuples), g.policy(Tag, g.allTuples), g.policy(Word, g.allTuples)],
 	[],
 	[]
 )

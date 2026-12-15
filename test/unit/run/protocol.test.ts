@@ -137,6 +137,18 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 		kills: [
 			{
 				file: "packages/run/src/run.ts",
+				original: "c.constraint === target.constraint",
+				replacement: "false",
+				why: "A value a column's own CHECK refuses (an inline pattern) would read as an unclaimed integrity violation, a defect, never the input's DomainRefused under its Column law."
+			},
+			{
+				file: "packages/run/src/run.ts",
+				original: "? Effect.fail(refused(refusal.id, refusal.law, refusal.breach, keys, refusal.keyJson))",
+				replacement: '? Effect.fail(refused(refusal.id, refusal.law, "Violated", keys, refusal.keyJson))',
+				why: "A key the write held twice against a stored row would answer a generic violation, where its refusal states the breach (Conflict) its law met."
+			},
+			{
+				file: "packages/run/src/run.ts",
 				original: "Arr.findFirst(patterns, (p) => p.constraint === target.constraint)",
 				replacement: "Arr.findFirst(patterns, () => false)",
 				why: "A write's pattern guard (23514 under its pattern's constraint) would read as an unclaimed integrity violation, never the caller's input refused at its path."
@@ -209,6 +221,7 @@ export const aLeaseTheInstallationRefusesAtTheHandshakeIsStaleWithTheDiagnosis =
 								code: "GZ001",
 								schema: "",
 								dataType: "",
+								table: "",
 								constraint: "grizzle__fence",
 								detail: "",
 								fatal: false
@@ -389,6 +402,7 @@ export const anUnclaimedViolationOnAServingInstallationIsADefectNeverStale = pro
 								code: "23505",
 								schema: "qti",
 								dataType: "",
+								table: "",
 								constraint: "unclaimed_key",
 								detail: "",
 								fatal: false
@@ -442,6 +456,7 @@ export const aPatternTheServerRefusesIsTheInputsRefusal = property.exhaust(
 								code: "2201B",
 								schema: "",
 								dataType: "",
+								table: "",
 								constraint: "",
 								detail: "",
 								fatal: false
@@ -491,6 +506,7 @@ export const aDriftCodeOnAServedContractIsAnEngineFaultNeverStale = property.exh
 								code: "42P01",
 								schema: "",
 								dataType: "",
+								table: "",
 								constraint: "",
 								detail: "",
 								fatal: false

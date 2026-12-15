@@ -65,9 +65,30 @@ export const web = Object.freeze({
 		}
 	}),
 	domains: Object.freeze([
-		{ schema: "qti", domain: "ItemId", constraint: "ItemId_check" },
-		{ schema: "qti", domain: "StandardId", constraint: "StandardId_check" }
+		Object.freeze({
+			schema: "qti",
+			domain: "ItemId",
+			constraint: "ItemId_check",
+			law: Object.freeze({
+				tag: "Domain",
+				domain: Object.freeze({ schema: "qti", name: "ItemId" }),
+				check: "Predicate",
+				span: Object.freeze({ file: "web.schema.ts", line: 1, column: 1 })
+			})
+		}),
+		Object.freeze({
+			schema: "qti",
+			domain: "StandardId",
+			constraint: "StandardId_check",
+			law: Object.freeze({
+				tag: "Domain",
+				domain: Object.freeze({ schema: "qti", name: "StandardId" }),
+				check: "Predicate",
+				span: Object.freeze({ file: "web.schema.ts", line: 1, column: 1 })
+			})
+		})
 	]),
+	checks: Object.freeze([]),
 	callGate: Object.freeze({ utility: 'LOCK TABLE "__grizzle_qti".call_gate IN ACCESS SHARE MODE' }),
 	prologue: Object.freeze({
 		name: "s_tekc4xop4xeii7rqko46y4xupropgqidltdjuuh25rg2d5ku7ebq",
@@ -377,6 +398,8 @@ export const align = Object.freeze({
 			sqlstate: "23505",
 			constraint: "Alignment_pkey",
 			id: "Alignment.key",
+			law: Object.freeze({ tag: "Key", relation: Object.freeze({ schema: "qti", name: "Alignment" }), span: Object.freeze({ file: "web.schema.ts", line: 1, column: 1 }) }),
+			breach: "Conflict",
 			violating: Object.freeze({
 				tag: "Detail",
 				decode: (detail) => [Object.freeze({ item: detail })]
@@ -387,6 +410,8 @@ export const align = Object.freeze({
 			sqlstate: "23503",
 			constraint: "Alignment_item_fkey",
 			id: "Alignment.item",
+			law: Object.freeze({ tag: "Constraint", constraint: Object.freeze({ schema: "qti", name: "item" }), rule: "Inclusion", span: Object.freeze({ file: "web.schema.ts", line: 1, column: 1 }) }),
+			breach: "Violated",
 			violating: Object.freeze({
 				tag: "Read",
 				prepared: Object.freeze({
@@ -501,6 +526,8 @@ export const loadItems = Object.freeze({
 			sqlstate: "23505",
 			constraint: "Item_pkey",
 			id: "Item.key",
+			law: Object.freeze({ tag: "Key", relation: Object.freeze({ schema: "qti", name: "Item" }), span: Object.freeze({ file: "web.schema.ts", line: 1, column: 1 }) }),
+			breach: "Conflict",
 			violating: Object.freeze({
 				tag: "Detail",
 				decode: (detail) => [Object.freeze({ id: detail })]

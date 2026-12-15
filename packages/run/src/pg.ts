@@ -16,12 +16,20 @@ export interface Answer {
 }
 
 /**
- * What a server error names beside its SQLSTATE: no constraint, a table's constraint (or the fence's), or a domain's
- * CHECK, which alone names the domain's schema and data type.
+ * Where a constraint's failure stood: on a table (PostgreSQL names its schema and table: a native key, foreign key or
+ * CHECK), or raised by a function (`RAISE ... USING CONSTRAINT`), which names no table.
+ */
+export type ConstraintOn =
+	| { readonly tag: "Table"; readonly schema: string; readonly table: string }
+	| { readonly tag: "Raised" }
+
+/**
+ * What a server error names beside its SQLSTATE: no constraint, a constraint (a table's, a function's or the fence's)
+ * and where it stood, or a domain's CHECK, which alone names the domain's schema and data type.
  */
 export type ErrorTarget =
 	| { readonly tag: "None" }
-	| { readonly tag: "Constraint"; readonly constraint: string }
+	| { readonly tag: "Constraint"; readonly constraint: string; readonly on: ConstraintOn }
 	| {
 			readonly tag: "Domain"
 			readonly schema: string
@@ -91,10 +99,15 @@ const sqlstateLength = 5
 const targetOf = (error: object): ErrorTarget => {
 	const constraint = textField(error, "constraint")
 	const domain = textField(error, "dataType")
+	const table = textField(error, "table")
 	return constraint === ""
 		? { tag: "None" }
 		: domain === ""
-			? { tag: "Constraint", constraint }
+			? {
+					tag: "Constraint",
+					constraint,
+					on: table === "" ? { tag: "Raised" } : { tag: "Table", schema: textField(error, "schema"), table }
+				}
 			: { tag: "Domain", schema: textField(error, "schema"), domain, constraint }
 }
 

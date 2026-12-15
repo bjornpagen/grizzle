@@ -53,7 +53,7 @@ accessorCall root side c = EFnCall (Installed (Internals root (ClaimAccessor sid
 -- A claim's domain: NOT NULL over its declared type's SQL type (a domain over a refinement's own domain keeps that
 -- domain's checks).
 claimDomain : RosterSpell r -> SqlNames -> ClaimSpec r -> DomainObj
-claimDomain sp names c = MkDomainObj (domainName names.root c) (sqlTypeOf sp names (claimType c)) []
+claimDomain sp names c = MkDomainObj (domainName names.root c) (sqlTypeOf sp names (claimType c)) [] EngineType
 
 -- An accessor's spec: `SELECT (jsonb_extract_path_text(current_setting('<setting>')::jsonb, '<member>'))::<domain>`.
 -- A claim some arms carry only casts to its base type instead: outside its arms the member is absent and the accessor

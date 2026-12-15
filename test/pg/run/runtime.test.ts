@@ -16,6 +16,7 @@
 import {
 	type CopyDb,
 	Deadline,
+	DomainRefused,
 	load,
 	NodeDb,
 	page,
@@ -288,8 +289,8 @@ const detailOf = (error: { readonly _tag: string }): string =>
 		? error.reason
 		: "constraint" in error && typeof error.constraint === "string"
 			? error.constraint
-			: "domain" in error && typeof error.domain === "string" && "schema" in error
-				? `${String(error.schema)}.${error.domain}`
+			: error instanceof DomainRefused && error.law.tag === "Domain"
+				? `${error.law.domain.schema}.${error.law.domain.name}`
 				: "phase" in error && typeof error.phase === "string"
 					? `${error.phase}${"detail" in error && typeof error.detail === "string" ? ` ${error.detail}` : ""}`
 					: ""

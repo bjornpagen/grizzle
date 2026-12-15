@@ -20,20 +20,29 @@ export interface Span {
 	readonly column: number
 }
 
-/** The rule a declared constraint states (the schema's constraint rules, one word each). */
-export type ConstraintRule =
-	| "Key"
-	| "Inclusion"
-	| "Tuple"
-	| "Denial"
-	| "FirstWriterWinsKey"
-	| "DenseSequence"
-	| "Sequence"
-	| "Hierarchy"
-	| "Fold"
+/**
+ * The rule a declared constraint states, as the checker holds it: a key (primary, unique, overlap or partial), an
+ * inclusion dependency, a tuple constraint, a dense sequence, a sequence or a fold.
+ */
+export type ConstraintRule = "Key" | "Inclusion" | "Tuple" | "DenseSequence" | "Sequence" | "Fold"
 
-/** Which check of a domain refused: its byte bound, its NFC, its pattern, or a check its author declared. */
-export type DomainCheck = "Bytes" | "Nfc" | "Pattern" | "Declared"
+/**
+ * Which check of a declared type's domain refused: its byte bound, NFC, a pattern, UTF-8 validity, a natural's floor, a
+ * digest's width, a numeric's integrality, its refinement's predicate, an enumerated column's handles, a sum's arms, or
+ * an enumeration's live codes.
+ */
+export type DomainCheck =
+	| "Bytes"
+	| "Nfc"
+	| "Pattern"
+	| "Utf8"
+	| "Natural"
+	| "Sha256"
+	| "Integral"
+	| "Predicate"
+	| "Only"
+	| "Arms"
+	| "Live"
 
 /**
  * A law of the schema, as its author declared it: what the database judged. A generated module states every law its
@@ -54,6 +63,14 @@ export type Law =
 			readonly attribute: string
 			readonly span: Span
 	  }
+	| { readonly tag: "Founded"; readonly group: QualName; readonly span: Span }
+	| {
+			readonly tag: "Column"
+			readonly relation: QualName
+			readonly attribute: string
+			readonly check: DomainCheck
+			readonly span: Span
+	  }
 	| {
 			readonly tag: "Domain"
 			readonly domain: QualName
@@ -62,14 +79,10 @@ export type Law =
 	  }
 
 /**
- * Every physical constraint an installation can raise, to its law: a table's by `${schema}.${table}.${constraint}`
- * and a domain's by `${schema}.${domain}.${constraint}`, pg's own error fields. Total: the compiler prints it from the
- * description the DDL is printed from, so no physical constraint stands without its law.
+ * A generated module's laws, by id: every law its programs' refusals answer, each at its declaration's span. A program's
+ * refusal names its law by reference to this table, never by a physical constraint's name.
  */
-export interface Laws {
-	readonly tables: { readonly [physical: string]: Law }
-	readonly domains: { readonly [physical: string]: Law & { readonly tag: "Domain" } }
-}
+export type Laws = { readonly [id: string]: Law }
 
 /**
  * How a refusal broke its law: a key held twice by the write (`Conflict`), a key the write named that no row holds
@@ -83,12 +96,12 @@ export class InputRefused extends Data.TaggedError("InputRefused")<{
 }> {}
 
 /**
- * PostgreSQL's CHECK of the domain `domain` refused a value of the input (check_violation naming one of the domain's
- * constraints): grizzle checks patterns and value domains in the database alone. Nothing was committed.
+ * PostgreSQL's CHECK refused what the input brought (check_violation): `law` is the CHECK's law, a declared type's
+ * domain CHECK, a column's own (an attribute's inline pattern, byte bound, NFC, ...) or a declared tuple constraint's
+ * row CHECK. grizzle checks patterns and value domains in the database alone. Nothing was committed.
  */
 export class DomainRefused extends Data.TaggedError("DomainRefused")<{
-	readonly schema: string
-	readonly domain: string
+	readonly law: Law & { readonly tag: "Domain" | "Column" | "Constraint" }
 }> {}
 
 /**
@@ -193,10 +206,15 @@ export interface Refusable {
 	readonly key: unknown
 }
 
-/** A write or load was refused for the constraint C names, its violating rows keyed by C's key; nothing was committed. */
+/**
+ * A write or load was refused for the constraint C names: the law it broke, how (`breach`), and its witnesses, the
+ * violating rows keyed by C's key. Nothing was committed.
+ */
 export class Refused<C extends Refusable = Refusable> extends Data.TaggedError("Refused")<{
 	readonly constraint: C["constraint"]
-	readonly violating: ViolatingRows<C["key"]>
+	readonly law: Law
+	readonly breach: Breach
+	readonly witness: ViolatingRows<C["key"]>
 }> {}
 
 /** Each constraint's refusal of Ks, by its id: indexed by one id K, the refusal for K alone. */
@@ -208,17 +226,21 @@ export type RefusedMap<Ks extends RefusalKeys> = {
 export type RefusedFor<Ks extends RefusalKeys> = RefusedMap<Ks>[keyof Ks & string]
 
 /**
- * The refusal for constraint `constraint` of the violating keys a read found, each with its JSON: Confirmed, or, where
- * the read found none, ConcurrentChange.
+ * The refusal for constraint `constraint`, breaking `law` by `breach`, of the violating keys a read found, each with
+ * its JSON: Confirmed, or, where the read found none, ConcurrentChange.
  */
 export const refused = <K extends string, Key>(
 	constraint: K,
+	law: Law,
+	breach: Breach,
 	keys: ReadonlyArray<Key>,
 	keyJson: (key: Key) => Json
 ): Refused<{ readonly constraint: K; readonly key: Key }> =>
 	new Refused({
 		constraint,
-		violating: Arr.isReadonlyArrayNonEmpty(keys)
+		law,
+		breach,
+		witness: Arr.isReadonlyArrayNonEmpty(keys)
 			? { tag: "Confirmed", rows: Arr.map(keys, (key) => ({ key, json: keyJson(key) })) }
 			: { tag: "ConcurrentChange" }
 	})

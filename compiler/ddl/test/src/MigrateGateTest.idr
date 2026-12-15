@@ -27,7 +27,7 @@ import Grizzle.Migrate.Gate
 Ev = NoBodies
 
 check : QualIdent -> SqlIdent -> SqlExpr 0 NotNull -> NotValidAdd
-check t n e = CheckAdd t (RowCheck n e) Refl
+check t n e = CheckAdd t (RowCheck n e EngineCheck) Refl
 
 addCheck : QualIdent -> SqlIdent -> SqlExpr 0 NotNull -> DdlChange Ev
 addCheck t n e = AddNotValid (check t n e)

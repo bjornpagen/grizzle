@@ -33,11 +33,24 @@ data CheckPred : Type where
   IntegralCheck  : CheckPred                                   -- scale(VALUE) = 0: an integer, a fraction refused
   PredCheck      : SqlExpr 0 NotNull -> CheckPred                -- a declared check over VALUE
 
+||| Which check of a type a CHECK states, spelled in its constraint's name (checkTagText): a byte bound, NFC, the n-th
+||| declared pattern, UTF-8 validity, a natural's floor, a digest's width, a numeric's integrality, a refinement's
+||| predicate, an enumerated column's handles, a sum's arms, or an enumeration's live codes.
+public export
+data CheckTag = TagBytes | TagNfc | TagPattern Nat | TagUtf8 | TagNatural | TagSha256 | TagIntegral | TagPredicate
+              | TagOnly | TagArms | TagLive
+
 public export
 record NamedCheck where
   constructor MkNamedCheck
   name : SqlIdent
+  tag : CheckTag
   pred : CheckPred
+
+||| What a domain stands for: a type its author declared (a refinement, a sum, an enumeration), by its name and its
+||| declaration's path in the description, or a type the engine names for itself (a typed parameter's text, a claim's).
+public export
+data DomainSource = DeclaredType QualName JsonPath | EngineType
 
 -- A domain: NOT NULL always, the type of function parameters and composite fields.
 public export
@@ -46,6 +59,7 @@ record DomainObj where
   name   : QualIdent
   base   : SqlType
   checks : List NamedCheck
+  source : DomainSource
 
 public export
 record CompositeObj where
@@ -87,14 +101,29 @@ data CheckOrigin : Type where
   FromRefinement    : QualIdent -> CheckOrigin
   FromAttributeType : CheckOrigin
 
+||| The law a column's CHECK states: the attribute of the relation its author declared, which check of the attribute's
+||| type, and the relation's declaration's path, whose span the generated module prints.
+public export
+record ColumnLaw where
+  constructor MkColumnLaw
+  relation : QualName
+  attribute : UserName
+  check : CheckTag
+  at : JsonPath
+
+||| Whose a table's row CHECK is: the engine's own (an internals table's), or a declared tuple constraint's, by its name
+||| and its declaration's path: a law of the schema.
+public export
+data RowLaw = EngineCheck | DeclaredCheck QualName JsonPath
+
 -- A table's other constraints; its primary key is a field of the table, so it has exactly one. A column holds its
 -- base type and each check of its type stands on the table as a named CHECK, VALUE read as the column, so columns
 -- and refinements change online.
 public export
 data TableConstraint : Type where
   UniqueKey   : (name : SqlIdent) -> KeyShape -> TableConstraint
-  RowCheck    : (name : SqlIdent) -> SqlExpr 0 NotNull -> TableConstraint
-  ColumnCheck : (name : SqlIdent) -> (column : SqlIdent) -> CheckOrigin -> CheckPred -> TableConstraint
+  RowCheck    : (name : SqlIdent) -> SqlExpr 0 NotNull -> RowLaw -> TableConstraint
+  ColumnCheck : (name : SqlIdent) -> (column : SqlIdent) -> CheckOrigin -> CheckPred -> ColumnLaw -> TableConstraint
 
 ||| What fills a table in the transaction that creates it: nothing (its rows are written: a base relation's, an
 ||| internal one's), or the rows of a stored derived relation's definition (Analysis.Storage), its planned read of every

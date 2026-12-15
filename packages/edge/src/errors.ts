@@ -105,8 +105,7 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 		case "DomainRefused":
 			return jsonObject([
 				["_tag", error._tag],
-				["schema", error.schema],
-				["domain", error.domain]
+				["law", lawJson(error.law)]
 			])
 		case "Stale":
 			return jsonObject([
@@ -144,15 +143,54 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 			return jsonObject([
 				["_tag", error._tag],
 				["constraint", error.constraint],
+				["law", lawJson(error.law)],
+				["breach", error.breach],
 				[
-					"violating",
-					error.violating.tag === "Confirmed"
+					"witness",
+					error.witness.tag === "Confirmed"
 						? jsonObject([
-								["tag", error.violating.tag],
-								["keys", jsonArray(Arr.map(error.violating.rows, (row) => row.json))]
+								["tag", error.witness.tag],
+								["keys", jsonArray(Arr.map(error.witness.rows, (row) => row.json))]
 							])
-						: jsonObject([["tag", error.violating.tag]])
+						: jsonObject([["tag", error.witness.tag]])
 				]
+			])
+	}
+}
+
+const qualJson = (q: R.QualName): Json =>
+	jsonObject([
+		["schema", q.schema],
+		["name", q.name]
+	])
+
+/** A law as the edge answers it: its tag, its names, and its declaration's span. */
+const lawJson = (law: R.Law): Json => {
+	const span = jsonObject([
+		["file", law.span.file],
+		["line", jsonNumber(String(law.span.line))],
+		["column", jsonNumber(String(law.span.column))]
+	])
+	switch (law.tag) {
+		case "Key":
+			return jsonObject([["tag", law.tag], ["relation", qualJson(law.relation)], ["span", span]])
+		case "Constraint":
+			return jsonObject([["tag", law.tag], ["constraint", qualJson(law.constraint)], ["rule", law.rule], ["span", span]])
+		case "Guard":
+			return jsonObject([["tag", law.tag], ["write", qualJson(law.write)], ["span", span]])
+		case "Computed":
+			return jsonObject([["tag", law.tag], ["relation", qualJson(law.relation)], ["attribute", law.attribute], ["span", span]])
+		case "Founded":
+			return jsonObject([["tag", law.tag], ["group", qualJson(law.group)], ["span", span]])
+		case "Domain":
+			return jsonObject([["tag", law.tag], ["domain", qualJson(law.domain)], ["check", law.check], ["span", span]])
+		case "Column":
+			return jsonObject([
+				["tag", law.tag],
+				["relation", qualJson(law.relation)],
+				["attribute", law.attribute],
+				["check", law.check],
+				["span", span]
 			])
 	}
 }

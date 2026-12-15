@@ -72,7 +72,44 @@ export const login: Login<"web", { readonly author: typeof author }> = {
 		constraint: "grizzle__fence",
 		diagnose: statement("s_diagnose", "SELECT diagnose($1)", "")
 	},
-	domains: [{ schema: "qti", domain: "ItemId", constraint: "ItemId_check" }],
+	domains: [
+		{
+			schema: "qti",
+			domain: "ItemId",
+			constraint: "ItemId_check",
+			law: {
+				tag: "Domain",
+				domain: { schema: "qti", name: "ItemId" },
+				check: "Predicate",
+				span: { file: "qti.schema.ts", line: 1, column: 1 }
+			}
+		}
+	],
+	checks: [
+		{
+			schema: "qti",
+			table: "Alignment",
+			constraint: "pairing",
+			law: {
+				tag: "Constraint",
+				constraint: { schema: "qti", name: "pairing" },
+				rule: "Tuple",
+				span: { file: "qti.schema.ts", line: 3, column: 1 }
+			}
+		},
+		{
+			schema: "qti",
+			table: "Alignment",
+			constraint: "item__pattern__check",
+			law: {
+				tag: "Column",
+				relation: { schema: "qti", name: "Alignment" },
+				attribute: "item",
+				check: "Pattern",
+				span: { file: "qti.schema.ts", line: 2, column: 1 }
+			}
+		}
+	],
 	callGate: { utility: "LOCK TABLE internals.call_gate IN ACCESS SHARE MODE" },
 	prologue: statement("s_prologue", "SELECT prologue($1, $2, $3, $4, $5)", ""),
 	cacheProbe: {
@@ -138,6 +175,8 @@ const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"
 			sqlstate: "23505",
 			constraint: "alignment_pkey",
 			id: "Alignment.key",
+			law: { tag: "Key", relation: { schema: "s", name: "Alignment" }, span: { file: "align.schema.ts", line: 1, column: 1 } },
+			breach: "Conflict",
 			violating: { tag: "Detail", decode: (detail) => [{ item: detail }] },
 			keyJson: itemJson
 		},
@@ -145,6 +184,8 @@ const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"
 			sqlstate: "23503",
 			constraint: "alignment_item_fkey",
 			id: "Alignment.item",
+			law: { tag: "Constraint", constraint: { schema: "s", name: "item" }, rule: "Inclusion", span: { file: "align.schema.ts", line: 1, column: 1 } },
+			breach: "Violated",
 			violating: {
 				tag: "Read",
 				prepared: {
@@ -170,6 +211,7 @@ export type Reply =
 			readonly code: string
 			readonly schema: string
 			readonly dataType: string
+			readonly table: string
 			readonly constraint: string
 			readonly detail: string
 			readonly fatal: boolean
@@ -245,6 +287,7 @@ const promised = (reply: Reply): Promise<Answer> => {
 							code: reply.code,
 							schema: reply.schema,
 							dataType: reply.dataType,
+							table: reply.table,
 							constraint: reply.constraint,
 							detail: reply.detail,
 							severity: reply.fatal ? "FATAL" : "ERROR"
@@ -474,9 +517,16 @@ const detailOf = (error: WriteError<AlignKeys>): string => {
 		case "CommitUnknown":
 			return error.phase
 		case "DomainRefused":
-			return `${error.schema}.${error.domain}`
+			switch (error.law.tag) {
+				case "Domain":
+					return `${error.law.domain.schema}.${error.law.domain.name}`
+				case "Column":
+					return `${error.law.relation.schema}.${error.law.relation.name}.${error.law.attribute}`
+				case "Constraint":
+					return `${error.law.constraint.schema}.${error.law.constraint.name} ${error.law.rule}`
+			}
 		case "Refused":
-			return `${error.constraint} ${violatingText(error.violating)}`
+			return `${error.constraint} ${error.law.tag} ${error.breach} ${violatingText(error.witness)}`
 		case "InputRefused":
 			return Arr.join(error.fault.path, ".")
 		case "OverShare":
@@ -495,6 +545,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "23505",
 		schema: "qti",
 		dataType: "",
+		table: "",
 		constraint: "alignment_pkey",
 		detail: "i_1",
 		fatal: false
@@ -504,6 +555,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "23503",
 		schema: "qti",
 		dataType: "",
+		table: "",
 		constraint: "alignment_item_fkey",
 		detail: "",
 		fatal: false
@@ -513,6 +565,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "23514",
 		schema: "qti",
 		dataType: "ItemId",
+		table: "",
 		constraint: "ItemId_check",
 		detail: "",
 		fatal: false
@@ -522,6 +575,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "23514",
 		schema: "qti",
 		dataType: "",
+		table: "",
 		constraint: "ItemId_check",
 		detail: "",
 		fatal: false
@@ -531,6 +585,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "23514",
 		schema: "web",
 		dataType: "ItemId",
+		table: "",
 		constraint: "ItemId_check",
 		detail: "",
 		fatal: false
@@ -540,7 +595,38 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "23514",
 		schema: "qti",
 		dataType: "",
+		table: "",
 		constraint: "some_table_check",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		schema: "qti",
+		dataType: "",
+		table: "Alignment",
+		constraint: "item__pattern__check",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		schema: "qti",
+		dataType: "",
+		table: "Other",
+		constraint: "item__pattern__check",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		schema: "qti",
+		dataType: "",
+		table: "Alignment",
+		constraint: "pairing",
 		detail: "",
 		fatal: false
 	},
@@ -549,6 +635,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "GZ001",
 		schema: "",
 		dataType: "",
+		table: "",
 		constraint: "grizzle__fence",
 		detail: "",
 		fatal: false
@@ -558,6 +645,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "42883",
 		schema: "",
 		dataType: "",
+		table: "",
 		constraint: "",
 		detail: "",
 		fatal: false
@@ -567,6 +655,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "57014",
 		schema: "",
 		dataType: "",
+		table: "",
 		constraint: "",
 		detail: "",
 		fatal: false
@@ -576,6 +665,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "25P04",
 		schema: "",
 		dataType: "",
+		table: "",
 		constraint: "",
 		detail: "",
 		fatal: true
@@ -585,6 +675,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "57P01",
 		schema: "",
 		dataType: "",
+		table: "",
 		constraint: "",
 		detail: "",
 		fatal: true
@@ -594,6 +685,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "42501",
 		schema: "",
 		dataType: "",
+		table: "",
 		constraint: "",
 		detail: "",
 		fatal: false
@@ -603,6 +695,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "57P05",
 		schema: "",
 		dataType: "",
+		table: "",
 		constraint: "",
 		detail: "",
 		fatal: true
@@ -612,6 +705,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "25P03",
 		schema: "",
 		dataType: "",
+		table: "",
 		constraint: "",
 		detail: "",
 		fatal: true
@@ -621,6 +715,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "53200",
 		schema: "",
 		dataType: "",
+		table: "",
 		constraint: "",
 		detail: "",
 		fatal: true
@@ -630,6 +725,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "XX000",
 		schema: "",
 		dataType: "",
+		table: "",
 		constraint: "",
 		detail: "",
 		fatal: true
@@ -639,6 +735,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "08P01",
 		schema: "",
 		dataType: "",
+		table: "",
 		constraint: "",
 		detail: "",
 		fatal: true
@@ -648,6 +745,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "23514",
 		schema: "",
 		dataType: "",
+		table: "",
 		constraint: "pattern item",
 		detail: "",
 		fatal: false
@@ -657,6 +755,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		code: "2201B",
 		schema: "",
 		dataType: "",
+		table: "",
 		constraint: "",
 		detail: "",
 		fatal: false
@@ -767,10 +866,10 @@ export const modelOf = (
 					: { tag: "Error", error: "Unavailable", detail: "connection" }
 			}
 			if (write && f.code === "23505" && f.constraint === "alignment_pkey") {
-				return { tag: "Error", error: "Refused", detail: "Alignment.key Confirmed i_1" }
+				return { tag: "Error", error: "Refused", detail: "Alignment.key Key Conflict Confirmed i_1" }
 			}
 			if (write && f.code === "23503" && f.constraint === "alignment_item_fkey") {
-				return { tag: "Error", error: "Refused", detail: "Alignment.item ConcurrentChange" }
+				return { tag: "Error", error: "Refused", detail: "Alignment.item Constraint Violated ConcurrentChange" }
 			}
 			if (
 				(f.code === "23514" && f.constraint === (write ? "pattern item" : "pattern standard")) ||
@@ -785,6 +884,24 @@ export const modelOf = (
 				f.constraint === "ItemId_check"
 			) {
 				return { tag: "Error", error: "DomainRefused", detail: "qti.ItemId" }
+			}
+			if (
+				f.code === "23514" &&
+				f.schema === "qti" &&
+				f.table === "Alignment" &&
+				f.dataType === "" &&
+				f.constraint === "item__pattern__check"
+			) {
+				return { tag: "Error", error: "DomainRefused", detail: "qti.Alignment.item" }
+			}
+			if (
+				f.code === "23514" &&
+				f.schema === "qti" &&
+				f.table === "Alignment" &&
+				f.dataType === "" &&
+				f.constraint === "pairing"
+			) {
+				return { tag: "Error", error: "DomainRefused", detail: "qti.pairing Tuple" }
 			}
 			if (f.code === "GZ001" || driftCodes.has(f.code) || Str.startsWith("23")(f.code)) {
 				return { tag: "Error", error: "Stale", detail: "Migrated" }

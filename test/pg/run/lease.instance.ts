@@ -83,6 +83,7 @@ const loginOf = (role: string) => {
 		slaMillis: 1,
 		fence: { sqlstate: "GZ001", constraint: "grizzle__fence", diagnose: none },
 		domains: [],
+		checks: [],
 		callGate: { utility: "LOCK TABLE internals.call_gate IN ACCESS SHARE MODE" },
 		prologue: none,
 		cacheProbe: { read: none, bump: none },

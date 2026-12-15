@@ -15,7 +15,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { refused, type ViolatingRows } from "#run/errors.ts"
+import { type Law, refused, type ViolatingRows } from "#run/errors.ts"
 import { type Principal, principal } from "#run/principal.ts"
 import type { Role } from "#run/program.ts"
 
@@ -32,6 +32,7 @@ const author: Role<"web", "author", { readonly sub: string }> = {
 const minted: Principal<"web", "author"> = principal(author, { sub: "user_1" })
 
 /** The control of a Confirmed refusal: one violating row, its key beside its JSON. */
+const law: Law = { tag: "Key", relation: { schema: "s", name: "Item" }, span: { file: "item.schema.ts", line: 1, column: 1 } }
 const confirmed: ViolatingRows<{ readonly id: string }> = {
 	tag: "Confirmed",
 	rows: [{ key: { id: "i_1" }, json: "i_1" }]
@@ -61,9 +62,9 @@ export const aRefusalConfirmsEachFoundKeyWithItsOwnJsonAndOnlyPrincipalMintsAPri
 			check: (_, c: Case<Found>) => (found) =>
 				Effect.sync(() => {
 					c.note(found)
-					const r = refused("Item.key", counts[found], (key) => key.id)
+					const r = refused("Item.key", law, "Conflict", counts[found], (key) => key.id)
 					assert.equal(r.constraint, "Item.key", "the refusal names its constraint")
-					const rows = r.violating.tag === "Confirmed" ? r.violating.rows : []
+					const rows = r.witness.tag === "Confirmed" ? r.witness.rows : []
 					assert.deepEqual(
 						Arr.map(rows, (row) => row.key.id),
 						Arr.map(counts[found], (key) => key.id),
@@ -75,7 +76,7 @@ export const aRefusalConfirmsEachFoundKeyWithItsOwnJsonAndOnlyPrincipalMintsAPri
 						"each beside its own JSON"
 					)
 					assert.equal(
-						r.violating.tag,
+						r.witness.tag,
 						found === "none" ? "ConcurrentChange" : "Confirmed",
 						"none found is a concurrent change"
 					)

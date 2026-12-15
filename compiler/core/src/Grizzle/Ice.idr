@@ -120,6 +120,8 @@ data IceMember : Type where
   MLogin : IceMember
   ||| A layer of the description (a stack the layers' writer built from layers that do not stack).
   MLayer : IceMember
+  ||| A declaration's span in its author's source (a law the generated module states, written by no spanned node).
+  MSpan : IceMember
 
 ||| What a lookup missed: a declaration of the checked schema, or a member of one.
 public export
@@ -444,6 +446,7 @@ memberDoc MGroupKey = "lock group key"
 memberDoc MDependency = "dependency"
 memberDoc MPrincipal = "principal"
 memberDoc MLayer = "schema layer"
+memberDoc MSpan = "span"
 memberDoc MClaim = "claim"
 memberDoc MProgram = "program"
 memberDoc MInstallation = "installation"

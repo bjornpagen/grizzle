@@ -414,9 +414,21 @@ const unclaimed = (
 				)
 			: Option.none()
 	if (Option.isSome(domain)) {
-		return Effect.fail(
-			new DomainRefused({ schema: domain.value.schema, domain: domain.value.domain })
-		)
+		return Effect.fail(new DomainRefused({ law: domain.value.law }))
+	}
+	const check =
+		code.tag === SqlStateCode.CheckViolation && target.tag === "Constraint" && target.on.tag === "Table"
+			? Arr.findFirst(
+					session.login.checks,
+					(c) =>
+						target.on.tag === "Table" &&
+						c.schema === target.on.schema &&
+						c.table === target.on.table &&
+						c.constraint === target.constraint
+				)
+			: Option.none()
+	if (Option.isSome(check)) {
+		return Effect.fail(new DomainRefused({ law: check.value.law }))
 	}
 	const suspicion = suspicionOf(session, failure)
 	if (Option.isSome(suspicion)) {
@@ -1424,7 +1436,7 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 			decoded(() => w.decode(detail)),
 			(keys) =>
 				Arr.isReadonlyArrayNonEmpty(keys)
-					? Effect.fail(refused(refusal.id, keys, refusal.keyJson))
+					? Effect.fail(refused(refusal.id, refusal.law, refusal.breach, keys, refusal.keyJson))
 					: Effect.die(wire.unreadable("the refused write's DETAIL names no violating key"))
 		)
 	}
@@ -1439,7 +1451,7 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 			),
 			Arr.flatten
 		)
-		return yield* refused(refusal.id, keys, refusal.keyJson)
+		return yield* refused(refusal.id, refusal.law, refusal.breach, keys, refusal.keyJson)
 	})
 }
 
@@ -1587,7 +1599,7 @@ const documentRefusal = <I, Ks extends RefusalKeys>(
 		tag: "Server",
 		code: sqlStateOf(witness.sqlstate),
 		target: Option.match(domain, {
-			onNone: () => ({ tag: "Constraint", constraint: witness.constraint }),
+			onNone: () => ({ tag: "Constraint", constraint: witness.constraint, on: { tag: "Raised" } }),
 			onSome: (d) => ({
 				tag: "Domain",
 				schema: d.schema,

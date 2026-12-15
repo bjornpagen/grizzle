@@ -86,7 +86,13 @@ export const passOf = (c: DenCase) =>
 						? Effect.fail<WriteError<RefusalKeys>>(
 								new Refused<{ readonly constraint: string; readonly key: object }>({
 									constraint: "law",
-									violating: { tag: "ConcurrentChange" }
+									law: {
+										tag: "Key",
+										relation: { schema: "den", name: "law" },
+										span: { file: "den.schema.ts", line: 1, column: 1 }
+									},
+									breach: "Conflict",
+									witness: { tag: "ConcurrentChange" }
 								})
 							)
 						: Effect.succeed<den.EndOutcome>({

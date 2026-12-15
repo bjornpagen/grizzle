@@ -44,6 +44,7 @@ const loginOf = <L extends string, Roles>(name: L, roles: Roles): R.Login<L, Rol
 		)
 	},
 	domains: [],
+	checks: [],
 	callGate: { utility: 'LOCK TABLE "__grizzle_door".call_gate IN ACCESS SHARE MODE' },
 	prologue: statement(
 		"s_door_prologue",

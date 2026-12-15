@@ -90,11 +90,28 @@ layerPath i = [AtKey "schemas", AtIndex i]
 
 -- Types ---------------------------------------------------------------------------------------------------------------
 
+||| A check tag's spelling, the word its constraint's name holds: `pattern` for the first declared pattern, `pattern2`
+||| for the second, ... (so a check keeps its name whatever the patterns before it state).
+export
+checkTagText : CheckTag -> String
+checkTagText TagBytes = "bytes"
+checkTagText TagNfc = "nfc"
+checkTagText (TagPattern Z) = "pattern"
+checkTagText (TagPattern (S k)) = "pattern" ++ show (S (S k))
+checkTagText TagUtf8 = "utf8"
+checkTagText TagNatural = "natural"
+checkTagText TagSha256 = "sha256"
+checkTagText TagIntegral = "integral"
+checkTagText TagPredicate = "predicate"
+checkTagText TagOnly = "only"
+checkTagText TagArms = "arms"
+checkTagText TagLive = "live"
+
 -- A type on a table: its base type, the checks it states (tag, predicate) and where they come from.
 record Resolved where
   constructor MkResolved
   base   : SqlType
-  checks : List (String, CheckPred)
+  checks : List (CheckTag, CheckPred)
   origin : CheckOrigin
 
 -- A text's checks from its checked facts: its byte bound when it has one, NFC unless its patterns prove it, then each pattern some text
@@ -104,24 +121,21 @@ record Resolved where
 -- text, Regex.Automata's includedIn from the empty pattern) states nothing and is no CHECK. The one source of a text's
 -- checks: a column's, a refinement domain's and a typed parameter domain's all read it.
 export
-textChecks : CheckedText -> List (String, CheckPred)
+textChecks : CheckedText -> List (CheckTag, CheckPred)
 textChecks t =
   (case t.bytes of
-     AtMostBytes n => [("bytes", ByteBoundCheck n)]
+     AtMostBytes n => [(TagBytes, ByteBoundCheck n)]
      NoByteBound => [])
   -- NFC is checked unless the patterns prove every text NFC (Grizzle.Nfc): a provable check emits nothing.
   ++ (case t.nfc of
-        NeedsNfcCheck => [("nfc", NfcCheck)]
+        NeedsNfcCheck => [(TagNfc, NfcCheck)]
         IsNfcClosed _ => [])
   ++ concatMap pattern (indexed t.patterns)
   where
-    tag : Nat -> String
-    tag Z = "pattern"
-    tag (S k) = "pattern" ++ show (S (S k))
-    pattern : (Nat, CheckedPattern) -> List (String, CheckPred)
+    pattern : (Nat, CheckedPattern) -> List (CheckTag, CheckPred)
     pattern (j, pat) = case includedIn Eps (patternRegex pat) of
       Included => []
-      _ => [(tag j, PredCheck (EBinOp OpRegexMatch EDomainValue (ELit (LitAscii (patternAre pat)))))]
+      _ => [(TagPattern j, PredCheck (EBinOp OpRegexMatch EDomainValue (ELit (LitAscii (patternAre pat)))))]
 
 -- A natural is an int8 of at least 0: VALUE >= 0.
 naturalFloor : CheckPred
@@ -135,16 +149,16 @@ parameterDomain : RootName -> CheckedText -> DomainObj
 parameterDomain root t =
   let body = printJson (JArray (JString (userNameText root) :: bound t.bytes :: map asText t.patterns))
       name = spellIn (InternalsSchema root) (Content ParameterDomain (contentOf ParameterDomain (bytesFromUtf8 body))) in
-  MkDomainObj name (TyBuiltin TText) (map (named body) (textChecks t))
+  MkDomainObj name (TyBuiltin TText) (map (named body) (textChecks t)) EngineType
   where
     bound : ByteBound -> Json
     bound NoByteBound = JString "unbounded"
     bound (AtMostBytes n) = JInt (cast n)
     asText : CheckedPattern -> Json
     asText p = JString (pack (map character (patternAre p)))
-    named : String -> (String, CheckPred) -> NamedCheck
+    named : String -> (CheckTag, CheckPred) -> NamedCheck
     named body (tag, pr) =
-      MkNamedCheck (spell (Content ParameterCheck (contentOf ParameterCheck (bytesFromUtf8 (tag ++ "\n" ++ body))))) pr
+      MkNamedCheck (spell (Content ParameterCheck (contentOf ParameterCheck (bytesFromUtf8 (checkTagText tag ++ "\n" ++ body))))) tag pr
 
 -- One UTF-8 scalar value per arm, over the lowercase hex of the bytes as they are: no NUL, no overlong form, no
 -- surrogate, nothing above U+10FFFF. The bytes are never normalized.
@@ -192,17 +206,17 @@ utf8ByteBound p (BytesBeside _) = mapOutcome cast (utf8Bound p NoByteBound)
 
 -- A UTF-8 bytea's checks: one CHECK, its byte bound guarding the match (separate CHECKs have no evaluation order, and
 -- the bound is what keeps encode's text within the ARE engine's allocation).
-utf8Checks : JsonPath -> ByteBound -> Outcome (List (String, CheckPred))
+utf8Checks : JsonPath -> ByteBound -> Outcome (List (CheckTag, CheckPred))
 utf8Checks p b = mapOutcome (\n =>
     let fits = EBinOp OpLte (EFnCall (Catalog FnOctetLength) [EDomainValue]) (ELit (LitInt (natToInteger n)))
         hex = EFnCall (Catalog FnEncode) [EDomainValue, ELit (LitText (pgText "hex"))]
         valid = EBinOp OpRegexMatch hex (ELit (LitAscii (printAre utf8Hex)))
-    in [("utf8", PredCheck (ECase ((fits, valid) ::: []) (ELit (LitBool False))))]) (utf8Bound p b)
+    in [(TagUtf8, PredCheck (ECase ((fits, valid) ::: []) (ELit (LitBool False))))]) (utf8Bound p b)
 
 -- A bytea's checks from its checked facts: an opaque one its byte bound when it has one, a UTF-8 one its validity.
-byteaChecks : JsonPath -> CheckedBytea -> Outcome (List (String, CheckPred))
+byteaChecks : JsonPath -> CheckedBytea -> Outcome (List (CheckTag, CheckPred))
 byteaChecks _ (MkCheckedBytea NoByteBound ContentOpaque) = Done []
-byteaChecks _ (MkCheckedBytea (AtMostBytes n) ContentOpaque) = Done [("bytes", ByteBoundCheck n)]
+byteaChecks _ (MkCheckedBytea (AtMostBytes n) ContentOpaque) = Done [(TagBytes, ByteBoundCheck n)]
 byteaChecks p (MkCheckedBytea b ContentUtf8) = utf8Checks (p ++ [AtKey "bytes"]) b
 
 -- A scalar type as a table column's type and the checks it states. A refinement resolves by its declaration
@@ -226,10 +240,10 @@ resolveBase p ty facts = case ty of
   TyBytea => case facts of
     ByteaFacts b => mapOutcome (\cs => MkResolved (TyBuiltin TBytea) cs FromAttributeType) (byteaChecks p b)
     _ => ice (Missed (LookupMember MAttribute (SubjectNode p)))
-  TyNatural => Done (MkResolved (TyBuiltin TInt8) [("natural", naturalFloor)] FromAttributeType)
-  TySha256 => Done (MkResolved (TyBuiltin TBytea) [("sha256", ByteLengthCheck 32)] FromAttributeType)
+  TyNatural => Done (MkResolved (TyBuiltin TInt8) [(TagNatural, naturalFloor)] FromAttributeType)
+  TySha256 => Done (MkResolved (TyBuiltin TBytea) [(TagSha256, ByteLengthCheck 32)] FromAttributeType)
   TyNumeric NumericAny => plain TNumeric
-  TyNumeric NumericIntegral => Done (MkResolved (TyBuiltin TNumeric) [("integral", IntegralCheck)] FromAttributeType)
+  TyNumeric NumericIntegral => Done (MkResolved (TyBuiltin TNumeric) [(TagIntegral, IntegralCheck)] FromAttributeType)
   -- numeric(p, s): PostgreSQL rounds an input to s digits and refuses (22003) one of more than p - s integer digits;
   -- the codecs admit only values that fit unrounded (kit `numeric`), so no write rounds
   TyNumeric (NumericFixed pr sc _) => Done (MkResolved (Sql.Ast.TyNumeric pr sc) [] FromAttributeType)
@@ -251,10 +265,10 @@ refinementQual : String -> String -> Outcome QualIdent
 refinementQual layer name = andThen (user layer) (\l => mapOutcome (\u => spellIn (UserSchema l) (UserRelation u)) (user name))
 
 -- What a refinement's predicate states: nothing for one of every value, else its CHECK over VALUE, tagged `predicate`.
-predicateChecks : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> (d : Decl (envOf s) KRefinement) -> Outcome (List (String, CheckPred))
+predicateChecks : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> (d : Decl (envOf s) KRefinement) -> Outcome (List (CheckTag, CheckPred))
 predicateChecks s render d = case refinementCheck s d of
   ValuesUnchecked => Done []
-  ValuesChecked tc _ => mapOutcome (\e => [("predicate", PredCheck e)])
+  ValuesChecked tc _ => mapOutcome (\e => [(TagPredicate, PredCheck e)])
                             (tupleCheckSqlOver render (valueHeading (refinementBaseTy s d)) (const EDomainValue) tc)
 
 -- A refinement's checks: its base's, then its predicate's.
@@ -300,14 +314,14 @@ resolve s _ render p (TyRange (RangeRefined sl rb _)) _ =
 
     -- A range of the refinement holds only its values: it lies within each bound its interval states (an empty range
     -- lies within every one). A predicate that is no interval the catalogue refused at the range.
-    rangeChecks : QualName -> BuiltinType -> RefinementCheck {r = rosterOf (envOf s)} base -> Outcome (List (String, CheckPred))
+    rangeChecks : QualName -> BuiltinType -> RefinementCheck {r = rosterOf (envOf s)} base -> Outcome (List (CheckTag, CheckPred))
     rangeChecks _ _ ValuesUnchecked = Done []
     rangeChecks q b (ValuesChecked _ (IsInterval (MkNonEmpty x xs))) =
-      andThen (within q b x) (\w => mapOutcome (\ws => [("predicate", PredCheck (foldl (EBinOp OpAnd) w ws))]) (traverseO (within q b) xs))
+      andThen (within q b x) (\w => mapOutcome (\ws => [(TagPredicate, PredCheck (foldl (EBinOp OpAnd) w ws))]) (traverseO (within q b) xs))
     rangeChecks q _ (ValuesChecked _ NotInterval) = ice (Unproduced ShapeRowPredicate (SubjectDecl (MkDeclPath DeclRefinement q)))
 resolve s cb _ p (TyEnum sl) facts =
   andThen (refinementQual (schemaText q.schema) q.name) (\qi => case facts of
-    SomeHandles hs => mapOutcome (\codes => MkResolved (TyNamed qi) [("only", onlyCodes codes)] FromAttributeType)
+    SomeHandles hs => mapOutcome (\codes => MkResolved (TyNamed qi) [(TagOnly, onlyCodes codes)] FromAttributeType)
                         (traverseO (codeIn q) (neToList hs))
     _ => Done (MkResolved (TyNamed qi) [] FromAttributeType))
   where
@@ -334,8 +348,8 @@ domainOf s render d =
   in
     (andThen (userAt (p ++ [AtKey "name"]) q.name) (\u => andThen (refinementResolved s render d) (\res =>
      andThen (refinementQual (schemaText q.schema) q.name) (\qi =>
-      mapOutcome (\cs => MkDomainObj qi res.base cs)
-        (traverseO (\(tag, pr) => mapOutcome (\t => MkNamedCheck (domainCheckIdent u t) pr) (user tag))
+      mapOutcome (\cs => MkDomainObj qi res.base cs (DeclaredType q p))
+        (traverseO (\(tag, pr) => mapOutcome (\t => MkNamedCheck (domainCheckIdent u t) tag pr) (user (checkTagText tag)))
           res.checks)))))
 
 -- Sums ----------------------------------------------------------------------------------------------------------------
@@ -375,7 +389,7 @@ sumObjects s cb render c =
         pred = case map slotOf (slots c) of
                  [] => tagged
                  (x :: xs) => EBinOp OpAnd (EBinOp OpEq (EFnCall (Catalog FnNumNulls) (x :: xs)) (ELit (LitInt 0))) tagged in
-    Done (arms, cell, MkDomainObj c.domain (TyNamed c.composite) [MkNamedCheck (domainCheckIdent sumName armsName) (PredCheck pred)]))))))
+    Done (arms, cell, MkDomainObj c.domain (TyNamed c.composite) [MkNamedCheck (domainCheckIdent sumName armsName) TagArms (PredCheck pred)] (DeclaredType c.sum (declAt (envOf s) (the (Decl (envOf s) KSum) (MkDecl c.sumSlot))))))))))
   where
     at : JsonPath
     at = [AtKey "sums"]
@@ -482,7 +496,7 @@ columnOf s r cb render kind t c =
   andThen (Done (columnName s c)) (\cu => andThen (resolve s cb render p (columnType s c) (columnFacts s c)) (\res =>
     let col = spell (UserColumn cu)
         nn  = notNullIdent t cu in
-    andThen (traverseO (\(tag, pr) => mapOutcome (\g => ColumnCheck (columnCheckIdent t cu g) col res.origin pr) (user tag)) res.checks) (\cks =>
+    andThen (traverseO (\(tag, pr) => mapOutcome (\g => ColumnCheck (columnCheckIdent t cu g) col res.origin pr (MkColumnLaw (declName (envOf s) r) cu tag (declAt (envOf s) r))) (user (checkTagText tag))) res.checks) (\cks =>
     mapOutcome (\fill => MkTableColumn (StoredColumn col res.base nn fill) cks) (filling s r render p kind (columnRole s c)))))
 
 pairsShape : NonEmpty (SqlIdent, SqlIdent) -> OnDelete -> Outcome RefShape
@@ -543,7 +557,7 @@ constraintsOf s render r t tq =
     tupleCheck : (Decl (envOf s) KConstraint, TupleCheck {r = rosterOf (envOf s)} (heading (envOf s) r)) -> Outcome TableConstraint
     tupleCheck (k, c) =
       andThen (tupleCheckSql render (heading (envOf s) r) c) (\sql =>
-      mapOutcome (\kn => RowCheck (tupleCheckIdent t kn) sql) (user (declName (envOf s) k).name))
+      mapOutcome (\kn => RowCheck (tupleCheckIdent t kn) sql (DeclaredCheck (declName (envOf s) k) (declAt (envOf s) k))) (user (declName (envOf s) k).name))
 
 -- Each element of a non-empty list, every refusal gathered.
 gatherNe : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
@@ -718,7 +732,14 @@ export
 typeObjects : (cs : CheckedSchema) -> Codebook -> CatalogRender (rosterOf (envOf cs)) -> Outcome TypeObjects
 typeObjects cs cb render =
   mapOutcome (\(ds, sums) => MkTypeObjects ds (concatMap (\(as, cell, d) => map SumComposite as ++ [SumComposite cell, SumDomain d]) sums))
-    (both (mapOutcome (\(es, rs) => es ++ rs) (both (enumDomains cb) (traverseO (domainOf cs render) (declarations (envOf cs) KRefinement)))) (andThen (sumCells render.sqlNames cs) (traverseO (sumObjects cs cb render))))
+    (both (mapOutcome (\(es, rs) => es ++ rs) (both (enumDomains enumSource cb) (traverseO (domainOf cs render) (declarations (envOf cs) KRefinement)))) (andThen (sumCells render.sqlNames cs) (traverseO (sumObjects cs cb render))))
+  where
+    -- An enumeration's domain stands for its declaration; one the codebook keeps that the schema no longer declares
+    -- (a retired enumeration, its codes kept for the values stored) is the engine's.
+    enumSource : QualName -> DomainSource
+    enumSource q = case findFirst (\d => declName (envOf cs) d == q) (declarations (envOf cs) KEnum) of
+      Found d => DeclaredType q (declAt (envOf cs) d)
+      Missing => EngineType
 
 ||| Every DDL object of the schema itself, typed by kind, read from the checked catalogue and the installation's
 ||| codebook (its enumerations' domains, first among the domains); a construct not built yet is refused at its node.

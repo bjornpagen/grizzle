@@ -16,12 +16,15 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Json
+import Grizzle.Desc.Ast
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.Runtime
 import Data.Vect
 import Grizzle.Program
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.Objects
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Print
@@ -51,6 +54,150 @@ exportedName s = case tsName s of
 prepared : {root : InputRoot} -> Bits64 -> (ms : List InputMember) -> PreparedSpec ev (length ms) root -> TsExpr
 prepared maxBytes ms ps =
   EObject [("statement", jsonExpr (statementJson (statement ps))), ("encode", preparedEncoder maxBytes ms (params ps))]
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Laws
+
+||| The module's laws table, `laws`: every law its programs' refusals answer, by id.
+lawsName : TsName
+lawsName = tsNameLit "laws"
+
+||| How a refusal broke its law, as R.Breach spells it.
+breachExpr : Breach -> TsExpr
+breachExpr BreachConflict = EString "Conflict"
+breachExpr BreachUnheld = EString "Unheld"
+breachExpr BreachTwice = EString "Twice"
+breachExpr BreachViolated = EString "Violated"
+
+||| A member of a law, with its literal type: its key, its type and its value.
+Member : Type
+Member = (PropKey, TsType, TsExpr)
+
+||| A declared constraint's rule, as R.ConstraintRule spells it.
+ruleMember : LawRule -> Member
+ruleMember RuleIsKey = (propKey "rule", TLitString "Key", EString "Key")
+ruleMember RuleIsInclusion = (propKey "rule", TLitString "Inclusion", EString "Inclusion")
+ruleMember RuleIsTuple = (propKey "rule", TLitString "Tuple", EString "Tuple")
+ruleMember RuleIsDenseSequence = (propKey "rule", TLitString "DenseSequence", EString "DenseSequence")
+ruleMember RuleIsSequence = (propKey "rule", TLitString "Sequence", EString "Sequence")
+ruleMember RuleIsFold = (propKey "rule", TLitString "Fold", EString "Fold")
+
+||| A domain CHECK's check, as R.DomainCheck spells it.
+checkMember : CheckTag -> Member
+checkMember TagBytes = (propKey "check", TLitString "Bytes", EString "Bytes")
+checkMember TagNfc = (propKey "check", TLitString "Nfc", EString "Nfc")
+checkMember (TagPattern _) = (propKey "check", TLitString "Pattern", EString "Pattern")
+checkMember TagUtf8 = (propKey "check", TLitString "Utf8", EString "Utf8")
+checkMember TagNatural = (propKey "check", TLitString "Natural", EString "Natural")
+checkMember TagSha256 = (propKey "check", TLitString "Sha256", EString "Sha256")
+checkMember TagIntegral = (propKey "check", TLitString "Integral", EString "Integral")
+checkMember TagPredicate = (propKey "check", TLitString "Predicate", EString "Predicate")
+checkMember TagOnly = (propKey "check", TLitString "Only", EString "Only")
+checkMember TagArms = (propKey "check", TLitString "Arms", EString "Arms")
+checkMember TagLive = (propKey "check", TLitString "Live", EString "Live")
+
+||| A law's tag, as R.Law's arms spell it.
+tagMember : LawOf -> Member
+tagMember (LawKey _) = (propKey "tag", TLitString "Key", EString "Key")
+tagMember (LawConstraint _ _) = (propKey "tag", TLitString "Constraint", EString "Constraint")
+tagMember (LawGuard _) = (propKey "tag", TLitString "Guard", EString "Guard")
+tagMember (LawComputed _ _) = (propKey "tag", TLitString "Computed", EString "Computed")
+tagMember (LawFounded _) = (propKey "tag", TLitString "Founded", EString "Founded")
+tagMember (LawDomain _ _) = (propKey "tag", TLitString "Domain", EString "Domain")
+tagMember (LawColumn _ _ _) = (propKey "tag", TLitString "Column", EString "Column")
+
+||| A domain CHECK's law: its declared type's check, at the type's declaration, its id `domain <schema>.<type> <check>`
+||| (the check's own spelling, so each of a type's patterns is its own law).
+domainLaw : DomainCheck -> LawRef
+domainLaw d = MkLawRef (propKey ("domain " ++ schemaText d.declared.schema ++ "." ++ d.declared.name ++ " " ++ checkTagText d.check))
+                (LawDomain d.declared d.check) d.at
+
+||| A table CHECK's law: a column's own, its relation's attribute's check at the relation's declaration (id
+||| `column <schema>.<relation>.<attribute> <check>`), or a declared tuple constraint's, the constraint's own law (its
+||| catalogue id `constraint <schema>.<name>`, the one a write's refusal of it names).
+tableCheckLaw : TableCheckRef -> LawRef
+tableCheckLaw c = case c.law of
+  ColumnCheckLaw l => MkLawRef (propKey ("column " ++ schemaText l.relation.schema ++ "." ++ l.relation.name ++ "." ++ userNameText l.attribute ++ " " ++ checkTagText l.check))
+                        (LawColumn l.relation l.attribute l.check) l.at
+  TupleCheckLaw q at => MkLawRef (propKey ("constraint " ++ schemaText q.schema ++ "." ++ q.name)) (LawConstraint q RuleIsTuple) at
+
+||| Where a law is declared in its author's source: its file (project-relative) and its 1-based line and column.
+public export
+record LawSpan where
+  constructor MkLawSpan
+  file : ProjectPath
+  line : Integer
+  column : Integer
+
+||| A declaration's span: the span of the nearest node at or above its path that its author's source spans (a span table's
+||| `files` and `spans`), `locate` finding each path's node in the description as its request carried it. A path no
+||| spanned node holds is an internal error: every law the module states stands at its author's line.
+export
+spanAt : (files : List ProjectPath) -> List (NodeSpan n (length files)) -> (locate : List JsonPath -> List (Lookup Nat)) -> JsonPath
+      -> Outcome LawSpan
+spanAt files spans locate p =
+  let prefixes = reverse (inits p) in first (zip prefixes (locate prefixes))
+  where
+    fileAt : Nat -> List ProjectPath -> Lookup ProjectPath
+    fileAt _ [] = Missing
+    fileAt Z (f :: _) = Found f
+    fileAt (S k) (_ :: fs) = fileAt k fs
+    spanOf : Nat -> Lookup LawSpan
+    spanOf node = case findFirst (\s => s.node.value == node) spans of
+      Found s => mapLookup (\f => MkLawSpan f s.line.value s.column.value) (fileAt s.file.value files)
+      Missing => Missing
+    first : List (JsonPath, Lookup Nat) -> Outcome LawSpan
+    first [] = ice (Missed (LookupMember MSpan (SubjectNode p)))
+    first ((_, Found n) :: rest) = case spanOf n of
+      Found sp => Done sp
+      Missing => first rest
+    first ((_, Missing) :: rest) = first rest
+
+||| A record member of a law: its key, its members' types and values.
+recordMember : PropKey -> List Member -> Member
+recordMember k ms = (k, TRecord (map (\(m, t, _) => MkTsField m t) ms), EObject (map (\(m, _, e) => (m, e)) ms))
+
+||| A qualified name's member: `{ schema, name }`, each its literal.
+qualMember : PropKey -> QualName -> Member
+qualMember k q =
+  recordMember k [ (propKey "schema", TLitString (schemaText q.schema), str (schemaText q.schema))
+                 , (propKey "name", TLitString q.name, str q.name) ]
+
+||| A law's members as R.Law states them, each with its literal type: its tag, its names, then its span.
+lawMembers : LawOf -> LawSpan -> List Member
+lawMembers l sp = tagMember l :: (case l of
+    LawKey q => [qualMember (propKey "relation") q, span]
+    LawConstraint q r => [qualMember (propKey "constraint") q, ruleMember r, span]
+    LawGuard q => [qualMember (propKey "write") q, span]
+    LawComputed q a => [qualMember (propKey "relation") q, (propKey "attribute", TLitString (userNameText a), str (userNameText a)), span]
+    LawFounded q => [qualMember (propKey "group") q, span]
+    LawDomain q c => [qualMember (propKey "domain") q, checkMember c, span]
+    LawColumn q a c => [qualMember (propKey "relation") q, (propKey "attribute", TLitString (userNameText a), str (userNameText a)), checkMember c, span])
+  where
+    span : Member
+    span = recordMember (propKey "span")
+             [ (propKey "file", TLitString sp.file.text, str sp.file.text), (propKey "line", TLitNumber sp.line, EInteger sp.line)
+             , (propKey "column", TLitNumber sp.column, EInteger sp.column) ]
+
+||| The module's laws table: `export const laws = { [id]: law }`, every law its programs' refusals and its logins' domain
+||| CHECKs answer, each once, in the order of their ids, each at the span `spanOf` reads its declaration's path at; a
+||| module that refuses nothing has none. Its own declaration, outside every program's and login's contract, so a law
+||| moved in its source changes no contract.
+export
+lawsDecls : (spanOf : JsonPath -> Outcome LawSpan) -> List (ProgramSpec ev) -> List LoginSpec -> Outcome (List TsDecl)
+lawsDecls spanOf ps ls = case sortBy (\a, b => compare a.id b.id) (nubBy (\a, b => a.id == b.id) (concatMap lawsOf ps ++ concatMap (\l => map domainLaw l.login.domains ++ map tableCheckLaw l.login.checks) ls)) of
+    [] => Done []
+    ls => mapOutcome (\es => [DConst lawsName (TRecord (map fst es)) (frozen (EObject (map snd es)))]) (gatherAll entry ls)
+  where
+    lawsOf : ProgramSpec ev -> List LawRef
+    lawsOf p = case p.shape of
+      WriteCase rs _ _ => map (.law) rs
+      LoadCase _ rs _ => map (.law) rs
+      _ => []
+    entry : LawRef -> Outcome (TsField, (PropKey, TsExpr))
+    entry l = mapOutcome (\sp => let ms = lawMembers l.law sp in
+                (MkTsField l.id (TRecord (map (\(m, t, _) => MkTsField m t) ms)), (l.id, EObject (map (\(m, _, e) => (m, e)) ms))))
+      (spanOf l.at)
 
 cardinalityText : Cardinality -> String
 cardinalityText One  = "One"
@@ -126,12 +273,14 @@ programValue p logins = valueOf (shape p) (roles p)
               , ("last", prepared m ms last), ("before", prepared m ms before) ]
     pageForm (PositionedSpec at _ _ _) = EObject [("tag", str "Positioned"), ("at", prepared m ms at)]
 
-    ||| A refusal: `{ sqlstate, constraint, id, violating, keyJson }`, its violating keys, typed by its key's columns, from
+    ||| A refusal: `{ sqlstate, constraint, id, law, breach, violating, keyJson }`, its law the module's `laws` entry (by
+    ||| reference, so a law's span stands in no program's contract), its violating keys, typed by its key's columns, from
     ||| DETAIL or by a read after the rollback under the same principal, and its key's JSON (each column by its wire).
     refusal : RefusalSpec ev (length (input p)) -> TsExpr
     refusal r =
       EObject [ ("sqlstate", str (pack (sqlstateChars (sqlstate r)))), ("constraint", str (constraintName r))
-              , ("id", str (constraintId r)), ("violating", violatingExpr (violating r))
+              , ("id", str (constraintId r)), ("law", EProp (EName lawsName) r.law.id), ("breach", breachExpr r.breach)
+              , ("violating", violatingExpr (violating r))
               , ("keyJson", jsonRecordEncoder (forget r.key)) ]
       where
         violatingExpr : ViolatingSpec ev (length (input p)) -> TsExpr
@@ -307,10 +456,20 @@ verifyCaseValue v =
 export
 loginValue : LoginSpec -> TsExpr
 loginValue l =
-  EObject (("name", str (loginName l)) :: map (\(k, j) => (propKey k, jsonExpr j)) (loginDataMembers l)
+  EObject (("name", str (loginName l)) :: map (\(k, j) => if k == "domains" then (propKey k, EArray (map domainValue l.login.domains)) else if k == "checks" then (propKey k, EArray (map checkValue l.login.checks)) else (propKey k, jsonExpr j)) (loginDataMembers l)
     ++ [ ("verifier", EObject [ ("lockKey", str (lockKeyText l)), ("record", jsonExpr (verifierRecordJson l))
                               , ("cases", EArray (map verifyCaseValue l.login.cases)) ])
        , ("roles", EObject (map (roleValue l) (mapToList (loginRoles l)))) ])
+  where
+    -- Each domain CHECK beside its law, the module's `laws` entry (by reference: the contract's JSON states the CHECK
+    -- alone, so a law's span stands in no contract).
+    domainValue : DomainCheck -> TsExpr
+    domainValue d = EObject [ ("schema", str (identText d.schema)), ("constraint", str (identText d.constraint))
+                            , ("domain", str (identText d.domain)), ("law", EProp (EName lawsName) (domainLaw d).id) ]
+    -- Each table CHECK beside its law, likewise.
+    checkValue : TableCheckRef -> TsExpr
+    checkValue c = EObject [ ("schema", str (identText c.schema)), ("table", str (identText c.table))
+                           , ("constraint", str (identText c.constraint)), ("law", EProp (EName lawsName) (tableCheckLaw c).id) ]
 
 export
 loginDecl : LoginSpec -> Outcome TsDecl

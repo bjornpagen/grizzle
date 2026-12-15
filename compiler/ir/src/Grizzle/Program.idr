@@ -17,6 +17,7 @@ import Grizzle.Sql.Advice
 import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Print
 import Grizzle.CallGate
+import Grizzle.Ddl.Object
 import Grizzle.Json
 
 %default total
@@ -193,6 +194,27 @@ record DomainCheck where
   schema : SqlIdent
   constraint : SqlIdent
   domain : SqlIdent
+  ||| The law the CHECK states: its domain's declared type, by name, the check, and the declaration's path, whose span
+  ||| the generated module prints (never the contract: a moved line changes no contract).
+  declared : QualName
+  check : CheckTag
+  at : JsonPath
+
+||| The law a consumer table's CHECK states: a column's own check of its attribute's type, or a declared tuple
+||| constraint's row predicate (its name and declaration's path).
+public export
+data TableCheckLaw = ColumnCheckLaw ColumnLaw | TupleCheckLaw QualName JsonPath
+
+||| A consumer table's CHECK an input can break: PostgreSQL names its failure by its table's schema, its table and its
+||| constraint (a table check's name is its table's alone), and the law it states. Every CHECK grizzle emits on a
+||| consumer table is one, so none is an unclaimed violation.
+public export
+record TableCheckRef where
+  constructor MkTableCheckRef
+  schema : SqlIdent
+  table : SqlIdent
+  constraint : SqlIdent
+  law : TableCheckLaw
 
 ||| A login: the PostgreSQL login role the runtime connects as and everything its sessions need. Its fixed statements
 ||| (the prologue, the fence's diagnosis, the handshake, the cache probe, the lease and the verdict record) are made
@@ -211,6 +233,7 @@ record Login where
   slaMillis : PositiveInt
   diagnose : Stmt NoBodies
   domains : List DomainCheck
+  checks : List TableCheckRef
   ||| The call gate every call locks right after BEGIN, before its prologue: `LOCK <internals>.call_gate IN ACCESS SHARE
   ||| MODE` (a view of no rows over the accepted contracts, owned as they are, so the lock reaches them). LOCK sets no snapshot (PostgreSQL 19 pquery.c PlannedStmtRequiresSnapshot), so the prologue's fence reads
   ||| the accepted contracts in a snapshot taken after the lock is held, in every transaction form: READ COMMITTED takes
@@ -400,6 +423,7 @@ record LoginDecl where
   slaMillis : PositiveInt
   verifierLockKey : Int64
   domains : List DomainCheck
+  checks : List TableCheckRef
   cases : List VerifyCase
   roles : List UserName
 
@@ -412,7 +436,7 @@ mkLogin : RootName -> LoginDecl -> Login
 mkLogin root d =
   MkLogin (name d) (spell (LoginRole root (name d))) (fingerprint d) (contractId d) (connections d) (loadConnections d)
     (slaMillis d)
-    (diagnoseStmt root) (domains d) (callGateText root) (prologueStmt root) (handshakeStmt root) (cacheProbeReadStmt root)
+    (diagnoseStmt root) (domains d) (checks d) (callGateText root) (prologueStmt root) (handshakeStmt root) (cacheProbeReadStmt root)
     (cacheProbeBumpStmt root) (leaseStmt root) (verifierLockKey d) (recordVerdictStmt root)
     (cases d) (map (roleBindingOf root) (roles d))
 

@@ -60,8 +60,8 @@ addedTable (NotNullAdd t _ _)  = t
 
 constraintName : TableConstraint -> SqlIdent
 constraintName (UniqueKey n _)       = n
-constraintName (RowCheck n _)        = n
-constraintName (ColumnCheck n _ _ _) = n
+constraintName (RowCheck n _ _)        = n
+constraintName (ColumnCheck n _ _ _ _) = n
 
 export
 addedName : NotValidAdd -> SqlIdent

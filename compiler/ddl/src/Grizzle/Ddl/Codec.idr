@@ -276,8 +276,8 @@ storedColumn (XactColumn n nn) = MkStoredColumn (catalogName n) "xid8" (catalogN
 
 storedConstraint : TableConstraint -> StoredConstraint
 storedConstraint c@(UniqueKey n _)            = MkStoredConstraint UniqueConstraint (MkStoredPart (catalogName n) (render (tableConstraint c)))
-storedConstraint c@(RowCheck n _)             = MkStoredConstraint CheckConstraint (MkStoredPart (catalogName n) (render (tableConstraint c)))
-storedConstraint c@(ColumnCheck n col _ _) =
+storedConstraint c@(RowCheck n _ _)             = MkStoredConstraint CheckConstraint (MkStoredPart (catalogName n) (render (tableConstraint c)))
+storedConstraint c@(ColumnCheck n col _ _ _) =
   MkStoredConstraint (RefinementConstraint (catalogName col)) (MkStoredPart (catalogName n) (render (tableConstraint c)))
 
 objKind : DbObject ev -> ObjKind

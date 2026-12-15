@@ -67,9 +67,22 @@ verifierLockKeyOf root =
       unsigned = foldl (\acc, b => acc * 256 + cast {to = Integer} b) 0 bytes in
   cast (if unsigned >= 9223372036854775808 then unsigned - 18446744073709551616 else unsigned)
 
-||| Every CHECK of every domain the installation creates, with its domain's name.
+||| Every CHECK of every consumer table the installation creates, by its table and name, with the law it states: a
+||| column's own check of its attribute's type (an inline pattern, byte bound, NFC, ...) and a declared tuple constraint's
+||| row CHECK. An engine table's CHECK is the engine's own, no consumer's write's.
+tableChecksOf : List TableObj -> List TableCheckRef
+tableChecksOf = concatMap (\t => concatMap (\c => case c of
+    ColumnCheck n _ _ _ law => [MkTableCheckRef t.name.schema t.name.name n (ColumnCheckLaw law)]
+    RowCheck n _ (DeclaredCheck q at) => [MkTableCheckRef t.name.schema t.name.name n (TupleCheckLaw q at)]
+    _ => []) t.constraints)
+
+||| Every CHECK of every domain the installation creates for a type its author declared, with its domain's name and the
+||| law it states. A domain the engine names (a typed parameter's text, a claim's) is checked by the runtime before
+||| anything is sent, so its CHECK failing is a defect, never an input's refusal.
 domainChecksOf : List DomainObj -> List DomainCheck
-domainChecksOf = concatMap (\d => map (\c => MkDomainCheck d.name.schema c.name d.name.name) d.checks)
+domainChecksOf = concatMap (\d => case d.source of
+    DeclaredType q at => map (\c => MkDomainCheck d.name.schema c.name d.name.name q c.tag at) d.checks
+    EngineType => [])
 
 ||| A login's contract id: the SHA-256 (domain "grizzle.contract.v1") of its programs' printed module and its whole data
 ||| JSON (its name, members, verifier and roles) but the contract id and fingerprint themselves (Neon, login finding 1).
@@ -161,9 +174,9 @@ seconds ((_, y) :: xs) = y :: seconds xs
 ||| each role's claims are its principal's, carried beside it in the login's role order (Program.alongRoles), never
 ||| looked up again by the role's name. `wireOfClaim` is a claim's wire by its declared type (Lower.Program's wires).
 export
-loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ScalarWire) -> List DomainObj -> List (ProgramSpec ev)
-            -> Outcome (List LoginSpec)
-loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (envOf cs) KLogin)
+loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ScalarWire) -> List DomainObj -> List TableObj
+            -> List (ProgramSpec ev) -> Outcome (List LoginSpec)
+loginSpecsOf cs wireOfClaim domains tables programs = traverseO login (declarations (envOf cs) KLogin)
   where
     root : RootName
     root = schemaRoot (envOf cs)
@@ -180,7 +193,7 @@ loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (en
       let conns : ConnLimit
           conns = loginConnections cs l in
       MkLoginDecl u fp cid conns (if any isLoad served then cast conns.value else 0) (loginSlaMillis cs l)
-                             (verifierLockKeyOf root) (domainChecksOf domains) [] rs
+                             (verifierLockKeyOf root) (domainChecksOf domains) (tableChecksOf tables) [] rs
 
     login : Decl (envOf cs) KLogin -> Outcome LoginSpec
     login l =

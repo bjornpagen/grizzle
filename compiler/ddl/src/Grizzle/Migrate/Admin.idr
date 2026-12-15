@@ -235,7 +235,7 @@ unique : InternalTable -> NonEmpty InternalColumn -> KeyShape -> TableConstraint
 unique t cs k = UniqueKey (conName t (InternalUnique cs)) k
 
 check : InternalTable -> InternalColumn -> SqlExpr 0 NotNull -> TableConstraint
-check t c e = RowCheck (conName t (InternalCheck c)) e
+check t c e = RowCheck (conName t (InternalCheck c)) e EngineCheck
 
 unqual : {0 ar : Nat} -> InternalColumn -> SqlExpr ar NotNull
 unqual c = EUnqualCol (colOf c)

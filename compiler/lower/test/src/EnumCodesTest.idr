@@ -73,7 +73,7 @@ showCodes : List (String, Lookup Nat) -> String
 showCodes = joinBy " " . map (\(h, c) => h ++ "=" ++ case c of { Found n => show n; Missing => "-" })
 
 domainText : Codebook -> String
-domainText cb = case enumDomains cb of
+domainText cb = case enumDomains (const EngineType) cb of
   Done ds => joinBy "; " (concatMap (\d => neToList (printDdl (the (DbObject NoBodies) (DbDomain d)))) ds)
   _ => "refused"
 

@@ -8,7 +8,7 @@
  * arms carry their own fields. A generated value is a frozen object literal.
  */
 import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
-import type { RefusalKeys } from "#run/errors.ts"
+import type { Breach, Law, RefusalKeys } from "#run/errors.ts"
 import type { RefusalSqlState, SqlStateCode } from "#run/sqlstate.ts"
 
 /**
@@ -125,6 +125,9 @@ export interface Refusal<I, K extends string, Key> {
 	readonly sqlstate: RefusalSqlState
 	readonly constraint: string
 	readonly id: K
+	/** The law the refusal answers (the generated module's `laws` entry) and how the write broke it. */
+	readonly law: Law
+	readonly breach: Breach
 	readonly violating: Violating<I, Key>
 	/** A violating key's JSON, each column by its wire (the edge answers a refusal's keys with it). */
 	readonly keyJson: (key: Key) => Json
@@ -483,11 +486,26 @@ export interface Login<Name extends string, Roles> {
 	/** The login's declared bound on one call, in milliseconds. */
 	readonly slaMillis: number
 	readonly fence: Fence
-	/** PostgreSQL identifies a domain CHECK by its schema, data type and constraint name. */
+	/**
+	 * Every domain CHECK of a type its author declared: PostgreSQL identifies one by its schema, data type and
+	 * constraint name, and each states its law (the generated module's `laws` entry).
+	 */
 	readonly domains: ReadonlyArray<{
 		readonly schema: string
 		readonly domain: string
 		readonly constraint: string
+		readonly law: Law & { readonly tag: "Domain" }
+	}>
+	/**
+	 * Every CHECK of the installation's consumer tables, a column's own or a declared tuple constraint's: PostgreSQL
+	 * identifies one by its table's schema, its table and its constraint name (a table check's name is its table's
+	 * alone), and each states its law, so no CHECK grizzle emits is an unclaimed violation.
+	 */
+	readonly checks: ReadonlyArray<{
+		readonly schema: string
+		readonly table: string
+		readonly constraint: string
+		readonly law: Law & { readonly tag: "Column" | "Constraint" }
 	}>
 	/**
 	 * The one SELECT after `BEGIN` of every call: `$1` the role to `SET ROLE` to, `$2` the remaining deadline in whole

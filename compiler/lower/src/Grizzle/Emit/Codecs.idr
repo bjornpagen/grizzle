@@ -27,6 +27,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Name
 import Grizzle.Emit.Contract
 import Grizzle.Program
+import Grizzle.Ddl.Object
 import public Grizzle.Sql.PlPgSql
 import Grizzle.Json
 import Grizzle.Base.Collections
@@ -1020,12 +1021,50 @@ data ViolatingSpec : (0 ev : Evidence) -> Nat -> Type where
   ViolatingFromDetail : ViolatingSpec ev k
   ViolatingFromRead   : PreparedSpec ev k WholeInput -> ViolatingSpec ev k
 
+||| The rule a declared constraint states, as its checked role holds it (Check.Catalogue's ConstraintRole): a key (a
+||| primary, unique, overlap or partial key), an inclusion dependency, a tuple constraint, a dense sequence, a sequence or
+||| a fold. Its word is the runtime's R.ConstraintRule.
+public export
+data LawRule = RuleIsKey | RuleIsInclusion | RuleIsTuple | RuleIsDenseSequence | RuleIsSequence | RuleIsFold
+
+||| A law of the schema a refusal answers, as its author declared it: a relation's primary key, a declared constraint
+||| (with its rule), a write's guard (by its write), a computed attribute's check of a sent value, or a write-once group's
+||| founding (by its group). Its words are the runtime's R.Law.
+public export
+data LawOf : Type where
+  LawKey : (relation : QualName) -> LawOf
+  LawConstraint : (constraint : QualName) -> LawRule -> LawOf
+  LawGuard : (write : QualName) -> LawOf
+  LawComputed : (relation : QualName) -> (attribute : UserName) -> LawOf
+  LawFounded : (group : QualName) -> LawOf
+  ||| A declared type's domain CHECK: the type, and which of its checks.
+  LawDomain : (domain : QualName) -> CheckTag -> LawOf
+  ||| A column's own CHECK: the relation's attribute, and which check of the attribute's type.
+  LawColumn : (relation : QualName) -> (attribute : UserName) -> CheckTag -> LawOf
+
+||| A law and where its author declared it: its id (the module's `laws` key, the catalogue's identity text), the law, and
+||| its declaration's path in the description, whose span the module prints beside it.
+public export
+record LawRef where
+  constructor MkLawRef
+  id : PropKey
+  law : LawOf
+  at : JsonPath
+
+||| How a refusal broke its law (R.Breach): a key the write held twice against a stored row (`Conflict`, 23505), a key
+||| it named that no row holds (`Unheld`, P0002), a key it named twice (`Twice`, 21000), or any other law's violation.
+public export
+data Breach = BreachConflict | BreachUnheld | BreachTwice | BreachViolated
+
 public export
 record RefusalSpec (0 ev : Evidence) (k : Nat) where
   constructor MkRefusalSpec
   sqlstate : SqlState
   constraintName : String
   constraintId : String
+  ||| The law the refusal answers, and how the write broke it.
+  law : LawRef
+  breach : Breach
   ||| The constraint's key: the columns a violating row is named by, each with its wire.
   key : List1 (PropKey, Wire)
   violating : ViolatingSpec ev k

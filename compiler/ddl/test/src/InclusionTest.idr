@@ -201,7 +201,7 @@ utf8Objects pg = (inputObjects pg) "UTF-8 bytea" utf8Input
 utf8IsOneCheck : Outcome SchemaObjects -> Bool
 utf8IsOneCheck (Done os) =
   map (\d => length d.checks) os.domains == [1]
-  && map (\t => concatMap (\c => case c of { ColumnCheck _ col _ (PredCheck _) => [identText col]; ColumnCheck _ col _ _ => ["other " ++ identText col]; _ => [] }) t.constraints) os.tables
+  && map (\t => concatMap (\c => case c of { ColumnCheck _ col _ (PredCheck _) _ => [identText col]; ColumnCheck _ col _ _ _ => ["other " ++ identText col]; _ => [] }) t.constraints) os.tables
      == [["bytes"], ["bytes"], ["bytes"], []]
 utf8IsOneCheck _ = False
 
@@ -227,10 +227,10 @@ mediaFileInput = "{\"description\":{\"root\":\"TimebackStored\",\"schemas\":[{\"
 mediaFileChecks : Outcome SchemaObjects -> Bool
 mediaFileChecks (Done os) = case os.tables of
   [t] => concatMap (\c => case c of
-                      ColumnCheck _ col _ (PredCheck (EBinOp OpRegexMatch EDomainValue _)) => [identText col ++ ":pattern"]
-                      ColumnCheck _ col _ (PredCheck (EBinOp OpGte EDomainValue _)) => [identText col ++ ":natural"]
-                      ColumnCheck _ col _ (ByteLengthCheck 32) => [identText col ++ ":sha256"]
-                      ColumnCheck _ col _ _ => [identText col]
+                      ColumnCheck _ col _ (PredCheck (EBinOp OpRegexMatch EDomainValue _)) _ => [identText col ++ ":pattern"]
+                      ColumnCheck _ col _ (PredCheck (EBinOp OpGte EDomainValue _)) _ => [identText col ++ ":natural"]
+                      ColumnCheck _ col _ (ByteLengthCheck 32) _ => [identText col ++ ":sha256"]
+                      ColumnCheck _ col _ _ _ => [identText col]
                       _ => []) t.constraints
          == ["extension", "extension:pattern", "mediaDigest:sha256", "n:natural"]
   _ => False
@@ -260,14 +260,14 @@ enumSomeObjects pg = (inputObjects pg) "enumeration subset" (enumInput "{\"kind\
 enumSomeIsOnly : Outcome SchemaObjects -> Bool
 enumSomeIsOnly (Done os) = case os.tables of
   [t] => map (\c => case c of
-                      ColumnCheck _ col _ (PredCheck (EEqAny EDomainValue (EArray _ cs))) =>
+                      ColumnCheck _ col _ (PredCheck (EEqAny EDomainValue (EArray _ cs))) _ =>
                         (identText col, map (\e => case e of { ELit (LitInt n) => n; _ => -1 }) cs)
                       _ => ("other", [])) (filter isColumnCheck t.constraints)
          == [("mode", [0, 2])]
   _ => False
   where
     isColumnCheck : TableConstraint -> Bool
-    isColumnCheck (ColumnCheck _ _ _ _) = True
+    isColumnCheck (ColumnCheck _ _ _ _ _) = True
     isColumnCheck _ = False
 enumSomeIsOnly _ = False
 
@@ -317,7 +317,7 @@ digestIsExactBytea (Done os) = case os.tables of
   [t] => any (\c => case c of
                       StoredColumn n (TyBuiltin TBytea) _ _ => identText n == "digest"
                       _ => False) (neToList t.columns)
-         && (case concatMap (\c => case c of { ColumnCheck _ n _ (ByteLengthCheck 32) => [identText n]; _ => [] }) t.constraints of
+         && (case concatMap (\c => case c of { ColumnCheck _ n _ (ByteLengthCheck 32) _ => [identText n]; _ => [] }) t.constraints of
                ["digest"] => True
                _ => False)
   _ => False

@@ -159,6 +159,7 @@ const web: R.Login<"web", { readonly author: typeof author }> = {
 	slaMillis: 2000,
 	fence: { sqlstate: "GZ001", constraint: "grizzle__fence", diagnose: statement("s-diagnose") },
 	domains: [],
+	checks: [],
 	callGate: { utility: "LOCK TABLE internals.call_gate IN ACCESS SHARE MODE" },
 	prologue: statement("s-prologue"),
 	handshake: statement("s-handshake"),

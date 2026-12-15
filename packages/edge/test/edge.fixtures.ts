@@ -376,7 +376,13 @@ const modelRuns: Runs<ModelDb> = {
 		Effect.gen(function* () {
 			const db = yield* reachable
 			if (db.items.has(item.id)) {
-				return yield* R.refused("Item.key", [{ id: item.id }], itemKeyJson)
+				return yield* R.refused(
+					"Item.key",
+					{ tag: "Key", relation: { schema: "web", name: "Item" }, span: { file: "web.schema.ts", line: 1, column: 1 } },
+					"Conflict",
+					[{ id: item.id }],
+					itemKeyJson
+				)
 			}
 			db.items.set(item.id, item)
 			return { inserted: item }
@@ -808,9 +814,12 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 				"Refused",
 				(json) =>
 					member(json, "constraint") === "Item.key" &&
-					member(json, "violating", "keys", 0, "id") === "i_a"
+					member(json, "law", "tag") === "Key" &&
+					member(json, "law", "relation", "name") === "Item" &&
+					member(json, "breach") === "Conflict" &&
+					member(json, "witness", "keys", 0, "id") === "i_a"
 			),
-			holds: "Refused Item.key, violating i_a"
+			holds: "Refused Item.key, its Key law of Item broken by Conflict, witness i_a"
 		}
 	},
 	{

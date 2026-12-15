@@ -140,8 +140,8 @@ modulesByProgram es =
 -- The generated pair of every schema module the EmitMap names, each holding the lowered programs it exports (Emit.Dts's
 -- types and Emit.Js's values, merged and printed); a module that exports no program has the empty pair. Logins are
 -- lowered by N-EMIT next, and until then refused at their declarations (notComputed).
-modulesOf : List Export -> List FlowManifest -> Lowered -> Outcome (TotalMap ProjectPath ModulePair)
-modulesOf es den lw =
+modulesOf : (spanOf : JsonPath -> Outcome LawSpan) -> List Export -> List FlowManifest -> Lowered -> Outcome (TotalMap ProjectPath ModulePair)
+modulesOf spanOf es den lw =
   let byKey = foldl withFlow (modulesByProgram es) den
       empty : TotalMap ProjectPath (List (ProgramSpec ev), List LoginSpec)
       empty = foldl (\m, e => insertWithMap (\_, old => old) e.modulePath ([], []) m) emptyMap es
@@ -174,8 +174,8 @@ modulesOf es den lw =
     -- side by side, each refusal of any answered.
     pair : (ProjectPath, (List (ProgramSpec ev), List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
     pair (mo, (ps, ls)) =
-      andThen (both (moduleTypes ps ls) (both (moduleValues (servedBy lw.logins) ps ls) (both (endpointsIn ls) (manifestsIn mo ps)))) $ \(types, (values, (eps, flows))) =>
-        mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values, eps, flows])
+      andThen (both (moduleTypes ps ls) (both (moduleValues (servedBy lw.logins) ps ls) (both (lawsDecls spanOf ps ls) (both (endpointsIn ls) (manifestsIn mo ps))))) $ \(types, (values, (laws, (eps, flows)))) =>
+        mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, laws, values, eps, flows])
 
 -- A construct this engine does not compute yet, refused at one path of the description.
 notYet : JsonPath -> Unimplemented -> Refusal
@@ -349,7 +349,7 @@ generatedOf b (MkChecked i _ c den origin) =
   -- every refusal of a node den added (a lowering's, an emitter's) stands at its flow, as a check's does
   fromOrigin origin (andThen (loweredOf i.installer i.advice (importsOf b) c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs (pinsOf c))
-    (both (modulesOf i.input.emit.exports den lw)
+    (both (modulesOf (\p => spanAt i.input.spans.files i.input.spans.spans i.locateNodes (originOf origin p)) i.input.emit.exports den lw)
           (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b root))) (both (documentsOf i lw) (exportsComputed c lw))))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. Its interface record is none: what an

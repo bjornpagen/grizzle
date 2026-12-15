@@ -57,7 +57,7 @@ catalogs pg a b =
   let col = spell (Alias 0)
       name = spell (Alias 1)
       fk = stored (DbForeignKey (MkForeignKeyObj name a b (PlainRef (MkNonEmpty (col, col) []) Refl NoAction)))
-      domain = stored (DbDomain (MkDomainObj b (TyBuiltin TBool) []))
+      domain = stored (DbDomain (MkDomainObj b (TyBuiltin TBool) [] EngineType))
       add = AddColumn {ev = Ev} a col (TyNamed b) name (LitBool False) (grantsOnColumn a col []) in
   (case decideMigration {ev = Ev} (axiomHolds pg AxDdlLockTable) [fk] [] noRenames
           [ownTransaction (DropColumn a col (grantsOnColumn a col []))] of

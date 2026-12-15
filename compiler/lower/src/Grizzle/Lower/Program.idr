@@ -947,9 +947,46 @@ violatedId (ViolatesConstraint c) = constraintId c
 violatedId (ViolatesGuard q) = "guard " ++ q.schema.schemaText ++ "." ++ q.name
 violatedId (ViolatesComputed q a) = "computed " ++ q.schema.schemaText ++ "." ++ q.name ++ "." ++ userNameText a
 
--- A refusal as a write gathers it: its SQLSTATE, the constraint's name and identity, and its key columns with their wires.
-RefusalEntry : Type
-RefusalEntry = (SqlState, String, String, List1 (PropKey, Wire))
+||| A constraint's checked role as the rule its law states (Emit.Codecs' LawRule).
+ruleOf : ConstraintRole s -> LawRule
+ruleOf (KeyOf _ _) = RuleIsKey
+ruleOf (ProbedKeyOf _ _) = RuleIsKey
+ruleOf (OverlapKeyOf _ _) = RuleIsKey
+ruleOf (PartialKeyOf _ _ _) = RuleIsKey
+ruleOf (InclusionOf _ _) = RuleIsInclusion
+ruleOf (TupleOf _ _) = RuleIsTuple
+ruleOf (ProvedTupleOf _) = RuleIsTuple
+ruleOf (ProbedTupleOf _ _) = RuleIsTuple
+ruleOf (DenseSequenceOf _ _) = RuleIsDenseSequence
+ruleOf (SequenceOf _) = RuleIsSequence
+ruleOf (FoldOf _) = RuleIsFold
+
+||| The law a violation answers, at its declaration: a key at its relation, a declared constraint at itself (its rule
+||| its checked role's), a guard at its write, a computed attribute's check at its relation.
+lawOf : (cs : CheckedSchema) -> Violated -> Outcome LawRef
+lawOf cs v@(ViolatesConstraint (PrimaryKeyOf q)) = case relationNamed cs q of
+  Found r => Done (MkLawRef (propKey (violatedId v)) (LawKey q) (declAt (envOf cs) r))
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+lawOf cs v@(ViolatesConstraint (ConstraintDecl q)) = case constraintNamed cs q of
+  Found d => Done (MkLawRef (propKey (violatedId v)) (LawConstraint q (ruleOf (constraintRole cs d))) (declAt (envOf cs) d))
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclConstraint q)))
+lawOf cs v@(ViolatesGuard q) = case findFirst (\d => declName (envOf cs) d == q) (declarations (envOf cs) KUpdate) of
+  Found d => Done (MkLawRef (propKey (violatedId v)) (LawGuard q) (declAt (envOf cs) d))
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclUpdateProgram q)))
+lawOf cs v@(ViolatesComputed q a) = case relationNamed cs q of
+  Found r => Done (MkLawRef (propKey (violatedId v)) (LawComputed q a) (declAt (envOf cs) r))
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+
+-- A refusal as a write gathers it: its SQLSTATE, the constraint's name and identity, its law and breach, and its key
+-- columns with their wires.
+record RefusalEntry where
+  constructor MkRefusalEntry
+  sqlstate : SqlState
+  name : String
+  id : String
+  law : LawRef
+  breach : Breach
+  key : List1 (PropKey, Wire)
 
 ||| A write's refusals, one per constraint its call can raise, each its SQLSTATE, the constraint's name and identity, its
 ||| key (its probe's columns, each typed by its relation's attribute's wire) and its violating keys from DETAIL (its
@@ -968,11 +1005,11 @@ refusalsOf cs env sts probes founded =
     column r q l = case (case userName (identText l) of { IsUserName u => Grizzle.Check.Catalogue.column cs r u; NotUserName _ _ => Missing }) of
       Found c => mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName cs c)), w)) (wireOf env [] (columnWireType cs c))
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation q)))
-    entry : String -> SqlState -> Violation -> Grizzle.Plan.Statement.Stmt {r = rosterOf (envOf cs)} p ar -> Outcome Entry
-    entry what s v st = andThen (probeKeys what st) (\pk => let l ::: ls = pk.keys in case relationNamed cs v.owner of
+    entry : Breach -> String -> SqlState -> Violation -> Grizzle.Plan.Statement.Stmt {r = rosterOf (envOf cs)} p ar -> Outcome Entry
+    entry b what s v st = andThen (probeKeys what st) (\pk => let l ::: ls = pk.keys in case relationNamed cs v.owner of
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner)))
-      Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, violatedId v.ref, c ::: cs'))
-                   (traverseO (column r v.owner) ls)))
+      Found r => andThen (lawOf cs v.ref) (\law => andThen (column r v.owner l) (\c => mapOutcome (\cs' => MkRefusalEntry s (identText v.name) (violatedId v.ref) law b (c ::: cs'))
+                   (traverseO (column r v.owner) ls))))
     keyCol : {0 r : Decl (envOf cs) KRelation} -> Column cs r -> Outcome (PropKey, Wire)
     keyCol c = mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName cs c)), w)) (wireOf env [] (columnWireType cs c))
     -- An update or delete by key: its unheld keys (P0002) and its doubled keys (21000), each its own refusal under the
@@ -981,36 +1018,36 @@ refusalsOf cs env sts probes founded =
     keyed rs = case relationNamed cs rs.missing.owner of
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation rs.missing.owner)))
       Found r => let MkNonEmpty k ks = primaryKey cs r in
-        andThen (keyCol k) (\c => andThen (traverseO keyCol ks) (\cs' =>
-          Done [ (checkSqlstate (KeyRefused KeyUnheld), identText rs.missing.name, "missing " ++ violatedId rs.missing.ref, c ::: cs')
-               , (checkSqlstate (KeyRefused KeyTwice), identText rs.twice.name, "twice " ++ violatedId rs.twice.ref, c ::: cs') ]))
+        andThen (keyCol k) (\c => andThen (traverseO keyCol ks) (\cs' => andThen (lawOf cs rs.missing.ref) (\lm => andThen (lawOf cs rs.twice.ref) (\lt =>
+          Done [ MkRefusalEntry (checkSqlstate (KeyRefused KeyUnheld)) (identText rs.missing.name) ("missing " ++ violatedId rs.missing.ref) lm BreachUnheld (c ::: cs')
+               , MkRefusalEntry (checkSqlstate (KeyRefused KeyTwice)) (identText rs.twice.name) ("twice " ++ violatedId rs.twice.ref) lt BreachTwice (c ::: cs') ]))))
     replay : WriteAccess {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
     replay (InsertRows _ _ (ReplayIdentical pr) _) =
-      mapOutcome (\e => [e]) (entry "a replayed insert's probe" (checkSqlstate KeyConflict) pr.violation pr.probe)
+      mapOutcome (\e => [e]) (entry BreachConflict "a replayed insert's probe" (checkSqlstate KeyConflict) pr.violation pr.probe)
     replay (InsertRows _ _ (ReplaceByKey _ pr) _) =
-      mapOutcome (\e => [e]) (entry "a put's input keys" (checkSqlstate KeyConflict) pr.violation pr.probe)
+      mapOutcome (\e => [e]) (entry BreachConflict "a put's input keys" (checkSqlstate KeyConflict) pr.violation pr.probe)
     replay (UpdateByKey _ _ rs) = keyed rs
     replay (DeleteByKey _ rs) = keyed rs
     replay _ = Done []
     input : WriteAccess {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
     input (InsertRows _ _ _ ccs) =
-      traverseO (\cc => entry "an input check" (checkSqlstate CheckViolation) cc.violation cc.probe) ccs
+      traverseO (\cc => entry BreachViolated "an input check" (checkSqlstate CheckViolation) cc.violation cc.probe) ccs
     input _ = Done []
     probe : PlannedProbe {r = rosterOf (envOf cs)} p ar -> Outcome Entry
-    probe pr = entry "a commit-time probe" (checkSqlstate CheckViolation) pr.violation pr.probe
+    probe pr = entry BreachViolated "a commit-time probe" (checkSqlstate CheckViolation) pr.violation pr.probe
     one : PlannedStmt {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
-    one (GuardBeforeEffects v st) = mapOutcome (\e => [e]) (entry "a required row's guard" (checkSqlstate CheckViolation) v st)
-    one (AppendCheck _ v st) = mapOutcome (\e => [e]) (entry "a family's positions' check" (checkSqlstate CheckViolation) v st)
+    one (GuardBeforeEffects v st) = mapOutcome (\e => [e]) (entry BreachViolated "a required row's guard" (checkSqlstate CheckViolation) v st)
+    one (AppendCheck _ v st) = mapOutcome (\e => [e]) (entry BreachViolated "a family's positions' check" (checkSqlstate CheckViolation) v st)
     one (ChangeStmt _ access _ checks) =
-      andThen (traverseO (\c => entry "a foreign key's probe" (conditionSqlstate ForeignKeyViolation) c.probe.violation c.probe.probe) checks)
+      andThen (traverseO (\c => entry BreachViolated "a foreign key's probe" (conditionSqlstate ForeignKeyViolation) c.probe.violation c.probe.probe) checks)
         (\fks => andThen (input access) (\ccs => mapOutcome (\rs => ccs ++ fks ++ rs) (replay access)))
     one _ = Done []
     go : List Entry -> List Entry -> Outcome (List (RefusalSpec ev k))
     go _ [] = Done []
-    go seen (e@(s, n, i, ks) :: es) = case findFirst (\(_, _, j, _) => j == i) seen of
-      Found (s', n', _, ks') => if s == s' && n == n' && map fst ks == map fst ks' then go seen es
-                                else ice (Disagreed RefusalSpecsDisagree WholeInstallation)
-      Missing => mapOutcome (MkRefusalSpec s n i ks ViolatingFromDetail ::) (go (e :: seen) es)
+    go seen (e :: es) = case findFirst (\x => x.id == e.id) seen of
+      Found x => if x.sqlstate == e.sqlstate && x.name == e.name && map fst x.key == map fst e.key then go seen es
+                 else ice (Disagreed RefusalSpecsDisagree WholeInstallation)
+      Missing => mapOutcome (MkRefusalSpec e.sqlstate e.name e.id e.law e.breach e.key ViolatingFromDetail ::) (go (e :: seen) es)
 
 ||| A type of the installation by its spelling: a built-in type by its own, a declared type by its declaration's name.
 ||| The one way back from a spelling, for the lock keys the analysis catalogue holds by their slot types' spellings
@@ -1097,8 +1134,9 @@ foundingFor cs env root sig path at changes (ChangeStmt i _ _ _) = case drop i c
         (Found (l, n), Found cols) => case foundingStmts {rp} root sig (declName (envOf cs) g) l n cols key of
           Left e => Internal e
           Right stmts =>
-            let q = declName (envOf cs) g in
-            mapOutcome (\ws => (stmts, [(SqlForeignKeyViolation, identText (spell (FoundingKey l n)), "founded " ++ q.schema.schemaText ++ "." ++ q.name, ws)]))
+            let q = declName (envOf cs) g
+                i = "founded " ++ q.schema.schemaText ++ "." ++ q.name in
+            mapOutcome (\ws => (stmts, [MkRefusalEntry SqlForeignKeyViolation (identText (spell (FoundingKey l n))) i (MkLawRef (propKey i) (LawFounded q) (declAt (envOf cs) g)) BreachViolated ws]))
               (andThen (wire (neHead lead)) (\w => mapOutcome (w :::) (traverseO wire (neTail lead))))
         _ => ice (Missed (LookupDecl (declPath (envOf cs) g))))
   where
@@ -2023,7 +2061,7 @@ lower installer advice i imports =
   andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp (plannedFills pc)) (\schema =>
   andThen (lowerParts (installationLogical i) cb spelling schema advice pc loads) (\ps =>
   andThen (objectsOf (installationLogical i) (proofViews proofs) (proofPrivileges proofs) schema spelling.catalogue installer advice (releasedReadsOf pc) ps) (\os =>
-  andThen (loginSpecsOf (schemaOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) os.schema.domains ps.programs) (\logins =>
+  andThen (loginSpecsOf (schemaOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) os.schema.domains os.schema.tables ps.programs) (\logins =>
   andThen (derivedSourcesOf pc) (\derived =>
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived)
     (loginEndpointsOf (installationLogical i) proofs ps.programs logins)))))))

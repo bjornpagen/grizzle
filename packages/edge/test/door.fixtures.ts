@@ -147,6 +147,7 @@ const loginOf = <L extends string>(name: L): R.Login<L, unknown> => {
 		slaMillis: 2000,
 		fence: { sqlstate: "GZ001", constraint: "grizzle__fence", diagnose: statement },
 		domains: [],
+		checks: [],
 		callGate: { utility: "LOCK TABLE internals.call_gate IN ACCESS SHARE MODE" },
 		prologue: statement,
 		handshake: statement,

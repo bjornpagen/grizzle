@@ -76,6 +76,8 @@ export interface web$reader$Claims {
 	readonly sub: string;
 }
 
+export declare const laws: { readonly "Tag.key": { readonly tag: "Key"; readonly relation: { readonly schema: "S"; readonly name: "Tag" }; readonly span: { readonly file: "boundary.schema.ts"; readonly line: 1; readonly column: 1 } }; readonly "domain qti.ItemId pattern": { readonly tag: "Domain"; readonly domain: { readonly schema: "qti"; readonly name: "ItemId" }; readonly check: "Pattern"; readonly span: { readonly file: "boundary.schema.ts"; readonly line: 1; readonly column: 1 } } };
+
 export declare const nested: R.Read<nested$Input, ReadonlyArray<nested$Row>, "l__qti__web", "author" | "reader">;
 
 export declare const itemsAt: R.Page<itemsAt$Input, itemsAt$Row, "Positioned", "l__qti__web", "reader">;

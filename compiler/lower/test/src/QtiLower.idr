@@ -144,16 +144,57 @@ failure (Done _) = []
 failure (Refused rs) = map refusalLine (neToList rs)
 failure (Internal m) = ["ICE " ++ (renderDoc (iceDoc m))]
 
+||| Each path's node in the description a fixture's text carries (Desc.Encode.sourceNodes, as the compile request's
+||| reader binds it), so a law the module states is spanned where its fixture spans it.
+locatorOf : String -> List JsonPath -> List (Lookup Nat)
+locatorOf text = case readCanonical (bytesFromUtf8 (trim text)) of
+  Canonical (JObject ms) => case findFirst (\(k, _) => k == descriptionMember) ms of
+    Found (_, d) => sourceNodes d
+    Missing => map (const Missing)
+  _ => map (const Missing)
+
+||| The 1-based column of each object's `{` in a fixture's one-line text, in the order its objects begin (the outer
+||| compile input's first, then its description's in preorder, each string's characters skipped).
+braces : String -> List Integer
+braces text = drop 1 (go 1 False False (unpack text))
+  where
+    go : Integer -> Bool -> Bool -> List Char -> List Integer
+    go _ _ _ [] = []
+    go i True True (_ :: cs) = go (i + 1) True False cs
+    go i True False ('\\' :: cs) = go (i + 1) True True cs
+    go i True False ('"' :: cs) = go (i + 1) False False cs
+    go i True False (_ :: cs) = go (i + 1) True False cs
+    go i False _ ('"' :: cs) = go (i + 1) True False cs
+    go i False _ ('{' :: cs) = i :: go (i + 1) False False cs
+    go i False _ (_ :: cs) = go (i + 1) False False cs
+
+||| Where a fixture's laws stand: at the spans its table states, or, for a fixture written by hand (its table empty), at
+||| each declaration's `{` on its own one line, the fixture its own source.
+spansOf : String -> String -> CompileInput -> JsonPath -> Outcome LawSpan
+spansOf fixture text i = case i.spans.spans of
+    (_ :: _) => spanAt i.spans.files i.spans.spans (locatorOf text)
+    [] => \p => case (pathOf ("compiler/lower/test/" ++ fixture), locatorOf text [p]) of
+      (Found f, [Found n]) => case drop n (braces text) of
+        (col :: _) => Done (MkLawSpan f 1 col)
+        [] => spanAt {n = 0} [] [] (locatorOf text) p
+      _ => spanAt {n = 0} [] [] (locatorOf text) p
+  where
+    pathOf : String -> Lookup ProjectPath
+    pathOf s with (isProjectPath s) proof ok
+      _ | True = Found (MkProjectPath s ok)
+      _ | False = Missing
+
 ||| Every golden file of a case, or why it has none.
-filesOf : (0 pg : Pg19Assumed) -> Case -> CompileInput -> Either (List String) (List (String, String))
-filesOf pg c i = case (checkInstallation pg) Fresh authorsOnly i of
+filesOf : (0 pg : Pg19Assumed) -> Case -> (spanOf : JsonPath -> Outcome LawSpan) -> CompileInput -> Either (List String) (List (String, String))
+filesOf pg c spanOf i = case (checkInstallation pg) Fresh authorsOnly i of
   Done ci => case lower BootstrapSuperuser AdviceOff ci noBundleImports of
     Done lp =>
       let eps = loweredEndpoints lp
           moduleO = andThen (moduleTypes (loweredPrograms lp) (loweredLogins lp)) (\types =>
                     andThen (moduleValues (servedBy (loweredLogins lp)) (loweredPrograms lp) (loweredLogins lp)) (\values =>
+                    andThen (lawsDecls spanOf (loweredPrograms lp) (loweredLogins lp)) (\laws =>
                     andThen (mapOutcome concat (gatherAll (\e => endpointsOf e.spec e.http e.mcp) eps)) (\endpoints =>
-                      mergeDecls [types, values, endpoints])))
+                      mergeDecls [types, laws, values, endpoints]))))
           docsO = mapOutcome concat (gatherAll documents eps) in
       case both moduleO docsO of
         Done (decls, docs) =>
@@ -182,7 +223,7 @@ runCase pg write c = do
     | Left e => do putStrLn (c.fixture ++ ": " ++ show e); pure 1
   case decodeInputBytes (bytesFromUtf8 (trim text)) of
     NotDecoded u => do putStrLn (c.fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
-    Decoded i => case (filesOf pg) c i of
+    Decoded i => case (filesOf pg) c (spansOf c.fixture text i) i of
       Left lines => do putStrLn (c.fixture ++ ": refused"); traverse_ putStrLn lines; pure 1
       Right fs => if write then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
                   else check fs 0
@@ -204,7 +245,7 @@ survey pg f = do
     | Left e => putStrLn (f ++ "\tunreadable " ++ show e)
   case decodeInputBytes (bytesFromUtf8 (trim text)) of
     NotDecoded u => putStrLn (f ++ "\tnot decoded " ++ printJsonPath u.path ++ " " ++ u.message)
-    Decoded i => case (filesOf pg) (MkCase f "" "m") i of
+    Decoded i => case (filesOf pg) (MkCase f "" "m") (spansOf f text i) i of
       Right _ => putStrLn (f ++ "\tlowered")
       Left lines => putStrLn (f ++ "\t" ++ joinBy "\t" lines)
 
@@ -246,7 +287,7 @@ runRefused pg (fixture, word) = do
     | Left e => do putStrLn (fixture ++ ": " ++ show e); pure 1
   case decodeInputBytes (bytesFromUtf8 (trim text)) of
     NotDecoded u => do putStrLn (fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
-    Decoded i => case (filesOf pg) (MkCase fixture "" "m") i of
+    Decoded i => case (filesOf pg) (MkCase fixture "" "m") (spansOf fixture text i) i of
       Left lines => if any (isInfixOf word) lines then pure 0
                     else do putStrLn (fixture ++ ": refused, but not " ++ word); traverse_ putStrLn lines; pure 1
       Right _ => do putStrLn (fixture ++ ": lowered, but must be refused " ++ word); pure 1

@@ -33,6 +33,7 @@ import Grizzle.Emit.Js
 import Grizzle.Emit.Admin
 import Grizzle.Emit.Dts
 import Grizzle.Program
+import Grizzle.Ddl.Object
 import Data.Fin
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -154,7 +155,7 @@ tagItem =
   mapOutcome (\call =>
     MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" input
       [("tagged", Array (Record taggedRow))]
-      Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
+      Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (MkLawRef "Tag.key" (LawKey (MkQualName (MkSchemaName "S") "Tag")) []) BreachConflict (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
                             [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []))
       (singletonMap "author" call) Ungated)
     (prepared [(qtiType "ItemId"), (TyArray tText)]
@@ -223,7 +224,7 @@ web =
   andThen (gatherAll author ["qti", "web", "ItemId", "pattern", "author", "reader"]) (\ns => case ns of
     [qti, w, itemId, pat, au, rd] =>
       andThen (Done (mkLogin qti (MkLoginDecl w "f1" ir (MkConnLimit 2 Refl Refl) 1 (MkPositiveInt 5000 Refl) 42
-                [MkDomainCheck (spell (UserSchema qti)) (spell (TableConstraint itemId (DomainCheck pat))) (spell (UserRelation itemId))]
+                [MkDomainCheck (spell (UserSchema qti)) (spell (TableConstraint itemId (DomainCheck pat))) (spell (UserRelation itemId)) (MkQualName (MkSchemaName "qti") "ItemId") (TagPattern 0) []] []
                 [MkVerifyCase (spell (Content Statement (contentOf Statement (bytesFromUtf8 "nested")))) "PREPARE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq AS SELECT 1"
                    "EXPLAIN (FORMAT JSON) EXECUTE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq" "EXPLAIN (FORMAT JSON, PLAN_ADVICE) EXECUTE v__awucogtcj3wodfp3r7ikyf4d64vrq3kds4bi4vuaqftoohgf3ivq"
                    (spell (Content VerifyPrepared (contentOf VerifyPrepared (bytesFromUtf8 "nested"))))
@@ -251,13 +252,15 @@ files =
   andThen web (\w =>
   andThen (moduleTypes ps [w]) (\types =>
     andThen (moduleValues (servedBy [w]) ps [w]) (\values =>
-      andThen (mergeDecls [types, values]) (\decls =>
+    -- the fixture's laws stand at the one line its schema states them on
+    andThen (lawsDecls (\_ => Done (MkLawSpan (MkProjectPath "boundary.schema.ts" Refl) 1 1)) ps [w]) (\laws =>
+      andThen (mergeDecls [types, laws, values]) (\decls =>
       andThen (author "Shop") (\root =>
         let admin = adminText root 0 (spell (InternalsSchema root) ::: [spell (UserSchema root)]) [BtreeGist] 0
             m = MkTsModule decls in
         Done [ ("boundary.schema.g.js", printTs Js m), ("boundary.schema.g.d.ts", printTs Dts m)
              , ("boundary.schema.g.ts", printTs Ts m), ("surface.json", printJson surfaceJson ++ "\n")
-             , ("admin.Shop.g.ts", admin) ]))))))
+             , ("admin.Shop.g.ts", admin) ])))))))
 
 dir : String
 dir = "golden/boundary/"

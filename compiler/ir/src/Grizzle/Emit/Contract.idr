@@ -128,6 +128,7 @@ loginMembers l =
         [ ("sqlstate", jstr (pack (sqlstateChars (raiseSqlstate FenceRefused)))), ("constraint", jstr (identText (spell (Fixed (raiseConstraint FenceRefused)))))
         , ("diagnose", statementJson (diagnose l)) ])
     , ("domains", JArray (map (\d => JObject [("schema", jstr (identText (schema d))), ("constraint", jstr (identText (constraint d))), ("domain", jstr (identText (domain d)))]) (domains l)))
+    , ("checks", JArray (map (\c => JObject [("schema", jstr (identText c.schema)), ("table", jstr (identText c.table)), ("constraint", jstr (identText c.constraint))]) (checks l)))
     , ("callGate", JObject [("utility", jstr (callGate l))])
     , ("prologue", statementJson (prologue l))
     , ("handshake", statementJson (handshake l))

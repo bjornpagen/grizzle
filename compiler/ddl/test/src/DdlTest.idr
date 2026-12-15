@@ -269,8 +269,8 @@ gateChecks = case (userName "app", userName "orders", userName "items", userName
         name = spell (TableConstraint o (DeclaredConstraint f))
         fk = storedOf {ev = Ev} (DbForeignKey (MkForeignKeyObj name orders items (PlainRef (MkNonEmpty (col, col) []) Refl NoAction)))
         moved = MkQualIdent orders.schema renamed
-        domain = MkDomainObj (spellIn schema (UserRelation f)) (TyBuiltin TBool) []
-        check = MkNamedCheck name (PredCheck (ELit (LitBool True)))
+        domain = MkDomainObj (spellIn schema (UserRelation f)) (TyBuiltin TBool) [] EngineType
+        check = MkNamedCheck name TagPredicate (PredCheck (ELit (LitBool True)))
         failures = \txs => planFailures {ev = Ev} [fk] [] txs ++ validationFailures txs in
     [ ("a foreign key renamed with its table and dropped as a constraint is refused",
        any (\u => case u of { DropsForeignKeyAsConstraint _ => True; _ => False })
