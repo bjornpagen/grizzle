@@ -2983,6 +2983,12 @@ mutual
           env = MkTermEnv (InProgram ReadsNoClaim) cx.resolver (schemaText rel.schema) (RegionAtoms n 0 atoms NoAtoms) Missing Missing Missing scalars (mapFromList rows) rp [] in
       outcomes (map (\(j, MkProjected nm hd) => mapOutcome (\x => (nm, x)) (headTy (under env [AtKey "projection", AtIndex j, AtKey "head"]) ctx hd)) (indexed (neToList rule.projection))))
     where
+      builtinAtom : BuiltinDesc -> (QualName, Heading h.roster)
+      builtinAtom (BuiltinRest _ _) = (MkQualName rel.schema "rest", builtinHeading FRest)
+      builtinAtom (BuiltinSplit _ _) = (MkQualName rel.schema "split", builtinHeading FSplit)
+      builtinAtom (BuiltinSplitLast _ _) = (MkQualName rel.schema "splitLast", builtinHeading FSplitLast)
+      builtinAtom (BuiltinTokens _) = (MkQualName rel.schema "tokens", builtinHeading FTokens)
+      builtinAtom (BuiltinSeries _ _) = (MkQualName rel.schema "series", builtinHeading FSeries)
       atomHeadings : Nat -> List AtomDesc -> Outcome (List (QualName, Heading h.roster))
       atomHeadings _ [] = Done []
       atomHeadings k (MkAtom (SourceRelation n) _ :: rest) =
@@ -2994,6 +3000,9 @@ mutual
       atomHeadings k (MkAtom (SourceRelationParam n) _ :: rest) = case lookupAssoc n.text rows of
         Found hd => mapOutcome (\hs => (MkQualName rel.schema n.text, hd) :: hs) (atomHeadings (S k) rest)
         Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) (UnknownDeclaration DeclQuery n.text NoNearest)) [])
+      -- a set-returning builtin's heading is its function's, whatever its arguments (Logical.Rel.builtinHeading)
+      atomHeadings k (MkAtom (SourceBuiltin c) _ :: rest) =
+        mapOutcome (\hs => builtinAtom c :: hs) (atomHeadings (S k) rest)
       atomHeadings k (_ :: _) = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) (NotImplemented InferredHeadOverBody)) [])
       baseOf : ScalarTy h.roster -> ScalarTy h.roster
       baseOf t@(TyRefinement q) = case cx.resolver.typeEntry (cx.resolver.spell.slotName q).name of
