@@ -15,9 +15,13 @@ const within = (bytes: number) => g.str.matchingWithin(g.regexDotAll("^.*$"), by
 /** A text clause: its field, its operator and its value (filters.ts textClause). */
 const textClause = { field: within(16), op: within(4), value: within(64) }
 
-/** filters.ts:701 each owner value of a key's change and each `owner` clause it meets. */
+/**
+ * filters.ts:701 each owner value of a key's change and each `owner` clause it meets. It reads DocumentOwner whole, as
+ * QTI's filter does: a clause's operator chooses between equality and a lower bound on `owner`, which no key orders.
+ */
 export const ownerMeets = g
 	.query("ownerMeets", FilterReads)
+	.scans(DocumentOwner)
 	.params({ clauses: g.relationParam(textClause) })
 	.rule((r, p) => {
 		const { c, d } = r.vars({ c: p.clauses, d: DocumentOwner })
@@ -34,9 +38,13 @@ export const ownerMeets = g
 			.project({ identifier: d.identifier, op: c.op, seq: d.seq, value: c.value })
 	})
 
-/** Each live key whose owner at its owner change meets an `owner` clause: ownerMeets read as an atom. */
+/**
+ * Each live key whose owner at its owner change meets an `owner` clause: ownerMeets read as an atom. Its matches are
+ * any number of keys, so it reads LiveEntry whole beside ownerMeets' whole read of DocumentOwner.
+ */
 export const ownedMeeting = g
 	.query("ownedMeeting", FilterReads)
+	.scans(DocumentOwner, LiveEntry)
 	.params({ clauses: g.relationParam(textClause) })
 	.rule((r, p) => {
 		const met = ownerMeets.bind({ clauses: p.clauses })
