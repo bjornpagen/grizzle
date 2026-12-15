@@ -3073,19 +3073,19 @@ cspObj =
     (\[b, c, f, r] => MkCsp c r f b) (\(MkCsp c r f b) => [b, c, f, r]) (\[_, _, _, _] => Refl) (\(MkCsp _ _ _ _) => Refl) Refl
 
 public export
-resourceArms : Arms Outer McpResourceDesc [[Name, String], [Border, CspDesc, String, Name]]
+resourceArms : Arms Outer McpResourceDesc [[Name, String], [Border, CspDesc, Document, Name]]
 resourceArms =
   ACons (arm "text" (kind $ member "name" nameS $ member "text" textS none) (\[n, t] => ResourceText n t))
-  $ ALast (arm "app" (member "border" (word borderWords) $ member "csp" (obj cspObj) $ member "html" textS $ kind $
+  $ ALast (arm "app" (member "border" (word borderWords) $ member "csp" (obj cspObj) $ memberDoc "html" ["The HTML document as its build wrote it: its bytes in their one padded base64 spelling (RFC 4648 section 4),", "well-formed UTF-8, with no normalization asked; the edge serves exactly these bytes."] (SLeaf LDocument) $ kind $
                       member "name" nameS none)
             (\[b, c, h, n] => ResourceApp n h c b))
 
 public export
-resourceFrom : McpResourceDesc -> Choice [[Name, String], [Border, CspDesc, String, Name]]
+resourceFrom : McpResourceDesc -> Choice [[Name, String], [Border, CspDesc, Document, Name]]
 resourceFrom (ResourceText n t) = Here [n, t]
 resourceFrom (ResourceApp n h c b) = There (Here [b, c, h, n])
 
-0 resourceInj : (c : Choice [[Name, String], [Border, CspDesc, String, Name]]) -> resourceFrom (injectArms resourceArms c) = c
+0 resourceInj : (c : Choice [[Name, String], [Border, CspDesc, Document, Name]]) -> resourceFrom (injectArms resourceArms c) = c
 resourceInj (Here [_, _]) = Refl
 resourceInj (There (Here [_, _, _, _])) = Refl
 

@@ -16,6 +16,8 @@ import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Encoding.Sha256
+import Grizzle.Encoding.Text
+import Grizzle.Base.Bytes
 import Grizzle.Json
 import Grizzle.Desc.Wire.Order
 import public Grizzle.Desc.Separator
@@ -1423,11 +1425,21 @@ record CspDesc where
 public export
 data Border = BorderPrefers | BorderNone
 
+||| A built document: its bytes as its build wrote them, well-formed UTF-8 (an MCP App's HTML is served as text), with no
+||| normalization asked of them: a bundler's output holds what its sources hold (Rolldown's regular expression classes
+||| spell U+F900 and the U+2000 quads), and the edge serves exactly these bytes. Its SHA-256 is derived from the bytes
+||| wherever it is printed, never carried as a second fact that could disagree.
+public export
+record Document where
+  constructor MkDocument
+  bytes : Bytes
+  0 wellFormed : isUtf8 bytes = True
+
 public export
 data McpResourceDesc : Type where
   ResourceText : (name : Name) -> (text : String) -> McpResourceDesc
-  ||| An MCP App view (SEP-1865).
-  ResourceApp : (name : Name) -> (html : String) -> (csp : CspDesc) -> (border : Border) -> McpResourceDesc
+  ||| An MCP App view (SEP-1865): its HTML document as bytes.
+  ResourceApp : (name : Name) -> (html : Document) -> (csp : CspDesc) -> (border : Border) -> McpResourceDesc
 
 ||| What an MCP endpoint's apps may call: programs that read, or programs that read and update too.
 public export

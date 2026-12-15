@@ -1836,19 +1836,46 @@ export const textResource = (name: string, text: string): TextResource => ({
 	text: { kind: "text", name, text }
 })
 
-/** An MCP App view (SEP-1865): its name, its HTML document, its content security policy and its border. */
+/**
+ * An MCP App view (SEP-1865): its name, its HTML document (its bytes as its build wrote them, in the description as their
+ * one base64 spelling), its content security policy and its border, and its refusals.
+ */
 export interface AppResource {
 	readonly app: Extract<D.McpResource, { readonly kind: "app" }>
+	readonly refusals: ReadonlyArray<Refusal>
 }
 
-/** `g.appResource("align", html, { connect: [], resource: [], frame: [], baseUri: [] }, g.prefersBorder)`. */
+/** The fatal UTF-8 reader of an app's document: bytes that are not well-formed UTF-8 are refused, never repaired. */
+const documentText = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+
+/** Whether bytes are well-formed UTF-8. */
+const isUtf8 = (bytes: Uint8Array): boolean => {
+	try {
+		documentText.decode(bytes)
+		return true
+	} catch {
+		return false
+	}
+}
+
+/**
+ * `g.appResource("align", html, { connect: [], resource: [], frame: [], baseUri: [] }, g.prefersBorder)`: `html` is the
+ * built document's bytes (a bundler's output file as read, never a string, so nothing normalizes it); bytes that are
+ * not well-formed UTF-8 are refused GZ0102 at this call, since the edge serves the document as text.
+ */
 export const appResource = (
 	name: string,
-	html: string,
+	html: Uint8Array,
 	csp: D.Csp,
 	border: Border
 ): AppResource => ({
-	app: { kind: "app", name, html, csp, border: border.border }
+	app: { kind: "app", name, html: html.toBase64(), csp, border: border.border },
+	refusals: refusedWhen(
+		!isUtf8(html),
+		"GZ0102",
+		here(),
+		`app ${JSON.stringify(name)}'s document is not well-formed UTF-8`
+	)
 })
 
 /** What a tool shows: nothing, an app view of a resource the tool names by its value, or no view but a visibility. */
@@ -2031,7 +2058,12 @@ export const mcp = (
 			layer.info,
 			name,
 			span,
-			[...nameRefusals, ...budgetRefusals, ...confirmRefusals],
+			[
+				...nameRefusals,
+				...budgetRefusals,
+				...confirmRefusals,
+				...distinctViews.flatMap((v) => v.refusals)
+			],
 			lowers((l) => {
 				const uiOf = (v: View): D.Tool["ui"] =>
 					v.kind === "none"

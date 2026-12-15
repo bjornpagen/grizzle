@@ -12,6 +12,9 @@ import Grizzle.Desc.Wire.Knot
 import Grizzle.Desc.Wire.Order
 import Grizzle.Desc.Wire.Spec
 import Grizzle.Encoding.Sha256
+import Grizzle.Encoding.Text
+import Grizzle.Base.Bytes
+import Grizzle.Base.Ascii
 
 %default total
 
@@ -28,6 +31,7 @@ encodeLeaf LIntegerText t = JString t.text
 encodeLeaf LDecimalText d = JString d.text
 encodeLeaf LProjectPath p = JString p.text
 encodeLeaf LDigest d = JString (digestHex d)
+encodeLeaf LDocument d = JString (pack (asciiChars (base64 d.bytes)))
 encodeLeaf LPatternFlags f = JArray (map JString (patternFlagTexts f))
 encodeLeaf LSeparator s = JString s.text
 encodeLeaf LNameSet s = JArray (map (\n => JString n.text) s.names)

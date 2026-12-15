@@ -18,6 +18,7 @@ import {
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Effect, String as Str } from "effect"
+import { documentOf } from "#edge-test/document.fixtures.ts"
 import type { CallError } from "#edge/errors.ts"
 import type { EndpointCall, Endpoints, ToolCall } from "#edge/generated.ts"
 
@@ -406,7 +407,7 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => {
 					{
 						kind: "app",
 						name: "items",
-						html: "<!doctype html><html><body><ul id=items></ul></body></html>",
+						html: documentOf("<!doctype html><html><body><ul id=items></ul></body></html>"),
 						csp: {
 							connectDomains: [],
 							resourceDomains: [

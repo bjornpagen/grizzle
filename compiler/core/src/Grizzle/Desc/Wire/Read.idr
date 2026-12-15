@@ -13,6 +13,9 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Wire.Knot
 import Grizzle.Desc.Wire.Spec
 import Grizzle.Encoding.Sha256
+import Grizzle.Encoding.Text
+import Grizzle.Base.Bytes
+import Grizzle.Base.Ascii
 
 %default total
 
@@ -22,7 +25,7 @@ import Grizzle.Encoding.Sha256
 
 ||| A text of the format refined by a check: an integer's digits, a decimal's, a path from the project root.
 public export
-data RefinedText = IntegerDigits | DecimalDigits | ProjectPathText | DigestHexText | SeparatorText
+data RefinedText = IntegerDigits | DecimalDigits | ProjectPathText | DigestHexText | SeparatorText | DocumentBase64 | DocumentUtf8
 
 ||| Why a node is no node of its spec. Every fault is the writer's bug, never the author's (the author's mistakes are
 ||| refused by the checker, at their span).
@@ -101,6 +104,14 @@ data Refined : Type -> Type where
   AProjectPath : Refined ProjectPath
   ADigest : Refined Digest
   ASeparator : Refined Separator
+  ADocument : Refined Document
+
+||| A document's bytes as a document: well-formed UTF-8, or refused.
+public export
+documentOf : Bytes -> Either WireFault Document
+documentOf b = case checkBool (isUtf8 b) of
+  IsTrue prf => Right (MkDocument b prf)
+  IsFalse _ => Left (Malformed DocumentUtf8)
 
 ||| A text as its refinement reads it, or the fault refusing it.
 public export
@@ -127,6 +138,9 @@ refineText ADigest s = case digestOfHex (unpack s) of
 refineText ASeparator s = case checkBool (isSeparator s) of
   IsTrue prf => Right (MkSeparator s prf)
   IsFalse _ => Left (Malformed SeparatorText)
+refineText ADocument s = case fromBase64 (unpack s) of
+  Found b => if pack (asciiChars (base64 b)) == s then documentOf b else Left (Malformed DocumentBase64)
+  Missing => Left (Malformed DocumentBase64)
 
 ||| A string node read as its refinement.
 public export
@@ -216,6 +230,7 @@ decodeLeaf LIntegerText h j = decodeText AnIntegerText h j
 decodeLeaf LDecimalText h j = decodeText ADecimalText h j
 decodeLeaf LProjectPath h j = decodeText AProjectPath h j
 decodeLeaf LDigest h j = decodeText ADigest h j
+decodeLeaf LDocument h j = decodeText ADocument h j
 decodeLeaf LPatternFlags h j = decodeFlags h j
 decodeLeaf LSeparator h j = decodeText ASeparator h j
 decodeLeaf LNameSet h j = decodeNameSet h j
