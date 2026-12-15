@@ -884,14 +884,43 @@ export const splitSchema = (
 
 	const texts = new Map<string, string>()
 	const manifests = new Map<string, Record<string, unknown>>()
+	/**
+	 * A `#` specifier of `target`'s package, with the package's `imports` entry that maps it to `target` added where no
+	 * entry (exact or a `*` pattern) maps it already: the specifier and its map from one source.
+	 */
+	const importsEntry = (specifier: string, target: string): string => {
+		const pkg = packageOf(target)
+		if (pkg === undefined) {
+			return specifier
+		}
+		const manifest =
+			manifests.get(pkg.manifest) ?? membersOf(JSON.parse(readFileSync(pkg.manifest, "utf8")))
+		manifests.set(pkg.manifest, manifest)
+		const imports = membersOf(manifest["imports"])
+		const mapped = Object.keys(imports).some((k) => {
+			const [pre, post] = k.split("*")
+			return k === specifier || (post !== undefined && pre !== undefined && specifier.startsWith(pre) && specifier.endsWith(post))
+		})
+		if (!mapped) {
+			manifest["imports"] = { ...imports, [specifier]: `./${relative(pkg.root, target)}` }
+		}
+		return specifier
+	}
+
 	/** The specifier a schema module imports `from`'s schema module by, as `i` named `from`. */
 	const schemaSpecifier = (i: Imported, from: string): string => {
 		const s = i.specifier
 		if (NAMES_SCHEMA.test(s)) {
 			return s
 		}
-		if (s.startsWith(".") || s.startsWith("#")) {
+		if (s.startsWith(".")) {
 			return s.endsWith(".ts") ? `${s.slice(0, -".ts".length)}.schema.ts` : `${s}.schema`
+		}
+		if (s.startsWith("#")) {
+			return importsEntry(
+				s.endsWith(".ts") ? `${s.slice(0, -".ts".length)}.schema.ts` : `${s}.schema`,
+				schemaFile(from)
+			)
 		}
 		const pkg = packageOf(from)
 		if (pkg === undefined) {

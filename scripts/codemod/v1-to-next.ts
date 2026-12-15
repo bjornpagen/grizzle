@@ -292,7 +292,10 @@ const run = (
 	if (schema.kind === "split" && split !== undefined && !keptAsIs.has(config)) {
 		writeFileSync(
 			config,
-			`export default {\n\tmodules: [\n${split.modules.map((m) => `\t\t${JSON.stringify(m)}`).join(",\n")}\n\t],\n\tplanAdvice: "off",\n\tinstaller: "bootstrapSuperuser"\n}\n`
+			`export default {\n\tmodules: [\n${split.modules
+				.filter((m) => m.startsWith("@") || existsSync(join(schema.configDir, m)))
+				.map((m) => `\t\t${JSON.stringify(m)}`)
+				.join(",\n")}\n\t],\n\tplanAdvice: "off",\n\tinstaller: "bootstrapSuperuser"\n}\n`
 		)
 	}
 	if (schema.kind === "split") {
