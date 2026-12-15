@@ -1,17 +1,28 @@
 import * as R from "@bjornpagen/grizzle-run"
-import { Array as Arr, Duration, Effect, Layer, Result, type Scope } from "effect"
+import type { Json } from "@bjornpagen/grizzle-text/json"
+import {
+	Array as Arr,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	ManagedRuntime,
+	Result,
+	type Scope
+} from "effect"
 import type { Signature } from "effect/crypto"
 import { FetchHttpClient, type HttpClient } from "effect/http"
 import { type Caller, callerOf, notRoleClaims, type Query } from "#edge/authorize.ts"
 import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
-import { RequestRefused } from "#edge/errors.ts"
-import type { Endpoints } from "#edge/generated.ts"
-import { type Handler, handlerOf, providing, webResponse } from "#edge/host.ts"
+import { type CallError, RequestRefused } from "#edge/errors.ts"
+import type { Endpoints, ToolCall } from "#edge/generated.ts"
+import { handlerOf, providing, webResponse } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
 import { plain, refusalAnswer } from "#edge/mcp.ts"
 import { listen } from "#edge/node.ts"
 import { backendConfig } from "#edge/oauth/backend.ts"
 import {
+	type McpResources,
 	type ProtectedResource,
 	protectedResource,
 	type ResourceDeclaration
@@ -167,12 +178,94 @@ const grantResource = (
 		onFailure: (fault) => Effect.die(new Error(`grizzle-edge: a grant's resource: ${fault}`))
 	})
 
+/** How a host runs each step of a request: its services provided, within `slaMillis` from its start (R.Deadline). */
+const runnerOf =
+	<S>(provide: <A, E>(self: Effect.Effect<A, E, S>) => Effect.Effect<A, E | CallError>) =>
+	<A, E>(self: Effect.Effect<A, E, S | R.Deadline>, slaMillis: number) =>
+		provide(self.pipe(R.Deadline.within(Duration.millis(slaMillis))))
+
+/**
+ * The modules a mount serves, one per login: each a generated module's `<login>Endpoints`, typed by its own login, so
+ * each module's calls need its own login's sessions (R.QueryDb<L>) and no other's.
+ */
+export type Modules<Ls extends ReadonlyArray<string>> = {
+	readonly [I in keyof Ls]: Endpoints<Ls[I], Query<Ls[I]>>
+}
+
+/** What a bound module's calls still need: the call's deadline, the SQL tools' sessions, and the host's `X`. */
+type Bound<X> = R.Deadline | R.SqlToolDb | X
+
+/**
+ * Login L's sessions, provided to a call: its QueryDb and CopyDb (keyed by L's name, the only sessions a principal of
+ * L is served by), needing the host's `X` (a Worker's request).
+ */
+type SessionsOf<L extends string, X> = (
+	self: Effect.Effect<Json, CallError, Query<L>>
+) => Effect.Effect<Json, CallError, Bound<X>>
+
+/** A call bound to its login's sessions: every run of it provided them, and nothing else. */
+const boundCall = <L extends string, X, C extends ToolCall<Query<L>>>(
+	call: C,
+	sessions: SessionsOf<L, X>
+): Omit<C, "authorize"> & ToolCall<Bound<X>> => ({
+	...call,
+	authorize: (payload) => {
+		const authorized = call.authorize(payload)
+		return authorized.tag === "InputRefused"
+			? authorized
+			: {
+					tag: "Encoded",
+					value: {
+						input: (json) => {
+							const prepared = authorized.value.input(json)
+							return prepared.tag === "InputRefused"
+								? prepared
+								: { tag: "Encoded", value: { run: sessions(prepared.value.run) } }
+						}
+					}
+				}
+	}
+})
+
+/**
+ * A module bound to its own login's sessions (metis's G1): every call of it, an HTTP endpoint's, a tool's or an SQL
+ * tool's audit, runs with login L's sessions provided at the call and no other login's, so a mount over several logins
+ * cannot run a call on another login's session: the bound calls need no QueryDb at all.
+ */
+const bound = <L extends string, X>(
+	module: Endpoints<L, Query<L>>,
+	sessions: SessionsOf<L, X>
+): Endpoints<L, Bound<X>> => ({
+	login: module.login,
+	http: Arr.map(module.http, (endpoint) => boundCall(endpoint, sessions)),
+	mcp: Arr.map(module.mcp, (mcp) => ({
+		...mcp,
+		tools: Arr.map(mcp.tools, (tool) => ({ ...tool, call: boundCall(tool.call, sessions) })),
+		sqlTools: Arr.map(mcp.sqlTools, (tool) => ({ ...tool, audit: boundCall(tool.audit, sessions) }))
+	}))
+})
+
+/** A Worker's request, which its login's Hyperdrive session is made of (R.CloudflareDb). */
+class WorkerRequest extends Context.Service<
+	WorkerRequest,
+	R.CloudflareRequest & { readonly deploymentId: string }
+>()("@bjornpagen/grizzle-edge/mount/WorkerRequest") {}
+
+/**
+ * A Worker over one login's module: its Hyperdrive binding reaches that login alone (and serves no SQL tool's psql
+ * login), so a Worker mounts one module; more throws, as an SQL tool does.
+ */
 const workers = <Env, L extends string>(
 	module: Endpoints<L, Query<L>>,
-	handler: Handler<Query<L> | Signature.Signature | HttpClient.HttpClient>,
+	more: number,
 	clerk: ClerkConfig<Env>,
+	resources: McpResources,
+	mcpSettings: { readonly [name: string]: string },
 	host: WorkersHost<Env>
 ): Worker<Env> => {
+	if (more > 0) {
+		throw new Error("grizzle-edge: a Worker mounts one login's module (its Hyperdrive binding's)")
+	}
 	if (Arr.some(module.mcp, (mcp) => mcp.sqlTools.length > 0)) {
 		throw new Error(
 			"grizzle-edge: a Worker serves no SQL tool (Hyperdrive reaches the module's one login)"
@@ -180,18 +273,37 @@ const workers = <Env, L extends string>(
 	}
 	const sla = Duration.millis(module.login.slaMillis)
 	const isolates = new Map<string, R.CloudflareIsolate<L>>()
+	const isolateOf = (deployment: string) =>
+		isolates.getOrInsertComputed(deployment, () => R.CloudflareDb.isolate(module.login, deployment))
+	const handler = handlerOf<Bound<WorkerRequest> | Signature.Signature | HttpClient.HttpClient>(
+		[
+			bound(module, (self) =>
+				Effect.gen(function* () {
+					const request = yield* WorkerRequest
+					return yield* self.pipe(
+						Effect.provideService(
+							R.QueryDb.of(module.login.name),
+							R.CloudflareDb.session(isolateOf(request.deploymentId), request)
+						)
+					)
+				})
+			)
+		],
+		mcpSettings,
+		resources
+	)
 	return {
 		fetch: (request, env, context) => {
 			const deployment = host.deployment(env)
-			const isolate = isolates.getOrInsertComputed(deployment, () =>
-				R.CloudflareDb.isolate(module.login, deployment)
-			)
-			const services = Layer.merge(
+			const workerRequest = {
+				connectionString: host.hyperdrive(env).connectionString,
+				waitUntil: (promise: Promise<unknown>) => context.waitUntil(promise),
+				deploymentId: deployment
+			}
+			const services = Layer.mergeAll(
 				clerkServices,
-				R.CloudflareDb.layer(isolate, {
-					connectionString: host.hyperdrive(env).connectionString,
-					waitUntil: (promise) => context.waitUntil(promise)
-				}).pipe(Layer.merge(R.noSqlTools))
+				R.noSqlTools,
+				Layer.succeed(WorkerRequest, workerRequest)
 			)
 			if (new URL(request.url).pathname === probePath) {
 				if (!deployAdmitted(request, host.deployToken(env))) {
@@ -199,7 +311,7 @@ const workers = <Env, L extends string>(
 				}
 				const probed = answerProbe(request, module.login.name).pipe(
 					R.Deadline.within(sla),
-					providing(services)
+					providing(R.CloudflareDb.layer(isolateOf(deployment), workerRequest))
 				)
 				return Effect.runPromise(
 					probed.pipe(
@@ -211,31 +323,92 @@ const workers = <Env, L extends string>(
 			return handler(request, {
 				sessions: clerkSessions(clerkSources(clerk, env)),
 				authorizedParties: clerk.authorizedParties,
-				provide: (self) => providing(services)(self.pipe(R.Deadline.within(sla)))
+				provide: runnerOf(providing(services))
 			})
 		}
 	}
 }
 
-/** A Node process's mount over its sessions' layers (built once, kept), every call within the login's SLA. */
-const mountedOver = <Env, L extends string>(
-	module: Endpoints<L, Query<L>>,
-	handler: Handler<Query<L> | Signature.Signature | HttpClient.HttpClient>,
+/**
+ * A long-lived host's modules, each bound to its own login's sessions (R.NodeDb, built once per login and kept, keyed by
+ * the login's name), and their disposal. The one way a long-lived host's modules meet their sessions.
+ */
+export const boundModules = <Ls extends readonly [string, ...Array<string>]>(
+	modules: Modules<Ls>,
+	host: {
+		readonly reach: R.Reach
+		readonly credential: R.Credential
+		readonly deploymentId: string
+	},
+	kind: R.Host
+): {
+	readonly modules: Arr.NonEmptyReadonlyArray<Endpoints<string, Bound<never>>>
+	readonly dispose: () => Promise<void>
+} => {
+	const each = <L extends string>(module: Endpoints<L, Query<L>>) => {
+		const runtime = ManagedRuntime.make(
+			R.NodeDb.layer({
+				login: module.login,
+				reach: host.reach,
+				credential: host.credential,
+				host: kind,
+				deploymentId: host.deploymentId
+			})
+		)
+		return {
+			module: bound(module, (self) =>
+				Effect.flatMap(runtime.contextEffect, (context) => Effect.provideContext(self, context))
+			),
+			dispose: () => runtime.dispose()
+		}
+	}
+	const [head, ...tail] = modules
+	const first = each(head)
+	const rest: Array<ReturnType<typeof each>> = []
+	for (const module of tail) {
+		rest.push(each(module))
+	}
+	return {
+		modules: [first.module, ...Arr.map(rest, (r) => r.module)],
+		dispose: () => Promise.all(Arr.map([first, ...rest], (r) => r.dispose())).then(() => undefined)
+	}
+}
+
+/** A long-lived host's mount: its bound modules' handler, its SQL tools and Clerk's services kept, every call within its login's SLA. */
+const longLived = <Env, Ls extends readonly [string, ...Array<string>]>(
+	modules: Modules<Ls>,
 	clerk: ClerkConfig<Env>,
-	env: Env,
-	layers: Layer.Layer<R.QueryDb<L> | R.CopyDb<L> | R.SqlToolDb>
+	resources: McpResources,
+	mcpSettings: { readonly [name: string]: string },
+	host: {
+		readonly env: Env
+		readonly reach: R.Reach
+		readonly credential: R.Credential
+		readonly deploymentId: string
+		readonly sqlTools: ReadonlyArray<SqlToolReach>
+	},
+	kind: R.Host
 ): Mounted => {
-	const sla = Duration.millis(module.login.slaMillis)
-	const services = kept(layers.pipe(Layer.merge(clerkServices)))
-	const sessions = clerkSessions(clerkSources(clerk, env))
+	const sessions = boundModules(modules, host, kind)
+	const handler = handlerOf<Bound<never> | Signature.Signature | HttpClient.HttpClient>(
+		sessions.modules,
+		mcpSettings,
+		resources
+	)
+	const services = kept(
+		R.NodeDb.sqlTools(
+			sqlToolsServed(sessions.modules, host.sqlTools, kind, host.deploymentId)
+		).pipe(Layer.merge(clerkServices))
+	)
+	const verified = clerkSessions(clerkSources(clerk, host.env))
 	return {
 		fetch: (request) =>
 			handler(request, {
-				sessions,
+				sessions: verified,
 				authorizedParties: clerk.authorizedParties,
-				provide: (self) => services.provide(self.pipe(R.Deadline.within(sla)))
+				provide: runnerOf(services.provide)
 			}),
-		dispose: services.dispose
+		dispose: () => Promise.all([services.dispose(), sessions.dispose()]).then(() => undefined)
 	}
 }
 
@@ -254,16 +427,16 @@ interface MountedBy<Env> {
 }
 
 /**
- * The SQL tools' logins a long-lived host serves, each SQL tool of the module among them; a module whose SQL tool's login
- * the host does not reach throws, so a host that would answer it with no session never starts.
+ * The SQL tools' logins a long-lived host serves, each SQL tool of the modules among them; a module whose SQL tool's
+ * login the host does not reach throws, so a host that would answer it with no session never starts.
  */
-const sqlToolsServed = <L extends string>(
-	module: Endpoints<L, Query<L>>,
+const sqlToolsServed = <S>(
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S>>,
 	logins: ReadonlyArray<SqlToolReach>,
 	host: R.Host,
 	deploymentId: string
 ): ReadonlyArray<R.SqlToolOptions> => {
-	for (const mcp of module.mcp) {
+	for (const mcp of Arr.flatMap(modules, (module) => module.mcp)) {
 		for (const tool of mcp.sqlTools) {
 			if (!Arr.some(logins, (l) => l.login.name === tool.login)) {
 				throw new Error(
@@ -275,85 +448,55 @@ const sqlToolsServed = <L extends string>(
 	return Arr.map(logins, (l) => ({ ...l, host, deploymentId }))
 }
 
-/** Each host's mount, by its kind. */
-const mounters = <Env, L extends string>(
-	module: Endpoints<L, Query<L>>,
-	handler: Handler<Query<L> | Signature.Signature | HttpClient.HttpClient>,
-	clerk: ClerkConfig<Env>
-): { readonly [K in keyof Hosts<Env>]: (host: Hosts<Env>[K]) => MountedBy<Env>[K] } => ({
-	workers: (host) => workers(module, handler, clerk, host),
-	node: (host) => {
-		const longLived: R.Host = { tag: "LongLived" }
-		const mounted = mountedOver(
-			module,
-			handler,
-			clerk,
-			host.env,
-			R.NodeDb.layer({
-				login: module.login,
-				reach: host.reach,
-				credential: host.credential,
-				host: longLived,
-				deploymentId: host.deploymentId
-			}).pipe(
-				Layer.merge(
-					R.NodeDb.sqlTools(sqlToolsServed(module, host.sqlTools, longLived, host.deploymentId))
-				)
-			)
-		)
-		return { ...mounted, listen: (port) => listen(mounted.fetch, port) }
-	},
-	vercel: (host) => {
-		const freezable: R.Host = { tag: "Freezable", waitUntil: host.waitUntil }
-		return mountedOver(
-			module,
-			handler,
-			clerk,
-			host.env,
-			R.NodeDb.layer({
-				login: module.login,
-				reach: host.reach,
-				credential: host.credential,
-				host: freezable,
-				deploymentId: host.deploymentId
-			}).pipe(
-				Layer.merge(
-					R.NodeDb.sqlTools(sqlToolsServed(module, host.sqlTools, freezable, host.deploymentId))
-				)
-			)
-		)
-	}
-})
-
 /**
- * Mounts an endpoints module on its host (Host), every HTTP endpoint's caller a verified Clerk session token, every MCP
- * endpoint an OAuth 2.1 protected resource whose caller is a Clerk OAuth grant issued for it (sessions.ts), every call
- * run by grizzle's runtime within the login's SLA (R.Deadline), the module's tables built once (host.ts handlerOf).
+ * Mounts endpoints modules, one per login (a generated module's `<login>Endpoints` exports), on their host (Host), every
+ * HTTP endpoint's caller a verified Clerk session token, every MCP endpoint an OAuth 2.1 protected resource whose caller
+ * is a Clerk OAuth grant issued for it (sessions.ts), every call run by grizzle's runtime on its own login's session
+ * (each module bound to its login's sessions alone) within that login's SLA (R.Deadline), the modules' tables built once
+ * (host.ts handlerOf). The MCP endpoints of one name, of every module, are served as one MCP endpoint at one protected
+ * resource (metis's one staff door): each tool runs as its own principal on its own login's session, and a caller is
+ * answered only what its claims admit (mcp.ts).
  * `mcpResources` declares, by MCP endpoint name, each one's protected resource: its URI whole, the one Clerk issues
  * grants for (RFC 8707), at whose path the endpoint is reached and beside which its metadata is answered
  * (`/.well-known/oauth-protected-resource` and the path, RFC 9728 §3.1), and the scopes every grant must hold; the
  * Clerk instance is their authorization server. Every MCP endpoint declares one, and a declaration naming none throws.
  */
-export const mount = <Env, L extends string, K extends keyof Hosts<Env>>(
-	module: Endpoints<L, Query<L>>,
-	options: {
-		readonly clerk: ClerkConfig<Env>
-		readonly mcpResources: { readonly [mcp: string]: ResourceDeclaration }
-		readonly mcpSettings: { readonly [name: string]: string }
-		readonly kind: K
-		readonly host: Hosts<Env>[K]
-	}
-): MountedBy<Env>[K] => {
+export const mount = <
+	Env,
+	const Ls extends readonly [string, ...Array<string>],
+	K extends keyof Hosts<Env>
+>(options: {
+	readonly modules: Modules<Ls>
+	readonly clerk: ClerkConfig<Env>
+	readonly mcpResources: { readonly [mcp: string]: ResourceDeclaration }
+	readonly mcpSettings: { readonly [name: string]: string }
+	readonly kind: K
+	readonly host: Hosts<Env>[K]
+}): MountedBy<Env>[K] => {
 	Result.getOrThrowWith(
 		backendConfig(options.clerk.apiUrl, options.clerk.organizations),
 		(fault) => new Error(`grizzle-edge: the Clerk configuration: ${fault}`)
 	)
-	return mounters(
-		module,
-		handlerOf<Query<L> | Signature.Signature | HttpClient.HttpClient>(module, options.mcpSettings, {
-			authorizationServer: options.clerk.issuer,
-			endpoints: options.mcpResources
-		}),
-		options.clerk
-	)[options.kind](options.host)
+	const resources: McpResources = {
+		authorizationServer: options.clerk.issuer,
+		endpoints: options.mcpResources
+	}
+	const { clerk, mcpSettings } = options
+	const [first, ...rest] = options.modules
+	const mounters: { readonly [H in keyof Hosts<Env>]: (host: Hosts<Env>[H]) => MountedBy<Env>[H] } =
+		{
+			workers: (host) => workers(first, rest.length, clerk, resources, mcpSettings, host),
+			node: (host) => {
+				const mounted = longLived(options.modules, clerk, resources, mcpSettings, host, {
+					tag: "LongLived"
+				})
+				return { ...mounted, listen: (port) => listen(mounted.fetch, port) }
+			},
+			vercel: (host) =>
+				longLived(options.modules, clerk, resources, mcpSettings, host, {
+					tag: "Freezable",
+					waitUntil: host.waitUntil
+				})
+		}
+	return mounters[options.kind](options.host)
 }

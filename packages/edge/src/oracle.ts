@@ -42,30 +42,34 @@ const oracleSessions: Sessions<never> = {
  * §6.4), which no name ever resolves to, so the metadata and challenges it answers name resources no authorization
  * server issues a grant for; its callers are its header's.
  */
-const oracleResources = <S>(module: Endpoints<string, S>): McpResources => ({
+const oracleResources = <S>(modules: ReadonlyArray<Endpoints<string, S>>): McpResources => ({
 	authorizationServer: "https://clerk.oracle.invalid",
 	endpoints: Rec.fromEntries(
-		Arr.map(module.mcp, (mcp) => [
-			mcp.name,
-			{ uri: `https://oracle.invalid/mcp/${mcp.name}`, scopes: ["oracle"] as const }
-		])
+		Arr.map(
+			Arr.flatMap(modules, (module) => module.mcp),
+			(mcp) => [
+				mcp.name,
+				{ uri: `https://oracle.invalid/mcp/${mcp.name}`, scopes: ["oracle"] as const }
+			]
+		)
 	)
 })
 
 /**
- * Serves an endpoints module on 127.0.0.1 at `port` (0: a free one) for the oracle, its calls mounted with `services`
- * (the runtime's NodeDb over the oracle's cluster) and its SQL tools on `sqlTools` (each psql login's session, by its
+ * Serves endpoints modules, one per login, on 127.0.0.1 at `port` (0: a free one) for the oracle, as `mount` serves
+ * them (the MCP endpoints of one name, of every login, as one), its calls mounted with `services` (the runtime's NodeDb
+ * of each login over the oracle's cluster), each within its login's SLA, and its SQL tools on `sqlTools` (each psql login's session, by its
  * name: none where the module serves no SQL tool), until the scope closes: the HTTP origin and the MCP endpoints' base
  * (`<origin>/mcp`), which `grizzle serve` prints as `listening <http> <mcp>`.
  */
 export const serveOracle = <S>(
-	module: Endpoints<string, S>,
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S>>,
 	services: Kept<S>,
 	sqlTools: ReadonlyArray<R.SqlToolSession>,
 	mcpSettings: { readonly [name: string]: string },
 	port: number
 ): Effect.Effect<{ readonly http: string; readonly mcp: string }, never, Scope.Scope> => {
-	const handler = handlerOf(module, mcpSettings, oracleResources(module))
+	const handler = handlerOf(modules, mcpSettings, oracleResources(modules))
 	const tools = { sessions: new Map(Arr.map(sqlTools, (s) => [s.login.name, s] as const)) }
 	return Effect.map(
 		listen(
@@ -73,11 +77,11 @@ export const serveOracle = <S>(
 				handler(request, {
 					sessions: oracleSessions,
 					authorizedParties: [],
-					provide: (self) =>
+					provide: (self, slaMillis) =>
 						services.provide(
 							self.pipe(
 								Effect.provideService(R.SqlToolDb, tools),
-								R.Deadline.within(Duration.millis(module.login.slaMillis))
+								R.Deadline.within(Duration.millis(slaMillis))
 							)
 						)
 				}),

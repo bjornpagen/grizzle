@@ -247,23 +247,23 @@ export const CloudflareDb = Object.freeze({
 		deploymentId,
 		state: freshState()
 	}),
+	/** One request's session of the isolate's login (QueryDb's service). */
+	session: <L extends string>(isolate: CloudflareIsolate<L>, request: CloudflareRequest): Session => ({
+		login: isolate.login,
+		transport: {
+			mode: { tag: "Hyperdrive" },
+			acquire: leaseOf(clientsOf({ connectionString: request.connectionString, pipeline: true })),
+			background: backgroundOf({ tag: "Freezable", waitUntil: request.waitUntil }),
+			deploymentId: isolate.deploymentId
+		},
+		state: isolate.state
+	}),
 	/** One request's layer. */
 	layer: <L extends string>(
 		isolate: CloudflareIsolate<L>,
 		request: CloudflareRequest
-	): Layer.Layer<QueryDb<L>> => {
-		const session: Session = {
-			login: isolate.login,
-			transport: {
-				mode: { tag: "Hyperdrive" },
-				acquire: leaseOf(clientsOf({ connectionString: request.connectionString, pipeline: true })),
-				background: backgroundOf({ tag: "Freezable", waitUntil: request.waitUntil }),
-				deploymentId: isolate.deploymentId
-			},
-			state: isolate.state
-		}
-		return Layer.succeed(QueryDb.of(isolate.login.name), session)
-	}
+	): Layer.Layer<QueryDb<L>> =>
+		Layer.succeed(QueryDb.of(isolate.login.name), CloudflareDb.session(isolate, request))
 })
 
 /**

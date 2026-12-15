@@ -6,7 +6,7 @@ import {
 	jsonNumber,
 	jsonObject
 } from "@bjornpagen/grizzle-text/json"
-import { Array as Arr, Effect, Record as Rec, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Order, Record as Rec, Result, String as Str } from "effect"
 import { appCallable, namedSettings, type MountedResource, mountedResource } from "#edge/apps.ts"
 import { notRoleClaims } from "#edge/authorize.ts"
 import { confirmFieldsFault } from "#edge/confirm.ts"
@@ -15,41 +15,72 @@ import type {
 	EndpointCall,
 	Endpoints,
 	HttpEndpoint,
-	PreparedCall,
 	McpEndpoint,
 	McpSqlTool,
 	McpTool,
-	PathSegment
+	PathSegment,
+	PreparedCall,
+	ToolCall
 } from "#edge/generated.ts"
 
-/** An HTTP endpoint as mounted. */
+/** An HTTP endpoint as mounted: the endpoint, and its login's SLA, which bounds each of its calls. */
 export interface Route<S> {
 	readonly endpoint: HttpEndpoint<S>
+	readonly slaMillis: number
 }
 
 /**
- * An MCP endpoint as mounted: the endpoint, its admission (the endpoint of its first tool: every tool of one MCP
- * endpoint runs as its one role, so that endpoint's claims decoder is the endpoint's), its tools by name, each with the
- * endpoint it calls, and its resources by URI.
+ * One principal's part of a mounted MCP endpoint: one MCP endpoint value of a login's module, its login and the one role
+ * every call of it runs as, its login's SLA, what its apps may call, and its admission (the call of its first tool,
+ * whose `authorize` decodes the role's claims, as every call of the part's does).
+ */
+export interface DoorPart<S> {
+	readonly login: string
+	readonly role: string
+	readonly slaMillis: number
+	readonly admission: ToolCall<S>
+}
+
+/** A tool of a mounted MCP endpoint, with the part (principal) whose role its call runs as. */
+export interface DoorTool<S> {
+	readonly part: DoorPart<S>
+	readonly tool: McpTool<S>
+}
+
+/** A read-only SQL tool of a mounted MCP endpoint, with the part whose role its audit runs as. */
+export interface DoorSqlTool<S> {
+	readonly part: DoorPart<S>
+	readonly tool: McpSqlTool<S>
+}
+
+/** A resource of a mounted MCP endpoint, with the part that serves it. */
+export interface DoorResource<S> {
+	readonly part: DoorPart<S>
+	readonly resource: MountedResource
+}
+
+/**
+ * An MCP endpoint as mounted: the MCP endpoints of one name of every mounted login's module, served as one (metis's one
+ * staff door over several logins). Each is one principal's part; its tools, SQL tools and resources by name or URI,
+ * each with its part, so a tool's call runs as its own part's role on its own login's session and nothing else; the
+ * description every part states; the most bytes one request may hold, its parts' largest bound.
  */
 export interface McpRoute<S> {
-	readonly login: string
-	readonly mcp: McpEndpoint
-	readonly admission: Route<S>
-	readonly tools: ReadonlyMap<string, { readonly tool: McpTool; readonly route: Route<S> }>
-	/** Its read-only SQL tools by name, each with the endpoint of its audit, which writes as the endpoint's role. */
-	readonly sqlTools: ReadonlyMap<string, { readonly tool: McpSqlTool; readonly audit: Route<S> }>
-	readonly resources: ReadonlyMap<string, MountedResource>
+	readonly name: string
+	readonly description: string
+	readonly maxRequestBytes: number
+	readonly parts: Arr.NonEmptyReadonlyArray<DoorPart<S>>
+	readonly tools: ReadonlyMap<string, DoorTool<S>>
+	readonly sqlTools: ReadonlyMap<string, DoorSqlTool<S>>
+	readonly resources: ReadonlyMap<string, DoorResource<S>>
 }
 
 /**
- * An endpoints module as mounted: its login, its endpoints (each reached by its method and its path's segments), its
- * POST endpoints by their path (what an MCP tool names) and its MCP endpoints by name (each reached at the protected resource its mount declares, host.ts).
+ * Mounted endpoints modules: their HTTP endpoints (each reached by its method and its path's segments) and their MCP
+ * endpoints by name (each reached at the protected resource its mount declares, host.ts).
  */
 export interface Tables<S> {
-	readonly login: Endpoints<string, S>["login"]
 	readonly endpoints: ReadonlyArray<Route<S>>
-	readonly posted: ReadonlyMap<string, Route<S>>
 	readonly mcpEndpoints: ReadonlyMap<string, McpRoute<S>>
 }
 
@@ -160,176 +191,251 @@ export const inputJson = <S>(
 		})
 	)
 
+/** One MCP endpoint value of a login's module: the part it is of its name's mounted MCP endpoint. */
+interface McpValue<S> {
+	readonly login: R.Login<string, unknown>
+	readonly mcp: McpEndpoint<S>
+}
+
+/** Whether a call's role may run its program. */
+const mayRun = <S>(call: ToolCall<S>): boolean => Arr.contains(call.program.roles, call.role)
+
+/** A call whose program its role may not run, as a fault. */
+const roleFault = <S>(call: ToolCall<S>): string =>
+	`it calls ${call.program.name}, which role ${call.role} may not run`
+
 /**
- * An endpoints module's tables, or the first fact that makes it no module the engine emits, which `mount` throws when
- * the Worker's module is evaluated, so a Worker over a broken module never deploys: an endpoint whose program its
- * role may not run, two endpoints at one path, two MCP endpoints of one name, a tool naming no endpoint,
- * two tools of one name, an MCP endpoint of no tool or of tools of two roles, a tool its MCP endpoint's apps may call (a plain tool, or one whose view's visibility holds `app`)
- * whose program writes, where the MCP endpoint lets its apps only read, a view outside `ui://`, two views of one URI, or a tool rendering a view its MCP endpoint lacks.
+ * One MCP endpoint value as a part of its mounted MCP endpoint, its tools, SQL tools and resources each with it, or the
+ * first fact that makes it no engine's: a resource of a name it holds twice or that cannot be mounted (apps.ts
+ * mountedResource), a tool whose program its role may not run, a tool its apps may call (a plain tool, or one whose
+ * view's visibility holds `app`) whose program writes where its apps only read, a confirmation of bad fields or of a
+ * read, a tool rendering a view it lacks, no tool, tools of two roles, an SQL tool audited by no write of its role.
  */
-export const tablesOf = <S>(
-	module: Endpoints<string, S>,
+const partOf = <S>(
+	value: McpValue<S>,
 	settings: { readonly [name: string]: string }
-): Result.Result<Tables<S>, string> => {
-	const endpoints: Array<Route<S>> = []
-	const posted = new Map<string, Route<S>>()
-	for (const endpoint of module.http) {
-		if (!Arr.contains(endpoint.program.roles, endpoint.role)) {
+): Result.Result<
+	{
+		readonly part: DoorPart<S>
+		readonly tools: ReadonlyArray<McpTool<S>>
+		readonly resources: ReadonlyArray<MountedResource>
+	},
+	string
+> => {
+	const { login, mcp } = value
+	const where = `MCP endpoint ${mcp.name} of login ${login.name}`
+	const resources = new Map<string, MountedResource>()
+	const names = new Set<string>()
+	for (const resource of mcp.resources) {
+		if (names.has(resource.name)) {
+			return Result.fail(`${where} holds two resources named ${resource.name}`)
+		}
+		names.add(resource.name)
+		const mounted = mountedResource(login.name, resource, settings)
+		if (Result.isFailure(mounted)) {
+			return Result.fail(`${where}: ${mounted.failure}`)
+		}
+		resources.set(mounted.success.uri, mounted.success)
+	}
+	const [first, ...rest] = mcp.tools
+	if (first === undefined) {
+		return Result.fail(`${where} holds no tool`)
+	}
+	for (const tool of mcp.tools) {
+		if (!mayRun(tool.call)) {
+			return Result.fail(`${where}'s tool ${tool.name}: ${roleFault(tool.call)}`)
+		}
+		if (mcp.appAccess === "reads" && tool.call.program.tag === "Write" && appCallable(tool.ui)) {
+			return Result.fail(`${where} lets its apps only read, and its tool ${tool.name} writes`)
+		}
+		const fieldsFault =
+			tool.confirm.kind === "elicit" ? confirmFieldsFault(tool.confirm.fields) : undefined
+		if (fieldsFault !== undefined) {
+			return Result.fail(`${where}'s tool ${tool.name}: ${fieldsFault}`)
+		}
+		if (tool.confirm.kind === "elicit" && tool.call.program.tag !== "Write") {
+			return Result.fail(`${where}'s tool ${tool.name} asks a confirmation of a read`)
+		}
+		if (
+			tool.ui.kind === "app" &&
+			resources.get(`ui://${login.name}/${tool.ui.resource}`)?.kind !== "app"
+		) {
 			return Result.fail(
-				`endpoint ${endpoint.path} calls ${endpoint.program.name}, which role ${endpoint.role} may not run`
+				`${where}'s tool ${tool.name} renders ${tool.ui.resource}, which is none of its apps`
 			)
 		}
-		const route: Route<S> = { endpoint }
-		const clash = Arr.findFirst(
-			endpoints,
-			(other) => other.endpoint.method === endpoint.method && overlap(other, route)
+	}
+	const other = Arr.findFirst(rest, (tool) => tool.call.role !== first.call.role)
+	if (other._tag === "Some") {
+		return Result.fail(
+			`${where} serves role ${first.call.role} and role ${other.value.call.role}: an MCP endpoint is one principal's`
 		)
-		if (clash._tag === "Some") {
+	}
+	for (const tool of mcp.sqlTools) {
+		if (tool.audit.program.tag !== "Write" || tool.audit.role !== first.call.role) {
 			return Result.fail(
-				`endpoints ${clash.value.endpoint.method} ${clash.value.endpoint.path} and ${endpoint.method} ${endpoint.path} answer one path`
+				`${where}'s SQL tool ${tool.name} is audited by ${tool.audit.program.name}, which is no write of role ${first.call.role}`
 			)
 		}
-		endpoints.push(route)
-		if (endpoint.method === "POST") {
-			posted.set(endpoint.path, route)
+		if (!mayRun(tool.audit)) {
+			return Result.fail(`${where}'s SQL tool ${tool.name}'s audit: ${roleFault(tool.audit)}`)
 		}
 	}
-	const mcpEndpoints = new Map<string, McpRoute<S>>()
-	for (const mcp of module.mcp) {
-		if (mcpEndpoints.has(mcp.name)) {
-			return Result.fail(`two MCP endpoints are named ${mcp.name}`)
-		}
-		const resources = new Map<string, MountedResource>()
-		const names = new Set<string>()
-		for (const resource of mcp.resources) {
-			if (names.has(resource.name)) {
-				return Result.fail(`MCP endpoint ${mcp.name} holds two resources named ${resource.name}`)
-			}
-			names.add(resource.name)
-			const mounted = mountedResource(module.login.name, resource, settings)
-			if (Result.isFailure(mounted)) {
-				return Result.fail(`MCP endpoint ${mcp.name}: ${mounted.failure}`)
-			}
-			resources.set(mounted.success.uri, mounted.success)
-		}
-		const tools = new Map<string, { readonly tool: McpTool; readonly route: Route<S> }>()
-		for (const tool of mcp.tools) {
-			const endpoint = posted.get(tool.endpoint)
-			if (endpoint === undefined) {
-				return Result.fail(
-					`MCP endpoint ${mcp.name}'s tool ${tool.name} calls ${tool.endpoint}, which is no endpoint`
-				)
-			}
-			if (tools.has(tool.name)) {
-				return Result.fail(`MCP endpoint ${mcp.name} holds two tools named ${tool.name}`)
-			}
-			if (
-				mcp.appAccess === "reads" &&
-				endpoint.endpoint.program.tag === "Write" &&
-				appCallable(tool.ui)
-			) {
-				return Result.fail(
-					`MCP endpoint ${mcp.name} lets its apps only read, and its tool ${tool.name} writes`
-				)
-			}
-			const fieldsFault =
-				tool.confirm.kind === "elicit" ? confirmFieldsFault(tool.confirm.fields) : undefined
-			if (fieldsFault !== undefined) {
-				return Result.fail(`MCP endpoint ${mcp.name}'s tool ${tool.name}: ${fieldsFault}`)
-			}
-			if (tool.confirm.kind === "elicit" && endpoint.endpoint.program.tag !== "Write") {
-				return Result.fail(
-					`MCP endpoint ${mcp.name}'s tool ${tool.name} asks a confirmation of a read`
-				)
-			}
-			if (
-				tool.ui.kind === "app" &&
-				resources.get(`ui://${module.login.name}/${tool.ui.resource}`)?.kind !== "app"
-			) {
-				return Result.fail(
-					`MCP endpoint ${mcp.name}'s tool ${tool.name} renders ${tool.ui.resource}, which is none of its apps`
-				)
-			}
-			tools.set(tool.name, { tool, route: endpoint })
-		}
-		const [first, ...rest] = Arr.fromIterable(tools.values())
-		if (first === undefined) {
-			return Result.fail(`MCP endpoint ${mcp.name} holds no tool`)
-		}
-		const other = Arr.findFirst(
-			rest,
-			({ route }) => route.endpoint.role !== first.route.endpoint.role
-		)
-		if (other._tag === "Some") {
-			return Result.fail(
-				`MCP endpoint ${mcp.name} serves role ${first.route.endpoint.role} and role ${other.value.route.endpoint.role}: an MCP endpoint is one principal's`
-			)
-		}
-		const sqlTools = new Map<string, { readonly tool: McpSqlTool; readonly audit: Route<S> }>()
-		for (const tool of mcp.sqlTools) {
-			const audit = posted.get(tool.audit)
-			if (audit === undefined) {
-				return Result.fail(
-					`MCP endpoint ${mcp.name}'s SQL tool ${tool.name} is audited by ${tool.audit}, which is no endpoint`
-				)
-			}
-			if (tools.has(tool.name) || sqlTools.has(tool.name)) {
-				return Result.fail(`MCP endpoint ${mcp.name} holds two tools named ${tool.name}`)
-			}
-			if (
-				audit.endpoint.program.tag !== "Write" ||
-				audit.endpoint.role !== first.route.endpoint.role
-			) {
-				return Result.fail(
-					`MCP endpoint ${mcp.name}'s SQL tool ${tool.name} is audited by ${tool.audit}, which is no write of role ${first.route.endpoint.role}`
-				)
-			}
-			sqlTools.set(tool.name, { tool, audit })
-		}
-		mcpEndpoints.set(mcp.name, {
-			login: module.login.name,
-			mcp,
-			admission: first.route,
-			tools,
-			sqlTools,
-			resources
-		})
-	}
-	const named = namedSettings(Arr.flatMap(module.mcp, (mcp) => mcp.resources))
-	const unnamed = Arr.filter(Rec.keys(settings), (name) => !named.has(name))
-	if (unnamed.length > 0) {
-		return Result.fail(`the mount binds settings no app names: ${Arr.join(unnamed, ", ")}`)
-	}
-	return Result.succeed({ login: module.login, endpoints, posted, mcpEndpoints })
+	return Result.succeed({
+		part: {
+			login: login.name,
+			role: first.call.role,
+			slaMillis: login.slaMillis,
+			admission: first.call
+		},
+		tools: mcp.tools,
+		resources: Arr.fromIterable(resources.values())
+	})
 }
 
 /**
- * A verified session's payload authorized as an endpoint's role: its claims decoded, or `forbidden` naming the role and
- * the claim that failed. The one admission of a call and of an MCP endpoint (mcp.ts answerMcp), read before any body.
+ * The MCP endpoints of one name, one per principal, mounted as one, or the first fault: a part that is no engine's
+ * (partOf), two parts of one login and role, parts stating two descriptions, two tools (or SQL tools) of one name
+ * (each name is one tool of one principal: a caller's call names one binding), two resources of one URI.
  */
-export const admitted = <S>(
-	target: Route<S>,
+const doorOf = <S>(
+	name: string,
+	values: Arr.NonEmptyReadonlyArray<McpValue<S>>,
+	settings: { readonly [name: string]: string }
+): Result.Result<McpRoute<S>, string> =>
+	Result.gen(function* () {
+		const parts: Array<DoorPart<S>> = []
+		const tools = new Map<string, DoorTool<S>>()
+		const sqlTools = new Map<string, DoorSqlTool<S>>()
+		const resources = new Map<string, DoorResource<S>>()
+		const description = Arr.headNonEmpty(values).mcp.description
+		for (const value of values) {
+			const mounted = yield* partOf(value, settings)
+			const { part } = mounted
+			if (Arr.some(parts, (p) => p.login === part.login && p.role === part.role)) {
+				return yield* Result.fail(
+					`MCP endpoint ${name} holds two parts of login ${part.login}'s role ${part.role}`
+				)
+			}
+			if (value.mcp.description !== description) {
+				return yield* Result.fail(`MCP endpoint ${name}'s parts state two descriptions`)
+			}
+			parts.push(part)
+			for (const tool of mounted.tools) {
+				if (tools.has(tool.name)) {
+					return yield* Result.fail(`MCP endpoint ${name} holds two tools named ${tool.name}`)
+				}
+				tools.set(tool.name, { part, tool })
+			}
+			for (const tool of value.mcp.sqlTools) {
+				if (tools.has(tool.name) || sqlTools.has(tool.name)) {
+					return yield* Result.fail(`MCP endpoint ${name} holds two tools named ${tool.name}`)
+				}
+				sqlTools.set(tool.name, { part, tool })
+			}
+			for (const resource of mounted.resources) {
+				if (resources.has(resource.uri)) {
+					return yield* Result.fail(`MCP endpoint ${name} holds two resources at ${resource.uri}`)
+				}
+				resources.set(resource.uri, { part, resource })
+			}
+		}
+		const [first, ...more] = parts
+		if (first === undefined) {
+			return yield* Result.fail(`MCP endpoint ${name} holds no part`)
+		}
+		return {
+			name,
+			description,
+			maxRequestBytes: Arr.max(
+				Arr.map(values, (v) => v.mcp.maxRequestBytes),
+				Order.Number
+			),
+			parts: [first, ...more],
+			tools,
+			sqlTools,
+			resources
+		}
+	})
+
+/**
+ * Endpoints modules' tables, or the first fact that makes them no modules the engine emits, which `mount` throws when
+ * it is evaluated, so a host over a broken module never deploys: two modules of one login, an endpoint whose program
+ * its role may not run, two endpoints at one path, an MCP endpoint that is no engine's (doorOf), or a setting no app
+ * names. The MCP endpoints of one name, of every module, are one mounted MCP endpoint.
+ */
+export const tablesOf = <S>(
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S>>,
+	settings: { readonly [name: string]: string }
+): Result.Result<Tables<S>, string> =>
+	Result.gen(function* () {
+		const logins = new Set<string>()
+		const endpoints: Array<Route<S>> = []
+		for (const module of modules) {
+			if (logins.has(module.login.name)) {
+				return yield* Result.fail(`two modules are login ${module.login.name}'s`)
+			}
+			logins.add(module.login.name)
+			for (const endpoint of module.http) {
+				if (!mayRun(endpoint)) {
+					return yield* Result.fail(`endpoint ${endpoint.path}: ${roleFault(endpoint)}`)
+				}
+				const route: Route<S> = { endpoint, slaMillis: module.login.slaMillis }
+				const clash = Arr.findFirst(
+					endpoints,
+					(other) => other.endpoint.method === endpoint.method && overlap(other, route)
+				)
+				if (clash._tag === "Some") {
+					return yield* Result.fail(
+						`endpoints ${clash.value.endpoint.method} ${clash.value.endpoint.path} and ${endpoint.method} ${endpoint.path} answer one path`
+					)
+				}
+				endpoints.push(route)
+			}
+		}
+		const values = Arr.flatMap(modules, (module) =>
+			Arr.map(module.mcp, (mcp): McpValue<S> => ({ login: module.login, mcp }))
+		)
+		const mcpEndpoints = new Map<string, McpRoute<S>>()
+		for (const [name, named] of Rec.toEntries(Arr.groupBy(values, (v) => v.mcp.name))) {
+			mcpEndpoints.set(name, yield* doorOf(name, named, settings))
+		}
+		const named = namedSettings(Arr.flatMap(values, (v) => v.mcp.resources))
+		const unnamed = Arr.filter(Rec.keys(settings), (name) => !named.has(name))
+		if (unnamed.length > 0) {
+			return yield* Result.fail(`the mount binds settings no app names: ${Arr.join(unnamed, ", ")}`)
+		}
+		return { endpoints, mcpEndpoints }
+	})
+
+/**
+ * A verified session's payload authorized as a call's role: its claims decoded, or `forbidden` naming the role and
+ * the claim that failed. The one admission of an HTTP call, read before any body (an MCP endpoint's is its parts'
+ * admissions, mcp.ts admittedOf).
+ */
+export const authorized = <S>(
+	target: ToolCall<S>,
 	payload: JsonObject
 ): Effect.Effect<EndpointCall<S>, RequestRefused> => {
-	const call = target.endpoint.authorize(payload)
+	const call = target.authorize(payload)
 	return call.tag === "InputRefused"
-		? Effect.fail(notRoleClaims(target.endpoint.role, call.fault))
+		? Effect.fail(notRoleClaims(target.role, call.fault))
 		: Effect.succeed(call.value)
 }
 
 /**
- * A call of an endpoint prepared for a verified session's payload, its JSON input read by `json`, in this order, each
- * refusal before anything after it runs: the payload authorized as the endpoint's role (its claims decoded, refused as
- * `forbidden`); the body read (`json`); the input decoded (refused as InputRefused with the member's path). Nothing has
- * run: the prepared call's `run` runs the program.
+ * A call prepared for a verified session's payload, its JSON input read by `json`, in this order, each refusal before
+ * anything after it runs: the payload authorized as the call's role (its claims decoded, refused as `forbidden`); the
+ * body read (`json`); the input decoded (refused as InputRefused with the member's path). Nothing has run: the
+ * prepared call's `run` runs the program.
  */
 export const prepareEndpoint = <S>(
-	target: Route<S>,
+	target: ToolCall<S>,
 	payload: JsonObject,
 	json: Effect.Effect<Json, RequestRefused>
 ): Effect.Effect<PreparedCall<S>, RequestRefused | CallError> =>
 	Effect.gen(function* () {
-		const call = yield* admitted(target, payload)
+		const call = yield* authorized(target, payload)
 		const body = yield* json
 		const prepared = call.input(body)
 		return prepared.tag === "InputRefused"
@@ -337,9 +443,9 @@ export const prepareEndpoint = <S>(
 			: prepared.value
 	})
 
-/** One call of an endpoint: prepared (prepareEndpoint), then run. */
+/** One call: prepared (prepareEndpoint), then run. */
 export const callEndpoint = <S>(
-	target: Route<S>,
+	target: ToolCall<S>,
 	payload: JsonObject,
 	json: Effect.Effect<Json, RequestRefused>
 ): Effect.Effect<Json, RequestRefused | CallError, S> =>

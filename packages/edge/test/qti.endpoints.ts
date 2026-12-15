@@ -19,7 +19,7 @@ import {
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Effect, String as Str } from "effect"
 import type { CallError } from "#edge/errors.ts"
-import type { EndpointCall, Endpoints } from "#edge/generated.ts"
+import type { EndpointCall, Endpoints, ToolCall } from "#edge/generated.ts"
 
 /** A placeholder statement, never sent. */
 const statement = (name: string): R.Statement => ({
@@ -66,6 +66,7 @@ export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "web"
 	roles: ["author"],
 	prepared: { statement: statement("s-item-list"), encode: () => encoded([]) },
 	gate: { tag: "Ungated" },
+	patterns: [],
 	cardinality: "Many",
 	children: [],
 	decode: () => []
@@ -87,7 +88,17 @@ export const insertItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "w
 	reads: [],
 	outcome: () => ({ inserted: { id: "", title: "" } }),
 	footprint: { fixed: 3, perRow: [] },
-	refusals: []
+	refusals: [],
+	patterns: []
+}
+
+/**
+ * Item.publish: an insert a person confirms (the confirmed tool's program), so, as the engine's GZ0806 holds, no
+ * declared HTTP route calls it: it is reached only as its MCP tool.
+ */
+export const publishItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "web", "author"> = {
+	...insertItem,
+	name: "Item.publish"
 }
 
 /** The author's claims: a verified credential's `token.sub`, a `user_` id (its claims declaration's source: the token). */
@@ -225,193 +236,202 @@ export const listJson = (rows: ReadonlyArray<Item>): Json =>
 export const insertedJson = (outcome: { readonly inserted: Item }): Json =>
 	jsonObject([["inserted", itemJson(outcome.inserted)]])
 
-export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => ({
-	login: web,
-	http: [
-		{
-			method: "GET",
-			path: "/web/author/items/{id}",
-			role: "author",
-			program: listItems,
-			segments: [
-				{ kind: "literal", text: "web" },
-				{ kind: "literal", text: "author" },
-				{ kind: "literal", text: "items" },
-				{ kind: "member", name: "id", json: "string" }
+export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => {
+	const listCall: ToolCall<S> = {
+		role: "author",
+		program: listItems,
+		authorize: authorized((who) => ({
+			input: () =>
+				encoded({
+					run: Effect.map(runs.list(who), (rows) =>
+						jsonObject([["rows", jsonArray(Arr.map(rows, itemJson))]])
+					)
+				})
+		})),
+		inputSchema: jsonObject([
+			["type", "object"],
+			["properties", jsonObject([])],
+			["additionalProperties", false]
+		]),
+		outputSchema: jsonObject([
+			["type", "object"],
+			[
+				"properties",
+				jsonObject([
+					[
+						"rows",
+						jsonObject([
+							["type", "array"],
+							["items", itemSchema]
+						])
+					]
+				])
 			],
-			authorize: authorized((who) => ({
-				input: (json) => {
-					const id = isObject(json) ? json.members.get("id") : null
-					return typeof id === "string"
-						? encoded({
-								run: Effect.map(runs.list(who), (rows) =>
-									jsonObject([
-										[
-											"rows",
-											jsonArray(
-												Arr.map(
-													Arr.filter(rows, (row) => row.id === id),
-													itemJson
-												)
-											)
-										]
-									])
-								)
-							})
-						: refused(["id"], "a text")
-				}
-			})),
-			inputSchema: jsonObject([
-				["type", "object"],
-				["properties", jsonObject([["id", jsonObject([["type", "string"]])]])],
-				["required", jsonArray(["id"])],
-				["additionalProperties", false]
-			]),
-			outputSchema: jsonObject([["type", "object"]]),
-			maxBodyBytes: 64
-		},
-		{
-			method: "POST",
-			path: "/web/author/Item.list",
-			role: "author",
-			program: listItems,
-			segments: [
-				{ kind: "literal", text: "web" },
-				{ kind: "literal", text: "author" },
-				{ kind: "literal", text: "Item.list" }
-			],
-			authorize: authorized((who) => ({
-				input: () =>
-					encoded({
-						run: Effect.map(runs.list(who), (rows) =>
-							jsonObject([["rows", jsonArray(Arr.map(rows, itemJson))]])
-						)
-					})
-			})),
-			inputSchema: jsonObject([
-				["type", "object"],
-				["properties", jsonObject([])],
-				["additionalProperties", false]
-			]),
-			outputSchema: jsonObject([
-				["type", "object"],
-				[
-					"properties",
-					jsonObject([
-						[
-							"rows",
-							jsonObject([
-								["type", "array"],
-								["items", itemSchema]
-							])
-						]
-					])
+			["required", jsonArray(["rows"])]
+		]),
+		maxBodyBytes: 64
+	}
+	const insertCall: ToolCall<S> = {
+		role: "author",
+		program: insertItem,
+		authorize: authorized((who) => ({
+			input: (json) => {
+				const item = itemOf(json)
+				return item.tag === "InputRefused"
+					? item
+					: encoded({
+							run: Effect.map(runs.insert(item.value, who), (outcome) =>
+								jsonObject([["inserted", itemJson(outcome.inserted)]])
+							)
+						})
+			}
+		})),
+		inputSchema: itemSchema,
+		outputSchema: jsonObject([
+			["type", "object"],
+			["properties", jsonObject([["inserted", itemSchema]])],
+			["required", jsonArray(["inserted"])],
+			["maxProperties", jsonNumber("1")]
+		]),
+		maxBodyBytes: 512
+	}
+	const publishCall: ToolCall<S> = { ...insertCall, program: publishItem }
+	return {
+		login: web,
+		http: [
+			{
+				method: "GET",
+				path: "/web/author/items/{id}",
+				role: "author",
+				program: listItems,
+				segments: [
+					{ kind: "literal", text: "web" },
+					{ kind: "literal", text: "author" },
+					{ kind: "literal", text: "items" },
+					{ kind: "member", name: "id", json: "string" }
 				],
-				["required", jsonArray(["rows"])]
-			]),
-			maxBodyBytes: 64
-		},
-		{
-			method: "POST",
-			path: "/web/author/Item.insert",
-			role: "author",
-			program: insertItem,
-			segments: [
-				{ kind: "literal", text: "web" },
-				{ kind: "literal", text: "author" },
-				{ kind: "literal", text: "Item.insert" }
-			],
-			authorize: authorized((who) => ({
-				input: (json) => {
-					const item = itemOf(json)
-					return item.tag === "InputRefused"
-						? item
-						: encoded({
-								run: Effect.map(runs.insert(item.value, who), (outcome) =>
-									jsonObject([["inserted", itemJson(outcome.inserted)]])
-								)
-							})
-				}
-			})),
-			inputSchema: itemSchema,
-			outputSchema: jsonObject([
-				["type", "object"],
-				["properties", jsonObject([["inserted", itemSchema]])],
-				["required", jsonArray(["inserted"])],
-				["maxProperties", jsonNumber("1")]
-			]),
-			maxBodyBytes: 512
-		}
-	],
-	mcp: [
-		{
-			name: "qti",
-			description: "List and insert QTI items.",
-			appAccess: "readsAndWrites",
-			maxRequestBytes: 4096,
-			tools: [
-				{
-					name: "list_items",
-					title: "The items, in key order.",
-					endpoint: "/web/author/Item.list",
-					ui: { kind: "app", resource: "items", visibility: ["model", "app"] },
-					confirm: { kind: "none" }
-				},
-				{
-					name: "insert_item",
-					title: "Insert an item.",
-					endpoint: "/web/author/Item.insert",
-					ui: { kind: "none" },
-					confirm: { kind: "none" }
-				},
-				{
-					name: "insert_item_confirmed",
-					title: "Insert an item.",
-					endpoint: "/web/author/Item.insert",
-					ui: { kind: "none" },
-					confirm: {
-						kind: "elicit",
-						message: "Insert this item?",
-						fields: [
-							{
-								kind: "boolean",
-								name: "understood",
-								title: "I understand",
-								description: "The item is published."
-							}
-						]
+				authorize: authorized((who) => ({
+					input: (json) => {
+						const id = isObject(json) ? json.members.get("id") : null
+						return typeof id === "string"
+							? encoded({
+									run: Effect.map(runs.list(who), (rows) =>
+										jsonObject([
+											[
+												"rows",
+												jsonArray(
+													Arr.map(
+														Arr.filter(rows, (row) => row.id === id),
+														itemJson
+													)
+												)
+											]
+										])
+									)
+								})
+							: refused(["id"], "a text")
 					}
-				}
-			],
-			sqlTools: [],
-			resources: [
-				{
-					kind: "app",
-					name: "items",
-					html: "<!doctype html><html><body><ul id=items></ul></body></html>",
-					csp: {
-						connectDomains: [],
-						resourceDomains: [
-							{ kind: "setting", name: "MEDIA_ORIGIN" },
-							{ kind: "origin", origin: "https://cdn.example.com" }
-						],
-						frameDomains: [],
-						baseUriDomains: []
+				})),
+				inputSchema: jsonObject([
+					["type", "object"],
+					["properties", jsonObject([["id", jsonObject([["type", "string"]])]])],
+					["required", jsonArray(["id"])],
+					["additionalProperties", false]
+				]),
+				outputSchema: jsonObject([["type", "object"]]),
+				maxBodyBytes: 64
+			},
+			{
+				...listCall,
+				method: "POST",
+				path: "/web/author/Item.list",
+				segments: [
+					{ kind: "literal", text: "web" },
+					{ kind: "literal", text: "author" },
+					{ kind: "literal", text: "Item.list" }
+				]
+			},
+			{
+				...insertCall,
+				method: "POST",
+				path: "/web/author/Item.insert",
+				segments: [
+					{ kind: "literal", text: "web" },
+					{ kind: "literal", text: "author" },
+					{ kind: "literal", text: "Item.insert" }
+				]
+			}
+		],
+		mcp: [
+			{
+				name: "qti",
+				description: "List and insert QTI items.",
+				appAccess: "readsAndWrites",
+				maxRequestBytes: 4096,
+				tools: [
+					{
+						name: "list_items",
+						title: "The items, in key order.",
+						call: listCall,
+						ui: { kind: "app", resource: "items", visibility: ["model", "app"] },
+						confirm: { kind: "none" }
 					},
-					permissions: {
-						camera: false,
-						microphone: false,
-						geolocation: false,
-						clipboardWrite: true
+					{
+						name: "insert_item",
+						title: "Insert an item.",
+						call: insertCall,
+						ui: { kind: "none" },
+						confirm: { kind: "none" }
 					},
-					border: "visible"
-				},
-				{
-					kind: "text",
-					name: "guide",
-					text: "Write each item once."
-				}
-			]
-		}
-	]
-})
+					{
+						name: "insert_item_confirmed",
+						title: "Insert an item.",
+						call: publishCall,
+						ui: { kind: "none" },
+						confirm: {
+							kind: "elicit",
+							message: "Insert this item?",
+							fields: [
+								{
+									kind: "boolean",
+									name: "understood",
+									title: "I understand",
+									description: "The item is published."
+								}
+							]
+						}
+					}
+				],
+				sqlTools: [],
+				resources: [
+					{
+						kind: "app",
+						name: "items",
+						html: "<!doctype html><html><body><ul id=items></ul></body></html>",
+						csp: {
+							connectDomains: [],
+							resourceDomains: [
+								{ kind: "setting", name: "MEDIA_ORIGIN" },
+								{ kind: "origin", origin: "https://cdn.example.com" }
+							],
+							frameDomains: [],
+							baseUriDomains: []
+						},
+						permissions: {
+							camera: false,
+							microphone: false,
+							geolocation: false,
+							clipboardWrite: true
+						},
+						border: "visible"
+					},
+					{
+						kind: "text",
+						name: "guide",
+						text: "Write each item once."
+					}
+				]
+			}
+		]
+	}
+}

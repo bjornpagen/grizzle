@@ -412,7 +412,7 @@ const worker =
 	(store: Store, module: Endpoints<string, ModelDb>, lifetime: number, declared: McpResources) =>
 	(request: Request, env: Env): Promise<Response> =>
 		handlerOf<ModelDb | Signature.Signature | HttpClient.HttpClient>(
-			module,
+			[module],
 			mcpSettings,
 			declared
 		)(request, {
@@ -427,7 +427,7 @@ const worker =
 				organizations: [staffOrganization]
 			}),
 			authorizedParties: [appOrigin],
-			provide: (self) =>
+			provide: (self, slaMillis) =>
 				providing(
 					Layer.mergeAll(
 						clerkCrypto,
@@ -435,7 +435,7 @@ const worker =
 						Layer.succeed(ModelDb, store),
 						R.noSqlTools
 					)
-				)(self.pipe(R.Deadline.within(Duration.seconds(30))))
+				)(self.pipe(R.Deadline.within(Duration.millis(slaMillis))))
 		})
 
 const envOf = (k: Keys): Env => ({
@@ -1370,7 +1370,7 @@ export { clerkApi, issuer }
 /** A module the engine never emits, by what breaks it, each one mutation of the fixture module. */
 interface BrokenModule {
 	readonly name: string
-	readonly module: Endpoints<string, ModelDb>
+	readonly modules: Arr.NonEmptyReadonlyArray<Endpoints<string, ModelDb>>
 }
 
 const listEndpoint = Option.getOrUndefined(Arr.findFirst(endpoints.http, (e) => e.path === list))
@@ -1378,226 +1378,247 @@ const insertEndpoint = Option.getOrUndefined(
 	Arr.findFirst(endpoints.http, (e) => e.path === insert)
 )
 const [qtiMcp] = endpoints.mcp
+const listTool = Option.getOrUndefined(
+	Arr.findFirst(qtiMcp?.tools ?? [], (t) => t.name === "list_items")
+)
+const insertTool = Option.getOrUndefined(
+	Arr.findFirst(qtiMcp?.tools ?? [], (t) => t.name === "insert_item")
+)
+
+/** The fixture module again, as login `staff`'s: a second login's module, its MCP endpoint of the same name. */
+const staffModule: Endpoints<string, ModelDb> = {
+	...endpoints,
+	login: { ...endpoints.login, name: "staff" },
+	http: []
+}
 
 export const brokenModules: ReadonlyArray<BrokenModule> =
-	listEndpoint === undefined || insertEndpoint === undefined || qtiMcp === undefined
+	listEndpoint === undefined ||
+	insertEndpoint === undefined ||
+	qtiMcp === undefined ||
+	listTool === undefined ||
+	insertTool === undefined
 		? []
 		: [
 				{
 					name: "an endpoint whose role may not run its program",
-					module: { ...endpoints, http: [{ ...listEndpoint, role: "editor" }] }
-				},
-				{
-					name: "an endpoint whose program its role may not run",
-					module: {
-						...endpoints,
-						http: [{ ...listEndpoint, program: { ...listEndpoint.program, name: "Item.drop" } }]
-					}
+					modules: [{ ...endpoints, http: [{ ...listEndpoint, role: "editor" }] }]
 				},
 				{
 					name: "two endpoints at one path",
-					module: {
-						...endpoints,
-						http: [
-							listEndpoint,
-							{ ...insertEndpoint, path: listEndpoint.path, segments: listEndpoint.segments }
-						]
-					}
+					modules: [
+						{
+							...endpoints,
+							http: [
+								listEndpoint,
+								{ ...insertEndpoint, path: listEndpoint.path, segments: listEndpoint.segments }
+							]
+						}
+					]
 				},
 				{
 					name: "two endpoints of one method whose paths reach one path through a member",
-					module: {
-						...endpoints,
-						http: [
-							...endpoints.http,
-							{
-								...listEndpoint,
-								path: "/web/author/{id}",
-								segments: [
-									{ kind: "literal", text: "web" },
-									{ kind: "literal", text: "author" },
-									{ kind: "member", name: "id", json: "string" }
-								]
-							}
-						]
-					}
+					modules: [
+						{
+							...endpoints,
+							http: [
+								...endpoints.http,
+								{
+									...listEndpoint,
+									path: "/web/author/{id}",
+									segments: [
+										{ kind: "literal", text: "web" },
+										{ kind: "literal", text: "author" },
+										{ kind: "member", name: "id", json: "string" }
+									]
+								}
+							]
+						}
+					]
 				},
 				{
 					name: "an MCP endpoint of no tool",
-					module: { ...endpoints, mcp: [{ ...qtiMcp, tools: [] }] }
+					modules: [{ ...endpoints, mcp: [{ ...qtiMcp, tools: [] }] }]
 				},
 				{
 					name: "an MCP endpoint whose tools run as two roles",
-					module: {
-						...endpoints,
-						http: [
-							...endpoints.http,
-							{
-								...insertEndpoint,
-								path: "/web/editor/Item.insert",
-								segments: [
-									{ kind: "literal", text: "web" },
-									{ kind: "literal", text: "editor" },
-									{ kind: "literal", text: "Item.insert" }
-								],
-								role: "editor",
-								program: {
-									...insertEndpoint.program,
-									roles: [...insertEndpoint.program.roles, "editor"]
+					modules: [
+						{
+							...endpoints,
+							mcp: [
+								{
+									...qtiMcp,
+									tools: [
+										{ ...listTool, name: "list" },
+										{
+											...insertTool,
+											name: "insert",
+											call: {
+												...insertTool.call,
+												role: "editor",
+												program: {
+													...insertTool.call.program,
+													roles: [...insertTool.call.program.roles, "editor"]
+												}
+											}
+										}
+									]
 								}
-							}
-						],
-						mcp: [
-							{
-								...qtiMcp,
-								tools: [
-									{
-										name: "list",
-										title: "List.",
-										endpoint: listEndpoint.path,
-										ui: { kind: "none" },
-										confirm: { kind: "none" }
-									},
-									{
-										name: "insert",
-										title: "Insert.",
-										endpoint: "/web/editor/Item.insert",
-										ui: { kind: "viewless", visibility: ["model"] },
-										confirm: { kind: "none" }
-									}
-								]
-							}
-						]
-					}
+							]
+						}
+					]
 				},
 				{
-					name: "a tool calling no endpoint",
-					module: {
-						...endpoints,
-						mcp: [
-							{
-								...qtiMcp,
-								tools: [
-									{
-										name: "t",
-										title: "T.",
-										endpoint: "/nowhere",
-										ui: { kind: "none" },
-										confirm: { kind: "none" }
-									}
-								]
-							}
-						]
-					}
+					name: "a tool whose program its role may not run",
+					modules: [
+						{
+							...endpoints,
+							mcp: [
+								{
+									...qtiMcp,
+									tools: [
+										{
+											...listTool,
+											call: { ...listTool.call, program: { ...listTool.call.program, roles: [] } }
+										}
+									]
+								}
+							]
+						}
+					]
 				},
 				{
 					name: "two tools of one name",
-					module: {
-						...endpoints,
-						mcp: [
-							{
-								...qtiMcp,
-								tools: [
-									{
-										name: "t",
-										title: "T.",
-										endpoint: list,
-										ui: { kind: "none" },
-										confirm: { kind: "none" }
-									},
-									{
-										name: "t",
-										title: "T.",
-										endpoint: insert,
-										ui: { kind: "none" },
-										confirm: { kind: "none" }
-									}
-								]
-							}
-						]
-					}
+					modules: [
+						{
+							...endpoints,
+							mcp: [{ ...qtiMcp, tools: [listTool, { ...insertTool, name: listTool.name }] }]
+						}
+					]
+				},
+				{
+					name: "two modules of one login",
+					modules: [endpoints, { ...endpoints, http: [], mcp: [] }]
+				},
+				{
+					name: "two parts of one MCP endpoint, one login's one role",
+					modules: [
+						{
+							...endpoints,
+							mcp: [qtiMcp, { ...qtiMcp, tools: [{ ...listTool, name: "again" }], resources: [] }]
+						}
+					]
+				},
+				{
+					name: "two logins' parts of one MCP endpoint stating two descriptions",
+					modules: [
+						endpoints,
+						{
+							...staffModule,
+							mcp: [
+								{
+									...qtiMcp,
+									description: "Another door.",
+									tools: [{ ...listTool, name: "staff_list" }],
+									resources: []
+								}
+							]
+						}
+					]
+				},
+				{
+					name: "two logins' parts of one MCP endpoint holding one tool name",
+					modules: [endpoints, { ...staffModule, mcp: [{ ...qtiMcp, tools: [listTool] }] }]
 				},
 				{
 					name: "an app whose HTML is no document",
-					module: {
-						...endpoints,
-						mcp: [
-							{
-								...qtiMcp,
-								resources: Arr.map(qtiMcp.resources, (r) =>
-									r.kind === "app" ? { ...r, html: "<ul></ul>" } : r
-								)
-							}
-						]
-					}
+					modules: [
+						{
+							...endpoints,
+							mcp: [
+								{
+									...qtiMcp,
+									resources: Arr.map(qtiMcp.resources, (r) =>
+										r.kind === "app" ? { ...r, html: "<ul></ul>" } : r
+									)
+								}
+							]
+						}
+					]
 				},
 				{
 					name: "an app whose CSP names no origin",
-					module: {
-						...endpoints,
-						mcp: [
-							{
-								...qtiMcp,
-								resources: Arr.map(qtiMcp.resources, (r) =>
-									r.kind === "app"
-										? {
-												...r,
-												csp: {
-													...r.csp,
-													connectDomains: [{ kind: "origin", origin: "https://10.0.0.1" }]
+					modules: [
+						{
+							...endpoints,
+							mcp: [
+								{
+									...qtiMcp,
+									resources: Arr.map(qtiMcp.resources, (r) =>
+										r.kind === "app"
+											? {
+													...r,
+													csp: {
+														...r.csp,
+														connectDomains: [{ kind: "origin", origin: "https://10.0.0.1" }]
+													}
 												}
-											}
-										: r
-								)
-							}
-						]
-					}
+											: r
+									)
+								}
+							]
+						}
+					]
 				},
 				{
 					name: "a tool rendering an app its MCP endpoint lacks",
-					module: { ...endpoints, mcp: [{ ...qtiMcp, resources: [] }] }
+					modules: [{ ...endpoints, mcp: [{ ...qtiMcp, resources: [] }] }]
 				},
 				{
 					name: "a tool rendering a text resource",
-					module: {
-						...endpoints,
-						mcp: [
-							{
-								...qtiMcp,
-								tools: Arr.map(qtiMcp.tools, (t) =>
-									t.ui.kind === "app"
-										? { ...t, ui: { kind: "app", resource: "guide", visibility: ["model"] } }
-										: t
-								)
-							}
-						]
-					}
+					modules: [
+						{
+							...endpoints,
+							mcp: [
+								{
+									...qtiMcp,
+									tools: Arr.map(qtiMcp.tools, (t) =>
+										t.ui.kind === "app"
+											? { ...t, ui: { kind: "app", resource: "guide", visibility: ["model"] } }
+											: t
+									)
+								}
+							]
+						}
+					]
 				},
 				{
 					name: "an MCP endpoint whose apps may only read, with a tool that writes",
-					module: { ...endpoints, mcp: [{ ...qtiMcp, appAccess: "reads" }] }
+					modules: [{ ...endpoints, mcp: [{ ...qtiMcp, appAccess: "reads" }] }]
 				},
 				{
 					name: "a confirmation asking one field twice",
-					module: {
-						...endpoints,
-						mcp: [
-							{
-								...qtiMcp,
-								tools: Arr.map(qtiMcp.tools, (t) =>
-									t.confirm.kind === "elicit"
-										? {
-												...t,
-												confirm: {
-													...t.confirm,
-													fields: [...t.confirm.fields, ...t.confirm.fields]
+					modules: [
+						{
+							...endpoints,
+							mcp: [
+								{
+									...qtiMcp,
+									tools: Arr.map(qtiMcp.tools, (t) =>
+										t.confirm.kind === "elicit"
+											? {
+													...t,
+													confirm: {
+														...t.confirm,
+														fields: [...t.confirm.fields, ...t.confirm.fields]
+													}
 												}
-											}
-										: t
-								)
-							}
-						]
-					}
+											: t
+									)
+								}
+							]
+						}
+					]
 				}
 			]
 
@@ -1617,7 +1638,7 @@ export const brokenSettings: ReadonlyArray<{
 /** Whether mounting the fixture module with `settings` throws. */
 export const settingsRefused = (settings: { readonly [name: string]: string }): boolean => {
 	try {
-		handlerOf(endpoints, settings, resources)
+		handlerOf([endpoints], settings, resources)
 		return false
 	} catch {
 		return true
@@ -1627,7 +1648,7 @@ export const settingsRefused = (settings: { readonly [name: string]: string }): 
 /** Whether mounting the fixture module with `declared` as its MCP endpoints' resources throws. */
 export const resourcesRefused = (declared: McpResources): boolean => {
 	try {
-		handlerOf(endpoints, mcpSettings, declared)
+		handlerOf([endpoints], mcpSettings, declared)
 		return false
 	} catch {
 		return true
@@ -1635,9 +1656,11 @@ export const resourcesRefused = (declared: McpResources): boolean => {
 }
 
 /** Whether mounting `module` throws, as a Worker's module evaluation would. */
-export const mountRefuses = (module: Endpoints<string, ModelDb>): boolean => {
+export const mountRefuses = (
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, ModelDb>>
+): boolean => {
 	try {
-		handlerOf(module, mcpSettings, resources)
+		handlerOf(modules, mcpSettings, resources)
 		return false
 	} catch {
 		return true
@@ -1676,7 +1699,7 @@ export const oracleAnswer = (c: OracleCase): Effect.Effect<number> =>
 		Effect.gen(function* () {
 			const services = kept(Layer.succeed(ModelDb, { items: new Map(), reachable: true }))
 			yield* Effect.addFinalizer(() => Effect.promise(() => services.dispose()))
-			const mounted = yield* serveOracle(endpoints, services, [], mcpSettings, 0)
+			const mounted = yield* serveOracle([endpoints], services, [], mcpSettings, 0)
 			const headers: Record<string, string> =
 				c.claims.kind === "header" ? { "x-oracle-claims": c.claims.value } : {}
 			const response = yield* HttpClient.execute(
@@ -1794,7 +1817,8 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 			switch (c.host) {
 				case "workers":
 				case "workers' cache probe": {
-					const mounted = mount(runtimeEndpoints, {
+					const mounted = mount({
+						modules: [runtimeEndpoints],
 						clerk,
 						mcpResources: { qti: qtiDeclared },
 						mcpSettings,
@@ -1819,7 +1843,8 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 				}
 				case "node":
 				case "node over HTTP": {
-					const node = mount(runtimeEndpoints, {
+					const node = mount({
+						modules: [runtimeEndpoints],
 						clerk,
 						mcpResources: { qti: qtiDeclared },
 						mcpSettings,
@@ -1841,7 +1866,8 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 					return { status: response.status }
 				}
 				case "vercel": {
-					const vercel = mount(runtimeEndpoints, {
+					const vercel = mount({
+						modules: [runtimeEndpoints],
 						clerk,
 						mcpResources: { qti: qtiDeclared },
 						mcpSettings,

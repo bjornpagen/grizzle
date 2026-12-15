@@ -17,6 +17,7 @@ export {
 	type VercelHost,
 	type WorkersHost,
 	type NodeMounted,
+	type Modules,
 	type Mounted,
 	type Worker
 } from "#edge/mount.ts"

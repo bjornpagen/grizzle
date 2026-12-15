@@ -132,8 +132,8 @@ export const candidateHostText = (grizzle: string, modules: ReadonlyArray<string
 	)
 	return `${Arr.join(generated, "\n")}
 import { kept, serveOracle } from ${literal(`${grizzle}/packages/edge/src/oracle.ts`)}
-import { Deadline, NodeDb } from ${literal(`${grizzle}/packages/run/src/index.ts`)}
-import { Duration, Effect } from "effect"
+import { NodeDb } from ${literal(`${grizzle}/packages/run/src/index.ts`)}
+import { Effect } from "effect"
 
 const [socket, port, database] = process.argv.slice(2)
 const reach = { tag: "Socket", directory: socket, port: Number(port), database }
@@ -145,11 +145,7 @@ const logins = [${names}].flatMap((module, index) => {
 const program = Effect.gen(function* () {
 	for (const endpoints of logins) {
 		const pools = kept(NodeDb.layer({ login: endpoints.login, reach, credential: { tag: "Peer" }, host: { tag: "LongLived" }, deploymentId: "oracle" }))
-		const services = {
-			provide: (self) => pools.provide(Deadline.within(Duration.seconds(60))(self)),
-			dispose: pools.dispose
-		}
-		const served = yield* serveOracle(endpoints, services, [], {}, 0)
+		const served = yield* serveOracle([endpoints], pools, [], {}, 0)
 		process.stdout.write("listening " + endpoints.login.name + " " + served.http + " " + served.mcp + "\\n")
 	}
 	process.stdout.write("ready\\n")

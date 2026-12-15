@@ -109,8 +109,8 @@ export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = pro
 			},
 			{
 				file: "packages/edge/src/mcp.ts",
-				original: "yield* admitted(route.admission, payload)",
-				replacement: "",
+				original: "const parts = new Set(Arr.filter(door.parts, (part) => decodes(part, payload)))",
+				replacement: "const parts = new Set(door.parts)",
 				why: "An MCP endpoint lists its tools and resources to a session its principal's claims refuse (metis's Blueprint Builder endpoint: a session of no editor or admin role reaches nothing): the tools/list and resources/list cases of such a session answer 200."
 			},
 			{
@@ -131,8 +131,8 @@ export const mountingAModuleTheEngineNeverEmitsThrowsSoItsWorkerNeverDeploys = p
 		situations: [],
 		check: () => (value) =>
 			Effect.sync(() => {
-				assert.ok(mountRefuses(value.module), `${value.name}: mount throws`)
-				assert.ok(!mountRefuses(endpoints), "the fixture module mounts")
+				assert.ok(mountRefuses(value.modules), `${value.name}: mount throws`)
+				assert.ok(!mountRefuses([endpoints]), "the fixture module mounts")
 			}),
 		show: (value) => value.name,
 		oracle: {
@@ -144,8 +144,8 @@ export const mountingAModuleTheEngineNeverEmitsThrowsSoItsWorkerNeverDeploys = p
 		kills: [
 			{
 				file: "packages/edge/src/serve.ts",
-				original: "({ route }) => route.endpoint.role !== first.route.endpoint.role",
-				replacement: '({ route }) => route.endpoint.role === ""',
+				original: "const other = Arr.findFirst(rest, (tool) => tool.call.role !== first.call.role)",
+				replacement: 'const other = Arr.findFirst(rest, (tool) => tool.call.role === "")',
 				why: "An MCP endpoint whose tools run as two roles mounts, so its admission (its first tool's role) decides for a tool of another role."
 			}
 		]

@@ -106,19 +106,18 @@ const divisionProbe = `SELECT 1 / (SELECT count(*) - count(*) FROM "__grizzle__D
 const agentProgram = (checkoutRoot: string, tooLong: string) =>
 	Arr.join(
 		[
-			`import { Duration, Effect } from "effect"`,
+			`import { Effect } from "effect"`,
 			`import * as M from "./review.schema.g.js"`,
 			`import { kept, serveOracle } from "${checkoutRoot}/packages/edge/src/oracle.ts"`,
-			`import { Deadline, NodeDb } from "${checkoutRoot}/packages/run/src/index.ts"`,
+			`import { NodeDb } from "${checkoutRoot}/packages/run/src/index.ts"`,
 			`import pg from "pg"`,
 			`const reach = { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }`,
 			`const endpoints = M.doorEndpoints`,
 			`const pools = kept(NodeDb.layer({ login: endpoints.login, reach, credential: { tag: "Peer" }, host: { tag: "LongLived" }, deploymentId: "door" }))`,
-			`const services = { provide: (self) => pools.provide(Deadline.within(Duration.seconds(30))(self)), dispose: pools.dispose }`,
 			`const session = (name) => NodeDb.sqlTool({ login: { name, slaMillis: 2000 }, reach, credential: { tag: "Peer" }, host: { tag: "LongLived" }, deploymentId: "door" })`,
 			`const pseudonyms = 'SELECT pseudonym FROM "__grizzle__Door__read"."reviewer__ReviewLearner"() ORDER BY pseudonym'`,
 			`const program = Effect.gen(function* () {`,
-			`  const served = yield* serveOracle(endpoints, services, [session("p__Door__review")], {}, 0)`,
+			`  const served = yield* serveOracle([endpoints], pools, [session("p__Door__review")], {}, 0)`,
 			`  const call = (statements) => Effect.promise(() => fetch(served.mcp + "/reviewDoor", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "review", "x-oracle-claims": "{}" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "review", arguments: { statements }, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } } }) }).then(async (r) => { const t = await r.text(); try { return JSON.parse(t) } catch { return { status: r.status, text: t, headers: Object.fromEntries(r.headers) } } }))`,
 			`  const audited = yield* call(['SELECT statement FROM "__grizzle__Door__read"."reviewer__ReviewRead"() ORDER BY statement'])`,
 			`  const refused = yield* call(['${tooLong}'])`,

@@ -1,6 +1,6 @@
 import type * as R from "@bjornpagen/grizzle-run"
 import { type JsonObject, writeJson } from "@bjornpagen/grizzle-text/json"
-import { Array as Arr, Context, Effect, type Layer, Record as Rec, Result } from "effect"
+import { Array as Arr, Context, Effect, type Layer, Order, Record as Rec, Result } from "effect"
 import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as Http from "effect/http"
 import { requestJson } from "#edge/body.ts"
@@ -12,7 +12,8 @@ import {
 	type Challenger,
 	originAdmitted,
 	plain,
-	refusalAnswer
+	refusalAnswer,
+	type Runner
 } from "#edge/mcp.ts"
 import {
 	metadataDocument,
@@ -32,14 +33,14 @@ import {
 import type { Sessions } from "#edge/sessions.ts"
 
 /**
- * What one request is mounted with: where its session comes from, the origins a browser may call an MCP endpoint from, and the
- * services its calls and its session source need (`S`: the runtime's QueryDb and the call's Deadline, Clerk's
- * cryptography), provided to the request alone.
+ * What one request is mounted with: where its session comes from, the origins a browser may call an MCP endpoint from, and
+ * how each step of it runs (Runner): provided the services it needs (`S`: the runtime's QueryDb of each mounted login,
+ * Clerk's cryptography), within the SLA of the login it runs as, a deadline from its own start.
  */
 interface Serving<S> {
 	readonly sessions: Sessions<S>
 	readonly authorizedParties: ReadonlyArray<string>
-	readonly provide: <A, E>(self: Effect.Effect<A, E, S>) => Effect.Effect<A, E | CallError>
+	readonly provide: Runner<S>
 }
 
 /** A Web request handler over an endpoints module: a request and how it is mounted, to its response. */
@@ -80,8 +81,12 @@ type Routed<S> =
 	| {
 			readonly tag: "mounted"
 			readonly verify: (sessions: Sessions<S>) => Effect.Effect<JsonObject, RequestRefused, S>
+			readonly slaMillis: number
 			readonly challenger: Challenger
-			readonly answer: (payload: JsonObject) => Effect.Effect<Answer, RequestRefused | CallError, S>
+			readonly answer: (
+				payload: JsonObject,
+				run: Runner<S>
+			) => Effect.Effect<Answer, RequestRefused | CallError>
 	  }
 
 /** An MCP endpoint mounted as an OAuth 2.1 protected resource: its route and its resource. */
@@ -122,7 +127,7 @@ const routesOf = <S>(
 		const taken = (path: string): boolean =>
 			reachesEndpoint(tables, path) || mcp.has(path) || metadata.has(path)
 		for (const route of tables.mcpEndpoints.values()) {
-			const name = route.mcp.name
+			const name = route.name
 			const declared = Rec.get(resources.endpoints, name)
 			if (declared._tag === "None") {
 				return yield* Result.fail(`MCP endpoint ${name} declares no protected resource`)
@@ -136,9 +141,7 @@ const routesOf = <S>(
 			mcp.set(resource.path, { route, resource })
 			metadata.set(resource.metadataPath, resource)
 		}
-		const named = new Set(
-			Arr.map(Arr.fromIterable(tables.mcpEndpoints.values()), (r) => r.mcp.name)
-		)
+		const named = new Set(Arr.map(Arr.fromIterable(tables.mcpEndpoints.values()), (r) => r.name))
 		const unnamed = Arr.filter(Rec.keys(resources.endpoints), (name) => !named.has(name))
 		if (unnamed.length > 0) {
 			return yield* Result.fail(
@@ -165,8 +168,8 @@ const metadataAnswer = (request: Request, resource: ProtectedResource): Answer =
  * MCP endpoint's, at its resource's path, a grant for its resource. An endpoint's input is the members its path binds
  * and, for a POST, its body (serve.ts inputJson).
  */
-/** What a module's calls need beyond its endpoints' own: an SQL tool's read, its login's session and its deadline. */
-export type Served<S> = S | R.SqlToolDb | R.Deadline
+/** What a module's calls need beyond its endpoints' own: an SQL tool's read on its login's session. */
+export type Served<S> = S | R.SqlToolDb
 
 const route = <S>(
 	routes: Routes<S>,
@@ -202,12 +205,16 @@ const route = <S>(
 		return {
 			tag: "mounted",
 			verify: (sessions) => sessions.endpoint(request),
+			slaMillis: target.slaMillis,
 			challenger: plain,
-			answer: (payload) =>
-				callEndpoint(
-					target,
-					payload,
-					inputJson(target, parts.success, requestJson(request, target.endpoint.maxBodyBytes))
+			answer: (payload, run) =>
+				run(
+					callEndpoint(
+						target.endpoint,
+						payload,
+						inputJson(target, parts.success, requestJson(request, target.endpoint.maxBodyBytes))
+					),
+					target.slaMillis
 				).pipe(
 					Effect.map((output): Answer => ({
 						status: 200,
@@ -224,29 +231,34 @@ const route = <S>(
 		return {
 			tag: "mounted",
 			verify: (sessions) => sessions.mcp(request, mcp.resource),
+			slaMillis: Arr.max(
+				Arr.map(mcp.route.parts, (part) => part.slaMillis),
+				Order.Number
+			),
 			challenger: { kind: "resource", resource: mcp.resource },
-			answer: (payload) => answerMcp(mcp.route, payload, request)
+			answer: (payload, run) => answerMcp(mcp.route, payload, request, run)
 		}
 	}
 	return { tag: "answered", answer: refused("origin", "the Origin is no authorized party") }
 }
 
 /**
- * The Web handler serving an endpoints module: every HTTP endpoint and MCP endpoint the module lists, each MCP
- * endpoint's protected resource metadata (RFC 9728), and nothing else (docs/edge.md). The module's tables and its MCP
- * endpoints' resources (each the one `resources` declares for it, reached at its path) are built here, once, and a module that is no engine's
- * output (serve.ts tablesOf), or a resource configuration that names no canonical resource, throws, so a host over it
- * never starts. A request is routed first (route), answered there before any service is built; a routed one is mounted
- * with its services (Serving.provide): its caller verified as its endpoint admits before any byte of its body is read,
- * then its call or exchange.
+ * The Web handler serving endpoints modules, one per login: every HTTP endpoint and MCP endpoint the modules list (the
+ * MCP endpoints of one name, of every login, as one), each MCP endpoint's protected resource metadata (RFC 9728), and
+ * nothing else. The modules' tables and their MCP endpoints' resources (each the one `resources` declares for it,
+ * reached at its path) are built here, once, and a module that is no engine's output (serve.ts tablesOf), or a resource
+ * configuration that names no canonical resource, throws, so a host over it never starts. A request is routed first
+ * (route), answered there before any service is built; a routed one is mounted with its services (Serving.provide): its
+ * caller verified as its endpoint admits before any byte of its body is read, then its call or exchange, each call within
+ * its own login's SLA on its own login's session.
  */
 export const handlerOf = <S>(
-	module: Endpoints<string, S>,
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S>>,
 	mcpSettings: { readonly [name: string]: string },
 	resources: McpResources
 ): Handler<Served<S>> => {
 	const tables = Result.getOrThrowWith(
-		tablesOf(module, mcpSettings),
+		tablesOf(modules, mcpSettings),
 		(fault) => new Error(`grizzle-edge: the endpoints module is not the engine's: ${fault}`)
 	)
 	const routes = Result.getOrThrowWith(
@@ -263,13 +275,10 @@ export const handlerOf = <S>(
 			const answered =
 				routed.tag === "answered"
 					? yield* routed.answer
-					: yield* serving
-							.provide(Effect.flatMap(routed.verify(serving.sessions), routed.answer))
-							.pipe(
-								Effect.catch((error) =>
-									error.pipe(refusalAnswer(routed.challenger), Effect.succeed)
-								)
-							)
+					: yield* serving.provide(routed.verify(serving.sessions), routed.slaMillis).pipe(
+							Effect.flatMap((payload) => routed.answer(payload, serving.provide)),
+							Effect.catch((error) => error.pipe(refusalAnswer(routed.challenger), Effect.succeed))
+						)
 			return toResponse(answered)
 		})
 	return (request, serving) =>

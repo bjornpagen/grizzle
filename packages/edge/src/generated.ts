@@ -16,26 +16,21 @@ import type { CallError } from "#edge/errors.ts"
 export interface Endpoints<L extends string, S> {
 	readonly login: R.Login<L, unknown>
 	readonly http: ReadonlyArray<HttpEndpoint<S>>
-	readonly mcp: ReadonlyArray<McpEndpoint>
+	readonly mcp: ReadonlyArray<McpEndpoint<S>>
 }
 
 /**
- * An HTTP endpoint: its method and path (as its endpoint declares them; an MCP tool's `POST /<login>/<role>/<program>`),
- * its path's segments as the edge matches them, the role it runs as, its program (a read, a page or a write: QueryDb's,
- * since Hyperdrive serves no COPY and no replication), its JSON Schemas (the documents OpenAPI and MCP's catalogue
- * print), the most bytes its body may hold, and `authorize`. A GET binds every member of its program's input by its
- * path and has no body (the engine serves only reads by GET); a POST binds the members its path names by its path and
- * the rest by its body.
+ * A program as a role calls it: the role it runs as, its program (a read, a page or a write: QueryDb's, since
+ * Hyperdrive serves no COPY and no replication), its JSON Schemas (the documents OpenAPI and MCP's catalogue print),
+ * the most bytes its input may hold, and `authorize`. An MCP tool holds its call as this alone: it has no HTTP address,
+ * so no HTTP request reaches it (only its MCP endpoint resolves it, by the tool's name).
  *
- * `authorize` is the endpoint's whole typed path, printed by the engine so the edge calls nothing at an unknown type:
+ * `authorize` is the call's whole typed path, printed by the engine so the edge calls nothing at an unknown type:
  * a verified session's payload to the role's claims (`role.claims`, refused as `InputRefused`, which the edge answers
  * as `forbidden`), and with them the call, its principal fixed (R.principal): the input's JSON to the program's input
  * (refused as R.InputRefused, with the member's path), the program run (R.read, R.page or R.write), its output to JSON.
  */
-export interface HttpEndpoint<S> {
-	readonly method: "GET" | "POST"
-	readonly path: string
-	readonly segments: readonly [PathSegment, ...ReadonlyArray<PathSegment>]
+export interface ToolCall<S> {
 	readonly role: string
 	readonly program: {
 		readonly tag: "Read" | "RoleRead" | "Page" | "Write"
@@ -46,6 +41,18 @@ export interface HttpEndpoint<S> {
 	readonly outputSchema: JsonObject
 	readonly maxBodyBytes: number
 	readonly authorize: (payload: JsonObject) => R.Encoded<EndpointCall<S>>
+}
+
+/**
+ * An HTTP endpoint: a call (ToolCall) at a declared method and path (its endpoint declaration's), with its path's
+ * segments as the edge matches them. A GET binds every member of its program's input by its path and has no body (the
+ * engine serves only reads by GET); a POST binds the members its path names by its path and the rest by its body. Only
+ * declared routes are HTTP endpoints: an MCP tool's call is none (ToolCall).
+ */
+export interface HttpEndpoint<S> extends ToolCall<S> {
+	readonly method: "GET" | "POST"
+	readonly path: string
+	readonly segments: readonly [PathSegment, ...ReadonlyArray<PathSegment>]
 }
 
 /**
@@ -77,45 +84,47 @@ export interface PreparedCall<S> {
  * An MCP endpoint: its name (where it is reached is the protected resource its mount declares for it, mount.ts mcpResources), its description, what its MCP Apps views may call (`reads`:
  * only tools whose programs read, which the engine's Check.Access proves and the edge refuses otherwise at mount;
  * `readsAndWrites`: any of its tools), the most bytes one JSON-RPC request to it may hold (its tools' largest input
- * bound and the envelope's, which the engine sums), its tools and its resources (a text, or an MCP Apps view a tool renders with). A tool is
- * an HTTP endpoint of the module, called as its role.
+ * bound and the envelope's, which the engine sums), its tools and its resources (a text, or an MCP Apps view a tool renders with). Every
+ * tool is one principal's: each tool's call, and each SQL tool's audit, runs as the one role of the endpoint's principal. A
+ * mount serves the MCP endpoints of one name, of every login it mounts, as one MCP endpoint (mount.ts): each the part
+ * of one principal.
  */
-export interface McpEndpoint {
+export interface McpEndpoint<S> {
 	readonly name: string
 	readonly description: string
 	readonly appAccess: "reads" | "readsAndWrites"
 	readonly maxRequestBytes: number
-	readonly tools: ReadonlyArray<McpTool>
-	readonly sqlTools: ReadonlyArray<McpSqlTool>
+	readonly tools: ReadonlyArray<McpTool<S>>
+	readonly sqlTools: ReadonlyArray<McpSqlTool<S>>
 	readonly resources: ReadonlyArray<McpResource>
 }
 
 /**
  * A read-only SQL tool (Grizzle.Emit.Mcp McpSqlTool): its name (its psql login's), the PostgreSQL login it runs
  * under, its cursor function's call (`$1` the statements as a text[]), its answer's budget in characters, and its
- * audit: an HTTP endpoint of the module, by path, which the edge commits with the call's statements (its input
+ * audit: a write of the endpoint's role (ToolCall), which the edge commits with the call's statements (its input
  * member `auditRows`, rows of one member `auditStatement`) before any statement is opened; an audit refused reads
  * nothing.
  */
-export interface McpSqlTool {
+export interface McpSqlTool<S> {
 	readonly name: string
 	readonly login: string
 	readonly call: string
 	readonly budget: number
-	readonly audit: string
+	readonly audit: ToolCall<S>
 	readonly auditRows: string
 	readonly auditStatement: string
 }
 
 /**
- * A tool: its name, its title (what it tells its caller it does), the HTTP endpoint it calls, by path, whether it renders
- * an MCP Apps view (McpToolUi), and whether a
- * person confirms each call before it runs (McpConfirm).
+ * A tool: its name, its title (what it tells its caller it does), its call (ToolCall: no HTTP endpoint, so only its MCP
+ * endpoint reaches it), whether it renders an MCP Apps view (McpToolUi), and whether a person confirms each call before
+ * it runs (McpConfirm).
  */
-export interface McpTool {
+export interface McpTool<S> {
 	readonly name: string
 	readonly title: string
-	readonly endpoint: string
+	readonly call: ToolCall<S>
 	readonly ui: McpToolUi
 	readonly confirm: McpConfirm
 }

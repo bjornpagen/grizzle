@@ -80,28 +80,47 @@ const authorizeWith =
 /**
  * The `authorize` of a generated endpoint, by its program's case (Grizzle.Emit.Http prints these calls): a read
  * or a read of an import (R.read), a page (R.page, its input a PageRequest) or a write (R.write), each with the role it runs as and its JSON
- * codecs.
+ * codecs. A program several logins serve is authorized as one login's role, and the call needs that login's sessions
+ * alone (Authorize<P>), as the runtime's calls take a principal of one of the program's logins.
  */
 export const authorize = Object.freeze({
-	read: <I, O, L extends string, Name extends string, C>(
-		program: R.Read<I, O, L, Name> | R.RoleRead<I, O, L, Name>,
-		role: R.Role<L, Name, C>,
+	read: <I, O, L extends string, Names extends string, P extends L, Name extends Names, C>(
+		program: R.Read<I, O, L, Names> | R.RoleRead<I, O, L, Names>,
+		role: R.Role<P, Name, C>,
 		input: (json: Json) => R.Encoded<I>,
 		output: (output: O) => Json
-	): Authorize<L> =>
+	): Authorize<P> =>
 		authorizeWith(role, input, output, (decoded, who) => R.read(program, decoded, who)),
-	page: <I, Row, F extends R.PageFormTag, L extends string, Name extends string, C>(
-		program: R.Page<I, Row, F, L, Name>,
-		role: R.Role<L, Name, C>,
+	page: <
+		I,
+		Row,
+		F extends R.PageFormTag,
+		L extends string,
+		Names extends string,
+		P extends L,
+		Name extends Names,
+		C
+	>(
+		program: R.Page<I, Row, F, L, Names>,
+		role: R.Role<P, Name, C>,
 		input: (json: Json) => R.Encoded<R.PageRequest<I, F>>,
 		output: (output: R.PageOf<Row>) => Json
-	): Authorize<L> =>
+	): Authorize<P> =>
 		authorizeWith(role, input, output, (decoded, who) => R.page(program, decoded, who)),
-	write: <I, O, Ks extends R.RefusalKeys, L extends string, Name extends string, C>(
-		program: R.Write<I, O, Ks, L, Name>,
-		role: R.Role<L, Name, C>,
+	write: <
+		I,
+		O,
+		Ks extends R.RefusalKeys,
+		L extends string,
+		Names extends string,
+		P extends L,
+		Name extends Names,
+		C
+	>(
+		program: R.Write<I, O, Ks, L, Names>,
+		role: R.Role<P, Name, C>,
 		input: (json: Json) => R.Encoded<I>,
 		output: (output: O) => Json
-	): Authorize<L> =>
+	): Authorize<P> =>
 		authorizeWith(role, input, output, (decoded, who) => R.write(program, decoded, who))
 })
