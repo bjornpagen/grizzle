@@ -170,7 +170,7 @@ filesOf pg i0 = case expandFlows i0.description of
    ([], []) =>
     let common = [ ("expanded.desc.json", encodeDesc e.description ++ "\n")
                  , ("origin.txt", unlines (map (\(x, y) => printJsonPath x ++ " <- " ++ printJsonPath y) (originEntries e.origin)))
-                 , ("manifest.txt", unlines (concatMap manifestLines e.den)) ] in
+                 , ("manifest.txt", unlines (map renderDoc (concatMap manifestLines e.den))) ] in
     case (checkInstallation pg) Fresh authorsOnly (unspanned e.description i0.emit) of
       Done c => case lower BootstrapSuperuser AdviceOff c noBundleImports of
         -- admitted and lowered: the installation's DDL, one statement per object in creation order, what a PG19

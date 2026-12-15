@@ -94,7 +94,7 @@ readSnapshot at stem s i snap input r = let t = taskAt s i in
      (([], _, _), True) => Internal (MkIce InDenLower (Missed (LookupMember MField (SubjectNode at))))
      ((atoms, params, _), _) =>
       mintComposed at stem s (ReadQuery i r.name) `andThen` \name =>
-      let args = MkArguments (map (\b => (b.field.text, lowerProj readLeaf b.value)) r.binds) []
+      let args = MkArguments (map (\b => (b.field, lowerProj readLeaf b.value)) r.binds) []
           count : CountDesc -> Outcome CountDesc
           count = \c => case c of
             CountLiteral n => Done (CountLiteral n)

@@ -41,6 +41,7 @@ ice : Fault -> Outcome a
 ice f = Internal (MkIce InEmitJs f)
 
 ||| A name the checker admitted, as a TypeScript name; one that is no identifier is an ICE (never mangled).
+export
 exportedName : String -> Outcome TsName
 exportedName s = case tsName s of
   ValidTsName n => Done n

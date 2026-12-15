@@ -159,8 +159,8 @@ mutual
 public export
 record Arguments where
   constructor MkArguments
-  scalars : List (String, ExprDesc)
-  rows : List (String, SourceDesc)
+  scalars : List (Name, ExprDesc)
+  rows : List (Name, SourceDesc)
 
 ||| A rule's terms under its caller: its atom `j` at `offset + j`, its parameters the caller's arguments as `reader`
 ||| reads them, its relation parameters the caller's. The caller has refused a parameter the arguments lack, so none
@@ -168,10 +168,10 @@ record Arguments where
 armRenaming : (offset : Nat) -> Arguments -> (reader : Renaming) -> Renaming
 armRenaming offset args reader =
   MkRenaming (\j, a => attributeAt (offset + j) a)
-             (\p => case lookupAssoc p.text args.scalars of
+             (\p => case lookupAssoc p args.scalars of
                       Found v => renameExpr reader v
                       Missing => Internal (MkIce InDenLower (Missed (LookupMember MParameter WholeInstallation))))
-             (\p => case lookupAssoc p.text args.rows of
+             (\p => case lookupAssoc p args.rows of
                       Found s => s
                       Missing => SourceRelationParam p)
 
