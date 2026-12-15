@@ -327,7 +327,7 @@ loadLaws cs cat ins probes =
     atInsert : Ins R -> Outcome (List (Law R))
     atInsert w = case w of
       (h ** i) => mapOutcome (\(rs, us, fs) => rs ++ us ++ fs)
-                    (both (gatherAll (rule h i) i.inputChecks) (both (uniqueLaws w) (gatherAll (foreignKey w) i.inclusions)))
+                    (both (gatherAll (rule h i) i.inputChecks) (both (uniqueLaws w) (mapOutcome grouped (gatherAll (foreignKey w) i.inclusions))))
 
     replay : Ins R -> Outcome (List (Law R))
     replay w = case w of
@@ -802,8 +802,9 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
             andThen (gatherAll (\(i, p) => holdingNeed cs sts [2, i] Lacking dx (if ownCounts judged p then UpToOwn else Earlier) (neMap snd pairs) vals p) (numberedFrom 0 writersIn)) $ \none =>
             andThen (gatherAll (\(i, p) => holdingNeed cs sts [3, i] Lacking dx (if ownCounts judged p then SettledOrOwn else SettledEarlier) (neMap snd pairs) vals p) (numberedFrom 0 writersIn)) $ \lowNone =>
             andThen (gatherAll (\(i, p) => holdingNeed cs sts [4, i] Holding dx UnsettledEarlier (neMap snd pairs) vals p) (numberedFrom 0 writersIn)) $ \awaited =>
-            Done (MkCore grp unranked law True (keyText childKey ks) st keeps (inTables ++ none)
-                  :: map (\a => MkCore grp unranked law False (keyText childKey ks) st keeps (inTables ++ lowNone ++ [a])) awaited)
+            let rank = (case judged of { AtInsertOf _ => col aliasX sts.ordinal; AtCommit => unranked }) in
+            Done (MkCore grp rank law True (keyText childKey ks) st keeps (inTables ++ none)
+                  :: map (\a => MkCore grp rank law False (keyText childKey ks) st keeps (inTables ++ lowNone ++ [a])) awaited)
       _ => Done []
     rejected : (dh : Heading (rosterOf (envOf cs))) -> NonEmpty Nat -> Expr {r = rosterOf (envOf cs)} [dh] TyBool -> Source (rosterOf (envOf cs)) dh -> Outcome (List (Core cs))
     rejected dh key rejects (FromWriter hw w keep cols) =
@@ -1012,7 +1013,8 @@ joinedOn w m cols rhs = FromJoin (InnerJoin (foldl (EBinOp OpAnd) (eq (w docLabe
 
 -- Each document's first broken law, in the per-call write's order: its least group, then at that group its least
 -- rank (the first row its statement meets), then at that rank its least law (`m1`, `m2`, `m3` over `w`); and its
--- verdict there (`j`): refused when every row of it is certain, its DETAIL that law's keys, or none for a law
+-- verdict on that law (`j`, over every row of the document it names, at any rank, as the per-call error names every
+-- one): refused when every row of it is certain, its DETAIL that law's keys, or none for a law
 -- PostgreSQL raises without one (`silent`), kept where `keep` holds.
 firstLaws : SqlIdent -> List Nat -> (SqlExpr 0 NotNull -> SqlExpr 0 NotNull) -> List (Cte 0)
 firstLaws src silent keep =
@@ -1031,7 +1033,7 @@ firstLaws src silent keep =
       detail = case silent of
         [] => keysDetail
         (s :: ss) => ECase ((EInList (w lawLabel) (map int4 (s ::: ss)), noDetail) ::: []) keysDetail
-      verdict = selectOver (verdictItems detail) [on m3 [groupLabel, rankLabel, lawLabel] (FromCte aliasM3 aliasM3)] NoWhere [w docLabel, w lawLabel]
+      verdict = selectOver (verdictItems detail) [on m3 [lawLabel] (FromCte aliasM3 aliasM3)] NoWhere [w docLabel, w lawLabel]
                   (HavingExpr (keep (aggOf AggBoolAnd (w certainLabel)))) in
   [ MkCte aliasW [] CteDefault (BodySelect (byKey src))
   , MkCte aliasM [] CteDefault (BodySelect firstGroup)
@@ -1039,7 +1041,8 @@ firstLaws src silent keep =
   , MkCte aliasM3 [] CteDefault (BodySelect firstLaw)
   , MkCte aliasJ [] CteDefault (BodySelect verdict) ]
 
-||| A group of laws met row by row (an insert's UNIQUE and partial keys): its group, and its insert, whose staged rows
+||| A group of laws met row by row (an insert's UNIQUE and partial keys, met as it inserts each row; its foreign keys,
+||| whose triggers fire row by row in its order, each row's in the keys' order): its group, and its insert, whose staged rows
 ||| its rows' ranks order (each row ranked in the insert's primary-key order, the per-call insert's).
 record RowGroup (0 r : Roster) where
   constructor MkRowGroup
@@ -1051,6 +1054,8 @@ rowGroups : List (Nat, Nat, Law r) -> List (RowGroup r)
 rowGroups [] = []
 rowGroups ((_, g, MkLaw _ _ _ (UniqueKey ins _ _ _ _ _ _ _)) :: ls) =
   let rest = rowGroups ls in if any (\x => x.grp == g) rest then rest else MkRowGroup g ins :: rest
+rowGroups ((_, g, MkLaw _ _ _ (Included _ (FromWriter hw w _ _ :: _) _ _ _ _ (AtInsertOf _))) :: ls) =
+  let rest = rowGroups ls in if any (\x => x.grp == g) rest then rest else MkRowGroup g (hw ** w) :: rest
 rowGroups (_ :: ls) = rowGroups ls
 
 -- The ranks of a row group's staged rows (`r_i`): each row's document, ordinal, and its rank among its document's rows
