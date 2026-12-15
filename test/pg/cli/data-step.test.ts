@@ -121,6 +121,18 @@ const readerHolding = (member: PgMember, database: string) =>
 		(client) => Effect.promise(() => client.query("ROLLBACK").then(() => client.end()))
 	)
 
+/**
+ * The case's roles dropped, Items' table first. DROP OWNED revokes a table's grants (an update of its pg_class row)
+ * before it drops the table, and an autovacuum of the 100,000 rows the case wrote, waiting to update that row in place
+ * under the table's SHARE UPDATE EXCLUSIVE, deadlocks with it (40P01, seen once beside the retirement test); DROP TABLE
+ * takes the table's ACCESS EXCLUSIVE before it changes any row of it, which cancels the autovacuum.
+ */
+const cleared = (member: PgMember, database: string) =>
+	rows(member, database, `DROP TABLE IF EXISTS ${items}`).pipe(
+		Effect.ignore,
+		Effect.andThen(dropRoles(member, database, root))
+	)
+
 const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
@@ -255,7 +267,7 @@ export const aDataStepIsAKeyedCallOfAProgram = property.exhaust(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						const drop = dropRoles(clone.member, clone.name, root)
+						const drop = cleared(clone.member, clone.name)
 						yield* drop
 						yield* sequence(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 					})
