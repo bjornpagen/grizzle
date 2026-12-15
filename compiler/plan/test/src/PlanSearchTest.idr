@@ -35,6 +35,7 @@ import Grizzle.Logical.Sql
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Claim
+import Grizzle.Logical.KeyedGroups
 import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
 import Grizzle.Refusal
@@ -607,6 +608,16 @@ failing "integerLessThanNat 5 False 2"
 
 clusterInRegion : Cluster 2
 clusterInRegion = Alone 1
+
+-- bug B23 (control impliedDrops): a pin of a keyed aggregation's region dropped on sight, without the proof that the
+-- test's own binding of a group key implies it, so its aggregation could read groups the test never binds (KeyedGroups);
+-- a pin is dropped only with the proof that `implied` holds of it.
+failing "Mismatch between: True and False"
+  droppedOnSight : PinSplit {r = R0} {out = []} (\_ => False) [EParam "pin" TyBool]
+  droppedOnSight = DropsPin (EParam "pin" TyBool) Refl NoPins
+
+impliedDrops : PinSplit {r = R0} {out = []} (\_ => True) [EParam "pin" TyBool]
+impliedDrops = DropsPin (EParam "pin" TyBool) Refl NoPins
 
 main : IO ()
 main = do

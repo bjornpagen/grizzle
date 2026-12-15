@@ -123,6 +123,7 @@ cases =
   , MkCase "fixtures/stored-fill.desc" "golden/stored-fill/" "shop"
   , MkCase "fixtures/greatest.desc" "golden/greatest/" "shop"
   , MkCase "fixtures/derived-write.desc" "golden/derived-write/" "shop"
+  , MkCase "fixtures/keyed-groups.desc" "golden/keyed-groups/" "shop"
   , MkCase "fixtures/marks.desc" "golden/marks/" "owned"
   , MkCase "fixtures/lets.desc" "golden/lets/" "lets"
   , MkCase "fixtures/bulk.desc" "golden/bulk/" "bulk"

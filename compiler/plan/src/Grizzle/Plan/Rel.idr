@@ -1739,12 +1739,14 @@ mutual
     _ => False
 
   ||| Whether a closed inner side is a statement of its own: a union (one statement, its arms' UNION), or a match region
-  ||| of more than one relation or nesting tests; one relation alone is a constant probe over its key seek (testAt's
-  ||| `constant`).
+  ||| of more than one relation or nesting tests, or a let's rows (its statement fence read by that statement); one
+  ||| relation alone is a constant probe over its key seek (testAt's `constant`).
   ownStatement : Rel {r} renv ctx h -> Bool
   ownStatement (FacetUnion _ _ _ _) = True
   ownStatement rg = case innerSide MustExist 0 rg of
     Right t => case (innerReads t.atoms, t.nested) of
+      -- a let's rows (a keyed aggregation, KeyedGroups): its statement fence is read by a statement of its own
+      ([MkSomeRead (InnerLet _ _)], []) => True
       ([_], []) => False
       _ => True
     Left _ => False

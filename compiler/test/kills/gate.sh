@@ -27,7 +27,7 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max
-	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned group-keys-ignored union-side-unplanned lay-per-arm)
+	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned group-keys-ignored union-side-unplanned lay-per-arm pin-dropped-unproven groups-whole)
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -180,6 +180,18 @@ mutate_walk-not-smallest() {
 # as an internal error.
 mutate_tested-fence-materialized() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^        Found (j, outer, p) => TestedForm j outer p$/        Found (j, outer, p) => probed [e]/' 'Found (j, outer, p) => probed [e]'
+}
+
+# Drop a keyed aggregation's pin on sight: splitPins drops a conjunct the test's own key binding does not imply (no proof
+# that `implied` holds of it), so G could read groups the test never binds. Killed by the build: DropsPin takes that proof.
+mutate_pin-dropped-unproven() {
+	edit "$1/compiler/ir/src/Grizzle/Logical/KeyedGroups.idr" 's/^  _ | False = KeepsPin c (splitPins f cs)$/  _ | False = DropsPin c Refl (splitPins f cs)/' '_ | False = DropsPin c Refl (splitPins f cs)'
+}
+
+# Read a closed keyed side's aggregation whole: groupsAt drops the closed keys' pins, so spendOver's G aggregates every
+# group of AttemptEnd ⋈ Requeue (a whole read of AttemptEnd: plan-test's keyed groups, lower-qti's keyed-groups refused).
+mutate_groups-whole() {
+	edit "$1/compiler/ir/src/Grizzle/Logical/KeyedGroups.idr" 's/ClosedGroups (mkGroupBy side.hd (mkJoin side.inn atoms (side.selB ++ pins) side.projB side.rowsB) side.grouping)/ClosedGroups (mkGroupBy side.hd (mkJoin side.inn atoms side.selB side.projB side.rowsB) side.grouping)/' 'ClosedGroups (mkGroupBy side.hd (mkJoin side.inn atoms side.selB side.projB'
 }
 
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered

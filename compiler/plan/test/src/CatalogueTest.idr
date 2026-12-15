@@ -1244,6 +1244,28 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
       ++ (if w /= "freeRoots" && w /= "heldRoots" && not (isNil (unseeked sql)) then [w ++ " reads " ++ show (unseeked sql) ++ " by no seek: " ++ sql] else [])
       ++ concatMap (\ix => if isInfixOf ("\"Shop\".\"" ++ ix ++ "\")") sql then [] else [w ++ " is not advised " ++ ix ++ "'s seek: " ++ sql]) ixs
 
+-- The keyed-groups case (lower's keyed-groups.desc, its golden lower-qti's): writes testing the aggregate Spent (a count
+-- of AttemptEnd ⋈ Requeue by root and task) by its value through the query overSpent, both group keys bound by the test.
+-- spendOver binds them by its parameters (closed): its one group, Spent's body sought by the parameters through
+-- AttemptEnd's (how, root, task) index, aggregated and tested once. spendEach binds them by each Requeue row it reads
+-- (correlated): those rows bound once, their distinct keys K, each group of Spent's body sought at one of K's rows by
+-- that index and aggregated, never the whole of AttemptEnd; neither reads a table of Spent.
+keyedGroupChecks : Planned -> List String
+keyedGroupChecks (MkPlannedReads _ _ ws) =
+  concatMap (\w => case filter (\(n, _) => isSuffixOf w n) ws of
+                     [(_, sts)] => let sql = concat sts in
+                       (if isInfixOf "count(" sql && isInfixOf "GROUP BY" sql then [] else [w ++ " computes no group of Spent: " ++ sql])
+                       ++ (if isInfixOf "\"Shop\".\"Spent\"" sql then [w ++ " reads a table of derived Spent: " ++ sql] else [])
+                       ++ (if isInfixOf "\"Shop\".\"AttemptEnd__how__root__task__idx\"" sql then [] else [w ++ " seeks AttemptEnd by no index prefix: " ++ sql])
+                       ++ (if isInfixOf "SEQ_SCAN(g" sql && isInfixOf "AttemptEnd\" AS g" sql && not (isInfixOf "\"Shop\".\"AttemptEnd__how__root__task__idx\")" sql)
+                             then [w ++ " reads AttemptEnd whole: " ++ sql] else [])
+                     _ => [w ++ " is not planned once: " ++ show (map fst ws)])
+            ["spendOver", "spendEach"]
+  -- spendEach's keys: the distinct values of the Requeue rows it reads
+  ++ (case filter (\(n, _) => isSuffixOf "spendEach" n) ws of
+        [(_, sts)] => if isInfixOf "SELECT DISTINCT" (concat sts) then [] else ["spendEach groups at no set of keys: " ++ show sts]
+        _ => [])
+
 -- The read-back of write `w` reads Entry (`reads`) or does not: the semijoin stands where the write's call wrote a
 -- relation the inclusion's sides read before it, and is a read of EntryOwner alone where it wrote neither.
 readBackChecks : String -> Bool -> Planned -> List String
@@ -2030,6 +2052,9 @@ catalogueFailures = do
   -- update programs testing derived relations by name (rules, nested tests, lists of values): each test read through its
   -- definition where it stands, keyed by the written row; no derived table, statement fence or scan
   dw <- (fixtureFailures pg) "../../lower/test/fixtures/derived-write.desc" derivedWriteChecks
+  -- tests over an aggregation's value its conjuncts key (KeyedGroups): its groups read at those keys alone
+  kg <- (fixtureFailures pg) "../../lower/test/fixtures/keyed-groups.desc" keyedGroupChecks
+  ku <- (refusedExactly pg) "fixtures/keyed-groups-unbound.desc" ["binds by only part of its group key"] []
   -- a program union whose arms mix a placed query and a relation, read directly or as a derived relation's rules
   pu <- (fixtureFailures pg) "fixtures/program-union.desc" programUnionChecks
   -- an existence test whose inner side is itself a tested query: a nested test, its let the let's fence
@@ -2067,4 +2092,4 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
-  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ mk ++ ds ++ dw ++ kg ++ ku ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
