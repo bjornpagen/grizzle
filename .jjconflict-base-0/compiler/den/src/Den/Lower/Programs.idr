@@ -183,6 +183,13 @@ claimProgram ns awaiting bounding =
 
 -- Ends --------------------------------------------------------------------------------------------------------------
 
+||| `<stem>Ended(root, task, attempt) -> (how)`: the attempt's end, whoever made it, read after a commit through a load
+||| (a load reads nothing back) for what the end came to: ended `how`, or the holder's lease passed where none is.
+endedQuery : FlowNames -> QueryDesc
+endedQuery ns = MkQuery (ns.relation REnded) Many [typed sha256 PRoot, typed sha256 PTask, typed sha256 PAttempt]
+  (RelRules (one (MkRule [atom ns RAttemptEnd theAttempt] [] (one (MkProjected (colName ColHow) (HeadTerm (own RAttemptEnd ColHow)))))))
+  [] [] PremiseNone
+
 ||| What every end reads back: the attempt's end, whoever made it (its `at` is now when this call made it).
 ||| A holder's end whose lease had passed reads back its claim's `until`: the end wrote nothing (its guards were false).
 leaseLostBack : FlowNames -> ReadBackDesc
@@ -435,14 +442,17 @@ commitProgram at ns cl f app inputs end output ix arms =
         Fails => [] in
   gatherAll (edgeRows armPs site group) edges `andThen` \spawned =>
   let MkNonEmpty c cs = resultChanges ns (boundingOf f) cl [k] AnyKind (releasingOf f [k]) (endHow end) in
-  let (appParams, appChanges, appReads, appExpected) = through
+  let (mode, appParams, appChanges, appReads, appExpected) = through
       seqs = lookupElim [] (.sequences) output
       seqParams = map (\q => MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (colName ColPosition) natural)
                     (MkAttribute (colName ColPrior) natural :: neToList q.elements)))) seqs in
-  Done (oneStratumProgram name ModeCall
+  -- a commit through a load is a load (its relations staged by COPY), which reads nothing back: its end is read after
+  -- it by the flow's Ended query
+  Done (oneStratumProgram name mode
     (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) outFields
        ++ map (\(_, fd, q) => MkParam q (ParamScalar fd.type)) armPs ++ seqParams ++ appParams)
-    (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges)) (holderBacks ns ++ appReads)
+    (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges))
+    (case mode of { ModeCall => holderBacks ns ++ appReads; ModeLoad => [] })
     appExpected [])
   where
     k : Name
@@ -512,19 +522,17 @@ commitProgram at ns cl f app inputs end output ix arms =
     -- same call: that program's parameters, changes, read-backs and expected conflicts, joined to the end's (Commits
     -- only: a failure writes nothing of the app's). A clock-bound parameter, a load, a program the layer does not
     -- declare, and a parameter named as one of the end's are refused by name.
-    unlowered : Outcome (List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc)
+    unlowered : Outcome (ProgramMode, List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc)
     unlowered =
-      let refuse' = \what => the (Outcome (List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc))
+      let refuse' = \what => the (Outcome (ProgramMode, List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc))
                                 (Refused (one (MkRefusal (InDescription at) (NotImplemented what)))) in
       case kindCommit f.sigs ix of
-        CommitsNothing => Done ([], [], [], [])
+        CommitsNothing => Done (ModeCall, [], [], [], [])
         Through u clock => case end of
-          Fails => Done ([], [], [], [])
+          Fails => Done (ModeCall, [], [], [], [])
           Commits => case findFirst (\p => p.name == u) app of
             Missing => Refused (one (MkRefusal (InDescription at) (UnknownDeclaration DeclUpdateProgram u.text NoNearest)))
-            Found p => case p.mode of
-              ModeLoad => refuse' (DenCommitThroughLoad k u)
-              ModeCall =>
+            Found p =>
                 -- each clock binding a scalar parameter of the program, read as the call's database clock instead
                 gatherAll (clockOf u p.params) clock `andThen` \clocks =>
                 let params = filter (\q => not (any (\(n, _) => n == q.name) clocks)) p.params
@@ -536,7 +544,7 @@ commitProgram at ns cl f app inputs end output ix arms =
                   [] => case p.strata of
                     MkNonEmpty (MkStratumDesc [] pcs) [] =>
                       gatherAll (\c => guardApp u params c `andThen` rq_change (clockWalk clocks)) (neToList pcs) `andThen` \cs =>
-                        Done (params, cs, p.reads, p.expected)
+                        Done (p.mode, params, cs, p.reads, p.expected)
                     _ => refuse' (DenCommitStrata k u)
 
     inputAtomOf : NodeIx f.sigs -> ExprDesc -> List AtomDesc
@@ -1041,7 +1049,9 @@ flowDecls appPrograms appQueries appSnapshots at w c = unlowerable `andThen` \()
   both (readsOf at f appQueries appSnapshots inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (gatherAll (expiredQuery at ns f) (kinds f.sigs)))
   `andThen` \((taskReads, snapshotReads), (dues, expired)) =>
   both (endingsOf at ns f inputs outputs) (standingOf at ns f rs) `andThen` \((endingsReads, endingsQueries), (standingReads, standingQueries)) =>
-  let reads = taskReads ++ dues ++ expired ++ (case boundingOf f of { Unbounded => []; Bounded => [firstFreeQuery ns] }) ++ endingsQueries ++ standingQueries in
+  let loads = any (\p => case p.mode of { ModeLoad => True; ModeCall => False }) commits
+      reads = taskReads ++ dues ++ expired ++ (case boundingOf f of { Unbounded => []; Bounded => [firstFreeQuery ns] }) ++ endingsQueries ++ standingQueries
+              ++ (if loads then [endedQuery ns] else []) in
   -- Two censuses: relations, programs, queries and enumerations share one namespace (a relation's row type is a
   -- type beside every enumeration); constraints another (each fixed constraint word and every composed one).
   both (distinctNames at f.stem (map (.name) relations ++ map (.name) programs ++ map (.name) enumerations ++ map (.name) reads

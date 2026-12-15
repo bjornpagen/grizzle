@@ -89,9 +89,14 @@ outputOf cs s =
   TRecord (own ++ map arm cs)
 
 ||| The call of an end's program with its input, each member written out from the keys `k`, the chosen arm of the
-||| output `o`, or the output.
-callOf : List (Name, Name) -> Served ev -> Outcome TsExpr
-callOf cs s = mapOutcome (\p => ERun DenBind [EName p, EObject (map member (input s.spec))]) (exportedName (exportName s.spec))
+||| output `o`, or the output: `R.den.bind`, or for a load `R.den.bindLoad` with the flow's Ended query (`ended`),
+||| which reads the end the load wrote.
+callOf : List (Served ev) -> Name -> List (Name, Name) -> Served ev -> Outcome TsExpr
+callOf ps ended cs s = exportedName (exportName s.spec) `andThen` \p =>
+  let input' = EObject (map member (input s.spec)) in
+  case shape s.spec of
+    LoadCase _ _ _ => mapOutcome (\(q, _) => ERun DenBindLoad [EName p, input', q]) (programIn ps ended)
+    _ => Done (ERun DenBind [EName p, input'])
   where
     member : InputMember -> (PropKey, TsExpr)
     member m = (memberName m, case sourceOf cs (memberName m) of
@@ -110,20 +115,20 @@ armLeaves ps cs fld ((t, e) :: rest) = both (leavesOf ps (cs ++ [(fld, t)]) e) (
 
 ||| An end's dispatch: the call of the program the output's tags choose, each tagged field tested in turn, its last arm
 ||| taken where the others are not (TypeScript narrows the output's field in each branch).
-dispatchOf : List (Served ev) -> List (Name, Name) -> EndPrograms -> Outcome TsExpr
-armsDispatch : List (Served ev) -> List (Name, Name) -> Name -> Name -> EndPrograms -> List (Name, EndPrograms) -> Outcome TsExpr
-dispatchOf ps cs (Whole p) = servedIn ps p `andThen` callOf cs
-dispatchOf ps cs (ByArm fld (MkNonEmpty (t, e) rest)) = armsDispatch ps cs fld t e rest
-armsDispatch ps cs fld t e [] = dispatchOf ps (cs ++ [(fld, t)]) e
-armsDispatch ps cs fld t e ((t', e') :: rest) =
-  both (dispatchOf ps (cs ++ [(fld, t)]) e) (armsDispatch ps cs fld t' e' rest) `andThen` \(yes, no) =>
+dispatchOf : List (Served ev) -> Name -> List (Name, Name) -> EndPrograms -> Outcome TsExpr
+armsDispatch : List (Served ev) -> Name -> List (Name, Name) -> Name -> Name -> EndPrograms -> List (Name, EndPrograms) -> Outcome TsExpr
+dispatchOf ps ended cs (Whole p) = servedIn ps p `andThen` callOf ps ended cs
+dispatchOf ps ended cs (ByArm fld (MkNonEmpty (t, e) rest)) = armsDispatch ps ended cs fld t e rest
+armsDispatch ps ended cs fld t e [] = dispatchOf ps ended (cs ++ [(fld, t)]) e
+armsDispatch ps ended cs fld t e ((t', e') :: rest) =
+  both (dispatchOf ps ended (cs ++ [(fld, t)]) e) (armsDispatch ps ended cs fld t' e' rest) `andThen` \(yes, no) =>
   Done (ECond (EEq (EProp (EProp (EName (tsNameLit "o")) (propKey fld.text)) "tag") (EString t.text)) yes no)
 
 ||| A kind's end: its output's type, a union over its programs declared as `alias`, and the end itself, typed
 ||| `R.DenEnd<alias, L, R>` (its programs' logins and roles).
-endOf : List (Served ev) -> TsName -> EndPrograms -> Outcome (TsDecl, Typed)
-endOf ps alias e =
-  both (leavesOf ps [] e) (dispatchOf ps [] e) `andThen` \(leaves, body) => case leaves of
+endOf : List (Served ev) -> Name -> TsName -> EndPrograms -> Outcome (TsDecl, Typed)
+endOf ps ended alias e =
+  both (leavesOf ps [] e) (dispatchOf ps ended [] e) `andThen` \(leaves, body) => case leaves of
     [] => ice (Missed (LookupMember MProgram WholeInstallation))
     ((c, s) :: rest) =>
       let out = TUnion (outputOf c s ::: map (\(c', s') => outputOf c' s') rest)
@@ -134,15 +139,15 @@ endOf ps alias e =
              , TRun TyDenEnd [TRef alias [], literals (forget s.logins), literals (roleNames s.spec)] ) )
 
 ||| A kind's manifest and the aliases of its ends' outputs (`<flow><Kind>$Done`, `<flow><Kind>$Failed`).
-kindOf : List (Served ev) -> Name -> KindManifest -> Outcome (List TsDecl, (PropKey, Typed))
-kindOf ps flow k =
+kindOf : List (Served ev) -> Name -> Name -> KindManifest -> Outcome (List TsDecl, (PropKey, Typed))
+kindOf ps flow ended k =
   both (both (programIn ps k.due) (programIn ps k.expired)) (exportedName (flow.text ++ k.kind.text ++ "$Done")) `andThen` \((q, x), doneAlias) =>
-  endOf ps doneAlias k.done `andThen` \(doneDecl, d) =>
+  endOf ps ended doneAlias k.done `andThen` \(doneDecl, d) =>
   let entry = \decls, f => Done (decls, (propKey k.kind.text, record' [("due", q), ("expired", x), ("done", d), ("failed", f)])) in
   case k.failed of
     Bare p => programIn ps p `andThen` \fp => entry [doneDecl] (record' [("tag", (EString "Bare", TLitString "Bare")), ("program", fp)])
     Typed e => exportedName (flow.text ++ k.kind.text ++ "$Failed") `andThen` \failAlias =>
-      endOf ps failAlias e `andThen` \(failDecl, f) => entry [doneDecl, failDecl] f
+      endOf ps ended failAlias e `andThen` \(failDecl, f) => entry [doneDecl, failDecl] f
 
 ||| A cron field's mask, its bit `v` the value `v` (a bigint: a minute's mask passes 2^53).
 maskOf : CronField valid -> Typed
@@ -169,7 +174,7 @@ binderOf (Typed _) e = ERun DenKindTyped [e]
 export
 manifestDecl : List (Served ev) -> (exported : Name) -> FlowManifest -> Outcome (List TsDecl)
 manifestDecl ps exported m =
-  both (gatherAll (\(k, n) => mapOutcome (k,) (programIn ps n)) fixed) (both (gatherAll (kindOf ps exported) m.kinds) (gatherAll (scheduleOf ps) m.schedules))
+  both (gatherAll (\(k, n) => mapOutcome (k,) (programIn ps n)) fixed) (both (gatherAll (kindOf ps exported m.ended) m.kinds) (gatherAll (scheduleOf ps) m.schedules))
   `andThen` \(fs, (dks, ss)) => let (e, t) = record' (fs ++ [("kinds", record' (map snd dks)), ("schedules", (frozen (EArray (map fst ss)), TTuple (map snd ss)))]) in
   both (exportedName (exported.text ++ "$Manifest")) (exportedName exported.text) `andThen` \(mn, fn) =>
   let kinds = map (\k => (propKey k.kind.text, binderOf k.failed (EProp (EProp (EName mn) "kinds") (propKey k.kind.text)))) m.kinds in

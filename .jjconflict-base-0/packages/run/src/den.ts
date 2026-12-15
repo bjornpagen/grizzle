@@ -31,9 +31,9 @@ import { Deadline, remaining } from "#run/deadline.ts"
 import type { CommitUnknown, ReadError, Refused, WriteError } from "#run/errors.ts"
 import type { RefusalKeys } from "#run/errors.ts"
 import type { Principal } from "#run/principal.ts"
-import type { Read, Write } from "#run/program.ts"
-import { read, write } from "#run/run.ts"
-import type { QueryDb } from "#run/session.ts"
+import type { Load, Read, Write } from "#run/program.ts"
+import { load, read, write } from "#run/run.ts"
+import type { CopyDb, QueryDb } from "#run/session.ts"
 
 /** A task, by its root and its own digest (SHA-256, as the programs hold them): stable across its attempts. */
 export interface TaskRef {
@@ -774,8 +774,8 @@ export interface FlowManifest<
 	readonly schedules: ReadonlyArray<ScheduleManifest<TKs, L, R>>
 }
 
-/** Where a generated flow's calls run: a session of its login, under a deadline. */
-export type FlowEnv<L extends string> = QueryDb<L> | Deadline
+/** Where a generated flow's calls run: a session of its login (a load's COPY session among them), under a deadline. */
+export type FlowEnv<L extends string> = QueryDb<L> | CopyDb<L> | Deadline
 
 /** Epoch milliseconds of a timestamp's microseconds. */
 const millisOf = (micros: bigint): number => Number(micros / 1000n)
@@ -849,6 +849,43 @@ export const bind =
 	): Bound<L, R> =>
 	(who) =>
 		Effect.map(write(program, input, who), holderEnded)
+
+/** The key an attempt's end is read by. */
+export interface AttemptRefKeys {
+	readonly root: Uint8Array
+	readonly task: Uint8Array
+	readonly attempt: Uint8Array
+}
+
+/**
+ * One end program that is a load (a commit through the app's load: its rows staged by COPY), bound with its input:
+ * the load writes its one document or refuses it (the document's refusal, as the program's own call would fail), and,
+ * since a load reads nothing back, the attempt's end is read after it by the flow's Ended query: the end, whoever made
+ * it, or none where the holder's lease had passed and the load wrote nothing.
+ */
+export const bindLoad =
+	<I extends AttemptKeys, Ks extends RefusalKeys, L extends string, R extends string>(
+		program: Load<I, Ks, L, R>,
+		input: I,
+		ended: Read<AttemptRefKeys, ReadonlyArray<{ readonly how: EndHow }>, L, R>
+	): Bound<L, R> =>
+	(who) =>
+		Effect.gen(function* () {
+			const documents = yield* load(program, [input], who)
+			const refusal = Arr.findFirst(documents, (d) => d.tag === "Refused")
+			if (Option.isSome(refusal) && refusal.value.tag === "Refused") {
+				return yield* refusal.value.refusal
+			}
+			const ends = yield* read(
+				ended,
+				{ root: input.root, task: input.task, attempt: input.attempt },
+				who
+			)
+			return Option.match(Arr.head(ends), {
+				onSome: (e): EndOutcome => ({ tag: "ended", how: e.how }),
+				onNone: (): EndOutcome => ({ tag: "leaseLost" })
+			})
+		})
 
 /** A kind's end as den's runtime calls it: the attempt's keys and the output to the call the output chooses. */
 const endBy =
