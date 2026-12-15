@@ -3,6 +3,7 @@ module Grizzle.Sql.Print
 import Data.List
 import Data.List1
 import Data.Fin
+import Data.Fin.Split
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Ascii
@@ -1970,22 +1971,28 @@ printRefusing : InternalRaise -> Refusing -> String
 printRefusing r how = render (refusingSql r how)
 
 ||| A stored relation's maintenance body (Ddl.Function's MaintainSource), `DECLARE … BEGIN … EXCEPTION … END`: each
-||| statement run under its own advice, keeping what its capture keeps (a kernel's RETURNING appended to the row hooks'
-||| arrays, each declared empty), then each row hook performed over its arrays; its parameters the function's own (`$1`
-||| …); any error it raises is raised again under its own SQLSTATE (a serialization failure stays one, so its caller
-||| retries) with a fixed message, so no error of it carries a row its caller could not read.
+||| statement run under its own advice, keeping what its capture keeps (a kernel's RETURNING appended to the captured
+||| rows' arrays, each declared empty), then each row hook performed over its arrays; its parameters the function's own
+||| (`$1` …), then its arrays by name; any error it raises is raised again under its own SQLSTATE (a serialization failure
+||| stays one, so its caller retries) with a fixed message, so no error of it carries a row its caller could not read.
 export
-maintainSql : MaintainBody p -> Sql
-maintainSql (MkMaintainBody stmts arrays hooks) =
+maintainSql : MaintainBody -> Sql
+maintainSql (MkMaintainBody own arrays stmts hooks) =
   kw KDeclare <+> nl
     <+> block (line (local LocalDiscard <~> kw KBigint <+> semi)
       ++ concatMap (\(v, t) => line (ident v <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi)) arrays)
     <+> kw KBegin <+> nl
-    <+> block (concatMap (\(b, a, c) => adviceLine a ++ runLines bare b c) (forget stmts)
+    <+> block (concatMap (\(b, a, c) => adviceLine a ++ runLines param b c) (forget stmts)
       ++ concatMap (\(f, vs) => line (kw KPerform <~> qual f <+> parens (commaSep (map ident (forget vs))) <+> semi)) hooks)
     <+> kws [KException, KWhen, KOthers, KThen] <+> nl
     <+> block (line (raise [ assign (kw KErrcode) (kw KSqlstateVar), assign (kw KMessage) (plain (PlainMessage MaintenanceFailed)) ]))
     <+> kw KEnd
+  where
+    -- a statement's parameter: the function's own `$k`, or a local array by its name
+    param : Fin (own + length arrays) -> (Sql, SqlPrec)
+    param i = case splitSum {m = own} i of
+      Left f => bare f
+      Right j => (ident (fst (index' arrays j)), PAtom)
 
 ||| A law's judge's body (Ddl.Function's JudgeSource), `DECLARE … BEGIN … END`: its violation query under its plan's
 ||| advice, binding the judge's own parameters (`$1` …), its violating keys' texts gathered as a write's check gathers them

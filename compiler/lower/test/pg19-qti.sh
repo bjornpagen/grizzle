@@ -1785,22 +1785,29 @@ fi
 # standing 'live' ⋈ DocumentKey ⋈ VersionListing at the change's version ▷ a later change of the document, keyed by
 # (identifier, kind), read by a keyset page pinned by kind): each write (keys, versions, changes: a first change, a
 # document's next version, a withdrawal) keeps LiveEntry exactly its definition, every maintenance statement a seek, and
-# the page walks LiveEntry's (kind, createdAt, identifier) index, never sorting.
+# the page walks LiveEntry's (kind, createdAt, identifier) index, never sorting. LiveFacetSubject (QTI's LiveFacet arm,
+# stored over LiveEntry's table ⋈ MetadataFacet, valueDigest = sha256(value)) is kept by LiveEntry's own maintenance,
+# its cascade over the rows LiveEntry's kernels removed and added, so a change of a document keeps both.
 g="$here/golden/live-entry"
 if required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install live_entry "$g/shop.ddl.sql"
 	le_prepare() { grep "PREPARE $(grep -o "\"$1\"[^}]*calls: { clerk: { statement: { name: \"s__[a-z0-9]*\"" "$g/shop.schema.g.ts" | sed -n 's/.*name: "\(s__[a-z0-9]*\)"$/\1/p')(" "$g/shop.statements.sql"; }
-	keys=$(le_prepare addKeys); versions=$(le_prepare addVersions); changes=$(le_prepare addChanges)
-	[ -n "$keys" ] && [ -n "$versions" ] && [ -n "$changes" ] || { echo "pg19-qti: live-entry's writes are missing from the goldens" >&2; exit 1; }
+	keys=$(le_prepare addKeys); versions=$(le_prepare addVersions); changes=$(le_prepare addChanges); facets=$(le_prepare addFacets)
+	[ -n "$keys" ] && [ -n "$versions" ] && [ -n "$changes" ] && [ -n "$facets" ] || { echo "pg19-qti: live-entry's writes are missing from the goldens" >&2; exit 1; }
 	defined="SELECT c.\"createdAt\", c.identifier, c.kind, v.title, c.version FROM \"Shop\".\"DocumentChange\" c JOIN \"Shop\".\"DocumentKey\" k ON k.identifier = c.identifier AND k.kind = c.kind JOIN \"Shop\".\"VersionListing\" v ON v.identifier = c.identifier AND v.kind = c.kind AND v.number = c.version WHERE c.standing = 'live' AND NOT EXISTS (SELECT 1 FROM \"Shop\".\"DocumentChange\" n WHERE n.identifier = c.identifier AND n.kind = c.kind AND n.prior = c.seq)"
 	stored="SELECT \"createdAt\", identifier, kind, title, version FROM \"Shop\".\"LiveEntry\""
-	# VersionDigest, a computed head (titleDigest = sha256(title), QTI's valueDigest/ownerDigest), its definition the DDL's
-	# own fill query
-	vd_fill=$(grep '^INSERT INTO "Shop"."VersionDigest"' "$g/shop.ddl.sql")
-	vd_cols=$(sed -n 's/^INSERT INTO "Shop"."VersionDigest" (\([^)]*\)).*/\1/p' <<<"$vd_fill")
-	vd_def=$(sed -n 's/^INSERT INTO "Shop"."VersionDigest" ([^)]*) \(SELECT .*\);$/\1/p' <<<"$vd_fill")
-	[ -n "$vd_cols" ] && [ -n "$vd_def" ] || { echo "pg19-qti: live-entry's DDL fills no VersionDigest" >&2; exit 1; }
+	# VersionDigest (a computed head: titleDigest = sha256(title), QTI's valueDigest/ownerDigest) and LiveFacetSubject (over
+	# LiveEntry's table), each its definition as the DDL's own fill query states it
+	le_fill() { # le_fill <relation>: its stored rows differ from its fill query's in no row
+		local fill cols def
+		fill=$(grep "^INSERT INTO \"Shop\".\"$1\"" "$g/shop.ddl.sql")
+		cols=$(sed -n 's/^INSERT INTO "Shop"."[A-Za-z]*" (\([^)]*\)).*/\1/p' <<<"$fill")
+		def=$(sed -n 's/^INSERT INTO "Shop"."[A-Za-z]*" ([^)]*) \(SELECT .*\);$/\1/p' <<<"$fill")
+		[ -n "$cols" ] && [ -n "$def" ] || { echo "pg19-qti: live-entry's DDL fills no $1" >&2; exit 1; }
+		echo "SELECT count(*) FROM ((SELECT $cols FROM \"Shop\".\"$1\" EXCEPT $def) UNION ALL ($def EXCEPT SELECT $cols FROM \"Shop\".\"$1\")) x"
+	}
+	vd_same=$(le_fill VersionDigest); lf_same=$(le_fill LiveFacetSubject)
 	le_call() { # le_call <what> <statement> <args>: succeeds, seeks every table, LiveEntry its definition
 		local name out
 		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$2")
@@ -1810,20 +1817,27 @@ if required "$g/shop.ddl.sql"; then
 		if grep -q "ERROR" <<<"$out" || grep -q "Seq Scan" <<<"$out"; then printf 'pg19-qti: %s failed or scanned a table:\n%s\n' "$1" "$out" >&2; exit 1; fi
 		[ "$(run "$d" -c "SELECT count(*) FROM (($stored EXCEPT $defined) UNION ALL ($defined EXCEPT $stored)) x")" = 0 ] \
 			|| { printf 'pg19-qti: after %s LiveEntry differs from its definition:\n%s\n' "$1" "$(run "$d" -c "$stored")" >&2; exit 1; }
-		[ "$(run "$d" -c "SELECT count(*) FROM ((SELECT $vd_cols FROM \"Shop\".\"VersionDigest\" EXCEPT $vd_def) UNION ALL ($vd_def EXCEPT SELECT $vd_cols FROM \"Shop\".\"VersionDigest\")) x")" = 0 ] \
-			|| { printf 'pg19-qti: after %s VersionDigest (a computed head) differs from its definition\n' "$1" >&2; exit 1; }
+		[ "$(run "$d" -c "$vd_same")" = 0 ] || { printf 'pg19-qti: after %s VersionDigest (a computed head) differs from its definition\n' "$1" >&2; exit 1; }
+		[ "$(run "$d" -c "$lf_same")" = 0 ] \
+			|| { printf 'pg19-qti: after %s LiveFacetSubject (over LiveEntry) differs from its definition:\n%s\n' "$1" "$(run "$d" -c 'SELECT * FROM "Shop"."LiveFacetSubject"')" >&2; exit 1; }
 		seen=$seen$out
 	}
 	seen=
 	le_call "two documents' keys" "$keys" "'{d1,d2}', '{item,item}'"
 	le_call "their first versions" "$versions" "'{d1,d2}', '{item,item}', '{1,1}', '{T1,T2}'"
+	le_call "their subjects" "$facets" "'{subject,subject}', '{d1,d2}', '{item,item}', '{math,art}'"
+	[ -z "$(run "$d" -c "SELECT 1 FROM \"Shop\".\"LiveFacetSubject\"")" ] || { echo "pg19-qti: LiveFacetSubject holds a document no live change states" >&2; exit 1; }
 	le_call "their first live changes" "$changes" "'{10,20}', '{d1,d2}', '{item,item}', '{0,0}', '{1,1}', '{live,live}', '{1,1}'"
 	[ "$(run "$d" -c "SELECT count(*) FROM \"Shop\".\"LiveEntry\"")" = 2 ] || { echo "pg19-qti: LiveEntry lacks the live documents" >&2; exit 1; }
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Shop\".\"LiveFacetSubject\"")" = 2 ] || { echo "pg19-qti: LiveFacetSubject lacks the documents LiveEntry gained" >&2; exit 1; }
 	le_call "d1's second version" "$versions" "'{d1}', '{item}', '{2}', '{T1b}'"
-	le_call "d1's change to it (the earlier change superseded)" "$changes" "'{10}', '{d1}', '{item}', '{1}', '{2}', '{live}', '{2}'"
+	le_call "d1's change to it (the earlier change superseded)" "$changes" "'{15}', '{d1}', '{item}', '{1}', '{2}', '{live}', '{2}'"
+	[ "$(run "$d" -c "SELECT \"createdAt\" FROM \"Shop\".\"LiveFacetSubject\" WHERE identifier = 'd1'")" = 15 ] || { echo "pg19-qti: LiveFacetSubject kept d1's superseded change" >&2; exit 1; }
 	[ "$(run "$d" -c "SELECT title || ':' || version FROM \"Shop\".\"LiveEntry\" WHERE identifier = 'd1'")" = "T1b:2" ] || { echo "pg19-qti: LiveEntry kept d1's superseded version" >&2; exit 1; }
 	le_call "d2 withdrawn" "$changes" "'{20}', '{d2}', '{item}', '{1}', '{2}', '{withdrawn}', '{1}'"
 	[ -z "$(run "$d" -c "SELECT 1 FROM \"Shop\".\"LiveEntry\" WHERE identifier = 'd2'")" ] || { echo "pg19-qti: LiveEntry kept a withdrawn document" >&2; exit 1; }
+	[ -z "$(run "$d" -c "SELECT 1 FROM \"Shop\".\"LiveFacetSubject\" WHERE identifier = 'd2'")" ] || { echo "pg19-qti: LiveFacetSubject kept a withdrawn document" >&2; exit 1; }
+	grep -q 'Index.*Scan using "\{0,1\}LiveFacetSubject__pkey"\{0,1\} on "\{0,1\}LiveFacetSubject"\{0,1\} ' <<<"$seen" || { printf 'pg19-qti: no cascade statement sought LiveFacetSubject by its key:\n%s\n' "$seen" >&2; exit 1; }
 	grep -q 'Index.*Scan using "\{0,1\}LiveEntry__pkey"\{0,1\} on "\{0,1\}LiveEntry"\{0,1\} ' <<<"$seen" || { printf 'pg19-qti: no maintenance statement sought LiveEntry by its key:\n%s\n' "$seen" >&2; exit 1; }
 	[ "$(run "$d" -c "SELECT count(*) FROM \"Shop\".\"VersionDigest\" WHERE identifier = 'd1'")" = 2 ] || { echo "pg19-qti: VersionDigest lacks d1's versions" >&2; exit 1; }
 	grep -q 'Index.*Scan using "\{0,1\}VersionDigest__pkey"\{0,1\} on "\{0,1\}VersionDigest"\{0,1\} ' <<<"$seen" || { printf 'pg19-qti: no maintenance statement sought VersionDigest by its key:\n%s\n' "$seen" >&2; exit 1; }
@@ -1835,7 +1849,7 @@ if required "$g/shop.ddl.sql"; then
 	if grep -qE 'Sort|Seq Scan' <<<"$plan" || ! grep -q 'LiveEntry__kind__createdAt__identifier__idx' <<<"$plan"; then
 		printf 'pg19-qti: livePage does not walk LiveEntry'"'"'s page index:\n%s\n%s\n' "$page" "$plan" >&2; exit 1
 	fi
-	echo "pg19-qti: LiveEntry and VersionDigest (a computed head), stored, equal their definitions after six writes, every maintenance statement a seek; LiveEntry's page walks (kind, createdAt, identifier), no Sort"
+	echo "pg19-qti: LiveEntry, VersionDigest (a computed head) and LiveFacetSubject (over LiveEntry, kept by its cascade), stored, equal their definitions after seven writes, every maintenance statement a seek; LiveEntry's page walks (kind, createdAt, identifier), no Sort"
 fi
 # A bulk lock group (lane N-BULKLOCK; fixture bulk.desc, QTI's TimebackKey: keyed by (identifier text, kind), bulk by
 # kind). patchMany, a batch put, holds one advisory lock per kind it writes, exclusive, whatever its row count; patchOne,

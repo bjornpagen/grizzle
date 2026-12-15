@@ -730,8 +730,25 @@ schemaObjects cs cb render ip sp fills =
       schemasO = traverseO (\d => mapOutcome (spell . UserSchema) (userAt (declAt (envOf cs) d ++ [AtKey "name"]) (declName (envOf cs) d).name)) (declarations (envOf cs) KLayer)
       relsO = traverseO (relationObjects cs cb render sp fills) (declarations (envOf cs) KRelation) in
   andThen (both unbuiltO (both schemasO (both (typeObjects cs cb render) relsO))) (\(_, schs, types, rels) =>
-  mapOutcome (\(ixs, pks) => MkSchemaObjects schs types.domains types.sums (concatMap fst rels) (concatMap snd rels) (concat ixs ++ pks))
-    (both (traverseO (indexOf cs) ip.indexes) (partialKeyIndexes cs render)))
+  andThen (fillsAfterReads (concatMap fst rels)) (\tables =>
+  mapOutcome (\(ixs, pks) => MkSchemaObjects schs types.domains types.sums tables (concatMap snd rels) (concat ixs ++ pks))
+    (both (traverseO (indexOf cs) ip.indexes) (partialKeyIndexes cs render))))
+  where
+    -- the tables in their order, each table a fill fills created after every table its fill reads (a stored relation
+    -- read over another's table): definitions are stratified, so a round always takes one, a stuck round the engine's bug
+    fillsAfterReads : List TableObj -> Outcome (List TableObj)
+    fillsAfterReads ts = rounds (length ts) [] ts
+      where
+        reads : TableObj -> List QualIdent
+        reads t = case t.fill of
+          FilledBy rs _ => filter (\q => any (\u => u.name == q) ts) rs
+          Written => []
+        rounds : Nat -> List QualIdent -> List TableObj -> Outcome (List TableObj)
+        rounds _ _ [] = Done []
+        rounds Z _ _ = ice (FuelRanOut FuelDerivedDepth)
+        rounds (S k) done rest = case partition (\t => all (\q => elem q done) (reads t)) rest of
+          ([], _) => ice (FuelRanOut FuelDerivedDepth)
+          (now, later) => mapOutcome (now ++) (rounds k (done ++ map (.name) now) later)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Clocks

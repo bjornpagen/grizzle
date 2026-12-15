@@ -1595,16 +1595,22 @@ lowerMaintenance cs root cr rs advice writes m =
                                       else []) writes)
       callers = writersWhere AnyCall
       keyReaders = writersWhere ReadingStored
-      reads = nub (concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.statements) in
-  let bodies = map (\(k, st) => (st.sql, st.advice, captureOf k)) m.statements in
-  -- the reached keys' locks first (they name no relation: no advice), then the kernel's statements, then the row hooks
-  case decEq (length (keyParams 0 (keyTypes cr m.keys)) + 0 <= 100) True of
+      reads = nub (concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.statements
+                   ++ concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.cascades)
+      ps = keyParams 0 (keyTypes cr m.keys)
+      -- the reached keys' locks first (they name no relation: no advice), then the kernel's statements, then its
+      -- dependents' maintenance over the keys its captured rows reach, then the row hooks
+      bodies = (BodySelect m.lock, noAdvice, NoCapture)
+               ::: (map (\(k, st) => (st.sql, st.advice, captureOf k)) m.statements
+                    ++ map (\(_, st) => (st.sql, st.advice, NoCapture)) m.cascades) in
+  case decEq (length ps + 0 <= 100) True of
     No _ => notYet [] WriteOverParameterLimit
-    Yes fits =>
-      let stmts = replace {p = \n => List1 (SqlBody n, Advice, Capture)} (sym (trans (keyParamsLength 0 (keyTypes cr m.keys)) (keyTypesLength cr m.keys)))
-                    ((BodySelect m.lock, noAdvice, NoCapture) ::: bodies) in
-      Done (MkMaintainedFn (mintMaintenance (spellIn (InternalsSchema root) m.name) (keyParams 0 (keyTypes cr m.keys)) fits owner (MkMaintainBody stmts hookArrays hookCalls) callers advice)
-              callers keyReaders reads m.relation)
+    Yes fits => case decEq (length m.params) (length ps + length hookArrays) of
+      No _ => Internal (MkIce InLowerProgram (LengthsDiffer PairStatementParameters (SubjectRelation m.relation)))
+      Yes same =>
+        let stmts = replace {p = \n => List1 (SqlBody n, Advice, Capture)} same bodies in
+        Done (MkMaintainedFn (mintMaintenance (spellIn (InternalsSchema root) m.name) ps fits owner (MkMaintainBody (length ps) hookArrays stmts hookCalls) Refl callers advice)
+                callers keyReaders reads m.relation)
   where
     ownRelation : Occurrence {r = rosterOf (envOf cs)} ip -> List QualName
     ownRelation o = case o.owner of

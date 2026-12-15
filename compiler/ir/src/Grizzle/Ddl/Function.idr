@@ -63,7 +63,7 @@ data FnSource : (arity : Nat) -> Type where
   ||| A stored relation's maintenance (Sql.Print.maintainSql): PL/pgSQL running each statement under its plan's advice,
   ||| binding the function's own parameters, keeping what its capture keeps, then each row hook; an error of any raised
   ||| again with its SQLSTATE alone.
-  MaintainSource : MaintainBody arity -> FnSource arity
+  MaintainSource : (m : MaintainBody) -> (0 _ : m.own = arity) -> FnSource arity
   ||| A write's commit-time law judge (Sql.Print.judgeSql): PL/pgSQL running the law's violation query under its plan's
   ||| advice, binding its own parameters, answering the violating keys' texts.
   JudgeSource : SelectStmt arity -> Advice -> List1 SqlIdent -> FnSource arity
@@ -285,10 +285,10 @@ mintCursor n b positive login =
 ||| sets the table's rows at them to its definition's there, so no call of it can make the table state another fact.
 export
 mintMaintenance : (name : QualIdent) -> (ps : List FnParam) -> (0 _ : (length ps + 0 <= 100) = True)
-               -> RoleRef InternalsRole -> MaintainBody (length ps) -> (writers : List (RoleRef WriterRole))
+               -> RoleRef InternalsRole -> (body : MaintainBody) -> (0 _ : body.own = length ps) -> (writers : List (RoleRef WriterRole))
                -> AdviceMode -> FunctionObj
-mintMaintenance n ps fits owner body ws advice =
-  MkFunctionObj n ps ResultVoid fits Volatile (DefinerOwnedBy (roleIdent owner) advice) (MaintainSource body) (map roleIdent ws)
+mintMaintenance n ps fits owner body own ws advice =
+  MkFunctionObj n ps ResultVoid fits Volatile (DefinerOwnedBy (roleIdent owner) advice) (MaintainSource body own) (map roleIdent ws)
 
 ||| A write's commit-time law judge: VOLATILE PL/pgSQL of the write body's parameters, SECURITY DEFINER owned by the internals
 ||| role (a law is a fact of the installation, so its probe reads every row it reads, whatever views the writer holds),
