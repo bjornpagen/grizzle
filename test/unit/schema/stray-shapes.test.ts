@@ -2,7 +2,7 @@
  * Shapes a JavaScript caller writes that tsc refuses (a codemod's output, a cast, plain JavaScript), each refused where
  * it was written with a typed refusal that names it, never a TypeError inside describe nor a description of them:
  * - `g.tuplesOf` of a value that is no relation (metis's `g.tuplesOf(Compile.requests)` over a member its root lacks,
- *   once "reading 'heading'");
+ *   once "reading 'heading'"), and `g.keysOf` of a root's request relation, which has no key (once "reading 'some'");
  * - a query whose rule arms project different headings (qti-pie's LEDGER-NEXT repro, once described);
  * - an import whose attributes or key name a column its publication omits (metis's qtiTestItems without `start`,
  *   once GZ0904 "reading 'attribute'").
@@ -17,11 +17,13 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
 import { repoRoot } from "#test/support/files.ts"
+import { Release } from "#test/unit/schema/fixtures/release-carved.schema.ts"
 
 const cases = [
 	"tuplesOf of undefined",
 	"tuplesOf of a query",
 	"keysOf of a cell",
+	"keysOf of a request relation",
 	"union arms of two headings",
 	"import of an omitted attribute",
 	"import keyed by an omitted attribute"
@@ -36,6 +38,10 @@ const says: Readonly<Record<Case, readonly [string, string]>> = {
 		"g.tuplesOf takes a relation, and was given an object that is no relation"
 	],
 	"keysOf of a cell": ["GZ0102", "g.keysOf takes a relation, and was given bigint"],
+	"keysOf of a request relation": [
+		"GZ0102",
+		"g.keysOf takes a relation, and was given a relation of no key (a root's request relation)"
+	],
 	"union arms of two headings": [
 		"GZ0103",
 		`query q's arms project one heading: arm 2 projects ["a","b"] beside its first arm's ["a"]`
@@ -83,7 +89,9 @@ const paramExports = (c: Case): Readonly<Record<string, unknown>> => {
 			? untyped(g.tuplesOf, undefined)
 			: c === "tuplesOf of a query"
 				? untyped(g.tuplesOf, q)
-				: untyped(g.keysOf, 1n)
+				: c === "keysOf of a request relation"
+					? untyped(g.keysOf, Release.requests)
+					: untyped(g.keysOf, 1n)
 	const p = g
 		.query("p", Base)
 		.params({ rows: param })
@@ -164,14 +172,21 @@ export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 			kind: "specification",
 			name: "program.ts relationGiven, query.ts rulesOf and schema.ts attributesNamed's JSDoc"
 		},
-		box: "tuplesOf and keysOf of undefined, a query and a cell; two arms of differing headings; an import naming an omitted column in its attributes and in its key",
+		box: "tuplesOf and keysOf of undefined, a query, a cell and a request relation; two arms of differing headings; an import naming an omitted column in its attributes and in its key",
 		kept: [],
 		kills: [
 			{
 				file: "packages/schema/src/program.ts",
-				original: "\tisRelation(r)\n\t\t? param()",
+				original: "\theld(r)\n\t\t? param()",
 				replacement: "\ttrue\n\t\t? param()",
 				why: "A value that is no relation reaches the heading read, a TypeError inside describe."
+			},
+			{
+				file: "packages/schema/src/program.ts",
+				original:
+					'const isKeyed = (v: unknown): boolean => isTarget(v) && Array.isArray(Reflect.get(v, "key"))',
+				replacement: "const isKeyed = (v: unknown): boolean => isTarget(v)",
+				why: "A request relation's keys are read of a key it lacks, a TypeError inside describe."
 			},
 			{
 				file: "packages/schema/src/query.ts",

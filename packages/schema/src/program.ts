@@ -731,28 +731,33 @@ export type CallerHeading<H extends Heading> = {
 }
 
 /**
- * Whether a caller's value is a relation this surface made: a source with its mode, its row and its key, as opposed
- * to anything a JavaScript caller passes where a relation goes (a member its root lacks, a query, a cell).
+ * Whether a caller's value is a target this surface made, a relation of a layer or a root's request relation: a
+ * source with its heading, its mode and its target, as opposed to anything a JavaScript caller passes where one goes
+ * (a member its root lacks, a query, a cell).
  */
-const isRelation = (v: unknown): boolean =>
+const isTarget = (v: unknown): v is object =>
 	typeof v === "object" &&
 	v !== null &&
 	typeof Reflect.get(v, "heading") === "object" &&
 	Reflect.get(v, "heading") !== null &&
 	typeof Reflect.get(v, "mode") === "string" &&
-	Array.isArray(Reflect.get(v, "key")) &&
-	typeof Reflect.get(v, "source") === "function"
+	typeof Reflect.get(v, "source") === "function" &&
+	typeof Reflect.get(v, "target") === "function"
+
+/** Whether a caller's value is a target with its key: a relation of a layer, whose keys a delete names. */
+const isKeyed = (v: unknown): boolean => isTarget(v) && Array.isArray(Reflect.get(v, "key"))
 
 /**
- * A relation parameter over `r`'s heading, or, where `r` is no relation, one of no attribute refused GZ0102 where
- * `site` was called, naming what was given: never a TypeError on a member the value lacks.
+ * A relation parameter over `r`'s heading, or, where `r` is not what `held` admits, one of no attribute refused GZ0102
+ * where `site` was called, naming what was given: never a TypeError on a member the value lacks.
  */
 const relationGiven = <H extends Heading>(
 	r: unknown,
+	held: (v: unknown) => boolean,
 	site: string,
 	param: () => RelationParamType<H>
 ): RelationParamType<H> =>
-	isRelation(r)
+	held(r)
 		? param()
 		: {
 				relationParam: recordAs<H>({}),
@@ -760,7 +765,7 @@ const relationGiven = <H extends Heading>(
 					{
 						code: "GZ0102",
 						span: here(),
-						message: `${site} takes a relation, and was given ${r === null ? "null" : typeof r === "object" ? "an object that is no relation" : typeof r}: write a relation of a layer`
+						message: `${site} takes a relation, and was given ${r === null ? "null" : isTarget(r) ? "a relation of no key (a root's request relation)" : typeof r === "object" ? "an object that is no relation" : typeof r}: write a relation of a layer`
 					}
 				]
 			}
@@ -772,7 +777,7 @@ const relationGiven = <H extends Heading>(
 export const tuplesOf = <H extends Heading>(
 	r: Target<string, H, Writable>
 ): RelationParamType<CallerHeading<H>> =>
-	relationGiven(r, "g.tuplesOf", () =>
+	relationGiven(r, isTarget, "g.tuplesOf", () =>
 		relationParam(
 			recordAs<CallerHeading<H>>(
 				Object.fromEntries(Object.entries(r.heading).filter(([, spec]) => !isBaseField(spec)))
@@ -784,7 +789,7 @@ export const tuplesOf = <H extends Heading>(
 export const keysOf = <H extends Heading>(
 	r: Relation<string, H, "mutable">
 ): RelationParamType<Pick<H, (typeof r.key)[number]>> =>
-	relationGiven(r, "g.keysOf", () =>
+	relationGiven(r, isKeyed, "g.keysOf", () =>
 		relationParam(
 			recordAs<Pick<H, (typeof r.key)[number]>>(
 				Object.fromEntries(Object.entries(r.heading).filter(([a]) => r.key.some((k) => k === a)))
