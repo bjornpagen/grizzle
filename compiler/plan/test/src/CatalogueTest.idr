@@ -1646,6 +1646,16 @@ cascadeChecks ws =
   if any (\(n, sts) => n == "function LiveEntry" && any (isPrefixOf "cascade LiveFacetSubject: ") sts) ws then []
   else ["live-entry: LiveEntry's maintenance calls no maintenance of LiveFacetSubject over the rows it captured"]
 
+-- den's pause and resume (den-due, R6c4's Ready arms testing Paused at their root kind's target) reach Ready's arm group
+-- whole: each calls ReadyFirst's and ReadyAgain's maintenance over the group's place (`ARRAY[0]::int4[]`), locking the
+-- group, never a key; a write reaching keys calls them over no group (`ARRAY[]`).
+restrictionChecks : List (String, List String) -> List String
+restrictionChecks ws =
+  concatMap (\(w, rel) => if any (\(n, sts) => n == w && any (\t => isInfixOf rel t && isInfixOf "ARRAY[0]::int4[]" t) sts) ws then []
+                          else ["den-due: " ++ w ++ " calls no maintenance of " ++ rel ++ " over its group whole"])
+            [ ("SweepsPause", "SweepsReadyFirst"), ("SweepsPause", "SweepsReadyAgain")
+            , ("SweepsResume", "SweepsReadyFirst"), ("SweepsResume", "SweepsReadyAgain") ]
+
 -- A fixture planned as the pipeline plans it, its storage decided once (Check.Installation): each write's statements as
 -- text, and each stored relation's maintenance function's statements with their advice, its cascades (a dependent's
 -- maintenance called over the keys its captured rows reach) after them, each `cascade <dependent>: `.
@@ -2236,6 +2246,8 @@ catalogueFailures = do
   -- maintenance's cascade
   ld <- (decisionFailures pg) "../../lower/test/fixtures/live-entry.desc" [("LiveEntry", "stored"), ("VersionDigest", "stored"), ("LiveFacetSubject", "stored")]
   lc <- (maintainedFailures pg) "../../lower/test/fixtures/live-entry.desc" cascadeChecks
+  -- den's pause reaches Ready's arm group whole, its maintenance locking the group (maintenance by restriction)
+  rr <- (maintainedFailures pg) "../../lower/test/fixtures/den-due.desc" restrictionChecks
   lp <- (fixtureFailures pg) "../../lower/test/fixtures/owned-setwise.desc" (\_ => [])
   -- a stored relation over a seller-scoped base: its table holds every seller's rows, so a reader scoped to one seller
   -- (its read stating the claim) is refused the read, never served the whole table (Access.Views: storedRowsOf)
@@ -2255,4 +2267,4 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
-  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ rr ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)

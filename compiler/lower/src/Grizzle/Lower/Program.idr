@@ -1669,11 +1669,12 @@ lowerMaintenance cs root cr rs advice writes m =
       keyReaders = writersWhere ReadingStored
       reads = nub (concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.statements
                    ++ concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.cascades)
-      ps = keyParams 0 (keyTypes cr m.keys)
+      -- its own parameters: the reached keys' arrays, then the places of the groups the call reaches whole
+      ps = keyParams 0 (keyTypes cr m.keys ++ [TyArray (TyBuiltin TInt4)])
       -- the reached keys' locks first (they name no relation: no advice), then the kernel's statements, then its
       -- dependents' maintenance over the keys its captured rows reach, then the row hooks
-      bodies = (BodySelect m.lock, noAdvice, NoCapture)
-               ::: (map (\(k, st) => (st.sql, st.advice, captureOf k)) m.statements
+      bodies = appendl (map (\l => (BodySelect l, noAdvice, NoCapture)) m.locks)
+               (map (\(k, st) => (st.sql, st.advice, captureOf k)) m.statements
                     ++ map (\(_, st) => (st.sql, st.advice, NoCapture)) m.cascades) in
   case decEq (length ps + 0 <= 100) True of
     No _ => notYet [] WriteOverParameterLimit
@@ -1693,7 +1694,7 @@ lowerMaintenance cs root cr rs advice writes m =
     hookedAt : List (Nat, Nat)
     hookedAt = zip [0 .. length m.hooked] m.hooked
     arraysOf : Nat -> (SqlIdent, SqlIdent)
-    arraysOf j = let nk = length (attributes m.keys) in (spell (ParamName (cast (nk + 2 * j))), spell (ParamName (cast (nk + 2 * j + 1))))
+    arraysOf j = let nk = S (length (attributes m.keys)) in (spell (ParamName (cast (nk + 2 * j))), spell (ParamName (cast (nk + 2 * j + 1))))
     hookArrays : List (SqlIdent, SqlType)
     hookArrays = concatMap (\(j, pos) => case indexList pos (attributes m.stored) of
                    Found a => let t = TyArray (sqlTypeOf cr.catSpell cr.sqlNames a.attributeTy) in [(fst (arraysOf j), t), (snd (arraysOf j), t)]
@@ -1800,15 +1801,16 @@ maintenanceObjects cs root cr authority prior fns judges =
     -- each caller reaches the function through the internals schema
     calling : MaintainedFn -> List (DbObject ev)
     calling f = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w)) f.writers
-    -- a caller reaching the keys from the stored relation's own rows reads its key columns, every row
+    -- a caller reaching the keys from the stored relation's own rows reads them by any of its columns (its key, or a
+    -- column an arm holds constant, which an existence test at a constant reaches the arm's rows by), every row
     keyReading : QualName -> (Nat, RoleRef WriterRole) -> Outcome (List (DbObject ev))
     keyReading q (i, w) =
       let t = cr.catTable q in
-      andThen (columnsOf q) $ \(d, _) =>
+      andThen (columnsOf q) $ \(_, cols) =>
       andThen (case (userName q.name, userName "writer", userName ("reach_" ++ show i)) of
                  (IsUserName tn, IsUserName p, IsUserName o) => Done (spell (TableConstraint tn (PolicyOf p o)))
                  _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))) $ \n =>
-      Done (map (\c => DbGrant WriterRole (GrantSelect t (cr.catAttribute (Authored (columnName cs c))) w)) (neToList (primaryKey cs d))
+      Done (map (\c => DbGrant WriterRole (GrantSelect t c w)) cols
             ++ (if governed t then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect WriterRole WriterCommand w (SelectUsing yes))] else []))
     objectsOf : MaintainedFn -> Outcome (List (DbObject ev))
     objectsOf f =

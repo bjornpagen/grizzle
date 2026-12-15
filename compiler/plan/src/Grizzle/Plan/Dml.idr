@@ -116,8 +116,9 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
   ||| A stored relation's maintenance called over the keys a write's change reaches (Plan.Catalogue's CallReady): the
   ||| planned keys as the materialized CTE q_s, gathered into one array a key attribute, each in the key's order (so
   ||| the arrays' k-th elements are one key), the function called once over them (the empty arrays where none):
-  |||   WITH q_s AS MATERIALIZED (<reached keys>) SELECT fn(coalesce(array_agg(r.k1 ORDER BY r.k1, …), '{}'), …) FROM q_s AS r
-  DmlMaintainCall : (fn : ObjRef) -> (callOccurrence : OccId) -> (keys : List1 (SqlIdent, SqlType)) -> DmlShape ip ar
+  |||   WITH q_s AS MATERIALIZED (<reached keys>) SELECT fn(coalesce(array_agg(r.k1 ORDER BY r.k1, …), '{}'), …, whole) FROM q_s AS r
+  ||| `whole` the places of the relation's groups the call reaches whole (an int4 array, empty where it reaches keys).
+  DmlMaintainCall : (fn : ObjRef) -> (callOccurrence : OccId) -> (keys : List1 (SqlIdent, SqlType)) -> (whole : List Nat) -> DmlShape ip ar
   ||| A commit-time probe of a set-wise inclusion whose parent may lose rows (Plan.Catalogue's planProbe of a
   ||| LockingProbe): its planned rows q_s (the arriving child rows, or the parent values a write removed), the parent
   ||| rows holding their paired values locked in the parent's key order by a lock entry (Sql.Ast's MkLockCte, `share`
@@ -608,11 +609,11 @@ projectDml _ st (DmlLockingProbe parent occ _ pairIdent _ pairs parentKey share 
       [ JoinOrder (OrderRel rT ::: [OrderRel lT, OrderRel cT]), JoinMethodItem HashJoinTag (InnerRel lT)
       , JoinMethodItem NestedLoopPlainTag (InnerRel cT), IndexScanItem cT childIdent
       , NoGatherItem rT, NoGatherItem lT, NoGatherItem cT ]
-projectDml _ st (DmlMaintainCall fn occ keys) pr =
+projectDml _ st (DmlMaintainCall fn occ keys whole) pr =
   case (statementOf st AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
     (Right src, Right srcAdvice) =>
       DmlProjected (BodySelect (MkSelectStmt [MkCte qs [] CteMaterialized (BodySelect src)]
-                     (BodySingle (MkSelectCore SelectAll (SelectExpr (EFnCall (Installed fn) (map gathered (forget keys))) DerivedLabel ::: [])
+                     (BodySingle (MkSelectCore SelectAll (SelectExpr (EFnCall (Installed fn) (map gathered (forget keys) ++ [EArray (TyBuiltin TInt4) (map (\g => ELit (LitInt (cast g))) whole)])) DerivedLabel ::: [])
                                    [FromCte qs rg] NoWhere [] NoHaving))
                      [] NoLimit NoOffset))
                    (MkAdvice (srcAdvice ++ [NoGatherItem (MkAdviceTarget rg Outermost)])) FromItsPlan
