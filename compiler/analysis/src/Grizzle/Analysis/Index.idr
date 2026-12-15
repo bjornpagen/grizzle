@@ -597,9 +597,11 @@ allColumns atom = go (cast atom.arity) 0
     go (S k) x = x :: go k (x + 1)
 
 -- The columns a region's read of an atom returns: every column (allColumns), but none for an existence probe of one
--- relation (ReadsAny), which asks only whether a row exists, so its key index alone answers it (indexOnlyCovers).
+-- relation, which asks only whether a row exists: none (ReadsAny), or the columns its predicates read (ReadsExists), so an
+-- index covering what it binds and tests answers it alone (indexOnlyCovers).
 returned : Reach -> List Bits32 -> List Bits32
 returned ReadsAny _ = []
+returned (ReadsExists cs) _ = map cast cs
 returned _ cs = cs
 
 -- Distinct, ascending.
@@ -713,6 +715,7 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                   orderFor : ProbeOuter -> List (Bits32, Bool)
                   orderFor BoundAlone = case (aloneSeek, reach) of
                     ([], ReadsAll) => []
+                    ([], ReadsExists _) => []
                     -- an existence probe binding nothing walks the key index, stopping at its first entry
                     ([], ReadsAny) => map (\c => (c, False)) (neToList rd.relKeys.neHead)
                     _ => orderOf isText a
@@ -859,6 +862,7 @@ termReads s deps scans origin at rg =
     walksInOrder ReadsFirst ds = any (\d => not (isNil d.orderCols)) ds
     walksInOrder ReadsAny ds = any (\d => not (isNil d.orderCols)) ds
     walksInOrder ReadsAll _ = False
+    walksInOrder (ReadsExists _) _ = False
 
     -- the relations of the demands binding no equality column in no order: each seeks its relation under its declared
     -- scan alone (Plan.Rel restrictionsOf), so it is a read a declaration pays for, as each of wholeReads' relations is

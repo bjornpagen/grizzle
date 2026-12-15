@@ -1453,7 +1453,7 @@ selfJoinedChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "tagge
             [ ("WITH q__4(c__0) AS MATERIALIZED (SELECT g__0.\"tag\" AS \"tag\" FROM unnest($1) AS g__0(\"tag\")", "does not lay the stated rows as a statement fence")
             , ("FROM \"Web\".\"Item\" AS g__1 WHERE EXISTS (SELECT 1 FROM \"Web\".\"Tag\" AS g__2 WHERE EXISTS (SELECT 1 FROM q__4 AS q__4 WHERE q__4.c__0 = g__2.\"tag\") AND g__2.\"item\" = g__1.\"id\")", "does not nest the fence's test inside Tag's") ]
           ++ concatMap (\it => if elem it rg.items then [] else ["taggedItems: its advice lacks " ++ it ++ ": " ++ rg.advice])
-               [ "INDEX_SCAN(g__1 \"Web\".\"Item__pkey\")", "INDEX_SCAN(g__2 \"Web\".\"Tag__pkey\")", "SEMIJOIN_NON_UNIQUE((g__2 q__4))" ]
+               [ "INDEX_SCAN(g__1 \"Web\".\"Item__pkey\")", "INDEX_ONLY_SCAN(g__2 \"Web\".\"Tag__pkey\")", "SEMIJOIN_NON_UNIQUE((g__2 q__4))" ]
           ++ concatMap (\p => concatMap scanned p.scans) rg.plan
   _ => ["taggedItems is not planned once: " ++ show (map (.name) rs)]
   where
@@ -1481,8 +1481,8 @@ nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullR
           ++ (if isInfixOf " GROUP BY " rg.sql then [] else ["pullRefusedCounts does not group: " ++ rg.sql])
           ++ concatMap (\it => if elem it rg.items then [] else ["pullRefusedCounts: its advice lacks " ++ it ++ ": " ++ rg.advice])
                [ "JOIN_ORDER(g__1@q__7 g__0@q__7 g__2@q__7 g__3@q__7 (g__4@q__7 g__5@q__7))"
-               , "INDEX_SCAN(g__2@q__7 \"Checks\".\"PullTest__pkey\")", "INDEX_SCAN(g__3@q__7 \"Checks\".\"Ran__pkey\")"
-               , "INDEX_SCAN(g__4@q__7 \"Checks\".\"Ran__pkey\")", "INDEX_SCAN(g__5@q__7 \"Checks\".\"Refusal__pkey\")"
+               , "INDEX_SCAN(g__2@q__7 \"Checks\".\"PullTest__pkey\")", "INDEX_ONLY_SCAN(g__3@q__7 \"Checks\".\"Ran__pkey\")"
+               , "INDEX_ONLY_SCAN(g__4@q__7 \"Checks\".\"Ran__pkey\")", "INDEX_ONLY_SCAN(g__5@q__7 \"Checks\".\"Refusal__pkey\")"
                , "INDEX_SCAN(g__0@q__7 \"Checks\".\"Pull__pkey\")" ]
           ++ concatMap (\p => concatMap scanned p.scans) rg.plan
   _ => ["pullRefusedCounts is not planned once: " ++ show (map (.name) rs)]
@@ -1507,7 +1507,7 @@ currentCountsChecks : Planned -> List String
 currentCountsChecks (MkPlannedReads rs _ _) =
   one "currentPassCounts" ["q__15", "q__16"]
       [ "JOIN_ORDER(g__0@q__18 (g__12@q__18 (g__11@q__18 g__13@q__18)) g__1@q__18 g__14@q__18)", "SEQ_SCAN(g__0@q__18)"
-      , "INDEX_SCAN(g__1@q__18 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__18 \"checks_core\".\"Refusal__pkey\")"
+      , "INDEX_ONLY_SCAN(g__1@q__18 \"checks_core\".\"Ran__pkey\")", "INDEX_ONLY_SCAN(g__14@q__18 \"checks_core\".\"Refusal__pkey\")"
       , "INDEX_SCAN(g__11@q__18 \"checks_core\".\"Pull__kind__store__source__idx\")"
       , "JOIN_ORDER(g__3@q__15 (g__4@q__15 (g__2@q__15 g__5@q__15)))"
       , "INDEX_SCAN(g__2@q__15 \"checks_core\".\"PullTest__store__test__source__idx\")"
@@ -1515,8 +1515,8 @@ currentCountsChecks (MkPlannedReads rs _ _) =
       , "NO_GATHER(q__15@exists_1)", "NO_GATHER(q__16@exists_2)" ]
   ++ one "currentRefusedCounts" ["q__16", "q__17", "q__18"]
       [ "JOIN_ORDER(g__0@q__20 g__1@q__20 (g__14@q__20 g__15@q__20))", "SEQ_SCAN(g__0@q__20)"
-      , "INDEX_SCAN(g__1@q__20 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
-      , "INDEX_SCAN(g__15@q__20 \"checks_core\".\"Refusal__pkey\")"
+      , "INDEX_ONLY_SCAN(g__1@q__20 \"checks_core\".\"Ran__pkey\")", "INDEX_ONLY_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
+      , "INDEX_ONLY_SCAN(g__15@q__20 \"checks_core\".\"Refusal__pkey\")"
       , "JOIN_ORDER(g__3@q__16 (g__4@q__16 (g__2@q__16 g__5@q__16)))"
       , "JOIN_ORDER(g__12@q__18 (g__11@q__18 g__13@q__18))"
       , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
@@ -1750,7 +1750,7 @@ ruledProbeChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "a
     (if isPrefixOf "split 0 SELECT " split && isInfixOf "FROM \"Shop\".\"Product\" AS g__0 WHERE g__0.\"sku\" = $3" split
           && isInfixOf " AND NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM \"Shop\".\"Review\" AS g__1 WHERE g__1.\"author\" = $1 AND g__1.\"sku\" = $3 OFFSET 0) AS q__1)" split then []
         else ["addReviews' split read does not probe Review's absence once, in its own subquery: " ++ split])
-    ++ (if isInfixOf "INDEX_SCAN(g__1@q__1 \"Shop\".\"Review__pkey\") NO_GATHER(g__1@q__1) NO_GATHER(q__1@exists_1)" split
+    ++ (if isInfixOf "INDEX_ONLY_SCAN(g__1@q__1 \"Shop\".\"Review__pkey\") NO_GATHER(g__1@q__1) NO_GATHER(q__1@exists_1)" split
           && isInfixOf "\"own Review seek Review__pkey prefix at-scan 1\"" split then []
         else ["addReviews' Review probe is not advised and read by Review's key seek under q__1: " ++ split])
     ++ (if isPrefixOf "change INSERT INTO \"Shop\".\"Review\"" ins && not (isInfixOf "\"Shop\".\"Product\"" (beforeConflict ins)) then []
