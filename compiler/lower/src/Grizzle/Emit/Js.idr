@@ -60,33 +60,13 @@ cardinalityText AtLeastOne = "AtLeastOne"
 -- ---------------------------------------------------------------------------------------------------------------
 -- Programs
 
-||| A program as a module prints it: its spec and the logins that serve it, each a login holding a role among the
-||| program's roles, by PostgreSQL login name ascending, at least one by type. A login's calls of the program run on that
-||| login's sessions (the runtime keys a call by its principal's login, one of these).
-public export
-record Served (0 ev : Evidence) where
-  constructor MkServed
-  spec : ProgramSpec ev
-  logins : List1 String
-
-||| The logins of an installation that serve a program, or an ICE where none does: the checker admits no program
-||| outside every login's reach, so a program no login serves was lowered for nothing.
-export
-servedBy : List LoginSpec -> ProgramSpec ev -> Outcome (Served ev)
-servedBy ls p =
-  case sort (nub (map loginName (filter serves ls))) of
-    [] => ice (WasEmpty (EmptyOf MLogin) (SubjectDecl p.programPath))
-    (x :: xs) => Done (MkServed p (x ::: xs))
-  where
-    serves : LoginSpec -> Bool
-    serves l = any (\r => elem r (roleNames p)) (mapKeys (loginRoles l))
-
 ||| A program's value: its case's members in the contract's order (docs/generated-module.md "The five cases"). Its
 ||| roles are a map, each once, and a write's or load's calls are that map's values, one per role by type; its
-||| `logins` the logins that serve it.
+||| `logins` the logins that serve it, at least one by its spec's type. A login's calls of the program run on that
+||| login's sessions (the runtime keys a call by its principal's login, one of these).
 export
-programValue : (ProgramSpec ev) -> List1 String -> Outcome TsExpr
-programValue p logins = valueOf (shape p) (roles p)
+programValue : (ProgramSpec ev) -> Outcome TsExpr
+programValue p = valueOf (shape p) (roles p)
   where
     prog : String
     prog = programName p
@@ -101,7 +81,7 @@ programValue p logins = valueOf (shape p) (roles p)
     out = output p
 
     common : String -> List (PropKey, TsExpr)
-    common tag = [("tag", str tag), ("name", str prog), ("logins", strs (forget logins)), ("roles", strs (roleNames p))
+    common tag = [("tag", str tag), ("name", str prog), ("logins", strs (map identText (forget p.logins))), ("roles", strs (roleNames p))
                  , ("patterns", EArray (map (\(c, path) => EObject [("constraint", str c), ("path", strs (forget path))]) (inputPatterns (input p))))]
 
     ||| Each role's call of its own function, keyed by role (`RoleCalls<I, R>`).
@@ -278,9 +258,9 @@ programValue p logins = valueOf (shape p) (roles p)
         decodeBody b = (b.bodyKey, ERun KitBody [local PLevels, str (keyText b.bodyKey), readDecoder b.cardinality b.output b.children])
 
 export
-programDecl : Served ev -> Outcome TsDecl
-programDecl s =
-  andThen (exportedName (exportName s.spec)) (\n => mapOutcome (DConst n (programType s.spec s.logins) . frozen) (programValue s.spec s.logins))
+programDecl : ProgramSpec ev -> Outcome TsDecl
+programDecl p =
+  andThen (exportedName (exportName p)) (\n => mapOutcome (DConst n (programType p) . frozen) (programValue p))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Logins and roles
@@ -330,13 +310,13 @@ guards ps ls = mapOutcome (concatMap guardOf) (moduleRefinements ps ls)
       NoPattern => []
 
 ||| A module's values: the runtime import, its guards, then its programs and logins in the order given, each program
-||| with the logins `served` says serve it (the installation's, servedBy; a login's contract, its own alone).
+||| with the logins its spec states (the installation's; in a login's contract, that login alone).
 export
-moduleValues : (served : ProgramSpec ev -> Outcome (Served ev)) -> List (ProgramSpec ev) -> List LoginSpec -> Outcome (List TsDecl)
-moduleValues served ps ls =
+moduleValues : List (ProgramSpec ev) -> List LoginSpec -> Outcome (List TsDecl)
+moduleValues ps ls =
   andThen (guards ps ls) (\gs =>
     mapOutcome (\ds => DImport Runtime :: gs ++ ds)
-      (gatherAll id (map (\p => andThen (served p) programDecl) ps ++ map loginDecl ls)))
+      (gatherAll id (map programDecl ps ++ map loginDecl ls)))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Merging one module's declarations

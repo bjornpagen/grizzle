@@ -75,20 +75,20 @@ childrenJson (MkChildSpec key c csp _ grand :: rest) =
 
 export
 programJson : (ProgramSpec ev) -> Json
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp kids) _ g) =
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp kids) _ g _) =
   JObject (header "Read" p ++ [("prepared", prepared sp), ("gate", gateJson g), ("cardinality", cardinalityJson card), ("children", JArray (childrenJson kids))])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase card) calls g) =
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase card) calls g _) =
   JObject (header "RoleRead" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
                                   , ("gate", gateJson g), ("cardinality", cardinalityJson card) ])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _ g) = JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson g)])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs fp) calls _) =
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f) _ g _) = JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson g)])
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs fp) calls _ _) =
   JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r, prepared sp)) (mapToList calls)))
                                , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs fp) calls _) =
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs fp) calls _ _) =
   JObject (header "Load" p ++ [ ("stagingTables", JArray (map stagingTableJson (forget cs)))
                               , ("calls", JObject (map (\(r, a) => (r, JObject [("statement", statementJson a.statement)])) (mapToList calls)))
                               , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (SnapshotCase bs) _ _) =
+programJson p@(MkProgramSpec _ _ _ _ _ _ _ (SnapshotCase bs) _ _ _) =
   JObject (header "Snapshot" p ++ [("bodies", JArray (map body (forget bs)))])
   where
     body : BodySpec ev k -> Json

@@ -120,6 +120,12 @@ shape = Sum ((0, "Circle") ::: [(1, "Square"), (2, "Dot")]) (("Circle", [("radiu
 ------------------------------------------------------------------------------------------------------------------------
 -- The programs
 
+||| The logins serving every program: the one login `web` (whose roles, author and reader, run each).
+webLogins : List1 SqlIdent
+webLogins = case (userName "qti", userName "web") of
+  (IsUserName q, IsUserName w) => spell (LoginRole q w) ::: []
+  _ => spell (Fixed CacheProbeCount) ::: []
+
 ||| A nested result: each row holds a composite and an array of composites, read in result-key order.
 nested : Outcome (ProgramSpec NoBodies)
 nested =
@@ -127,7 +133,7 @@ nested =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "nested") ir "nested" input
       [("id", itemIdWire), ("title", text 128), ("meta", meta), ("parts", Array part), ("at", Scalar WTimestamp)]
-      Columns 1024 (ReadCase Many st []) (readers ["author", "reader"]) Ungated)
+      Columns 1024 (ReadCase Many st []) (readers ["author", "reader"]) Ungated webLogins)
     (prepared [tText]
        [col "id" (qtiType "ItemId"), col "title" tText, col "meta" (qtiType "meta")
        , col "parts" (TyArray (qtiType "part")), col "at" tTimestamp]
@@ -140,7 +146,7 @@ itemsAt =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "itemsAt") ir "itemsAt" input
       [("position", Scalar WNatural), ("title", text 128)]
-      Columns 256 (PageCase (PositionedSpec st "position" (ScalarOf WNatural) NaturalPosition)) (readers ["reader"]) Ungated)
+      Columns 256 (PageCase (PositionedSpec st "position" (ScalarOf WNatural) NaturalPosition)) (readers ["reader"]) Ungated webLogins)
     (prepared [tText, tInt8, tInt8] [col "position" tInt8, col "title" tText]
        input (everyMember input ++ [PositionFrom 1, LimitPlusOne]))
 
@@ -156,7 +162,7 @@ tagItem =
       [("tagged", Array (Record taggedRow))]
       Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
                             [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []))
-      (singletonMap "author" call) Ungated)
+      (singletonMap "author" call) Ungated webLogins)
     (prepared [(qtiType "ItemId"), (TyArray tText)]
        [col "o_0" (TyBuiltin TXid8), col "o_1" (TyArray (qtiType "ItemId")), col "o_2" (TyArray tText)] input (everyMember input))
 
@@ -169,7 +175,7 @@ measure =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "measure") ir "measure" input
       [("shape", shape), ("area", Scalar (WNumeric NumericAny)), ("copies", Scalar (WNumeric NumericIntegral))]
-      Columns 128 (ReadCase One st []) (readers ["reader"]) Ungated)
+      Columns 128 (ReadCase One st []) (readers ["reader"]) Ungated webLogins)
     (prepared [(qtiType "shape"), tNumeric, tNumeric]
        [col "shape" (qtiType "shape"), col "area" tNumeric, col "copies" tNumeric] input (everyMember input))
 
@@ -183,7 +189,7 @@ byKind =
   let input = [FieldInput "kind" kind] in
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "byKind") ir "byKind" input [("kind", kind), ("title", text 128)]
-      Columns 128 (ReadCase Many st []) (readers ["reader"]) Ungated)
+      Columns 128 (ReadCase Many st []) (readers ["reader"]) Ungated webLogins)
     (prepared [qtiType "Kind"] [col "kind" (qtiType "Kind"), col "title" tText] input (everyMember input))
 
 ||| A load: one stage streamed by COPY from its documents' relation input, a refinement staged at its base, an
@@ -201,8 +207,17 @@ loadItems =
       refused = [col "document" (TyBuiltin TInt4), col "pass" (TyBuiltin TInt4), col "sqlstate" tText, col "constraint" tText, col "detail" tText]
   in mapOutcome (\apply => MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
     [("document", Scalar WInt4), ("pass", Scalar WInt4), ("sqlstate", text 5), ("constraint", text 63), ("detail", text 4096)]
-    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap "author" apply) Ungated)
+    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap "author" apply) Ungated webLogins)
        (applyCallOf (mkStmt selectOne (Planned noAdvice ()) [] refused))
+
+||| A program served by the one login it names: the boundary's `nested` read, its logins that login alone.
+servedOnce : Outcome (ProgramSpec NoBodies)
+servedOnce = mapOutcome (\p => { logins := webLogins } p) nested
+
+-- bug B23 (control servedOnce): Emit.Js met a program no login serves and raised an ICE (N-PUBTS, `Web.zones`, "no login in query, which the checker proved non-empty"); a program's logins are a List1, so a spec served by no login is not expressible and the emitter has no empty case to meet
+failing "Mismatch between: List SqlIdent and List1 SqlIdent"
+  servedByNone : Outcome (ProgramSpec NoBodies)
+  servedByNone = mapOutcome (\p => { logins := the (List SqlIdent) [] } p) nested
 
 programs : Outcome (List (ProgramSpec NoBodies))
 programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]
@@ -250,7 +265,7 @@ files =
   andThen programs (\ps =>
   andThen web (\w =>
   andThen (moduleTypes ps [w]) (\types =>
-    andThen (moduleValues (servedBy [w]) ps [w]) (\values =>
+    andThen (moduleValues ps [w]) (\values =>
       andThen (mergeDecls [types, values]) (\decls =>
       andThen (author "Shop") (\root =>
         let admin = adminText root 0 (spell (InternalsSchema root) ::: [spell (UserSchema root)]) [BtreeGist] 0
@@ -281,27 +296,10 @@ checkAll n ((f, t) :: rest) = do
     Right golden => if golden == t then checkAll n rest else do putStrLn ("DIFFERS " ++ f); checkAll (S n) rest
     Left e => do putStrLn ("MISSING " ++ f ++ ": " ++ show e); checkAll (S n) rest
 
-||| A program's serving logins, held: served by the one login whose role it names, that login's name alone; served by
-||| none (no login given), an ICE, never an empty `logins`. A fault is the case's line.
-servedCases : List String
-servedCases =
-  case (programs, web) of
-    (Done (p :: _), Done w) =>
-      (case servedBy [w] p of
-         Done s => if forget s.logins == [loginName w] then [] else ["one login: logins " ++ show (forget s.logins)]
-         _ => ["one login: refused"])
-      ++ (case servedBy [] p of
-            Internal _ => []
-            _ => ["no login: not an ICE"])
-    _ => ["the boundary programs or login did not lower"]
-
 covering
 main : IO ()
 main = do
   args <- getArgs
-  case servedCases of
-    [] => pure ()
-    faults => die ("servedBy: " ++ show faults)
   case files of
     Done fs => if drop 1 args == ["write"] then writeAll fs else checkAll 0 fs
     Refused _ => die "the emitters refused the boundary cases"

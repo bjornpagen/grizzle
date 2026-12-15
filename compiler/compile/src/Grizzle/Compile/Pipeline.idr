@@ -163,7 +163,7 @@ modulesOf es den lw =
       Missing => m
     -- The manifests of the flows a module exports, each named by the flow's export (Den.Emit).
     manifestsIn : ProjectPath -> List (ProgramSpec ev) -> Outcome (List TsDecl)
-    manifestsIn mo ps = andThen (gatherAll (servedBy lw.logins) ps) $ \ss => gatherAll (\(e, fm) => manifestDecl ss e.exportName fm)
+    manifestsIn mo ps = gatherAll (\(e, fm) => manifestDecl ps e.exportName fm)
       (concatMap (\fm => case flowExport fm of { Found e => if e.modulePath == mo then [(e, fm)] else []; Missing => [] }) den)
     -- A module's logins' endpoints exports (Emit.Http), each login's beside its value.
     endpointsIn : List LoginSpec -> Outcome (List TsDecl)
@@ -174,7 +174,7 @@ modulesOf es den lw =
     -- side by side, each refusal of any answered.
     pair : (ProjectPath, (List (ProgramSpec ev), List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
     pair (mo, (ps, ls)) =
-      andThen (both (moduleTypes ps ls) (both (moduleValues (servedBy lw.logins) ps ls) (both (endpointsIn ls) (manifestsIn mo ps)))) $ \(types, (values, (eps, flows))) =>
+      andThen (both (moduleTypes ps ls) (both (moduleValues ps ls) (both (endpointsIn ls) (manifestsIn mo ps)))) $ \(types, (values, (eps, flows))) =>
         mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values, eps, flows])
 
 -- A construct this engine does not compute yet, refused at one path of the description.

@@ -1,0 +1,1 @@
+GZ0720 $.schemas[0].principals[0] principal `Jobs.app` is held by no login role and no psql login, so nothing runs as it; hold it in a login role, or delete it

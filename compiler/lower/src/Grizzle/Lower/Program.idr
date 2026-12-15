@@ -519,6 +519,42 @@ byPlan : (a : Advice) -> (0 by : PlanAdvised b a) -> Advised (installationEviden
 byPlan a by = Planned a by
 
 
+||| Each principal login roles serve (the check's PrincipalServing), by its path: the PostgreSQL names of those login
+||| roles, at least one by type. A principal psql logins alone serve names no program (the check refused one that names
+||| any, GZ0720), so no program looks one up.
+export
+PrincipalLogins : Type
+PrincipalLogins = TotalMap DeclPath (List1 SqlIdent)
+
+principalLoginsOf : (cs : CheckedSchema) -> RootName -> Outcome PrincipalLogins
+principalLoginsOf cs root = mapOutcome (mapFromList . concat) (traverseO one (declarations (envOf cs) KPrincipal))
+  where
+    loginName : Decl (envOf cs) KLogin -> Outcome SqlIdent
+    loginName l = case author (declName (envOf cs) l).name of
+      Found u => Done (spell (LoginRole root u))
+      Missing => ice (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf cs) l))))
+    one : Decl (envOf cs) KPrincipal -> Outcome (List (DeclPath, List1 SqlIdent))
+    one p = case principalServing cs p of
+      LoginsServe (MkNonEmpty l ls) =>
+        andThen (loginName l) (\n => mapOutcome (\ns => [(declPath (envOf cs) p, n ::: ns)]) (traverseO loginName ls))
+      PsqlReadsAlone _ => Done []
+
+||| Two lists of logins as one: ascending, each once, at least one (the least of both first).
+unionLogins : List1 SqlIdent -> List1 SqlIdent -> List1 SqlIdent
+unionLogins (x ::: xs) (y ::: ys) =
+  let least = foldl min (min x y) (xs ++ ys) in
+  least ::: sort (nub (filter (/= least) (x :: y :: xs ++ ys)))
+
+||| The logins serving a program run by its principals (at least one, its access proofs'): every login role holding one,
+||| ascending, each once. A principal the map misses is no principal of this installation, the pipeline's own bug.
+programLogins : PrincipalLogins -> NonEmpty DeclPath -> Outcome (List1 SqlIdent)
+programLogins m (MkNonEmpty p ps) = andThen (one p) (\l => mapOutcome (foldl unionLogins (unionLogins l l)) (traverseO one ps))
+  where
+    one : DeclPath -> Outcome (List1 SqlIdent)
+    one q = case lookupMap q m of
+      Found ls => Done ls
+      Missing => ice (Missed (LookupDecl q))
+
 ||| One statement of a read prepared over its program's input members `ms` (a read's, a page's or a snapshot body's):
 ||| its parameters' SQL types, each bound as its input member or its own parameter, its advice the plan's, its text
 ||| within the limits at the read's node `at`.
@@ -546,7 +582,7 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
     -- one role's statement of a read of an import, at the first read's input (every read of the program binds the
     -- one IR's members)
     callOf : (first : ProgramSpec ev) -> ProgramSpec ev -> Outcome (String, PreparedSpec ev (length (input first)) WholeInput)
-    callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ prepared []) roles _) =
+    callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ prepared []) roles _ _) =
       case (mapKeys roles, decEq (length ms) (length (input first))) of
         ([r], Yes eq) => Done (r, rewrite sym eq in prepared)
         _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl path))
@@ -556,11 +592,11 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
     specOf (p, _) qs =
       andThen (cardOf p) (\card =>
       mapOutcome (\calls => MkProgramSpec p.programPath p.programDigest p.exportName p.input p.output p.source p.maxInputBytes
-                              (RoleReadCase card) (mapFromList calls) p.gate)
+                              (RoleReadCase card) (mapFromList calls) p.gate (foldl unionLogins p.logins (map (\q => (fst q).logins) qs)))
         (traverseO (callOf p) (p :: map fst qs)))
       where
         cardOf : ProgramSpec ev -> Outcome Cardinality
-        cardOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase card _ _) _ _) = Done card
+        cardOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase card _ _) _ _ _) = Done card
         cardOf _ = notYet [] PageOfImport
 
 ||| A gate's SQL: its claims its side's accessors (a read's the read side the prologue sets; a write function's the
@@ -586,8 +622,8 @@ readWiresAt cs admitted at =
 ||| A planned read lowered: its parameters (the planner's `$n`, Plan.Catalogue's readParams), result type and
 ||| cardinality are the read the planner planned (its ReadIR, carried by the PlannedRead), never looked up again.
 lowerRead : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs} -> AdmittedPrograms cs -> WireEnv (rosterOf (envOf cs)) -> RootName -> CatalogRender (rosterOf (envOf cs))
-         -> PlannedRead {r = rosterOf (envOf cs)} v p -> Outcome (ProgramSpec (installationEvidence rp), Bool)
-lowerRead cs admitted env root cr pr =
+         -> PrincipalLogins -> PlannedRead {r = rosterOf (envOf cs)} v p -> Outcome (ProgramSpec (installationEvidence rp), Bool)
+lowerRead cs admitted env root cr lm pr =
   let path = (readRef pr).path
       r = readIR pr
       ns = sqlNamesOf root env.codebook in
@@ -596,6 +632,7 @@ lowerRead cs admitted env root cr pr =
         andThen (inputOf env r.readAt paramWs) (\members =>
         andThen (headingWires env r.readAt resultWs) (\outs =>
         andThen (gateOf r.readGates) (\gate =>
+        andThen (programLogins lm (neMap readPrincipal (readProofs pr))) (\logins =>
           let cols = map (\a => MkColumn (attrNameText a.attributeName) (sqlTypeOf env.speller ns a.attributeTy)) h.attributes
               roles = mapFromList (map (\p => ((readPrincipal p).declName.name, ())) (neToList (readProofs pr)))
               imports = any (\o => case o.owner of { Imported _ => True; _ => False }) (readOccurrences pr) in
@@ -603,14 +640,14 @@ lowerRead cs admitted env root cr pr =
             NoPage =>
               andThen (preparedFor members cols wholeRoot (readParams pr) (readPrinted pr)) (\prepared =>
               mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
-                                      (ReadCase r.readCardinality prepared kids) roles gate, imports))
+                                      (ReadCase r.readCardinality prepared kids) roles gate logins, imports))
                 (childrenOf members (readChildren pr)))
             KeysetPage after cursor =>
               andThen (preparedFor members cols pageRoot (readParams pr) (readPrinted pr)) (\first =>
               andThen (preparedFor members cols pageRoot (afterParams after) (afterPrinted after)) (\next =>
               mapOutcome (\wires => (MkProgramSpec path (readRef pr).digest path.declName.name members outs Columns varlenaMax
-                                      (PageCase (KeysetSpec first next wires)) roles gate, imports))
-                (cursorWires outs cursor))))))
+                                      (PageCase (KeysetSpec first next wires)) roles gate logins, imports))
+                (cursorWires outs cursor)))))))
       (_, Missing) => ice (Missed (LookupDecl path))
   where
     -- The read's call gate: none for an ungated read, else its one gate statement, `SELECT <internals>.gate(<its
@@ -664,8 +701,8 @@ lowerRead cs admitted env root cr pr =
 ||| by the principals that read the snapshot, and proved for each). A snapshot runs ungated, so a body that inherits a
 ||| gate is refused until a snapshot states its gates (GatedSnapshotBody).
 lowerSnapshot : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs} -> AdmittedPrograms cs -> WireEnv (rosterOf (envOf cs))
-             -> RootName -> CatalogRender (rosterOf (envOf cs)) -> List (PlannedRead {r = rosterOf (envOf cs)} v p) -> AdmittedSnapshot cs -> Outcome (ProgramSpec (installationEvidence rp))
-lowerSnapshot cs admitted env root cr planned a =
+             -> RootName -> CatalogRender (rosterOf (envOf cs)) -> PrincipalLogins -> List (PlannedRead {r = rosterOf (envOf cs)} v p) -> AdmittedSnapshot cs -> Outcome (ProgramSpec (installationEvidence rp))
+lowerSnapshot cs admitted env root cr lm planned a =
   let path = declPath (envOf cs) (snapshotDecl a)
       MkNonEmpty b0 bs = snapshotBodies a in
   andThen (lowered b0) (\(n0, first, pr0) =>
@@ -674,7 +711,7 @@ lowerSnapshot cs admitted env root cr planned a =
     let bodies = body0 ::: rest in
     Done (MkProgramSpec path (readRef pr0).digest path.declName.name first.input
             (map (\x => (x.bodyKey, x.cardinality `delivering` x.output)) (forget bodies)) Columns varlenaMax
-            (SnapshotCase bodies) (mapFromList (map (\r => (r, ())) (mapKeys first.roles))) Ungated))))
+            (SnapshotCase bodies) (mapFromList (map (\r => (r, ())) (mapKeys first.roles))) Ungated first.logins))))
   where
     delivering : Cardinality -> List (PropKey, Wire) -> Wire
     delivering Many out = Array (Record out)
@@ -686,7 +723,7 @@ lowerSnapshot cs admitted env root cr planned a =
            -> Outcome (UserName, ProgramSpec (installationEvidence rp), PlannedRead {r = rosterOf (envOf cs)} v p)
     lowered (n, ir, _, _) = case findFirst (\pr => (readIR pr).readAt == ir.readAt) planned of
       Missing => ice (Missed (LookupDecl (declPath (envOf cs) (snapshotDecl a))))
-      Found pr => andThen (lowerRead {rp} cs admitted env root cr pr) (\(spec, imports) =>
+      Found pr => andThen (lowerRead {rp} cs admitted env root cr lm pr) (\(spec, imports) =>
         case (imports, spec.gate) of
           (True, _) => notYet ir.readAt SnapshotBodyOfImport
           (_, GatedBy _) => notYet ir.readAt GatedSnapshotBody
@@ -696,7 +733,7 @@ lowerSnapshot cs admitted env root cr planned a =
     -- carried to `ms` (the same members, the same list) by its members' length.
     bodyAt : (first : ProgramSpec (installationEvidence rp)) -> UserName -> ProgramSpec (installationEvidence rp)
           -> Outcome (BodySpec (installationEvidence rp) (length first.input))
-    bodyAt first n (MkProgramSpec path _ _ ms outs _ _ (ReadCase card prepared kids) _ _) =
+    bodyAt first n (MkProgramSpec path _ _ ms outs _ _ (ReadCase card prepared kids) _ _ _) =
       case decEq (length ms) (length first.input) of
         Yes eq => Done (MkBodySpec (propKey (userNameText n)) card (rewrite sym eq in prepared) (rewrite sym eq in kids) outs)
         No _ => ice (LengthsDiffer PairTableSlots (SubjectDecl path))
@@ -1252,9 +1289,9 @@ judgesOf root advice at writers binds fps probes = traverseO one probes
 ||| program calling it, `SELECT * FROM "<internals>".w__…($1, …) AS __c` under each principal's role, binding the sent
 ||| parameters alone.
 lowerWrite : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs} -> AdmittedPrograms cs -> WireEnv (rosterOf (envOf cs)) -> RootName -> CatalogRender (rosterOf (envOf cs)) -> SchemaObjects
-          -> IndexNames p.indexes -> List (LoadSeeks cs p) -> DdlRoles -> AdviceMode -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite {r = rosterOf (envOf cs)} v p cat rp
+          -> IndexNames p.indexes -> List (LoadSeeks cs p) -> DdlRoles -> AdviceMode -> PrincipalLogins -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite {r = rosterOf (envOf cs)} v p cat rp
           -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)), List JudgedFn)
-lowerWrite cs admitted env root cr objs names loads rs advice rp w =
+lowerWrite cs admitted env root cr objs names loads rs advice lm rp w =
   let ir = writeIR w
       path = (writeRef w).path
       ns = sqlNamesOf root env.codebook
@@ -1309,14 +1346,15 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           andThen (judgesOf root advice ir.at writers binds (fnParamsOf env.speller ns sent) probes) (\judged =>
           let checks = map RunCheck runChecks ++ map fst judged in
           andThen (traverseO (perRole members rps (fnParamsOf env.speller ns sent) binds gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
+          andThen (programLogins lm (neMap writePrincipal (writeProofs w))) (\logins =>
             case ir.mode of
               CallMode =>
                 mapOutcome (\roles =>
                   (MkProgramSpec path (writeRef w).digest path.declName.name members
                      (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
-                     (WriteCase refusals backs footprint) roles Ungated, map (.object) calls, concatMap snd judged))
+                     (WriteCase refusals backs footprint) roles Ungated logins, map (.object) calls, concatMap snd judged))
                   (rolesMap (map (\c => (c.principal, c.call)) calls))
-              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls)))))))))))))))))))
+              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint logins calls))))))))))))))))))))
   where
     -- the writer roles of the principals the write serves: the callers of its judges
     writers : List (RoleRef WriterRole)
@@ -1493,9 +1531,9 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     -- Its refusals are the write function's (a refusal it raises after the laws fails the whole load, as a write does);
     -- its outcome is the refused documents' rows, which the runtime reads by position.
     loadOf : (members : List InputMember) -> List (RefusalSpec (installationEvidence rp) (length members)) -> CallFootprint (length members)
-          -> List (RoleWrite (installationEvidence rp) (length members))
+          -> List1 SqlIdent -> List (RoleWrite (installationEvidence rp) (length members))
           -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)))
-    loadOf members refusals footprint calls =
+    loadOf members refusals footprint logins calls =
       let ir = writeIR w
           path = (writeRef w).path in
       andThen (case findFirst (\l => l.load.path == path) loads of
@@ -1514,7 +1552,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
         (c :: cc) =>
           mapOutcome (\roles =>
             (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
-               (LoadCase (c ::: cc) refusals footprint) roles Ungated,
+               (LoadCase (c ::: cc) refusals footprint) roles Ungated logins,
              map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) calls))
             (rolesMap (map fst applies))
 
@@ -1695,15 +1733,16 @@ lowerParts ls cb sp objs advice pc loads =
       env = wireEnvOf cb (schemaOf ls) in
       -- The catalogue and its lock plan, the planned catalogue's, built once by the planner.
       andThen (rolesOf' root) (\rs =>
-      andThen (both (andThen (gatherAll (lowerRead {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root sp.catalogue) (filter (not . isSnapshotBody) (plannedReads pc))) readSpecs)
-              (both (gatherAll (lowerSnapshot {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root sp.catalogue (plannedReads pc)) (admittedSnapshots (admittedOf ls)))
-                    (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root sp.catalogue objs (catalogueIndexNames pc) loads rs advice (plannedRobust pc)) (plannedWrites pc)))) (\(reads, (snapshots, writes)) =>
+      andThen (principalLoginsOf (schemaOf ls) root) (\lm =>
+      andThen (both (andThen (gatherAll (lowerRead {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root sp.catalogue lm) (filter (not . isSnapshotBody) (plannedReads pc))) readSpecs)
+              (both (gatherAll (lowerSnapshot {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root sp.catalogue lm (plannedReads pc)) (admittedSnapshots (admittedOf ls)))
+                    (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root sp.catalogue objs (catalogueIndexNames pc) loads rs advice lm (plannedRobust pc)) (plannedWrites pc)))) (\(reads, (snapshots, writes)) =>
       andThen (loginObjects (schemaOf ls) root rs) (\(logins, loginObjs) =>
       andThen (gatherAll (lowerMaintenance (schemaOf ls) root sp.catalogue rs advice (plannedWrites pc)) (plannedMaintenance pc)) (\maintained =>
         Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ map (\(s, _, _) => s) writes) rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
                 (the (List (DbObject (installationEvidence (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap (\(_, os, _) => os) writes) root maintained
-                (concatMap (\(_, _, js) => js) writes))))))
+                (concatMap (\(_, _, js) => js) writes)))))))
   where
     -- A snapshot's body is a read of the snapshot's path: lowered with its snapshot's other bodies (lowerSnapshot),
     -- never as a program of its own.

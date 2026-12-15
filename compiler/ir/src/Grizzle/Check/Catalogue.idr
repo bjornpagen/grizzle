@@ -612,12 +612,20 @@ record WatchEntry (c : Counts) where
   query : Fin c.nQueries
   millisLess : Nat
 
+-- Who serves a principal: login roles, at least one, on whose sessions its programs run; or psql logins alone, at least
+-- one, for a principal that names no program (its relations are read by hand, never called). A principal nothing holds,
+-- or one psql logins alone hold that names a program, is refused at its node (PrincipalUnserved, servedPrincipals).
+data Serving : Counts -> Type where
+  ByLogins : NonEmpty (Fin c.nLogins) -> Serving c
+  ByPsqlAlone : NonEmpty (Fin c.nPsqlLogins) -> Serving c
+
 record PrincipalEntry (c : Counts) where
   constructor MkPrincipalEntry
   claims : List (Fin c.nClaims)
   reads : List (RawRead c)
   updates : List (Fin c.nUpdates)
   releases : List (Fin c.nRelations, ReleaseKind)
+  serving : Serving c
 
 -- An export of the emit map: its module and name, and the declaration's slot.
 record RawExport (c : Counts) where
@@ -1554,6 +1562,20 @@ principalUpdates s p = map slotDecl (principalEntry s p).updates
 export
 principalReleases : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> List (Decl (envOf s) KRelation, ReleaseKind)
 principalReleases s p = map (\(r, k) => (slotDecl r, k)) (principalEntry s p).releases
+
+||| Who serves a principal, as the check decided it (a principal nothing serves was refused at its node, GZ0720): the
+||| login roles holding it, at least one, whose sessions run every program it names; or the psql logins holding it, at
+||| least one, for a principal that names no program.
+public export
+data PrincipalServing : (s : CheckedSchema) -> Type where
+  LoginsServe : NonEmpty (Decl (envOf s) KLogin) -> PrincipalServing s
+  PsqlReadsAlone : NonEmpty (Decl (envOf s) KPsqlLogin) -> PrincipalServing s
+
+export
+principalServing : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> PrincipalServing s
+principalServing s p = case (principalEntry s p).serving of
+  ByLogins ls => LoginsServe (neMap slotDecl ls)
+  ByPsqlAlone qs => PsqlReadsAlone (neMap slotDecl qs)
 
 export
 loginPrincipals : (s : CheckedSchema) -> Decl (envOf s) KLogin -> NonEmpty (Decl (envOf s) KPrincipal)
@@ -3929,7 +3951,7 @@ refinementOf sc res (MkLayered layer p r) = andThen (typeOf sc (p ++ [AtKey "bas
       mapOutcome (\tc => entry (ValuesChecked tc (intervalOf e))) (typeValuePredicate res faults q t.ty (p ++ [AtKey "check", AtKey "predicate"]) e))
 
 -- A principal's claims, reads and updates resolved to their slots, each unknown one refused at its node.
-principalOf : (c : Counts) -> Declarations -> Layered PrincipalDesc -> Outcome (PrincipalEntry c)
+principalOf : (c : Counts) -> Declarations -> Layered PrincipalDesc -> Outcome (Serving c -> PrincipalEntry c)
 principalOf c ds (MkLayered _ p pr) =
   let claims = map (\(j, n) => case lookupKind DeclClaims n.text ds of
                       Found d => finOf c.nClaims d.dSlot
@@ -3949,6 +3971,38 @@ principalOf c ds (MkLayered _ p pr) =
                       Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "releases", AtIndex j, AtKey "relation"]) (UnknownDeclaration DeclRelation rl.relation.text NoNearest)) [])) (indexed pr.releases)
   in mapOutcome (\(cs, (rs, (us, ls))) => MkPrincipalEntry cs rs us ls)
        (Grizzle.Refusal.both (outcomes claims) (Grizzle.Refusal.both (outcomes reads) (Grizzle.Refusal.both (outcomes updates) (outcomes releases))))
+
+-- Each principal's serving, from the login roles and psql logins holding it (each resolved to the principal's slot,
+-- its index among the principals), or its refusal at its node (PrincipalUnserved, GZ0720): one nothing holds, and one
+-- psql logins alone hold that names a program, a query, a snapshot or an update program, which runs on a login role's
+-- sessions alone. Every refusal is gathered.
+servedPrincipals : (c : Counts) -> Declarations -> List (Layered PrincipalDesc) -> List (Serving c -> PrincipalEntry c)
+                -> List (LoginEntry c) -> List (PsqlEntry c) -> Outcome (List (PrincipalEntry c))
+servedPrincipals c ds lps drafts ls qs = gatherAll one (zip (indexed lps) drafts)
+  where
+    holding : (e -> NonEmpty (Fin c.nPrincipals)) -> Nat -> List (Fin m, e) -> List (Fin m)
+    holding principalsOf j es = map fst (filter (\(_, e) => any (\p => finToNat p == j) (neToList (principalsOf e))) es)
+    slots : (m : Nat) -> List (Fin m)
+    slots m = Data.Fin.List.allFins m
+    -- the programs a principal names: each query and snapshot it reads, then each update program it runs
+    programsNamed : Layered PrincipalDesc -> List DeclPath
+    programsNamed (MkLayered _ _ pr) =
+      concatMap (named [DeclQuery, DeclSnapshot]) pr.reads ++ concatMap (named [DeclUpdateProgram]) pr.updates
+      where
+        named : List DeclKind -> Name -> List DeclPath
+        named ks n = concatMap (\k => case lookupKind k n.text ds of
+                                         Found d => [MkDeclPath k (MkQualName d.dLayer n.text)]
+                                         Missing => []) ks
+    one : ((Nat, Layered PrincipalDesc), Serving c -> PrincipalEntry c) -> Outcome (PrincipalEntry c)
+    one ((j, lp), draft) =
+      let refuse : UnservedBy -> Outcome (PrincipalEntry c)
+          refuse why = Refused (neSingleton (refuseAt lp.lPath (PrincipalUnserved (MkDeclPath DeclPrincipal (MkQualName lp.lLayer lp.lDesc.name.text)) why))) in
+      case (holding (.principals) j (zip (slots c.nLogins) ls), holding (.principals) j (zip (slots c.nPsqlLogins) qs)) of
+        (l :: rest, _) => Done (draft (ByLogins (MkNonEmpty l rest)))
+        ([], q :: rest) => case programsNamed lp of
+          prog :: _ => refuse (ProgramOnPsqlAlone prog)
+          [] => Done (draft (ByPsqlAlone (MkNonEmpty q rest)))
+        ([], []) => refuse HeldByNothing
 
 -- A login's or a psql login's principals resolved to their slots, each unknown one refused at its node.
 principalsOf : (c : Counts) -> Declarations -> JsonPath -> NonEmpty Name -> Outcome (NonEmpty (Fin c.nPrincipals))
@@ -4316,12 +4370,13 @@ checkSchema pg input =
               andThen (outcomes principals) (\ps =>
               andThen (outcomes logins) (\ls =>
               andThen (outcomes psqls) (\qs =>
+              andThen (servedPrincipals h.roster.counts ds lPrincipals ps ls qs) (\ps =>
               andThen (outcomes watched) (\ws =>
               andThen (outcomes (map (publicationOf h rels sc lSums layers) lPubs)) (\pubs =>
               andThen (outcomes exported) (\ex =>
               andThen (domainPinsOf h sc lSums) (\pins =>
               andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex refs) (\s =>
-                mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns lPrincipals policies))))))))))))))))))))))))))))
+                mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns lPrincipals policies)))))))))))))))))))))))))))))
   where
     mapV : Verdict a -> Verdict ()
     mapV (Accepted _) = Accepted ()

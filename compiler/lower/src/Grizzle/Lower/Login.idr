@@ -193,7 +193,7 @@ loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (en
         let draft = mkLogin root (declOf l programs' u "" (sha256 emptyBytes) (map fst hs)) in
         -- A login's contract states its programs as it serves them (its own name their logins), so another login
         -- coming to serve one of them leaves this login's contract as it was.
-        andThen (moduleValues (\p => Done (MkServed p (identText draft.name ::: []))) programs' []) (\decls =>
+        andThen (moduleValues (map (\p => { logins := draft.name ::: [] } p) programs') []) (\decls =>
           let cid = contractIdOf decls draft in
           Done (MkLoginSpec (mkLogin root (declOf l programs' u (digestHex cid) cid (map fst hs)))
                   (alongRoles root (declOf l programs' u (digestHex cid) cid (map fst hs)) (seconds hs))))))

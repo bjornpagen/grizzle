@@ -1223,6 +1223,11 @@ refusalDoc (ClaimArmRefused c ArmAttributeReserved) =
   "the claims sum " <+> quoted c.text <+> " declares an attribute " <+> quoted "arm" <+> ", the name a sum holds its decoded arm's name by; rename the attribute"
 refusalDoc (ArmClaimOutsideConjunct c x) =
   "the claim " <+> quoted (c.text ++ "." ++ x.text) <+> " is carried by some arms only, so it is read only as one side of an equality conjunct (directly, or through lowerAscii or lowercase), false outside its arms; compare it there, or read a claim every arm carries"
+refusalDoc (PrincipalUnserved p HeldByNothing) =
+  declDoc p <+> " is held by no login role and no psql login, so nothing runs as it; hold it in a login role, or delete it"
+refusalDoc (PrincipalUnserved p (ProgramOnPsqlAlone prog)) =
+  declDoc p <+> " names " <+> declDoc prog <+> ", which runs on a login role's sessions alone, and only psql logins hold "
+    <+> declDoc p <+> "; hold it in a login role, or name no program in it"
 refusalDoc (ClaimsNotHeld holder c) =
   declDoc holder <+> " reads the claims " <+> qual c <+> ", which it does not hold; name them in its principal's claims, or read claims it holds"
 refusalDoc (EndpointProgramOutsidePrincipal e pr p) =

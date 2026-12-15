@@ -39,14 +39,14 @@ tagged : String -> List (PropKey, Typed) -> Typed
 tagged tag ms = record' (("tag", (EString tag, TLitString tag)) :: ms)
 
 ||| The module's program named `n`: its export and its type; a program the module does not hold is an ICE.
-programIn : List (Served ev) -> Name -> Outcome Typed
-programIn ps n = case findFirst (\s => programName s.spec == n.text) ps of
-  Found s => mapOutcome (\t => (EName t, programType s.spec s.logins)) (nameOf (exportName s.spec))
+programIn : List (ProgramSpec ev) -> Name -> Outcome Typed
+programIn ps n = case findFirst (\s => programName s == n.text) ps of
+  Found s => mapOutcome (\t => (EName t, programType s)) (nameOf (exportName s))
   Missing => ice (Missed (LookupMember MProgram WholeInstallation))
 
 -- A kind's ends one way: its program, or by the arm of its first tagged field, each arm's ends on (`arms`, keyed by tag).
-endOf : List (Served ev) -> EndPrograms -> Outcome Typed
-armsOf : List (Served ev) -> List (Name, EndPrograms) -> Outcome (List (PropKey, Typed))
+endOf : List (ProgramSpec ev) -> EndPrograms -> Outcome Typed
+armsOf : List (ProgramSpec ev) -> List (Name, EndPrograms) -> Outcome (List (PropKey, Typed))
 endOf ps (Whole p) = mapOutcome (\x => tagged "Whole" [("program", x)]) (programIn ps p)
 endOf ps (ByArm fld (MkNonEmpty (t, p) rest)) =
   both (endOf ps p) (armsOf ps rest) `andThen` \(x, xs) =>
@@ -54,11 +54,11 @@ endOf ps (ByArm fld (MkNonEmpty (t, p) rest)) =
 armsOf _ [] = Done []
 armsOf ps ((t, p) :: rest) = both (endOf ps p) (armsOf ps rest) `andThen` \(x, xs) => Done ((propKey t.text, x) :: xs)
 
-failOf : List (Served ev) -> FailEnd -> Outcome Typed
+failOf : List (ProgramSpec ev) -> FailEnd -> Outcome Typed
 failOf ps (Bare p) = mapOutcome (\x => tagged "Bare" [("program", x)]) (programIn ps p)
 failOf ps (Typed e) = mapOutcome (\x => tagged "Typed" [("end", x)]) (endOf ps e)
 
-kindOf : List (Served ev) -> KindManifest -> Outcome (PropKey, Typed)
+kindOf : List (ProgramSpec ev) -> KindManifest -> Outcome (PropKey, Typed)
 kindOf ps k = both (both (programIn ps k.due) (programIn ps k.expired)) (both (endOf ps k.done) (failOf ps k.failed))
   `andThen` \((q, x), (d, f)) => Done (propKey k.kind.text, record' [("due", q), ("expired", x), ("done", d), ("failed", f)])
 
@@ -67,7 +67,7 @@ maskOf : CronField valid -> Typed
 maskOf f = (EBigint (cast f.mask), TBigint)
 
 ||| A scheduled root: its name, its request program, its cron's masks and its members.
-scheduleOf : List (Served ev) -> ScheduleManifest -> Outcome Typed
+scheduleOf : List (ProgramSpec ev) -> ScheduleManifest -> Outcome Typed
 scheduleOf ps s = mapOutcome (\req => record'
     [ ("root", (EString s.root.text, TString)), ("request", req)
     , ("cron", record' [ ("minute", maskOf s.cron.minute), ("hour", maskOf s.cron.hour)
@@ -78,7 +78,7 @@ scheduleOf ps s = mapOutcome (\req => record'
 
 ||| The manifest of a flow, exported as `exported` (the flow's own export name), over its module's programs.
 export
-manifestDecl : List (Served ev) -> (exported : Name) -> FlowManifest -> Outcome TsDecl
+manifestDecl : List (ProgramSpec ev) -> (exported : Name) -> FlowManifest -> Outcome TsDecl
 manifestDecl ps exported m =
   both (gatherAll (\(k, n) => mapOutcome (propKey k,) (programIn ps n)) fixed) (both (gatherAll (kindOf ps) m.kinds) (gatherAll (scheduleOf ps) m.schedules))
   `andThen` \(fs, (ks, ss)) => let (e, t) = record' (fs ++ [("kinds", record' ks), ("schedules", (frozen (EArray (map fst ss)), TTuple (map snd ss)))]) in

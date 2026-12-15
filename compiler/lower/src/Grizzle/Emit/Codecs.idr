@@ -1206,8 +1206,11 @@ data CallGate : (0 ev : Evidence) -> Type where
 ||| One program of a generated module: its declaration (its program name is the declaration's) and (erased) the digest
 ||| of the IR it was lowered from (the access proofs' index), its export name, its input's members (each once; every
 ||| statement parameter that reads one names it by position) and output fields, where its result fields come from, its
-||| input's byte budget, its case, and the roles that may run it, each once by the map, a write's or load's each with
-||| its call, so a role without a call or a call without a role is not expressible.
+||| input's byte budget, its case, the roles that may run it, each once by the map, a write's or load's each with
+||| its call, so a role without a call or a call without a role is not expressible, its gate, and the logins that
+||| serve it: the PostgreSQL names of the login roles holding one of its roles, ascending, each once, at least one by
+||| type (the check refused every principal no login role serves, GZ0720, so no program reaches the emitter without a
+||| login to run on).
 public export
 record ProgramSpec (0 ev : Evidence) where
   constructor MkProgramSpec
@@ -1221,6 +1224,7 @@ record ProgramSpec (0 ev : Evidence) where
   shape : CaseSpec ev (length input)
   roles : TotalMap String (CallOf shape)
   gate : CallGate ev
+  logins : List1 SqlIdent
 
 ||| Each caller pattern of an input (a member, or a relation member's field, whose wire is a pattern's source), in
 ||| input order: its constraint as the write function's pattern guard raises it (`pattern <param>`, `pattern
@@ -1344,11 +1348,11 @@ literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
 ||| name, its Row), with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
 ||| a readonly array of rows by cardinality, a write's `O` the read-back row.
 export
-programType : (ProgramSpec ev) -> List1 String -> TsType
-programType p logins =
+programType : (ProgramSpec ev) -> TsType
+programType p =
   let i = named (inputTypeName p)
       row = named (rowTypeName p)
-      ls = literals (forget logins)
+      ls = literals (map identText (forget p.logins))
       rs = literals (roleNames p)
   in case shape p of
        ReadCase One _ _       => TRun TyRead [i, row, ls, rs]

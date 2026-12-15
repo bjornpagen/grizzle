@@ -1940,7 +1940,7 @@ catalogueFailures = do
   dr1 <- (doorFailures pg) "fixtures/door.desc" ["shopDoor on till as clerk: addReviews, products", "shopDoor on auditDesk as auditor: products"]
   -- a principal two of the door's logins hold (the caller's claims choose a principal, never a pool): refused
   dr2 <- (refusalFailures pg) "fixtures/door-two-logins.desc" ["under two logins"]
-  -- a tool whose program no login's principal serves: refused at the tool
+  -- a tool whose program no principal names (one no login role serves is refused at the principal, GZ0720): refused at the tool
   dr3 <- (refusalFailures pg) "fixtures/door-unserved.desc" ["calls a program no login's principal serves"]
   -- a confirmation (MCP elicitation) is its program's: a confirmed tool alone is admitted; an HTTP route to its program
   -- (which would run it unconfirmed) and another door serving it unconfirmed are refused at the confirming tool

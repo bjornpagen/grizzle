@@ -644,6 +644,13 @@ data BesideConflict : Type where
   BesideNotRobust : (relation : String) -> BesideConflict
   BesideRowCycle : (relations : NonEmpty String) -> BesideConflict
 
+||| Why no login role serves a principal: nothing holds it, no login role and no psql login; or psql logins alone hold
+||| it and it names `program` (a query, a snapshot or an update program), which runs on a login role's sessions alone.
+public export
+data UnservedBy : Type where
+  HeldByNothing : UnservedBy
+  ProgramOnPsqlAlone : (program : DeclPath) -> UnservedBy
+
 ||| Why a declared retirePredecessor retires nothing: the installation has no committed generation, the draft serves the
 ||| committed contract again (the data-only arm retires the predecessor by its own rule), or the two generations' write
 ||| functions run together (the window stays adjacent).
@@ -1464,6 +1471,9 @@ data RefusalKind : Type where
   ||| A claim of some arms only, read other than as one side of an `=` conjunct (directly, or through lowerAscii or
   ||| lowercase): outside its arms it holds no value, so only a conjunct that is false there may read it.
   ArmClaimOutsideConjunct : (claims : Name) -> (claim : Name) -> RefusalKind
+  ||| A principal no login role serves: dead, and every program it names with it, so no program of the installation
+  ||| reaches the emitter without a login to run on.
+  PrincipalUnserved : (principal : DeclPath) -> (why : UnservedBy) -> RefusalKind
   -- GZ08xx: endpoints and flows
   ||| A den flow refused.
   FlowRefused : (flow : Name) -> (refusal : FlowRefusal) -> RefusalKind
@@ -1693,6 +1703,7 @@ data RefusalTag : Type where
   TagPsqlReadClaimBound : RefusalTag
   TagClaimArmRefused : RefusalTag
   TagArmClaimOutsideConjunct : RefusalTag
+  TagPrincipalUnserved : RefusalTag
   TagBoundQueryRefused : RefusalTag
   TagDropNotAuthorized : RefusalTag
   TagDropUnused : RefusalTag
@@ -1844,6 +1855,7 @@ tagCode TagClaimArmRefused = MkBelow32 716 Refl
 tagCode TagArmClaimOutsideConjunct = MkBelow32 717 Refl
 tagCode TagPolicyRefused = MkBelow32 718 Refl
 tagCode TagParameterOfScope = MkBelow32 719 Refl
+tagCode TagPrincipalUnserved = MkBelow32 720 Refl
 tagCode TagBoundQueryRefused = MkBelow32 501 Refl
 tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
 tagCode TagDropUnused = MkBelow32 1003 Refl
@@ -1994,6 +2006,7 @@ codeOwner 716 = OwnedBy TagClaimArmRefused
 codeOwner 717 = OwnedBy TagArmClaimOutsideConjunct
 codeOwner 718 = OwnedBy TagPolicyRefused
 codeOwner 719 = OwnedBy TagParameterOfScope
+codeOwner 720 = OwnedBy TagPrincipalUnserved
 codeOwner 802 = OwnedBy TagEndpointProgramOutsidePrincipal
 codeOwner 803 = OwnedBy TagEndpointPrincipalNotInLogin
 codeOwner 804 = OwnedBy TagRoutePath
@@ -2152,6 +2165,7 @@ codesDistinct TagClaimArmRefused = Refl
 codesDistinct TagArmClaimOutsideConjunct = Refl
 codesDistinct TagPolicyRefused = Refl
 codesDistinct TagParameterOfScope = Refl
+codesDistinct TagPrincipalUnserved = Refl
 codesDistinct TagBoundQueryRefused = Refl
 codesDistinct TagDropNotAuthorized = Refl
 codesDistinct TagDropUnused = Refl
@@ -2307,6 +2321,7 @@ outsideCliBand TagClaimArmRefused = Refl
 outsideCliBand TagArmClaimOutsideConjunct = Refl
 outsideCliBand TagPolicyRefused = Refl
 outsideCliBand TagParameterOfScope = Refl
+outsideCliBand TagPrincipalUnserved = Refl
 outsideCliBand TagBoundQueryRefused = Refl
 outsideCliBand TagDropNotAuthorized = Refl
 outsideCliBand TagDropUnused = Refl
@@ -2459,6 +2474,7 @@ refusalTag (PsqlReadClaimBound _ _ _ _) = TagPsqlReadClaimBound
 refusalTag (ClaimArmRefused _ _) = TagClaimArmRefused
 refusalTag (ArmClaimOutsideConjunct _ _) = TagArmClaimOutsideConjunct
 refusalTag (PolicyRefused _ _ _) = TagPolicyRefused
+refusalTag (PrincipalUnserved _ _) = TagPrincipalUnserved
 refusalTag (BoundQueryRefused _ _) = TagBoundQueryRefused
 refusalTag (DropNotAuthorized _) = TagDropNotAuthorized
 refusalTag (DropUnused _) = TagDropUnused

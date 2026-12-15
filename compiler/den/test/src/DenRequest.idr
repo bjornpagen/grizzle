@@ -116,7 +116,10 @@ cases =
   , MkCase "fixtures/load-release.desc" "golden/load-release/"
   , MkCase "fixtures/request-captured.desc" "golden/request-captured/"
   , MkCase "fixtures/waits-once.desc" "golden/waits-once/"
-  , MkCase "fixtures/base-read.desc" "golden/base-read/" ]
+  , MkCase "fixtures/base-read.desc" "golden/base-read/"
+  -- sweeps with its login deleted: its principal `app`, which no login role or psql login holds, is refused GZ0720 at
+  -- its node before den lowers anything (no program reaches the emitter without a login to run on)
+  , MkCase "fixtures/principal-unserved.desc" "golden/principal-unserved/" ]
 
 -- Control: a claim-cycle read, its name, parameters and body.
 keyedControl : KeyedRead

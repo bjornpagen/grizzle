@@ -305,6 +305,12 @@ admitted pg text = case (checked pg) text of
 withPsql : String -> String -> String
 withPsql principal = replaceFirst "\"psqlLogins\":[],\"publications\":[]" ("\"psqlLogins\":[{\"connections\":2,\"name\":\"ops\",\"principals\":[\"" ++ principal ++ "\"]}],\"publications\":[]")
 
+-- The e2e fixture with a second principal, warden (after visitor, as the description orders them), reading `reads` (a JSON list of names) and running no update.
+withWarden : String -> String -> String
+withWarden reads = replaceFirst "\"updates\":[\"tagItems\"]}],\"psqlLogins\":[]"
+  ("\"updates\":[\"tagItems\"]},{\"claims\":[],\"hiddenReads\":[],\"name\":\"warden\",\"opens\":[],\"reads\":" ++ reads
+   ++ ",\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],\"psqlLogins\":[]")
+
 -- The e2e fixture with an enumeration Mode of two handles, so its codebook holds codes.
 withMode : String -> String
 withMode = replaceFirst "\"enumerations\":[]" "\"enumerations\":[{\"name\":\"Mode\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"live\"]}}]"
@@ -386,6 +392,10 @@ psqlAndWatch pg text = case (checked pg) text of
 
 webAt : String -> Nat -> JsonPath
 webAt member j = [AtKey "schemas", AtIndex 0, AtKey member, AtIndex j]
+
+-- The e2e fixture's warden, its second principal.
+wardenAt : JsonPath
+wardenAt = webAt "principals" 1
 
 -- The e2e fixture with Item mutable under a lock group Items keyed by id, whose first insert is `first` (writeOnce or any).
 withItemsGroup : String -> String -> String
@@ -608,6 +618,12 @@ main = do
             (psqlAndWatch pg) (withWatch "itemsByTag" "250" (withPsql "visitor" text)) == "visitor itemsByTag 250")
         , ("a psql login naming no principal is refused at that principal",
             (refusedOnce pg) (withPsql "nobody" text) (webAt "psqlLogins" 0 ++ [AtKey "principals", AtIndex 0]) "GZ0105")
+        , ("a principal no login role and no psql login holds is refused GZ0720 at the principal",
+            (refusedOnce pg) (withWarden "[]" text) wardenAt "GZ0720")
+        , ("a principal no login role holds, reading a query a psql login cannot call, is refused GZ0720 at the principal",
+            (refusedOnce pg) (withPsql "warden" (withWarden "[\"itemsByTag\"]" text)) wardenAt "GZ0720")
+        , ("a principal psql logins alone hold, naming no program, is admitted",
+            (admitted pg) (withPsql "warden" (withWarden "[]" text)))
         , ("a watch naming no query is refused at its query",
             (refusedOnce pg) (withWatch "nothing" "250" text) (webAt "watches" 0 ++ [AtKey "query"]) "GZ0105")
         , ("the checked installation's codebook is its history's codes carried, fresh or installed",
@@ -694,7 +710,7 @@ main = do
                         (webAt "publications" 0 ++ [AtKey "relation"]) "GZ1106")
         , ("a publication of a derived relation is admitted: its rows are its definition's, read through its publisher's source view",
             (admitted pg) (withPublication "Drafts" "\"id\",\"mode\"" "Other"
-                           (replaceFirst "\"reads\":[\"Item\",\"Mode\"]" "\"reads\":[\"Item\"]" principalReadsEnum))) ]
+                           (withPsql "reader" (replaceFirst "\"reads\":[\"Item\",\"Mode\"]" "\"reads\":[\"Item\"]" principalReadsEnum)))) ]
       erasure =
         [ ("a learner's key held by a kept relation, outside its erasable group, is refused GZ0408 at that attribute",
             (refusedWith pg) (withItems "any" (erasableBy "ItemId") text) itemIdAt "GZ0408")
