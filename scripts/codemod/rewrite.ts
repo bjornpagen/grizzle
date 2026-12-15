@@ -459,8 +459,12 @@ export const rewrite = (
 	surface: Surface,
 	project: Project,
 	layerNames: ReadonlyMap<string, string>,
+<<<<<<< 3c833d2785247e2b3fe37ca4f56f7909e06afdae
 	usedNames: Map<string, number>,
 	addedExports: AddedExports
+=======
+	usedNames: Map<string, number>
+>>>>>>> 6a1872c439db40d4d69d49819ff2bd9f8956e998
 ): Rewritten => {
 	const ms = editsOf(source)
 	const gaps: Array<Gap> = []
@@ -2396,8 +2400,12 @@ export const rewrite = (
 		if (of === undefined) {
 			return undefined
 		}
+<<<<<<< 3c833d2785247e2b3fe37ca4f56f7909e06afdae
 		const selected =
 			of.type === "CallExpression" && gPath(child(of, "callee"))?.join(".") === "select"
+=======
+		const selected = of.type === "CallExpression" && gPath(child(of, "callee"))?.join(".") === "select"
+>>>>>>> 6a1872c439db40d4d69d49819ff2bd9f8956e998
 		const table = selected ? original(childList(of, "arguments")[0] ?? of) : original(of)
 		const relation = selected ? `${table}_where` : table
 		const attributes = terms.map((t) => {
@@ -2408,6 +2416,10 @@ export const rewrite = (
 		return { relation: wordOf(relation), attributes: attributes.join("_"), table: wordOf(table) }
 	}
 
+<<<<<<< 3c833d2785247e2b3fe37ca4f56f7909e06afdae
+=======
+
+>>>>>>> 6a1872c439db40d4d69d49819ff2bd9f8956e998
 	/**
 	 * A law's name whose every physical name PostgreSQL holds whole (law-names.ts), used once in the installation
 	 * (`usedNames`, the run's law names so far, a repeat numbered); undefined where none fits.
@@ -3664,7 +3676,11 @@ export const rewrite = (
 			}
 			renameCallee("tupleConstraint")
 			if (name !== undefined) {
+<<<<<<< 3c833d2785247e2b3fe37ca4f56f7909e06afdae
 				ms.overwrite(args[0].start, args[0].end, tsString(name))
+=======
+				ms.overwrite(args[0].start, args[0].end, JSON.stringify(name))
+>>>>>>> 6a1872c439db40d4d69d49819ff2bd9f8956e998
 			}
 			ms.appendLeft(args[0].end, `, ${G}.hidden`)
 			visitArgs()

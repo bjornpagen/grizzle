@@ -14,6 +14,7 @@
  * Oracle: the ports, written from the two APIs and checked by the type checker where they hold no gap.
  */
 
+import { regex } from "arkregex"
 import { assert } from "@bjornpagen/testing/assert"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
@@ -103,7 +104,10 @@ export const eachV1ModuleRewritesToItsPort = property.exhaust(
 					nextSurface,
 					projectOf([read]),
 					FIXTURE_LAYERS,
+<<<<<<< 3c833d2785247e2b3fe37ca4f56f7909e06afdae
 					new Map(),
+=======
+>>>>>>> 6a1872c439db40d4d69d49819ff2bd9f8956e998
 					new Map()
 				)
 				assert.equal(out.code, port, `${name}: the rewrite is not its port`)
@@ -114,6 +118,7 @@ export const eachV1ModuleRewritesToItsPort = property.exhaust(
 					)
 				}
 				assert.equal(
+<<<<<<< 3c833d2785247e2b3fe37ca4f56f7909e06afdae
 					rewrite(
 						`${name}.ts`,
 						port,
@@ -124,6 +129,9 @@ export const eachV1ModuleRewritesToItsPort = property.exhaust(
 						new Map(),
 						new Map()
 					).changed,
+=======
+					rewrite(`${name}.ts`, port, reread.tree, nextSurface, noProject, FIXTURE_LAYERS, new Map()).changed,
+>>>>>>> 6a1872c439db40d4d69d49819ff2bd9f8956e998
 					false,
 					`${name}: rewriting the port changes it`
 				)
