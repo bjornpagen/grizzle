@@ -282,8 +282,8 @@ inputSeqOf at vs ns stem s n o input (fld, e) = let k = nodeName s n in elementF
   case clash (map (.name) (neToList es)) (seqShape o) [] of
     Found x => twice at stem ItemInputAttribute x
     Missing =>
-      both (both (mintComposed at stem s (InputSeqDecl n fld SeqRelation)) (mintComposed at stem s (InputSeqDecl n fld SeqOf)))
-           (both (mintComposed at stem s (InputSeqDecl n fld SeqDense)) (mintComposed at stem s (InputSeqDecl n fld SeqPrior)))
+      both (both (mintComposed at stem s (InputSeqDecl n fld SeqRelation)) (mintComposedConstraint at stem s (InputSeqDecl n fld SeqOf)))
+           (both (mintComposedConstraint at stem s (InputSeqDecl n fld SeqDense)) (mintComposedConstraint at stem s (InputSeqDecl n fld SeqPrior)))
       `andThen` \((rel, ofC), (denseC, priorC)) =>
         let (relation, cs) = decls o rel ofC denseC priorC es in Done (MkInputSeq fld rel es, relation, cs)
   where
@@ -304,7 +304,7 @@ foundedOf _ _ _ (GroupIx _) _ = Done []
 foundedOf at stem s (TaskIx i) input = gatherAll one (taskAt s i).founded
   where
     one : RowAt -> Outcome ConstraintDesc
-    one r = mintComposed at stem s (InputFounded (TaskIx i) r.relation) `andThen` \c =>
+    one r = mintComposedUnique at r.relation stem s (InputFounded (TaskIx i) r.relation) `andThen` \c =>
       Done (MkConstraint c Hidden (RuleInclusion (MkSide input (neMap (\k => TermAttribute k.inputField) r.key) [])
                                                  (MkSide r.relation (neMap (\k => TermAttribute k.keyField) r.key) [])))
 
@@ -319,7 +319,7 @@ inputOf at vs ns stem s n o (MkValue (p :: ps)) = let k = nodeName s n in inputP
       Found x => twice at stem ItemInputAttribute x
       Missing =>
         both (mintComposed at stem s (InputDecl n InputRelation))
-             (both (mintComposed at stem s (InputDecl n InputOfOwner)) (mintComposed at stem s (InputDecl n InputHeld))) `andThen` \(rel, (ofC, heldC)) =>
+             (both (mintComposedConstraint at stem s (InputDecl n InputOfOwner)) (mintComposedConstraint at stem s (InputDecl n InputHeld))) `andThen` \(rel, (ofC, heldC)) =>
         both (gatherAll (inputSeqOf at vs ns stem s n o rel) qs) (foundedOf at stem s n rel) `andThen` \(seqs, founded) =>
             let relation = composed (inputShape o) rel (inputKey o) (inRoot ns) (inputHeading o) (map field fs)
                 mine = sideOf (Composed (inputShape o)) rel (inputKey o) whole
@@ -468,8 +468,8 @@ seqOf at vs ns stem s kx role owner (n, e) = let k = kindName s kx in elementFie
   case clash (map (.name) (neToList es)) SSeq [] of
     Found x => twice at stem (ItemPayloadAttribute role SequencePart) x
     Missing =>
-      both (both (mintComposed at stem s (SeqDecl kx role n SeqRelation)) (mintComposed at stem s (SeqDecl kx role n SeqOf)))
-           (both (mintComposed at stem s (SeqDecl kx role n SeqDense)) (mintComposed at stem s (SeqDecl kx role n SeqPrior)))
+      both (both (mintComposed at stem s (SeqDecl kx role n SeqRelation)) (mintComposedConstraint at stem s (SeqDecl kx role n SeqOf)))
+           (both (mintComposedConstraint at stem s (SeqDecl kx role n SeqDense)) (mintComposedConstraint at stem s (SeqDecl kx role n SeqPrior)))
       `andThen` \((rel, ofC), (denseC, priorC)) =>
           let nat = TypeScalar ScalarNatural
               zero = literalNatural 0
@@ -505,7 +505,7 @@ taskOutputOf at vs ns stem s kx role (MkValue (p :: ps)) = outputParts at vs (Mk
       Found x => twice at stem (ItemPayloadAttribute role FlatPart) x
       Missing =>
         both (mintComposed at stem s (ValueDecl kx role ValueRelation))
-             (both (mintComposed at stem s (ValueDecl kx role ValueOfResult)) (mintComposed at stem s (ValueDecl kx role ValueHeld)))
+             (both (mintComposedConstraint at stem s (ValueDecl kx role ValueOfResult)) (mintComposedConstraint at stem s (ValueDecl kx role ValueHeld)))
         `andThen` \(rel, (inc, held)) =>
             both (gatherAll (seqOf at vs ns stem s kx role rel) qs)
                  (gatherAll (\(t, arms) => tagged rel t arms) ts `andThen` \tgs =>
@@ -545,8 +545,8 @@ taskOutputOf at vs ns stem s kx role (MkValue (p :: ps)) = outputParts at vs (Mk
             Missing => case afs of
               [] => Done (BareArm a.tag, [], [])
               (f0 :: frest) =>
-                both (both (mintComposed at stem s (ArmDecl kx role t a.tag ArmRelation)) (mintComposed at stem s (ArmDecl kx role t a.tag ArmTag)))
-                     (both (mintComposed at stem s (ArmDecl kx role t a.tag ArmOf)) (mintComposed at stem s (ArmDecl kx role t a.tag ArmHeld))) `andThen` \((armRel, tagC), (ofC, heldC)) =>
+                both (both (mintComposed at stem s (ArmDecl kx role t a.tag ArmRelation)) (mintComposedConstraint at stem s (ArmDecl kx role t a.tag ArmTag)))
+                     (both (mintComposedUnique at rel stem s (ArmDecl kx role t a.tag ArmOf)) (mintComposedConstraint at stem s (ArmDecl kx role t a.tag ArmHeld))) `andThen` \((armRel, tagC), (ofC, heldC)) =>
                     let relation = composed SArm armRel ownerKey' (inRoot ns) shaCols
                                      (MkBaseAttribute t tagType WritingCaller :: map field afs)
                         isTag : {0 sh : ComposedShape} -> Row (Composed sh) -> ExprDesc

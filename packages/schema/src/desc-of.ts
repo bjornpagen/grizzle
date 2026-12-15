@@ -61,6 +61,21 @@ const fromRoot = (root: string, file: string): string => {
 	return [...r.slice(common).map(() => ".."), ...f.slice(common)].join("/")
 }
 
+/** Unique located refusals in first-seen order: a shared FieldType refusal (e.g. g.regexOf) is reported once. */
+const uniqueLocated = (root: string, rs: ReadonlyArray<Refusal>): ReadonlyArray<Located> => {
+	const seen = new Set<string>()
+	const out: Array<Located> = []
+	for (const r of rs) {
+		const l = located(root, r)
+		const key = `${l.file}:${l.line}:${l.column}:${l.code}:${l.message}`
+		if (!seen.has(key)) {
+			seen.add(key)
+			out.push(l)
+		}
+	}
+	return out
+}
+
 const located = (root: string, r: Refusal): Located => ({
 	code: r.code,
 	file: fromRoot(root, r.span.file),
@@ -227,7 +242,7 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 			inputOf(root, top, { listing, readers, layerModules, roots, grants: [...grants] }, refusals)
 		)
 	return refusals.length > 0
-		? { kind: "refused", refusals: refusals.map((r) => located(root, r)) }
+		? { kind: "refused", refusals: uniqueLocated(root, refusals) }
 		: { kind: "described", inputs }
 }
 

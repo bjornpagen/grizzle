@@ -12,6 +12,8 @@ import Data.List
 import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
+import Grizzle.Encoding.Sha256
+import Grizzle.Encoding.Text
 import Grizzle.Desc.Ast
 import Grizzle.Refusal
 import Grizzle.Types
@@ -571,6 +573,25 @@ leaseLostChannel = MkName "leaseLost" Refl
 nameBytes : Nat
 nameBytes = 63
 
+||| Overhead of a PostgreSQL `<target>__<constraint>__key` UNIQUE identifier: 2 ("__") + 5 ("__key") = 7 bytes.
+uniqueKeyOverhead : Nat
+uniqueKeyOverhead = 7
+
+||| Byte budget left for a constraint name that mints `<target>__<constraint>__key` on `target`.
+uniqueBudget : Name -> Nat
+uniqueBudget target = minus nameBytes (utf8Length target.text + uniqueKeyOverhead)
+
+||| Domain separator for compact Den internal constraint identifiers when `<target>__<fullName>__key` (or `<fullName>`)
+||| exceeds PostgreSQL's 63-byte NAMEDATALEN.
+denConstraintDomain : DigestDomain
+denConstraintDomain = digestDomain "grizzle.den.constraint" Refl
+
+||| Deterministic compact Den internal constraint identifier (`dk` + `k` lowercase RFC 4648 base32 chars of SHA-256
+||| over the full canonical name): valid Grizzle IdentName with no `__`, collision-free across all flow constraints.
+compactConstraintName : Nat -> String -> String
+compactConstraintName k fullName =
+  "dk" ++ pack (take k (unpack (base32 (digestBytes (sha256Domain denConstraintDomain (bytesFromUtf8 fullName))))))
+
 ||| A flow's name for a word: its stem, then the word. A name past 63 bytes is refused at the flow's node; a minted
 ||| name is never empty (a stem is a `Name`), so `EmptyName` is the engine's own fault.
 mint : (at : JsonPath) -> (stem : Name) -> (word : String) -> Outcome Name
@@ -580,6 +601,39 @@ mint at stem w =
   else case mkName text of
     IsName n => Done n
     EmptyName => Internal (MkIce InDenLower (Unadmitted (AdmittedName (SubjectNode at))))
+
+||| A Den internal constraint's name fitting within `budget` bytes: keeps `<stem><word>` verbatim whenever it fits
+||| (preserving human-readable names and every short-stem golden), and otherwise falls back deterministically to
+||| `dk<12>` (14 bytes, 60 bits of SHA-256) or `dk<8>` (10 bytes, 40 bits), refusing `NameTooLong` only when `target`
+||| itself leaves fewer than 10 bytes.
+mintConstraintWithin : (at : JsonPath) -> (budget : Nat) -> (stem : Name) -> (word : String) -> Outcome Name
+mintConstraintWithin at budget stem w =
+  let full = stem.text ++ w
+      chosen = if utf8Length full <= budget then full
+               else if 14 <= budget then compactConstraintName 12 full
+               else if 10 <= budget then compactConstraintName 8 full
+               else full in
+  if utf8Length chosen > budget then Refused (MkNonEmpty (MkRefusal (InDescription at) (NameTooLong full)) [])
+  else case mkName chosen of
+    IsName n => Done n
+    EmptyName => Internal (MkIce InDenLower (Unadmitted (AdmittedName (SubjectNode at))))
+
+||| The target relation on which a fixed DenConstraint emits a PostgreSQL `<target>__<constraint>__key` UNIQUE
+||| constraint (a RuleKey, or an unselected native RuleInclusion onto a superkey), if any.
+uniqueTargetOf : DenConstraint -> Lookup DenRelation
+uniqueTargetOf CRequeueNext = Found RRequeue
+uniqueTargetOf CGroupFinish = Found RGroup
+uniqueTargetOf CSeatTurn = Found RSeat
+uniqueTargetOf CReleaseNextKey = Found RSeatRelease
+uniqueTargetOf CResumptionNextKey = Found RResumption
+uniqueTargetOf CHoldTurn = Found RHold
+uniqueTargetOf CHoldReleaseNextKey = Found RHoldRelease
+uniqueTargetOf CRequeueKind = Found RTask
+uniqueTargetOf CLeaseKind = Found RTask
+uniqueTargetOf CResultKind = Found RTask
+uniqueTargetOf CLeaseOfClaim = Found RClaim
+uniqueTargetOf CResultOfEnd = Found RAttemptEnd
+uniqueTargetOf _ = Missing
 
 ||| Every name of one flow, minted once (`mintNames`, its one maker: the constructor is private), so the lowering and
 ||| its programs read them and never spell one.
@@ -620,8 +674,15 @@ relationNames at s = mintAll (\r => mint at s (relationWord r)) denRelations `an
 enumerationNames : JsonPath -> Name -> Outcome (DenEnumeration -> Name)
 enumerationNames at s = mintAll (\e => mint at s (enumerationWord e)) denEnumerations `andThen` \t => Done (\e => mintedAt (inEnumerations e) t)
 
-constraintNames : JsonPath -> Name -> Outcome (DenConstraint -> Name)
-constraintNames at s = mintAll (\c => mint at s (constraintWord c)) denConstraints `andThen` \t => Done (\c => mintedAt (inConstraints c) t)
+constraintNames : JsonPath -> Name -> (DenRelation -> Name) -> Outcome (DenConstraint -> Name)
+constraintNames at s relOf = mintAll one denConstraints `andThen` \t => Done (\c => mintedAt (inConstraints c) t)
+  where
+    one : DenConstraint -> Outcome Name
+    one c =
+      let budget = case uniqueTargetOf c of
+            Found r => uniqueBudget (relOf r)
+            Missing => nameBytes in
+      mintConstraintWithin at budget s (constraintWord c)
 
 programNames : JsonPath -> Name -> Outcome (DenProgram -> Name)
 programNames at s = mintAll (\p => mint at s (programWord p)) denPrograms `andThen` \t => Done (\p => mintedAt (inPrograms p) t)
@@ -629,8 +690,9 @@ programNames at s = mintAll (\p => mint at s (programWord p)) denPrograms `andTh
 export
 mintNames : (at : JsonPath) -> (stem : Name) -> Outcome FlowNames
 mintNames at s =
-  both (both (relationNames at s) (enumerationNames at s)) (both (both (constraintNames at s) (programNames at s)) (both (mint at s "RootLock") (mint at s "OpenLock")))
-  `andThen` \((r, e), ((c, p), (l, o))) => Done (MkFlowNames r e c p l o)
+  relationNames at s `andThen` \r =>
+  both (enumerationNames at s) (both (both (constraintNames at s r) (programNames at s)) (both (mint at s "RootLock") (mint at s "OpenLock")))
+  `andThen` \(e, ((c, p), (l, o))) => Done (MkFlowNames r e c p l o)
 
 export
 (.relation) : FlowNames -> DenRelation -> Name
@@ -804,3 +866,16 @@ composedWord s (FieldValues c fld) = composedWord s c ++ capitalised fld
 export
 mintComposed : (at : JsonPath) -> (stem : Name) -> (s : FlowSigs) -> ComposedName s -> Outcome Name
 mintComposed at stem s c = mint at stem (composedWord s c)
+
+||| A composed Den internal constraint name fitting PostgreSQL's 63-byte NAMEDATALEN (keeps `<stem><word>` verbatim
+||| where it fits, else deterministic SHA-256 base32).
+export
+mintComposedConstraint : (at : JsonPath) -> (stem : Name) -> (s : FlowSigs) -> ComposedName s -> Outcome Name
+mintComposedConstraint at stem s c = mintConstraintWithin at nameBytes stem (composedWord s c)
+
+||| A composed Den internal constraint name that may mint a `<target>__<name>__key` UNIQUE on `target`, guaranteed to
+||| fit PostgreSQL's 63-byte NAMEDATALEN (keeps `<stem><word>` verbatim where `<target>__<stem><word>__key` fits,
+||| else deterministic SHA-256 base32).
+export
+mintComposedUnique : (at : JsonPath) -> (target : Name) -> (stem : Name) -> (s : FlowSigs) -> ComposedName s -> Outcome Name
+mintComposedUnique at target stem s c = mintConstraintWithin at (uniqueBudget target) stem (composedWord s c)

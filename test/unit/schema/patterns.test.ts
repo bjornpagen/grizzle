@@ -187,6 +187,67 @@ const refusedReads: Readonly<Record<RefusedCase, () => unknown>> = {
 		})
 }
 
+export const aSharedComputedPatternRefusalIsReportedOnce = property.exhaust(
+	finite((source) =>
+		source.draw(element(["an unclosed character class shared across relation, query and update"]))
+	),
+	{
+		needs: {},
+		situations: [],
+		check: () => () =>
+			Effect.sync(() => {
+				const word = g.str.matchingWithin(g.regexOf("^[a-z" + "+$"), 64)
+				const Word = g.relation("Word", { id: g.int8, word }, (w) => [w.id])
+				const Words = g.schema("Words", [Word], [])
+				const words = g
+					.query("words", Words)
+					.scans(Word)
+					.rule((r) => {
+						const { w } = r.vars({ w: Word })
+						return r.atom(Word, { id: w.id, word: w.word }).project({ id: w.id, word: w.word })
+					})
+				const put = g.updateProgram(
+					"put",
+					Words,
+					g.call,
+					g
+						.transition(Words)
+						.params({ words: g.tuplesOf(Word) })
+						.changes((u, p) => [u.insert(Word, p.words)]),
+					[],
+					[],
+					() => []
+				)
+				const described = descOf(repoRoot, [
+					{ module: "words.schema.ts", export: "Word", value: Word },
+					{ module: "words.schema.ts", export: "Words", value: Words },
+					{ module: "words.schema.ts", export: "words", value: words },
+					{ module: "words.schema.ts", export: "put", value: put }
+				])
+				assert.ok(described.kind === "refused", "the unclosed class is refused")
+				assert.deepEqual(
+					Arr.map(described.refusals, (r) => r.code),
+					["GZ0208"],
+					"the shared g.regexOf refusal is emitted once, not duplicated per use site"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "index.ts regexOf: an unreadable computed source is refused GZ0208 once at its call"
+		},
+		box: "one unreadable g.regexOf FieldType shared across a relation, query and tuplesOf update program",
+		kept: [],
+		kills: [
+			{
+				file: "packages/schema/src/desc-of.ts",
+				original: "refusals: uniqueLocated(root, refusals)",
+				replacement: "refusals: refusals.map((r) => located(root, r))",
+				why: "A shared FieldType refusal is duplicated across every declaration referencing it."
+			}
+		]
+	}
+)
+
 export const aPatternRestatingItsFlagsIsRefused = property.exhaust(
 	finite((source) => source.draw(element(refusedCases))),
 	{

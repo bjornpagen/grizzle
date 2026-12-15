@@ -12,7 +12,7 @@ export const Note = g.relation("Note", { code: Code, at: g.timestamp }, (n) => [
 
 export const Busy = g.schema("Busy", [Note], [])
 
-export const worker = g.principal("worker", Busy, [], [], [], [], [], [g.policy(Note, g.allTuples)], [], [])
+export const worker = g.principal("worker", Busy, [], [], [], [], [], [], [], [])
 
 /** The resource Desk: the one seat every Work task holds while claimed. */
 export const slot = den.resource("Desk", 1)

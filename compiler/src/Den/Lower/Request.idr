@@ -381,8 +381,8 @@ requestSeqOf at ns rk stem s i rel (fld, es) =
                  (map colName (neToList (composedCols SRootSeq))) of
     Found x => Refused (MkNonEmpty (denRefusal at stem (Twice ItemInputAttribute x)) [])
     Missing =>
-      both (both (mintComposed at stem s (RequestSeqDecl i fld SeqRelation)) (mintComposed at stem s (RequestSeqDecl i fld SeqOf)))
-           (both (mintComposed at stem s (RequestSeqDecl i fld SeqDense)) (mintComposed at stem s (RequestSeqDecl i fld SeqPrior)))
+      both (both (mintComposed at stem s (RequestSeqDecl i fld SeqRelation)) (mintComposedConstraint at stem s (RequestSeqDecl i fld SeqOf)))
+           (both (mintComposedConstraint at stem s (RequestSeqDecl i fld SeqDense)) (mintComposedConstraint at stem s (RequestSeqDecl i fld SeqPrior)))
       `andThen` \((n, ofC), (denseC, priorC)) =>
         let zero = literalNatural 0
             successive : Row (Composed SRootSeq) -> ExprDesc
