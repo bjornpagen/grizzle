@@ -22,6 +22,7 @@ import Grizzle.Ddl.Object
 import Grizzle.Ddl.Print
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Key
+import Grizzle.Ddl.Law
 
 %default total
 
@@ -148,6 +149,9 @@ data DdlChange : (0 ev : Evidence) -> Type where
   ||| table lock that stops a read.
   CallProgram              : (fn : WriteFunctionObj ev) -> (claims : PgText) -> (args : Vect (writeSpec fn).arity PgText)
                           -> (writes : List QualIdent) -> (reads : List QualIdent) -> DdlChange ev
+  ||| A law no FOREIGN KEY checks, held over the rows its child and parent tables hold when the folder runs (Ddl.Law,
+  ||| Lower.LawCheck): the folder refuses, naming the law, where a row breaks it.
+  CheckLaw                 : LawCheck -> DdlChange ev
 
 -- `ALTER TABLE <t> <rest>`
 alterTable : QualIdent -> Sql -> Sql
@@ -208,6 +212,7 @@ printChange (CallProgram w claims args _ _) =
     , render (kw KSelect <~> qual (writeSpec w).name <+> parens (commaSep (toList (zipWith (\p, t => exprOf {p = 0} (ELit (LitTyped p.type t))) (writeSpec w).params args))))
     , render (kws [KReset, KRole])
     , render (kw KRevoke <~> ident r <~> kws [KFrom, KCurrentUser]) ]
+printChange (CheckLaw l)               = one (refuseWhen l.exists SqlCheckViolation l.name)
 printChange (InstallExtensions es)      =
   let schema = ident (spell (Fixed ExtensionsSchema)) in
   MkNonEmpty (render (kws [KCreate, KSchema, KIf, KNot, KExists] <~> schema))

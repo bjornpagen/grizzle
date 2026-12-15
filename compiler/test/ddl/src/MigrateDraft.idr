@@ -60,6 +60,7 @@ import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Snapshot
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Draft
+import Grizzle.Ddl.Law
 import Grizzle.Ddl.Alter
 import System
 import System.File
@@ -98,6 +99,7 @@ schemaOf pg prior i =
 targetOf : (0 pg : Pg19Assumed) -> Codebook -> CompileInput -> Outcome (Target NoLocks)
 targetOf pg prior i = mapOutcome (\(r, book, os) =>
   let cat = MkCatalogue [] [] in
+<<<<<<< 05af8d7fc4d74fdb8faedd6715560422c166fdcb:compiler/test/ddl/src/MigrateDraft.idr
 <<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 <<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
   MkTarget r i.description AdviceOff (singleContract (MkMember (testLogin "l__test__app") (descDigest i.description))) [] (schemaDbObjects os) cat (plannedOf cat) (committedOwn cat) book) ((schemaOf pg) prior i)
@@ -107,6 +109,9 @@ targetOf pg prior i = mapOutcome (\(r, book, os) =>
 =======
   MkTarget r i.description AdviceOff (singleContract (MkMember (testLogin "l__test__app") (descDigest i.description))) [] (schemaDbObjects os) cat (plannedOf cat) book) ((schemaOf pg) prior i)
 >>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
+=======
+  MkTarget r i.description AdviceOff (singleContract (MkMember (testLogin "l__test__app") (descDigest i.description))) [] (schemaDbObjects os) cat (plannedOf cat) (committedOwn cat) book [] []) ((schemaOf pg) prior i)
+>>>>>>> 928c7ebf32b564e8dc264781b1ea98184114a079:compiler/ddl/test/src/MigrateDraft.idr
 
 -- Whether a JSON value holds a string of `ns`.
 mutual

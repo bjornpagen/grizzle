@@ -308,6 +308,10 @@ ddlProbe InsertSelect =
   MkDdlProbe ["CREATE TABLE probe_n (k int8 NOT NULL PRIMARY KEY)"]
     "INSERT INTO probe_n SELECT k FROM probe_t"
     (SameTransaction [(Target, "probe_n"), (Source, "probe_t")]) RelfilenodeOnly
+ddlProbe SelectRows =
+  MkDdlProbe []
+    "DO 'BEGIN IF (SELECT EXISTS (SELECT FROM probe_t AS c WHERE c.k < 0 AND NOT EXISTS (SELECT FROM probe_p AS p WHERE p.k = c.k))) THEN RAISE EXCEPTION USING ERRCODE = ''check_violation''; END IF; END'"
+    (SameTransaction [(Target, "probe_t"), (Source, "probe_p")]) RelfilenodeOnly
 
 -- The probes as the oracle's runner reads them
 

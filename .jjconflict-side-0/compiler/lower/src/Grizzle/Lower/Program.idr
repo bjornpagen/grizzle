@@ -172,6 +172,7 @@ author s = case userName s of
   NotUserName _ _ => Missing
 
 ||| The installation's spelling of a named type (a refinement, enumeration, sum or set's element) in its layer.
+export
 sqlNamesOf : RootName -> Codebook -> SqlNames
 sqlNamesOf r cb = MkSqlNames r named (enumCodeOf cb)
   where

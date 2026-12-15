@@ -34,6 +34,7 @@ import Grizzle.Ddl.Function
 import Grizzle.Ddl.Graph
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Alter
+import Grizzle.Ddl.Law
 import Grizzle.Migrate.Locks
 import Grizzle.Migrate.Kinds
 import public Grizzle.Migrate.Axioms
@@ -135,6 +136,7 @@ opKindOf (AlterDomainDropCheck _ _)     = DropDomainCheck
 opKindOf (AlterLoginLimit _ _)          = AlterRole
 opKindOf (InstallExtensions _)          = CreateExtension
 opKindOf (CallProgram _ _ _ _ _)        = UpdateRows
+opKindOf (CheckLaw _)                   = SelectRows
 
 ||| The relations an object's definition reads (a view's query, a policy's expressions, a SQL body), its own table apart.
 public export
@@ -256,6 +258,7 @@ subjectsOf (AlterDomainDropCheck _ _)   = []
 subjectsOf (AlterLoginLimit _ _)        = []
 subjectsOf (InstallExtensions _)         = []
 subjectsOf (CallProgram _ _ _ ws rs)     = map (\t => (Target, typeRelKey t)) ws ++ map (\t => (Source, typeRelKey t)) rs
+subjectsOf (CheckLaw l)                  = [(Target, typeRelKey l.child), (Source, typeRelKey l.parent)]
 
 ||| Whether a change creates a relation: no other session sees it before its transaction commits.
 public export
@@ -591,6 +594,7 @@ inTransaction (AlterDomainDropCheck _ _) = Refl
 inTransaction (AlterLoginLimit _ _) = Refl
 inTransaction (InstallExtensions _) = Refl
 inTransaction (CallProgram _ _ _ _ _) = Refl
+inTransaction (CheckLaw _) = Refl
 
 ||| Changes in a transaction block, each by inTransaction.
 export

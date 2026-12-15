@@ -32,6 +32,7 @@ import DraftBeside
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Installation
 import Grizzle.Migrate.Draft
+import Grizzle.Ddl.Law
 import Grizzle.Migrate.Coordinated
 import System
 import TestDesc
@@ -72,6 +73,7 @@ idOf = contractId . serving
 target : RootName -> String -> Target Ev
 target r contract =
   let cat = MkCatalogue [] [] in
+<<<<<<< 05af8d7fc4d74fdb8faedd6715560422c166fdcb:compiler/test/ddl/src/CoordinatedTest.idr
 <<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 <<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
   MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook
@@ -81,6 +83,9 @@ target r contract =
 =======
   MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat) emptyCodebook
 >>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
+=======
+  MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
+>>>>>>> 928c7ebf32b564e8dc264781b1ea98184114a079:compiler/ddl/test/src/CoordinatedTest.idr
 
 grown : RootName -> String -> Target Ev
 grown r contract =
@@ -210,6 +215,7 @@ overlapMatrix pg q a m who =
     service r label = singleContract (MkMember (catalogName (spell (LoginRole r who))) (sha256Utf8 label))
 
     serve : RootName -> InstallationContract -> List InstallationContract -> Target Ev
+<<<<<<< 05af8d7fc4d74fdb8faedd6715560422c166fdcb:compiler/test/ddl/src/CoordinatedTest.idr
 <<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 <<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
     serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook
@@ -219,6 +225,9 @@ overlapMatrix pg q a m who =
 =======
     serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat) emptyCodebook
 >>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
+=======
+    serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
+>>>>>>> 928c7ebf32b564e8dc264781b1ea98184114a079:compiler/ddl/test/src/CoordinatedTest.idr
 
     expectedOf : (Bool, Bool, Bool, Bool, Bool, Bool) -> Bool
     expectedOf (keeps, title, samePolicy, usesTitle, alsoOld, switch) =

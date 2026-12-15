@@ -22,6 +22,7 @@ import Grizzle.Ddl.Object
 import Grizzle.Ddl.Snapshot
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Draft
+import Grizzle.Ddl.Law
 import Grizzle.Json
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.CodecRead
@@ -56,6 +57,7 @@ target root rel user key title projection =
        ([DbSchema schema, DbTable tableObj, DbRole (MkRoleObj rn ReadRole ()),
         DbGrant ReadRole (GrantUsage schema ref)] ++
         map (\c => DbGrant ReadRole (GrantSelect table c ref)) (neToList selection))
+<<<<<<< 05af8d7fc4d74fdb8faedd6715560422c166fdcb:compiler/test/ddl/src/AclDraft.idr
 <<<<<<< 3a9087705ea7456f2b442f3f7404585d1f9a66d4
 <<<<<<< c56c38fd0918068aa16c7c9ffa241681a99f29b6
        cat (plannedOf cat) (committedOwn cat) emptyCodebook
@@ -65,6 +67,9 @@ target root rel user key title projection =
 =======
        cat (plannedOf cat) emptyCodebook
 >>>>>>> e13a35a980ac267a7691b0bb3c82bd29d448601f
+=======
+       cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
+>>>>>>> 928c7ebf32b564e8dc264781b1ea98184114a079:compiler/ddl/test/src/AclDraft.idr
 
 covering
 draftText : (0 pg : Pg19Assumed) -> History Snapshot -> Target NoLocks -> Either String (String, History Snapshot)

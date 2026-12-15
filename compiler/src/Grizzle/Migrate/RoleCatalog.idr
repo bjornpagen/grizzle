@@ -132,6 +132,7 @@ advanceRoles {ev} _ sc (AlterLoginLimit r _) =
   if memberMap o.key sc.names then Right ({names $= insertMap o.key o} sc) else Left (MissingRole o.key)
 advanceRoles _ rs (InstallExtensions _) = Right rs
 advanceRoles _ rs (CallProgram _ _ _ _ _) = Right rs
+advanceRoles _ rs (CheckLaw _) = Right rs
 
 -- Consume every expected definition exactly once. Anything left over was never retired.
 matchRole : Roles -> (ObjKey, StoredObject) -> Either RoleFault Roles
