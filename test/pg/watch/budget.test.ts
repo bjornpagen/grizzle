@@ -1,10 +1,11 @@
 /**
  * A watched write's append costs what the bound says, on stock PostgreSQL 19: it reads no change row, and it touches
- * one heap tuple and one descent of the (xid) B-tree per distinct route tuple, so its pages grow with the change
- * table only by the B-tree's depth. The printed INSERT (Grizzle.Watch.Append, the watch test's `print-appends`) runs
- * prepared on an empty change table and on one of 200,000 rows; EXPLAIN (ANALYZE, BUFFERS) of each shows no scan of
- * the change table, and the statement's shared pages differ by at most the index's added depth. A plan that read the
- * change table (a uniqueness probe, a scan to deduplicate) touches pages in proportion to its rows and fails here.
+ * one heap tuple and one descent of the change table's (transaction, route) key per distinct route tuple (the descent
+ * that inserts it is the one its ON CONFLICT DO NOTHING arbiter checks), so its pages grow with the change table only
+ * by the B-tree's depth. The printed INSERT (Grizzle.Watch.Append, the watch test's `print-appends`) runs prepared on
+ * an empty change table and on one of 200,000 rows; EXPLAIN (ANALYZE, BUFFERS) of each shows no scan of the change
+ * table, and the statement's shared pages differ by at most the key's added depth. A plan that read the change table
+ * (a scan to deduplicate) touches pages in proportion to its rows and fails here.
  *
  * Oracle: the bound: no scan of the change table; pages within the B-tree's depth of the empty table's.
  *

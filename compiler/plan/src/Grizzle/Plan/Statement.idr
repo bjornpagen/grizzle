@@ -176,10 +176,12 @@ record KeyedRefusals where
   missing : Violation
   twice : Violation
 
-||| What a change's statement does to its relation: an insert's input checks each run before it.
+||| What a change's statement does to its relation: an insert's input checks each run before it, and the labels of the
+||| columns it answers per added row (`added`: every column of the relation's heading, in its order, where a read-back
+||| reads the tuples it adds; none else), which the write function captures.
 public export
 data WriteAccess : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat -> Type where
-  InsertRows : WriteArity -> Arbiter -> ConflictRead {r} plan ar -> List (InputCheck {r} plan ar) -> WriteAccess {r} plan ar
+  InsertRows : WriteArity -> Arbiter -> ConflictRead {r} plan ar -> List (InputCheck {r} plan ar) -> (added : List SqlIdent) -> WriteAccess {r} plan ar
   ||| An update or a delete by key, one statement (Plan.Catalogue.planKeyed): its rows each a submitted key no stored row
   ||| held (reason 1) or one submitted twice (reason 2), in (reason, key) order; the lowering refuses the call on any,
   ||| by the refusal of its reason (KeyedRefusals).

@@ -15,8 +15,11 @@ import Grizzle.Schema.Env
 import Grizzle.Analysis.Bounds
 import Grizzle.Plan.Node
 import Grizzle.Plan.Project
+import Grizzle.Plan.Rel
 import Grizzle.Logical.Sql
 import Grizzle.Sql.PlPgSql
+import Grizzle.Watch.Append
+import Grizzle.Watch.Tables
 
 %default total
 
@@ -61,35 +64,37 @@ data ProbeAnswers : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Type where
 
 ||| The data-changing statement a planned query feeds. An INSERT reads the planned query directly (pg_plan_advice has no
 ||| item for ModifyTable, so its target is not planned). An UPDATE's or DELETE's source is the planned query as a fenced
-||| subquery `(... OFFSET 0) AS q_<sourceName>`, joined to the target `g_<targetOccurrence>` on the target's key by a
-||| plain nested loop whose inner side is the key index's seek (Analysis.Index's planned seek in the index plan `ip`, at
-||| quantity 0), every node advised; `guard` are the lowering's conditions over both aliases (a multiplicity kernel's
-||| `__cnt + __w`), checked at that join. RETURNING is the lowering's. An INSERT's SELECT takes the shape its caller states
+||| subquery `(... OFFSET 0) AS q_<source>`, joined to the target `g_<target>` on the target's key by a plain nested
+||| loop whose inner side is the key index's seek (Analysis.Index's planned seek in the index plan `ip`, at quantity 0),
+||| every node advised; `sets` and `guard` are the lowering's, over the aliases the printer names (a multiplicity
+||| kernel's `__cnt + __w`), checked at that join. An INSERT returns `returning`, the target's columns by their names.
+||| A shape that changes a table states no name of its own: its printer takes every one from the statement's supply
+||| (Names), the appends' last. An INSERT's SELECT takes the shape its caller states
 ||| over its items (`order`: an order over the written columns' terms, Project.SelectShape).
 public export
 data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> Type where
   DmlInsert :
-    (target : QualIdent) -> (targetOccurrence : OccId) -> (cols : List1 SqlIdent) -> (conflict : InsertConflict) ->
-    (returning : (RowsReturning ar)) -> (order : SelectShape ar) -> DmlShape ip ar
+    (target : QualIdent) -> (cols : List1 SqlIdent) -> (conflict : InsertConflict) ->
+    (returning : List (SqlIdent, SqlIdent)) -> (order : SelectShape ar) -> DmlShape ip ar
   DmlUpdate :
-    (target : QualIdent) -> (targetOccurrence : OccId) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
-    (0 seek : SeekProof ip keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) -> (sets : List1 (SetAssign ar)) ->
-    (guard : List (SqlExpr ar NotNull)) -> (sourceName : PlanName) -> (returning : (ReturningClause ar)) -> DmlShape ip ar
+    (target : QualIdent) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
+    (0 seek : SeekProof ip keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) -> (sets : SqlIdent -> List1 (SetAssign ar)) ->
+    (guard : SqlIdent -> SqlIdent -> List (SqlExpr ar NotNull)) -> (returning : UpdateItems ar) -> DmlShape ip ar
   DmlDelete :
-    (target : QualIdent) -> (targetOccurrence : OccId) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
+    (target : QualIdent) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
     (0 seek : SeekProof ip keyIndex) -> (key : List1 (SqlIdent, SqlIdent)) ->
-    (guard : List (SqlExpr ar NotNull)) -> (sourceName : PlanName) -> (returning : (RowsReturning ar)) -> DmlShape ip ar
+    (guard : SqlIdent -> SqlIdent -> List (SqlExpr ar NotNull)) -> (returning : List (SqlIdent, SqlIdent)) -> DmlShape ip ar
   DmlKeyed :
-    (target : QualIdent) -> (targetOccurrence : OccId) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
+    (target : QualIdent) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
     (0 member : Elem keyIndex ip.indexes) -> (key : List1 SqlIdent) -> (change : KeyedChange) -> DmlShape ip ar
   ||| A family's owners its members name, locked in key order (each a no-op update of its count), before the members
   ||| it appends are read: `group` pairs each member column with the owner key column it holds.
   DmlLockOwners :
-    (owner : QualIdent) -> (ownerOccurrence : OccId) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
+    (owner : QualIdent) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
     (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (count : SqlIdent) -> DmlShape ip ar
   ||| A family's owners advanced by the new members their change appends, each owner one keyed update of its ends.
   DmlAdvance :
-    (owner : QualIdent) -> (ownerOccurrence : OccId) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
+    (owner : QualIdent) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
     (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (ends : List1 OwnerEnd) ->
     (direction : AdvanceDirection) -> DmlShape ip ar
   ||| The new members of no owner, or whose positions do not continue their owner's count (each owner's n new members at
@@ -194,28 +199,73 @@ combined Appending (AdvanceMax _ _) old step = EFnCall (Catalog FnGreatest) [old
 combined Appending _ old step = EBinOp OpAdd old step
 combined Removing _ old step = EBinOp OpSub old step
 
+||| The statement-local numbers a change statement takes its names from, in order, each once: every one past its
+||| planned query's (the planner's nextFree, namesPast), so a name this module prints for a change is never an offset
+||| computed beside the plan: the target's alias, its own fences and scans, and last the appends' (appendNamesOf), all
+||| come from one supply its printer threads.
+export
+data Names = MkNames Bits32
+
+||| The supply of a statement over a planned query: every number past the query's.
+namesPast : PlannedRel {r} ip h -> Names
+namesPast pr = MkNames pr.nextFree
+
+takeOcc : Names -> (OccId, Names)
+takeOcc (MkNames n) = (MkOccId n, MkNames (n + 1))
+
+takePlan : Names -> (PlanName, Names)
+takePlan (MkNames n) = (MkPlanName n, MkNames (n + 1))
+
+-- The appends' names, the supply's last use (Watch.Append's names take their numbers from its base on, each class its
+-- own spelling).
+appendNamesOf : Names -> AppendNames
+appendNamesOf (MkNames n) = appendNamesFrom n
+
+||| The target's occurrence of a change statement over `pr`: its supply's first number, the alias every projection of a
+||| change names its target by, which the statement's occurrences name too (Plan.Catalogue).
+export
+targetOccurrence : PlannedRel {r} ip h -> OccId
+targetOccurrence pr = fst (takeOcc (namesPast pr))
+
 -- An owner update fed by its members' rows grouped per owner key, in key order (DmlLockOwners, DmlAdvance): the source
 -- the materialized CTE q_s of the plan's rows, the grouped q_d, its sets over the owner `g` and q_d, its aggregates.
-appendProjection : (StatementSpelling r) ar -> OccId -> QualIdent -> List1 (SqlIdent, SqlIdent) -> PlanEntry {r} ip h
-                -> (SqlIdent -> SqlIdent -> List1 (SetAssign ar)) -> List (SelectItem ar) -> QualIdent -> DmlProjection ar
-appendProjection st occ keyIdent group e sets aggs owner =
-  case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
+appendProjection : (StatementSpelling r) ar -> QualIdent -> List1 (SqlIdent, SqlIdent) -> PlannedRel {r} ip h
+                -> (SqlIdent -> SqlIdent -> List1 (SetAssign ar)) -> (SqlIdent -> List (SelectItem ar)) -> QualIdent
+                -> (AppendNames -> Write ar -> Advice -> (SqlBody ar, Advice)) -> DmlProjection ar
+appendProjection st keyIdent group pr sets aggsOver owner printed =
+  case (statementOf st AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
     (Right src, Right srcAdvice) =>
-      let (wh, outer) = keyedJoin occ (MkPlanName (occ.occNumber + 2)) keyIdent (map (\(_, k) => (k, k)) group) [] in
-      DmlProjected (BodyUpdate (MkUpdateStmt [MkCte qs [] CteMaterialized (BodySelect src)] (Named owner) g (sets g qd)
-                                 [FromSubquery NonLateral grouped qd] wh NoReturning))
-                   (MkAdvice (srcAdvice ++ outer)) FromItsPlan
+      let (wh, outer) = keyedJoin occ qdName keyIdent (map (\(_, k) => (k, k)) group) []
+          (body, advice) = printed (appendNamesOf rest) (WriteUpdate [MkCte qs [] CteMaterialized (BodySelect src)] owner g (sets g qd)
+                                      [FromSubquery NonLateral grouped qd] wh NoItems) (MkAdvice (srcAdvice ++ outer)) in
+      DmlProjected body advice FromItsPlan
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
   where
+    -- its names from the statement's supply, in order: the owner's alias, q_s, q_d, the CTE's scan r, then the appends'
+    taken : (OccId, PlanName, PlanName, OccId, Names)
+    taken =
+      let (o, s1) = takeOcc (namesPast pr)
+          (p1, s2) = takePlan s1
+          (p2, s3) = takePlan s2
+          (r, s4) = takeOcc s3 in
+      (o, p1, p2, r, s4)
+    occ : OccId
+    occ = fst taken
     g : SqlIdent
     g = aliasIdent occ
     qs : SqlIdent
-    qs = fenceIdent (MkPlanName (occ.occNumber + 1))
+    qs = let (_, p, _, _, _) = taken in fenceIdent p
+    qdName : PlanName
+    qdName = let (_, _, p, _, _) = taken in p
     qd : SqlIdent
-    qd = fenceIdent (MkPlanName (occ.occNumber + 2))
+    qd = fenceIdent qdName
     rg : SqlIdent
-    rg = aliasIdent (MkOccId (occ.occNumber + 3))
+    rg = let (_, _, _, r, _) = taken in aliasIdent r
+    rest : Names
+    rest = let (_, _, _, _, s) = taken in s
+    aggs : List (SelectItem ar)
+    aggs = aggsOver rg
     grouped : SelectStmt ar
     grouped = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll
                                              (case map (\(m, k) => SelectExpr (ECol rg m) (Labelled k)) group of
@@ -223,19 +273,38 @@ appendProjection st occ keyIdent group e sets aggs owner =
                                              [FromCte qs rg] NoWhere (map (\(m, _) => ECol rg m) (forget group)) NoHaving))
                 (map (\(_, k) => MkOrderItem (EUnqualCol k) SortAsc) (forget group)) NoLimit NoOffset
 
+||| A change of a table printed with its appends where a watch scans the table (Watch.Tables.sinkOf): the write as the
+||| CTE that appends its route tuples (Watch.Append.appendChanges, its advice under that CTE), or as itself. Every
+||| statement this module prints that changes a value of a table passes here or appends inside its own CTE (DmlKeyed),
+||| and an owners' lock changes none, so no projection prints a change of a watched table without its appends.
+changed : {0 ar : Nat} -> Watched -> AppendNames -> Write ar -> Advice -> (SqlBody ar, Advice)
+changed w names write advice = case sinkOf w (writeTable write) of
+  Unwatched => (plainWrite write, advice)
+  AppendsTo ct => appendChanges names ct write advice
+
 ||| A data-changing statement fed by a planned query, and its complete advice: an INSERT reads the query directly (its
 ||| advice the query's); an UPDATE or DELETE reads it as the fenced source `(... OFFSET 0) AS q_<sourceName>`, its
 ||| advice under that plan name, beside the outermost join of the source and the target.
 export
-projectDml : (StatementSpelling r) ar -> DmlShape ip ar -> PlanEntry {r} ip h -> DmlProjection ar
-projectDml st (DmlInsert target occ cols conflict returning order) e =
-  case (statementOf st order NoOffset e, adviceUnder Outermost e) of
+projectDml : Watched -> (StatementSpelling r) ar -> DmlShape ip ar -> PlannedRel {r} ip h -> DmlProjection ar
+projectDml w st (DmlInsert target cols conflict returning order) pr =
+  case (statementOf st order NoOffset pr.entry, adviceUnder Outermost pr.entry) of
     (Right q, Right items) =>
-      DmlProjected (BodyInsert (MkInsertStmt [] (Named target) (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict) returning))
-                   (MkAdvice items) FromItsPlan
+      let (body, advice) = changed w (appendNamesOf rest)
+                             (WriteInsert [] target (aliasIdent occ) cols (InsertSelect q) (conflictOf conflict)
+                                (map (\(c, l) => (ECol (aliasIdent occ) c, Labelled l)) returning))
+                             (MkAdvice items) in
+      DmlProjected body advice FromItsPlan
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
   where
+    -- its names from the statement's supply: the target's alias, then the appends'
+    taken : (OccId, Names)
+    taken = takeOcc (namesPast pr)
+    occ : OccId
+    occ = fst taken
+    rest : Names
+    rest = snd taken
     conflictOf : InsertConflict -> OnConflict ar
     conflictOf RefuseConflict = NoConflict
     conflictOf (SkipConflict cols') = ConflictNothing (ConflictCols cols')
@@ -246,22 +315,28 @@ projectDml st (DmlInsert target occ cols conflict returning order) e =
     conflictOf (ReplaceConflict key values) =
       ConflictUpdate (ConflictCols key) (map (\c => MkSetAssign c (EExcluded c)) values)
         (whereHolds (EFnCall (Catalog FnRecordImageNe) [ERow (map (\c => ECol (aliasIdent occ) c) values), ERow (map EExcluded values)]))
-projectDml st (DmlUpdate target occ _ keyIdent _ key sets guard srcName returning) e =
-  case (statementOf st AsPlanned OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
+projectDml w st (DmlUpdate target _ keyIdent _ key sets guard returning) pr =
+  let (occ, s1) = takeOcc (namesPast pr)
+      (srcName, rest) = takePlan s1 in
+  case (statementOf st AsPlanned OffsetFence pr.entry, adviceUnder (Subplan (fenceIdent srcName)) pr.entry) of
     (Right q, Right items) =>
-      let (wh, outer) = keyedJoin occ srcName keyIdent key guard
-       in DmlProjected (BodyUpdate (MkUpdateStmt [] (Named target) (aliasIdent occ) sets
-                                     [FromSubquery NonLateral q (fenceIdent srcName)] wh returning))
-                       (MkAdvice (items ++ outer)) FromItsPlan
+      let (wh, outer) = keyedJoin occ srcName keyIdent key (guard (aliasIdent occ) (fenceIdent srcName))
+          (body, advice) = changed w (appendNamesOf rest)
+                             (WriteUpdate [] target (aliasIdent occ) (sets (fenceIdent srcName)) [FromSubquery NonLateral q (fenceIdent srcName)] wh returning)
+                             (MkAdvice (items ++ outer)) in
+      DmlProjected body advice FromItsPlan
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
-projectDml st (DmlDelete target occ _ keyIdent _ key guard srcName returning) e =
-  case (statementOf st AsPlanned OffsetFence e, adviceUnder (Subplan (fenceIdent srcName)) e) of
+projectDml w st (DmlDelete target _ keyIdent _ key guard returning) pr =
+  let (occ, s1) = takeOcc (namesPast pr)
+      (srcName, rest) = takePlan s1 in
+  case (statementOf st AsPlanned OffsetFence pr.entry, adviceUnder (Subplan (fenceIdent srcName)) pr.entry) of
     (Right q, Right items) =>
-      let (wh, outer) = keyedJoin occ srcName keyIdent key guard
-       in DmlProjected (BodyDelete (MkDeleteStmt [] (Named target) (aliasIdent occ)
-                                     [FromSubquery NonLateral q (fenceIdent srcName)] wh returning))
-                       (MkAdvice (items ++ outer)) FromItsPlan
+      let (wh, outer) = keyedJoin occ srcName keyIdent key (guard (aliasIdent occ) (fenceIdent srcName))
+          (body, advice) = changed w (appendNamesOf rest)
+                             (WriteDelete [] target (aliasIdent occ) [FromSubquery NonLateral q (fenceIdent srcName)] wh (map (\(c, l) => (ECol (aliasIdent occ) c, Labelled l)) returning))
+                             (MkAdvice (items ++ outer)) in
+      DmlProjected body advice FromItsPlan
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
 -- An update or delete by key as ONE statement, one snapshot (the write-breadth design's review): its input rows
@@ -275,33 +350,61 @@ projectDml st (DmlDelete target occ _ keyIdent _ key guard srcName returning) e 
 --   UNION ALL SELECT q_s.k, 2 FROM q_s AS q_s GROUP BY q_s.k HAVING count(*) > 1 ORDER BY reason, k
 -- Its advice: the input's under q_s, and the change's under q_t (q_s drives, the target the plain nested loop's
 -- inner side by its key index). Names: the target's alias its occurrence, q_s and q_t the two after.
-projectDml st (DmlKeyed target occ _ keyIdent _ key change) e =
-  case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
+projectDml w st (DmlKeyed target _ keyIdent _ key change) pr =
+  case (statementOf st AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
     (Right src, Right srcAdvice) =>
-      DmlProjected (BodySelect (missing [MkCte qs [] CteMaterialized (BodySelect src), MkCte qt [] CteDefault touched]))
+      DmlProjected (BodySelect (missing ([MkCte qs [] CteMaterialized (BodySelect src), MkCte qt [] CteDefault touched] ++ appends)))
                    (MkAdvice (srcAdvice ++ changeAdvice)) FromItsPlan
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
   where
+    -- its names from the statement's supply, in order: the target's alias, q_s, q_t, the input's scan, the appends'
+    taken : (OccId, PlanName, PlanName, OccId, Names)
+    taken =
+      let (o, s1) = takeOcc (namesPast pr)
+          (p1, s2) = takePlan s1
+          (p2, s3) = takePlan s2
+          (i, s4) = takeOcc s3 in
+      (o, p1, p2, i, s4)
     g : SqlIdent
-    g = aliasIdent occ
+    g = aliasIdent (fst taken)
     qs : SqlIdent
-    qs = fenceIdent (MkPlanName (occ.occNumber + 1))
+    qs = let (_, p, _, _, _) = taken in fenceIdent p
     qt : SqlIdent
-    qt = fenceIdent (MkPlanName (occ.occNumber + 2))
+    qt = let (_, _, p, _, _) = taken in fenceIdent p
     -- the input's rows as the change reads them, an alias of their own (one alias per scan, as advice targets them)
     qsIn : SqlIdent
-    qsIn = aliasIdent (MkOccId (occ.occNumber + 3))
+    qsIn = let (_, _, _, i, _) = taken in aliasIdent i
     conjAll1 : List1 (SqlExpr ar NotNull) -> SqlExpr ar NotNull
     conjAll1 (x ::: xs) = foldl (EBinOp OpAnd) x xs
     keyEq : SqlIdent -> SqlIdent -> SqlExpr ar NotNull
     keyEq a b = conjAll1 (map (\k => EBinOp OpEq (ECol a k) (ECol b k)) key)
+    keyReturned : List1 (SelectItem ar)
+    keyReturned = map (\k => SelectExpr (ECol g k) (Labelled k)) key
+    -- the change's appends where a watch scans its table (Watch.Tables.sinkOf): the route items its RETURNING adds
+    -- after the key, and the CTE appending them after q_t (Watch.Append.appendReading), its names past the statement's
+    names : AppendNames
+    names = let (_, _, _, _, s) = taken in appendNamesOf s
+    rowsOf : KeyedChange -> ChangedRows
+    rowsOf (SetKeyed _) = OldAndNew (oldRow names) (newRow names)
+    rowsOf DeleteKeyed = Changed g
+    rowsOf DeleteUnderKeyed = Changed g
+    routed : (List (SelectItem ar), List (Cte ar))
+    routed = case sinkOf w target of
+      Unwatched => ([], [])
+      AppendsTo ct => let (items, cte) = appendReading names ct qt (rowsOf change) (length (forget key)) in (forget items, [cte])
+    appends : List (Cte ar)
+    appends = snd routed
     returning : List1 (SelectItem ar)
-    returning = map (\k => SelectExpr (ECol g k) (Labelled k)) key
+    returning = let (k ::: ks) = keyReturned in k ::: (ks ++ fst routed)
+    aliases : ReturningAliases
+    aliases = case sinkOf w target of
+      Unwatched => DefaultReturningAliases
+      AppendsTo _ => CustomReturningAliases (oldRow names) (newRow names)
     touched : SqlBody ar
     touched = case change of
       SetKeyed sets => BodyUpdate (MkUpdateStmt [] (Named target) g (map (\c => MkSetAssign c (ECol qsIn c)) sets)
-                         [FromCte qs qsIn] (dmlHolds (keyEq g qsIn)) (ReturningItems DefaultReturningAliases returning))
+                         [FromCte qs qsIn] (dmlHolds (keyEq g qsIn)) (ReturningItems aliases returning))
       DeleteKeyed => BodyDelete (MkDeleteStmt [] (Named target) g [FromCte qs qsIn] (dmlHolds (keyEq g qsIn)) (ReturningRows returning))
       DeleteUnderKeyed => BodyDelete (MkDeleteStmt [] (Named target) g [FromCte qs qsIn] (dmlHolds (keyEq g qsIn)) (ReturningRows returning))
     changeAdvice : List AdviceItem
@@ -344,16 +447,19 @@ projectDml st (DmlKeyed target occ _ keyIdent _ key change) e =
 --              FROM <owner> AS g WHERE g.<k> = q_d.<k> … AND r.<position> >= g.<count> AND r.<position> < g.<count> + q_d.n)
 --            (a member of no owner, or whose position does not continue its owner's count: the owner anti-joined)
 -- Names: the owner's alias its occurrence, q_s and q_d the two plan names after, the CTE's scans r and r' after them.
-projectDml st (DmlLockOwners owner occ _ keyIdent _ group count) e =
-  appendProjection st occ keyIdent group e
+-- An owners' lock sets each count to itself: it changes no value, so no watch of the owner has a change to see, and
+-- it appends none.
+projectDml w st (DmlLockOwners owner _ keyIdent _ group count) pr =
+  appendProjection st keyIdent group pr
     (\g, qd => MkSetAssign count (ECol g count) ::: [])
-    [] owner
-projectDml st (DmlAdvance owner occ _ keyIdent _ group ends direction) e =
-  appendProjection st occ keyIdent group e
+    (\_ => []) owner (\_, write, advice => (plainWrite write, advice))
+projectDml w st (DmlAdvance owner _ keyIdent _ group ends direction) pr =
+  appendProjection st keyIdent group pr
     (\g, qd => map (\(i, end) => MkSetAssign end.column (combined direction end.advance (ECol g end.column) (ECol qd (aggLabel i)))) (indexed1 ends))
-    (map (\(i, end) => SelectExpr (aggregate (aliasIdent (MkOccId (occ.occNumber + 3))) end.advance) (Labelled (aggLabel i))) (forget (indexed1 ends))) owner
-projectDml st (DmlAppendCheck owner occ _ keyIdent _ group position count) e =
-  case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
+    (\rg => map (\(i, end) => SelectExpr (aggregate rg end.advance) (Labelled (aggLabel i))) (forget (indexed1 ends))) owner
+    (changed w)
+projectDml _ st (DmlAppendCheck owner occ _ keyIdent _ group position count) pr =
+  case (statementOf st AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
     (Right src, Right srcAdvice) =>
       DmlProjected (BodySelect (MkSelectStmt [MkCte qs [] CteMaterialized (BodySelect src)]
                      (BodySingle (MkSelectCore SelectAll (appendList1 (map (\(m, _) => SelectExpr (ECol rg m) (Labelled m)) group)
@@ -409,8 +515,8 @@ projectDml st (DmlAppendCheck owner occ _ keyIdent _ group position count) e =
 -- parent's key order (q_l, sought by the pair index, q_d driving a plain nested loop), and the answers against q_l by a
 -- hash anti join, a child's rows sought by its pair index. Names: the parent's alias its occurrence, q_s, q_l and q_d the
 -- plan names after it, then q_s's outer scan, its scan in q_d, q_l's scan and the child's alias.
-projectDml st (DmlLockingProbe parent occ _ pairIdent _ pairs parentKey share answers) e =
-  case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
+projectDml _ st (DmlLockingProbe parent occ _ pairIdent _ pairs parentKey share answers) pr =
+  case (statementOf st AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
     (Right src, Right srcAdvice) =>
       DmlProjected (BodySelect (MkSelectStmt [MkCte qs [] CteMaterialized (BodySelect src), locked] (BodySingle (answering answers)) [] NoLimit NoOffset))
                    (MkAdvice (srcAdvice ++ lockAdvice ++ answerAdvice answers)) FromItsPlan
@@ -474,8 +580,8 @@ projectDml st (DmlLockingProbe parent occ _ pairIdent _ pairs parentKey share an
       [ JoinOrder (OrderRel rT ::: [OrderRel lT, OrderRel cT]), JoinMethodItem HashJoinTag (InnerRel lT)
       , JoinMethodItem NestedLoopPlainTag (InnerRel cT), IndexScanItem cT childIdent
       , NoGatherItem rT, NoGatherItem lT, NoGatherItem cT ]
-projectDml st (DmlMaintainCall fn occ keys) e =
-  case (statementOf st AsPlanned NoOffset e, adviceUnder (Subplan qs) e) of
+projectDml _ st (DmlMaintainCall fn occ keys) pr =
+  case (statementOf st AsPlanned NoOffset pr.entry, adviceUnder (Subplan qs) pr.entry) of
     (Right src, Right srcAdvice) =>
       DmlProjected (BodySelect (MkSelectStmt [MkCte qs [] CteMaterialized (BodySelect src)]
                      (BodySingle (MkSelectCore SelectAll (SelectExpr (EFnCall (Installed fn) (map gathered (forget keys))) DerivedLabel ::: [])
