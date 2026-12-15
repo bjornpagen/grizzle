@@ -805,7 +805,7 @@ exactArms env _ t _ = refuse env (NotASum (spellIn env.resolver.spell t))
 -- Each arm at the case's type; an arm of another type is refused at its node.
 armsFor : (TermEnv r) -> (t : (ScalarTy r)) -> List (CaseArmDesc, Term {r} ctx) -> Outcome (List (CaseArm ctx t))
 armsFor _ _ [] = Done []
-armsFor env t ((MkCaseArm tag _, v) :: rest) = andThen (termFor env t v) (\e => mapOutcome (MkCaseArm tag.text e ::) (armsFor env t rest))
+armsFor env t ((MkCaseArm tag _, v) :: rest) = andThen (termFor env t v) (\e => mapOutcome (MkCaseArm tag e ::) (armsFor env t rest))
 
 ||| Named arguments at their declared parameters' types.
 typedNamed : (TypeResolver r) -> List (String, (ScalarTy r)) -> List (String, Term {r} ctx) -> Outcome (NamedArgs ctx)
@@ -1083,10 +1083,10 @@ mutual
   inferRaw env ctx (ExprSumAttribute x tag a) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
     let st = termTy (env.resolver) x' in
     andThen (sumArmAttrs env st (nameText tag)) (\as => andThen (attrTyIn (env.resolver) as (nameText a)) (\t =>
-      mapOutcome (\e => Typed (MkAnyExpr t (ESumField e (nameText tag) (nameText a) t))) (termAt st x'))))
+      mapOutcome (\e => Typed (MkAnyExpr t (ESumField e tag a t))) (termAt st x'))))
   inferRaw env ctx (ExprSumMake s tag args) = andThen (both (sumQual env.resolver (nameText s)) (inferNamed (under env [AtKey "attributes"]) 0 ctx args)) (\(q, raw) =>
     andThen (sumArmAttrs env (TySum q) (nameText tag)) (\as =>
-      mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) (nameText tag) na))) (typedNamed (env.resolver) as raw)))
+      mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) tag na))) (typedNamed (env.resolver) as raw)))
   -- A case over a sum names each of the sum's arms exactly once (an unknown, a repeated or a missing arm is refused
   -- GZ0234), and its arms are held in the sum's own order, so lowering's last arm (its ELSE) is the sum's last arm and
   -- never stands for one the case left out.

@@ -10,6 +10,7 @@ import Grizzle.Schema.Names
 import Grizzle.TypeSpelling
 import Grizzle.Scalar.Registry
 import Grizzle.Name
+import Grizzle.Desc.Ast
 import public Grizzle.Logical.Claim
 
 %default total
@@ -206,8 +207,8 @@ mutual
     ||| A sum type's tag, as the tag's type.
     ESumTag : (tagTy : (ScalarTy r)) -> Expr {r} ctx sumTy -> Expr ctx tagTy
     ||| A field of a sum type's arm (the checker admits it only inside that arm's case).
-    ESumField : Expr {r} ctx sumTy -> (handle : String) -> (field : String) -> (tp : (ScalarTy r)) -> Expr ctx tp
-    ESumMake : (sumTy : (ScalarTy r)) -> (handle : String) -> NamedArgs {r} ctx -> Expr ctx sumTy
+    ESumField : Expr {r} ctx sumTy -> (handle : Name) -> (field : Name) -> (tp : (ScalarTy r)) -> Expr ctx tp
+    ESumMake : (sumTy : (ScalarTy r)) -> (handle : Name) -> NamedArgs {r} ctx -> Expr ctx sumTy
     ||| Case analysis of a sum type: one arm per handle the checker proved exhaustive.
     ECases : Expr ctx sumTy -> CaseArm ctx tp -> List (CaseArm ctx tp) -> Expr ctx tp
 
@@ -223,7 +224,7 @@ mutual
 
   public export
   data CaseArm : List (Heading r) -> (ScalarTy r) -> Type where
-    MkCaseArm : (handle : String) -> Expr ctx tp -> CaseArm ctx tp
+    MkCaseArm : (handle : Name) -> Expr ctx tp -> CaseArm ctx tp
 
 ||| A term with its type, the form a decoder returns before a context demands a type.
 public export
@@ -341,8 +342,8 @@ mutual
     KCond : (ExprKey r) -> (ExprKey r) -> (ExprKey r) -> (ExprKey r)
     KIn : (ExprKey r) -> Literal -> List Literal -> (ExprKey r)
     KSumTag : (ScalarTy r) -> (ExprKey r) -> (ExprKey r)
-    KSumField : (ExprKey r) -> (handle : String) -> (field : String) -> (ScalarTy r) -> (ExprKey r)
-    KSumMake : (ScalarTy r) -> (handle : String) -> List (NamedKey r) -> (ExprKey r)
+    KSumField : (ExprKey r) -> (handle : Name) -> (field : Name) -> (ScalarTy r) -> (ExprKey r)
+    KSumMake : (ScalarTy r) -> (handle : Name) -> List (NamedKey r) -> (ExprKey r)
     ||| A case analysis: its scrutinee and its arms in order (at least one: the term's first arm and the rest).
     KCases : (ExprKey r) -> List (ArmKey r) -> (ExprKey r)
 
@@ -354,7 +355,7 @@ mutual
   ||| A case arm's identity: its handle and its term's key.
   public export
   data ArmKey : (0 r : Roster) -> Type where
-    MkArmKey : (handle : String) -> (ExprKey r) -> (ArmKey r)
+    MkArmKey : (handle : Name) -> (ExprKey r) -> (ArmKey r)
 
 keyTag : (ExprKey r) -> Nat
 keyTag (KCol _ _) = 0
@@ -399,9 +400,9 @@ mutual
   keyCompare (KIn x v vs) (KIn a w ws) = thenCompare (keyCompare x a) (thenCompare (compare v w) (compare vs ws))
   keyCompare (KSumTag t x) (KSumTag u a) = thenCompare (compare t u) (keyCompare x a)
   keyCompare (KSumField x h f t) (KSumField a i g u) =
-    thenCompare (keyCompare x a) (thenCompare (compare h i) (thenCompare (compare f g) (compare t u)))
+    thenCompare (keyCompare x a) (thenCompare (compare h.text i.text) (thenCompare (compare f.text g.text) (compare t u)))
   keyCompare (KSumMake t h as) (KSumMake u i bs) =
-    thenCompare (compare t u) (thenCompare (compare h i) (namedsCompare as bs))
+    thenCompare (compare t u) (thenCompare (compare h.text i.text) (namedsCompare as bs))
   keyCompare (KCases x as) (KCases y bs) = thenCompare (keyCompare x y) (armsCompare as bs)
   keyCompare x y = compare (keyTag x) (keyTag y)
 
@@ -419,7 +420,7 @@ mutual
     thenCompare (compare n m) (thenCompare (compare t u) (thenCompare (keyCompare x y) (namedsCompare xs ys)))
 
   armCompare : (ArmKey r) -> (ArmKey r) -> Ordering
-  armCompare (MkArmKey h x) (MkArmKey i y) = thenCompare (compare h i) (keyCompare x y)
+  armCompare (MkArmKey h x) (MkArmKey i y) = thenCompare (compare h.text i.text) (keyCompare x y)
 
   armsCompare : List (ArmKey r) -> List (ArmKey r) -> Ordering
   armsCompare [] [] = EQ
@@ -1372,8 +1373,8 @@ mutual
   keyTokens n (KCond c a b) acc = "?" :: keyTokens n c (keyTokens n a (keyTokens n b acc))
   keyTokens n (KIn x v vs) acc = "i" :: natTok (length vs) :: keyTokens n x (litTokens v ++ (concatMap litTokens vs ++ acc))
   keyTokens n (KSumTag t x) acc = "g" :: tok (spellingText (spellIn n t)) :: keyTokens n x acc
-  keyTokens n (KSumField x h f t) acc = "s" :: tok h :: tok f :: tok (spellingText (spellIn n t)) :: keyTokens n x acc
-  keyTokens n (KSumMake t h as) acc = "k" :: tok (spellingText (spellIn n t)) :: tok h :: namedTokens n as acc
+  keyTokens n (KSumField x h f t) acc = "s" :: tok h.text :: tok f.text :: tok (spellingText (spellIn n t)) :: keyTokens n x acc
+  keyTokens n (KSumMake t h as) acc = "k" :: tok (spellingText (spellIn n t)) :: tok h.text :: namedTokens n as acc
   keyTokens n (KCases x as) acc = "w" :: natTok (pred (length as)) :: keyTokens n x (armsTokens n as acc)
 
   -- Argument lists are closed by a terminator, so concatenated keys stay a prefix code.
@@ -1391,7 +1392,7 @@ mutual
 
   armsTokens : (n : RosterSpell r) -> List (ArmKey r) -> List String -> List String
   armsTokens n [] acc = acc
-  armsTokens n (MkArmKey h x :: as) acc = tok h :: keyTokens n x (armsTokens n as acc)
+  armsTokens n (MkArmKey h x :: as) acc = tok h.text :: keyTokens n x (armsTokens n as acc)
 
 ||| A term's spelling (its key's), for a program digest's pre-image.
 export
