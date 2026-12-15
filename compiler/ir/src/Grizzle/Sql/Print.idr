@@ -1576,56 +1576,84 @@ bodySql = bodyWith bare
 adviceLine : Advice -> List Line
 adviceLine a = line (kws [KSet, KLocal] <~> STok (TSettingName PlanAdvice) <~> op OpEq <~> esc (EscAdvice a) <+> semi)
 
-||| A body's own WITH list, lifted to the top of the statement that wraps it, and the body without it. PostgreSQL
-||| runs a data-changing WITH entry only in the outermost statement, never inside a FROM item or another WITH, so a
-||| body the function wraps keeps its WITH outside the wrapping.
-record Lifted (ar : Nat) where
-  constructor MkLifted
-  liftedCtes : List (Cte ar)
-  core : SqlBody ar
+||| A statement's lines under its advice, the advice in force only while they run: set before them, and cleared after
+||| them where it states any, so no PL/pgSQL expression after them (an IF's test, an assignment, an EXIT's test, a
+||| RAISE's options), each of which PostgreSQL plans as a query of its own, is planned under advice naming relations it
+||| does not read (pg_plan_advice reports every such item "not matched"). Every advice line of a body is printed here.
+advised : Advice -> List Line -> List Line
+advised a@(MkAdvice []) ls = adviceLine a ++ ls
+advised a ls = adviceLine a ++ ls ++ adviceLine noAdvice
 
-lift : SqlBody ar -> Lifted ar
-lift (BodySelect (MkSelectStmt cs b os l o)) = MkLifted cs (BodySelect (MkSelectStmt [] b os l o))
-lift (BodyInsert (MkInsertStmt cs t a cols src oc ret)) = MkLifted cs (BodyInsert (MkInsertStmt [] t a cols src oc ret))
-lift (BodyUpdate (MkUpdateStmt cs t a ss fr wh ret)) = MkLifted cs (BodyUpdate (MkUpdateStmt [] t a ss fr wh ret))
-lift (BodyDelete (MkDeleteStmt cs t a us wh ret)) = MkLifted cs (BodyDelete (MkDeleteStmt [] t a us wh ret))
+||| A body a statement wraps, read as its subquery or WITH entry `wrapper`, with the advice it runs under. Its own WITH
+||| list is lifted to the top of the wrapping statement (PostgreSQL runs a data-changing WITH entry only in the outermost
+||| statement, never inside a FROM item or another WITH), and its core is fenced: a SELECT under OFFSET 0, so PostgreSQL
+||| never pulls it up whatever its shape (a data-changing core is a WITH entry, which it never inlines). So PostgreSQL
+||| plans the core as the subplan named `wrapper`, and its advice (underWrapper) states the body's items under that
+||| plan, both printed from this one value: no wrapper's advice can name a plan its statement is not planned under.
+record Wrapped (ar : Nat) where
+  constructor MkWrapped
+  wrapper : FixedObj
+  wrappedCtes : List (Cte ar)
+  wrappedCore : SqlBody ar
+  wrappedAdvice : Advice
+
+||| A body wrapped as `w`, under its advice `a`: its WITH list lifted, a SELECT core fenced.
+wrapAs : FixedObj -> Advice -> SqlBody ar -> Wrapped ar
+wrapAs w a (BodySelect (MkSelectStmt cs b os l _)) = MkWrapped w cs (BodySelect (MkSelectStmt [] b os l OffsetFence)) a
+wrapAs w a (BodyInsert (MkInsertStmt cs t al cols src oc ret)) = MkWrapped w cs (BodyInsert (MkInsertStmt [] t al cols src oc ret)) a
+wrapAs w a (BodyUpdate (MkUpdateStmt cs t al ss fr wh ret)) = MkWrapped w cs (BodyUpdate (MkUpdateStmt [] t al ss fr wh ret)) a
+wrapAs w a (BodyDelete (MkDeleteStmt cs t al us wh ret)) = MkWrapped w cs (BodyDelete (MkDeleteStmt [] t al us wh ret)) a
+
+||| A wrapped body's statement lines under its advice: its items under the plan its wrapper names (Advice.wrappedIn).
+underWrapper : Wrapped ar -> List Line -> List Line
+underWrapper x = advised (wrappedIn (spell (Fixed x.wrapper)) x.wrappedAdvice)
 
 ||| The lifted WITH list followed by the wrapper's own named bodies.
-withLifted : (pr : Fin ar -> (Sql, SqlPrec)) -> Lifted ar -> List Sql -> Sql
-withLifted pr (MkLifted [] _) [] = neutral
-withLifted pr (MkLifted cs _) extra = kw KWith <~> commaSep (ctes pr cs ++ extra) <+> sp
+withLifted : (pr : Fin ar -> (Sql, SqlPrec)) -> Wrapped ar -> List Sql -> Sql
+withLifted pr x extra = case (x.wrappedCtes, extra) of
+  ([], []) => neutral
+  (cs, _) => kw KWith <~> commaSep (ctes pr cs ++ extra) <+> sp
 
--- `__c AS (<body>)`, the lifted body as the wrapper's own WITH entry.
-asC : (pr : Fin ar -> (Sql, SqlPrec)) -> Lifted ar -> Sql
-asC pr l = local LocalC <~> kw KAs <~> parens (bodyWith pr (core l))
+-- `(<core>) AS <name>`, the wrapped core as the wrapping statement's FROM item.
+fromWrapped : (pr : Fin ar -> (Sql, SqlPrec)) -> Wrapped ar -> Sql
+fromWrapped pr x = parens (bodyWith pr x.wrappedCore) <~> kw KAs <~> local x.wrapper
+
+-- `<name> AS (<core>)`, the wrapped core as the wrapper's own WITH entry.
+cteWrapped : (pr : Fin ar -> (Sql, SqlPrec)) -> Wrapped ar -> Sql
+cteWrapped pr x = local x.wrapper <~> kw KAs <~> parens (bodyWith pr x.wrappedCore)
 
 ||| Every row of a SELECT, counted into `target`: the whole query runs, as PERFORM would run it.
-countInto : (pr : Fin ar -> (Sql, SqlPrec)) -> Sql -> SelectStmt ar -> List Line
-countInto pr target q =
-  let l = lift (BodySelect q) in
-  line (withLifted pr l [] <+> kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> target <~> kw KFrom
-    <~> parens (bodyWith pr (core l)) <~> kw KAs <~> local LocalC <+> semi)
+countInto : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> Sql -> SelectStmt ar -> List Line
+countInto pr a target q =
+  let x = wrapAs LocalC a (BodySelect q) in
+  underWrapper x
+    (line (withLifted pr x [] <+> kw KSelect <~> kw KCount <+> parens (pu PStar) <~> kw KInto <~> target <~> kw KFrom
+         <~> fromWrapped pr x <+> semi))
 
 -- `coalesce(<keys>, '{}')`: no row gathers the empty array.
 orEmpty : Sql -> Sql
 orEmpty x = kw KCoalesce <+> parens (commaSep [x, plain PlainEmptyArray])
 
 ||| The columns a body returns, each `label` appended to its array `v` in one statement, so the arrays stand row for row.
-appendInto : (pr : Fin ar -> (Sql, SqlPrec)) -> List1 (SqlIdent, SqlIdent) -> SqlBody ar -> List Line
-appendInto pr cs s =
-  let l = lift s in
-  line (withLifted pr l [asC pr l] <+> kw KSelect
-    <~> commaSep (map (\(c, v) => ident v <~> op OpConcat <~> orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> ident c))) (forget cs))
-    <~> kw KInto <~> commaSep (map (ident . snd) (forget cs)) <~> kw KFrom <~> local LocalC <+> semi)
+appendInto : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> List1 (SqlIdent, SqlIdent) -> SqlBody ar -> List Line
+appendInto pr a cs s =
+  let x = wrapAs LocalC a s in
+  underWrapper x
+    (line (withLifted pr x [cteWrapped pr x] <+> kw KSelect
+         <~> commaSep (map (\(c, v) => ident v <~> op OpConcat <~> orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> ident c))) (forget cs))
+         <~> kw KInto <~> commaSep (map (ident . snd) (forget cs)) <~> kw KFrom <~> local LocalC <+> semi))
 
-runLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SqlBody ar -> Capture -> List Line
-runLines pr (BodySelect q) NoCapture = countInto pr (local LocalDiscard) q
-runLines pr s NoCapture = line (bodyWith pr s <+> semi)
-runLines pr s (AppendColumns cs) = appendInto pr cs s
-runLines pr s (ExactlyInto vs) = line (bodyWith pr s <~> kws [KInto, KStrict] <~> identList (forget vs) <+> semi)
-runLines pr (BodySelect q) (RowCountInto v) = countInto pr (ident v) q
-runLines pr s (RowCountInto v) =
-  line (bodyWith pr s <+> semi) ++ line (kws [KGet, KDiagnostics] <~> assign (ident v) (kw KRowCount) <+> semi)
+||| A body statement run under its advice: a SELECT counted through its wrapper, a captured body appended through its
+||| wrapper, each wrapper's advice its own (underWrapper); a body run as itself under its advice as it is.
+runLines : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> SqlBody ar -> Capture -> List Line
+runLines pr a (BodySelect q) NoCapture = countInto pr a (local LocalDiscard) q
+runLines pr a s NoCapture = advised a (line (bodyWith pr s <+> semi))
+runLines pr a s (AppendColumns cs) = appendInto pr a cs s
+runLines pr a s (ExactlyInto vs) = advised a (line (bodyWith pr s <~> kws [KInto, KStrict] <~> identList (forget vs) <+> semi))
+runLines pr a (BodySelect q) (RowCountInto v) = countInto pr a (ident v) q
+runLines pr a s (RowCountInto v) =
+  -- the row count read right after its statement, before the advice is cleared (a SET is a statement of its own)
+  advised a (line (bodyWith pr s <+> semi) ++ line (kws [KGet, KDiagnostics] <~> assign (ident v) (kw KRowCount) <+> semi))
 
 -- Each row's key columns of `ks` under the alias `l`, as one composite text: `ROW(l.k, …)::text`.
 keyRow : FixedObj -> List1 SqlIdent -> Sql
@@ -1638,9 +1666,10 @@ keySet row = STok (TAgg AggArray) <+> parens (kw KDistinct <~> row <~> kws [KOrd
 -- A probe's violating keys gathered into __keys, each its key columns' composite text.
 keysInto : (pr : Fin ar -> (Sql, SqlPrec)) -> List1 SqlIdent -> SelectStmt ar -> Advice -> List Line
 keysInto pr ks v a =
-  adviceLine a
-    ++ line (kw KSelect <~> orEmpty (keySet (keyRow LocalV ks)) <~> kw KInto <~> local LocalKeys <~> kw KFrom
-      <~> parens (selectWith pr v) <~> kw KAs <~> local LocalV <+> semi)
+  let x = wrapAs LocalV a (BodySelect v) in
+  underWrapper x
+    (line (withLifted pr x [] <+> kw KSelect <~> orEmpty (keySet (keyRow LocalV ks)) <~> kw KInto <~> local LocalKeys <~> kw KFrom
+      <~> fromWrapped pr x <+> semi))
 
 -- `RAISE EXCEPTION USING <options>;`
 raise : List Sql -> Sql
@@ -1681,13 +1710,13 @@ paramVar k = ident (spell (ParamName (cast (S (finToNat k)))))
 -- A split read's fill: every column's values gathered into its local in one statement, so the locals stand row for row.
 fillLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SplitFill ev ar -> List Line
 fillLines pr f =
-  let l = lift (BodySelect (query f))
+  let x = wrapAs LocalC (adviceOf (advice f)) (BodySelect (query f))
       vs = map paramVar (forget (into f)) in
-  adviceLine (adviceOf (advice f))
-    ++ line (withLifted pr l [] <+> kw KSelect
+  underWrapper x
+    (line (withLifted pr x [] <+> kw KSelect
          <~> commaSep (map (\v => orEmpty (STok (TAgg AggArray) <+> parens (local LocalC <+> pu PDot <+> v))) vs)
          <~> kw KInto <~> commaSep vs
-         <~> kw KFrom <~> parens (bodyWith pr (core l)) <~> kw KAs <~> local LocalC <+> parens (commaSep vs) <+> semi)
+         <~> kw KFrom <~> fromWrapped pr x <+> parens (commaSep vs) <+> semi))
 
 -- Whether any statement, inside a loop too, is of a kind (natively checked, by key): its body declares that kind's locals.
 mutual
@@ -1709,13 +1738,14 @@ isKeyed _ = False
 
 -- An update or delete by key: its statement run once, the keys of each reason gathered (each a set, sorted), then the
 -- unheld keys' refusal, then the doubled keys'.
-keyedLines : (pr : Fin ar -> (Sql, SqlPrec)) -> SqlBody ar -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
-keyedLines pr b r ks c =
-  let l = lift b
+keyedLines : (pr : Fin ar -> (Sql, SqlPrec)) -> Advice -> SqlBody ar -> SqlIdent -> List1 SqlIdent -> SqlIdent -> List Line
+keyedLines pr a b r ks c =
+  let x = wrapAs LocalC a b
       gather = \n => orEmpty (keySet (keyRow LocalC ks) <~> kw KFilter
                        <~> parens (kw KWhere <~> assign (local LocalC <+> pu PDot <+> ident r) (nat (keyedFailureCode n)))) in
-  line (withLifted pr l [] <+> kw KSelect <~> commaSep [gather KeyUnheld, gather KeyTwice] <~> kw KInto <~> commaSep [local LocalKeys, local LocalTwice]
-        <~> kw KFrom <~> parens (bodyWith pr (core l)) <~> kw KAs <~> local LocalC <+> semi)
+  underWrapper x
+    (line (withLifted pr x [] <+> kw KSelect <~> commaSep [gather KeyUnheld, gather KeyTwice] <~> kw KInto <~> commaSep [local LocalKeys, local LocalTwice]
+        <~> kw KFrom <~> fromWrapped pr x <+> semi))
     ++ refuseAny LocalKeys (checkSqlstate (KeyRefused KeyUnheld)) c
     ++ refuseAny LocalTwice (checkSqlstate (KeyRefused KeyTwice)) c
 
@@ -1739,11 +1769,11 @@ nativeLines pr run (r ::: rs) =
         ++ deeper (deeper (keysInto pr ks v (adviceOf a) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
 mutual
   stmtLines : (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
-  stmtLines pr (PlRun s a c) = adviceLine (adviceOf a) ++ runLines pr s c
+  stmtLines pr (PlRun s a c) = runLines pr (adviceOf a) s c
   stmtLines pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
-  stmtLines pr (PlNative s a c rs) = nativeLines pr (adviceLine (adviceOf a) ++ runLines pr s c) rs
+  stmtLines pr (PlNative s a c rs) = nativeLines pr (runLines pr (adviceOf a) s c) rs
   stmtLines pr (PlCheck c) = checkLines pr c
-  stmtLines pr (PlKeyed b a r ks c) = adviceLine (adviceOf a) ++ keyedLines pr b r ks c
+  stmtLines pr (PlKeyed b a r ks c) = keyedLines pr (adviceOf a) b r ks c
   stmtLines pr (PlFill f) = fillLines pr f
   stmtLines pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
     line (kw KLoop)
@@ -1770,8 +1800,8 @@ rankArm (MkLockKey _ m q) =
 lockLines : LockStatement ev dp -> List Line
 lockLines (MkLockStatement [] _ _ _) = []
 lockLines (MkLockStatement (k :: ks) reserve a _) =
-  adviceLine a
-    ++ line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
+  advised a $
+    line (kw KFor <~> local LocalLock <~> kw KIn <~> kw KSelect
       <~> commaSep [ localDot LocalD LocalId, localDot LocalD LocalX
                    , kw KCount <+> parens (pu PStar) <~> kw KOver <~> parens neutral <~> kw KAs <~> local LocalN ]
       <~> kw KFrom <~> parens (kws [KSelect, KDistinct, KOn] <~> parens (localDot LocalK LocalId)
@@ -1800,14 +1830,19 @@ declLines (v, t@(TyArray _)) = line (ident v <~> sqlType t <~> pu PAssign <~> pl
 declLines (v, t) = line (ident v <~> sqlType t <+> semi)
 
 -- One read-back answered: its OUT arrays started empty (an OUT parameter starts NULL), then its rows, in the order its
--- query delivers them, each column appended to its array.
+-- query delivers them, each column appended to its array. Its query is opened as the cursor `__p`, which plans it, under
+-- its advice alone; the rows are fetched after the advice is cleared, so the loop's own expressions (the fetch's
+-- test, each append) are planned under none (a FOR loop would plan them under the query's).
 backLines : (pr : Fin ar -> (Sql, SqlPrec)) -> BackOut ev ar -> List Line
 backLines pr (MkBackOut q a cs) =
   concatMap (\(_, v, _) => line (ident v <~> pu PAssign <~> plain PlainEmptyArray <+> semi)) (forget cs)
-    ++ adviceLine (adviceOf a)
-    ++ line (kw KFor <~> local LocalR <~> kw KIn <~> selectWith pr q <~> kw KLoop)
-    ++ deeper (concatMap (\(c, v, _) => line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> local LocalR <+> pu PDot <+> ident c <+> semi)) (forget cs))
+    ++ advised (adviceOf a) (line (kw KOpen <~> local LocalP <~> kws [KNo, KScroll, KFor] <~> selectWith pr q <+> semi))
+    ++ line (kw KLoop)
+    ++ deeper (line (kw KFetch <~> local LocalP <~> kw KInto <~> local LocalR <+> semi)
+         ++ line (kws [KExit, KWhen, KNot, KFound] <+> semi)
+         ++ concatMap (\(c, v, _) => line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> local LocalR <+> pu PDot <+> ident c <+> semi)) (forget cs))
     ++ line (kws [KEnd, KLoop] <+> semi)
+    ++ line (kw KClose <~> local LocalP <+> semi)
 
 -- The answer: a write's every read-back's arrays, then the commit mark, then RETURN of the OUT parameters' one row; a
 -- load apply's query, returned as its table.
@@ -1817,9 +1852,9 @@ resultLines pr (ReturnsOut bs) =
     ++ line (ident markOut <~> pu PAssign <~> catalogFn FnPgCurrentXactId <+> parens neutral <+> semi)
     ++ line (kw KReturn <+> semi)
 resultLines pr (ReturnsTable _ q a) =
-  adviceLine (adviceOf a) ++ line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi) ++ line (kw KReturn <+> semi)
+  advised (adviceOf a) (line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi)) ++ line (kw KReturn <+> semi)
 
--- Whether a result reads a read-back's rows through the record variable `__r`.
+-- Whether a result reads a read-back's rows, by the cursor `__p` into the record variable `__r`.
 readsBacks : PlResult ev ar -> Bool
 readsBacks (ReturnsOut (_ :: _)) = True
 readsBacks _ = False
@@ -1914,7 +1949,7 @@ fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
       ++ line (local LocalLock <~> kw KRecord <+> semi) ++ line (local LocalDiscard <~> kw KBigint <+> semi)
-      ++ (if readsBacks res then line (local LocalR <~> kw KRecord <+> semi) else [])
+      ++ (if readsBacks res then line (local LocalR <~> kw KRecord <+> semi) ++ line (local LocalP <~> pgCatalog KRefcursor <+> semi) else [])
       ++ (if anyStmt isNative ss then line (local LocalConstraint <~> builtin TText <+> semi) else [])
       ++ (if any eachSource pgs then line (local LocalX <~> builtin TText <+> semi) else [])
       ++ (if anyStmt isKeyed ss then line (local LocalTwice <~> sqlType (TyArray (TyBuiltin TText)) <~> pu PAssign <~> plain PlainEmptyArray <+> semi) else [])
@@ -1982,7 +2017,7 @@ maintainSql (MkMaintainBody stmts arrays hooks) =
     <+> block (line (local LocalDiscard <~> kw KBigint <+> semi)
       ++ concatMap (\(v, t) => line (ident v <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi)) arrays)
     <+> kw KBegin <+> nl
-    <+> block (concatMap (\(b, a, c) => adviceLine a ++ runLines bare b c) (forget stmts)
+    <+> block (concatMap (\(b, a, c) => runLines bare a b c) (forget stmts)
       ++ concatMap (\(f, vs) => line (kw KPerform <~> qual f <+> parens (commaSep (map ident (forget vs))) <+> semi)) hooks)
     <+> kws [KException, KWhen, KOthers, KThen] <+> nl
     <+> block (line (raise [ assign (kw KErrcode) (kw KSqlstateVar), assign (kw KMessage) (plain (PlainMessage MaintenanceFailed)) ]))
