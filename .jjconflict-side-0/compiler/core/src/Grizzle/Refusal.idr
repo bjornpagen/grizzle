@@ -1129,6 +1129,12 @@ data Unimplemented : Type where
   SequenceDrawingPositions : Unimplemented
   ||| A put into a sequence's members.
   PutIntoSequenceMembers : Unimplemented
+  ||| A put into a relation holding a unique index beside its primary key: its ON CONFLICT names its key alone, so a row
+  ||| meeting the other index would escape the write unnamed.
+  PutBesideUniqueIndex : Unimplemented
+  ||| An update setting a column of a unique index beside its relation's key (any column, under a partial one): it would
+  ||| meet the index mid-statement, a violation its write could not name.
+  UpdateBesideUniqueIndex : Unimplemented
   ||| A removal of a sequence's member (its positions would leave a gap).
   RemovingSequenceMember : Unimplemented
   ||| A removal or an update of a member of a family a fold over reads a value of.

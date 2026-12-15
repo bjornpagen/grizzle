@@ -1,5 +1,6 @@
 SET pg_plan_advice.advice = E'SEQ_SCAN(g__0) NO_GATHER(g__0)'; PREPARE s__ezlgrk6zqxsgpxlpjesq7mett3gve655wju4itrlkhdfje24vava AS SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 ORDER BY g__0."name", g__0."sku";
 SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Shop"."Review__pkey") NO_GATHER(g__0)'; PREPARE s__wz5yks4t7lmjt2ts2rv6kfv7inqligpdwjhrkudg7d2mxih7nssa("Shop"."Sku") AS SELECT g__0."author" AS "author", g__0."body" AS "body" FROM "Shop"."Review" AS g__0 WHERE g__0."sku" = $1::"Shop"."Sku" ORDER BY g__0."author";
+<<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174
 <<<<<<< 097864d43d7c3f62f776c0e0cf5b1ed51a73a339
 <<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 <<<<<<< 09355407071a28045a71bb39d308fdd8d1024fce
@@ -36,3 +37,9 @@ SET pg_plan_advice.advice = E''; PREPARE s__dctgq6qcuqwevbxg4jhxnmt5qu45ma2ztbjb
 >>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
 =======
 >>>>>>> 04ce3c9999e347c6b9485f1fb5ee133619eee5c7
+=======
+SET pg_plan_advice.advice = E''; PREPARE s__c7r2xpiunzo2t46px5bobaffk24guatwcmrmjepmchoq5anrrk5a(text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__sdd6kxi3tuk46i5ok5dewcm7vwzvvxhiwqjirq2yifd5s5zdlwpa($1::text[], $2::"Shop"."Sku"[]) AS __c;
+SET pg_plan_advice.advice = E''; PREPARE s__ws7baqjrdoevlf53zqlrszveh3bswlial344sj7wsv3dgbal27oq(text[], text[], text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__ws3ilsy2u4latyvbx7xreog3e23urle2ksayzs5wcn7tne4oer4q($1::text[], $2::text[], $3::text[], $4::"Shop"."Sku"[]) AS __c;
+SET pg_plan_advice.advice = E''; PREPARE s__7kbs2ncnc3ryloeq4l2twfend65pghzm2nwpdg65f2ftbpmjfyqq("Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__7ao72sdaiftiuitlv6qlgcobdti7xysm3cbh3ajznd4mua7hntda($1::"Shop"."Sku"[]) AS __c;
+SET pg_plan_advice.advice = E''; PREPARE s__qlpndliqc2oe2ngpl2b7rt3ufzephikcaacpuewt23ahje5e3raq(text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__skn7k5oxsdj6jsloty5rghpryahzuf4qdie6icbscarxbpgvuy3q($1::text[], $2::"Shop"."Sku"[]) AS __c;
+>>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675

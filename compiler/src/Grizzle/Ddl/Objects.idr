@@ -683,35 +683,40 @@ indexName s ix@(MkIndex r _ kind) =
       bytesFromUtf8 (identNameText l ++ "." ++ identNameText t ++ "("
         ++ concatMap (\(c, d) => identNameText c ++ (if d then " desc," else ",")) cols ++ ")")
 
-||| A key over a base relation's selected rows: CREATE UNIQUE INDEX <name> ON <table> (<columns>) WHERE <selection>, named
-||| as its constraint (ConstraintName.declaredKeyIdent), so a duplicate among the selected rows is 23505 under that name
+||| A unique index over a base relation's selected rows: CREATE UNIQUE INDEX <name> ON <table> (<columns>) WHERE <selection>,
+||| named as its constraint (ConstraintName.uniqueIndexIdent), so a duplicate among the selected rows is 23505 under that name
 ||| and rows outside the selection may repeat its columns.
-partialKeyIndex : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> Decl (envOf s) KConstraint
+partialKeyIndex : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> SqlIdent
                -> (r : Decl (envOf s) KRelation) -> NonEmpty (Column s r) -> TupleCheck {r = rosterOf (envOf s)} (heading (envOf s) r)
                -> Outcome IndexObj
-partialKeyIndex s render k r cols sel =
+partialKeyIndex s render n r cols sel =
   let q = declName (envOf s) r
       keys = neMap (\i => KeyColumn i DefaultOpClass SortAsc) (columnIdents s cols) in
+<<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:compiler/src/Grizzle/Ddl/Objects.idr
   andThen (user q.schema.schemaText) (\l => andThen (user q.name.userNameText) (\t =>
   andThen (declaredKeyIdent s r k) (\n =>
+=======
+  andThen (user q.schema.schemaText) (\l => andThen (user q.name) (\t =>
+>>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/ddl/src/Grizzle/Ddl/Objects.idr
   andThen (tupleCheckSql render (heading (envOf s) r) sel) (\pred =>
-    unique n (spellIn (UserSchema l) (UserRelation t)) keys (Partial pred)))))
+    unique n (spellIn (UserSchema l) (UserRelation t)) keys (Partial pred))))
   where
     unique : SqlIdent -> QualIdent -> NonEmpty IndexKey -> IndexRows -> Outcome IndexObj
     unique n tq ks rows with ((neLength ks + length (the (List SqlIdent) []) <= 32)) proof p
       _ | True  = Done (MkIndexObj n tq (BtreeIndex UniqueIndex ks [] p) rows)
       _ | False = ice (Unadmitted (AdmittedWidth MIndex WholeInstallation))
 
--- Every key over selected rows' partial unique index, in declaration order.
+-- Every partial unique index (Check.Catalogue's one enumeration of unique indexes, uniqueIndexesOf), relation by relation, each
+-- relation's in declaration order.
 partialKeyIndexes : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> Outcome (List IndexObj)
-partialKeyIndexes s render = mapOutcome concat (traverseO one (declarations (envOf s) KConstraint))
+partialKeyIndexes s render = mapOutcome concat (traverseO perRelation (declarations (envOf s) KRelation))
   where
-    one : Decl (envOf s) KConstraint -> Outcome (List IndexObj)
-    one k = case constraintRole s k of
-      PartialKeyOf r cols sel => mapOutcome (\i => [i]) (partialKeyIndex s render k r cols sel)
-      -- a hierarchy's slots' key over its members
-      HierarchyOf q => mapOutcome (\i => [i]) (partialKeyIndex s render k q.relation q.slots q.members)
-      _ => Done []
+    one : (r : Decl (envOf s) KRelation) -> UniqueIndex s r -> Outcome (List IndexObj)
+    one r ix = case ix.rows of
+      UniqueOverEvery => Done []
+      UniqueOverSelected sel => andThen (uniqueIndexIdent s r ix) (\n => mapOutcome (\i => [i]) (partialKeyIndex s render n r ix.columns sel))
+    perRelation : Decl (envOf s) KRelation -> Outcome (List IndexObj)
+    perRelation r = mapOutcome concat (traverseO (one r) (uniqueIndexesOf s r))
 
 -- A planned index's object; a key's index is its key constraint's own, no object of its own.
 indexOf : (s : CheckedSchema) -> Index s -> Outcome (List IndexObj)

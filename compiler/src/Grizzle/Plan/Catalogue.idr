@@ -1773,6 +1773,19 @@ growthDemands (Grows _ members) ws = members.query.demands ++ ws
 =======
 >>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 
+||| A unique index of an insert's relation beside its primary key, checked after the insert, which skips every conflict:
+||| the constraint its refusal stands for, and its probe, the inserted rows a stored row of the index holds at its
+||| columns under another primary key (`let a = (arrivals ⋉ σ_(columns ∧ key differs ∧ selection) relation) in π_key a`).
+public export
+record UniqueReady {0 r : Roster} (0 s : CheckedSchema) where
+  constructor MkUniqueReady
+  stands : ConstraintRef
+  probe : ProbeTerm {r} s
+
+uniqueDemands : List (UniqueReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+uniqueDemands [] ws = ws
+uniqueDemands (u :: us) ws = u.probe.query.demands ++ uniqueDemands us ws
+
 ||| One key column of a spelled order: a written column (by its position among the written columns, its select item's), or
 ||| a computed one (its term over the written columns' items).
 data KeySpelling : (0 r : Roster) -> Type where
@@ -1846,6 +1859,8 @@ record InsertReady {0 r : Roster} (0 s : CheckedSchema) where
   append : (AppendReady {r} s)
   ||| The hierarchy its relation grows, if any: its parents advanced after the insert.
   growth : (GrowthReady {r} s)
+  ||| Each unique index of its relation beside its primary key a row could meet, checked after the insert.
+  uniques : List (UniqueReady {r} s)
 
 ||| What a keyed change does to the stored rows of its submitted keys: sets some of their caller-written columns, or
 ||| deletes them.
@@ -1915,10 +1930,15 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         andThen (appendOf rg atoms sel through row arrivals) $ \ap =>
 <<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
         andThen (growthOf rg arrivals) $ \gr =>
+<<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:compiler/src/Grizzle/Plan/Catalogue.idr
         mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr)
 =======
         mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap)
 >>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+        andThen (uniqueChecks rg arrivals (neToList key)) $ \us =>
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr us)
+>>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/plan/src/Grizzle/Plan/Catalogue.idr
           (conflictOf row.callerGiven arrivals (neToList key))
   (_, _ :: _, _) => refuseAt at (NotImplemented WriteUnplannedGuards)
   (_, [], _) => refuseAt at (NotImplemented WriteBeyondOneRegion)
@@ -1930,6 +1950,53 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
       (CheckPositions _, ConstraintDecl q) => q == fa.sequence
       _ => False
     checkedBy NoAppend _ = False
+    -- each unique index of the relation a row can meet on its own (Check.Catalogue.uniqueIndexesOf: a declared key's
+    -- UNIQUE, a partial unique index), checked after the insert, which skips every conflict: the inserted rows its index
+    -- selects that a stored row it selects holds at its columns under another primary key. The primary key's is the
+    -- replay's probe; a UNIQUE only a reference needs holds a key whose index meets the row first. A put names one
+    -- arbiter, its key, so a put into a relation holding another unique index is refused until its check is planned.
+    uniqueChecks : (rg : Decl (envOf cs) KRelation) -> Rel {r = rosterOf (envOf cs)} [] [] c.targetHeading -> List Nat
+                -> Outcome (List (UniqueReady {r = rosterOf (envOf cs)} cs))
+    uniqueChecks rg arrivals key = case decEq c.targetHeading (heading (envOf cs) rg) of
+      No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation (relRefName c.target)))))
+      Yes same => case concatMap probed (uniqueIndexesOf cs rg) of
+        [] => Done []
+        ps => case c.op of
+          InsertOp RefuseConflict => mapOutcome concat (gatherAll (check (replace {p = \h => Rel {r = rosterOf (envOf cs)} [] [] h} same arrivals)) ps)
+          _ => refuseAt at (NotImplemented PutBesideUniqueIndex)
+      where
+        probed : UniqueIndex cs rg -> List (ConstraintRef, UniqueIndex cs rg)
+        probed ix = case ix.origin of
+          UniquePrimary => []
+          UniqueImplied _ => []
+          UniqueDeclared d _ => [(ConstraintDecl (declName (envOf cs) d), ix)]
+          UniqueSelected d => [(ConstraintDecl (declName (envOf cs) d), ix)]
+        ph : Heading (rosterOf (envOf cs))
+        ph = heading (envOf cs) rg
+        -- a probe's term made ready, as an insert's replay probe is
+        ready : Subject -> Lookup (kh ** Rel {r = rosterOf (envOf cs)} [] [] kh) -> Outcome (ProbeTerm {r = rosterOf (envOf cs)} cs)
+        ready _ (Found (kh ** t)) = mapOutcome (MkProbeTerm kh) (writeTerm cs facts deps sc path at t)
+        ready what Missing = Internal (MkIce InPlanCatalogue (PastItsEnd MColumn what))
+        check : Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) rg) -> (ConstraintRef, UniqueIndex cs rg)
+             -> Outcome (List (UniqueReady {r = rosterOf (envOf cs)} cs))
+        check arr (ref, ix) =
+          let subject = SubjectRelation (relRefName c.target)
+              pairs = map (\col => (columnPos col, columnPos col)) (neToList ix.columns) in
+          case pairedWith CmpNe ph ph (map (\k => (k, k)) key) of
+            Found (d :: ds) => case ix.rows of
+              UniqueOverEvery =>
+                mapOutcome (\u => [MkUniqueReady ref u])
+                  (ready subject (probeTerm StoredRowDiffers ph arr ph (relRef cs rg) pairs [disjoin (MkNonEmpty d ds)] key))
+              -- a partial index: only the rows it selects, on both sides
+              UniqueOverSelected t => case restrict arr (tupleCheckPred t) of
+                Restricted selected _ _ _ =>
+                  mapOutcome (\u => [MkUniqueReady ref u])
+                    (ready subject (probeTerm StoredRowDiffers ph selected ph (relRef cs rg) pairs
+                                           [disjoin (MkNonEmpty d ds), substExpr (SubstKeep (SubstThin (Drop ThinId))) (tupleCheckPred t)] key))
+                -- no inserted row is one it selects: none can meet it
+                RestrictedEmpty _ => Done []
+                TestStands => Internal (MkIce InPlanCatalogue (Unproduced ShapeNotOneBlock (SubjectDecl path)))
+            _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey subject))
     -- the hierarchy its relation grows: none, or its parents advanced past their new members' positions after the insert
     -- (Plan.Dml's DmlGrow), its members the arrivals the hierarchy's selection picks (start above 0); its laws are its
     -- CHECK, its slots' key and its commit-time probes. A put into its relation grows nothing yet, refused.
@@ -2220,12 +2287,26 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
                     (writeTerm cs facts deps sc path at t)
                 Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
             _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
+    -- an update setting a column of a unique index beside its relation's key, or any column of a relation holding a
+    -- partial one (a set column may move its row into the index), would meet the index mid-statement, a violation its
+    -- write could not name: refused until its check is planned (an insert's is UniqueCheck)
+    meetsNoUnique : List AttrName -> Outcome ()
+    meetsNoUnique sets = case relationNamed cs (relRefName c.target) of
+      Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
+      Found rg =>
+        let touches : UniqueIndex cs rg -> Bool
+            touches ix = case (ix.origin, ix.rows) of
+              (UniquePrimary, _) => False
+              (UniqueImplied _, _) => False
+              (_, UniqueOverSelected _) => True
+              (_, UniqueOverEvery) => any (\col => any (isAuthored (columnName cs col)) sets) (neToList ix.columns) in
+        if any touches (uniqueIndexesOf cs rg) then refuseAt at (NotImplemented UpdateBesideUniqueIndex) else Done ()
     kindOf : List1 AttrName -> Outcome KeyedKind
     kindOf names = case op of
       DeleteOf => Done DeleteRows
       DeleteUnderOf => Done DeleteUnderRows
       UpdateOf => case filter (\n => not (elem n (forget names))) (assignedNames (attributes c.targetHeading) c.assignment) of
-        (s :: ss) => Done (SetColumns (s ::: ss))
+        (s :: ss) => andThen (meetsNoUnique (s :: ss)) (\() => Done (SetColumns (s ::: ss)))
         [] => refuseAt at (NotImplemented PlanUpdateSettingNothing)
 
 -- A change made ready by its operation.
@@ -4381,11 +4462,15 @@ conflictDemands (ReplaceProbe _ p) ws = p.query.demands ++ ws
 -- An insert's demands, in the order its plan splits them: its query's, each foreign key probe's, its conflict probe's, its
 -- input checks', its append's.
 oneInsertDemands : (InsertReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+<<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 985be05c8ad039053eacbee9f100f2be368ebb11:compiler/src/Grizzle/Plan/Catalogue.idr
 oneInsertDemands ir ws = ir.query.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append (growthDemands ir.growth ws))))
 =======
 oneInsertDemands ir ws = ir.query.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append ws)))
 >>>>>>> 305fc53b4681a978b315efbc7da1500debd1cd38:compiler/plan/src/Grizzle/Plan/Catalogue.idr
+=======
+oneInsertDemands ir ws = ir.query.demands ++ foreignKeyDemands ir.foreignKeys (conflictDemands ir.conflict (inputDemands ir.inputChecks (appendDemands ir.append (growthDemands ir.growth (uniqueDemands ir.uniques ws)))))
+>>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 
 oneChangeDemands : (ChangeReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 oneChangeDemands (InsertChange ir) ws = oneInsertDemands ir ws
@@ -4573,6 +4658,19 @@ planGrowth names sp sz w params change (Grows hg members) ss =
         DmlFailed (TermInternal ice) => Internal ice
         DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
 
+-- Each unique index's check of an insert planned, after the insert: its probe, refusing the call 23505 under the index's
+-- name (its constraint's spelling, ConstraintName.constraintIdent) with the rows it finds.
+planUniques : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
+           -> (change : Nat) -> (target : QualName) -> (us : List (UniqueReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (uniqueDemands us ws)
+           -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
+planUniques _ _ _ _ _ _ _ [] ss = Done ([], ss)
+planUniques names sp sz w params change target (u :: us) ss =
+  let (mine, rest) = splitSeeks {xs = u.probe.query.demands} ss in
+  andThen (sp.constraintIdent u.stands) $ \name =>
+  andThen (planProbeStmt names sp sz w params AsPlanned u.probe mine) $ \st =>
+  mapOutcome (\(more, left) => (UniqueCheck change (MkNativeProbe (MkViolation (ViolatesUnique u.stands) name target) st) :: more, left))
+    (planUniques names sp sz w params change target us rest)
+
 planInsert : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (ir : (InsertReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (oneInsertDemands ir ws)
           -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
@@ -4589,18 +4687,23 @@ planInsert names sp sz w params ir ss =
   andThen (planInputChecks names sp sz w params ir.target ir.inputChecks afterConflict) $ \(inputChecks, afterChecks) =>
   andThen (planAppend names sp sz w params ir.change Appending ir.append afterChecks) $ \(appends, rest) =>
   andThen (planGrowth names sp sz w params ir.change ir.growth rest) $ \(grows, afterGrowth) =>
+  andThen (planUniques names sp sz w params ir.change ir.target ir.uniques afterGrowth) $ \(uniques, afterUniques) =>
   andThen (keyIdents ir.head ir.keyColumns) $ \keys =>
   let onKey = case conflict of
         ReplaceByKey attrs _ => ReplaceConflict keys attrs
-        _ => SkipConflict keys in
+        _ => SkipConflict in
   case projectDml sp.watched statement (DmlInsert (catTable sp.catalogue ir.target) cols onKey (map (\c => (c, c)) returned) (shapeOf cols ir.arity)) pr of
     DmlFailed (TermRefused rs) => Refused rs
     DmlFailed (TermInternal ice) => Internal ice
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     DmlProjected stmt advice adv =>
       Done (appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks returned)
+<<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:compiler/src/Grizzle/Plan/Catalogue.idr
 <<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c:compiler/src/Grizzle/Plan/Catalogue.idr
                          (MkStmt stmt advice adv occs ir.fact.binds) checks] ++ grows, afterGrowth)
+=======
+                         (MkStmt stmt advice adv occs ir.fact.binds) checks] ++ grows ++ uniques, afterUniques)
+>>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/plan/src/Grizzle/Plan/Catalogue.idr
   where
     -- the columns of the target the write binds AddedColumn parameters of, in their order
     addedOf : List (StmtParam (rosterOf (envOf cs))) -> List (Attribute (rosterOf (envOf cs)))

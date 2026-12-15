@@ -23,9 +23,12 @@ import Grizzle.Watch.Tables
 
 %default total
 
-||| The primary index arbitrates skips and replacements. Only a replacement carries a nonempty assignment.
+||| How an insert meets a stored row: refusing it; skipping the row on any unique index of its relation (ON CONFLICT DO
+||| NOTHING, no arbiter named), each index then checked by its own probe (a replay of the primary key's, a UniqueCheck of
+||| every other), so no unique violation ever escapes a write unnamed; or replacing it by the primary key (its key
+||| columns and the attributes it sets).
 public export
-data InsertConflict = RefuseConflict | SkipConflict (List1 SqlIdent) | ReplaceConflict (List1 SqlIdent) (List1 SqlIdent)
+data InsertConflict = RefuseConflict | SkipConflict | ReplaceConflict (List1 SqlIdent) (List1 SqlIdent)
 
 ||| What an update or delete by key does to the stored rows of its submitted keys: sets these columns from the
 ||| submitted rows, or deletes them. A delete under a key deletes every stored row whose key leads with each submitted
@@ -326,7 +329,7 @@ projectDml w st (DmlInsert target cols conflict returning order) pr =
                      [] NoLimit NoOffset
     conflictOf : InsertConflict -> OnConflict ar
     conflictOf RefuseConflict = NoConflict
-    conflictOf (SkipConflict cols') = ConflictNothing (ConflictCols cols')
+    conflictOf SkipConflict = ConflictSkip
     -- a put rewrites a stored row only where its values differ from the submitted ones, so an identical replay
     -- leaves the row (no new row version, no change a watcher sees); record_image_ne compares stored images, so a
     -- type whose = is not identity (-0 and +0, numeric scale) still counts as a change, and json, xml and point,

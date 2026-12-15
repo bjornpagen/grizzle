@@ -1573,7 +1573,74 @@ hierarchyOf s r = firstFound one (checkedHierarchies s)
       Yes prf => Found (q ** prf)
       No _ => Missing
 
+<<<<<<< 52f349db3dd425ebe5af6aeddfcc1957f4c15174:.jjconflict-side-0/compiler/ir/src/Grizzle/Check/Catalogue.idr
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+||| Which rows of its relation a unique index holds: every row, or the rows its selection picks (a partial unique index).
+public export
+data UniqueRows : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
+  UniqueOverEvery : UniqueRows s r
+  UniqueOverSelected : TupleCheck (heading (envOf s) r) -> UniqueRows s r
+
+||| Why a unique index of a relation exists (Keys.uniquesOf names a UNIQUE beside the primary key by its first source,
+||| a declared key before a reference): its primary key; a declared key's own UNIQUE; a UNIQUE only a native reference's
+||| target needs, over columns holding a key of the relation, so a row meeting it meets that key's index first and it is
+||| implied, never a write's refusal of its own; or a constraint's partial unique index (a key over selected rows, a
+||| hierarchy's slots).
+public export
+data UniqueOrigin : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
+  UniquePrimary : UniqueOrigin s r
+  UniqueDeclared : Decl (envOf s) KConstraint -> UniqueEntry (Column s r) (Decl (envOf s) KConstraint) -> UniqueOrigin s r
+  UniqueImplied : UniqueEntry (Column s r) (Decl (envOf s) KConstraint) -> UniqueOrigin s r
+  UniqueSelected : Decl (envOf s) KConstraint -> UniqueOrigin s r
+
+||| A unique index the installation creates on a relation: why, its columns in order, and the rows it holds. A write
+||| meeting one is refused 23505 under its name.
+public export
+record UniqueIndex (s : CheckedSchema) (r : Decl (envOf s) KRelation) where
+  constructor MkUniqueIndex
+  origin : UniqueOrigin s r
+  columns : NonEmpty (Column s r)
+  rows : UniqueRows s r
+
+||| Every unique index of a relation, the one enumeration the DDL creates them by and a write's refusals name them by:
+||| its primary key's, each UNIQUE beside it, then each constraint's partial one in declaration order. Read off every
+||| constraint's role by an exhaustive case, so a role that holds a unique index is a compile error here until it is
+||| listed, never an index a write's refusal table misses.
+export
+uniqueIndexesOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List (UniqueIndex s r)
+uniqueIndexesOf s r =
+  MkUniqueIndex UniquePrimary (primaryKey s r) UniqueOverEvery
+    :: map (\u => MkUniqueIndex (beside u) u.columns UniqueOverEvery) (relationUniques s r)
+    ++ concatMap selected (declarations (envOf s) KConstraint)
+  where
+    beside : UniqueEntry (Column s r) (Decl (envOf s) KConstraint) -> UniqueOrigin s r
+    beside u = case u.sources.neHead of
+      DeclaredUnique d => UniqueDeclared d u
+      ReferencedUnique _ => UniqueImplied u
+    selected : Decl (envOf s) KConstraint -> List (UniqueIndex s r)
+    selected d = case constraintRole s d of
+      PartialKeyOf r' cols sel => case decEq r' r of
+        Yes Refl => [MkUniqueIndex (UniqueSelected d) cols (UniqueOverSelected sel)]
+        No _ => []
+      HierarchyOf q => case decEq q.relation r of
+        Yes Refl => [MkUniqueIndex (UniqueSelected d) q.slots (UniqueOverSelected q.members)]
+        No _ => []
+      -- held by the primary key or a UNIQUE beside it (relationUniques)
+      KeyOf _ _ => []
+      -- a derived relation's key, probed at commit: no index
+      ProbedKeyOf _ _ => []
+      -- an exclusion (23P01), its GiST index no unique one
+      OverlapKeyOf _ _ => []
+      InclusionOf _ _ => []
+      TupleOf _ _ => []
+      DenseSequenceOf _ _ => []
+      ProvedTupleOf _ => []
+      ProbedTupleOf _ _ => []
+      SequenceOf _ => []
+      FoldOf _ => []
+
+>>>>>>> 68786c0ce7d1f583a09824a8bbc754e0b4f85675:compiler/ir/src/Grizzle/Check/Catalogue.idr
 ||| Where an accumulated column stands: an owner's (a sequence's count or a fold's end), which an insert of the owner
 ||| writes as its monoid's identity, the value over no member; or a member's running value (a fold's before or after),
 ||| which the program appending the member writes.
