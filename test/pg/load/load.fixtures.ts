@@ -32,8 +32,21 @@ export type Cell = Readonly<{
 }>
 
 /** A Node row as written: its id, its Label (a text refinement: at most 8 bytes, `^[a-z]+$`) and its cell. */
-export type NodeRow = Readonly<{ id: string; label: string; validity: Cell }>
+export type NodeRow = Readonly<{
+	id: string
+	slug: string
+	code: string
+	label: string
+	validity: Cell
+}>
 export type EdgeRow = Readonly<{ src: string; dst: string }>
+
+/** A Node's keys from its id: its id, a slug and a code of its own (nodeSlug and nodeCode hold no other row's). */
+export const keyed = (id: string): Readonly<{ id: string; slug: string; code: string }> => ({
+	id,
+	slug: `s${id}`,
+	code: `c${id}`
+})
 
 /** One call's input: addGraph's two relation parameters. */
 export type Doc = Readonly<{ nodes: ReadonlyArray<NodeRow>; edges: ReadonlyArray<EdgeRow> }>
@@ -109,7 +122,7 @@ const laws = {
 } as const
 
 /** A Node row's payload as the model compares it and the database reads it back: `<label>|<cell>`. */
-const payloadText = (n: NodeRow): string => `${n.label}|${cellText(n.validity)}`
+const payloadText = (n: NodeRow): string => `${n.code}|${n.label}|${n.slug}|${cellText(n.validity)}`
 
 /**
  * Label's domain checks (golden/load/load.ddl.sql's CREATE DOMAIN "Load"."Label"), in the order PostgreSQL tests them:
@@ -141,9 +154,39 @@ const byEdgeKey = Order.combine(
 	Order.mapInput(Order.String, (e: EdgeRow) => e.dst)
 )
 
+/** Node's UNIQUE keys beside its primary key, in the order their indexes are created (the golden's DDL). */
+const uniques: ReadonlyArray<readonly [string, "slug" | "code"]> = [
+	["Node__nodeCode__key", "code"],
+	["Node__nodeSlug__key", "slug"]
+]
+
+/**
+ * The UNIQUE a document's Node insert breaks first: its rows in primary-key order, a row whose id a stored or
+ * earlier-inserted row holds skipped (ON CONFLICT DO NOTHING), any other checked against every stored and
+ * earlier-inserted row in index order; none when every row inserts.
+ */
+const uniqueWitness = (stored: ReadonlyMap<string, NodeRow>, doc: Doc): Option.Option<Witness> => {
+	const live = new Map(stored)
+	for (const n of Arr.sort(
+		doc.nodes,
+		Order.mapInput(Order.String, (x: NodeRow) => x.id)
+	)) {
+		if (live.has(n.id)) continue
+		for (const [name, column] of uniques) {
+			if (Arr.some(Array.from(live.values()), (r) => r[column] === n[column])) {
+				return Option.some({ sqlstate: "23505", constraint: name, detail: "" })
+			}
+		}
+		live.set(n.id, n)
+	}
+	return Option.none()
+}
+
 /**
  * The per-call write's answer to one batch, stated: each document in order, applied to the state the documents before
- * it left. A document is refused by the first law it violates: a cell outside its arm; then, of its new edges in
+ * it left. A document is refused by the first law it violates: a label or a cell outside its domain; then, of its
+ * Node rows in primary-key order, each whose id no stored or earlier-inserted row holds, the first UNIQUE (in index
+ * order) whose value a stored or earlier-inserted row holds (23505 under its name, no DETAIL); then, of its new edges in
  * Edge's key order, the first whose endpoint no stored or own Node holds, checked by its row's foreign keys in their
  * order (edgeDst, then edgeSrc), its DETAIL every edge of the document missing that endpoint, ROW(dst, src); then a
  * key whose stored row (the seed's or an applied document's) or another of its own rows holds a differing cell, its
@@ -151,12 +194,18 @@ const byEdgeKey = Order.combine(
  */
 export const sequential = (batch: Batch): Outcome => {
 	const nodes = new Map<string, string>()
+	const rows = new Map<string, NodeRow>()
 	const edges = new Set<string>()
-	for (const n of batch.seed.nodes) nodes.set(n.id, payloadText(n))
+	for (const n of batch.seed.nodes) {
+		nodes.set(n.id, payloadText(n))
+		rows.set(n.id, n)
+	}
 	for (const e of batch.seed.edges) edges.add(edgeText(e))
 	const verdicts = Arr.map(batch.docs, (doc): Verdict => {
 		const bound = boundWitness(doc)
 		if (Option.isSome(bound)) return { kind: "Refused", witness: bound.value }
+		const unique = uniqueWitness(rows, doc)
+		if (Option.isSome(unique)) return { kind: "Refused", witness: unique.value }
 		const known = (id: string): boolean => nodes.has(id) || Arr.some(doc.nodes, (n) => n.id === id)
 		const inserted = Arr.sort(
 			Arr.filter(doc.edges, (e) => !edges.has(edgeText(e))),
@@ -191,7 +240,10 @@ export const sequential = (batch: Batch): Outcome => {
 				witness: { ...laws.nodeKey, detail: keysDetail(Arr.map(clashing, (id) => [id])) }
 			}
 		}
-		for (const n of doc.nodes) nodes.set(n.id, payloadText(n))
+		for (const n of doc.nodes) {
+			nodes.set(n.id, payloadText(n))
+			rows.set(n.id, n)
+		}
 		for (const e of doc.edges) edges.add(edgeText(e))
 		return { kind: "Applied" }
 	})
@@ -214,7 +266,11 @@ export const sequential = (batch: Batch): Outcome => {
  * a forward reference (a parent only a later document writes); a clash whose first writer is refused by another
  * law, so the next writer wins; an equal replay (two documents, one row, both applied); a cross-key clash (Z < A < B:
  * A loses K2 to Z, so B wins K1); a chain of inclusions whose first document is refused (each later one refused in
- * turn); and a chain whose every document applies.
+ * turn); a chain whose every document applies; and of Node's UNIQUE keys (nodeCode, nodeSlug): a row clashing with
+ * a stored row under another id, with an earlier document's row, with an earlier document's row that another law
+ * refuses (so the later one applies), with another row of its own document, a replay of a stored row (skipped by its
+ * primary key), one document breaking both keys (its first row in primary-key order, then index order decides), and
+ * one clashing on the primary key and a UNIQUE (the insert meets the UNIQUE first).
  */
 export const shapes = [
 	"keyClash",
@@ -226,7 +282,14 @@ export const shapes = [
 	"equalReplay",
 	"crossKey",
 	"refusedChain",
-	"validChain"
+	"validChain",
+	"uniqueStored",
+	"uniqueEarlier",
+	"uniqueWinnerRefused",
+	"uniqueWithinDocument",
+	"uniqueReplay",
+	"uniqueTwoKeys",
+	"keyAndUnique"
 ] as const
 export type Shape = (typeof shapes)[number]
 
@@ -315,33 +378,51 @@ const otherCell = (c: Cell): Gen.Gen<Cell> =>
 const pool = ["a", "b", "c", "d", "e", "f"] as const
 const poolId: Gen.Gen<string> = Gen.element(pool)
 
-const fillerDoc: Gen.Gen<Doc> = (s) => ({
-	nodes: Gen.array<NodeRow>((t) => ({ label: anyLabel(t), id: poolId(t), validity: anyCell(t) }), {
-		min: 0,
-		max: 3
-	})(s),
-	edges: Gen.array<EdgeRow>((t) => ({ src: poolId(t), dst: poolId(t) }), { min: 0, max: 2 })(s)
-})
+const fillerDoc =
+	(slugOf: (id: string) => string): Gen.Gen<Doc> =>
+	(s) => ({
+		nodes: Gen.array<NodeRow>(
+			(t) => {
+				const id = poolId(t)
+				return { id, slug: slugOf(id), code: `c${id}`, label: anyLabel(t), validity: anyCell(t) }
+			},
+			{
+				min: 0,
+				max: 3
+			}
+		)(s),
+		edges: Gen.array<EdgeRow>((t) => ({ src: poolId(t), dst: poolId(t) }), { min: 0, max: 2 })(s)
+	})
 
 /** A valid seed of the filler's ids: distinct nodes of good cells, and edges between them. */
-const fillerSeed: Gen.Gen<Doc> = (s) => {
-	const ids = Gen.subset(pool, { min: 0, max: 4 })(s)
-	const nodes = Arr.map(ids, (id) => ({ id, label: goodLabel(s), validity: goodCell(s) }))
-	const edges =
-		ids.length === 0
+const fillerSeed =
+	(slugOf: (id: string) => string): Gen.Gen<Doc> =>
+	(s) => {
+		const ids = Arr.dedupeWith(
+			Gen.subset(pool, { min: 0, max: 4 })(s),
+			(x, y) => slugOf(x) === slugOf(y)
+		)
+		const nodes = Arr.map(ids, (id) => ({
+			id,
+			slug: slugOf(id),
+			code: `c${id}`,
+			label: goodLabel(s),
+			validity: goodCell(s)
+		}))
+		const edges = !Arr.isReadonlyArrayNonEmpty(ids)
 			? []
 			: Arr.dedupeWith(
 					Gen.array<EdgeRow>(
 						(t) => ({
-							src: Gen.element(ids as Arr.NonEmptyReadonlyArray<string>)(t),
-							dst: Gen.element(ids as Arr.NonEmptyReadonlyArray<string>)(t)
+							src: Gen.element(ids)(t),
+							dst: Gen.element(ids)(t)
 						}),
 						{ min: 0, max: 3 }
 					)(s),
 					(x, y) => x.src === y.src && x.dst === y.dst
 				)
-	return { nodes, edges }
-}
+		return { nodes, edges }
+	}
 
 const none: Doc = { nodes: [], edges: [] }
 
@@ -355,8 +436,10 @@ const shapeOf =
 				const c = goodCell(s)
 				return {
 					shape,
-					seed: { nodes: [{ label: "l", id: id("k"), validity: c }], edges: [] },
-					docs: [{ nodes: [{ label: "l", id: id("k"), validity: otherCell(c)(s) }], edges: [] }],
+					seed: { nodes: [{ ...keyed(id("k")), label: "l", validity: c }], edges: [] },
+					docs: [
+						{ nodes: [{ ...keyed(id("k")), label: "l", validity: otherCell(c)(s) }], edges: [] }
+					],
 					expect: ["Refused"]
 				}
 			}
@@ -366,7 +449,7 @@ const shapeOf =
 					seed: none,
 					docs: [
 						{
-							nodes: [{ label: "l", id: id("p"), validity: goodCell(s) }],
+							nodes: [{ ...keyed(id("p")), label: "l", validity: goodCell(s) }],
 							edges: Gen.boolean(s)
 								? [{ src: id("p"), dst: id("q") }]
 								: [{ src: id("q"), dst: id("p") }]
@@ -389,8 +472,8 @@ const shapeOf =
 					docs: [
 						{
 							nodes: Arr.map(rows, (label, k) => ({
+								...keyed(id(String(k))),
 								label,
-								id: id(String(k)),
 								validity: goodCell(s)
 							})),
 							edges: []
@@ -403,7 +486,7 @@ const shapeOf =
 				return {
 					shape,
 					seed: none,
-					docs: [{ nodes: [{ label: "l", id: id("k"), validity: badCell(s) }], edges: [] }],
+					docs: [{ nodes: [{ ...keyed(id("k")), label: "l", validity: badCell(s) }], edges: [] }],
 					expect: ["Refused"]
 				}
 			case "forwardReference":
@@ -412,10 +495,10 @@ const shapeOf =
 					seed: none,
 					docs: [
 						{
-							nodes: [{ label: "l", id: id("c"), validity: goodCell(s) }],
+							nodes: [{ ...keyed(id("c")), label: "l", validity: goodCell(s) }],
 							edges: [{ src: id("p"), dst: id("c") }]
 						},
-						{ nodes: [{ label: "l", id: id("p"), validity: goodCell(s) }], edges: [] }
+						{ nodes: [{ ...keyed(id("p")), label: "l", validity: goodCell(s) }], edges: [] }
 					],
 					expect: ["Refused", "Applied"]
 				}
@@ -427,17 +510,17 @@ const shapeOf =
 					docs: [
 						Gen.boolean(s)
 							? {
-									nodes: [{ label: "l", id: id("k"), validity: c }],
+									nodes: [{ ...keyed(id("k")), label: "l", validity: c }],
 									edges: [{ src: id("k"), dst: id("q") }]
 								}
 							: {
 									nodes: [
-										{ label: "l", id: id("k"), validity: c },
-										{ label: "l", id: id("m"), validity: badCell(s) }
+										{ ...keyed(id("k")), label: "l", validity: c },
+										{ ...keyed(id("m")), label: "l", validity: badCell(s) }
 									],
 									edges: []
 								},
-						{ nodes: [{ label: "l", id: id("k"), validity: otherCell(c)(s) }], edges: [] }
+						{ nodes: [{ ...keyed(id("k")), label: "l", validity: otherCell(c)(s) }], edges: [] }
 					],
 					expect: ["Refused", "Applied"]
 				}
@@ -447,12 +530,12 @@ const shapeOf =
 				return {
 					shape,
 					seed: Gen.boolean(s)
-						? { nodes: [{ label: "l", id: id("k"), validity: c }], edges: [] }
+						? { nodes: [{ ...keyed(id("k")), label: "l", validity: c }], edges: [] }
 						: none,
 					docs: [
-						{ nodes: [{ label: "l", id: id("k"), validity: c }], edges: [] },
+						{ nodes: [{ ...keyed(id("k")), label: "l", validity: c }], edges: [] },
 						{
-							nodes: [{ label: "l", id: id("k"), validity: c }],
+							nodes: [{ ...keyed(id("k")), label: "l", validity: c }],
 							edges: [{ src: id("k"), dst: id("k") }]
 						}
 					],
@@ -466,17 +549,177 @@ const shapeOf =
 					shape,
 					seed: none,
 					docs: [
-						{ nodes: [{ label: "l", id: id("2"), validity: z }], edges: [] },
+						{ nodes: [{ ...keyed(id("2")), label: "l", validity: z }], edges: [] },
 						{
 							nodes: [
-								{ label: "l", id: id("1"), validity: a },
-								{ label: "l", id: id("2"), validity: otherCell(z)(s) }
+								{ ...keyed(id("1")), label: "l", validity: a },
+								{ ...keyed(id("2")), label: "l", validity: otherCell(z)(s) }
 							],
 							edges: []
 						},
-						{ nodes: [{ label: "l", id: id("1"), validity: otherCell(a)(s) }], edges: [] }
+						{ nodes: [{ ...keyed(id("1")), label: "l", validity: otherCell(a)(s) }], edges: [] }
 					],
 					expect: ["Applied", "Refused", "Applied"]
+				}
+			}
+			case "uniqueStored": {
+				// A row under a new id whose slug (or code) a seed row holds under another.
+				const column = Gen.element(["slug", "code"] as const)(s)
+				return {
+					shape,
+					seed: { nodes: [{ ...keyed(id("a")), label: "l", validity: goodCell(s) }], edges: [] },
+					docs: [
+						{
+							nodes: [
+								{
+									...keyed(id("b")),
+									[column]: keyed(id("a"))[column],
+									label: "l",
+									validity: goodCell(s)
+								}
+							],
+							edges: []
+						}
+					],
+					expect: ["Refused"]
+				}
+			}
+			case "uniqueEarlier":
+				// An earlier document's row holds the slug first: the later one is refused.
+				return {
+					shape,
+					seed: none,
+					docs: [
+						{ nodes: [{ ...keyed(id("a")), label: "l", validity: goodCell(s) }], edges: [] },
+						{
+							nodes: [
+								{ ...keyed(id("b")), slug: keyed(id("a")).slug, label: "l", validity: goodCell(s) }
+							],
+							edges: []
+						}
+					],
+					expect: ["Applied", "Refused"]
+				}
+			case "uniqueWinnerRefused":
+				// The earlier document holding the slug is refused for another law, so the later one takes it.
+				return {
+					shape,
+					seed: none,
+					docs: [
+						{
+							nodes: [{ ...keyed(id("a")), label: "l", validity: goodCell(s) }],
+							edges: [{ src: id("a"), dst: id("q") }]
+						},
+						{
+							nodes: [
+								{ ...keyed(id("b")), slug: keyed(id("a")).slug, label: "l", validity: goodCell(s) }
+							],
+							edges: []
+						}
+					],
+					expect: ["Refused", "Applied"]
+				}
+			case "uniqueWithinDocument":
+				// Two rows of one document under two ids share a slug: the row later in primary-key order is refused.
+				return {
+					shape,
+					seed: none,
+					docs: [
+						{
+							nodes: Gen.shuffled(
+								[
+									{ ...keyed(id("a")), label: "l", validity: goodCell(s) },
+									{
+										...keyed(id("b")),
+										slug: keyed(id("a")).slug,
+										label: "l",
+										validity: goodCell(s)
+									}
+								],
+								{ min: 2, max: 2 }
+							)(s),
+							edges: []
+						}
+					],
+					expect: ["Refused"]
+				}
+			case "uniqueReplay": {
+				// A replay of a stored row, its slug its own: skipped by its primary key, never judged by nodeSlug.
+				const row: NodeRow = { ...keyed(id("a")), label: "l", validity: goodCell(s) }
+				return {
+					shape,
+					seed: { nodes: [row], edges: [] },
+					docs: [
+						{ nodes: [row, { ...keyed(id("b")), label: "l", validity: goodCell(s) }], edges: [] }
+					],
+					expect: ["Applied"]
+				}
+			}
+			case "uniqueTwoKeys":
+				// One document whose rows break two UNIQUEs, one each: the first row in primary-key order decides.
+				return {
+					shape,
+					seed: {
+						nodes: [
+							{ ...keyed(id("x")), label: "l", validity: goodCell(s) },
+							{ ...keyed(id("y")), label: "l", validity: goodCell(s) }
+						],
+						edges: []
+					},
+					docs: [
+						{
+							nodes: Gen.shuffled(
+								[
+									{
+										...keyed(id("a")),
+										slug: keyed(id("x")).slug,
+										label: "l",
+										validity: goodCell(s)
+									},
+									{
+										...keyed(id("b")),
+										code: keyed(id("y")).code,
+										label: "l",
+										validity: goodCell(s)
+									},
+									{
+										...keyed(id("c")),
+										slug: keyed(id("x")).slug,
+										code: keyed(id("y")).code,
+										label: "l",
+										validity: goodCell(s)
+									}
+								],
+								{ min: 2, max: 3 }
+							)(s),
+							edges: []
+						}
+					],
+					expect: ["Refused"]
+				}
+			case "keyAndUnique": {
+				// One document clashing on the primary key (a stored id, another cell) and on nodeSlug: the insert meets the
+				// UNIQUE before the key check compares the stored row.
+				const c = goodCell(s)
+				return {
+					shape,
+					seed: {
+						nodes: [
+							{ ...keyed(id("k")), label: "l", validity: c },
+							{ ...keyed(id("x")), label: "l", validity: goodCell(s) }
+						],
+						edges: []
+					},
+					docs: [
+						{
+							nodes: [
+								{ ...keyed(id("k")), label: "l", validity: otherCell(c)(s) },
+								{ ...keyed(id("b")), slug: keyed(id("x")).slug, label: "l", validity: goodCell(s) }
+							],
+							edges: []
+						}
+					],
+					expect: ["Refused"]
 				}
 			}
 			case "refusedChain":
@@ -485,15 +728,15 @@ const shapeOf =
 				const first: Doc = {
 					nodes: [
 						{
+							...keyed(id("0")),
 							label: "l",
-							id: id("0"),
 							validity: shape === "refusedChain" ? badCell(s) : goodCell(s)
 						}
 					],
 					edges: []
 				}
 				const links = Arr.makeBy(depth, (i): Doc => ({
-					nodes: [{ label: "l", id: id(String(i + 1)), validity: goodCell(s) }],
+					nodes: [{ ...keyed(id(String(i + 1))), label: "l", validity: goodCell(s) }],
 					edges: [{ src: id(String(i)), dst: id(String(i + 1)) }]
 				}))
 				return {
@@ -513,8 +756,14 @@ const shapeOf =
 export const batchOf =
 	(aim: ReadonlyArray<Shape>): Gen.Gen<Drawn> =>
 	(s) => {
-		const seed = fillerSeed(s)
-		const filler = Gen.array(fillerDoc, { min: 0, max: 6 })(s)
+		// Each filler id's slug, one per batch, two ids sharing one where the draw says, so filler documents clash on
+		// nodeSlug among themselves and against the seed.
+		const slugs = new Map<string, string>(
+			Arr.map(pool, (id) => [id, `s${Gen.element(pool)(s)}`] as const)
+		)
+		const slugOf = (id: string): string => slugs.get(id) ?? id
+		const seed = fillerSeed(slugOf)(s)
+		const filler = Gen.array(fillerDoc(slugOf), { min: 0, max: 6 })(s)
 		const placed = Arr.map(aim, (shape, i) => shapeOf(shape, `s${String(i)}${shape}`)(s))
 		// Each document beside the shape it came from (its index in `placed`), or none for a filler document.
 		let docs: Array<readonly [Doc, number]> = Arr.map(filler, (d) => [d, -1] as const)
@@ -578,7 +827,7 @@ export const installable = (ddl: string): string =>
 	)
 
 /** addGraph's columns, each the argument it is bound to. */
-const columns = ["dst", "src", "id", "label", "validity"] as const
+const columns = ["dst", "src", "code", "id", "label", "slug", "validity"] as const
 type Column = (typeof columns)[number]
 
 /**
@@ -643,7 +892,9 @@ const callOf = (
 		dst: Arr.map(doc.edges, (e) => e.dst),
 		src: Arr.map(doc.edges, (e) => e.src),
 		id: Arr.map(doc.nodes, (n) => n.id),
-		label: Arr.map(doc.nodes, (n) => n.label)
+		label: Arr.map(doc.nodes, (n) => n.label),
+		slug: Arr.map(doc.nodes, (n) => n.slug),
+		code: Arr.map(doc.nodes, (n) => n.code)
 	}
 	const values: Array<unknown> = []
 	const args = Arr.map(w.args, ({ column, type }) => {
@@ -687,11 +938,13 @@ export const seeded = (client: Pg.Client, w: WriteFunction, seed: Doc) =>
 	Effect.gen(function* () {
 		yield* query(
 			client,
-			`INSERT INTO "Load"."Node" (id, label, validity) SELECT i.id, i.label, v.v FROM unnest($1::text[], $6::text[]) WITH ORDINALITY AS i(id, label, o) JOIN (SELECT u.o, ROW(u.t::"Load"."ValidityTag", CASE WHEN u.k THEN ARRAY[ROW(u.c, u.n)::${w.arm}] ELSE '{}'::${w.arm}[] END)::"Load"."Validity" AS v FROM unnest($2::int2[], $3::bool[], $4::int8[], $5::text[]) WITH ORDINALITY AS u(t, k, c, n, o)) AS v USING (o)`,
+			`INSERT INTO "Load"."Node" (id, label, slug, code, validity) SELECT i.id, i.label, i.slug, i.code, v.v FROM unnest($1::text[], $6::text[], $7::text[], $8::text[]) WITH ORDINALITY AS i(id, label, slug, code, o) JOIN (SELECT u.o, ROW(u.t::"Load"."ValidityTag", CASE WHEN u.k THEN ARRAY[ROW(u.c, u.n)::${w.arm}] ELSE '{}'::${w.arm}[] END)::"Load"."Validity" AS v FROM unnest($2::int2[], $3::bool[], $4::int8[], $5::text[]) WITH ORDINALITY AS u(t, k, c, n, o)) AS v USING (o)`,
 			[
 				Arr.map(seed.nodes, (n) => n.id),
 				...cellArrays(Arr.map(seed.nodes, (n) => n.validity)),
-				Arr.map(seed.nodes, (n) => n.label)
+				Arr.map(seed.nodes, (n) => n.label),
+				Arr.map(seed.nodes, (n) => n.slug),
+				Arr.map(seed.nodes, (n) => n.code)
 			]
 		)
 		yield* query(
@@ -706,7 +959,7 @@ export const contentsOf = (client: Pg.Client) =>
 	Effect.gen(function* () {
 		const nodes = yield* query<{ r: string }>(
 			client,
-			`SELECT r FROM (SELECT id || '|' || label || '|' || concat_ws(':', (validity).c__0, (((validity).c__1)[1]).c__0, (((validity).c__1)[1]).c__1) AS r FROM "Load"."Node") AS t ORDER BY r COLLATE "C"`
+			`SELECT r FROM (SELECT id || '|' || code || '|' || label || '|' || slug || '|' || concat_ws(':', (validity).c__0, (((validity).c__1)[1]).c__0, (((validity).c__1)[1]).c__1) AS r FROM "Load"."Node") AS t ORDER BY r COLLATE "C"`
 		)
 		const edges = yield* query<{ r: string }>(
 			client,
@@ -821,6 +1074,8 @@ const stagedValue = (
 			return at.doc
 		case "id":
 		case "label":
+		case "slug":
+		case "code":
 		case "src":
 		case "dst":
 			return row[column]
@@ -956,7 +1211,14 @@ export const batches = Gen.aimed<Drawn, Shape>(
 		equalReplay: batchOf(["equalReplay"]),
 		crossKey: batchOf(["crossKey"]),
 		refusedChain: batchOf(["refusedChain"]),
-		validChain: batchOf(["validChain"])
+		validChain: batchOf(["validChain"]),
+		uniqueStored: batchOf(["uniqueStored"]),
+		uniqueEarlier: batchOf(["uniqueEarlier"]),
+		uniqueWinnerRefused: batchOf(["uniqueWinnerRefused"]),
+		uniqueWithinDocument: batchOf(["uniqueWithinDocument"]),
+		uniqueReplay: batchOf(["uniqueReplay"]),
+		uniqueTwoKeys: batchOf(["uniqueTwoKeys"]),
+		keyAndUnique: batchOf(["keyAndUnique"])
 	}
 )
 
@@ -964,9 +1226,9 @@ const good = (change: number): Cell => invalid(change, "")
 
 /** A chain of `depth` inclusion edges: document 0 writes c0, document i writes ci and the edge (c(i-1), ci). */
 const chain = (depth: number, first: Cell): ReadonlyArray<Doc> => [
-	{ nodes: [{ label: "l", id: "c0", validity: first }], edges: [] },
+	{ nodes: [{ ...keyed("c0"), label: "l", validity: first }], edges: [] },
 	...Arr.makeBy(depth, (i) => ({
-		nodes: [{ label: "l", id: `c${String(i + 1)}`, validity: valid }],
+		nodes: [{ ...keyed(`c${String(i + 1)}`), label: "l", validity: valid }],
 		edges: [{ src: `c${String(i)}`, dst: `c${String(i + 1)}` }]
 	}))
 ]
@@ -978,7 +1240,7 @@ const chain = (depth: number, first: Cell): ReadonlyArray<Doc> => [
  */
 const padded = (docs: ReadonlyArray<Doc>, pad: number): ReadonlyArray<Doc> => {
 	const own = (i: number): Doc => ({
-		nodes: [{ label: "l", id: `p${String(i)}`, validity: good(i % 100) }],
+		nodes: [{ ...keyed(`p${String(i)}`), label: "l", validity: good(i % 100) }],
 		edges: [{ src: `p${String(i)}`, dst: `p${String(i)}` }]
 	})
 	const all = Arr.makeBy(pad, own)
@@ -994,7 +1256,7 @@ export const passCases: Arr.NonEmptyReadonlyArray<PassCase> = [
 		batch: {
 			seed: none,
 			docs: Arr.makeBy(3, (i) => ({
-				nodes: [{ label: "l", id: `i${String(i)}`, validity: valid }],
+				nodes: [{ ...keyed(`i${String(i)}`), label: "l", validity: valid }],
 				edges: []
 			}))
 		},
@@ -1006,7 +1268,7 @@ export const passCases: Arr.NonEmptyReadonlyArray<PassCase> = [
 			batch: {
 				seed: none,
 				docs: Arr.makeBy(k, (i) => ({
-					nodes: [{ label: "l", id: "k", validity: good(i) }],
+					nodes: [{ ...keyed("k"), label: "l", validity: good(i) }],
 					edges: []
 				}))
 			},
@@ -1037,7 +1299,10 @@ export const passCases: Arr.NonEmptyReadonlyArray<PassCase> = [
 		batch: {
 			seed: none,
 			docs: padded(
-				Arr.makeBy(3, (i) => ({ nodes: [{ label: "l", id: "k", validity: good(i) }], edges: [] })),
+				Arr.makeBy(3, (i) => ({
+					nodes: [{ ...keyed("k"), label: "l", validity: good(i) }],
+					edges: []
+				})),
 				pad
 			)
 		},
@@ -1048,15 +1313,15 @@ export const passCases: Arr.NonEmptyReadonlyArray<PassCase> = [
 		batch: {
 			seed: none,
 			docs: [
-				{ nodes: [{ label: "l", id: "K2", validity: good(1) }], edges: [] },
+				{ nodes: [{ ...keyed("K2"), label: "l", validity: good(1) }], edges: [] },
 				{
 					nodes: [
-						{ label: "l", id: "K1", validity: good(1) },
-						{ label: "l", id: "K2", validity: good(2) }
+						{ ...keyed("K1"), label: "l", validity: good(1) },
+						{ ...keyed("K2"), label: "l", validity: good(2) }
 					],
 					edges: []
 				},
-				{ nodes: [{ label: "l", id: "K1", validity: good(2) }], edges: [] }
+				{ nodes: [{ ...keyed("K1"), label: "l", validity: good(2) }], edges: [] }
 			]
 		},
 		passes: 2

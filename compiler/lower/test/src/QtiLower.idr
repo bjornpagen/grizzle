@@ -207,7 +207,9 @@ survey pg f = do
 ||| Cases the lowering must refuse, each by a word of its refusal's line: a read whose result passes PostgreSQL's
 ||| 1,664 columns (MaxTupleAttributeNumber) is refused at generate, never left to fail at PREPARE.
 refusedCases : List (String, String)
-refusedCases = [("fixtures/wide.desc", "GZ0091 $.schemas[0].queries[0] a statement of this program takes 1802 columns of a result row")]
+refusedCases =
+  [ ("fixtures/wide.desc", "GZ0091 $.schemas[0].queries[0] a statement of this program takes 1802 columns of a result row")
+  , ("fixtures/load-readback.desc", "updatePrograms[0]") ]
 
 covering
 runRefused : (0 pg : Pg19Assumed) -> (String, String) -> IO Nat

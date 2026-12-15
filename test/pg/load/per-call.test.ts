@@ -79,6 +79,12 @@ export const thePerCallWriteAnswersSequentialApplication = property.explore(batc
 		},
 		{
 			file: "compiler/lower/test/golden/load/load.ddl.sql",
+			original: ', CONSTRAINT "Node__nodeSlug__key" UNIQUE ("slug")',
+			replacement: ', CONSTRAINT "Node__nodeSlug__check" CHECK (true)',
+			why: "A UNIQUE key the installation does not hold admits two Nodes of one slug."
+		},
+		{
+			file: "compiler/lower/test/golden/load/load.ddl.sql",
 			original: 'g__1."validity" <> g__0."validity"',
 			replacement: 'g__1."validity" = g__0."validity"',
 			why: "A key check that compares the wrong way admits a differing row and refuses an equal replay."
