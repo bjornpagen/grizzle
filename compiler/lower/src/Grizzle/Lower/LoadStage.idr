@@ -95,11 +95,11 @@ domainOf _ = ice (Unadmitted (AdmittedName WholeInstallation))
 
 -- A sum field's base SQL type: a refinement's base, an enumeration's code; a sum nested in an arm is refused here
 -- (its inner cell has no base-typed staging yet).
-fieldBase : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> String -> ScalarTy (rosterOf (envOf cs)) -> Outcome SqlType
+fieldBase : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> SqlIdent -> ScalarTy (rosterOf (envOf cs)) -> Outcome SqlType
 fieldBase cs render col t = case t of
   TyRefinement d => Done (sqlTypeOf render.catSpell render.sqlNames (refinementBaseTy cs (MkDecl d)))
   TyEnum _ => Done (TyBuiltin TInt2)
-  TySum _ => Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented (CopiedNonScalar WireNestedSum col))) [])
+  TySum _ => Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented (CopiedNonScalar WireNestedSum (identText col)))) [])
   other => Done (sqlTypeOf render.catSpell render.sqlNames other)
 
 -- The checks of a named domain, from the installation's objects.
@@ -115,7 +115,7 @@ conjAll x xs = foldl (EBinOp OpAnd) x xs
 -- rebuilt cell, and its checks over the staged base columns: its tags domain's checks over the tag, then its own
 -- `arms` check over the rebuilt composite (never cast into the sum's domain), guarded by the tag's (a CASE: a bad code
 -- never reaches the tag's cast).
-sumStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> String -> SumCell (rosterOf (envOf cs)) -> Nat
+sumStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> SqlIdent -> SumCell (rosterOf (envOf cs)) -> Nat
          -> Outcome (StagedColumns, Nat)
 sumStaged cs render domains sumObjs name c next =
   let tagCol = spell (FenceColumn (cast next)) in
@@ -168,7 +168,7 @@ attrStaged cs render domains sumObjs cells a next = andThen (attrCol a) (\col =>
     andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames a.attributeTy)) (\dom =>
       Done (MkStagedColumns [(col, TyBuiltin TInt2)] (\al => StagedDomain (ECol al col) dom), next))
   TySum d => case findFirst (\c => c.sumSlot == d) cells of
-    Found c => sumStaged cs render domains sumObjs (identText col) c next
+    Found c => sumStaged cs render domains sumObjs col c next
     Missing => ice (Missed (LookupDecl (MkDeclPath DeclSum (render.catSpell.slotName d))))
   other => Done (MkStagedColumns [(col, sqlTypeOf render.catSpell render.sqlNames other)] (\al => StagedBuiltin (ECol al col)), next))
 
