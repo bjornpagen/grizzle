@@ -55,6 +55,7 @@ import {
 	type Refusal,
 	refusedLowering,
 	refusedWhen,
+	addedOrigin,
 	foreignOrigins,
 	foreignFields,
 	type Row,
@@ -922,7 +923,7 @@ export const added = <N extends string, H extends Heading>(
 	relations: [relation.name],
 	heading: relation.heading,
 	reads: [],
-	origins: [],
+	origins: [addedOrigin],
 	refusals: [],
 	source: (l) => ({ kind: "added", relation: l.ref(relation) })
 })

@@ -80,6 +80,7 @@ import {
 	type Refusal,
 	refusedLowering,
 	refusedWhen,
+	addedOrigin,
 	foreignOrigins,
 	foreignFields,
 	givenTerm,
@@ -1083,7 +1084,9 @@ export type ProgramBody<N extends string, P> = (
 
 const isChange = (item: Change | ReadBack): item is Change => "change" in item
 
-const updateOf = <N extends string, P>(scope: ReadScope<P>): Update<N, P> => {
+const updateOf = <N extends string, P>(stratum: ReadScope<P>): Update<N, P> => {
+	// a stratum's changes and read-backs read the tuples the call added (g.added), which no query reads
+	const scope: ReadScope<P> = { terms: stratum.terms, allowed: [...stratum.allowed, addedOrigin] }
 	const changeOf =
 		(op: D.ChangeOp) =>
 		<H extends Heading>(

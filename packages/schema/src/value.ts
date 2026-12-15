@@ -659,22 +659,36 @@ export const foreignFields = (
 	)
 }
 
-/** The refusals of `reads` reading a context (a parameter, a parent) outside `allowed`, `what` naming the reader. */
+/**
+ * The context `g.added` reads: the tuples the call added, which only an update program's strata hold, so only its
+ * changes and read-backs allow it (program.ts updateOf). A query reading them, bound as a later stratum's rows or not,
+ * is a second way to read what a stratum reads directly, and is refused where it reads them.
+ */
+export const addedOrigin: object = {}
+
+/** The refusals of `reads` reading a context (a parameter, a parent, the call's added tuples) outside `allowed`, `what` naming the reader. */
 export const foreignOrigins = (
 	reads: ReadonlyArray<{ readonly origins: ReadonlyArray<object> }>,
 	allowed: ReadonlyArray<object>,
 	span: SourceSpan,
 	what: string
-): ReadonlyArray<Refusal> =>
-	reads.some((r) => r.origins.some((c) => !allowed.includes(c)))
-		? [
-				{
-					code: "GZ0103",
-					span,
-					message: `${what} reads another program's parameter or the parent of a nested relation it is not nested in`
-				}
-			]
-		: []
+): ReadonlyArray<Refusal> => {
+	const foreign = reads.flatMap((r) => r.origins.filter((c) => !allowed.includes(c)))
+	return [
+		...refusedWhen(
+			foreign.includes(addedOrigin),
+			"GZ0103",
+			span,
+			`${what} reads g.added, the tuples the call added, which only an update program's stratum reads: read g.added in the later stratum's own changes, never through a query`
+		),
+		...refusedWhen(
+			foreign.some((c) => c !== addedOrigin),
+			"GZ0103",
+			span,
+			`${what} reads another program's parameter or the parent of a nested relation it is not nested in`
+		)
+	]
+}
 
 /** An atom's source over a relation parameter's rows: the parameter, or the let bound to it. */
 export const sourceOfRows = (rows: Rows): D.Source =>
