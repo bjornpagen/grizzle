@@ -1119,8 +1119,11 @@ if required "$g/owned.ddl.sql"; then
 	fi
 	echo "pg19-qti: firstVisible reads EntryOwner alone, one index search, no join; its plan:"
 	echo "$plan"
-	back=$(stmt_of claimThenFirstVisible)
-	if ! grep -q '"Owned"."Entry" AS ' <<<"$back"; then
+	# the read-back runs in the write's function, after its insert: its statement there
+	call=$(stmt_of claimThenFirstVisible)
+	fn=$(sed -n 's/.*"__grizzle__Owned"\.\(w__[a-z0-9]*\)(.*/\1/p' <<<"$call")
+	back=$(grep "^CREATE FUNCTION \"__grizzle__Owned\".$fn(" "$g/owned.ddl.sql")
+	if [ -z "$fn" ] || ! grep -q '"Owned"."Entry" AS ' <<<"$back"; then
 		printf 'pg19-qti: claimThenFirstVisible'"'"'s read-back read EntryOwner alone after its call wrote EntryOwner:\n%s\n' "$back" >&2
 		exit 1
 	fi
@@ -1288,6 +1291,7 @@ if required "$g/shop.ddl.sql"; then
 	run "$d" -f "$split/unfilled.sql" >/dev/null
 	[ "$(run "$d" -c "$differs")" = "2" ] || { echo "pg19-qti: the control without the fill was not caught" >&2; exit 1; }
 	rm -rf "$split"
+	cleanup; dbs=(); roles=()
 	echo "pg19-qti: a stored derived relation created over populated relations holds its definition's rows (its fill); without the fill the check sees two rows missing"
 fi
 
