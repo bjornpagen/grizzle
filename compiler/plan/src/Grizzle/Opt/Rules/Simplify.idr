@@ -248,6 +248,8 @@ emptyDependentJoin (DJoin k left right out m) =
   else case out of
     SemiOut      => toEmpty (DJoin k left right out m)
     InnerOut _ _ => toEmpty (DJoin k left right out m)
+    -- a mark keeps each left row: an empty right side marks it false
+    MarkOut _ _  => NoRedex
     AntiOut      => case graded (relGrade right) of
       IsTotal isTot => Contractum left (AntiRightTotal isTot) (SameRows Refl) (SameKeys Refl) (SameLinks Refl)
       MayRaises     => NoRedex

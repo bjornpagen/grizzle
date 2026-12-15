@@ -110,9 +110,11 @@ djoinShare Simplify      _      _ = 2
 djoinShare Existence     DSemi  w = S w
 djoinShare Existence     DAnti  w = S w
 djoinShare Existence     DInner _ = 0
+djoinShare Existence     DMark  _ = 0
 djoinShare Decorrelation DInner _ = 1
 djoinShare Decorrelation DSemi  _ = 0
 djoinShare Decorrelation DAnti  _ = 0
+djoinShare Decorrelation DMark  _ = 0
 djoinShare Keys          _      _ = 0
 
 mutual
@@ -194,9 +196,11 @@ djoinShareNoHigher Simplify      _      _  = reflexive
 djoinShareNoHigher Existence     DSemi  le = LTESucc le
 djoinShareNoHigher Existence     DAnti  le = LTESucc le
 djoinShareNoHigher Existence     DInner _  = LTEZero
+djoinShareNoHigher Existence     DMark  _  = LTEZero
 djoinShareNoHigher Decorrelation DInner _  = reflexive
 djoinShareNoHigher Decorrelation DSemi  _  = LTEZero
 djoinShareNoHigher Decorrelation DAnti  _  = LTEZero
+djoinShareNoHigher Decorrelation DMark  _  = LTEZero
 djoinShareNoHigher Keys          _      _  = LTEZero
 
 ||| A dependent join over its sides, their pair lowered and its right side's weight no higher: lowered, its share no

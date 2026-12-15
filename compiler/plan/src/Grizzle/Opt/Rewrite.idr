@@ -403,6 +403,7 @@ doutGrade : DOut {r} k cenv l rh h -> RaiseGrade
 doutGrade SemiOut        = Total
 doutGrade AntiOut        = Total
 doutGrade (InnerOut _ p) = projGrade p
+doutGrade (MarkOut _ p)  = projGrade p
 
 mutual
   ||| A term's grade: every evaluation it makes.
@@ -622,6 +623,7 @@ formKeys (Let _ body _)              = formKeys body
 formKeys (DJoin DSemi left _ _ _)    = formKeys left
 formKeys (DJoin DAnti left _ _ _)    = formKeys left
 formKeys (DJoin DInner _ _ _ _)      = []
+formKeys (DJoin DMark _ _ _ _)       = []
 
 ||| A contraction's keys: every key its redex's form states, its contractum's states too. The same keys (the form
 ||| unchanged where keys live); a set's whole heading kept by a set; each key entailed by one of the contractum's

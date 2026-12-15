@@ -338,6 +338,7 @@ doutEffects : DOut {r} k cenv l rh h -> Effects
 doutEffects SemiOut = Pure
 doutEffects AntiOut = Pure
 doutEffects (InnerOut _ p) = projEffects p
+doutEffects (MarkOut _ p) = projEffects p
 
 -- What each builtin of a region reads: its arguments' columns, as rows of the region's whole row context (`above` atoms
 -- are written after it, and its own row is below them), and its arguments' effects (a builtin's own functions raise on

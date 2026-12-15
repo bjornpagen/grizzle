@@ -630,6 +630,7 @@ mutual
   doutKey sp SemiOut = ["s"]
   doutKey sp AntiOut = ["a"]
   doutKey sp (InnerOut hd p) = ["i", tk (headingKey sp hd), tk (projSpelling sp p)]
+  doutKey sp (MarkOut hd p) = ["m", tk (headingKey sp hd), tk (projSpelling sp p)]
 
 resultOrderKey : ResultOrder {r} h -> List String
 resultOrderKey ByResultKey = ["k"]

@@ -81,6 +81,8 @@ mutual
   readsRel f d s (DJoin DAnti left right _ _) = readsRel f d s left ++ readsRel f d (negated s) right
   readsRel f d s (DJoin DSemi left right _ _) = readsRel f d s left ++ readsRel f d s right
   readsRel f d s (DJoin DInner left right _ _) = readsRel f d s left ++ readsRel f d s right
+  -- a mark reads its right side either way: its rows decide the mark, true or false
+  readsRel f d s (DJoin DMark left right _ _) = readsRel f d s left ++ readsRel f d ReadsOpaquely right
 
   readsRels : Nat -> Definitions r -> ReadHow -> List (Rel {r} renv c h) -> List (QualName, ReadHow)
   readsRels _ _ _ [] = []
