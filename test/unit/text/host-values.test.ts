@@ -8,12 +8,13 @@
  * - Property: a digest's hex reads back as the digest, a digest is the SHA-256 of its message (the FIPS 180-4 "abc"
  *   vector), equal digests in two arrays are equal, and a text or bytes of no digest are refused with their fault.
  *   Oracle: the specification, FIPS 180-4's example and PostgreSQL's `encode(sha256('abc'), 'hex')`.
+ * - Property: two digests one byte apart, at each of the 32 positions, are two. Oracle: a digest is its 32 bytes.
  */
 
 import { Decimal, type DecimalFault, type DecimalRead } from "@bjornpagen/grizzle-text/decimal"
 import { Sha256, type Sha256Fault } from "@bjornpagen/grizzle-text/digest"
 import { assert } from "@bjornpagen/testing/assert"
-import { element, finite } from "@bjornpagen/testing/gen"
+import { element, finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect, String as Str } from "effect"
 
@@ -160,12 +161,51 @@ export const aDigestIsItsHexAndTheSha256OfItsMessage = property.exhaust(
 				replacement:
 					"const isLowerHex = (c: number): boolean => (c >= 0x30 && c <= 0x39) || (c >= 0x61 && c <= 0x66) || (c >= 0x41 && c <= 0x46)",
 				why: "An uppercase hex reads: one digest has two hexes."
-			},
+			}
+		]
+	}
+)
+
+/** The FIPS 180-4 vector's digest with the byte at `at` changed (its low bit flipped), every other byte its own. */
+const oneByteApart = (digest: Sha256, at: number): Sha256 => {
+	const bytes = Uint8Array.from(digest)
+	bytes[at] = (bytes[at] ?? 0) ^ 0x01
+	const read = Sha256.fromBytes(bytes)
+	return read.tag === "Read" ? read.value : assert.fail(`32 bytes read as a digest`)
+}
+
+/**
+ * Equality reads every byte of a digest: two digests one byte apart, at each of the 32 positions, are two, and each
+ * equals itself. Oracle: the specification, a digest is its 32 bytes (FIPS 180-4).
+ */
+export const twoDigestsOneByteApartAreTwo = property.exhaust(
+	finite((source) => source.draw(int(0, 31))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (at: number) =>
+			Effect.sync(() => {
+				const abc = Sha256.ofBytes(new TextEncoder().encode("abc"))
+				const apart = oneByteApart(abc, at)
+				assert.ok(!Sha256.equals(abc, apart), `digests apart at byte ${String(at)} are two`)
+				assert.ok(!Sha256.equals(apart, abc), `and two either way round at byte ${String(at)}`)
+				assert.ok(Sha256.equals(apart, oneByteApart(abc, at)), "a digest equals its own bytes")
+			}),
+		oracle: { kind: "specification", name: "a SHA-256 digest is its 32 bytes (FIPS 180-4)" },
+		box: "the FIPS 180-4 vector's digest against itself one byte apart, at each of its 32 positions",
+		kept: [],
+		kills: [
 			{
 				file: "packages/text/src/digest.ts",
 				original: "\tfor (let at = 0; at < digestBytes; at++) {\n\t\tif (a[at] !== b[at]) {",
 				replacement: "\tfor (let at = 0; at < 1; at++) {\n\t\tif (a[at] !== b[at]) {",
 				why: "Two digests sharing their first byte are taken for one."
+			},
+			{
+				file: "packages/text/src/digest.ts",
+				original: "\tfor (let at = 0; at < digestBytes; at++) {\n\t\tif (a[at] !== b[at]) {",
+				replacement: "\tfor (let at = 0; at < digestBytes - 1; at++) {\n\t\tif (a[at] !== b[at]) {",
+				why: "Two digests apart only at their last byte are taken for one."
 			}
 		]
 	}
