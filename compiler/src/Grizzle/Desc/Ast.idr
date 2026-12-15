@@ -445,8 +445,7 @@ mutual
     TypeNumeric : (precision : NumericPrecisionDesc) -> TypeDesc
     ||| `patterns` a set.
     TypeText : (patterns : List PatternDesc) -> (bytes : ByteBoundDesc) -> TypeDesc
-    ||| A range type: any range of its endpoint, or a bounded one (never empty, both bounds finite).
-    TypeRange : (extent : RangeExtent) -> (endpoint : TypeDesc) -> TypeDesc
+    TypeRange : (endpoint : TypeDesc) -> TypeDesc
     TypeVector : (dimensions : SafeInt) -> TypeDesc
     ||| At most `bytes` bytes, stored exactly as given.
     TypeBytea : (bytes : ByteBoundDesc) -> (content : ByteContent) -> TypeDesc

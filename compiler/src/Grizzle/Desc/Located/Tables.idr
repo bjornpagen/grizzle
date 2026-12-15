@@ -616,8 +616,7 @@ knotSteps KSpawn (FS (FS FZ)) (FS FZ) = \[as, a] => spawnByArmAttribute {as} {a}
 knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))))) FZ = \[p] => numericPrecision {p}
 knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))))))) FZ = \[b, ps] => textBytes {b} {ps}
 knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))))))) (FS FZ) = \[b, ps] => textPatterns {b} {ps}
-knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))))))) FZ = \[e, x] => rangeEndpoint {e} {x}
-knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))))))) (FS FZ) = \[e, x] => rangeExtentOf {e} {x}
+knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))))))) FZ = \[e] => rangeEndpoint {e}
 knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))))))))) FZ = \[d] => vectorDimensions {d}
 knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))))))))) FZ = \[b, c] => byteaBytes {b} {c}
 knotSteps KType (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))))))))) (FS FZ) = \[b, c] => byteaContent {b} {c}

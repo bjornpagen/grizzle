@@ -1088,8 +1088,8 @@ typeOfSpelling e t = case t of
   SpellCidr => Found TyCidr
   SpellNumeric p => Found (TyNumeric p)
   SpellText => Found TyText
-  SpellRange (RangeSpellBuiltin x b) => Found (TyRange (RangeBuiltin x b))
-  SpellRange (RangeSpellRefined x q b) => andThenLookup (slotNamed KRefinement q) (\d => mapLookup TyRange (rangeRefined (rosterOf e) x d b))
+  SpellRange (RangeSpellBuiltin b) => Found (TyRange (RangeBuiltin b))
+  SpellRange (RangeSpellRefined q b) => andThenLookup (slotNamed KRefinement q) (\d => mapLookup TyRange (rangeRefined (rosterOf e) d b))
   SpellVector d ok => Found (TyVector d ok)
   SpellSearch c => Found (TySearch c)
   SpellRefinement q => mapLookup TyRefinement (slotNamed KRefinement q)

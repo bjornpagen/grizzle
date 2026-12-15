@@ -576,25 +576,15 @@ numericInto (TyNumeric q) (MkAnyExpr (TyNumeric p) e) = if numericFits p q
   else Missing
 numericInto _ _ = Missing
 
-||| A bounded range term at the range of every value of its endpoint (a bounded range is one): cast to it, a cast
-||| PostgreSQL makes of nothing (one built-in range type), so a range rangeOf built is written to a column of any range.
-export
-rangeInto : (t : (ScalarTy r)) -> AnyExpr {r} ctx -> Lookup (Outcome (Expr ctx t))
-rangeInto t (MkAnyExpr found x) = case widens found t of
-  Found RangeLoosened => let f = FnCast found t in
-    Found (andThen (argsAt (paramList (scalarSig f)) [Typed (MkAnyExpr _ x)]) (\as => termAt t (Typed (MkAnyExpr _ (EApply f as)))))
-  _ => Missing
-
 ||| A term at a type its author's context demands: one of another type is refused at the environment's node.
 ||| (A numeric fitting it is cast to it, numericInto.)
 export
 termFor : (TermEnv r) -> (t : (ScalarTy r)) -> Term {r} ctx -> Outcome (Expr ctx t)
 termFor env t x = let found = termTy (env.resolver) x in case x of
   Untyped v => if litFits v t then termAt t x else refuse env (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell found))
-  Typed a => if anyTy a == t then termAt t x else case (numericInto t a, rangeInto t a) of
-    (Found e, _) => e
-    (_, Found e) => e
-    _ => refuse env (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell found))
+  Typed a => if anyTy a == t then termAt t x else case numericInto t a of
+    Found e => e
+    Missing => refuse env (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell found))
 
 export
 termAny : (TypeResolver r) -> Term {r} ctx -> AnyExpr ctx
@@ -1043,7 +1033,7 @@ mutual
         Found e => Done e
         Missing => refuse env (ComputeAtTypes (wireWord computeWords Desc.Ast.FnRangeOf) [spellIn env.resolver.spell t, spellIn env.resolver.spell t])
       endpointOf t = case rangeBaseOfTy t of
-        IsRangeBase b => Done (RangeBuiltin AnyExtent b)
+        IsRangeBase b => Done (RangeBuiltin b)
         NotRangeBase => refuse env (ComputeAtTypes (wireWord computeWords Desc.Ast.FnRangeOf) [spellIn env.resolver.spell t, spellIn env.resolver.spell t])
   inferRaw env ctx (ExprCompute Desc.Ast.FnShard args) = shardTerm (under env [AtKey "args"]) ctx args
   -- A compute resolves at its arguments' own types; failing that, at their bases (each refinement-typed argument at

@@ -1792,7 +1792,7 @@ shapedPin shape d = jsonDigest (digestDomain "grizzle.column-type.v1" Refl) (JAr
 export
 typePin : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> Digest
 typePin s (TyRefinement d) = shapedPin PinRefinement (index d.slotIx s.domainPins.refinementPins)
-typePin s (TyRange (RangeRefined _ d _ _)) = shapedPin PinRange (index d.slotIx s.domainPins.refinementPins)
+typePin s (TyRange (RangeRefined d _ _)) = shapedPin PinRange (index d.slotIx s.domainPins.refinementPins)
 typePin s (TyEnum d) = shapedPin PinEnum (index d.slotIx s.domainPins.enumerationPins)
 typePin s (TySet d) = shapedPin PinSet (index d.slotIx s.domainPins.enumerationPins)
 typePin s (TySum d) = shapedPin PinSum (index d.slotIx s.domainPins.sumPins)
@@ -2128,7 +2128,7 @@ record TypeNames (0 r : Roster) where
   ||| A declaration's slot by its kind and its number in the check's index, bounded by the roster.
   slotAt : (k : SlotKind) -> Nat -> Outcome (Slot r k)
   ||| A range over a refinement, where the roster records it as ranging over the base.
-  refinedRange : RangeExtent -> Slot r KRefinement -> RangeBase -> Lookup (RangeTy r)
+  refinedRange : Slot r KRefinement -> RangeBase -> Lookup (RangeTy r)
   ||| A refinement's range as the roster records it.
   refinementRange : Slot r KRefinement -> RefinementRange
 
@@ -2236,19 +2236,19 @@ typeOf tn p (TypeNumeric (PrecisionFixed pr sc)) =
   mapOutcome (plainTyped . TyNumeric) (fixedAt (axiomHolds tn.assumed AxTypeLimits) p pr.value sc.value)
 typeOf sc p t@(TypeText pats bytes) = andThen (besideRefused (keyTypesOf sc) p bytes) (\() =>
   mapOutcome (\cs => let b = boundOfDesc (keyTypesOf sc) t in MkTyped TyText b (TextFacts (MkCheckedText cs b (decideNfc (axiomHolds sc.assumed AxIsNormalizedUAX15) (map patternRegex cs))))) (checkedPatterns (axiomHolds sc.assumed AxAreCompileLimits) p pats))
-typeOf sc p (TypeRange ext e) =
+typeOf sc p (TypeRange e) =
   andThen (rangeOver e) (\_ => andThen (typeOf sc (p ++ [AtKey "endpoint"]) e) (\x =>
     mapOutcome (plainTyped . TyRange) (rangeOverOf x.ty)))
   where
     -- A range's endpoint: a type PostgreSQL ranges, or a refinement over one (its base carried); else refused at it.
     rangeOverOf : ScalarTy r -> Outcome (RangeTy r)
     rangeOverOf t@(TyRefinement q) = case sc.refinementRange q of
-      RangesOver rb => case sc.refinedRange ext q rb of
+      RangesOver rb => case sc.refinedRange q rb of
         Found o => Done o
         Missing => ice (Missed (LookupDecl (MkDeclPath DeclRefinement (sc.spell.slotName q))))
       NotRangeable => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellIn sc.spell t))) [])
     rangeOverOf t = case rangeBaseOfTy t of
-      IsRangeBase rb => Done (RangeBuiltin ext rb)
+      IsRangeBase rb => Done (RangeBuiltin rb)
       NotRangeBase => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellIn sc.spell t))) [])
 
     -- A range over a refinement is admitted only where its predicate is an interval of its value.
@@ -2299,7 +2299,7 @@ baseIdentity (TypeNumeric _) = True
 baseIdentity (TypeText _ _) = True
 baseIdentity (TypeEnum _ _) = True
 baseIdentity (TypeRefinement _) = False
-baseIdentity (TypeRange _ _) = False
+baseIdentity (TypeRange _) = False
 baseIdentity (TypeVector _) = False
 baseIdentity (TypeBytea _ _) = True
 baseIdentity (TypeSearch _) = False
@@ -2323,7 +2323,7 @@ mutual
   typeEq (TypeNumeric PrecisionIntegral) (TypeNumeric PrecisionIntegral) = True
   typeEq (TypeNumeric (PrecisionFixed p s)) (TypeNumeric (PrecisionFixed q t)) = andB (p == q) (s == t)
   typeEq (TypeText ps a) (TypeText qs b) = andB (patternsEq ps qs) (boundEq a b)
-  typeEq (TypeRange x a) (TypeRange y b) = x == y && typeEq a b
+  typeEq (TypeRange a) (TypeRange b) = typeEq a b
   typeEq (TypeVector a) (TypeVector b) = a == b
   typeEq (TypeBytea a ContentOpaque) (TypeBytea b ContentOpaque) = boundEq a b
   typeEq (TypeBytea a ContentUtf8) (TypeBytea b ContentUtf8) = boundEq a b
@@ -2634,7 +2634,7 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
     -- a refinement's range, where the roster ranges it over a base
     ranged : Slot r KRefinement -> Lookup (RangeTy r)
     ranged d = case tn.refinementRange d of
-      RangesOver b => tn.refinedRange AnyExtent d b
+      RangesOver b => tn.refinedRange d b
       NotRangeable => Missing
     -- Each sum's cell layout: its tags enumeration and every arm in that enumeration's order, each its handle and its
     -- fields at their base types (a refinement's base), as the arm's composite stores them; and each enumeration's
@@ -4875,16 +4875,16 @@ typeIn s nt p t = case t of
   TypeEnum n _ => named KEnum n (\d => TyEnum d.declSlot)
   TypeSet n => named KEnum n (\d => TySet d.declSlot)
   TypeSum n => named KSum n (\d => TySum d.declSlot)
-  TypeRange ext e => andThen (typeIn s nt (p ++ [AtKey "endpoint"]) e) (\x => case x of
+  TypeRange e => andThen (typeIn s nt (p ++ [AtKey "endpoint"]) e) (\x => case x of
     -- a range over a refinement only where its base is ranged and its predicate is an interval of its value
     TyRefinement q => let d = MkDecl {e = envOf s} q in case (rangeBaseOfTy (refinementBaseTy s d), refinementCheck s d) of
       (NotRangeBase, _) => unranged x
       (_, ValuesChecked _ NotInterval) => Refused (MkNonEmpty (refuseAt p (RangeOverNonInterval (declName (envOf s) d))) [])
-      (IsRangeBase rb, _) => case rangeRefined s.envBase.roster ext q rb of
+      (IsRangeBase rb, _) => case rangeRefined s.envBase.roster q rb of
         Found o => Done (TyRange o)
         Missing => unranged x
     _ => case rangeBaseOfTy x of
-      IsRangeBase rb => Done (TyRange (RangeBuiltin ext rb))
+      IsRangeBase rb => Done (TyRange (RangeBuiltin rb))
       NotRangeBase => unranged x)
   TypeText pats _ => mapOutcome (\_ => TyText) (checkedPatterns (axiomHolds s.assumed AxAreCompileLimits) p pats)
   TypeScalar k => Done (kindTy k)

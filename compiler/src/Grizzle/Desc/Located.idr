@@ -376,20 +376,12 @@ textBytes = shapeStep (knotShape KType)
    ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
-rangeEndpoint : {e : TypeDesc} -> {x : RangeExtent} -> At (TypeRange x e) -> At e
+rangeEndpoint : {e : TypeDesc} -> At (TypeRange e) -> At e
 rangeEndpoint = shapeStep (knotShape KType)
   (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
-   There $ There $ Here [e, x])
+   There $ There $ Here [e])
   (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
    ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
-
-export
-rangeExtentOf : {e : TypeDesc} -> {x : RangeExtent} -> At (TypeRange x e) -> At x
-rangeExtentOf = shapeStep (knotShape KType)
-  (There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $ There $
-   There $ There $ Here [e, x])
-  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $
-   ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere $ MThere MHere)
 
 export
 vectorDimensions : {d : SafeInt} -> At (TypeVector d) -> At d

@@ -46,7 +46,7 @@ termAt : QualName -> List (String, (Bits32, TypeDesc)) -> JsonPath -> (Nat, Term
 termAt rel cols at (j, t) = case t of
   TermAttribute a => column a.text (\_ => False)
   TermOverlap a => case lookupAssoc a.text cols of
-    Found (_, TypeRange _ _) => column a.text (\_ => True)
+    Found (_, TypeRange _) => column a.text (\_ => True)
     Found _ => declinedAt (at ++ [AtIndex j]) (OverlapNotRange rel a.text)
     Missing => column a.text (\_ => True)
   TermPred _ => declinedAt (at ++ [AtIndex j]) (NotImplemented PredecessorBesideOverlap)

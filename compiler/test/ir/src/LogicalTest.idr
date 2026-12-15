@@ -294,7 +294,7 @@ termCount : Nat
 termCount = sum (map (\cenv => length (regions cenv) + length (composites cenv)) correlations)
 
 momentTy : RangeTy R
-momentTy = RangeRefined AnyExtent momentSlot RangeInt8 Refl
+momentTy = RangeRefined momentSlot RangeInt8 Refl
 
 
 -- An epoch reading of the variable x__1, printed.
@@ -348,10 +348,10 @@ computeCases =
 
 -- A range of timestamps, and a range of the refinement Test.Day over date.
 rangeOfTimestamp : ScalarTy R
-rangeOfTimestamp = TyRange (RangeBuiltin AnyExtent RangeTimestamp)
+rangeOfTimestamp = TyRange (RangeBuiltin RangeTimestamp)
 
 dayRange : ScalarTy R
-dayRange = TyRange (RangeRefined AnyExtent daySlot RangeDate Refl)
+dayRange = TyRange (RangeRefined daySlot RangeDate Refl)
 
 -- A range's SQL type is its base's built-in range, the DDL's (a range of Day over date is a daterange).
 rangeCases : List (String, Bool)

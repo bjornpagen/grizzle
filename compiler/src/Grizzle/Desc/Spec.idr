@@ -42,22 +42,6 @@ searchWords =
        SearchEnglish => Refl
     )
 
-||| RangeExtent's words.
-public export
-rangeExtentWords : Words RangeExtent
-rangeExtentWords =
-  MkWords (descTs "RangeExtent" ["A range type's extent: any range of its endpoint, or a bounded one, never empty and both its bounds"
-                                 , "finite, so its lower and upper bounds are values (a column of it is checked so)."])
-    (descTsName "rangeExtents") [AnyExtent, BoundedExtent]
-    (\x => case x of
-       AnyExtent => "any"
-       BoundedExtent => "bounded"
-    )
-    (\x => case x of
-       AnyExtent => Refl
-       BoundedExtent => Refl
-    )
-
 ||| MatchFlag's words.
 public export
 matchFlagWords : Words MatchFlag
@@ -759,8 +743,8 @@ typeTextA = arm "text" (member "bytes" (knot KByteBound) $ kind $ member "patter
   (\[b, ps] => TypeText ps b)
 
 public export
-typeRangeA : ArmSpec Inner TypeDesc [TypeDesc, RangeExtent]
-typeRangeA = arm "range" (member "endpoint" (knot KType) $ member "extent" (word rangeExtentWords) $ kind none) (\[e, x] => TypeRange x e)
+typeRangeA : ArmSpec Inner TypeDesc [TypeDesc]
+typeRangeA = arm "range" (member "endpoint" (knot KType) $ kind none) (\[e] => TypeRange e)
 
 public export
 typeVectorA : ArmSpec Inner TypeDesc [SafeInt]
@@ -1197,7 +1181,7 @@ public export
 KnotArms : Knot -> List (List Type)
 KnotArms KType =
   [ [], [], [], [], [], [], [], [], [], [], [], [], [], []
-  , [NumericPrecisionDesc], [ByteBoundDesc, List PatternDesc], [TypeDesc, RangeExtent], [SafeInt], [ByteBoundDesc, ByteContent]
+  , [NumericPrecisionDesc], [ByteBoundDesc, List PatternDesc], [TypeDesc], [SafeInt], [ByteBoundDesc, ByteContent]
   , [SearchConfig], [Name], [Name], [Name, EnumSubsetDesc], [Name], [List MatchFlag], [] ]
 KnotArms KNumericPrecision = [[], [], [SafeInt, SafeInt]]
 KnotArms KByteBound = [[], [SafeInt], [NonEmpty TypeDesc]]
@@ -1449,7 +1433,7 @@ mutual
   encodeType (TypeScalar k) = armNode (scalarA k) []
   encodeType (TypeNumeric p) = armNode typeNumericA [encodeNumericPrecision p]
   encodeType (TypeText ps b) = armNode typeTextA [encodeByteBound b, encodeIn (setOf (knot KPattern)) ps]
-  encodeType (TypeRange x e) = armNode typeRangeA [encodeType e, encodeIn (word rangeExtentWords) x]
+  encodeType (TypeRange e) = armNode typeRangeA [encodeType e]
   encodeType (TypeVector d) = armNode typeVectorA [encodeIn intS d]
   encodeType (TypeBytea b c) = armNode typeByteaA [encodeByteBound b, encodeByteContent c]
   encodeType (TypeSearch c) = armNode typeSearchA [encodeIn (word searchWords) c]

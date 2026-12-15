@@ -22,69 +22,56 @@ import public Grizzle.Roster
 -- Ranges
 ------------------------------------------------------------------------------
 
-||| A range type: its extent (any range, or a bounded one: never empty, both bounds finite) and its endpoint, a base
-||| PostgreSQL ranges natively or a refinement the roster records as ranging over one (its base carried, so the range's SQL
-||| type is decided by the type alone: one built-in range per base, for the DDL and every statement alike), with the
-||| roster's proof (erased).
+||| A range type: its endpoint, a base PostgreSQL ranges natively or a refinement the roster records as ranging over one
+||| (its base carried, so the range's SQL type is decided by the type alone: one built-in range per base, for the DDL
+||| and every statement alike), with the roster's proof (erased). Every range is bounded and non-empty by its type's CHECK.
 public export
 data RangeTy : (0 r : Roster) -> Type where
-  RangeBuiltin : RangeExtent -> RangeBase -> RangeTy r
-  RangeRefined : RangeExtent -> (d : Slot r KRefinement) -> (b : RangeBase) -> (0 over : refinementRangeOf r d = RangesOver b) -> RangeTy r
-
-||| A range type's extent.
-public export
-rangeExtent : RangeTy r -> RangeExtent
-rangeExtent (RangeBuiltin x _) = x
-rangeExtent (RangeRefined x _ _ _) = x
-
-||| The bounded range type of a range type's endpoint: what a range of two endpoints proved in order is (rangeOf).
-public export
-boundedOf : RangeTy r -> RangeTy r
-boundedOf (RangeBuiltin _ b) = RangeBuiltin BoundedExtent b
-boundedOf (RangeRefined _ d b p) = RangeRefined BoundedExtent d b p
+  RangeBuiltin : RangeBase -> RangeTy r
+  RangeRefined : (d : Slot r KRefinement) -> (b : RangeBase) -> (0 over : refinementRangeOf r d = RangesOver b) -> RangeTy r
 
 ||| The base under a range's endpoint: total, no roster at run time.
 public export
 rangeBase : RangeTy r -> RangeBase
-rangeBase (RangeBuiltin _ b) = b
-rangeBase (RangeRefined _ _ b _) = b
+rangeBase (RangeBuiltin b) = b
+rangeBase (RangeRefined _ b _) = b
 
 -- A refined range where the roster records its base, decided.
-refinedWith : (r : Roster) -> RangeExtent -> (d : Slot r KRefinement) -> (b : RangeBase) -> Dec (refinementRangeOf r d = RangesOver b) -> Lookup (RangeTy r)
-refinedWith _ x d b (Yes p) = Found (RangeRefined x d b p)
-refinedWith _ _ _ _ (No _) = Missing
+refinedWith : (r : Roster) -> (d : Slot r KRefinement) -> (b : RangeBase) -> Dec (refinementRangeOf r d = RangesOver b) -> Lookup (RangeTy r)
+refinedWith _ d b (Yes p) = Found (RangeRefined d b p)
+refinedWith _ _ _ (No _) = Missing
 
 ||| A range over a refinement, where the roster records it as ranging over the base.
 export
-rangeRefined : (r : Roster) -> RangeExtent -> (d : Slot r KRefinement) -> (b : RangeBase) -> Lookup (RangeTy r)
-rangeRefined r x d b = refinedWith r x d b (decEq (refinementRangeOf r d) (RangesOver b))
+rangeRefined : (r : Roster) -> (d : Slot r KRefinement) -> (b : RangeBase) -> Lookup (RangeTy r)
+rangeRefined r d b = refinedWith r d b (decEq (refinementRangeOf r d) (RangesOver b))
 
 rangeCode : RangeTy r -> Code
-rangeCode (RangeBuiltin x b) = CNode 0 [toCode x, toCode b]
-rangeCode (RangeRefined x d b _) = CNode 1 [toCode x, slotCode d, toCode b]
+rangeCode (RangeBuiltin b) = CNode 0 [toCode b]
+rangeCode (RangeRefined d b _) = CNode 1 [slotCode d, toCode b]
 
 0 rangeOfCode : (r : Roster) -> Code -> Lookup (RangeTy r)
-rangeOfCode r (CNode 0 [x, b]) = case (fromCode x, fromCode b) of
-  (Found x', Found b') => Found (RangeBuiltin x' b')
-  _ => Missing
-rangeOfCode r (CNode 1 [x, d, b]) = case (fromCode x, slotOfCode r KRefinement d, fromCode b) of
-  (Found x', Found d', Found b') => rangeRefined r x' d' b'
+rangeOfCode r (CNode 0 [b]) = case fromCode b of
+  Found b' => Found (RangeBuiltin b')
+  Missing => Missing
+rangeOfCode r (CNode 1 [d, b]) = case (slotOfCode r KRefinement d, fromCode b) of
+  (Found d', Found b') => rangeRefined r d' b'
   _ => Missing
 rangeOfCode _ _ = Missing
 
 -- A decided refined range is the one its proof makes (any two proofs of an equation agree).
-0 refinedWithHolds : (r : Roster) -> (x : RangeExtent) -> (d : Slot r KRefinement) -> (b : RangeBase) -> (dec : Dec (refinementRangeOf r d = RangesOver b))
-                  -> (p : refinementRangeOf r d = RangesOver b) -> refinedWith r x d b dec = Found (RangeRefined x d b p)
-refinedWithHolds r x d b (Yes q) p = rewrite uip q p in Refl
+0 refinedWithHolds : (r : Roster) -> (d : Slot r KRefinement) -> (b : RangeBase) -> (dec : Dec (refinementRangeOf r d = RangesOver b))
+                  -> (p : refinementRangeOf r d = RangesOver b) -> refinedWith r d b dec = Found (RangeRefined d b p)
+refinedWithHolds r d b (Yes q) p = rewrite uip q p in Refl
   where
     uip : (y, z : a = c) -> y = z
     uip Refl Refl = Refl
-refinedWithHolds r x d b (No c) p = absurd (c p)
+refinedWithHolds r d b (No c) p = absurd (c p)
 
 0 rangeLeftInverse : (r : Roster) -> (t : RangeTy r) -> rangeOfCode r (rangeCode t) = Found t
-rangeLeftInverse r (RangeBuiltin x b) = rewrite codeLeftInverse x in rewrite codeLeftInverse b in Refl
-rangeLeftInverse r (RangeRefined x d b p) =
-  rewrite codeLeftInverse x in rewrite slotCodeLeftInverse r KRefinement d in rewrite codeLeftInverse b in refinedWithHolds r x d b _ p
+rangeLeftInverse r (RangeBuiltin b) = rewrite codeLeftInverse b in Refl
+rangeLeftInverse r (RangeRefined d b p) =
+  rewrite slotCodeLeftInverse r KRefinement d in rewrite codeLeftInverse b in refinedWithHolds r d b _ p
 
 export
 Coded (RangeTy r) where
@@ -269,8 +256,8 @@ rangeBaseTy RangeTimestamp = TyTimestamp
 ||| A range's endpoint type: its base's, or the refinement's (upper of a range of Moments is a Moment).
 public export
 rangeElemTy : RangeTy r -> ScalarTy r
-rangeElemTy (RangeBuiltin _ b) = rangeBaseTy b
-rangeElemTy (RangeRefined _ d _ _) = TyRefinement d
+rangeElemTy (RangeBuiltin b) = rangeBaseTy b
+rangeElemTy (RangeRefined d _ _) = TyRefinement d
 
 ||| The type PostgreSQL ranges natively, from an endpoint type that is one; none for any other.
 public export

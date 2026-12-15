@@ -337,8 +337,6 @@ data Widens : (ScalarTy r) -> (ScalarTy r) -> Type where
   IntegerFloat8 : (0 isInt : IntegerTy a) -> Widens a TyFloat8
   Float4Float8 : Widens TyFloat4 TyFloat8
   NumericFits : (0 fits : numericFits p q = True) -> Widens (TyNumeric p) (TyNumeric q)
-  ||| A bounded range to the range of every value of its endpoint: a bounded range is one (one built-in range type).
-  RangeLoosened : Widens (TyRange a) (TyRange b)
 
 ||| Whether `a` widens to `t`, with the widening.
 export
@@ -353,8 +351,6 @@ widens (TyNumeric p) (TyNumeric q) = fitting (numericFits p q) Refl
     fitting : (b : Bool) -> (0 _ : numericFits p q = b) -> Lookup (Widens (TyNumeric p) (TyNumeric q))
     fitting True fits = Found (NumericFits fits)
     fitting False _ = Missing
-widens (TyRange a) (TyRange b) =
-  if rangeExtent a == BoundedExtent && rangeExtent b == AnyExtent && boundedOf b == a then Found RangeLoosened else Missing
 widens a (TyNumeric NumericAny) = mapLookup (\i => IntegerNumeric i) (integerTy a)
 widens a TyFloat8 = mapLookup (\i => IntegerFloat8 i) (integerTy a)
 widens _ _ = Missing
@@ -642,7 +638,7 @@ rangeSig Upper e = MkScalarSig [TyRange e] (rangeElemTy e)
 rangeSig Width e = MkScalarSig [TyRange e] (widthTy e)
 rangeSig PointIn e = MkScalarSig [rangeElemTy e, TyRange e] TyBool
 rangeSig Allen e = MkScalarSig [TyRange e, TyInt4, TyRange e] TyBool
-rangeSig Make e = MkScalarSig [rangeElemTy e, rangeElemTy e] (TyRange (boundedOf e))
+rangeSig Make e = MkScalarSig [rangeElemTy e, rangeElemTy e] (TyRange e)
 
 ||| Each function's parameter types and result type.
 public export
@@ -917,9 +913,9 @@ coarseEq (TyNumeric _) = True
 coarseEq TyFloat4 = True
 coarseEq TyFloat8 = True
 coarseEq (TyVector _ _) = True
-coarseEq (TyRange (RangeBuiltin _ RangeNumeric)) = True
-coarseEq (TyRange (RangeBuiltin _ _)) = False
-coarseEq (TyRange (RangeRefined _ _ _ _)) = True
+coarseEq (TyRange (RangeBuiltin RangeNumeric)) = True
+coarseEq (TyRange (RangeBuiltin _)) = False
+coarseEq (TyRange (RangeRefined _ _ _)) = True
 coarseEq (TyRefinement _) = True
 coarseEq (TySum _) = True
 coarseEq _ = False
