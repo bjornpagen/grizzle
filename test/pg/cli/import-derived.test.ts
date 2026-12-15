@@ -21,7 +21,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Predicate, String as Str } from "effect"
 import * as Pg from "pg"
 import { asSuperuser, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 
@@ -239,21 +239,23 @@ export const aDerivedRelationOverAnImportReadsTheBarrierView = property.exhaust(
 
 /** A list's first element, or undefined for anything else: EXPLAIN's JSON row is a list of one list of one object. */
 const firstOf = (x: unknown): unknown => {
-	if (!Array.isArray(x)) {
+	if (!Arr.isArray(x)) {
 		return undefined
 	}
 	const xs: ReadonlyArray<unknown> = x
 	return xs[0]
 }
 
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
+	Predicate.isObject(v) && !Arr.isArray(v)
+
 /** Every node of an EXPLAIN (FORMAT JSON) plan, its root first, each as the JSON object PostgreSQL wrote. */
 const nodesOf = (n: unknown): ReadonlyArray<Readonly<Record<string, unknown>>> => {
-	if (typeof n !== "object" || n === null) {
+	if (!isRecord(n)) {
 		return []
 	}
-	const node: Readonly<Record<string, unknown>> = Object.fromEntries(Object.entries(n))
-	const plans = node.Plans
-	return [node, ...(Array.isArray(plans) ? Arr.flatMap(plans, nodesOf) : [])]
+	const plans = n["Plans"]
+	return [n, ...(Arr.isArray(plans) ? Arr.flatMap(plans, nodesOf) : [])]
 }
 
 /** The scans that reach a relation's rows through an index search, never by reading the relation whole. */
@@ -330,14 +332,18 @@ export const aJoinBoundImportKeyIsProbedPerRow = property.exhaust(
 									return client.connect().then(() => client)
 								}),
 								(client) =>
-									Effect.promise(async () => {
-										await client.query(`SET ROLE "r__Aqd__analyst"`)
-										const r = await client.query({ text: statement, values: [3], rowMode: "array" })
-										const e = await client.query({
-											text: `EXPLAIN (ANALYZE, FORMAT JSON) ${statement}`,
-											values: [3],
-											rowMode: "array"
-										})
+									Effect.gen(function* () {
+										yield* Effect.promise(() => client.query(`SET ROLE "r__Aqd__analyst"`))
+										const r = yield* Effect.promise(() =>
+											client.query({ text: statement, values: [3], rowMode: "array" })
+										)
+										const e = yield* Effect.promise(() =>
+											client.query({
+												text: `EXPLAIN (ANALYZE, FORMAT JSON) ${statement}`,
+												values: [3],
+												rowMode: "array"
+											})
+										)
 										const explained: unknown = e.rows[0]
 										return [
 											Arr.map(r.rows, (row: ReadonlyArray<unknown>) => Arr.join(Arr.map(row, String), "|")),
@@ -351,7 +357,7 @@ export const aJoinBoundImportKeyIsProbedPerRow = property.exhaust(
 								["3|31", "3|32", "4|41", "4|42"],
 								`the analyst reads the objectives of learner 3's answered items: ${statement}`
 							)
-							const root = nodesOf(firstOf(firstOf(plan)))[0]?.Plan
+							const root = nodesOf(firstOf(firstOf(plan)))[0]?.["Plan"]
 							const onPublisher = Arr.filter(nodesOf(root), (n) => n["Relation Name"] === "ItemObjective")
 							assert.deepEqual(
 								Arr.map(onPublisher, (n) => [

@@ -628,7 +628,7 @@ export const Load = den.task("Load", {
 	}),
 	reads: () => [],
 	due: () => den.dueWhenSpawned,
-	commit: den.commitsThrough(commitRelease, () => []),
+	commit: den.commitsThrough(commitRelease, () => [], {}),
 	...settled
 })
 

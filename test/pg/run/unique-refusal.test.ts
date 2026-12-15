@@ -3,7 +3,7 @@
  * (compiler/lower/test/golden/hierarchy: Outline, Blueprint's outline tree, whose slots' partial unique index
  * Outline__Outline_tree__key holds no two siblings at one position). The insert skips every conflict and checks each
  * unique index beside the key after it, so a second child at a stored child's position is Refused for
- * "unique constraint Standards.Outline_tree", its violating row the second child's key, never an unclassified fault;
+ * "constraint Standards.Outline_tree", its violating row the second child's key, never an unclassified fault;
  * the call writes nothing.
  *
  * @unit the runtime's refusal of a write (packages/run/src/run.ts) against the generated module's refusals, which
@@ -86,7 +86,8 @@ const installed = Template.database({
 const within = Deadline.within(Duration.seconds(20))
 
 const framework = "00000000-0000-4000-8000-000000000001"
-const standard = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`
+const standard = (n: number): string =>
+	`00000000-0000-4000-8000-${Str.padStart(12, "0")(String(n))}`
 
 /** An outline row of `framework`: its start, its parent's start, its position, its interval's end and its standard. */
 const row = (start: bigint, parent: bigint, at: bigint, end: bigint, std: number) => ({
@@ -136,14 +137,17 @@ export const aSiblingAtAStoredSiblingsPositionIsRefusedByItsUniqueIndex = proper
 							if (e._tag === "Refused") {
 								assert.equal(
 									e.constraint,
-									"unique constraint Standards.Outline_tree",
+									"constraint Standards.Outline_tree",
 									"by the slots' unique index"
 								)
-								assert.deepEqual(
-									e.violating.tag === "Confirmed" ? e.violating.rows.map((r) => r.key) : [],
-									[{ framework, release: "v1.17.0", start: 2n }],
-									"its violating row the second child's key"
-								)
+								assert.equal(e.violating.tag, "Confirmed", "its violating rows are confirmed")
+								if (e.violating.tag === "Confirmed") {
+									assert.deepEqual(
+										Arr.map(e.violating.rows, (r) => r.key),
+										[{ framework, release: "v1.17.0", start: 2n }],
+										"its violating row the second child's key"
+									)
+								}
 							}
 						})
 						yield* Effect.provide(scenario, services)

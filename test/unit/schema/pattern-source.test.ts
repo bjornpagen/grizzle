@@ -13,14 +13,14 @@ import { type PatternReason, readSource } from "@bjornpagen/grizzle-schema/patte
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 
 type Expected = Readonly<{
 	source: string
 	refused: readonly [number, number, PatternReason] | "source"
 }>
 
-const cases: ReadonlyArray<Expected> = [
+const cases: readonly [Expected, ...Array<Expected>] = [
 	{ source: "^[a-z]{2,3}$", refused: "source" },
 	{ source: "^(?:[A-Za-z0-9+/]{4})*$", refused: "source" },
 	{ source: "a|b|", refused: "source" },
@@ -78,14 +78,16 @@ export const patternSourcesReadAsTheEngineReadsThem = property.exhaust(
 		check: () => (c: Expected) =>
 			Effect.sync(() => {
 				const read = readSource(c.source)
-				assert.deepEqual(
+				const actual: Expected["refused"] =
 					read.kind === "source"
 						? "source"
-						: [read.fault.offset, read.fault.span, read.fault.reason],
+						: [read.fault.offset, read.fault.span, read.fault.reason]
+				assert.deepEqual(
+					actual,
 					c.refused,
 					`${JSON.stringify(c.source)}: ${JSON.stringify(c.refused)}`
 				)
-				const refusals = g.regexOf(c.source).refusals.map((r) => r.code)
+				const refusals = Arr.map(g.regexOf(c.source).refusals, (r) => r.code)
 				assert.deepEqual(
 					refusals,
 					c.refused === "source" ? [] : ["GZ0208"],

@@ -455,6 +455,7 @@ export const loadItems = Object.freeze({
 	name: "loadItems",
 	logins: ["l_qti_web"],
 	roles: Object.freeze(["author"]),
+	patterns: Object.freeze([]),
 	stagingTables: Object.freeze([
 		Object.freeze({
 			copy: 'COPY "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq ("__o", "__document", "__settled", "id", "title", "standard") FROM STDIN (FORMAT binary)',
@@ -494,9 +495,11 @@ export const loadItems = Object.freeze({
 					{ name: "l_constraint", type: "text" },
 					{ name: "l_detail", type: "text" }
 				]
-			})
+			}),
+			encode: kit.noParams
 		})
 	}),
+	expected: Object.freeze([]),
 	footprint: Object.freeze({ fixed: 3, perRow: Object.freeze([]) }),
 	refusals: Object.freeze([
 		Object.freeze({

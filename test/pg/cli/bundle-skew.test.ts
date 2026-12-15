@@ -27,7 +27,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Console, Effect, FileSystem, Predicate, Result, String as Str } from "effect"
+import { Array as Arr, Console, Effect, FileSystem, Option, pipe, Predicate, Result, String as Str } from "effect"
 import * as Pg from "pg"
 import { asSuperuser, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 
@@ -151,16 +151,17 @@ const definitionIn = (text: string): string => {
 
 /** The statement a generated client module (`*.g.js`) sends that reads Ask's imports schema, as its text. */
 const clientStatement = (js: string): string => {
-	const at = js.indexOf("__grizzle__Ask__imports")
-	const start = js.lastIndexOf('"SELECT', at)
+	const before = Option.map(Str.indexOf("__grizzle__Ask__imports")(js), (at) => Str.slice(0, at)(js))
+	const start = Option.flatMap(before, (head) => Str.lastIndexOf('"SELECT')(head))
+	if (Option.isNone(start)) {
+		return assert.fail("no generated statement reads Ask's imports")
+	}
 	const chars: Array<string> = []
-	for (let i = start + 1; i < js.length && js[i] !== '"'; i += 1) {
+	for (let i = start.value + 1; i < js.length && js[i] !== '"'; i += 1) {
 		const c = js[i] === "\\" ? js[(i += 1)] : js[i]
 		chars.push(c ?? "")
 	}
-	return at < 0 || start < 0
-		? assert.fail("no generated statement reads Ask's imports")
-		: Arr.join(chars, "")
+	return Arr.join(chars, "")
 }
 
 /** The superuser's own session on the database, closed with the scope. */
@@ -305,6 +306,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				"(1) the old pinned reader keeps reading its view"
 			)
 			const [newBarrier] = Arr.filter(obxBarrier(after), (v) => v !== oldBarrier)
+			assert.ok(newBarrier !== undefined, `Osk holds its new barrier view: ${Arr.join(after, ", ")}`)
 			assert.deepEqual(
 				yield* readAs(client, "r__Osk__reader", quoted(newBarrier)),
 				["1", "2"],
@@ -317,20 +319,19 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 
 			const movedText = (withItem: boolean) =>
-				Str.replace(
-					"export const Item = g.relation",
-					`${withItem ? 'export const Item = g.relation("Item", { id: g.int4, title: g.int4 }, (i) => [i.id])\n' : ""}export const Item2 = g.relation`
-				)(
+				pipe(
+					qbx("id: g.int4, title: g.int4", "i.id"),
+					Str.replace('g.relation("Item",', 'g.relation("Item2",'),
 					Str.replace(
-						'g.relation("Item",',
-						'g.relation("Item2",'
-					)(qbx("id: g.int4, title: g.int4", "i.id"))
-				)
-					.replace('g.publish("items", Item,', 'g.publish("items", Item2,')
-					.replace(
+						"export const Item = g.relation",
+						`${withItem ? 'export const Item = g.relation("Item", { id: g.int4, title: g.int4 }, (i) => [i.id])\n' : ""}export const Item2 = g.relation`
+					),
+					Str.replace('g.publish("items", Item,', 'g.publish("items", Item2,'),
+					Str.replace(
 						'g.schema("Qsk", [Item], [items])',
 						`g.schema("Qsk", [${withItem ? "Item, " : ""}Item2], [items])`
 					)
+				)
 			yield* write(movedText(true), obx(d1))
 			const restated = yield* generate
 			const d3 =

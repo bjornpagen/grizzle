@@ -57,51 +57,33 @@ record RankShape where
   order : List1 RankColumn
   caps : RankCaps
 
-||| Which of a scope's rows stand below a bound of its order's leading column: those less than it (a range from the
-||| bound, inclusive, starts after them), or those not more than it (a range past the bound starts after them).
+||| A rank index's functions: keeping it as a row is added and removed (Insert, Delete: one node a level, top down,
+||| each locked, then the splits a passed cap asks), the row at a position in an order's direction (Select), how many rows stand below a bound of its
+||| leading column (Count: a range's first position), and a
+||| write's whole upkeep (Apply, calling Insert and Delete by name: its removed and added rows, each the scope's then the order's
+||| columns as arrays, merged in key order so every writer locks nodes in one order).
+||| Which of a scope's rows a Count counts, by its order's leading column against a bound: those below it (a range from
+||| the bound, inclusive, starts after them), or those at or below it (a range past the bound starts after them).
 public export
 data RankBound = Below | AtOrBelow
 
-||| Where a walk counts its position from: the scope's first row (ascending) or last (descending), or a bound of the
-||| order's leading column, the first row not below it (ascending) or the last row below it (descending).
-public export
-data RankStart = FromStart | FromKey RankBound
-
-||| A rank index's functions: keeping it as a row is added and removed (Insert, Delete: one node a level, top down,
-||| each locked, then the splits a passed cap asks), the row at a position from a start in an order's direction (Walk:
-||| one walk down the start's path, then down to the position from the lowest node the two share), and a write's whole
-||| upkeep (Apply, calling Insert and Delete by name: its removed and added rows, each the scope's then the order's
-||| columns as arrays, merged in key order so every writer locks nodes in one order).
 public export
 data RankFn : Type where
   RankInsert : RankFn
   RankDelete : RankFn
-  RankWalk : SortDir -> RankStart -> RankFn
+  RankSelect : SortDir -> RankFn
+  RankCount : RankBound -> RankFn
   RankApply : (insert : QualIdent) -> (delete : QualIdent) -> RankFn
 
 export
 rankFnTag : RankFn -> Nat
 rankFnTag RankInsert = 0
 rankFnTag RankDelete = 1
-rankFnTag (RankApply _ _) = 2
-rankFnTag (RankWalk d s) = 3 + dirTag d * 3 + startTag s
-  where
-    dirTag : SortDir -> Nat
-    dirTag SortAsc = 0
-    dirTag SortDesc = 1
-    startTag : RankStart -> Nat
-    startTag FromStart = 0
-    startTag (FromKey Below) = 1
-    startTag (FromKey AtOrBelow) = 2
-
-export
-Eq RankFn where
-  a == b = rankFnTag a == rankFnTag b
-
-||| Every walk of a rank index: the read functions a positioned page calls, one per direction and start.
-export
-rankWalks : List RankFn
-rankWalks = [ RankWalk d s | d <- [SortAsc, SortDesc], s <- [FromStart, FromKey Below, FromKey AtOrBelow] ]
+rankFnTag (RankSelect SortAsc) = 2
+rankFnTag (RankSelect SortDesc) = 3
+rankFnTag (RankApply _ _) = 4
+rankFnTag (RankCount Below) = 5
+rankFnTag (RankCount AtOrBelow) = 6
 
 export
 Eq RankFn where

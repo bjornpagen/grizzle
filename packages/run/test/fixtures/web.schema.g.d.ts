@@ -61,7 +61,9 @@ export declare const itemsPage: R.Page<
 	"author"
 >
 export declare const loadItems: R.Load<
+	Readonly<Record<string, never>>,
 	{ readonly items: ReadonlyArray<Item> },
+	never,
 	{ readonly "Item.key": { readonly id: string } },
 	"l_qti_web",
 	"author"

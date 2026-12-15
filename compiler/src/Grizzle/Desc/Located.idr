@@ -1188,7 +1188,7 @@ valuesName ValuesTuples = wire "tuples"
 
 -- FValues' members are the heading, the kind and the tuples, in this (canonical) order: a spec change to them breaks
 -- this, and with it `valuesBefore`.
-0 valuesNames : fieldNames FValues = [Named (valuesName ValuesHeading), KindKey, Named (valuesName ValuesTuples)]
+0 valuesNames : fieldNames FValues = [(valuesName ValuesHeading).text, "kind", (valuesName ValuesTuples).text]
 valuesNames = Refl
 
 -- The objects of the body's members before member `m` (valuesNames' order): none before the heading; the heading's
