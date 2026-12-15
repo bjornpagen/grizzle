@@ -293,8 +293,42 @@ derivedChecks = do
                    [inclDerived derivedLimitName targetLimitName (MkNonEmpty stageAttr [microsAttr])]) of
              Done _ => True
              _ => False)
-  pure (all id (the (List Bool) [d1, d2, k1, k2, k3, k4, k5, k6, k7, k8, g1, g2, s1, s2, s3, s4, s5, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, t1, t2, t3, t4, t5, t6, t7, dk1, dk2, dk3, dk4, dk5, dk6, inf1, inf2, inf3, inf4, inf5]))
+  ru1 <- check "a long-named selected inclusion (WHERE clause) emits no ReferencedUnique and is admitted without GZ0112"
+          (case (checkSchema pg) (inputOf $ inferredSchema [] [longParentRel, longChildRel]
+                   [MkConstraint longInclName Hidden (RuleInclusion
+                      (MkSide longChildName (MkNonEmpty (TermAttribute x) [TermAttribute y]) [ExprCompare CompareEq (ExprField y) (ExprLiteral (ValueBoolean True))])
+                      (MkSide longParentName (MkNonEmpty (TermAttribute x) [TermAttribute y]) []))]) of
+             Done _ => True
+             _ => False)
+  ru2 <- check "a long-named inclusion onto a derived relation emits no ReferencedUnique and is admitted without GZ0112"
+          (case (checkSchema pg) (inputOf $ inferredSchema [] [longParentRel, longChildRel, longDerivedTarget]
+                   [MkConstraint longInclName Hidden (RuleInclusion
+                      (MkSide longChildName (MkNonEmpty (TermAttribute x) [TermAttribute y]) [])
+                      (MkSide longDerivedName (MkNonEmpty (TermAttribute x) [TermAttribute y]) []))]) of
+             Done _ => True
+             _ => False)
+  ru3 <- check "a long-named native inclusion minting an actual ReferencedUnique past 63 bytes is refused GZ0112"
+          (case (checkSchema pg) (inputOf $ inferredSchema [] [longParentRel, longChildRel]
+                   [MkConstraint longInclName Hidden (RuleInclusion
+                      (MkSide longChildName (MkNonEmpty (TermAttribute x) [TermAttribute y]) [])
+                      (MkSide longParentName (MkNonEmpty (TermAttribute x) [TermAttribute y]) []))]) of
+             Refused qs => any (\q => case q.kind of { DerivedNameTooLong _ _ => True; _ => False }) (neToList qs)
+             _ => False)
+  pure (all id (the (List Bool) [d1, d2, k1, k2, k3, k4, k5, k6, k7, k8, g1, g2, s1, s2, s3, s4, s5, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, t1, t2, t3, t4, t5, t6, t7, dk1, dk2, dk3, dk4, dk5, dk6, inf1, inf2, inf3, inf4, inf5, ru1, ru2, ru3]))
   where
+    longParentName, longChildName, longDerivedName, longInclName : Name
+    longParentName = MkName "LongTargetParentTableName" Refl
+    longChildName = MkName "LongChildTableName" Refl
+    longDerivedName = MkName "LongDerivedTargetViewName" Refl
+    longInclName = MkName "LongInclusionConstraintNameExceedingSixtyThree" Refl
+
+    longParentRel, longChildRel, longDerivedTarget : RelationDesc
+    longParentRel = MkRelation longParentName (DefinitionBase (MkNonEmpty x []) (WriteInsertOnly ClockOwnRows)
+                      (MkNonEmpty (MkBaseAttribute x boolT WritingCaller) [MkBaseAttribute y boolT WritingCaller]))
+    longChildRel = MkRelation longChildName (DefinitionBase (MkNonEmpty x []) (WriteInsertOnly ClockOwnRows)
+                     (MkNonEmpty (MkBaseAttribute x boolT WritingCaller) [MkBaseAttribute y boolT WritingCaller]))
+    longDerivedTarget = MkRelation longDerivedName (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty x [y]))
+                          heading (RelRules (MkNonEmpty (ruleOver longParentName) [])) [])
     stageKeyName, otherKeyName, microsName, rawIntName, targetStageName, targetOtherName, derivedStageName, derivedStage2Name : Name
     stageKeyName = MkName "StageKey" Refl
     otherKeyName = MkName "OtherKey" Refl

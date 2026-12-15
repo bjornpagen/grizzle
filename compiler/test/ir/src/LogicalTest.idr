@@ -574,11 +574,158 @@ sumReprCases =
       Yes p => typeCheck (mk (ValueDecimal (MkDecimalText s p)))
       No _ => "invalid-dec-lit"
 
+typingSafetyCases : List (String, Bool)
+typingSafetyCases =
+  -- Bonus 8x GZ0249: constant pattern literals (g.pattern(...).of(...))
+  [ ("g.matches admits constant pattern literal (fastMathSubject shape, GZ0249)",
+      typeCheck (ExprCompute Desc.Ast.FnMatches
+        [ ExprParam (nameOf "txt")
+        , ExprLiteral (ValueTyped (TypePattern []) "^[^a-z0-9]*f[^a-z0-9]*a[^a-z0-9]*s[^a-z0-9]*t[^a-z0-9]*m[^a-z0-9]*a[^a-z0-9]*t[^a-z0-9]*h(.|\\n)*$") ]) == "ok")
+  , ("g.matches admits case-insensitive constant pattern literal",
+      typeCheck (ExprCompute Desc.Ast.FnMatches [ExprParam (nameOf "txt"), ExprLiteral (ValueTyped (TypePattern [MatchCaseless]) "abc")]) == "ok")
+  , ("pattern literal restating flags (?i) is refused GZ0102",
+      typeCheck (ExprLiteral (ValueTyped (TypePattern []) "(?i)abc")) == "refused:GZ0102@")
+  , ("pattern literal with ARE director *** is refused GZ0102",
+      typeCheck (ExprLiteral (ValueTyped (TypePattern []) "***:abc")) == "refused:GZ0102@")
+  , ("pattern literal containing NUL is refused GZ0207 (never ICE)",
+      typeCheck (ExprLiteral (ValueTyped (TypePattern []) "a\0b")) == "refused:GZ0207@")
+  -- S5/0002: FnRangeOf uses termFor instead of argsAt (never GZ0920 ICE)
+  , ("FnRangeOf refuses mismatched typed endpoints with GZ0205 (never GZ0920)",
+      typeCheck (ExprCompute Desc.Ast.FnRangeOf [ExprParam (nameOf "i4"), ExprParam (nameOf "i8")]) == "refused:GZ0205@args.1")
+  , ("FnRangeOf admits successor int8 bounds (i8, i8 + 1)",
+      checkIntLit "1" (\one => ExprCompute Desc.Ast.FnRangeOf [ExprParam (nameOf "i8"), ExprCompute Desc.Ast.FnAdd [ExprParam (nameOf "i8"), ExprLiteral one]]) == "ok")
+  -- S2 F20c: ExprIn eqIdentity gate
+  , ("ExprIn on float8 is refused GZ0090 EqualityOfType",
+      typeCheck (ExprIn (ExprParam (nameOf "f8")) (MkNonEmpty (ValueTyped (TypeScalar ScalarFloat8) "0") [])) == "refused:GZ0090@")
+  , ("ExprIn on range is refused GZ0090 EqualityOfType",
+      typeCheck (ExprIn (ExprParam (nameOf "rng")) (MkNonEmpty (ValueTyped (TypeRange (TypeScalar ScalarInt4)) "[1,2)") [])) == "refused:GZ0090@")
+  , ("ExprIn on vector is refused GZ0090 EqualityOfType",
+      typeCheck (ExprIn (ExprParam (nameOf "vec")) (MkNonEmpty (ValueTyped (TypeVector (MkSafeInt 2 Refl)) "[1,2]") [])) == "refused:GZ0090@")
+  , ("ExprIn on int4 with valid integer is admitted",
+      checkIntLit "7" (\v => ExprIn (ExprParam (nameOf "i4")) (MkNonEmpty v [])) == "ok")
+  , ("ExprIn on enum with declared handle is admitted",
+      typeCheck (ExprIn (ExprParam (nameOf "tag")) (MkNonEmpty (ValueTyped (TypeEnum (nameOf "Tag") SubsetEvery) "a") [])) == "ok")
+  , ("ExprIn on enum with undeclared handle is refused GZ0102 at values.0 (never ICE)",
+      typeCheck (ExprIn (ExprParam (nameOf "tag")) (MkNonEmpty (ValueTyped (TypeEnum (nameOf "Tag") SubsetEvery) "Bogus") [])) == "refused:GZ0102@values.0")
+  -- S2 F7: ValueTyped & litFits validation
+  , ("ValueTyped natural -1 is refused GZ0102",
+      typeCheck (ExprLiteral (ValueTyped (TypeScalar ScalarNatural) "-1")) == "refused:GZ0102@")
+  , ("ValueTyped natural 0 is admitted",
+      typeCheck (ExprLiteral (ValueTyped (TypeScalar ScalarNatural) "0")) == "ok")
+  , ("ValueTyped int2 40000 is refused GZ0102",
+      typeCheck (ExprLiteral (ValueTyped (TypeScalar ScalarInt2) "40000")) == "refused:GZ0102@")
+  , ("ValueTyped int4 -2147483648 is admitted",
+      typeCheck (ExprLiteral (ValueTyped (TypeScalar ScalarInt4) "-2147483648")) == "ok")
+  , ("ValueTyped range empty is refused GZ0102",
+      typeCheck (ExprLiteral (ValueTyped (TypeRange (TypeScalar ScalarInt4)) "empty")) == "refused:GZ0102@")
+  , ("ValueTyped range (,5) is refused GZ0102",
+      typeCheck (ExprLiteral (ValueTyped (TypeRange (TypeScalar ScalarInt4)) "(,5)")) == "refused:GZ0102@")
+  , ("ValueTyped range [5,1] is refused GZ0102",
+      typeCheck (ExprLiteral (ValueTyped (TypeRange (TypeScalar ScalarInt4)) "[5,1]")) == "refused:GZ0102@")
+  , ("ValueTyped discrete empty range (1,2) is refused GZ0102",
+      typeCheck (ExprLiteral (ValueTyped (TypeRange (TypeScalar ScalarInt4)) "(1,2)")) == "refused:GZ0102@")
+  , ("ValueTyped range [1,2) is admitted",
+      typeCheck (ExprLiteral (ValueTyped (TypeRange (TypeScalar ScalarInt4)) "[1,2)")) == "ok")
+  , ("ValueTyped range [1,1] is admitted",
+      typeCheck (ExprLiteral (ValueTyped (TypeRange (TypeScalar ScalarInt4)) "[1,1]")) == "ok")
+  , ("ValueTyped date range with infinity is refused GZ0102",
+      typeCheck (ExprLiteral (ValueTyped (TypeRange (TypeScalar ScalarDate)) "[2026-01-01,infinity)")) == "refused:GZ0102@")
+  , ("ValueTyped leap-day date range is admitted",
+      typeCheck (ExprLiteral (ValueTyped (TypeRange (TypeScalar ScalarDate)) "[2024-02-29,2024-03-01)")) == "ok")
+  , ("ValueTyped undeclared enum handle is refused GZ0102 (never ICE)",
+      typeCheck (ExprLiteral (ValueTyped (TypeEnum (nameOf "Tag") SubsetEvery) "Bogus")) == "refused:GZ0102@")
+  , ("ValueTyped declared enum handle is admitted",
+      typeCheck (ExprLiteral (ValueTyped (TypeEnum (nameOf "Tag") SubsetEvery) "a")) == "ok")
+  , ("ValueTyped non-int at int refinement is refused GZ0206",
+      typeCheck (ExprLiteral (ValueTyped (TypeRefinement (nameOf "Moment")) "not_an_int")) == "refused:GZ0206@")
+  , ("ValueTyped out-of-interval int at Moment refinement is refused GZ0206",
+      typeCheck (ExprLiteral (ValueTyped (TypeRefinement (nameOf "Moment")) "-5")) == "refused:GZ0206@")
+  , ("ValueTyped valid int at Moment refinement is admitted",
+      typeCheck (ExprLiteral (ValueTyped (TypeRefinement (nameOf "Moment")) "42")) == "ok")
+  , ("untyped boolean compared to Moment refinement is refused GZ0205 (no refinement wildcard)",
+      typeCheck (ExprCompare CompareEq (ExprParam (nameOf "mom")) (ExprLiteral (ValueBoolean True))) == "refused:GZ0205@")
+  , ("ValueTyped non-leap Feb 29 date is refused GZ0102",
+      typeCheck (ExprLiteral (ValueTyped (TypeScalar ScalarDate) "2026-02-29")) == "refused:GZ0102@")
+  , ("ValueTyped infinity date is refused GZ0102",
+      typeCheck (ExprLiteral (ValueTyped (TypeScalar ScalarDate) "infinity")) == "refused:GZ0102@")
+  , ("ValueTyped bad uuid is refused GZ0102",
+      typeCheck (ExprLiteral (ValueTyped (TypeScalar ScalarUuid) "not-a-uuid")) == "refused:GZ0102@")
+  , ("ValueTyped short sha256 is refused GZ0102",
+      typeCheck (ExprLiteral (ValueTyped (TypeScalar ScalarSha256) "\\xdead")) == "refused:GZ0102@")
+  , ("ValueTyped cidr with non-zero host bits is refused GZ0102",
+      typeCheck (ExprLiteral (ValueTyped (TypeScalar ScalarCidr) "192.168.1.1/24")) == "refused:GZ0102@")
+  , ("ValueTyped valid cidr 192.168.1.0/24 is admitted",
+      typeCheck (ExprLiteral (ValueTyped (TypeScalar ScalarCidr) "192.168.1.0/24")) == "ok")
+  , ("ValueTyped float8 -Infinity and Infinity (isFinite) are admitted",
+      typeCheck (ExprLiteral (ValueTyped (TypeScalar ScalarFloat8) "-Infinity")) == "ok"
+      && typeCheck (ExprLiteral (ValueTyped (TypeScalar ScalarFloat8) "Infinity")) == "ok")
+  , ("ValueTyped text containing NUL is refused GZ0207 (never ICE)",
+      typeCheck (ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) "a\0b")) == "refused:GZ0207@") ]
+  where
+    segText : JsonSegment -> String
+    segText (AtKey k) = k
+    segText (AtIndex i) = show i
+    pathText : RefusalAt -> String
+    pathText (InDescription ps) = joinBy "." (map segText ps)
+    pathText _ = "other"
+    safetyLayout : SumLayout R
+    safetyLayout = MkSumLayout 1
+      (\_ => Found (MkSumShape tagSlot (MkNonEmpty (MkName "a" Refl, []) [(MkName "b" Refl, [])])))
+      (\_ => Found (MkNonEmpty (MkName "a" Refl) [MkName "b" Refl]))
+    safetyResolver : TypeResolver R
+    safetyResolver = MkTypeResolver scalar entry (\_ => Missing) (\_ => Undeclared) (\_, _ => Missing) spellR safetyLayout (\_ => Missing)
+      where
+        scalar : TypeDesc -> Outcome (ScalarTy R)
+        scalar (TypeScalar ScalarInt2) = Done TyInt2
+        scalar (TypeScalar ScalarInt4) = Done TyInt4
+        scalar (TypeScalar ScalarInt8) = Done TyInt8
+        scalar (TypeScalar ScalarNatural) = Done TyNatural
+        scalar (TypeScalar ScalarFloat8) = Done TyFloat8
+        scalar (TypeScalar ScalarDate) = Done TyDate
+        scalar (TypeScalar ScalarUuid) = Done TyUuid
+        scalar (TypeScalar ScalarSha256) = Done TySha256
+        scalar (TypeScalar ScalarCidr) = Done TyCidr
+        scalar (TypeText _ _) = Done TyText
+        scalar (TypeRange (TypeScalar ScalarInt4)) = Done (TyRange (RangeBuiltin RangeInt4))
+        scalar (TypeRange (TypeScalar ScalarDate)) = Done (TyRange (RangeBuiltin RangeDate))
+        scalar (TypeVector _) = Done (TyVector 2 Refl)
+        scalar (TypeEnum _ _) = Done (TyEnum tagSlot)
+        scalar (TypeRefinement _) = Done (TyRefinement momentSlot)
+        scalar (TypePattern _) = Refused (MkNonEmpty (MkRefusal (InDescription []) PatternOutsideParameter) [])
+        scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellIn spellR TyInt8))))
+        entry : UserName -> Lookup (TypeEntry R)
+        entry u =
+          if u.userNameText == "Moment" then Found (RefinementType momentSlot True TyInt8 Widens (MkRefinementFacts (ValuesWithin 0 9223372036854775807) False))
+          else if u.userNameText == "Tag" then Found (EnumType tagSlot)
+          else Missing
+    safetyParams : TotalMap Name (ScalarTy R)
+    safetyParams = mapFromList
+      [ (nameOf "txt", TyText)
+      , (nameOf "i4", TyInt4)
+      , (nameOf "i8", TyInt8)
+      , (nameOf "f8", TyFloat8)
+      , (nameOf "rng", TyRange (RangeBuiltin RangeInt4))
+      , (nameOf "vec", TyVector 2 Refl)
+      , (nameOf "tag", TyEnum tagSlot)
+      , (nameOf "mom", TyRefinement momentSlot) ]
+    typeCheck : ExprDesc -> String
+    typeCheck x =
+      let env = MkTermEnv (InProgram ReadsNoClaim) safetyResolver "Test" NoAtoms Missing Missing Missing safetyParams emptyMap [] [] [] in
+      case inferRaw env [] x of
+        Done _ => "ok"
+        Refused (MkNonEmpty r _) => "refused:" ++ refusalCode r ++ "@" ++ pathText r.at
+        Internal e => "internal:" ++ renderDoc (iceDoc e)
+    checkIntLit : String -> (ValueDesc -> ExprDesc) -> String
+    checkIntLit s mk = case decEq (isIntegerText s) True of
+      Yes p => typeCheck (mk (ValueInteger (MkIntegerText s p)))
+      No _ => "invalid-int-lit"
+
 computeFailures : List Failure
 computeFailures = concatMap (\(label, ok) => failIf (not ok) "resolveCompute" label) (computeCases ++ domainCases ++ rangeCases)
                    ++ concatMap (\(label, ok) => failIf (not ok) "cases" label) caseCases
                    ++ concatMap (\(label, ok) => failIf (not ok) "constants" label) constantCases
                    ++ concatMap (\(label, ok) => failIf (not ok) "sumRepr" label) sumReprCases
+                   ++ concatMap (\(label, ok) => failIf (not ok) "typingSafety" label) typingSafetyCases
 
 -- Control: a write's gate stands in the empty context: a literal (and a claim, by its spec) is a term of it.
 gateOfLiteral : List (Expr {r = R} [] TyBool)

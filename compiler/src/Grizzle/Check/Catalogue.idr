@@ -2087,16 +2087,6 @@ nameRefusals ax root layers =
     isOverlapSide : SideDesc -> Bool
     isOverlapSide side = any (\t => case t of { TermOverlap _ => True; _ => False }) (neToList side.terms)
 
-    plainTermNames : List TermDesc -> Lookup (List String)
-    plainTermNames [] = Found []
-    plainTermNames (TermAttribute n :: rest) = mapLookup (n.text ::) (plainTermNames rest)
-    plainTermNames _ = Missing
-
-    needsReferencedUnique : Name -> SideDesc -> Bool
-    needsReferencedUnique relName side = case (findFirst (\r => r.name.text == relName.text) allRelations, plainTermNames (neToList side.terms)) of
-      (Found r, Found ts) => map (.text) (neToList (definedKey r)) /= ts
-      _ => False
-
     attributeNames : JsonPath -> Lookup IdentName -> List (Nat, Name) -> List Refusal
     attributeNames at t as = concatMap (\(j, a) =>
       let p = at ++ [AtIndex j] in
@@ -2182,11 +2172,6 @@ nameRefusals ax root layers =
                        (RuleHierarchy member _ _ _, Found ku) => case asUser member.relation.text of
                          Found tu => derivedAt ax p c.name.text [Derived UniqueName (OnUser tu [ku])]
                          Missing => []
-                       (RuleInclusion _ to, Found ku) =>
-                         if not (needsReferencedUnique to.relation to) then []
-                         else case asUser to.relation.text of
-                           Found tu => derivedAt ax p c.name.text [Derived UniqueName (OnUser tu [ku])]
-                           Missing => []
                        _ => []))
               (indexed s.constraints)
          ++ concatMap (\(j, g) =>
@@ -4911,6 +4896,26 @@ record BaseDecided where
   checks : PerVect (\g => RefinementCheck g.baseTy) base.refinements
   sumFacts : Vect base.roster.counts.nSums (SumFact base.roster)
 
+-- Check 63-byte NAMEDATALEN for the exact UNIQUE constraints actually minted from native inclusions
+-- (`Keys.uniquesOf` entries whose first source is `ReferencedUnique k`, named `<T>__<decl>__key` by
+-- `Ddl.ConstraintName.uniqueOf`). Selected inclusions, derived-relation inclusions, non-key targets and inclusions
+-- landing on an existing key or earlier UNIQUE emit no UNIQUE under this inclusion's name and are never flagged.
+refUniqueNameRefusals : (0 ax : Holds AxNameDataLen) -> (h : EnvBase) -> (rels : Vect m (RelEntry h))
+                     -> Vect m (Named KRelation) -> PerRel h rels -> List Refusal
+refUniqueNameRefusals _ _ [] [] PNil = []
+refUniqueNameRefusals ax h (_ :: es) (rn :: rns) (PCons us rest) =
+  concatMap one us ++ refUniqueNameRefusals ax h es rns rest
+  where
+    tu : IdentName
+    tu = namedIdent Refl rn
+    one : UniqueEntry c (Fin h.roster.counts.nConstraints) -> List Refusal
+    one u = case u.sources.neHead of
+      ReferencedUnique k =>
+        let cn = index k h.names.constraints
+            ku = namedIdent Refl cn in
+        derivedAt ax cn.namedAt cn.namedName.name.userNameText [Derived UniqueName (OnUser tu [ku])]
+      DeclaredUnique _ => []
+
 -- The rest of the catalogue over its relations, once they are built.
 assemble : (0 pg : Pg19Assumed) -> (h : EnvBase) -> Vect h.roster.counts.nRefinements TypeFacts -> PerVect (\g => RefinementCheck g.baseTy) h.refinements -> Vect h.roster.counts.nSums (SumFact h.roster) -> (TypeResolver h.roster) -> Declarations -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> List (DecidedAt h)
         -> (groups : List (LockGroupEntry h.roster))
@@ -4920,7 +4925,10 @@ assemble : (0 pg : Pg19Assumed) -> (h : EnvBase) -> Vect h.roster.counts.nRefine
         -> KeyTypes -> Outcome CheckedSchema
 assemble pg h facts checks sumFacts res ds rels decided groups principals logins psqls watched pubs pins exported refs =
   andThen (nativesOf h ds rels decided) (\natives =>
-    withUniques natives (buildPer rels (\i => uniquesOf (index i rels).primary (index i rels).declared (referencesOnto rels natives i))))
+    let us = buildPer rels (\i => uniquesOf (index i rels).primary (index i rels).declared (referencesOnto rels natives i)) in
+    case refUniqueNameRefusals (axiomHolds pg AxNameDataLen) h rels h.names.relations us of
+      (r :: rs) => Refused (MkNonEmpty r rs)
+      [] => withUniques natives us)
   where
     withUniques : List (NativeAt h rels) -> PerRel h rels -> Outcome CheckedSchema
     withUniques natives us =
