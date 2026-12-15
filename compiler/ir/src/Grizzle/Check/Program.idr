@@ -1178,6 +1178,10 @@ mutual
     RBuiltin : RegionAtoms {r} renv cenv start mid n -> (h : Heading r) -> Builtin mid f -> (0 _ : builtinHeading f = h)
             -> RegionAtoms renv cenv start (h :: mid) n
     RSet : RegionAtoms {r} renv cenv start mid n -> (l : Heading r) -> SetRel renv cenv l -> RegionAtoms renv cenv start (l :: mid) n
+    ||| A correlated set: a bound query whose arguments read the atoms before it, its rows over those atoms' rows (`mid`),
+    ||| one set of rows per binding of them: a dependent join (LATERAL) of the row so far over it, never a let.
+    RLateral : {mid : List (Heading r)} -> RegionAtoms {r} renv cenv start mid n -> (l : Heading r) -> Rel renv mid l
+            -> RegionAtoms renv cenv start (l :: mid) n
     RSlot : RegionAtoms {r} renv cenv start mid n -> (hq : Heading r) -> Slot renv mid hq
          -> RegionAtoms renv cenv start (hq :: mid) (S n)
 
@@ -1217,6 +1221,7 @@ regionCount RNil = Z
 regionCount (RAtom rest _ _) = S (regionCount rest)
 regionCount (RBuiltin rest _ _ _) = S (regionCount rest)
 regionCount (RSet rest _ _) = S (regionCount rest)
+regionCount (RLateral rest _ _) = S (regionCount rest)
 regionCount (RSlot rest _ _) = S (regionCount rest)
 
 -- The start rows (a region's correlation rows) under its atoms.
@@ -1225,6 +1230,7 @@ startThin RNil = ThinId
 startThin (RAtom rest _ _) = Drop (startThin rest)
 startThin (RBuiltin rest _ _ _) = Drop (startThin rest)
 startThin (RSet rest _ _) = Drop (startThin rest)
+startThin (RLateral rest _ _) = Drop (startThin rest)
 startThin (RSlot rest _ _) = Drop (startThin rest)
 
 thinNilOf : (xs : List (Heading r)) -> Thin [] xs
@@ -1253,6 +1259,7 @@ regionSubjects _ RNil = []
 regionSubjects layer (RAtom rest _ a) = regionSubjects layer rest ++ [atomSubject layer a]
 regionSubjects layer (RBuiltin rest _ b _) = regionSubjects layer rest ++ [MkQualName (MkSchemaName layer) (builtinName b)]
 regionSubjects layer (RSet rest _ _) = regionSubjects layer rest ++ [MkQualName (MkSchemaName layer) "self"]
+regionSubjects layer (RLateral rest _ _) = regionSubjects layer rest ++ [MkQualName (MkSchemaName layer) "self"]
 regionSubjects layer (RSlot rest _ (MkSlot _ _ _ _ _ q)) = regionSubjects layer rest ++ [q]
 
 ||| A region's last slot: the atoms before it, its callee, and the atoms after it (none of them a slot).
@@ -1268,6 +1275,8 @@ splitLast (_ :: o) (RBuiltin rest h b prf) = case splitLast o rest of
   MkSplit mid hq pre slot suf => MkSplit mid hq pre slot (RBuiltin suf h b prf)
 splitLast (_ :: o) (RSet rest l set) = case splitLast o rest of
   MkSplit mid hq pre slot suf => MkSplit mid hq pre slot (RSet suf l set)
+splitLast (_ :: o) (RLateral rest l q) = case splitLast o rest of
+  MkSplit mid hq pre slot suf => MkSplit mid hq pre slot (RLateral suf l q)
 
 ||| A relation its form proves a set, read as one.
 setProof : (x : SetOrBag) -> Lookup (x = SetHead)
@@ -1315,6 +1324,10 @@ placeArm cenv mid pre ps rows no (_ :: o) (RBuiltin rest h b prf) =
 placeArm cenv mid pre ps rows no (_ :: o) (RSet rest l set) =
   mapOutcome (\(MkPlaced po pa ta tp, set') => MkPlaced (l :: po) (RSet pa l set') (Keep ta) (Drop tp))
     (both (placeArm cenv mid pre ps rows no o rest) (placeSet cenv mid (startThin pre) ps rows no set))
+placeArm cenv mid pre ps rows no (_ :: o) (RLateral rest l q) =
+  mapOutcome (\(MkPlaced po pa ta tp) =>
+               MkPlaced (l :: po) (RLateral pa l (instRel ThinId (SubstThin ta) (thinParamSub tp ps) (rowsSubOf rows) q)) (Keep ta) (Drop tp))
+    (placeArm cenv mid pre ps rows no o rest)
 
 ||| The atoms after a slot placed again over the placed atoms: each builtin's terms read the slot's row through `s0`
 ||| (the arm's terms for the callee's attributes); with the substitution of the reader's rows into the merged ones and
@@ -1335,6 +1348,8 @@ resnoc outP acc s0 (_ :: o) (RBuiltin rest h b prf) = case resnoc outP acc s0 o 
   MkResnocked mo ma ms ml => MkResnocked (h :: mo) (RBuiltin ma h (substBuiltin ms b) prf) (SubstKeep ms) (Drop ml)
 resnoc outP acc s0 (_ :: o) (RSet rest l set) = case resnoc outP acc s0 o rest of
   MkResnocked mo ma ms ml => MkResnocked (l :: mo) (RSet ma l set) (SubstKeep ms) (Drop ml)
+resnoc outP acc s0 (_ :: o) (RLateral rest l q) = case resnoc outP acc s0 o rest of
+  MkResnocked mo ma ms ml => MkResnocked (l :: mo) (RLateral ma l (instRel ThinId ms NoParams NoRows q)) (SubstKeep ms) (Drop ml)
 
 ||| A region's binding row: its heading (every atom's attributes at their places), the region's projection onto it, and
 ||| the region's rows read from it (atom i's attribute `j` its column `Positional i j`).
@@ -1357,6 +1372,8 @@ rowsFromBinding b (_ :: o) (RAtom rest h _) =
 rowsFromBinding b (_ :: o) (RBuiltin rest h _ _) =
   mapOutcome (\(p, s) => SubstRow p s) (both (fromBindingRow b (regionCount rest) h) (rowsFromBinding b o rest))
 rowsFromBinding b (_ :: o) (RSet rest l _) =
+  mapOutcome (\(p, s) => SubstRow p s) (both (fromBindingRow b (regionCount rest) l) (rowsFromBinding b o rest))
+rowsFromBinding b (_ :: o) (RLateral rest l _) =
   mapOutcome (\(p, s) => SubstRow p s) (both (fromBindingRow b (regionCount rest) l) (rowsFromBinding b o rest))
 rowsFromBinding b (_ :: o) (RSlot rest hq _) =
   mapOutcome (\(p, s) => SubstRow p s) (both (fromBindingRow b (regionCount rest) hq) (rowsFromBinding b o rest))
@@ -1500,15 +1517,44 @@ record Lowered {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)
   lowThin : Thin renv lowEnv
   lowAtoms : Atoms {r} lowEnv cenv out
 
-||| A finished region's atoms: each set read as its let, every atom under the sets before it.
-lowerAtoms : (renv : List (Heading r)) -> RegionAtoms {r} renv cenv cenv out Z -> Lowered renv cenv out
-lowerAtoms renv RNil = MkLowered renv NoSets ThinId AtomsNil
-lowerAtoms renv (RAtom rest _ a) = case lowerAtoms renv rest of
-  MkLowered e sets t as => MkLowered e sets t (AtomsSnoc as (letsAtom t a))
-lowerAtoms renv (RBuiltin rest _ b prf) = case lowerAtoms renv rest of
-  MkLowered e sets t as => MkLowered e sets t (AtomsBuiltin as b prf)
-lowerAtoms renv (RSet rest l set) = case lowerAtoms renv rest of
-  MkLowered e sets t as => MkLowered (l :: e) (SetLet sets t set) (Drop t) (AtomsSnoc (letsAtoms (Drop ThinId) as) (AtomLet l (MkLetIx 0 Refl)))
+||| The atoms from a region's first correlated set on, each over the rows before it: a correlated set its rows; an atom,
+||| a builtin or a set its own one-atom region over those rows. Each is a dependent join of the row so far over it
+||| (decorrelation makes one that reads nothing of the row a product).
+data Steps : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
+  NoSteps : Steps {r} renv pre pre
+  Step : Steps {r} renv pre mid -> (l : Heading r) -> Rel renv mid l -> Steps renv pre (l :: mid)
+
+stepCount : Steps {r} renv pre out -> Nat
+stepCount NoSteps = Z
+stepCount (Step ss _ _) = S (stepCount ss)
+
+stepsThin : Steps {r} renv pre out -> Thin pre out
+stepsThin NoSteps = ThinId
+stepsThin (Step ss _ _) = Drop (stepsThin ss)
+
+||| A finished region's atoms lowered: each set read as its let, every atom under the sets before it; or, where the
+||| region holds a correlated set, the atoms before the first one (their region, lowered) and the steps from it on.
+data LowRegion : List (Heading r) -> List (Heading r) -> List (Heading r) -> Type where
+  LowAtoms : Lowered {r} renv cenv out -> LowRegion renv cenv out
+  LowSteps : (pre : List (Heading r)) -> RegionAtoms {r} renv cenv cenv pre Z -> Lowered renv cenv pre -> Steps renv pre out
+          -> LowRegion renv cenv out
+
+lowerRegion : (renv : List (Heading r)) -> RegionAtoms {r} renv cenv cenv out Z -> LowRegion renv cenv out
+lowerRegion renv RNil = LowAtoms (MkLowered renv NoSets ThinId AtomsNil)
+lowerRegion renv (RAtom rest h a) = case lowerRegion renv rest of
+  LowAtoms (MkLowered e sets t as) => LowAtoms (MkLowered e sets t (AtomsSnoc as (letsAtom t a)))
+  LowSteps pre pa low ss =>
+    LowSteps pre pa low (Step ss h (mkJoin h (AtomsSnoc AtomsNil (instAtom ThinId (SubstThin (startThin rest)) NoParams NoRows a)) [] (identityProj h) BagHead))
+lowerRegion renv (RBuiltin rest h b prf) = case lowerRegion renv rest of
+  LowAtoms (MkLowered e sets t as) => LowAtoms (MkLowered e sets t (AtomsBuiltin as b prf))
+  LowSteps pre pa low ss => LowSteps pre pa low (Step ss h (mkJoin h (AtomsBuiltin AtomsNil b prf) [] (identityProj h) BagHead))
+lowerRegion renv (RSet rest l set) = case lowerRegion renv rest of
+  LowAtoms (MkLowered e sets t as) =>
+    LowAtoms (MkLowered (l :: e) (SetLet sets t set) (Drop t) (AtomsSnoc (letsAtoms (Drop ThinId) as) (AtomLet l (MkLetIx 0 Refl))))
+  LowSteps pre pa low ss => LowSteps pre pa low (Step ss l (instRel ThinId (SubstThin (startThin rest)) NoParams NoRows set.setRel))
+lowerRegion renv (RLateral {mid} rest l q) = case lowerRegion renv rest of
+  LowAtoms low => LowSteps mid rest low (Step NoSteps l q)
+  LowSteps pre pa low ss => LowSteps pre pa low (Step ss l q)
 
 wrapSets : SetLets {r} renv renv' cenv -> Rel renv' cenv h -> Rel renv cenv h
 wrapSets NoSets body = body
@@ -1559,13 +1605,102 @@ markChain env b cur (SomeMarks atoms (m ::: ms) b') = go Z b cur (m :: ms)
       andThen (projFrom (attributes bj1) (markedCols bj j)) (\p =>
         go (S j) bj1 (mkDJoin DMark curj (instRel ThinId toJ NoParams NoRows inner) (MarkOut bj1 p)) rest)))
 
+||| The rows of a stepped region read from a row `bt` holding every atom's attributes at its place (`Positional i j`):
+||| the atoms before the first step (rowsFromBinding), then each step's.
+rowsOfSteps : (bt : Heading r) -> (pre : List (Heading r)) -> RegionAtoms {r} renv cenv cenv pre Z -> Steps renv pre mid -> Outcome (Subst mid (bt :: cenv))
+rowsOfSteps bt pre pa NoSteps = rowsFromBinding bt pre pa
+rowsOfSteps bt pre pa (Step ss l _) =
+  mapOutcome (\(p, s) => SubstRow p s) (both (fromBindingRow bt (regionCount pa + stepCount ss) l) (rowsOfSteps bt pre pa ss))
+
+||| The conjuncts reading only the rows `pre` (moved there), and the others.
+splitConj : Thin pre out -> List (Expr {r} out TyBool) -> (List (Expr pre TyBool), List (Expr out TyBool))
+splitConj _ [] = ([], [])
+splitConj t (c :: cs) = let (ls, rs) = splitConj t cs in case strengthenExpr (Thinned t) c of
+  Strong c' => (c' :: ls, rs)
+  ReadsDropped => (ls, c :: rs)
+
+||| A stepped region's row so far: its heading (the atoms' attributes at their places, those of the atoms before the
+||| first step and of every step so far) and its relation.
+record RowSoFar {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) where
+  constructor MkRowSoFar
+  rowHeading : Heading r
+  rowRel : Rel {r} renv cenv rowHeading
+
+||| The atoms before a region's first step as its binding row's region (`left`, a bag), then each step a dependent join
+||| (DInner, LATERAL) of the row so far over the step's rows read under it: its output the row so far beside the step's
+||| attributes at its place (`Positional i j`, i the step's atom), so each step reads only the atoms before it, once
+||| per binding of them.
+stepChain : {s : CheckedSchema} -> {0 renv, renv', out : List (Heading (rosterOf (envOf s)))} -> Env s -> (cenv : List (Heading (rosterOf (envOf s))))
+         -> (pre : List (Heading (rosterOf (envOf s)))) -> RegionAtoms {r = rosterOf (envOf s)} renv cenv cenv pre Z -> Thin renv renv' -> RowSoFar renv' cenv
+         -> Steps renv pre out
+         -> Outcome (RowSoFar renv' cenv)
+stepChain _ _ _ _ _ left NoSteps = Done left
+stepChain env cenv pre pa t left (Step ss l q) =
+  andThen (stepChain env cenv pre pa t left ss) (\(MkRowSoFar bj cur) =>
+  let i = regionCount pa + stepCount ss in
+  andThen (headingNamed (MkQualName (MkSchemaName (envLayer env)) "binding")
+             (attributes bj ++ map (\(j, f) => MkAttribute (Positional i j) (attributeTy f)) (indexed (attributes l)))) (\bj1 =>
+  andThen (rowsOfSteps bj pre pa ss) (\sub =>
+  andThen (projFrom (attributes bj1) (sofar bj ++ placedColumns (l :: bj :: cenv) 0 i)) (\p =>
+    Done (MkRowSoFar bj1 (mkDJoin DInner cur (instRel t sub NoParams NoRows q) (InnerOut bj1 p)))))))
+  where
+    -- the row so far's columns, from row 1
+    sofar : (bj : Heading (rosterOf (envOf s))) -> List (AttrName, AnyExpr {r = rosterOf (envOf s)} (l :: bj :: cenv))
+    sofar bj = concatMap (\f => case lookupColNamed bj (attributeName f) of
+                                  ColFound tp c => [(attributeName f, MkAnyExpr tp (ECol (MkRowIx 1 Refl) c))]
+                                  ColMissing => []) (attributes bj)
+
+||| A head over a region's binding row `b`: its correlated conjuncts, its marks and its terms over the marked row.
+record RowHead {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) (b : Heading r) where
+  constructor MkRowHead
+  {0 marked : Heading r}
+  rowCorrelations : List (Correlation {r} renv cenv b)
+  rowMarks : Marks renv cenv b marked
+  rowItems : List (HeadItem (marked :: cenv))
+
+||| A typed head read over the region's binding row `b` (`fromRow` reading the region's rows from it): a head over the
+||| region its terms through `fromRow`; one over the binding row as it is.
+overRow : (b : Heading r) -> Subst out (b :: cenv) -> TypedHead {r} renv cenv out -> Outcome (RowHead renv cenv b)
+overRow b fromRow (OverRegion items) = Done (MkRowHead [] NoMarks (map (substItem fromRow) items))
+overRow b _ (OverRow b0 _ djs marks items) = case decEq b0 b of
+  Yes Refl => Done (MkRowHead djs marks items)
+  No _ => Internal (MkIce InCheckProgram (Mistyping (TwoHeadings WholeInstallation)))
+
+||| A typed rule holding a correlated set, as a set: the atoms before its first step as one match region of the
+||| conjuncts reading only them (a bag of their binding row), each step a dependent join over the row so far
+||| (stepChain), then its correlated conjuncts' and its marks' dependent joins, let-bound under the head, whose region
+||| reads the joined row by its let and states every other conjunct; the region's sets let-bound around it.
+finishStepped : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s))))
+             -> (Target (rosterOf (envOf s))) -> (out : List (Heading (rosterOf (envOf s)))) -> RegionAtoms {r = rosterOf (envOf s)} renv cenv cenv out Z
+             -> List (Expr out TyBool) -> TypedHead renv cenv out -> (pre : List (Heading (rosterOf (envOf s)))) -> RegionAtoms renv cenv cenv pre Z
+             -> Lowered renv cenv pre -> Steps renv pre out
+             -> Outcome (SetOut renv cenv)
+finishStepped env renv cenv target out ratoms conj th pre pa (MkLowered renv' sets t atomsP) ss =
+  let (leftC, restC) = splitConj (stepsThin ss) conj in
+  andThen (bindingRowOver env cenv out ratoms) (\(MkBindingRowOf b _ fromRow) =>
+  andThen (bindingRowOver env cenv pre pa) (\(MkBindingRowOf bP pbP _) =>
+  andThen (stepChain env cenv pre pa t (MkRowSoFar bP (mkJoin bP atomsP leftC pbP BagHead)) ss) (\(MkRowSoFar bOut cur0) =>
+  case decEq bOut b of
+    No _ => Internal (MkIce InCheckProgram (Mistyping (TwoHeadings WholeInstallation)))
+    Yes Refl =>
+      andThen (overRow bOut fromRow th) (\(MkRowHead djs marks items) => case markedOf bOut marks of
+        MkHeadingOf bm =>
+          let cur = foldl applyCorrelation cur0 (map (letsCorrelation t) djs) in
+          andThen (markChain env bOut cur (letsMarks t marks)) (\curM =>
+          andThen (rowByName bOut bm) (\toM =>
+            mapOutcome (\(MkSetOut hd body) =>
+                         MkSetOut hd (MkSetRel (wrapSets sets (mkLet curM body.setRel)) (trans (wrapSetsRows sets (mkLet curM body.setRel)) body.isSet)))
+              (buildHead env (bm :: renv') cenv (bm :: cenv) (AtomsSnoc AtomsNil (AtomLet bm (MkLetIx 0 Refl)))
+                         (map (substExpr toM . substExpr fromRow) restC) target items)))))))
+
 ||| A typed rule as a set: one match region of its bindings' then its plain conjuncts, its head projected or aggregated
 ||| over it; with correlated conjuncts or marks, the region's binding row (a bag), each correlated conjunct's dependent
 ||| join over it, then each mark's, let-bound under the head; the region's sets let-bound around it, the first outermost.
 finishRegion : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s))))
             -> (Target (rosterOf (envOf s))) -> TypedRegion {r = rosterOf (envOf s)} renv cenv Z -> Outcome (SetOut renv cenv)
-finishRegion env renv cenv target (MkTypedRegion out ratoms bs cs th) = case lowerAtoms renv ratoms of
-  MkLowered renv' sets t atoms =>
+finishRegion env renv cenv target (MkTypedRegion out ratoms bs cs th) = case lowerRegion renv ratoms of
+  LowSteps pre pa low ss => finishStepped env renv cenv target out ratoms (concat bs ++ cs) th pre pa low ss
+  LowAtoms (MkLowered renv' sets t atoms) =>
     mapOutcome (\(MkSetOut hd body) => MkSetOut hd (MkSetRel (wrapSets sets body.setRel) (trans (wrapSetsRows sets body.setRel) body.isSet)))
       (case th of
          OverRegion items => buildHead env renv' cenv out atoms (concat bs ++ cs) target items
@@ -2007,11 +2142,13 @@ liftedStated env fuel abs key arms = mapOutcome concat (gatherAll (\(_, r) => ru
 ||| before its region: a derived relation's definition read as a set binds every one.
 data Mode = Unfolds | BindsAll
 
-||| What a rule binds at one of its atoms before its region: a callee whose arms it places (a slot), or a callee it binds
-||| as a set.
+||| What a rule binds at one of its atoms: a callee whose arms it places (a slot), a callee it binds as a set before its
+||| region, or a bound query it binds as a set whose arguments read the rule's atoms: its rows one set per binding of
+||| the atoms before it (a correlated set, read laterally).
 data Binding : CheckedSchema -> Type where
   PlacedAt : Unfolded s -> Binding s
   SetBound : Unfolded s -> Binding s
+  LateralBound : BoundAtom -> Binding s
 
 ||| A program's rule's bound atoms (bound queries and derived relations of rules), each by its index: one it places
 ||| where it unfolds (Unfolds, a rule that does not aggregate, a callee that does not), every other one bound as a set.
@@ -2031,7 +2168,9 @@ bindsOf env mode (MkRule atoms _ proj) = case envSite env of
       Unfolds => not (isAggregating (neToList proj)) && placeable u
       BindsAll => False
     classify : Unfolded s -> (Nat, Binding s)
-    classify u = (unfoldedIndex u, if places u then PlacedAt u else SetBound u)
+    classify u = (unfoldedIndex u, if places u then PlacedAt u else case u of
+                    ByQuery b => if any (\(MkArgument _ v) => not (null (anyAtomReads v))) b.scalars then LateralBound b else SetBound u
+                    ByDerived _ => SetBound u)
 
 
 ||| A bound query checked against its reader's binding: its query, its parameters typed at their nodes, the reader's rows
@@ -2191,6 +2330,15 @@ record CalleeRegions {0 r : Roster} (renv : List (Heading r)) where
 calleeArmsOf : CalleeRegions {r} renv -> Outcome (CalleeArms renv)
 calleeArmsOf (MkCalleeRegions hq rs ps rows n q) = mapOutcome (\arms => MkCalleeArms hq arms ps rows n q) (neGather (armOf hq) rs)
 
+||| A bound query's rows as a set over no correlation row, its scalar parameters and the reader's rows for its relation
+||| parameters (unplacedSet): placed over the correlation rows (a set bound before its region), or over the atoms before
+||| its atom (a correlated set).
+record UnplacedSet (s : CheckedSchema) (renv : List (Heading (rosterOf (envOf s)))) where
+  constructor MkUnplacedSet
+  unplacedParams : List (Name, ScalarTy (rosterOf (envOf s)), Nat, ExprDesc)
+  unplacedRows : List (RowsArg {r = rosterOf (envOf s)} renv)
+  unplaced : SetOut {r = rosterOf (envOf s)} renv []
+
 ||| An atom of a rule as its source gives it: built on its own, a builtin at its node (its arguments typed over the
 ||| atoms before it), a callee placed at it (its arguments typed over the atoms before it), or a set bound before the
 ||| region.
@@ -2199,6 +2347,8 @@ data AtomFrom : (s : CheckedSchema) -> List (Heading (rosterOf (envOf s))) -> Li
   BuiltinAt : Env s -> BuiltinDesc -> AtomFrom s renv cenv
   SlotAt : Env s -> CalleeArms {r = rosterOf (envOf s)} renv -> AtomFrom s renv cenv
   SetAt : SetOut {r = rosterOf (envOf s)} renv cenv -> AtomFrom s renv cenv
+  ||| A correlated set at its node: its arguments typed over the atoms before it, its rows placed over them.
+  LateralAt : Env s -> UnplacedSet s renv -> AtomFrom s renv cenv
   ||| A sum arm read as rows at its node: its cell a term over the atoms before it.
   SumArmAt : Env s -> ExprDesc -> Name -> AtomFrom s renv cenv
 
@@ -2444,13 +2594,22 @@ mutual
   boundSet : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> Name
           -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List String)
           -> Outcome (SetOut renv cenv)
-  boundSet Z at _ _ q _ _ _ _ = refuse at (BoundQueryRefused q ReadsItself)
-  boundSet (S fuel) at renv cenv q bs rs readsItsAtom reads =
+  boundSet fuel at renv cenv q bs rs readsItsAtom reads =
+    andThen (unplacedSet fuel at renv q bs rs readsItsAtom reads) (\u =>
+      andThen (gatherAll (argAt at cenv) u.unplacedParams) (\args => placedSet cenv args u.unplacedRows u.unplaced))
+
+  ||| A bound query's rows as a set over no correlation row (its arms, typed at their own nodes, each built, their union
+  ||| under the orders and takes its body states, in its own environment), beside its scalar parameters, each at its
+  ||| argument's node, and the reader's rows for its relation parameters: what its reader places over its own rows.
+  unplacedSet : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> Name
+             -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List String)
+             -> Outcome (UnplacedSet s renv)
+  unplacedSet Z at _ q _ _ _ _ = refuse at (BoundQueryRefused q ReadsItself)
+  unplacedSet (S fuel) at renv q bs rs readsItsAtom reads =
     andThen (calleeChecked at [] q bs rs readsItsAtom reads) (\c =>
     andThen (checkedCallee fuel [] at renv q bs c c.checkedArms) (\(MkCalleeRegions hq regions ps rows _ subject) =>
-      andThen (gatherAll (argAt at cenv) ps) (\args =>
-        andThen (andThen (neGather (\t => finishRegion at renv [] (Declared subject hq) t) regions) (unionOfSets at)) (\(MkSetOut h set) =>
-          andThen (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey) (placedSet cenv args rows)))))
+      andThen (andThen (neGather (\t => finishRegion at renv [] (Declared subject hq) t) regions) (unionOfSets at)) (\(MkSetOut h set) =>
+        mapOutcome (MkUnplacedSet ps rows) (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey))))
 
   ||| A union of rules as a set, each rule at its own node, every other one at the heading of the first whose head states no
   ||| bare literal (headingFirst). A union of rules
@@ -2545,6 +2704,9 @@ mutual
       atomFrom : Env s -> Lookup (Binding s) -> SourceDesc -> Outcome (AtomFrom s renv cenv)
       atomFrom at (Found (PlacedAt u)) _ = mapOutcome (SlotAt at) (andThen (calleeOf fuel visited at renv rule u) calleeArmsOf)
       atomFrom _ (Found (SetBound u)) _ = mapOutcome SetAt (setOf fuel env renv cenv rule u)
+      atomFrom at (Found (LateralBound b)) _ =
+        mapOutcome (LateralAt at) (unplacedSet fuel at renv b.query b.scalars b.rowsArgs
+                                     (\v => not (null (atomReads b.index v) && null (outerReads v))) (ruleReadsOfAtom b.index rule))
       atomFrom at Missing src = case (src, envSite at) of
         (SourceBuiltin c, ProgramRule _) => Done (BuiltinAt at c)
         (SourceBuiltin c, DerivedRule _ _) => Done (BuiltinAt at c)
@@ -2561,6 +2723,10 @@ mutual
       folded acc [] = Done acc
       folded (MkSomeRegion n out as) (OwnAtom (MkSomeAtom h a) :: rest) = folded (MkSomeRegion n (h :: out) (RAtom as h a)) rest
       folded (MkSomeRegion n out as) (SetAt (MkSetOut l set) :: rest) = folded (MkSomeRegion n (l :: out) (RSet as l set)) rest
+      folded (MkSomeRegion n out as) (LateralAt at u :: rest) =
+        andThen (gatherAll (argAt (before (regionCount as) out at as) out) u.unplacedParams) (\args =>
+          andThen (placedSet out args u.unplacedRows u.unplaced) (\(MkSetOut l set) =>
+            folded (MkSomeRegion n (l :: out) (RLateral as l set.setRel)) rest))
       folded (MkSomeRegion n out as) (BuiltinAt at c :: rest) =
         andThen (builtinOf (before (regionCount as) out at as) out c) (\(MkSomeBuiltin f b) =>
           folded (MkSomeRegion n (builtinHeading f :: out) (RBuiltin as (builtinHeading f) b Refl)) rest)

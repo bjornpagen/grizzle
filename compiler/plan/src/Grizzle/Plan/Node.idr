@@ -418,14 +418,30 @@ record RowsSpell (0 r : Roster) where
   origin : RowsOrigin
   item : {0 a : Nat} -> (StatementSpelling r) a -> (alias : SqlIdent) -> (columns : List SqlIdent) -> Outcome (FromItem a)
 
-||| What a region reading a fence knows of it: its kind, its plan name and the columns it exposes (occurrence and name,
-||| in its select list's order), the fence's own, stated where the fence is laid.
+||| A statement fence's correlation row: none, for a CTE planned once (`WITH q_k AS MATERIALIZED`); or, for a lateral
+||| one (`LATERAL (... OFFSET 0) AS q_k`, a correlated set Check.Program joins dependently), the terms of its reader's
+||| region that row's columns are, in its heading's order, each spelled where the fence is read: its statement reads its
+||| correlation row 0 through them, every row past it as the reader's statement does.
+public export
+data FenceRow : (0 r : Roster) -> Type where
+  NoRow : FenceRow r
+  RowOf : List (Spell r) -> FenceRow r
+
+||| How a region names a fence's columns: by ordinal (`q_k.c_n`, a region fence's select list or a CTE's column list), or
+||| by the labels its own statement gives them (`q_k.<label>`, a lateral statement fence, whose statement, a union
+||| ordering by its labels among them, keeps its own).
+public export
+data FenceLabels = ByOrdinal | ByOwnLabel
+
+||| What a region reading a fence knows of it: its kind, its plan name, the columns it exposes (occurrence and name,
+||| in its select list's order) and how it names them, the fence's own, stated where the fence is laid.
 public export
 record FenceSig where
   constructor MkFenceSig
   kind : FenceKind
   name : PlanName
   exposes : List (OccId, SqlIdent)
+  labels : FenceLabels
 
 ||| A telescope: item j reads only the j before it, read only by items after it, so a walk into an earlier item recurses on a
 ||| shorter telescope.
@@ -1419,7 +1435,7 @@ mutual
   data FenceBody : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (fv : Nat) -> Type where
     RegionBody : {width : Nat} -> (region : JoinRegion {r} ip fv width) -> (0 fits : LeNat width Grizzle.Plan.Node.joinProblemCap)
               -> FenceBody {r} ip fv
-    StatementBody : {h : Heading r} -> (entry : PlanEntry {r} ip h) -> FenceBody {r} ip fv
+    StatementBody : {h : Heading r} -> (row : FenceRow r) -> (entry : PlanEntry {r} ip h) -> FenceBody {r} ip fv
 
   ||| A fenced sub-problem. `name` is its statement-unique plan name ordinal (Name spells it; PostgreSQL 19 plans a
   ||| CTE under its CTE name and a subquery under its alias, unchanged when unique, planner.c choose_plan_name). It
@@ -1438,7 +1454,7 @@ mutual
   data ChosenBody : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv : Nat} -> FenceBody {r} ip fv -> Type where
     ChosenRegion : {width : Nat} -> {0 fits : LeNat width Grizzle.Plan.Node.joinProblemCap} -> (rp : RegionPlan {r} ip fv width)
                 -> ChosenBody {r} (RegionBody rp.region fits)
-    ChosenStatement : {h : Heading r} -> {0 entry : PlanEntry {r} ip h} -> ChosenBody {r} (StatementBody entry)
+    ChosenStatement : {h : Heading r} -> {0 row : FenceRow r} -> {0 entry : PlanEntry {r} ip h} -> ChosenBody {r} (StatementBody row entry)
 
   ||| A fence's chosen plan beside its fence.
   public export
@@ -1499,14 +1515,16 @@ mutual
 ||| What a region reading a fence knows of it.
 export
 sigOf : Fence {r} ip fv -> FenceSig
-sigOf f = MkFenceSig f.kind f.name f.exposes
+sigOf f = MkFenceSig f.kind f.name f.exposes (case f.body of
+  StatementBody (RowOf _) _ => ByOwnLabel
+  _ => ByOrdinal)
 
 ||| A fence's output heading: its region's or its statement's.
 export
 fenceOutput : Fence {r} ip fv -> Heading r
 fenceOutput f = case f.body of
   RegionBody region _ => region.output
-  StatementBody {h} _ => h
+  StatementBody {h} _ _ => h
 
 ||| A statement's join problems: its fences, a telescope (fence i reading only fences before it), and the top region,
 ||| reading any of them.
@@ -1555,7 +1573,7 @@ mutual
 
   statementProblems : Tele (FencePlan {r} ip) k -> List (ArmName, PlanPart {r} ip)
   statementProblems Lin = []
-  statementProblems (fs :< MkFencePlan (MkFence _ nm (StatementBody (MkPlanEntry node)) _) _) =
+  statementProblems (fs :< MkFencePlan (MkFence _ nm (StatementBody _ (MkPlanEntry node)) _) _) =
     statementProblems fs ++ map (\(a, p) => (under nm a, p)) (problemsOf node)
   statementProblems (fs :< MkFencePlan (MkFence _ _ (RegionBody _ _) _) _) = statementProblems fs
 

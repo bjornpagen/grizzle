@@ -113,7 +113,7 @@ relReads (ImportView o _ _ _) = OwnOccurrence o
 regionOf : Fence {r} ip fv -> Lookup (w : Nat ** JoinRegion {r} ip fv w)
 regionOf f = case f.body of
   RegionBody {width} rg _ => Found (width ** rg)
-  StatementBody _ => Missing
+  StatementBody _ _ => Missing
 
 ||| Where each predicate is applied: its ordinal and the region (the top or a fence) whose plan applies it, as an edge,
 ||| a relation's own predicate or a constant. Access.Terms reads this to check a claim binding is evaluated with the
@@ -331,9 +331,9 @@ planFences {k = S j} (t :< MkFence kind nm (RegionBody region fits) ex) = case p
     Right as => Right (fas :< MkFenceAlts (MkFence kind nm (RegionBody region fits) ex)
                                 (map (\a => MkFenceAlt (replace {p = \x => ChosenBody (RegionBody x fits)} a.isOf (ChosenRegion a.chosen))
                                                        a.chosen.cost a.choice) as))
-planFences {k = S j} (t :< MkFence kind nm (StatementBody entry) ex) = case planFences t of
+planFences {k = S j} (t :< MkFence kind nm (StatementBody row entry) ex) = case planFences t of
   Left why => Left why
-  Right fas => Right (fas :< MkFenceAlts (MkFence kind nm (StatementBody entry) ex) (MkFenceAlt ChosenStatement (statementCost entry) [] ::: []))
+  Right fas => Right (fas :< MkFenceAlts (MkFence kind nm (StatementBody row entry) ex) (MkFenceAlt ChosenStatement (statementCost entry) [] ::: []))
 
 ||| Each fence's plan under a top alternative's choice: fences resolved from the last down (each is read only by a
 ||| region after it, already resolved), each taking the alternative its reader chose and adding that alternative's own

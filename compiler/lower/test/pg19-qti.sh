@@ -1425,6 +1425,51 @@ if required "$g/shop.ddl.sql"; then
 	expect "greatest" "$d" "$read" "'a'" "7" "Version__pkey"
 fi
 
+# A correlated shaped query read as an atom (fixtures/greatest-correlated.desc): advanced binds greatest (number
+# descending, take 1) by an attribute of its own Version atom, so greatest is a correlated set, a lateral statement
+# fence re-run per Version row: `JOIN LATERAL (... ORDER BY number DESC LIMIT 1 OFFSET 0) AS q_k`. a's versions 0 and
+# 5, b's 2: nextVersion(a) twice adds 6 and 7, nextVersion(b) adds 3, nextVersion(c) nothing; advanced(a) reads a|8.
+# Its generic plan seeks Version__pkey for the outer rows, then once per outer row an Index Scan Backward of
+# Version__pkey under a Limit (Index Searches = loops, one row each), never a Seq Scan or a Sort under the Limit; EXPLAIN
+# (GENERIC_PLAN, PLAN_ADVICE) of its statement under its own advice reports every supplied item matched.
+g="$here/golden/greatest-correlated"
+if required "$g/shop.ddl.sql"; then
+	install greatestcorr "$g/shop.ddl.sql"
+	run "$d" -c "INSERT INTO \"Shop\".\"Version\" (\"identifier\", \"number\") VALUES ('a', 0), ('a', 5), ('b', 2)"
+	call=$(sed -n 3p "$g/shop.statements.sql")
+	cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$call")
+	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' -c "SET plan_cache_mode = force_generic_plan"
+		-c "SET grizzle_r.claims = '{}'")
+	for k in a a b c; do run "$d" "${as[@]}" -c "$call" -c "EXECUTE $cname('$k')" >/dev/null; done
+	got=$(run "$d" -c "SELECT \"identifier\" || '|' || \"number\" FROM \"Shop\".\"Version\" ORDER BY 1")
+	want=$(printf '%s\n' "a|0" "a|5" "a|6" "a|7" "b|2" "b|3")
+	if [ "$got" != "$want" ]; then
+		printf 'pg19-qti: nextVersion (correlated) left the versions:\n%s\nexpected:\n%s\n' "$got" "$want" >&2
+		exit 1
+	fi
+	adv=$(sed -n 1p "$g/shop.statements.sql")
+	expect "advanced (correlated)" "$d" "$adv" "'a'" "a|8" "Version__pkey"
+	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$adv")
+	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$adv" \
+		-c "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE $name('a')")
+	lateral=$(sed -n '/->  Limit (actual rows=1.00 loops=4)/,$p' <<<"$plan")
+	if grep -q "Seq Scan" <<<"$plan" || ! grep -q 'Index Scan Backward using "Version__pkey" on "Version" g__0 (actual rows=1.00 loops=4)' <<<"$lateral" \
+		|| ! grep -q 'Index Searches: 4' <<<"$lateral" || grep -q 'Sort' <<<"$lateral"; then
+		printf 'pg19-qti: advanced (correlated) does not seek greatest once per row:\n%s\n' "$plan" >&2
+		exit 1
+	fi
+	advice=$(sed "s/^SET pg_plan_advice.advice = E'\(.*\)'; PREPARE.*/\1/" <<<"$adv")
+	body=$(sed 's/.*PREPARE [^ ]* AS //; s/;$//' <<<"$adv")
+	report=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET pg_plan_advice.advice = E'$advice'" -c "EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE) $body")
+	supplied=$(sed -n '/^Supplied Plan Advice:/,/^Generated Plan Advice:/p' <<<"$report" | grep '^  ')
+	if [ -z "$supplied" ] || grep -v '/\* matched \*/$' <<<"$supplied" | grep -q .; then
+		printf 'pg19-qti: advanced (correlated) advice is not every item matched:\n%s\n' "$report" >&2
+		exit 1
+	fi
+	echo "pg19-qti: a correlated ordered take is a lateral fence, sought once per row; every advice item matched"
+	echo "$plan"
+fi
+
 # A stored derived relation kept equal to its definition by every write (lane B1-HALFB; fixture stored-derived.desc:
 # Listed = the Product rows not named 'hidden', keyed by sku, stored, maintained by an internals-owned function each
 # write calls over the keys its rows reach). After each write of a sequence (inserts, renames that change a row, remove
