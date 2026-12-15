@@ -819,11 +819,33 @@ export interface CopyCheck {
 	readonly uuid: (value: string, path: ReadonlyArray<string>) => Uint8Array
 	readonly bytea: Checked["bytea"]
 	readonly sha256: (value: Uint8Array, path: ReadonlyArray<string>) => Uint8Array
+	/** An enumeration's handle as its code's int2, refused unless one of `codes`' keys (a sum's tag is its tags' handle). */
+	readonly handle: (
+		value: string,
+		codes: Readonly<Record<string, number>>,
+		path: ReadonlyArray<string>
+	) => Uint8Array
+	/**
+	 * One staged array of a sum's arm field: one element, the field's binary form by `element`, where `value` is in the arm
+	 * `tag`, and the empty array otherwise; its elements of the built-in type `oid`.
+	 */
+	readonly armField: <V extends { readonly tag: string }, T extends V["tag"]>(
+		value: V,
+		tag: T,
+		oid: number,
+		element: (arm: Extract<V, { readonly tag: T }>, c: CopyCheck) => Uint8Array
+	) => Uint8Array
 }
+
+/** Whether a sum value is in the arm `tag`. */
+const inArm = <V extends { readonly tag: string }, T extends V["tag"]>(
+	value: V,
+	tag: T
+): value is Extract<V, { readonly tag: T }> => value.tag === tag
 
 const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyCheck => {
 	const v = checkedWithin(budget)
-	return {
+	const c: CopyCheck = {
 		text: (value, maxBytes, path) => wire.writeText(v.text(value, maxBytes, path)),
 		textNfc: (value, maxBytes, path) => wire.writeText(v.textNfc(value, maxBytes, path)),
 		int2: (value, path) => wire.writeInt2(v.int2(value, path)),
@@ -842,25 +864,127 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 		timestamp: (value, path) => wire.writeTimestamp(v.timestamp(value, path)),
 		uuid: (value, path) => wire.writeUuid(v.uuid(value, path)),
 		bytea: v.bytea,
-		sha256: v.sha256
+		sha256: v.sha256,
+		handle: (value, codes, path) =>
+			Option.match(Rec.get(codes, value), {
+				onNone: () => refuse(path, "one of its enumeration's handles"),
+				onSome: (code) => {
+					v.charge(2, path)
+					return wire.writeInt2(code)
+				}
+			}),
+		armField: (value, tag, oid, element) =>
+			wire.writeArray(inArm(value, tag) ? [element(value, c)] : [], oid)
+	}
+	return c
+}
+
+/** The most documents one load stages: `__document` is an int4 numbering them from 1. */
+const maxDocuments = 2_147_483_647
+
+/**
+ * The bytes of a stage tuple before its payload: its field count, then `__o` (int8), `__document` (int4) and `__settled`
+ * (bool), each with its length. Two tuples of one document are equal rows exactly when their bytes past it are.
+ */
+const stagePrefix = 2 + (4 + 8) + (4 + 4) + (4 + 1)
+
+/**
+ * The PGCOPY stream a load COPYs into one stage, from its `documents` (the load's input, one call's input each): each
+ * document's relation input `rowsOf(document)` (the member at `path`), in document order, each row its stage columns:
+ * `__o` its place in the stream (from 1), `__document` its document's ordinal (from 1), `__settled` false, then its
+ * fields checked and bound in binary by `cells`. Each document is held to `maxBytes` on its own, as its call would be,
+ * and a row equal to an earlier one of its own document is refused (a relation input is a set); the same row in two
+ * documents is two documents' rows, which the load's laws judge. A refusal's path starts at its document's index.
+ */
+export const copy = <D, A>(
+	documents: ReadonlyArray<D>,
+	rowsOf: (document: D) => ReadonlyArray<A>,
+	path: ReadonlyArray<string>,
+	maxBytes: number,
+	cells: (row: A, c: CopyCheck, path: ReadonlyArray<string>) => ReadonlyArray<Uint8Array>
+): Encoded<Iterable<Uint8Array>> => {
+	try {
+		if (documents.length > maxDocuments) {
+			refuse([], `at most ${maxDocuments} documents`)
+		}
+		const unsettled = wire.writeBool(false)
+		let o = 0n
+		const tuples = Arr.flatMap(documents, (document, d) => {
+			const c = copyCheckWithin({ spent: 0, max: maxBytes })
+			const under = Arr.prepend(path, String(d))
+			const ordinal = wire.writeInt4(d + 1)
+			const rows = Arr.map(rowsOf(document), (row, i) => {
+				o += 1n
+				return wire.copyTuple(
+					Arr.prependAll(cells(row, c, Arr.append(under, String(i))), [
+						wire.writeInt8(o),
+						ordinal,
+						unsettled
+					])
+				)
+			})
+			refuseRepeated(
+				Arr.map(rows, (t) => t.subarray(stagePrefix)),
+				bytesOrder,
+				under
+			)
+			return rows
+		})
+		return {
+			tag: "Encoded",
+			value: Arr.append(Arr.prepend(tuples, wire.copyHeader), wire.copyTrailer)
+		}
+	} catch (thrown) {
+		if (thrown instanceof Refusal) {
+			return { tag: "InputRefused", fault: thrown.fault }
+		}
+		throw thrown
 	}
 }
 
+/** What a load's apply call decided for one document: Applied, or Refused in pass `pass` with its witness. */
+export type Settled =
+	| { readonly tag: "Applied" }
+	| {
+			readonly tag: "Refused"
+			readonly pass: number
+			readonly sqlstate: string
+			readonly constraint: string
+			readonly detail: string
+	  }
+
+const applied: Settled = { tag: "Applied" }
+
 /**
- * The PGCOPY stream of `rows` (the relation input at `path`) a load COPYs in, each row's fields checked and bound in binary by `cells`, a row equal to an
- * earlier one refused (a relation input is a set).
+ * Each of `count` documents' outcome, by the apply call's rows: one row per refused document, five cells by position
+ * (its document's ordinal from 1, the pass that refused it, the SQLSTATE, the constraint and the DETAIL of the per-call
+ * write's error for its first broken law), in document order; a document no row names was Applied. A row naming no
+ * staged document, or a document twice, is a defect of the module.
  */
-export const copy = <A>(
-	rows: Iterable<A>,
-	path: ReadonlyArray<string>,
-	maxBytes: number,
-	cells: (row: A, c: CopyCheck) => ReadonlyArray<Uint8Array>
-): Encoded<Iterable<Uint8Array>> =>
-	refusing(maxBytes, copyCheckWithin, (c): Iterable<Uint8Array> => {
-		const tuples = Arr.map(Arr.fromIterable(rows), (row) => wire.copyTuple(cells(row, c)))
-		refuseRepeated(tuples, bytesOrder, path)
-		return Arr.append(Arr.prepend(tuples, wire.copyHeader), wire.copyTrailer)
-	})
+export const settled = (count: number, rows: ReadonlyArray<Cells>): ReadonlyArray<Settled> => {
+	const out: Array<Settled> = Array.from({ length: count }, () => applied)
+	let last = 0
+	for (const row of rows) {
+		if (row.length !== 5) {
+			throw wire.unreadable(`a load's refused row of ${row.length} cells, not 5`)
+		}
+		const document = wire.int4(at(row, 0))
+		if (document <= last || document > count) {
+			throw wire.unreadable(
+				`a load's refused row names document ${document} after ${last}, of ${count}`
+			)
+		}
+		last = document
+		out[document - 1] = {
+			tag: "Refused",
+			pass: wire.int4(at(row, 1)),
+			sqlstate: at(row, 2),
+			constraint: at(row, 3),
+			detail: at(row, 4)
+		}
+	}
+	return out
+}
 
 /** A positioned page's cursor after the row at `position`: the next position to read. */
 export const nextPosition = (position: bigint): string => cursor([(position + 1n).toString()])

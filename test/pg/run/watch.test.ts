@@ -83,7 +83,7 @@ const watched = (
 	).pipe(Stream.take(1 + wakeups), Stream.runCollect, within, Effect.orDie)
 
 const loaded = (id: string, standard: string) =>
-	load(loadItems, { items: [{ id, title: `t_${id}`, standard }] }, who).pipe(within, Effect.orDie)
+	load(loadItems, [{ items: [{ id, title: `t_${id}`, standard }] }], who).pipe(within, Effect.orDie)
 
 /** An event without its token: what a subscriber can compare across two resumes. */
 const shape = (e: WatchEvent<ReadonlyArray<string>>) =>

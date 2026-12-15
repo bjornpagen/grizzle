@@ -964,7 +964,6 @@ data Unimplemented : Type where
   FoundingKeyUnbound : Unimplemented
   WriteReadBack : Unimplemented
   WriteOverParameterLimit : Unimplemented
-  LoginServingLoad : Unimplemented
   LoadServedByRoute : Unimplemented
   LoadServedByTool : Unimplemented
   ||| A snapshot served by an HTTP route, an MCP tool or a SQL tool's audit (Check.Access binds none yet).

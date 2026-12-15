@@ -16,6 +16,7 @@
 |||   nothing, and the login says so by its empty list).
 module Grizzle.Lower.Login
 
+import Grizzle.PgAxiom
 import Data.List
 import Data.List1
 import Data.String
@@ -171,9 +172,14 @@ loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (en
     held : JsonPath -> Decl (envOf cs) KPrincipal -> Outcome (UserName, RoleClaimSet)
     held at p = andThen (author at (declName (envOf cs) p).name) (\r => mapOutcome (\c => (r, c)) (principalClaimsOf cs wireOfClaim p))
 
-    -- A login's declaration, its roles last: its `roles` is the list given, by reduction.
-    declOf : Decl (envOf cs) KLogin -> UserName -> String -> Digest -> List UserName -> LoginDecl
-    declOf l u fp cid rs = MkLoginDecl u fp cid (loginConnections cs l) 0 (loginSlaMillis cs l)
+    -- A login's declaration, its roles last: its `roles` is the list given, by reduction. A load's COPY session is one of
+    -- the login's own connections, so a login serving a load draws its load connections from its declared connections,
+    -- the pool its calls share; one serving none has none.
+    declOf : Decl (envOf cs) KLogin -> List (ProgramSpec ev) -> UserName -> String -> Digest -> List UserName -> LoginDecl
+    declOf l served u fp cid rs =
+      let conns : ConnLimit
+          conns = loginConnections cs l in
+      MkLoginDecl u fp cid conns (if any isLoad served then cast conns.value else 0) (loginSlaMillis cs l)
                              (verifierLockKeyOf root) (domainChecksOf domains) [] rs
 
     login : Decl (envOf cs) KLogin -> Outcome LoginSpec
@@ -182,15 +188,13 @@ loginSpecsOf cs wireOfClaim domains programs = traverseO login (declarations (en
           principals = neToList (loginPrincipals cs l)
           names = map (\p => (declName (envOf cs) p).name) principals
           programs' = programsOfPrincipals names programs in
-      if any isLoad programs' then notYet at LoginServingLoad
-      else
         andThen (author at (declName (envOf cs) l).name) (\u =>
         andThen (traverseO (held at) principals) (\hs =>
-        let draft = mkLogin root (declOf l u "" (sha256 emptyBytes) (map fst hs)) in
+        let draft = mkLogin root (declOf l programs' u "" (sha256 emptyBytes) (map fst hs)) in
         -- A login's contract states its programs as it serves them (its own name their logins), so another login
         -- coming to serve one of them leaves this login's contract as it was.
         andThen (moduleValues (\p => Done (MkServed p (identText draft.name ::: []))) programs' []) (\decls =>
           let cid = contractIdOf decls draft in
-          Done (MkLoginSpec (mkLogin root (declOf l u (digestHex cid) cid (map fst hs)))
-                  (alongRoles root (declOf l u (digestHex cid) cid (map fst hs)) (seconds hs))))))
+          Done (MkLoginSpec (mkLogin root (declOf l programs' u (digestHex cid) cid (map fst hs)))
+                  (alongRoles root (declOf l programs' u (digestHex cid) cid (map fst hs)) (seconds hs))))))
 

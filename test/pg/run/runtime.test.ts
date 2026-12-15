@@ -96,7 +96,7 @@ const superuserClient = (member: PgMember, database: string): Promise<Pg.Client>
 
 /** One call of a drawn sequence. */
 type Call =
-	| { readonly tag: "Load"; readonly items: ReadonlyArray<Item> }
+	| { readonly tag: "Load"; readonly documents: ReadonlyArray<ReadonlyArray<Item>> }
 	| { readonly tag: "Align"; readonly item: string }
 	| { readonly tag: "Titles"; readonly standard: string }
 	| { readonly tag: "Walk"; readonly size: number }
@@ -112,7 +112,13 @@ const itemGen: Gen<Item> = (source) => ({
 })
 
 const callGen: Gen<Call> = weighted<Call>([
-	[3, (source): Call => ({ tag: "Load", items: source.draw(array(itemGen, { min: 1, max: 3 })) })],
+	[
+		3,
+		(source): Call => ({
+			tag: "Load",
+			documents: source.draw(array(array(itemGen, { min: 1, max: 3 }), { min: 1, max: 3 }))
+		})
+	],
 	[3, (source): Call => ({ tag: "Align", item: source.draw(element(ids)) })],
 	[2, (source): Call => ({ tag: "Titles", standard: source.draw(element(standards)) })],
 	[2, (source): Call => ({ tag: "Walk", size: source.draw(int(1, 3)) })],
@@ -126,9 +132,15 @@ type Outcome =
 	| { readonly tag: "Value"; readonly value: unknown }
 	| { readonly tag: "Error"; readonly error: string; readonly detail: string }
 
+/** A load's document's verdict, as the model and the runtime both state it. */
+type Verdict =
+	| { readonly tag: "Applied" }
+	| { readonly tag: "Refused"; readonly error: string; readonly detail: string }
+
 type Situation =
 	| "a load applied"
 	| "a load refused for a duplicate key"
+	| "a load refused for a repeated row"
 	| "an item aligned"
 	| "an alignment refused for its key"
 	| "an alignment refused for a missing item"
@@ -140,6 +152,7 @@ type Situation =
 const situations: ReadonlyArray<Situation> = [
 	"a load applied",
 	"a load refused for a duplicate key",
+	"a load refused for a repeated row",
 	"an item aligned",
 	"an alignment refused for its key",
 	"an alignment refused for a missing item",
@@ -158,11 +171,29 @@ interface Model {
 
 const validId = (id: string): boolean => id !== "BAD-ID"
 
-/** What the contract says `call` answers in `model`, and the model after it. */
+/** Whether a document holds a row twice (a relation input is a set). */
+const repeatsARow = (items: ReadonlyArray<Item>): boolean =>
+	Arr.some(items, (a, i) =>
+		Arr.some(
+			items.slice(0, i),
+			(b) => a.id === b.id && a.title === b.title && a.standard === b.standard
+		)
+	)
+
+/**
+ * What the contract says `call` answers in `model`, and the model after it. A load's documents are encoded before
+ * anything is sent, so a row repeated in its document refuses the whole load first, whatever the installation.
+ */
 const expect = (
 	model: Model,
 	call: Call
 ): { readonly outcome: Outcome; readonly situation: Situation } => {
+	if (call.tag === "Load" && Arr.some(call.documents, repeatsARow)) {
+		return {
+			outcome: { tag: "Error", error: "InputRefused", detail: "" },
+			situation: "a load refused for a repeated row"
+		}
+	}
 	if (model.retired || call.tag === "Retire") {
 		model.retired = true
 		return {
@@ -172,28 +203,31 @@ const expect = (
 	}
 	switch (call.tag) {
 		case "Load": {
-			const seen = new Set<string>()
-			for (const i of call.items) {
-				if (!validId(i.id)) {
-					return {
-						outcome: { tag: "Error", error: "DomainRefused", detail: "qti.ItemId" },
-						situation: "a domain refusal"
+			const verdicts = Arr.map(call.documents, (items): Verdict => {
+				const seen = new Set<string>()
+				for (const i of items) {
+					if (!validId(i.id)) {
+						return { tag: "Refused", error: "DomainRefused", detail: "qti.ItemId" }
 					}
-				}
-				if (seen.has(i.id) || model.items.has(i.id)) {
-					return {
-						outcome: { tag: "Error", error: "Refused", detail: "Item.key" },
-						situation: "a load refused for a duplicate key"
+					if (seen.has(i.id) || model.items.has(i.id)) {
+						return { tag: "Refused", error: "Refused", detail: "Item.key" }
 					}
+					seen.add(i.id)
 				}
-				seen.add(i.id)
-			}
-			for (const i of call.items) {
-				model.items.set(i.id, i)
-			}
+				for (const i of items) {
+					model.items.set(i.id, i)
+				}
+				return { tag: "Applied" }
+			})
+			const refusedBy = (error: string): boolean =>
+				Arr.some(verdicts, (v) => v.tag === "Refused" && v.error === error)
 			return {
-				outcome: { tag: "Value", value: BigInt(call.items.length) },
-				situation: "a load applied"
+				outcome: { tag: "Value", value: verdicts },
+				situation: refusedBy("Refused")
+					? "a load refused for a duplicate key"
+					: refusedBy("DomainRefused")
+						? "a domain refusal"
+						: "a load applied"
 			}
 		}
 		case "Align": {
@@ -296,7 +330,21 @@ const ran = (
 	const within = Deadline.within(Duration.seconds(10))
 	switch (call.tag) {
 		case "Load":
-			return load(loadItems, { items: call.items }, who).pipe(within, outcomeOf)
+			return load(
+				loadItems,
+				Arr.map(call.documents, (items) => ({ items })),
+				who
+			).pipe(
+				Effect.map((outcomes) =>
+					Arr.map(outcomes, (o): Verdict =>
+						o.tag === "Applied"
+							? { tag: "Applied" }
+							: { tag: "Refused", error: o.refusal._tag, detail: detailOf(o.refusal) }
+					)
+				),
+				within,
+				outcomeOf
+			)
 		case "Align":
 			return write(align, { item: call.item }, who).pipe(within, outcomeOf)
 		case "Titles":

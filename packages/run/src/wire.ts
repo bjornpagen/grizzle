@@ -246,6 +246,31 @@ export const writeDate = (days: number): Uint8Array =>
 /** A `float8`'s binary form. */
 export const writeFloat8 = (value: number): Uint8Array => fixed(8, (v) => v.setFloat64(0, value))
 
+/**
+ * A one-dimensional array's binary form (`array_send`): its dimension count (0 for the empty array, else 1), its flags
+ * (0: no element is NULL), its element type's OID, then for one dimension its length and lower bound 1 and each element
+ * as its length and its binary form. No element is NULL, so none is written as one.
+ */
+export const writeArray = (elements: ReadonlyArray<Uint8Array>, elementOid: number): Uint8Array => {
+	const header = elements.length === 0 ? 12 : 20
+	const out = new Uint8Array(Arr.reduce(elements, header, (n, e) => n + 4 + e.byteLength))
+	const v = new DataView(out.buffer)
+	v.setInt32(0, elements.length === 0 ? 0 : 1)
+	v.setInt32(4, 0)
+	v.setUint32(8, elementOid)
+	if (elements.length > 0) {
+		v.setInt32(12, elements.length)
+		v.setInt32(16, 1)
+	}
+	let at = header
+	for (const e of elements) {
+		v.setInt32(at, e.byteLength)
+		out.set(e, at + 4)
+		at += 4 + e.byteLength
+	}
+	return out
+}
+
 /** A `text`'s binary form: its UTF-8 bytes. */
 export const writeText = (value: string): Uint8Array => utf8Out.encode(value)
 
@@ -365,14 +390,3 @@ export const copyTuple = (fields: ReadonlyArray<Uint8Array>): Uint8Array => {
 	}
 	return out
 }
-
-/** A whole PGCOPY stream of rows: the header, one tuple per row, the trailer. */
-export const copyStream = <Row>(
-	rows: Iterable<Row>,
-	fields: (row: Row) => ReadonlyArray<Uint8Array>
-): Iterable<Uint8Array> =>
-	Iterator.concat(
-		[copyHeader],
-		Iterator.from(rows).map((row) => copyTuple(fields(row))),
-		[copyTrailer]
-	)

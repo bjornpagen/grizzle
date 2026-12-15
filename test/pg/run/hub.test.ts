@@ -147,7 +147,7 @@ const freshness = Duration.millis(50)
 const asked = Duration.hours(1)
 
 const loaded = (id: string, standard: string) =>
-	load(loadItems, { items: [{ id, title: `t_${id}`, standard }] }, who).pipe(within, Effect.orDie)
+	load(loadItems, [{ items: [{ id, title: `t_${id}`, standard }] }], who).pipe(within, Effect.orDie)
 
 const valueOf = (standard: string) => read(titles, { standard }, who).pipe(within, Effect.orDie)
 

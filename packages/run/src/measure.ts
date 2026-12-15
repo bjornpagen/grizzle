@@ -278,7 +278,7 @@ export const measureWrite = <
 							program.refusals,
 							program.patterns,
 							ran.failure,
-							input,
+							[input],
 							false
 						).pipe(
 							Effect.mapError((e): ReadError | NotPermitted | OverShare | RefusedFor<Ks> =>

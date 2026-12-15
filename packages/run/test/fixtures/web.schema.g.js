@@ -455,19 +455,26 @@ export const loadItems = Object.freeze({
 	roles: Object.freeze(["author"]),
 	stagingTables: Object.freeze([
 		Object.freeze({
-			copy: 'COPY "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq ("id", "title", "standard") FROM STDIN (FORMAT binary)',
+			copy: 'COPY "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq ("__o", "__document", "__settled", "id", "title", "standard") FROM STDIN (FORMAT binary)',
 			columns: Object.freeze([
+				{ name: "__o", type: "int8" },
+				{ name: "__document", type: "int4" },
+				{ name: "__settled", type: "bool" },
 				{ name: "id", type: "text" },
 				{ name: "title", type: "text" },
 				{ name: "standard", type: "text" }
 			]),
-			encode: (input) =>
-				encoded(
-					wire.copyStream(input.items, (item) => [
-						wire.writeText(item.id),
-						wire.writeText(item.title),
-						wire.writeText(item.standard)
-					])
+			encode: (documents) =>
+				kit.copy(
+					documents,
+					(i) => i.items,
+					["items"],
+					4096,
+					(e, c, q) => [
+						c.text(e.id, 64, [...q, "id"]),
+						c.text(e.title, 64, [...q, "title"]),
+						c.text(e.standard, 64, [...q, "standard"])
+					]
 				)
 		})
 	]),
@@ -475,15 +482,19 @@ export const loadItems = Object.freeze({
 		author: Object.freeze({
 			statement: Object.freeze({
 				name: "s_d6hj7xycisyqkizbplstbhrzl7b4gsez5peaupusmjusho53yoma",
-				text: 'SELECT "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()',
+				text: 'SELECT * FROM "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()',
 				advice: "",
 				params: [],
-				columns: [{ name: "a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq", type: "int8" }]
-			}),
-			encode: () => encoded([])
+				columns: [
+					{ name: "l_document", type: "int4" },
+					{ name: "l_pass", type: "int4" },
+					{ name: "l_sqlstate", type: "text" },
+					{ name: "l_constraint", type: "text" },
+					{ name: "l_detail", type: "text" }
+				]
+			})
 		})
 	}),
-	outcome: (rows) => wire.int8(rows[0]?.[0] ?? "0"),
 	footprint: Object.freeze({ fixed: 3, perRow: Object.freeze([]) }),
 	refusals: Object.freeze([
 		Object.freeze({

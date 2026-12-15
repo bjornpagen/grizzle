@@ -89,14 +89,14 @@ tTimestamp = TyBuiltin TTimestamptz
 col : String -> SqlType -> Column
 col = MkColumn
 
+selectOne : {0 ar : Nat} -> SelectStmt ar
+selectOne = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset
+
 ||| A boundary statement: the opaque statement of `SELECT 1` at its parameter and column types (Program.mkStmt, so its
 ||| name is the content address of what it holds); the boundary exercises its parameters and columns, not its text.
 prepared : {root : InputRoot} -> List SqlType -> List Column -> (ms : List InputMember) -> List (RootParam (length ms) root)
         -> Outcome (PreparedSpec NoBodies (length ms) root)
 prepared ps cs = preparedOf (mkStmt selectOne (Planned noAdvice ()) (fromList ps) cs)
-  where
-    selectOne : {0 ar : Nat} -> SelectStmt ar
-    selectOne = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset
 
 itemId : DomainRef
 itemId = MkDomainRef (MkQualName (MkSchemaName "qti") "ItemId") (Pattern "^i_[0-9a-z]{1,32}$")
@@ -185,19 +185,23 @@ byKind =
       Columns 128 (ReadCase Many st []) (readers ["reader"]) Ungated)
     (prepared [qtiType "Kind"] [col "kind" (qtiType "Kind"), col "title" tText] input (everyMember input))
 
-||| A load: one staging table streamed by COPY from its relation input, then the apply call (which binds nothing).
+||| A load: one stage streamed by COPY from its documents' relation input, a refinement staged at its base, an
+||| enumeration at its code and a sum at its tag's code and its arm fields' arrays (Lower.LoadStage's layout), then the
+||| apply call, which binds nothing and answers each refused document by position.
 loadInput : List InputMember
-loadInput = [RowsInput "items" [("id", itemIdWire), ("rank", Scalar WNatural)]]
+loadInput = [RowsInput "items" [("id", itemIdWire), ("rank", Scalar WNatural), ("kind", kind), ("shape", shape)]]
 
 loadItems : Outcome (ProgramSpec NoBodies)
 loadItems =
-  let input = loadInput
-      table = MkStagingTableCopy (stagingTable "items") ((ident "id", qtiType "ItemId") ::: [(ident "rank", tInt8)]) in
-  mapOutcome (\call =>
-    MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
-      [("loaded", Scalar WInt8)]
-      OneRecord 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap "author" call) Ungated)
-    (prepared [] [col "loadItems" (qtiType "loadItemsRow")] loadInput [])
+  let table = MkStagingTableCopy (stagingTable "items")
+                ((spell (Fixed LoadOrdinal), tInt8) ::: [ (spell (Fixed LoadDocument), TyBuiltin TInt4), (spell (Fixed LoadSettled), TyBuiltin TBool)
+                , (ident "id", tText), (ident "rank", tInt8), (ident "kind", TyBuiltin TInt2)
+                , (spell (FenceColumn 0), TyBuiltin TInt2), (spell (FenceColumn 1), TyArray (TyBuiltin TFloat8)), (spell (FenceColumn 2), TyArray (TyBuiltin TInt4)) ])
+      refused = [col "document" (TyBuiltin TInt4), col "pass" (TyBuiltin TInt4), col "sqlstate" tText, col "constraint" tText, col "detail" tText]
+  in mapOutcome (\apply => MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
+    [("document", Scalar WInt4), ("pass", Scalar WInt4), ("sqlstate", text 5), ("constraint", text 63), ("detail", text 4096)]
+    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap "author" apply) Ungated)
+       (applyCallOf (mkStmt selectOne (Planned noAdvice ()) [] refused))
 
 programs : Outcome (List (ProgramSpec NoBodies))
 programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]

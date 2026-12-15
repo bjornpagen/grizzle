@@ -13,6 +13,7 @@ import {
 	OverShare,
 	type ReadError,
 	type RefusalKeys,
+	type RefusedFor,
 	type RefusedMap,
 	refused,
 	Stale,
@@ -20,7 +21,7 @@ import {
 	type WriteError
 } from "#run/errors.ts"
 import * as kit from "#run/kit.ts"
-import { admit } from "#run/locks.ts"
+import { admit, admitDocuments } from "#run/locks.ts"
 import {
 	type Answer,
 	type Connection,
@@ -71,7 +72,7 @@ import {
 	type Session,
 	type Transport
 } from "#run/session.ts"
-import { type SqlState, SqlStateCode, sqlStateText } from "#run/sqlstate.ts"
+import { type SqlState, SqlStateCode, sqlStateOf, sqlStateText } from "#run/sqlstate.ts"
 import * as wire from "#run/wire.ts"
 
 /** How a call's messages ended: every answer, the first failure, or nothing by the deadline and its grace. */
@@ -1363,7 +1364,8 @@ export const page = <
 
 /**
  * A refusal's violating: the keys its DETAIL carries (at least one: the DETAIL is the failing write's own, so one naming
- * none is a defect), or the post-rollback read's (none left: a concurrent change).
+ * none is a defect), or the post-rollback read's over each of `inputs` (a write's one input, a load's documents;
+ * none left: a concurrent change).
  * Generic in the one constraint K it refuses, so its id and its keys are that constraint's, and the refusal is
  * RefusedMap's for K by construction.
  */
@@ -1372,7 +1374,7 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 	who: Principal<string, string>,
 	refusal: RefusalMap<I, Ks>[K],
 	detail: string,
-	input: I
+	inputs: ReadonlyArray<I>
 ): Effect.Effect<
 	never,
 	RefusedMap<Ks>[K] | InputRefused | DomainRefused | NotPermitted | Stale | Unavailable,
@@ -1389,21 +1391,28 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 		)
 	}
 	return Effect.gen(function* () {
-		const params = yield* encoded(w.prepared.encode(input))
-		const rows = yield* readRows(session, who, ungated, [], w.prepared.statement, params)
-		const keys = yield* decoded(() => Arr.map(rows, (row) => w.decode(row)))
+		const keys = yield* Effect.map(
+			Effect.forEach(inputs, (input) =>
+				Effect.gen(function* () {
+					const params = yield* encoded(w.prepared.encode(input))
+					const rows = yield* readRows(session, who, ungated, [], w.prepared.statement, params)
+					return yield* decoded(() => Arr.map(rows, (row) => w.decode(row)))
+				})
+			),
+			Arr.flatten
+		)
 		return yield* refused(refusal.id, keys, refusal.keyJson)
 	})
 }
 
-/** A write's or load's failure: its refusal with its violating, or what no refusal claims. */
+/** A write's or load's failure: its refusal with its violating (read over `inputs`), or what no refusal claims. */
 export const failedWrite = <I, Ks extends RefusalKeys>(
 	session: Session,
 	who: Principal<string, string>,
 	refusals: ReadonlyArray<RefusalOf<I, Ks>>,
 	patterns: ReadonlyArray<PatternInput>,
 	failure: Failure,
-	input: I,
+	inputs: ReadonlyArray<I>,
 	atCommit: boolean
 ): Effect.Effect<never, WriteError<Ks>, Deadline> => {
 	const settledUnknown = failure.tag === "Lost" || (failure.tag === "Ended" && atCommit)
@@ -1429,7 +1438,7 @@ export const failedWrite = <I, Ks extends RefusalKeys>(
 		Arr.findFirst(refusals, (r) => r.sqlstate === code.tag && r.constraint === target.constraint),
 		{
 			onNone: () => unclaimed(session, patterns, failure),
-			onSome: (refusal) => refusedFor(session, who, refusal, failure.detail, input)
+			onSome: (refusal) => refusedFor(session, who, refusal, failure.detail, inputs)
 		}
 	)
 }
@@ -1500,7 +1509,7 @@ export const write = <
 					program.refusals,
 					program.patterns,
 					ran.failure,
-					input,
+					[input],
 					ran.at === commitAt(backs.length)
 				)
 			case "Silent":
@@ -1542,28 +1551,78 @@ class LoadEnded extends Data.TaggedError("LoadEnded")<{
 	readonly atCommit: boolean
 }> {}
 
+/** A document's outcome in a load: Applied, or Refused in pass `pass` with the refusal its own call would have met. */
+export type DocumentOutcome<Ks extends RefusalKeys> =
+	| { readonly tag: "Applied" }
+	| {
+			readonly tag: "Refused"
+			readonly pass: number
+			readonly refusal: RefusedFor<Ks> | DomainRefused | InputRefused
+	  }
+
 /**
- * Runs a load as `who` on a client out of pipeline mode: `BEGIN`, the prologue, each staging table's COPY, the apply call,
- * `COMMIT`, each awaited. Before COMMIT is sent every failure rolled back (retry safe); after it, silence or a lost
- * connection is CommitUnknown.
+ * A refused document's witness (the per-call write's error for its first broken law, kit.settled) as the error its own
+ * call would have answered: a refusal of the program's with its violating keys (from the DETAIL, or read over the
+ * document), a domain's (its constraint one of the login's domains'), or a caller pattern's. Any other witness is no
+ * document's refusal and fails the load as the call would have failed.
  */
-export const load = <I, O, Ks extends RefusalKeys, L extends string, R extends string, P extends L>(
-	program: Load<I, O, Ks, L, R>,
-	input: I,
+const documentRefusal = <I, Ks extends RefusalKeys>(
+	session: Session,
+	who: Principal<string, string>,
+	program: Load<I, Ks, string, string>,
+	document: I,
+	witness: { readonly sqlstate: string; readonly constraint: string; readonly detail: string }
+): Effect.Effect<RefusedFor<Ks> | DomainRefused | InputRefused, WriteError<Ks>, Deadline> => {
+	const domain = Arr.findFirst(session.login.domains, (d) => d.constraint === witness.constraint)
+	const failure: Failure = {
+		tag: "Server",
+		code: sqlStateOf(witness.sqlstate),
+		target: Option.match(domain, {
+			onNone: () => ({ tag: "Constraint", constraint: witness.constraint }),
+			onSome: (d) => ({
+				tag: "Domain",
+				schema: d.schema,
+				domain: d.domain,
+				constraint: d.constraint
+			})
+		}),
+		detail: witness.detail,
+		message: `${witness.sqlstate} ${witness.constraint}`
+	}
+	return Effect.flip(
+		failedWrite(session, who, program.refusals, program.patterns, failure, [document], false)
+	).pipe(
+		Effect.filterOrFail(
+			(e): e is RefusedFor<Ks> | DomainRefused | InputRefused =>
+				e._tag === "Refused" || e._tag === "DomainRefused" || e._tag === "InputRefused",
+			(e) => e
+		)
+	)
+}
+
+/**
+ * Runs a load of `documents` (each one call's input) as `who` on a client out of pipeline mode: `BEGIN`, the prologue,
+ * each staging table's COPY of every document, the apply call, `COMMIT`, each awaited. Each document is Applied exactly
+ * where its own call, run in document order, would have applied it, and otherwise Refused with that call's refusal
+ * (`documentRefusal`, paired by its ordinal). Before COMMIT is sent every failure rolled back (retry safe), the whole
+ * load refused; after it, silence or a lost connection is CommitUnknown.
+ */
+export const load = <I, Ks extends RefusalKeys, L extends string, R extends string, P extends L>(
+	program: Load<I, Ks, L, R>,
+	documents: ReadonlyArray<I>,
 	who: Principal<P, NoInfer<R>>
-): Effect.Effect<O, WriteError<Ks>, CopyDb<P> | Deadline> =>
+): Effect.Effect<ReadonlyArray<DocumentOutcome<Ks>>, WriteError<Ks>, CopyDb<P> | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* CopyDb.of(who.login)
 		const call = program.calls[who.role]
-		const params = yield* encoded(call.encode(input))
 		const streams = yield* Effect.forEach(program.stagingTables, (stagingTable) =>
-			encoded(stagingTable.encode(input))
+			encoded(stagingTable.encode(documents))
 		)
 		const facts = yield* factsOf(session)
-		yield* admit(program.footprint, facts.lockShare, input)
+		yield* admitDocuments(program.footprint, facts.lockShare, documents)
 		const prologue = yield* prologueParams(session, who, call.statement.advice)
 		yield* notPast
-		const out = yield* leased(session, (lease) =>
+		const rows = yield* leased(session, (lease) =>
 			Effect.gen(function* () {
 				const c = lease.connection
 				const beforeCommit = (
@@ -1595,14 +1654,14 @@ export const load = <I, O, Ks extends RefusalKeys, L extends string, R extends s
 					yield* Effect.flatMap(c.copyIn(stagingTable.copy, chunks).pipe(copied), beforeCommit)
 				}
 				const [applied] = yield* Effect.flatMap(
-					awaited(c.statement(call.statement.name, call.statement.text, params)),
+					awaited(c.statement(call.statement.name, call.statement.text, [])),
 					beforeCommit
 				)
 				const committed = yield* awaited(c.utility("COMMIT"))
 				switch (committed.tag) {
 					case "Answered":
 						return committed.answers[0]?.command === "COMMIT"
-							? yield* decoded(() => program.outcome(applied?.rows ?? []))
+							? (applied?.rows ?? [])
 							: yield* unavailable("server", "COMMIT rolled back")
 					case "Silent":
 						return yield* new CommitUnknown({ retry: "never", phase: "deadline" })
@@ -1618,10 +1677,18 @@ export const load = <I, O, Ks extends RefusalKeys, L extends string, R extends s
 					program.refusals,
 					program.patterns,
 					ended.failure,
-					input,
+					documents,
 					ended.atCommit
 				)
 			)
 		)
-		return out
+		const outcomes = yield* decoded(() => kit.settled(documents.length, rows))
+		return yield* Effect.forEach(Arr.zip(documents, outcomes), ([document, outcome]) =>
+			outcome.tag === "Applied"
+				? Effect.succeed<DocumentOutcome<Ks>>(outcome)
+				: Effect.map(
+						documentRefusal(session, who, program, document, outcome),
+						(refusal): DocumentOutcome<Ks> => ({ tag: "Refused", pass: outcome.pass, refusal })
+					)
+		)
 	})

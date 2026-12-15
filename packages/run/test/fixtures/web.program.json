@@ -201,11 +201,15 @@
 					"statement": {
 						"advice": "",
 						"columns": [
-							{ "name": "a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq", "type": "int8" }
+							{ "name": "l_document", "type": "int4" },
+							{ "name": "l_pass", "type": "int4" },
+							{ "name": "l_sqlstate", "type": "text" },
+							{ "name": "l_constraint", "type": "text" },
+							{ "name": "l_detail", "type": "text" }
 						],
 						"name": "s_d6hj7xycisyqkizbplstbhrzl7b4gsez5peaupusmjusho53yoma",
 						"params": [],
-						"text": "SELECT \"__grizzle_qti\".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()"
+						"text": "SELECT * FROM \"__grizzle_qti\".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()"
 					}
 				}
 			},
@@ -222,11 +226,14 @@
 			"stagingTables": [
 				{
 					"columns": [
+						{ "name": "__o", "type": "int8" },
+						{ "name": "__document", "type": "int4" },
+						{ "name": "__settled", "type": "bool" },
 						{ "name": "id", "type": "text" },
 						{ "name": "title", "type": "text" },
 						{ "name": "standard", "type": "text" }
 					],
-					"copy": "COPY \"__grizzle_qti\".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq (\"id\", \"title\", \"standard\") FROM STDIN (FORMAT binary)"
+					"copy": "COPY \"__grizzle_qti\".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq (\"__o\", \"__document\", \"__settled\", \"id\", \"title\", \"standard\") FROM STDIN (FORMAT binary)"
 				}
 			],
 			"tag": "Load"

@@ -143,8 +143,11 @@ export interface StagingTable<I> {
 	/** The COPY statement: the staging table, schema-qualified, and its payload columns in stream order. */
 	readonly copy: string
 	readonly columns: ReadonlyArray<Column>
-	/** The PGCOPY binary stream for the input (signature, header, tuples, trailer), in chunks. */
-	readonly encode: (input: I) => Encoded<Iterable<Uint8Array>>
+	/**
+	 * The PGCOPY binary stream of a load's documents (signature, header, tuples, trailer), in chunks: each document's rows
+	 * numbered by `__o` and `__document`, unsettled.
+	 */
+	readonly encode: (documents: ReadonlyArray<I>) => Encoded<Iterable<Uint8Array>>
 }
 
 /**
@@ -395,8 +398,20 @@ export interface ReadBack<I> {
 /** The calls of a write or apply function, keyed by role: a role a program names without a call cannot be written. */
 export type RoleCalls<I, R extends string> = { readonly [Name in R]: Prepared<I> }
 
-/** A load: COPY into each staging table, then one call of its apply function (`a_…`), in one transaction. */
-export interface Load<I, O, Ks extends RefusalKeys, L extends string, R extends string> {
+/**
+ * A load's apply call: `SELECT * FROM a__…()`, which binds nothing (its input is the transaction's staged rows) and
+ * answers one row per refused document (kit.settled).
+ */
+export interface ApplyCall {
+	readonly statement: Statement
+}
+
+/**
+ * A load: its documents (each one call's input) COPYed into each staging table, then one call of its apply function
+ * (`a__…`), in one transaction, which applies every document the per-call write would apply in document order and
+ * refuses the rest, each with its own refusal.
+ */
+export interface Load<I, Ks extends RefusalKeys, L extends string, R extends string> {
 	readonly tag: "Load"
 	readonly name: string
 	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
@@ -405,9 +420,9 @@ export interface Load<I, O, Ks extends RefusalKeys, L extends string, R extends 
 	/** Its caller patterns, in input order: a refusal of one names its input (InputRefused). */
 	readonly patterns: ReadonlyArray<PatternInput>
 	readonly stagingTables: NonEmpty<StagingTable<I>>
-	/** Each role's apply call. */
-	readonly calls: RoleCalls<I, R>
-	readonly outcome: (rows: ReadonlyArray<Cells>) => O
+	/** Each role's apply call: each role's writer role owns its own function. */
+	readonly calls: { readonly [Name in R]: ApplyCall }
+	/** Each refusal a document can meet, the per-call write's: a refused document's witness is one of them, or a domain's. */
 	readonly refusals: ReadonlyArray<RefusalOf<I, Ks>>
 	readonly footprint: LockFootprint<I>
 }

@@ -56,11 +56,15 @@ export interface byKind$Row {
 }
 
 export interface loadItems$Input {
-	readonly items: ReadonlyArray<{ readonly id: ItemId; readonly rank: bigint }>;
+	readonly items: ReadonlyArray<{ readonly id: ItemId; readonly rank: bigint; readonly kind: "draft" | "published"; readonly shape: { readonly tag: "Circle"; readonly radius: number } | { readonly tag: "Square"; readonly side: number } | { readonly tag: "Dot" } }>;
 }
 
 export interface loadItems$Row {
-	readonly loaded: bigint;
+	readonly document: number;
+	readonly pass: number;
+	readonly sqlstate: string;
+	readonly constraint: string;
+	readonly detail: string;
 }
 
 export interface web$author$Claims {
@@ -82,6 +86,6 @@ export declare const measure: R.Read<measure$Input, measure$Row, "l__qti__web", 
 
 export declare const byKind: R.Read<byKind$Input, ReadonlyArray<byKind$Row>, "l__qti__web", "reader">;
 
-export declare const loadItems: R.Load<loadItems$Input, loadItems$Row, Readonly<Record<string, never>>, "l__qti__web", "author">;
+export declare const loadItems: R.Load<loadItems$Input, Readonly<Record<string, never>>, "l__qti__web", "author">;
 
 export declare const web: R.Login<"l__qti__web", { readonly author: R.Role<"l__qti__web", "author", web$author$Claims>; readonly reader: R.Role<"l__qti__web", "reader", web$reader$Claims> }>;

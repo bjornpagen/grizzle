@@ -45,6 +45,7 @@ export {
 	sqlStateText
 } from "#run/sqlstate.ts"
 export {
+	type DocumentOutcome,
 	load,
 	lockShare,
 	page,
@@ -54,7 +55,7 @@ export {
 	snapshot,
 	write
 } from "#run/run.ts"
-export { admit, entriesOf, pack } from "#run/locks.ts"
+export { admit, admitDocuments, entriesOf, pack } from "#run/locks.ts"
 export {
 	type CallMeasure,
 	type ExecutedPlan,

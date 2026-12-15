@@ -45,9 +45,10 @@ import { SqlToolDb, type SqlToolLogin, type SqlToolSession } from "#run/sql-tool
 
 /**
  * COPY on a client out of pipeline mode, through pg-copy-streams: the chunks written into `COPY ... FROM STDIN` in
- * order, waiting for `drain` when the socket's buffer is full, settled when the server has taken the COPY.
+ * order, waiting for `drain` when the socket's buffer is full, settled when the server has taken the COPY. Every CopyDb
+ * session's COPY is this one.
  */
-const copyInOf =
+export const copyInOf =
 	(client: Pg.ClientBase): CopyIn =>
 	(copy, chunks) =>
 		Effect.callback<void, StatementFailed>((resume) => {

@@ -69,10 +69,10 @@ derivedName d = tsIdent (derivedText d)
 ||| `f` a composite's fields, `i` an input, `j` a JSON body, `k` claims, `o` an output, `p` a payload, `q` an element's
 ||| path, `r` a row, `rows` every row, `t` a key's text, `v` a value, `l` a nested read's level, `levels` a snapshot's levels
 ||| by body, `n` a row's position in
-||| it (`c`, the kit, is TsAst's `EKitArrow`'s alone).
+||| it, `documents` a load's documents (`c`, the kit, is TsAst's `EKitArrow`'s alone).
 public export
 data CodecParam = PArm | PBacks | PDetail | PElem | PFields | PInput | PJson | PClaims | POut | PPayload | PPath | PRow
-                | PRows | PText | PValue | PLevel | PIndex | PLevels
+                | PRows | PText | PValue | PLevel | PIndex | PLevels | PDocuments
 
 ||| A parameter's name, each a name by its literal's proof.
 public export
@@ -95,6 +95,7 @@ param PValue   = tsNameLit "v"
 param PLevel   = tsNameLit "l"
 param PIndex   = tsNameLit "n"
 param PLevels  = tsNameLit "levels"
+param PDocuments = tsNameLit "documents"
 
 ||| A parameter its arrow never reads: `_x`, which `noUnusedParameters` admits.
 export
@@ -117,6 +118,7 @@ unread PValue   = tsNameLit "_v"
 unread PLevel   = tsNameLit "_l"
 unread PIndex   = tsNameLit "_n"
 unread PLevels  = tsNameLit "_levels"
+unread PDocuments = tsNameLit "_documents"
 
 public export
 local : CodecParam -> TsExpr
@@ -482,7 +484,7 @@ mutual
     EKit MArray
       [v, pathExpr p, EKitArrow [param PValue] UsesKit [param PPath] (writeParam InLiteral w (local PValue) (Under (param PPath) []))]
   writeParam _ (Sum hs (a ::: as)) v p = EKit MSumOf [v, handleCodes hs, sumSlots (a :: as), EObject (armWriter p a :: armWriters p as)]
-  writeParam _ (EnumCodes _ hs)    v p = EKit (MHandle EncodeNotCopy) [v, handleCodes hs, pathExpr p]
+  writeParam _ (EnumCodes _ hs)    v p = EKit {k = EncodeKit} MHandle [v, handleCodes hs, pathExpr p]
 
   ||| A composite's fields, each in a literal, its path the composite's and the field's name.
   public export
@@ -606,17 +608,96 @@ preparedEncoder _        _  [] = ERunValue NoParams
 preparedEncoder maxBytes ms ps =
   EArrow [param PInput] (ERun KitEncode [bits64Expr maxBytes, EKitArrow [] UsesKit [] (EParams (map (paramExpr ms) ps))])
 
-||| A load's COPY encoder: the PGCOPY binary stream of the relation input at `p`, one tuple per row, its columns
-||| (scalar wires by type: PostgreSQL reads binary composites and arrays, but the COPY checker writes scalars only, so
-||| a staging table's columns are scalars) in the order of the COPY statement's, under the same budget.
+||| What a staged array of a sum's arm field holds per element: a scalar's binary form, or an enumeration's code.
+public export
+data ElementWire : Type where
+  ElementScalar : ScalarWire -> ElementWire
+  ElementHandle : (handles : List1 (Nat, PropKey)) -> ElementWire
+
+||| One column a load's COPY writes for each row of its relation input, past the stage's own `__o`, `__document` and
+||| `__settled` (Lower.LoadStage lays them out; packages/run's `kit.copy` writes those three): a scalar field its own
+||| column; an enumeration's field its code (int2); a sum field its tag's code (int2), then one array per field of each
+||| arm with fields, in the wire's order, holding the field where the value is in that arm and nothing otherwise, its
+||| elements of the built-in type `oid` (the stage column's element type, so COPY reads exactly that array type).
+public export
+data CopyCell : Type where
+  CopyScalar   : (field : PropKey) -> ScalarWire -> CopyCell
+  CopyHandle   : (field : PropKey) -> (handles : List1 (Nat, PropKey)) -> CopyCell
+  CopySumTag   : (field : PropKey) -> (tags : List1 (Nat, PropKey)) -> CopyCell
+  CopySumField : (field : PropKey) -> (arm : PropKey) -> (armField : PropKey) -> ElementWire -> (oid : Bits32) -> CopyCell
+
+||| A built-in type's OID, fixed by PostgreSQL's catalog (pg_type.dat): what a binary array names its elements by.
 export
-copyEncoder : Bits64 -> List PropKey -> List1 (PropKey, ScalarWire) -> Outcome TsExpr
-copyEncoder maxBytes p fs =
+builtinOid : BuiltinType -> Bits32
+builtinOid TBool = 16
+builtinOid TInt2 = 21
+builtinOid TInt4 = 23
+builtinOid TInt8 = 20
+builtinOid TFloat4 = 700
+builtinOid TFloat8 = 701
+builtinOid TNumeric = 1700
+builtinOid TMoney = 790
+builtinOid TText = 25
+builtinOid TBytea = 17
+builtinOid TUuid = 2950
+builtinOid TDate = 1082
+builtinOid TTime = 1083
+builtinOid TTimestamp = 1114
+builtinOid TTimestamptz = 1184
+builtinOid TInterval = 1186
+builtinOid TJson = 114
+builtinOid TJsonb = 3802
+builtinOid TXml = 142
+builtinOid TTsvector = 3614
+builtinOid TTsquery = 3615
+builtinOid TInet = 869
+builtinOid TCidr = 650
+builtinOid TOid = 26
+builtinOid TXid8 = 5069
+builtinOid TTid = 27
+builtinOid TPgSnapshot = 5038
+builtinOid TPgLsn = 3220
+builtinOid TInt4Range = 3904
+builtinOid TInt8Range = 3926
+builtinOid TNumRange = 3906
+builtinOid TDateRange = 3912
+builtinOid TTsRange = 3908
+builtinOid TTstzRange = 3910
+builtinOid TInt4Multirange = 4451
+builtinOid TInt8Multirange = 4536
+builtinOid TNumMultirange = 4532
+builtinOid TDateMultirange = 4535
+builtinOid TTsMultirange = 4533
+builtinOid TTstzMultirange = 4534
+builtinOid TRegconfig = 3734
+
+||| A load's COPY encoder of one stage: `(documents) => R.kit.copy(documents, (i) => i.<member>, ["<member>"], max,
+||| (e, c, q) => [cells])`, the PGCOPY binary stream of every document's rows of the relation input `member`, one tuple a
+||| row, its cells in the stage's column order (`kit.copy` numbers `__o` and `__document` and writes `__settled` false),
+||| each document under its own byte budget, each refusal at its document's, row's and field's path.
+export
+copyEncoder : Bits64 -> PropKey -> List1 CopyCell -> Outcome TsExpr
+copyEncoder maxBytes member cs =
   mapOutcome
-    (\cells => EArrow [param PInput]
+    (\cells => EArrow [param PDocuments]
        (ERun KitCopy
-          [pathOf (local PInput) p, keyStrings p, bits64Expr maxBytes, EKitArrow [param PElem] UsesKit [] (EArray cells)]))
-    (gatherAll (\(k, w) => copyScalar w (EProp (local PElem) k) (Static (p ++ [k]))) (forget fs))
+          [ local PDocuments, EArrow [param PInput] (EProp (local PInput) member), keyStrings [member], bits64Expr maxBytes
+          , EKitArrow [param PElem] UsesKit [param PPath] (EArray cells) ]))
+    (gatherAll cell (forget cs))
+  where
+    at : List PropKey -> MemberPath
+    at ks = Under (param PPath) ks
+    element : ElementWire -> TsExpr -> MemberPath -> Outcome TsExpr
+    element (ElementScalar w) v p = copyScalar w v p
+    element (ElementHandle hs) v p = Done (EKit {k = CopyKit} MHandle [v, handleCodes hs, pathExpr p])
+    cell : CopyCell -> Outcome TsExpr
+    cell (CopyScalar k w) = copyScalar w (EProp (local PElem) k) (at [k])
+    cell (CopyHandle k hs) = Done (EKit {k = CopyKit} MHandle [EProp (local PElem) k, handleCodes hs, pathExpr (at [k])])
+    cell (CopySumTag k hs) = Done (EKit {k = CopyKit} MHandle [EProp (EProp (local PElem) k) "tag", handleCodes hs, pathExpr (at [k, "tag"])])
+    cell (CopySumField k arm f el oid) =
+      mapOutcome
+        (\e => EKit MArmField [EProp (local PElem) k, EString (keyText arm), EInteger (cast oid), EKitArrow [param PArm] UsesKit [] e])
+        (element el (EProp (local PArm) f) (at [k, f]))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Keys: page cursors and violating rows
@@ -704,7 +785,7 @@ mutual
   jsonRead (Array w) v p = EKit JArray [v, keyStrings p, EKitArrow [param PElem] UsesKit [] (jsonRead w (local PElem) p)]
   jsonRead (Sum _ (a ::: as)) v p = EKit JSum [v, keyStrings p, EObject (jsonArm p a :: jsonArms p as)]
   jsonRead (Scalar s) v p = writeScalar JsonKit JsonNotCopy (ScalarOf s) v (Static p)
-  jsonRead (EnumCodes _ hs) v p = EKit {k = JsonKit} (MHandle JsonNotCopy) [v, handleCodes hs, keyStrings p]
+  jsonRead (EnumCodes _ hs) v p = EKit {k = JsonKit} MHandle [v, handleCodes hs, keyStrings p]
 
   ||| The members of a JSON object `e` (the kit's element parameter) read as `fs`, each path under `p`.
   export
@@ -927,8 +1008,8 @@ data PageSpec : (0 ev : Evidence) -> Nat -> Type where
                    -> PageSpec ev k
 
 ||| One COPY of a load: its staging table and columns (Program's StagingTableCopy, which prints the COPY statement and its
-||| columns' JSON) and the relation input it streams (by position), whose fields, each a scalar wire in the columns'
-||| order, its encoder writes.
+||| columns' JSON) and the relation input it streams (by position), whose fields its encoder writes as the stage's
+||| columns lay them out (Emit.Js copyFields' CopyCells).
 public export
 record CopySpec (k : Nat) where
   constructor MkCopySpec
@@ -1009,12 +1090,27 @@ data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
   ||| A snapshot: its bodies, each a read, every one run in one READ ONLY REPEATABLE READ transaction.
   SnapshotCase : List1 (BodySpec ev k) -> CaseSpec ev k
 
+||| A load's apply call: its statement (`SELECT * FROM a__…()`), which binds no parameter, its function reading this
+||| transaction's stages, and answers one row per refused document (packages/run's kit.settled reads them by position).
+public export
+record ApplyCall (0 ev : Evidence) where
+  constructor MkApplyCall
+  statement : Stmt ev
+  0 bindsNothing : stmtParams statement = []
+
+||| A statement as a load's apply call: one that binds a parameter is no apply call (an internal error of its producer).
+export
+applyCallOf : Stmt ev -> Outcome (ApplyCall ev)
+applyCallOf s with (stmtParams s) proof eq
+  _ | [] = Done (MkApplyCall s eq)
+  _ | (_ :: _) = Internal (MkIce InEmitCodecs (LengthsDiffer PairStatementParameters WholeInstallation))
+
 ||| What a role holds in a program of a case: a write's or a load's role its call of its own function (the role's
 ||| writer owns it), any other case's role nothing.
 public export
 CallOf : {k : Nat} -> CaseSpec ev k -> Type
 CallOf (WriteCase _ _ _)  = PreparedSpec ev k WholeInput
-CallOf (LoadCase _ _ _) = PreparedSpec ev k WholeInput
+CallOf (LoadCase _ _ _) = ApplyCall ev
 CallOf (ReadCase _ _ _) = ()
 CallOf (RoleReadCase _) = PreparedSpec ev k WholeInput
 CallOf (PageCase _)    = ()
@@ -1246,10 +1342,10 @@ literals [] = TNever
 literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
 
 ||| The type of a program's export: `R.Read<I, O, L, R>`, `R.Page<I, Row, F, L, R>`, `R.Write<I, O, Ks, L, R>`,
-||| `R.Load<I, O, Ks, L, R>` (Ks each refusal's constraint id with its key's type), `R.Snapshot<I, O, L, R>`, L the logins
+||| `R.Load<I, Ks, L, R>` (I one document, Ks each refusal's constraint id with its key's type), `R.Snapshot<I, O, L, R>`, L the logins
 ||| that serve it, by name (O its bodies' results by
 ||| name, its Row), with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
-||| a readonly array of rows by cardinality, a write's and a load's `O` the read-back row.
+||| a readonly array of rows by cardinality, a write's `O` the read-back row.
 export
 programType : (ProgramSpec ev) -> List1 String -> TsType
 programType p logins =
@@ -1268,7 +1364,7 @@ programType p logins =
        PageCase (BidirectionalSpec _ _ _ _ _) => TRun TyPage [i, row, TLitString "Bidirectional", ls, rs]
        PageCase (PositionedSpec _ _ _ _) => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
        WriteCase refusals _ _ => TRun TyWrite [i, row, refusalKeys refusals, ls, rs]
-       LoadCase _ refusals _  => TRun TyLoad [i, row, refusalKeys refusals, ls, rs]
+       LoadCase _ refusals _  => TRun TyLoad [i, refusalKeys refusals, ls, rs]
        SnapshotCase _         => TRun TySnapshot [i, row, ls, rs]
   where
     -- Each refusal's constraint id with its key's type: `{ readonly "<id>": { readonly <column>: <type>; ... }; ... }`.

@@ -60,7 +60,7 @@ CREATE VIEW "__grizzle_qti".call_gate AS SELECT FROM "__grizzle_qti".installatio
 INSERT INTO "__grizzle_qti".cache_probe VALUES (0);
 CREATE TABLE "__grizzle_qti".binding_lease (deployment text, fingerprint text, renewed timestamp NOT NULL, PRIMARY KEY (deployment, fingerprint));
 CREATE TABLE "__grizzle_qti".plan_verdict (mode text, statement text, verdict text NOT NULL, notes text[] NOT NULL, PRIMARY KEY (mode, statement));
-CREATE UNLOGGED TABLE "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq (xact xid8 NOT NULL DEFAULT pg_current_xact_id(), id text NOT NULL, title text NOT NULL, standard text NOT NULL);
+CREATE UNLOGGED TABLE "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq (__xact xid8 NOT NULL DEFAULT pg_current_xact_id(), __o int8 NOT NULL, __document int4 NOT NULL, __settled bool NOT NULL, id text NOT NULL, title text NOT NULL, standard text NOT NULL, PRIMARY KEY (__xact, __o));
 
 -- The fence the prologue calls last, after its set_configs took the role: SET ROLE cannot run inside a SECURITY
 -- DEFINER function, so the prologue is a plain SELECT of set_config calls and this check.
@@ -123,14 +123,27 @@ BEGIN
 END $$ SECURITY DEFINER SET search_path = pg_catalog;
 ALTER FUNCTION "__grizzle_qti".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq("__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]) OWNER TO w_qti_author;
 
-CREATE FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() RETURNS int8 LANGUAGE plpgsql AS $$
+CREATE FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()
+RETURNS TABLE (l_document int4, l_pass int4, l_sqlstate text, l_constraint text, l_detail text) LANGUAGE plpgsql AS $$
 DECLARE
-	n int8;
+	doc int4;
 BEGIN
-	INSERT INTO qti."Item" SELECT id::qti."ItemId", title, standard::qti."StandardId" FROM "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq WHERE xact = pg_current_xact_id();
-	GET DIAGNOSTICS n = ROW_COUNT;
-	DELETE FROM "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq WHERE xact = pg_current_xact_id();
-	RETURN n;
+	-- The fixture's apply: each staged document its own subtransaction, in document order, refused with its error's
+	-- witness (the generated apply judges every document's laws over the stage in set-based passes instead).
+	FOR doc IN SELECT DISTINCT s.__document FROM "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq AS s
+			WHERE s.__xact = pg_current_xact_id() ORDER BY s.__document LOOP
+		BEGIN
+			INSERT INTO qti."Item" SELECT s.id::qti."ItemId", s.title, s.standard::qti."StandardId"
+				FROM "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq AS s
+				WHERE s.__xact = pg_current_xact_id() AND s.__document = doc;
+		EXCEPTION WHEN unique_violation OR check_violation THEN
+			l_document := doc;
+			l_pass := 1;
+			GET STACKED DIAGNOSTICS l_sqlstate = RETURNED_SQLSTATE, l_constraint = CONSTRAINT_NAME, l_detail = PG_EXCEPTION_DETAIL;
+			RETURN NEXT;
+		END;
+	END LOOP;
+	DELETE FROM "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq WHERE __xact = pg_current_xact_id();
 END $$ SECURITY DEFINER SET search_path = pg_catalog;
 ALTER FUNCTION "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() OWNER TO w_qti_author;
 
@@ -146,6 +159,6 @@ GRANT EXECUTE ON FUNCTION "__grizzle_qti".diagnose(bytea), "__grizzle_qti".hands
 	"__grizzle_qti".lease_binding(text, bytea), "__grizzle_qti".record_plan_verdict(text, text, text, text[]) TO l_qti_web;
 GRANT SELECT ON "__grizzle_qti".cache_probe TO l_qti_web;
 GRANT EXECUTE ON FUNCTION "__grizzle_qti".w_tharyyryh23o4bvfubqzqwlmizpd4fwd57jbfhcyt2kg7roleacq("__grizzle_qti".t_hvy3da7nh7xtljr6iimtdzqniogl3easqnuugx2psfycg2h5xufa[]), "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq() TO r_qti_author;
-GRANT INSERT (id, title, standard) ON "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq TO r_qti_author;
+GRANT INSERT (__o, __document, __settled, id, title, standard) ON "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq TO r_qti_author;
 GRANT SELECT ON "__grizzle_qti".installation TO w_qti_author;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA "__grizzle_qti" FROM PUBLIC;

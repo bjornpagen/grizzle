@@ -104,7 +104,8 @@ const rowsGen: Gen<ReadonlyArray<string>> = (source) =>
 
 /**
  * A relation input is a set: an encoder refuses the first row equal to an earlier one at its index, naming the earlier,
- * and encodes rows that are all distinct; a load's COPY stream refuses the same rows at the same index.
+ * and encodes rows that are all distinct; a load's COPY stream refuses the same rows at the same index of their document,
+ * and streams the same distinct rows in two documents (two documents' rows, which the load's laws judge).
  */
 export const aRelationInputRefusesItsFirstRepeatedRowAndEncodesDistinctRows = property.explore(
 	rowsGen,
@@ -129,7 +130,13 @@ export const aRelationInputRefusesItsFirstRepeatedRowAndEncodesDistinctRows = pr
 				const encoded = kit.encode(4096, (k) =>
 					k.columns(rows, ["xs"], 1, (row, kk, p) => [kk.textNfc(row, 64, p)])
 				)
-				const copied = kit.copy(rows, ["xs"], 4096, (row, kk) => [kk.textNfc(row, 64, ["xs"])])
+				const copied = kit.copy(
+					[rows, rows],
+					(d) => d,
+					["xs"],
+					4096,
+					(row, kk, p) => [kk.textNfc(row, 64, p)]
+				)
 				if (repeat._tag === "Some") {
 					const later = repeat.value
 					const first = firstAt.get(rows[later] ?? "") ?? -1
@@ -148,13 +155,17 @@ export const aRelationInputRefusesItsFirstRepeatedRowAndEncodesDistinctRows = pr
 					)
 					assert.deepEqual(
 						copied,
-						{ tag: "InputRefused", fault },
-						"the COPY stream refuses the first repeat"
+						{ tag: "InputRefused", fault: { ...fault, path: ["0", ...fault.path] } },
+						"the COPY stream refuses the first repeat of its first document"
 					)
 				} else {
 					c.note("distinct rows")
 					assert.equal(encoded.tag, "Encoded", "distinct rows encode")
-					assert.equal(copied.tag, "Encoded", "distinct rows stream")
+					assert.equal(
+						copied.tag,
+						"Encoded",
+						"distinct rows stream, the same rows in two documents too"
+					)
 				}
 			}),
 		oracle: {

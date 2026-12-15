@@ -139,21 +139,59 @@ programValue p logins = valueOf (shape p) (roles p)
         violatingExpr (ViolatingFromRead ps) =
           EObject [("tag", str "Read"), ("prepared", prepared m ms ps), ("decode", violatingRow r.key)]
 
-    ||| A load's COPY: `{ copy, columns, encode }`.
-    ||| The fields a COPY streams: its relation input's, each a scalar wire, named as its staging table's columns in
-    ||| their order; a column of another wire (a sum, a composite, an array) is refused naming it (CopiedNonScalar), never an internal error.
-    copyFields : StagingTableCopy -> InputMember -> Outcome (PropKey, List1 (PropKey, ScalarWire))
-    copyFields st (RowsInput n fs) =
-      if map (keyText . fst) fs /= map (identText . fst) (forget st.columns)
-        then ice (LengthsDiffer PairCopyColumns WholeInstallation)
-        else andThen (gatherAll scalarField fs) (\ws => case ws of
-               (w :: rest) => Done (n, w ::: rest)
-               [] => ice (WasEmpty (EmptyOf MField) WholeInstallation))
+    ||| The cells a COPY streams per row of its relation input, read off the stage's columns in their order past its
+    ||| `__o int8, __document int4, __settled bool` (Lower.LoadStage's layout): a scalar field its own column, named as
+    ||| the field; an enumeration's its code's (int2); a sum's its tag's (int2) and then one array column per field of
+    ||| each arm with fields, in the wire's order, its element type the column's. A field of another wire (a composite,
+    ||| an array, a sum or composite in an arm) is refused naming it (CopiedNonScalar), never an internal error; a stage
+    ||| whose columns are not the input's layout is an internal error.
+    copyFields : StagingTableCopy -> InputMember -> Outcome (PropKey, List1 CopyCell)
+    copyFields st (RowsInput n fs) = case forget st.columns of
+      ((o, TyBuiltin TInt8) :: (d, TyBuiltin TInt4) :: (s, TyBuiltin TBool) :: cols) =>
+        if o /= spell (Fixed LoadOrdinal) || d /= spell (Fixed LoadDocument) || s /= spell (Fixed LoadSettled)
+          then mismatch
+          else andThen (cellsOf fs cols) (\cs => case cs of
+                 (c :: rest) => Done (n, c ::: rest)
+                 [] => ice (WasEmpty (EmptyOf MField) WholeInstallation))
+      _ => mismatch
       where
-        scalarField : (PropKey, Wire) -> Outcome (PropKey, ScalarWire)
-        scalarField (k, w) = case readScalar w of
-          IsScalar sw => Done (k, sw)
-          NotScalar what => Refused (neSingleton (MkRefusal (InDescription []) (NotImplemented (CopiedNonScalar what (keyText k)))))
+        mismatch : Outcome a
+        mismatch = ice (LengthsDiffer PairCopyColumns WholeInstallation)
+        nonScalar : String -> PropKey -> Outcome a
+        nonScalar what k = Refused (neSingleton (MkRefusal (InDescription []) (NotImplemented (CopiedNonScalar what (keyText k)))))
+        named : PropKey -> SqlIdent -> Outcome ()
+        named k c = if identText c == keyText k then Done () else mismatch
+        elementOid : SqlType -> Outcome Bits32
+        elementOid (TyBuiltin b) = Done (builtinOid b)
+        elementOid (TyNumeric _ _) = Done (builtinOid TNumeric)
+        elementOid _ = mismatch
+        -- one arm field's array column: its element's wire and the column's element type
+        armField : PropKey -> PropKey -> (PropKey, Wire) -> (SqlIdent, SqlType) -> Outcome CopyCell
+        armField k arm (f, EnumCodes _ hs) (_, TyArray (TyBuiltin TInt2)) = Done (CopySumField k arm f (ElementHandle hs) (builtinOid TInt2))
+        armField k arm (f, w) (_, TyArray et) = case readScalar w of
+          IsScalar sw => mapOutcome (CopySumField k arm f (ElementScalar sw)) (elementOid et)
+          NotScalar what => nonScalar what k
+        armField _ _ _ _ = mismatch
+        -- every arm's fields, in the wire's order, each taking the next column
+        armCells : PropKey -> List (PropKey, List (PropKey, Wire)) -> List (SqlIdent, SqlType) -> Outcome (List CopyCell, List (SqlIdent, SqlType))
+        armCells _ [] cols = Done ([], cols)
+        armCells k ((_, []) :: arms) cols = armCells k arms cols
+        armCells k ((arm, f :: afs) :: arms) (c :: cols) =
+          andThen (armField k arm f c) (\cell => mapOutcome (\(more, rest) => (cell :: more, rest)) (armCells k ((arm, afs) :: arms) cols))
+        armCells _ ((_, _ :: _) :: _) [] = mismatch
+        cellsOf : List (PropKey, Wire) -> List (SqlIdent, SqlType) -> Outcome (List CopyCell)
+        cellsOf [] [] = Done []
+        cellsOf [] (_ :: _) = mismatch
+        cellsOf (_ :: _) [] = mismatch
+        cellsOf ((k, Sum hs arms) :: more) ((_, TyBuiltin TInt2) :: cols) =
+          andThen (armCells k (forget arms) cols) (\(cells, rest) => mapOutcome (\cs => CopySumTag k hs :: cells ++ cs) (cellsOf more rest))
+        cellsOf ((_, Sum _ _) :: _) (_ :: _) = mismatch
+        cellsOf ((k, EnumCodes _ hs) :: more) ((c, TyBuiltin TInt2) :: cols) =
+          andThen (named k c) (\() => mapOutcome (CopyHandle k hs ::) (cellsOf more cols))
+        cellsOf ((_, EnumCodes _ _) :: _) (_ :: _) = mismatch
+        cellsOf ((k, w) :: more) ((c, _) :: cols) = case readScalar w of
+          IsScalar sw => andThen (named k c) (\() => mapOutcome (CopyScalar k sw ::) (cellsOf more cols))
+          NotScalar what => nonScalar what k
     copyFields _ (FieldInput n _) = ice (Missed (LookupMember MParameter WholeInstallation))
 
     ||| A load's COPY: `{ copy, columns, encode }`, its statement and columns the staging table's (Emit.Contract).
@@ -161,7 +199,7 @@ programValue p logins = valueOf (shape p) (roles p)
     copyTable c =
       andThen (copyFields c.table (index' ms c.from)) (\(n, fs) =>
         mapOutcome (\e => EObject [("copy", str (copyText c.table)), ("columns", jsonExpr (stagingTableColumnsJson c.table)), ("encode", e)])
-          (copyEncoder m [n] fs))
+          (copyEncoder m n fs))
 
     ||| A nested read's children: each `{ name, prepared, children }`, its statement over the call's input and its
     ||| parents' rows.
@@ -221,9 +259,13 @@ programValue p logins = valueOf (shape p) (roles p)
     valueOf (LoadCase copies refusals fp) calls =
       mapOutcome
         (\tables => EObject (common "Load" ++
-           [ ("stagingTables", EArray tables), ("calls", byRole calls), ("outcome", rowsDecoder One src out)
+           [ ("stagingTables", EArray tables), ("calls", EObject (map applyCall (mapToList calls)))
            , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
         (gatherAll copyTable (forget copies))
+      where
+        -- a role's apply call `{ statement }`, which binds nothing (ApplyCall)
+        applyCall : (String, ApplyCall ev) -> (PropKey, TsExpr)
+        applyCall (r, a) = (propKey r, EObject [("statement", jsonExpr (statementJson a.statement))])
     valueOf (SnapshotCase bodies) _ =
       Done (EObject (common "Snapshot" ++
         [ ("bodies", EArray (map body (forget bodies)))

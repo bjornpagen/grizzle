@@ -62,7 +62,6 @@ export declare const itemsPage: R.Page<
 >
 export declare const loadItems: R.Load<
 	{ readonly items: ReadonlyArray<Item> },
-	bigint,
 	{ readonly "Item.key": { readonly id: string } },
 	"l_qti_web",
 	"author"

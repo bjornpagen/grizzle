@@ -37,6 +37,23 @@ export const admit = <I>(
 }
 
 /**
+ * A load admitted at its transaction's share: its one apply call takes the footprint's fixed entries once, and each
+ * document's rows at their rates, or it is refused OverShare before anything is sent.
+ */
+export const admitDocuments = <I>(
+	footprint: LockFootprint<I>,
+	share: number,
+	documents: ReadonlyArray<I>
+): Effect.Effect<void, OverShare> => {
+	const taking = Arr.reduce(
+		documents,
+		footprint.fixed,
+		(sum, document) => sum + entriesOf(footprint, document) - footprint.fixed
+	)
+	return taking > share ? Effect.fail(new OverShare({ taking, share })) : Effect.void
+}
+
+/**
  * A batch packed along its relation input `along` into calls, each within the share, in input order and every row in
  * exactly one call; the other members ride with every call as they are. Each call is as large as the share allows:
  * `base` entries (the input with no row of `along`) plus `rate` a row, so a call carries floor((share - base) / rate)

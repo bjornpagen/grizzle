@@ -122,8 +122,8 @@ data RMember : Nat -> Type where
   KitComposite    : RMember 2
   ||| `R.kit.encode(maxBytes, build)`: an encoder under the input's byte budget.
   KitEncode       : RMember 2
-  ||| `R.kit.copy(rows, maxBytes, cells)`: a load's PGCOPY stream.
-  KitCopy         : RMember 4
+  ||| `R.kit.copy(documents, rowsOf, path, maxBytes, cells)`: a load's PGCOPY stream of one stage, over its documents.
+  KitCopy         : RMember 5
   ||| `R.kit.cursor(parts)`: a keyset page's cursor.
   KitCursor       : RMember 1
   ||| `R.kit.keyText(parts)`: a violating row's key text.
@@ -279,9 +279,10 @@ data Checks : Kit -> FixedTag -> Type where
   EveryScalar : (0 _ : NotCopy k) -> Checks k t
   Binary      : (0 _ : BinaryWriter t) -> Checks CopyKit t
 
-||| A method of a kit, by the kit that has it and its arity. A scalar's check is every kit's; a composite, an array, a
-||| sum, a relation input and a page's own parameters are an encoder's alone (a COPY column is a scalar by type); a
-||| member, an object's reader and a page request are a JSON reader's alone.
+||| A method of a kit, by the kit that has it and its arity. A scalar's check and an enumeration's handle are every kit's;
+||| a composite, an array, a sum literal, a relation input and a page's own parameters are an encoder's alone; a staged
+||| sum's arm field is a COPY stream's alone (a stage holds base values: scalars, codes, arrays of them); a member, an
+||| object's reader and a page request are a JSON reader's alone.
 public export
 data Method : Kit -> Nat -> Type where
   ||| `c.text(value, maxBytes, path)`: well-formed, NFC, at most maxBytes UTF-8 bytes.
@@ -295,8 +296,11 @@ data Method : Kit -> Nat -> Type where
   ||| `c.numeric(value, precision, scale, path)`: a numeric of a declared typmod.
   MNumeric    : Method k 4
   ||| `c.handle(value, codes, path)`: an enumeration's handle, refused unless one of `codes`' keys; an encoder answers
-  ||| its code's text, a JSON reader the handle.
-  MHandle     : (0 _ : NotCopy k) -> Method k 3
+  ||| its code's text, a JSON reader the handle, a COPY stream its code's int2.
+  MHandle     : Method k 3
+  ||| `c.armField(value, tag, oid, element)`: a staged array of a sum's arm field, its one element `element(arm, c)` where
+  ||| the value is in the arm `tag`, else empty, of the built-in type `oid`.
+  MArmField   : Method CopyKit 4
   ||| `c.byteaText(value, maxBytes, content, path)`: bytes inside a literal, as `\x` text.
   MByteaText  : Method EncodeKit 4
   ||| `c.sha256Text(value, path)`.
@@ -343,7 +347,8 @@ methodName MBytea             = "bytea"
 methodName (MScalar TagNumeric _) = "numericAny"
 methodName (MScalar t _)      = fixedName t
 methodName MNumeric           = "numeric"
-methodName (MHandle _)        = "handle"
+methodName MHandle            = "handle"
+methodName MArmField          = "armField"
 methodName MByteaText         = "byteaText"
 methodName MSha256Text        = "sha256Text"
 methodName MRecord            = "record"
@@ -373,7 +378,7 @@ data RType : Nat -> Type where
   TyRoleRead  : RType 4
   TyPage      : RType 5
   TyWrite     : RType 5
-  TyLoad      : RType 5
+  TyLoad      : RType 4
   TySnapshot  : RType 4
   TyLogin     : RType 2
   TyRole      : RType 3
@@ -469,7 +474,7 @@ allMembers =
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonCanonicalArm, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
-  ++ [method EncodeKit (MHandle EncodeNotCopy), method JsonKit (MHandle JsonNotCopy)]
+  ++ [method EncodeKit MHandle, method JsonKit MHandle, method CopyKit MHandle, method CopyKit MArmField]
   ++ bounded EncodeKit ++ map (\t => method EncodeKit (MScalar t (EveryScalar EncodeNotCopy))) allFixed
   ++ bounded JsonKit ++ map (\t => method JsonKit (MScalar t (EveryScalar JsonNotCopy))) allFixed
   ++ bounded CopyKit ++ copyScalars

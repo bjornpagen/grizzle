@@ -1340,13 +1340,13 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     -- One principal's apply function, calling its write function, and the program's call of it.
     applyOf : (members : List InputMember) -> List (SqlExpr 0 NotNull) -> LockStatement (installationEvidence rp) (writeRef w).path
            -> AdvisedPass (installationEvidence rp) -> List (SqlExpr 0 NotNull) -> RoleWrite (installationEvidence rp) (length members)
-           -> Outcome ((String, PreparedSpec (installationEvidence rp) (length members) WholeInput), DbObject (installationEvidence rp))
+           -> Outcome ((String, ApplyCall (installationEvidence rp)), DbObject (installationEvidence rp))
     applyOf members gates lock advised args rw =
       andThen (applyBody gates lock advised (Installed (Internals root (Content WriteFn rw.content))) args) $ \body =>
       let fn = applyObj rw.name.name body in
       andThen (applyCall root fn) $ \call =>
-      mapOutcome (\prepared => ((rw.principal, prepared), fnObject (applySpec root (writeRef w).path fn body) rw.writer rw.reader advice))
-        (preparedOf call members (the (List (RootParam (length members) WholeInput)) []))
+      mapOutcome (\apply => ((rw.principal, apply), fnObject (applySpec root (writeRef w).path fn body) rw.writer rw.reader advice))
+        (applyCallOf call)
 
     -- A load's stages and their privileges: each principal's read role COPYs into a stage (INSERT on its COPY's columns,
     -- its transaction by the default), and its writer role, which owns the apply function, reads every column, settles a

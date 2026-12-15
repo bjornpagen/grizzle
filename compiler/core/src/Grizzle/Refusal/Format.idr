@@ -823,7 +823,6 @@ unimplementedDoc FirstWriterWinsReadBack = "a first-writer-wins insert's read-ba
 unimplementedDoc FoundingKeyUnbound = "a write-once group's member written at a key no parameter, claim or input field gives"
 unimplementedDoc WriteReadBack = "a write's read-back"
 unimplementedDoc WriteOverParameterLimit = "a write of more than 100 parameters"
-unimplementedDoc LoginServingLoad = "a login serving a load, whose load connections its declaration does not state"
 unimplementedDoc LoadServedByRoute = "a load served by an HTTP route"
 unimplementedDoc SnapshotServedByEndpoint = "a snapshot served by an endpoint"
 unimplementedDoc LoadServedByTool = "a load served by an MCP tool"
