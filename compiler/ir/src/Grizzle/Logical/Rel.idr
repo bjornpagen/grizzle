@@ -1047,6 +1047,30 @@ comparisonRead (EApply (FnCompare CmpGt _) (ArgCons a (ArgCons b ArgNil))) = Com
 comparisonRead (EApply (FnCompare CmpGe _) (ArgCons a (ArgCons b ArgNil))) = ComparisonOf a b
 comparisonRead _ = NotAComparison
 
+||| A conjunct read as a comparison of a term with a literal (`=`, `<>`, `<`, `<=`, `>`, `>=`), the term on the left
+||| (a literal on the left is read with the operator turned around), or another conjunct.
+public export
+data LiteralComparison : List (Heading r) -> Type where
+  AgainstLiteral : {0 t : (ScalarTy r)} -> Expr {r} ctx t -> CmpOp -> (ScalarTy r) -> Literal -> LiteralComparison ctx
+  NotAgainstLiteral : LiteralComparison ctx
+
+||| The comparison `b op a` states as `a op' b`.
+export
+turnedAround : CmpOp -> CmpOp
+turnedAround CmpEq = CmpEq
+turnedAround CmpNe = CmpNe
+turnedAround CmpLt = CmpGt
+turnedAround CmpLe = CmpGe
+turnedAround CmpGt = CmpLt
+turnedAround CmpGe = CmpLe
+
+||| A conjunct read as a comparison with a literal (a partial key's selection, a seek's literal bounds).
+export
+literalComparisonRead : Expr ctx tp -> LiteralComparison ctx
+literalComparisonRead (EApply (FnCompare op _) (ArgCons (ELit u v) (ArgCons b ArgNil))) = AgainstLiteral b (turnedAround op) u v
+literalComparisonRead (EApply (FnCompare op _) (ArgCons a (ArgCons (ELit u v) ArgNil))) = AgainstLiteral a op u v
+literalComparisonRead _ = NotAgainstLiteral
+
 -- An equality conjunct: the registry's `=` at one type, its two operands.
 equalityOf : (n : Nat) -> Expr {r} ctx tp -> Lookup ((ViewTerm r), (ViewTerm r))
 equalityOf n (EApply (FnCompare CmpEq _) (ArgCons a (ArgCons b ArgNil))) = Found (viewTerm n a, viewTerm n b)

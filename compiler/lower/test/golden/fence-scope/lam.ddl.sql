@@ -141,10 +141,8 @@ CREATE TABLE "lam_app"."SnapshotClock" ("at" timestamptz CONSTRAINT "at__not_nul
 CREATE TABLE "lam_app"."StageControl" ("child" text CONSTRAINT "child__not_null" NOT NULL, "maxAttempts" int8 CONSTRAINT "maxAttempts__not_null" NOT NULL, "stage" int8 CONSTRAINT "stage__not_null" NOT NULL, CONSTRAINT "StageControl__pkey" PRIMARY KEY ("child", "stage"), CONSTRAINT "child__bytes__check" CHECK (pg_catalog.octet_length("child") <= 255), CONSTRAINT "child__pattern__check" CHECK ("child" ~ E'^[\\u0020-\\u007E]{1,255}$'), CONSTRAINT "maxAttempts__natural__check" CHECK ("maxAttempts" >= 0)) USING heap;
 CREATE TABLE "lam_app"."ItemStage" ("child" text CONSTRAINT "child__not_null" NOT NULL, "path" text CONSTRAINT "path__not_null" NOT NULL, "stage" int8 CONSTRAINT "stage__not_null" NOT NULL, CONSTRAINT "ItemStage__pkey" PRIMARY KEY ("child", "stage", "path"), CONSTRAINT "child__bytes__check" CHECK (pg_catalog.octet_length("child") <= 255), CONSTRAINT "child__pattern__check" CHECK ("child" ~ E'^[\\u0020-\\u007E]{1,255}$'), CONSTRAINT "path__bytes__check" CHECK (pg_catalog.octet_length("path") <= 64), CONSTRAINT "path__nfc__check" CHECK ("path" IS NFC NORMALIZED)) USING heap;
 ALTER TABLE "lam_app"."SnapshotGiven" ADD CONSTRAINT "SnapshotGiven_in_ResponseSnapshot" FOREIGN KEY ("child", "stage", "path", "at") REFERENCES "lam_app"."ResponseSnapshot" ("child", "stage", "path", "at");
-CREATE INDEX "ItemStage__path__stage__idx" ON "lam_app"."ItemStage" USING btree ("path", "stage");
 CREATE INDEX "ProcessedAttempt__path__stage__idx" ON "lam_app"."ProcessedAttempt" USING btree ("path", "stage");
 CREATE INDEX "ResponseSnapshot__path__stage__idx" ON "lam_app"."ResponseSnapshot" USING btree ("path", "stage");
-CREATE INDEX "StageControl__stage__maxAttempts__idx" ON "lam_app"."StageControl" USING btree ("stage", "maxAttempts");
 CREATE DOMAIN "__grizzle__lam_laws"."cd__LamSession__sub" AS text NOT NULL;
 GRANT USAGE ON SCHEMA "__grizzle__lam_laws" TO "r__lam_laws__learner";
 GRANT USAGE ON SCHEMA "__grizzle__lam_laws" TO "w__lam_laws__learner";

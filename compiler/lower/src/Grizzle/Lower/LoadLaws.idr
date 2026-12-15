@@ -871,7 +871,7 @@ probeFetch = ReadsColumns (MkReadProbe 0 0 BoundAlone []) []
 export
 needDemands : DeclPath -> JsonPath -> List (Need cs) -> List (SeekDemand cs)
 needDemands _ _ [] = []
-needDemands o at (TableNeed _ rg _ _ bound _ :: ns) = MkSeekDemand rg (map fst bound) NoRange [] probeFetch o at :: needDemands o at ns
+needDemands o at (TableNeed _ rg _ _ bound _ :: ns) = MkSeekDemand rg (map fst bound) NoRange [] probeFetch o at [] :: needDemands o at ns
 needDemands o at (StageNeed _ _ _ _ below :: ns) = needDemands o at below ++ needDemands o at ns
 
 ||| Every table probe of a load's law statements, as the demands of the index plan they ask (its seeks, Seeks, come
@@ -882,19 +882,22 @@ coresDemands _ _ [] = []
 coresDemands o at (c :: cs) = needDemands o at c.needs ++ coresDemands o at cs
 
 -- Each need with its seek: a table need the plan's seek of its demand (the index named by its place in the plan), a
--- stage's with its own probes'.
+-- stage's with its own probes'. A law probe is its statement's own seek, never a candidate: one the pruned plan lost
+-- (Analysis.Index.reseek) is the usage walk's miss, an internal error.
 bindNeeds : {cs : CheckedSchema} -> {ip : IndexPlan cs} -> (cat : CatalogRender (rosterOf (envOf cs))) -> IndexNames ip.indexes -> (o : DeclPath) -> (at : JsonPath)
-         -> (ns : List (Need cs)) -> Seeks ip (needDemands o at ns) -> List (LawProbe ip)
-bindNeeds _ _ _ _ [] [] = []
+         -> (ns : List (Need cs)) -> Seeks ip (needDemands o at ns) -> Outcome (List (LawProbe ip))
+bindNeeds _ _ _ _ [] [] = Done []
 bindNeeds cat names o at (TableNeed k rg t a bound residual :: ns) (sk :: sks) =
-  TableProbe k t sk (nameAt names (seekIndex sk) (seekMember sk)) a (map (\(c, v) => eq (ECol a (cat.catAttribute (Authored (columnNameOf c)))) v) bound ++ residual)
-    :: bindNeeds cat names o at ns sks
+  mapOutcome (TableProbe k t sk (nameAt names (seekIndex sk) (seekMember sk)) a (map (\(c, v) => eq (ECol a (cat.catAttribute (Authored (columnNameOf c)))) v) bound ++ residual) ::)
+    (bindNeeds cat names o at ns sks)
   where
     columnNameOf : Column cs rg -> UserName
     columnNameOf c = columnName cs c
+bindNeeds _ _ o _ (TableNeed _ _ _ _ _ _ :: _) (Lost _) = Internal (MkIce InLowerProgram (Disagreed SeekPruned (SubjectDecl o)))
 bindNeeds cat names o at (StageNeed k st a conj below :: ns) sks =
   let (b, rest) = splitSeeks {xs = needDemands o at below} sks in
-  StageProbe k st.table st.keyIndex a conj (bindNeeds cat names o at below b) :: bindNeeds cat names o at ns rest
+  andThen (bindNeeds cat names o at below b) $ \probes =>
+  mapOutcome (StageProbe k st.table st.keyIndex a conj probes ::) (bindNeeds cat names o at ns rest)
 ------------------------------------------------------------------------------------------------------------------------
 -- A pass
 
@@ -1178,11 +1181,12 @@ lawDemands lc = coresDemands lc.origin lc.at (coresOnly lc.cores)
 
 -- Each core with its probes' seeks, in order.
 bindCores : {cs : CheckedSchema} -> {ip : IndexPlan cs} -> CatalogRender (rosterOf (envOf cs)) -> IndexNames ip.indexes -> (o : DeclPath) -> (at : JsonPath)
-         -> (cores : List (Bool, Core cs)) -> Seeks ip (coresDemands o at (coresOnly cores)) -> List (Bool, Core cs, List (LawProbe ip))
-bindCores _ _ _ _ [] _ = []
+         -> (cores : List (Bool, Core cs)) -> Seeks ip (coresDemands o at (coresOnly cores)) -> Outcome (List (Bool, Core cs, List (LawProbe ip)))
+bindCores _ _ _ _ [] _ = Done []
 bindCores cat names o at ((k, c) :: rest) sks =
   let (mine, others) = splitSeeks {xs = needDemands o at c.needs} sks in
-  (k, c, bindNeeds cat names o at c.needs mine) :: bindCores cat names o at rest others
+  andThen (bindNeeds cat names o at c.needs mine) $ \probes =>
+  mapOutcome ((k, c, probes) ::) (bindCores cat names o at rest others)
 
 -- A law statement printed with its plan's advice: its rows appended to the pass's six row arrays.
 printCore : {cs : CheckedSchema} -> {ip : IndexPlan cs} -> Stages (rosterOf (envOf cs)) -> PassVars -> (Core cs, List (LawProbe ip)) -> PrintedSelect 0
@@ -1311,9 +1315,9 @@ loadPass sts doms vars names prog lc seeks =
       numbered = numberedLaws doms stages prog
       keyLaws = map fst (filter (\(_, _, l) => isKey l) numbered)
       silent = map fst (filter (\(_, _, l) => not l.detailed) numbered)
-      groups = numberedFrom 0 (rowGroups numbered)
-      bound = bindCores sts.catalogue names lc.origin lc.at lc.cores seeks
-      printed = map (\(k, c, ps) => (k, printCore sts vars (c, ps))) bound in
+      groups = numberedFrom 0 (rowGroups numbered) in
+  andThen (bindCores sts.catalogue names lc.origin lc.at lc.cores seeks) $ \bound =>
+  let printed = map (\(k, c, ps) => (k, printCore sts vars (c, ps))) bound in
   andThen (judgeOf sts vars silent keyLaws groups stages) $ \judge =>
   andThen (keyJudgeOf sts vars silent groups) $ \keyJudge =>
   Done (MkLoadPass (map (.witness) domainLaws ++ map (.witness) prog.laws) (prepassOf sts (numberedFrom 0 domainLaws))

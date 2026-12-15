@@ -97,7 +97,7 @@ holdsTitle fx ix = ix.indexRel == fx.itemRel && elem 2 (map columnAt (neToList i
 
 parameters (fx : Fixture)
   demand : List Nat -> SeekDemand fx.schema
-  demand eqs = MkSeekDemand fx.itemRel (colsAt fx.schema fx.itemRel eqs) NoRange [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2]) origin nodeAt
+  demand eqs = MkSeekDemand fx.itemRel (colsAt fx.schema fx.itemRel eqs) NoRange [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2]) origin nodeAt []
 
   noTitleIndex : Planned fx.schema ds -> Bool
   noTitleIndex p = all (not . holdsTitle fx) p.plan.indexes
@@ -118,7 +118,7 @@ parameters (fx : Fixture)
   -- Ordering by the unbounded text needs a btree over it: refused the same way.
   orderedTextRefused : List Failure
   orderedTextRefused =
-    case planIndexes fx.schema fx.deps [MkSeekDemand fx.itemRel [] NoRange (map (\c => (c, False)) (colsAt fx.schema fx.itemRel [2])) (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2]) origin nodeAt] of
+    case planIndexes fx.schema fx.deps [MkSeekDemand fx.itemRel [] NoRange (map (\c => (c, False)) (colsAt fx.schema fx.itemRel [2])) (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2]) origin nodeAt []] of
       Refused (MkNonEmpty rg []) => if isUndigested rg then [] else [MkFailure "ORDER BY title refused, but not as UndigestedText title"]
       _ => [MkFailure "ORDER BY title alone must be refused UndigestedText"]
 

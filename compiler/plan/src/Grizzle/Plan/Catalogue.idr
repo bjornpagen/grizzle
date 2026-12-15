@@ -539,6 +539,8 @@ record PlannedCatalogue {0 r : Roster} (0 s : CheckedSchema) (ap : (AccessProofs
   publicationReads : List (PlannedDerivedRead {r} ForPublication (proofViews ap) installationIndexes)
   ||| Each publication of a derived relation's read at each prefix of its declared key, planned: its advice.
   publicationKeyAdvice : List KeyPrefixAdvice
+  ||| Those keyed reads' occurrences: the indexes an importer's re-rooted read seeks.
+  publicationKeyOccurrences : List ((Occurrence {r}) installationIndexes)
   ||| Every stored derived relation's fill (Analysis.Storage), one each: the rows its table is created with.
   fillReads : List (PlannedDerivedRead {r} ForFill (proofViews ap) installationIndexes)
   ||| The installation's catalogue (Analysis.Catalogue.catalogueOf) and its lock plan (Analysis.Robust.planLocks), built
@@ -605,6 +607,88 @@ plannedWrites pc = pc.writes
 export
 plannedMaintenance : (pc : (PlannedCatalogue {r} cs) ap) -> List (PlannedMaintenance {r} (catalogueIndexes pc))
 plannedMaintenance pc = pc.maintenance
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- The indexes the planned statements seek
+
+-- The indexes a statement's occurrences seek.
+occurrenceIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> List ((Occurrence {r}) p) -> List (Index s)
+occurrenceIndexes [] = []
+occurrenceIndexes (o :: os) = case o.probe of
+  IndexSeek ix _ _ _ => ix :: occurrenceIndexes os
+  RowsScan => occurrenceIndexes os
+  TableScan => occurrenceIndexes os
+
+stmtIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> Stmt {r} p ar -> List (Index s)
+stmtIndexes st = occurrenceIndexes st.occurrences
+
+mutual
+  childIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedChild {r} p -> List (Index s)
+  childIndexes (MkPlannedChild _ _ _ _ _ _ occs _ _ kids) = occurrenceIndexes occs ++ childrenIndexes kids
+
+  childrenIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> List (PlannedChild {r} p) -> List (Index s)
+  childrenIndexes [] = []
+  childrenIndexes (c :: cs) = childIndexes c ++ childrenIndexes cs
+
+readIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedRead {r} v p -> List (Index s)
+readIndexes rd = occurrenceIndexes rd.occurrences ++ pageIndexes rd.page ++ childrenIndexes rd.children
+  where
+    pageIndexes : PlannedPage {r} p -> List (Index s)
+    pageIndexes NoPage = []
+    pageIndexes (KeysetPage after _) = occurrenceIndexes after.occurrences
+    -- a positioned page reads its order index by its statement's own occurrence (R4-POS); its rank index is no
+    -- index of the plan
+    pageIndexes (PositionedPage _ _) = []
+
+conflictIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> ConflictRead {r} p ar -> List (Index s)
+conflictIndexes FirstWriterWins = []
+conflictIndexes IdenticalByKey = []
+conflictIndexes (ReplayIdentical pr) = stmtIndexes pr.probe
+conflictIndexes (ReplaceByKey _ pr) = stmtIndexes pr.probe
+
+accessIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> WriteAccess {r} p ar -> List (Index s)
+accessIndexes (InsertRows _ _ c checks _) = conflictIndexes c ++ concatMap (\ic => stmtIndexes ic.probe) checks
+accessIndexes (UpdateByKey _ _ _) = []
+accessIndexes (DeleteByKey _ _) = []
+
+plannedStmtIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedStmt {r} p ar -> List (Index s)
+plannedStmtIndexes (GuardBeforeEffects _ st) = stmtIndexes st
+plannedStmtIndexes (ChangeStmt _ acc st checks) =
+  accessIndexes acc ++ stmtIndexes st ++ concatMap (\nc => occurrenceIndexes [nc.parent] ++ stmtIndexes nc.probe.probe) checks
+plannedStmtIndexes (AppendRun _ st) = stmtIndexes st
+plannedStmtIndexes (AppendCheck _ _ st) = stmtIndexes st
+plannedStmtIndexes (MaintainCall _ st) = stmtIndexes st
+
+writeIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedWrite {r} v p c rp -> List (Index s)
+writeIndexes w =
+  decisionIndexes w.decision ++ concatMap (\sr => stmtIndexes sr.stmt) w.splitReads ++ concatMap plannedStmtIndexes w.statements
+    ++ concatMap (\pr => stmtIndexes pr.probe) w.probes ++ concatMap (\rb => occurrenceIndexes rb.occurrences) (w.readBacks ++ w.arms)
+  where
+    decisionIndexes : Decision {r} p rp' ix ar -> List (Index s)
+    decisionIndexes Direct = []
+    decisionIndexes (Require _ _ _ st) = stmtIndexes st
+
+||| Every index a planned statement of the catalogue seeks, by its occurrences: its reads' (their children's and
+||| pages'), its releases', publications' and fills', its publications' keyed reads', its maintenance functions' and
+||| its writes' every statement's. An index of the plan that none seeks is unused (Analysis.Index.unusedIndexes).
+export
+catalogueSeekIndexes : (PlannedCatalogue {r} cs) ap -> List (Index cs)
+catalogueSeekIndexes pc =
+  concatMap readIndexes pc.reads ++ concatMap (\d => occurrenceIndexes d.occurrences) pc.derivedReads
+    ++ concatMap (\d => occurrenceIndexes d.occurrences) pc.publicationReads
+    ++ occurrenceIndexes pc.publicationKeyOccurrences
+    ++ concatMap (\d => occurrenceIndexes d.occurrences) pc.fillReads
+    ++ concatMap (\m => concatMap (\(_, st) => stmtIndexes st) m.statements) pc.maintenance
+    ++ concatMap writeIndexes pc.writes
+
+||| The fixed point of index planning, checked: every planned index of the plan (no key's, which enforces its key sought
+||| or not) is one `used` names, the indexes the statements planned against the plan seek. One that none seeks is an
+||| internal error naming its relation: every write would pay to maintain an index no read uses.
+export
+everyIndexSought : (cs : CheckedSchema) -> IndexPlan cs -> List (Index cs) -> Outcome ()
+everyIndexSought cs plan used = case unusedIndexes plan used of
+  [] => Done ()
+  (ix :: _) => Internal (MkIce InPlanCatalogue (Disagreed IndexUnused (SubjectRelation (declName (envOf cs) ix.indexRel))))
 
 refuseAt : JsonPath -> RefusalKind -> Outcome a
 refuseAt p k = Refused (MkNonEmpty (MkRefusal (InDescription p) k) [])
@@ -2806,7 +2890,7 @@ lockingPairs s at path k =
   if not (andB (all plain (neToList pairs)) (andB (isNil (sideReads (checkChildRows k))) (andB (isNil (sideReads (checkParentRows k)))
             (andB (length (nub parentAts) == length parentAts) (length (nub childAts) == length childAts)))))
     then refuseAt at (NotImplemented PlanLockingProbe)
-    else mapOutcome (\eqs => (pairs, MkSeekDemand (checkParent k) eqs NoRange [] TargetRow path at))
+    else mapOutcome (\eqs => (pairs, MkSeekDemand (checkParent k) eqs NoRange [] TargetRow path at []))
            (columnsAt s (checkParent k) (map cast parentAts))
   where
     plain : ProbePair -> Bool
@@ -2851,7 +2935,7 @@ lockedLeavers deps ls facts w closed k lock =
             andThen (columnsAt (schemaOf ls) (checkChild k) (map (cast . (.childAt)) (neToList pairs))) $ \childEqs =>
             mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) c.inputHeading query
                                  (LocksParents (checkParent k) parentSeek (MkNonEmpty v vs) lock
-                                    (ChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childEqs NoRange [] TargetRow w.path w.at)
+                                    (ChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childEqs NoRange [] TargetRow w.path w.at [])
                                        (MkNonEmpty cp cps))))
               (writeTerm (schemaOf ls) facts deps noScans w.path w.at c.input)
           _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
@@ -3136,7 +3220,7 @@ record KeyTarget (0 s : CheckedSchema) where
   at : JsonPath
 
 keyDemand : KeyTarget s -> SeekDemand s
-keyDemand t = MkSeekDemand t.rel (t.k :: t.ks) NoRange [] TargetRow t.origin t.at
+keyDemand t = MkSeekDemand t.rel (t.k :: t.ks) NoRange [] TargetRow t.origin t.at []
 
 ||| One statement of a stored relation's keyed kernel made ready: its rows' term and the demands its plan reads (a
 ||| keyed one's target seek first).
@@ -4089,6 +4173,10 @@ planLocked names sp sz w params p mine (LocksParents parent _ pairs share (Child
     Done (ChildrenAt (catTable sp.catalogue childName) (seekIndex csk) cname (seekMember csk) cpairIdents keyIdents,
           [MkOccurrence (MkOccId (occ.occNumber + 7)) (OwnRelation childName (catTable sp.catalogue childName))
              (IndexSeek (seekIndex csk) (seekMember csk) cname (seekShapeOf csk)) Unlocked []]))
+-- a lock's seek is its statement's own, never a candidate: one the pruned plan lost is the usage walk's miss
+planLocked _ _ _ w _ _ _ (LocksParents _ _ _ _ (ArrivalsAnswer _)) (Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl w.path)))
+planLocked _ _ _ w _ _ _ (LocksParents _ _ _ _ (ChildrenAnswer _ _ _)) (Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl w.path)))
+planLocked _ _ _ w _ _ _ (LocksParents _ _ _ _ (ChildrenAnswer _ _ _)) (_ :: Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl w.path)))
 
 -- One commit-time probe planned against the installation's index plan with its own seeks: a plain probe's statement the
 -- arrivals no parent holds (SELECT, the antijoin a NOT EXISTS over the parent's planned seek), its facts the plan's
@@ -4227,6 +4315,9 @@ planKernel names sp sz site params hooked (ChangedReady rel t hd key others rows
        (DmlUpdate (catTable sp.catalogue rel) (seekIndex sk) (nameAt names (seekIndex sk) (seekMember sk))
           (MkSeekProof _ sk Refl (BindsColumn Refl)) (map (\c => (c, c)) cols) (\q => map (\c => MkSetAssign c (ECol q c)) sets)
           (\g, q => [differs g q]) (hookOldNew hooked)))
+-- a kernel's target seek is its key's, never a candidate: one the pruned plan lost is the usage walk's miss
+planKernel _ _ _ site _ _ (RemovedReady _ _ _ _ _ _) (Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl site.path)))
+planKernel _ _ _ site _ _ (ChangedReady _ _ _ _ _ _ _) (Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl site.path)))
 planKernel names sp sz site params hooked (AddedReady rel hd rows ds) ss =
   let (mine, rest) = splitSeeks {xs = ds} ss in
   andThen (rowsPlanned names sp sz site ds mine rows) $ \(pr, occs) =>
@@ -4483,22 +4574,23 @@ pubKeyDemands (x :: xs) ws = x.demands ++ pubKeyDemands xs ws
 
 -- One keyed publication read planned: its advice, the plan its importer's keyed read re-roots.
 planPubKey : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> Spelling (rosterOf (envOf cs))
-         -> (kr : PubKeyReady {r = rosterOf (envOf cs)} cs) -> Seeks ixp kr.demands -> Outcome KeyPrefixAdvice
+         -> (kr : PubKeyReady {r = rosterOf (envOf cs)} cs) -> Seeks ixp kr.demands -> Outcome (KeyPrefixAdvice, List ((Occurrence {r = rosterOf (envOf cs)}) ixp))
 planPubKey names sp kr seeks =
   let params = stmtParamsOf kr.params
       statement = paramSpelling sp ReaderClaims params
       inputs = MkPlanInputs (Val cs) kr.path kr.scans kr.demands seeks (topSizes kr.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] in
   andThen (planned kr.at (planRel inputs kr.term)) $ \pr =>
-  mapOutcome (\p => MkKeyPrefixAdvice kr.publication kr.bound p.advice) (projected kr.at statement AsPlanned pr.entry)
+  andThen (occurrencesOf ixp pr.entry) $ \occs =>
+  mapOutcome (\p => (MkKeyPrefixAdvice kr.publication kr.bound p.advice, occs)) (projected kr.at statement AsPlanned pr.entry)
 
 planPubKeys : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> Spelling (rosterOf (envOf cs))
           -> (ks : List (PubKeyReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (pubKeyDemands ks ws)
-          -> Outcome (List KeyPrefixAdvice, Seeks ixp ws)
-planPubKeys _ _ [] ss = Done ([], ss)
+          -> Outcome (List KeyPrefixAdvice, List ((Occurrence {r = rosterOf (envOf cs)}) ixp), Seeks ixp ws)
+planPubKeys _ _ [] ss = Done ([], [], ss)
 planPubKeys names sp (x :: xs) ss =
   let (mine, rest) = splitSeeks {xs = x.demands} ss in
-  andThen (planPubKey names sp x mine) $ \p =>
-  mapOutcome (\(ps, left) => (p :: ps, left)) (planPubKeys names sp xs rest)
+  andThen (planPubKey names sp x mine) $ \(p, occs) =>
+  mapOutcome (\(ps, more, left) => (p :: ps, occs ++ more, left)) (planPubKeys names sp xs rest)
 
 -- The derived relations the storage plan stores, each filled at its table's creation.
 storedRelations : LogicalSet -> List QualName
@@ -4527,12 +4619,40 @@ rankHooksOf cs sp rds = mapOutcome (nubBy (\(a, h), (b, g) => andB (a == b) (h.f
 hooksOn : List (QualName, RowHook) -> QualName -> List RowHook
 hooksOn hs rel = map snd (filter (\(q, _) => q == rel) hs)
 
+-- The catalogue's statements planned against one index plan, each demand with its seek on it: its reads, releases,
+-- publications, fills, publications' keyed reads, maintenance functions and writes, in the demands' order; the law
+-- probes' seeks, last, returned beside it.
+statementsOn : {ls : LogicalSet} -> {ap : AccessProofs (SetRoster ls)} -> Spelling (SetRoster ls) -> (Index (schemaOf ls) -> Outcome QualIdent) -> ImportViews
+            -> SizeEnv -> (cat : AC.Catalogue) -> (rp : RobustPlan cat)
+            -> (rds : List (Ready {r = SetRoster ls} (schemaOf ls) (proofViews ap)))
+            -> (rels : List (ReleaseReady {r = SetRoster ls} ForRelease (schemaOf ls) (proofViews ap)))
+            -> (pubs : List (ReleaseReady {r = SetRoster ls} ForPublication (schemaOf ls) (proofViews ap)))
+            -> (fls : List (ReleaseReady {r = SetRoster ls} ForFill (schemaOf ls) (proofViews ap)))
+            -> (keyeds : List (PubKeyReady {r = SetRoster ls} (schemaOf ls))) -> (mrs : List (MaintenanceReady {r = SetRoster ls} (schemaOf ls)))
+            -> (wrs : List (WriteReady {r = SetRoster ls} (schemaOf ls) (proofViews ap))) -> (ws : List (SeekDemand (schemaOf ls)))
+            -> (laws : List (SeekDemand (schemaOf ls))) -> (ixp : IndexPlan (schemaOf ls))
+            -> Seeks ixp (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))))
+            -> Outcome (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws)
+statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws ixp seeks =
+  andThen (namesOf indexName ixp.indexes) $ \names =>
+  andThen (planAll names sp iv rds seeks) $ \(reads, afterReads) =>
+  andThen (planReleases names sp rels afterReads) $ \(released, afterReleases) =>
+  andThen (planReleases names sp pubs afterReleases) $ \(published, afterPublished) =>
+  andThen (planReleases names sp fls afterPublished) $ \(filled, afterFilled) =>
+  andThen (planPubKeys names sp keyeds afterFilled) $ \(keyedAdvice, keyedOccs, afterKeyed) =>
+  andThen (planMaintenances names sp sz [] mrs afterKeyed) $ \(maintained, rest) =>
+  mapOutcome (\(planned, left) => (MkPlannedCatalogue ixp names reads released published keyedAdvice keyedOccs filled cat rp maintained planned ** snd (splitSeeks {xs = ws} left)))
+    (planWrites rp names sp sz (map (\m => (m.relation, m.name)) maintained) wrs rest)
+
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that
 ||| run (the reads' ready terms, the writes' inserted queries, the writes' own target reads), then each read and each||| write planned against it with the seeks that plan made for it.
 ||| Each stored relation some write maintains (the logical set's storage plan, storagePlanOf) has its maintenance function
 ||| planned beside them, each write calling it over the keys its changes reach.
 ||| A load program's law probes (Lower.LoadLaws' lawDemands, every load's, `laws`) are demands of the same plan, last:
 ||| their seeks are answered beside the catalogue, so a law probe no planned index covers is the planner's internal error.
+||| The DDL creates exactly the plan the statements are planned against, and each of its planned indexes is one some
+||| statement seeks (everyIndexSought): a plan left with one no statement chose is cut to the sought ones and the
+||| statements planned against it again.
 export
 planCatalogue : (ls : LogicalSet) -> (ap : AccessProofs (SetRoster ls)) -> Spelling (SetRoster ls)
              -> (indexName : Index (schemaOf ls) -> Outcome QualIdent) -> ImportViews -> (laws : List (SeekDemand (schemaOf ls)))
@@ -4562,16 +4682,23 @@ planCatalogue ls ap sp indexName iv laws =
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   andThen (mapOutcome concat (gatherAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)))) $ \ws =>
   andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))))) $ \(MkPlanned ixp seeks) =>
-  andThen (namesOf indexName ixp.indexes) $ \names =>
-  andThen (planAll names sp iv rds seeks) $ \(reads, afterReads) =>
-  andThen (planReleases names sp rels afterReads) $ \(released, afterReleases) =>
-  andThen (planReleases names sp pubs afterReleases) $ \(published, afterPublished) =>
-  andThen (planReleases names sp fls afterPublished) $ \(filled, afterFilled) =>
-  andThen (planPubKeys names sp keyeds afterFilled) $ \(keyedAdvice, afterKeyed) =>
-  andThen (planMaintenances names sp sz [] mrs afterKeyed) $ \(maintained, rest) =>
-  mapOutcome (\(planned, left) => (MkPlannedCatalogue ixp names reads released published keyedAdvice filled cat rp maintained planned ** snd (splitSeeks {xs = ws} left)))
-    (planWrites rp names sp sz (map (\m => (m.relation, m.name)) maintained) wrs rest)
+  andThen (statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws ixp seeks) $ \first =>
+  -- the plan planned every probe an atom could make; the statements chose one each. A planned index none of them seeks
+  -- would cost every write its upkeep: the plan is cut to the sought ones (its keys kept) and the statements planned
+  -- against it again, each candidate it no longer serves lost. They choose as they did (each access costs what it did,
+  -- seeks the index it did, and only accesses no statement chose are gone), which the check of the second round holds.
+  case unusedIndexes ixp (usedBy first) of
+    [] => Done first
+    (_ :: _) =>
+      let pruned = prunedPlan ixp (usedBy first) in
+      andThen (statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws pruned
+                 (reseek pruned (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws)))))))))) $ \second =>
+      mapOutcome (const second) (everyIndexSought (schemaOf ls) pruned (usedBy second))
   where
+    -- the indexes a planned catalogue's statements and its law probes seek (every law seek: each is a law statement's
+    -- table probe, Lower.LoadLaws.bindNeeds)
+    usedBy : (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws) -> List (Index (schemaOf ls))
+    usedBy (pc ** lawSeeks) = catalogueSeekIndexes pc ++ seekIndexes lawSeeks
     -- each publication of a derived relation, by its name and its relation's: its source view reads the relation's every
     -- row as the publisher
     derivedPublications : List (QualName, QualName)

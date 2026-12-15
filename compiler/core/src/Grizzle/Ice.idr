@@ -296,6 +296,10 @@ public export
 data IceContract : Type where
   ||| No planned index serves a demand.
   IndexMissesDemand : IceContract
+  ||| A planned index no planned statement seeks: every write pays to maintain it.
+  IndexUnused : IceContract
+  ||| A seek a statement needs was pruned from the index plan as unused: the usage walk missed a statement.
+  SeekPruned : IceContract
   ||| A demand reads what no dependency holds.
   DemandUnheld : IceContract
   ||| The admission and the access proofs disagree.
@@ -565,6 +569,8 @@ fuelDoc (FuelCycle (MkNonEmpty s ss)) = "a cycle the checker admitted, through "
 
 contractDoc : IceContract -> Doc
 contractDoc IndexMissesDemand = "no planned index serves a demand"
+contractDoc IndexUnused = "a planned index no planned statement seeks"
+contractDoc SeekPruned = "a seek a statement needs was pruned from the index plan as unused"
 contractDoc DemandUnheld = "a demand reads what no dependency holds"
 contractDoc AdmissionAccess = "the admission and the access proofs disagree"
 contractDoc PrincipalViewless = "a principal serving a program has no views"

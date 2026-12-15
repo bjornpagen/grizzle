@@ -140,15 +140,10 @@ ALTER TABLE "lamb"."ApplicationDemand" ADD CONSTRAINT "ApplicationDemand_in_Resp
 ALTER TABLE "lamb"."SnapshotGiven" ADD CONSTRAINT "SnapshotGiven_in_ResponseSnapshot" FOREIGN KEY ("child", "stage", "path", "at") REFERENCES "lamb"."ResponseSnapshot" ("child", "stage", "path", "at");
 ALTER TABLE "lamb"."PartEnd" ADD CONSTRAINT "PartEnd_child_stage_at_in_TestMoment" FOREIGN KEY ("child", "stage", "at") REFERENCES "lamb"."TestMoment" ("child", "stage", "at");
 CREATE INDEX "Member__part__stage__path__idx" ON "lamb"."Member" USING btree ("part", "stage", "path");
-CREATE INDEX "Member__path__stage__idx" ON "lamb"."Member" USING btree ("path", "stage");
-CREATE INDEX "Member__child__part__stage__idx" ON "lamb"."Member" USING btree ("child", "part", "stage");
-CREATE INDEX "PartEnd__part__stage__idx" ON "lamb"."PartEnd" USING btree ("part", "stage");
-CREATE INDEX "ProcessedAttempt__at__idx" ON "lamb"."ProcessedAttempt" USING btree ("at");
 CREATE INDEX "ProcessedAttempt__path__stage__idx" ON "lamb"."ProcessedAttempt" USING btree ("path", "stage");
 CREATE INDEX "ResponseSnapshot__kind__stage__child__at__idx" ON "lamb"."ResponseSnapshot" USING btree ("kind", "stage", "child", "at");
 CREATE INDEX "ResponseSnapshot__child__part__stage__at__idx" ON "lamb"."ResponseSnapshot" USING btree ("child", "part", "stage", "at");
 CREATE INDEX "ResponseSnapshot__kind__path__stage__child__at__idx" ON "lamb"."ResponseSnapshot" USING btree ("kind", "path", "stage", "child", "at");
-CREATE INDEX "StageControl__stage__maxAttempts__idx" ON "lamb"."StageControl" USING btree ("stage", "maxAttempts");
 CREATE TABLE "__grizzle__lamb_laws"."kh__g__lamb__Learner" ("child" text CONSTRAINT "kh__nk__child" NOT NULL, __head int8 CONSTRAINT "kh__nh" NOT NULL, __xact xid8 CONSTRAINT "kh__nx" NOT NULL DEFAULT pg_catalog.pg_current_xact_id(), CONSTRAINT "kh__g__lamb__Learner__pkey" PRIMARY KEY ("child")) USING heap;
 GRANT SELECT ("child") ON TABLE "__grizzle__lamb_laws"."kh__g__lamb__Learner" TO "lamb_laws__internals";
 GRANT SELECT (__head) ON TABLE "__grizzle__lamb_laws"."kh__g__lamb__Learner" TO "lamb_laws__internals";

@@ -167,9 +167,7 @@ CREATE INDEX "LoadStandardsGroup__parent__root__idx" ON "Jobs"."LoadStandardsGro
 CREATE INDEX "LoadStandardsLease__kind__until__idx" ON "Jobs"."LoadStandardsLease" USING btree ("kind", "until");
 CREATE INDEX "LoadStandardsMember__group__root__idx" ON "Jobs"."LoadStandardsMember" USING btree ("group", "root");
 CREATE INDEX "LoadStandardsReadyAgain__kind__due__idx" ON "Jobs"."LoadStandardsReadyAgain" USING btree ("kind", "due");
-CREATE INDEX "LoadStandardsReadyAgain__kind__root__task__idx" ON "Jobs"."LoadStandardsReadyAgain" USING btree ("kind", "root", "task");
 CREATE INDEX "LoadStandardsReadyFirst__kind__due__idx" ON "Jobs"."LoadStandardsReadyFirst" USING btree ("kind", "due");
-CREATE INDEX "LoadStandardsResult__outcome__root__idx" ON "Jobs"."LoadStandardsResult" USING btree ("outcome", "root");
 CREATE INDEX "LoadStandardsUnadmitted__kind__idx" ON "Jobs"."LoadStandardsUnadmitted" USING btree ("kind");
 ALTER TABLE "Jobs"."LoadStandardsAdmission" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Jobs"."LoadStandardsAttemptEnd" ENABLE ROW LEVEL SECURITY;

@@ -108,7 +108,6 @@ CREATE TABLE "Lets"."Release" ("holder" int8 CONSTRAINT "holder__not_null" NOT N
 CREATE TABLE "Lets"."Holding" ("holder" int8 CONSTRAINT "holder__not_null" NOT NULL, "item" int8 CONSTRAINT "item__not_null" NOT NULL, CONSTRAINT "Holding__pkey" PRIMARY KEY ("holder", "item")) USING heap;
 CREATE TABLE "Lets"."Receipt" ("holder" int8 CONSTRAINT "holder__not_null" NOT NULL, "item" int8 CONSTRAINT "item__not_null" NOT NULL, CONSTRAINT "Receipt__pkey" PRIMARY KEY ("holder", "item")) USING heap;
 CREATE TABLE "Lets"."Item" ("item" int8 CONSTRAINT "item__not_null" NOT NULL, "shelf" int8 CONSTRAINT "shelf__not_null" NOT NULL, CONSTRAINT "Item__pkey" PRIMARY KEY ("item")) USING heap;
-CREATE INDEX "Release__holder__idx" ON "Lets"."Release" USING btree ("holder");
 ALTER TABLE "Lets"."Holding" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Lets"."Item" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Lets"."Receipt" ENABLE ROW LEVEL SECURITY;
