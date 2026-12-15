@@ -70,6 +70,39 @@ negated ReadsPositively = ReadsNegatively
 negated ReadsNegatively = ReadsPositively
 negated ReadsOpaquely = ReadsOpaquely
 
+-- How a term reads the let at index `k` of its relation environment: one sign a read, as readsRel signs a relation's
+-- (a let bound inside it reads it opaquely, as its own bound is read where its body reads it).
+mutual
+  letReads : Nat -> ReadHow -> Rel {r} renv c h -> List ReadHow
+  letReads k s (Join _ atoms _ _ _ _) = letAtoms k s atoms
+  letReads k _ (GroupBy _ input _ _) = letReads k ReadsOpaquely input
+  letReads k _ (OrderLimit input _ _) = letReads k ReadsOpaquely input
+  letReads k s (FacetUnion a b rest _) = letReads k s a ++ letReads k s b ++ letReadsAll k s rest
+  letReads k _ (Fix base arm _) = letReads k ReadsOpaquely base ++ letReads (S k) ReadsOpaquely arm
+  letReads k s (Let bound body _) = letReads k ReadsOpaquely bound ++ letReads (S k) s body
+  letReads k s (DJoin DAnti left right _ _) = letReads k s left ++ letReads k (negated s) right
+  letReads k s (DJoin DSemi left right _ _) = letReads k s left ++ letReads k s right
+  letReads k s (DJoin DInner left right _ _) = letReads k s left ++ letReads k s right
+
+  letReadsAll : Nat -> ReadHow -> List (Rel {r} renv c h) -> List ReadHow
+  letReadsAll _ _ [] = []
+  letReadsAll k s (x :: xs) = letReads k s x ++ letReadsAll k s xs
+
+  letAtoms : Nat -> ReadHow -> Atoms {r} renv c out -> List ReadHow
+  letAtoms _ _ AtomsNil = []
+  letAtoms k s (AtomsSnoc rest (AtomLet _ (MkLetIx j _))) = (if j == k then [s] else []) ++ letAtoms k s rest
+  letAtoms k s (AtomsSnoc rest _) = letAtoms k s rest
+  letAtoms k s (AtomsBuiltin rest _ _) = letAtoms k s rest
+
+-- How a let's bound term is read, where its body reads it `uses` (signed from the body's top) and the let is read `s`:
+-- every read positive, as the let; every one negative, turned; read mixed or opaquely, opaquely. An unread bound
+-- reaches no row of the term: read as the let.
+boundHow : ReadHow -> List ReadHow -> ReadHow
+boundHow s uses =
+  if all (== ReadsPositively) uses then s
+  else if all (== ReadsNegatively) uses then negated s
+  else ReadsOpaquely
+
 mutual
   readsRel : Nat -> Definitions r -> ReadHow -> Rel {r} renv c h -> List (QualName, ReadHow)
   readsRel f d s (Join _ atoms _ _ _ _) = readsAtoms f d s atoms
@@ -77,7 +110,7 @@ mutual
   readsRel f d _ (OrderLimit input _ _) = readsRel f d ReadsOpaquely input
   readsRel f d s (FacetUnion a b rest _) = readsRel f d s a ++ readsRel f d s b ++ readsRels f d s rest
   readsRel f d _ (Fix base arm _) = readsRel f d ReadsOpaquely base ++ readsRel f d ReadsOpaquely arm
-  readsRel f d s (Let bound body _) = readsRel f d ReadsOpaquely bound ++ readsRel f d s body
+  readsRel f d s (Let bound body _) = readsRel f d (boundHow s (letReads 0 ReadsPositively body)) bound ++ readsRel f d s body
   readsRel f d s (DJoin DAnti left right _ _) = readsRel f d s left ++ readsRel f d (negated s) right
   readsRel f d s (DJoin DSemi left right _ _) = readsRel f d s left ++ readsRel f d s right
   readsRel f d s (DJoin DInner left right _ _) = readsRel f d s left ++ readsRel f d s right

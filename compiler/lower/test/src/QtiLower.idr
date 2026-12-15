@@ -90,6 +90,7 @@ cases =
   , MkCase "fixtures/parent-derived.desc" "golden/parent-derived/" "shop"
   , MkCase "fixtures/derived-probes.desc" "golden/derived-probes/" "shop"
   , MkCase "fixtures/founded-law.desc" "golden/founded-law/" "shop"
+  , MkCase "fixtures/pull-tally.desc" "golden/pull-tally/" "checks"
   , MkCase "fixtures/derived-union.desc" "golden/derived-union/" "shop"
   , MkCase "fixtures/child-derived.desc" "golden/child-derived/" "shop"
   , MkCase "fixtures/owner-page.desc" "golden/owner-page/" "owned"
