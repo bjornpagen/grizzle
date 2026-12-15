@@ -186,30 +186,106 @@ unadmittedRelation : FlowNames -> RelationDesc
 unadmittedRelation ns = baseOf (Fixed RUnadmitted) (ns.relation RUnadmitted) rootKey (WriteMutable rootLockGroup)
   (MkHeading (Caller sha256) (Caller (TypeEnum (ns.enumeration ERootKind) SubsetEvery) :+ HNil))
 
-||| A program writing request relation `rel` (den's request program, or an app's) with the stratum that marks each request
-||| it wrote pending: after the strata that write it, the Unadmitted row of every row its inserts into `rel` name whose
-||| request now stands and whose root has no Admission (a replay of an admitted root marks nothing), read from the same
-||| tuples (a relation parameter, a let, or the rules, each request column its projected term). A program inserting no
-||| row of `rel` is unchanged.
 ||| Whether a change's target is the relation `rel` (an app's request targets are resolved to their relations first).
 targetIs : Name -> ChangeTarget -> Bool
 targetIs rel (TargetRelation n) = n == rel
 targetIs _ _ = False
 
+-- Whether an expression, a source or a relation expression reads the database's state, which a later stratum may
+-- change: a stored relation, a query, a function or a request (a relation parameter, a let, a constant relation and a
+-- literal hold for the whole call). A form this cannot see into counts as reading state, so a capture it asks for
+-- stands where it is needed; a capture reading no relation is refused by name (LetReadingNoRelation), never dropped.
+mutual
+  exprReadsState : ExprDesc -> Bool
+  exprReadsState (ExprCompute _ as) = anyReadsState as
+  exprReadsState (ExprCompare _ l r) = exprReadsState l || exprReadsState r
+  exprReadsState (ExprAnd (MkNonEmpty a as)) = exprReadsState a || anyReadsState as
+  exprReadsState (ExprOr (MkNonEmpty a as)) = exprReadsState a || anyReadsState as
+  exprReadsState (ExprNot a) = exprReadsState a
+  exprReadsState (ExprCond c t f) = exprReadsState c || exprReadsState t || exprReadsState f
+  exprReadsState (ExprBetween a l h) = exprReadsState a || exprReadsState l || exprReadsState h
+  exprReadsState (ExprIn a _) = exprReadsState a
+  exprReadsState (ExprCast _ a) = exprReadsState a
+  exprReadsState (ExprSemijoin s bs) = sourceReadsState s || bindingsReadState bs
+  exprReadsState (ExprAntijoin s bs) = sourceReadsState s || bindingsReadState bs
+  exprReadsState (ExprCall _ _) = True
+  exprReadsState (ExprSumTag a) = exprReadsState a
+  exprReadsState (ExprSumAttribute a _ _) = exprReadsState a
+  exprReadsState (ExprSumMake _ _ as) = argumentsReadState as
+  exprReadsState (ExprCases s (MkNonEmpty (MkCaseArm _ a) as)) = exprReadsState s || exprReadsState a || armsReadState as
+  exprReadsState _ = False
+
+  anyReadsState : List ExprDesc -> Bool
+  anyReadsState [] = False
+  anyReadsState (e :: es) = exprReadsState e || anyReadsState es
+
+  bindingsReadState : List BindingDesc -> Bool
+  bindingsReadState [] = False
+  bindingsReadState (MkBinding _ v :: bs) = exprReadsState v || bindingsReadState bs
+
+  argumentsReadState : List ArgumentDesc -> Bool
+  argumentsReadState [] = False
+  argumentsReadState (MkArgument _ v :: as) = exprReadsState v || argumentsReadState as
+
+  armsReadState : List CaseArmDesc -> Bool
+  armsReadState [] = False
+  armsReadState (MkCaseArm _ v :: as) = exprReadsState v || armsReadState as
+
+  sourceReadsState : SourceDesc -> Bool
+  sourceReadsState (SourceRelationParam _) = False
+  sourceReadsState (SourceLet _) = False
+  sourceReadsState (SourceBuiltin (BuiltinRest t s)) = exprReadsState t || exprReadsState s
+  sourceReadsState (SourceBuiltin (BuiltinSplit t _)) = exprReadsState t
+  sourceReadsState (SourceBuiltin (BuiltinSplitLast t _)) = exprReadsState t
+  sourceReadsState (SourceBuiltin (BuiltinTokens t)) = exprReadsState t
+  sourceReadsState (SourceBuiltin (BuiltinSeries l h)) = exprReadsState l || exprReadsState h
+  sourceReadsState (SourceSumArm c _) = exprReadsState c
+  sourceReadsState _ = True
+
+  atomsReadState : List AtomDesc -> Bool
+  atomsReadState [] = False
+  atomsReadState (MkAtom src bs :: as) = sourceReadsState src || bindingsReadState bs || atomsReadState as
+
+  headsReadState : List ProjectedDesc -> Bool
+  headsReadState [] = False
+  headsReadState (MkProjected _ (HeadTerm v) :: ps) = exprReadsState v || headsReadState ps
+  headsReadState (MkProjected _ HeadCount :: ps) = headsReadState ps
+  headsReadState (MkProjected _ (HeadAggregate _ v) :: ps) = exprReadsState v || headsReadState ps
+
+  rulesReadState : List RuleDesc -> Bool
+  rulesReadState [] = False
+  rulesReadState (MkRule as sel (MkNonEmpty h hs) :: rs) =
+    atomsReadState as || anyReadsState sel || headsReadState (h :: hs) || rulesReadState rs
+
+  relReadsState : RelationExprDesc -> Bool
+  relReadsState (RelRules (MkNonEmpty r rs)) = rulesReadState [r] || rulesReadState rs
+  relReadsState (RelValues _ _ _) = False
+  relReadsState (RelRecursive _ (MkNonEmpty b bs) (MkNonEmpty i is)) = rulesReadState [b] || rulesReadState bs || rulesReadState [i] || rulesReadState is
+  relReadsState (RelNest i _ _ c) = relReadsState i || relReadsState c
+  relReadsState (RelOrder i _) = relReadsState i
+  relReadsState (RelTake i _) = relReadsState i
+  relReadsState (RelNearest i _ _) = relReadsState i
+  relReadsState (RelPage i _ _) = relReadsState i
+
+||| A program writing request relation `rel` (den's request program, or an app's) with the stratum that marks each request
+||| it wrote pending: after its strata, the Unadmitted row of every row its inserts into `rel` wrote whose request
+||| stands and whose root has no Admission (a replay of an admitted root marks nothing). The marker reads the very
+||| tuples the insert wrote, never their source again after a later stratum changed it: an insert whose tuples read the
+||| database's state is captured as a let of its own stratum (N-LET: filled once at that stratum's start), which the
+||| insert and the marker both read; tuples of the call alone (a relation parameter, a let, literal rows, rules over
+||| those) are read where they stand. A branch's guards refuse the call unless they hold of every row, so they choose no
+||| row and the marker states none. A program inserting no row of `rel` is unchanged.
 export
 withPending : FlowNames -> (rel : Name) -> RootKind -> RequestHeading -> UpdateProgramDesc -> UpdateProgramDesc
 withPending ns rel r h p =
-  case concatMap (\c => if andB (isInsert c.op) (targetIs rel c.target) then neToList c.branches else []) (concatMap (\st => neToList st.changes) (neToList p.strata)) of
+  let MkNonEmpty s0 ss = p.strata
+      (s0', rs0) = stratumOf 0 s0
+      rest = zipWith stratumOf (rangeFrom 1 (length ss)) ss in
+  case concat (rs0 :: map snd rest) of
     [] => p
-    (b :: bs) =>
-      let parts = zipWith branchRules (rangeFrom 0 (length (b :: bs))) (b :: bs)
-          lets = concatMap fst parts
-          rules = concatMap snd parts in
-      case rules of
-        [] => p
-        (x :: xs) =>
-          let stratum = MkStratumDesc lets (MkNonEmpty (oneBranch ChangeInsert (ns.relation RUnadmitted) (TuplesExpr (RelRules (MkNonEmpty x xs))) []) []) in
-          { strata $= (\(MkNonEmpty s0 ss) => MkNonEmpty s0 (ss ++ [stratum])) } p
+    (x :: xs) =>
+      let marker = MkStratumDesc [] (MkNonEmpty (oneBranch ChangeInsert (ns.relation RUnadmitted) (TuplesExpr (RelRules (MkNonEmpty x xs))) []) []) in
+      { strata := MkNonEmpty s0' (map fst rest ++ [marker]) } p
   where
     isInsert : ChangeOp -> Bool
     isInsert ChangeInsert = True
@@ -228,14 +304,45 @@ withPending ns rel r h p =
     termOf ru n = case findFirst (\pj => pj.name == n) (neToList ru.projection) of
       Found (MkProjected _ (HeadTerm e)) => e
       _ => atZero n
-    branchRules : Nat -> BranchDesc -> (List LetDesc, List RuleDesc)
-    branchRules _ (MkBranchDesc (TuplesParam q) _) = ([], [pendingRule [MkAtom (SourceRelationParam q) []] [] atZero])
-    branchRules _ (MkBranchDesc (TuplesLet l) _) = ([], [pendingRule [MkAtom (SourceLet l) []] [] atZero])
-    branchRules _ (MkBranchDesc (TuplesExpr (RelRules rs)) _) = ([], map (\ru => pendingRule ru.atoms ru.selection (termOf ru)) (neToList rs))
-    branchRules i (MkBranchDesc (TuplesExpr e) _) =
-      case mkName ("pending" ++ show i) of
-        IsName l => ([MkLetDesc l e], [pendingRule [MkAtom (SourceLet l) []] [] atZero])
-        EmptyName => ([], [])
+    -- one literal row's marker: no atom, each request column its value
+    valuesRule : NonEmpty AttributeDesc -> List ValueDesc -> RuleDesc
+    valuesRule hd vs = pendingRule [] [] (\n => case findFirst (\(a, _) => a.name == n) (zip (neToList hd) vs) of
+      Found (_, v) => ExprLiteral v
+      Missing => atZero n)
+    -- the insert's tuples as the let `pending<k>c<j>b<i>` of stratum k, which the insert then reads
+    captured : Nat -> Nat -> Nat -> RelationExprDesc -> List ExprDesc -> (List LetDesc, BranchDesc, List RuleDesc)
+    captured k j i e gs = case mkName ("pending" ++ show k ++ "c" ++ show j ++ "b" ++ show i) of
+      IsName l => ([MkLetDesc l e], MkBranchDesc (TuplesLet l) gs, [pendingRule [MkAtom (SourceLet l) []] [] atZero])
+      EmptyName => ([], MkBranchDesc (TuplesExpr e) gs, [])
+    branchOf : Nat -> Nat -> Nat -> BranchDesc -> (List LetDesc, BranchDesc, List RuleDesc)
+    branchOf _ _ _ b@(MkBranchDesc (TuplesParam q) _) = ([], b, [pendingRule [MkAtom (SourceRelationParam q) []] [] atZero])
+    branchOf _ _ _ b@(MkBranchDesc (TuplesLet l) _) = ([], b, [pendingRule [MkAtom (SourceLet l) []] [] atZero])
+    branchOf _ _ _ b@(MkBranchDesc (TuplesExpr (RelValues hd _ ts)) _) = ([], b, map (valuesRule hd . vectList) ts)
+    branchOf k j i b@(MkBranchDesc (TuplesExpr e) gs) =
+      if relReadsState e then captured k j i e gs
+      else case e of
+        RelRules rs => ([], b, map (\ru => pendingRule ru.atoms ru.selection (termOf ru)) (neToList rs))
+        _ => captured k j i e gs
+    changeOf : Nat -> Nat -> ChangeDesc -> (List LetDesc, ChangeDesc, List RuleDesc)
+    changeOf k j c =
+      if andB (isInsert c.op) (targetIs rel c.target)
+        then let MkNonEmpty b bs = c.branches
+                 parts = zipWith (branchOf k j) (rangeFrom 0 (S (length bs))) (b :: bs) in
+             case parts of
+               ((l0, b0, r0) :: more) =>
+                 (l0 ++ concatMap (\(l, _, _) => l) more, { branches := MkNonEmpty b0 (map (\(_, x, _) => x) more) } c,
+                  r0 ++ concatMap (\(_, _, x) => x) more)
+               [] => ([], c, [])
+        else ([], c, [])
+    stratumOf : Nat -> StratumDesc -> (StratumDesc, List RuleDesc)
+    stratumOf k st =
+      let MkNonEmpty c cs = st.changes
+          parts = zipWith (changeOf k) (rangeFrom 0 (S (length cs))) (c :: cs) in
+      case parts of
+        ((l0, c0, r0) :: more) =>
+          (MkStratumDesc (st.lets ++ l0 ++ concatMap (\(l, _, _) => l) more) (MkNonEmpty c0 (map (\(_, x, _) => x) more)),
+           r0 ++ concatMap (\(_, _, x) => x) more)
+        [] => (st, [])
 
 ||| den's request program, `<stem>Request<Root>`: the rows of its relation parameter `requests` (the identity's heading,
 ||| then the carried fields), each with its kind stated by den.
