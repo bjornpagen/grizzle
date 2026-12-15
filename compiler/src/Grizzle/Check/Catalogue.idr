@@ -1717,6 +1717,7 @@ export
 publicationRecipients : (s : CheckedSchema) -> Decl (envOf s) KPublication -> NonEmpty (RootName, UserName)
 publicationRecipients s p = (index (slotIn p) s.publications).recipients
 
+<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Check/Catalogue.idr
 -- The shape a column takes a declared domain at.
 data PinShape = PinRefinement | PinRange | PinEnum | PinSet | PinSum
 
@@ -1728,6 +1729,11 @@ shapedPin shape d = jsonDigest (digestDomain "grizzle.column-type.v1" Refl) (JAr
     PinEnum => "enum"
     PinSet => "set"
     PinSum => "sum"), JString (digestHex d)])
+=======
+-- A declared domain's pin under the shape a column takes it at.
+shapedPin : String -> Digest -> Digest
+shapedPin shape d = jsonDigest (digestDomain "grizzle.column-type.v1" Refl) (JArray [JString shape, JString (digestHex d)])
+>>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Check/Catalogue.idr
 
 ||| A type's pin across installations, its whole identity there: its shape and, for a declared domain, the domain's
 ||| pin (Check.Schema.Publication.domainPin: its definition, never the layer listing it), so a range over a refinement
@@ -1735,6 +1741,7 @@ shapedPin shape d = jsonDigest (digestDomain "grizzle.column-type.v1" Refl) (JAr
 ||| its spelling's.
 export
 typePin : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> Digest
+<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Check/Catalogue.idr
 <<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
 typePin s (TyRefinement d) = shapedPin PinRefinement (index d.slotIx s.domainPins.refinementPins)
 typePin s (TyRange (RangeRefined d _ _)) = shapedPin PinRange (index d.slotIx s.domainPins.refinementPins)
@@ -1748,6 +1755,13 @@ typePin s (TyEnum d) = index d.slotIx s.domainPins.enumerationPins
 typePin s (TySet d) = index d.slotIx s.domainPins.enumerationPins
 typePin s (TySum d) = index d.slotIx s.domainPins.sumPins
 >>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
+=======
+typePin s (TyRefinement d) = shapedPin "refinement" (index d.slotIx s.domainPins.refinementPins)
+typePin s (TyRange (RangeRefined d _ _)) = shapedPin "range" (index d.slotIx s.domainPins.refinementPins)
+typePin s (TyEnum d) = shapedPin "enum" (index d.slotIx s.domainPins.enumerationPins)
+typePin s (TySet d) = shapedPin "set" (index d.slotIx s.domainPins.enumerationPins)
+typePin s (TySum d) = shapedPin "sum" (index d.slotIx s.domainPins.sumPins)
+>>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Check/Catalogue.idr
 typePin s t = builtinPin (spellingText (spellTy (envOf s) t))
 
 ||| The digest of a publication's definition (Check.Schema.Publication.publicationDigest).

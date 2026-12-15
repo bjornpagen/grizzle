@@ -2330,6 +2330,7 @@ importViewsOf cs b =
                         Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k))))
                       (Missing, _) => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
                     Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
+<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Lower/Program.idr
     one : ImportContract -> Outcome (QualName, ImportBarriers)
     one k = let vs = barrierViews k in
         mapOutcome (\plan => (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k)
@@ -2353,6 +2354,19 @@ planWith i imports k =
   andThen (loadPlansOf (installationLogical i) (installationCodebook i) spelling) (\loads =>
   andThen (planCatalogue (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads)) (\(pc ** seeks) =>
   k plans sp proofs spelling pc (loadSeeksOf loads seeks)))))))
+=======
+                    Found key => case findFirst (\ix => ix.indexRel == rel && map columnPos (neToList ix.indexCols) == map columnPos (neToList key)) (keyIndexesOf ps) of
+                      Found ix => case (importColumns k, named key) of
+                        (Found cols, names) => case traverse (\n => lookup n cols) names of
+                          Just ps' => mapOutcome (\q => SeeksKey q ps') (indexName ps ix)
+                          Nothing => ice (Missed (LookupMember MKey (SubjectRelation (contractRelation k))))
+                        (Missing, _) => ice (Missed (LookupDecl (MkDeclPath DeclRelation (contractRelation k))))
+                      Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
+      one : ImportContract -> Outcome (QualName, ImportBarriers)
+      one k = let vs = barrierViews k in
+          mapOutcome (\plan => (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k)
+                    (mapFromList (map (\(u ** v) => (userNameText u, barrierViewName v)) vs)) plan)) (planOf k)
+>>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/lower/src/Grizzle/Lower/Program.idr
 
 ||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
 ||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,

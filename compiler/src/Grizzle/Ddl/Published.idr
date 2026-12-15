@@ -132,7 +132,10 @@ sourceOf root s derived p =
 -- advises that scan as g__0 there).
 bindingsOf : ImportContract -> Outcome (List (DbObject ev))
 bindingsOf k =
+<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714:compiler/src/Grizzle/Ddl/Published.idr
 <<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
+=======
+>>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ddl/src/Grizzle/Ddl/Published.idr
   let views = barrierViews k in
   andThen (admitted (NameOf (contractPublication k))) (\pub =>
 =======

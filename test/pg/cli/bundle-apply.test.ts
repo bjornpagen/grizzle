@@ -242,6 +242,13 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 					Str.endsWith("|Cbx__importer")(barrierRow) &&
 					sourceRow === "__grizzle__Pbx__published.items|Pbx__publisher",
 				`each barrier view owned by its role, the consumer's named by its read edge: ${Arr.join(owners, ", ")}`
+<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714
+=======
+			)
+			const barrierView = Arr.join(
+				Arr.map(Str.split(".")(barrierName), (p) => `"${p}"`),
+				"."
+>>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8
 			)
 			const barrierView = Arr.join(
 				Arr.map(Str.split(".")(barrierName), (p) => `"${p}"`),
@@ -264,6 +271,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			yield* q(`INSERT INTO "Pbx"."Item" VALUES (1, 10), (2, 20)`)
 			const client = yield* session(member, database)
 			const visitor = "r__Cbx__visitor"
+<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714
 <<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 			const barrier = yield* stateAs(client, visitor, `SELECT id FROM ${barrierView}`)
 =======
@@ -273,6 +281,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				`SELECT id FROM ${barrierView}`
 			)
 >>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
+=======
+			const barrier = yield* stateAs(client, visitor, `SELECT id FROM ${barrierView}`)
+>>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8
 			assert.equal(barrier, "ok", "the visitor reads its barrier view")
 			const source = yield* stateAs(
 				client,
@@ -342,6 +353,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				],
 				"the publisher moves while Cbx, holding its real history [W0, W1], stays"
 			)
+<<<<<<< 6a86be122f8f8ec6f6b411bd379e5d4e9a0b7714
 <<<<<<< 2c6f02ae12882b53de8400a4cf6bd15d420f330c
 			const resumed = yield* stateAs(client, visitor, `SELECT id FROM ${barrierView}`)
 =======
@@ -351,6 +363,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				`SELECT id FROM ${barrierView}`
 			)
 >>>>>>> 91611bd80bbb85e04c2578227cddf0026e7cb64e
+=======
+			const resumed = yield* stateAs(client, visitor, `SELECT id FROM ${barrierView}`)
+>>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8
 			assert.equal(
 				resumed,
 				"ok",
