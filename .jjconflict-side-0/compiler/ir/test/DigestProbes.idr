@@ -122,7 +122,7 @@ colourCode "blue" = Found 11
 colourCode _ = Missing
 
 names : SqlNames
-names = MkSqlNames rootName (\q => declared q.name) (\q, h => if q.name == "Tag" then armCode h else colourCode h)
+names = MkSqlNames rootName (\q => declared q.name) (\q, h => if q.name == "Tag" then armCode h else colourCode h) InStatement
 
 image : SumImage R
 image = case map arm arms of

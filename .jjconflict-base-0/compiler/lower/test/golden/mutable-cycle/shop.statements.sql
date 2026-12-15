@@ -1,5 +1,6 @@
 SET pg_plan_advice.advice = E'SEQ_SCAN(g__0) NO_GATHER(g__0)'; PREPARE s__ezlgrk6zqxsgpxlpjesq7mett3gve655wju4itrlkhdfje24vava AS SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 ORDER BY g__0."name", g__0."sku";
 SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Shop"."Review__pkey") NO_GATHER(g__0)'; PREPARE s__wz5yks4t7lmjt2ts2rv6kfv7inqligpdwjhrkudg7d2mxih7nssa("Shop"."Sku") AS SELECT g__0."author" AS "author", g__0."body" AS "body" FROM "Shop"."Review" AS g__0 WHERE g__0."sku" = $1::"Shop"."Sku" ORDER BY g__0."author";
+<<<<<<< 09355407071a28045a71bb39d308fdd8d1024fce:.jjconflict-base-0/compiler/lower/test/golden/mutable-cycle/shop.statements.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 SET pg_plan_advice.advice = E''; PREPARE s__bbnpbef3zyjsyqssy5sf33tvvpsk2x7etil5ei3qncmkmmgh53dq(text[], "Shop"."Sku"[], text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__hl7n7u5slzagkcujeosuueaahuwws2kyiyoqubehohpgfjznipoa($1::text[], $2::"Shop"."Sku"[], $3::text[], $4::"Shop"."Sku"[]) AS __c;
 SET pg_plan_advice.advice = E''; PREPARE s__dyhbhm3nirsjjeeoixqpoe73xsigt6opgdg4dtygxn54hbgut3fa(text[], text[], text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__f2l3lo6zy7buchwzvkxoldlk7c4nmbcv3lnvc57orhl74mr2iijq($1::text[], $2::text[], $3::text[], $4::"Shop"."Sku"[]) AS __c;
@@ -9,5 +10,10 @@ SET pg_plan_advice.advice = E''; PREPARE s__wh3t4qgrpx6qpy4sojp4fgx6sco242n6auwi
 SET pg_plan_advice.advice = E''; PREPARE s__dhu77gxkbsbtvts3c7aln5vdnpe7572cgs6ahijufxx6jdwdhw3a(text[], "Shop"."Sku"[], text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__geuq372zxnyag4dd4xh6uu2p43doiwhmaltrbfvrtjaydise5kva($1::text[], $2::"Shop"."Sku"[], $3::text[], $4::"Shop"."Sku"[]) AS __c;
 SET pg_plan_advice.advice = E''; PREPARE s__3jkh5lqsgnqopftwswjjwq7hsdfxexcagsm3eohholwmi6irq2mq(text[], text[], text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__hprod4tmdxqmwgffsxojxvlznef7h4aty2uptkcifvgspy3nwemq($1::text[], $2::text[], $3::text[], $4::"Shop"."Sku"[]) AS __c;
 SET pg_plan_advice.advice = E''; PREPARE s__e25qam7qtmj4gezydw355lmckxocarxnsohix6evs67csi7wew7q("Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__hypsvbyqdvubzxy4enbstqhyutcf7evxpyuzriua53tmb7puc3pq($1::"Shop"."Sku"[]) AS __c;
+=======
+SET pg_plan_advice.advice = E''; PREPARE s__ljjjpxq52jggi3wgdp7uqjvxretqcpkw2gpj3cvh2h5jkrf6bbvq(text[], "Shop"."Sku"[], text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__zjojy3htqn2uxgofqlxcjpehgtub55chov54obwud7n7ddqs3e2q($1::text[], $2::"Shop"."Sku"[], $3::text[], $4::"Shop"."Sku"[]) AS __c;
+SET pg_plan_advice.advice = E''; PREPARE s__fqhom3xhcwc4q3bovhlxuovux4g4vg5tre4fwv2odqna7oivuaqq(text[], text[], text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__nbisdre6zck5wo7mucsq43bjdyxd23krtqhudv7wabofajypsz2q($1::text[], $2::text[], $3::text[], $4::"Shop"."Sku"[]) AS __c;
+SET pg_plan_advice.advice = E''; PREPARE s__h3hklfgpwwpujb2hqdhf6nuaw7si5asqlkl37j2bw4megktqs65q("Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__3s262l3rzzkz2agwkjwcncy3rbo7gssnpafonhuccq4midrikfba($1::"Shop"."Sku"[]) AS __c;
+>>>>>>> 323d7c62b02ea3cfb8331af54debb66b2f0d2d32:compiler/lower/test/golden/mutable-cycle/shop.statements.sql
 SET pg_plan_advice.advice = E''; PREPARE s__27bz4nxiux5uycxrxkbhmufrqt2nov7xyagfhqc44xg33uvqb2ja(text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__zisgjdu2wikttcwnih2ebs57qcagnh2wvzbpjaupod5uqkieln7a($1::text[], $2::"Shop"."Sku"[]) AS __c;
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
