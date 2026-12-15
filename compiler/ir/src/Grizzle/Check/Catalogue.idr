@@ -4035,9 +4035,9 @@ importRefusals root rels principals =
 
 -- A declared domain as its description writes it, from its declaration.
 domainOf : TypeNames r -> List (Layered SumTypeDesc) -> (k : DeclKind) -> Declared -> Lookup (PublishedDomain k)
-domainOf sc sums DeclRefinement d = mapLookup (Refined d.dLayer) (indexList d.dSlot sc.refinements)
-domainOf sc sums DeclEnumeration d = mapLookup (Enumerated d.dLayer . (.lDesc)) (indexList d.dSlot sc.enumerations)
-domainOf sc sums DeclSum d = mapLookup (Summed d.dLayer . (.lDesc)) (indexList d.dSlot sums)
+domainOf sc sums DeclRefinement d = mapLookup Refined (indexList d.dSlot sc.refinements)
+domainOf sc sums DeclEnumeration d = mapLookup (Enumerated . (.lDesc)) (indexList d.dSlot sc.enumerations)
+domainOf sc sums DeclSum d = mapLookup (Summed . (.lDesc)) (indexList d.dSlot sums)
 domainOf _ _ _ _ = Missing
 
 -- A declared domain by its kind and name.
