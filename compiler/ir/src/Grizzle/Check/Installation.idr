@@ -54,7 +54,7 @@ rowFitOf pg d q =
       refs = concatMap (.refinements) layers in
   case concatMap (\l => if l.name.text == q.schema.schemaText then filter (\r => r.name.text == q.name) l.relations else []) layers of
     (MkRelation _ (DefinitionDerived _ hd _ _) :: _) =>
-      if probeIndexFits (keyLimits pg) refs (map (.type) (neToList hd)) then RowFits else RowTooWide
+      if probeIndexFits (keyLimits pg) (MkKeyTypes refs (concatMap (.sums) layers)) (map (.type) (neToList hd)) then RowFits else RowTooWide
     _ => RowTooWide
 
 ||| A checked schema's relations in logical IR and its one storage plan (Analysis.Storage), decided before any program is

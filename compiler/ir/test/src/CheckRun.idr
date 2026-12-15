@@ -189,16 +189,16 @@ isTypes _ = False
 setWiseAlignChecks : List (String, Bool)
 setWiseAlignChecks =
   [ ("a set-wise inclusion of two attributes into one is refused by its arity",
-      oneOf isArity (sidesAlignRefusals [] [] (mutableSide "C" (MkNonEmpty ("a", int8) [("b", int8)])) (mutableSide "P" (MkNonEmpty ("k", int8) []))))
+      oneOf isArity (sidesAlignRefusals (MkKeyTypes [] []) [] (mutableSide "C" (MkNonEmpty ("a", int8) [("b", int8)])) (mutableSide "P" (MkNonEmpty ("k", int8) []))))
   , ("a set-wise inclusion of a text into an int8 is refused by its types",
-      oneOf isTypes (sidesAlignRefusals [] [] (mutableSide "C" (MkNonEmpty ("a", TypeText [] BytesUnbounded) [])) (mutableSide "P" (MkNonEmpty ("k", int8) []))))
-  , ("aligned set-wise sides pass", null (sidesAlignRefusals [] [] (mutableSide "C" (MkNonEmpty ("a", int8) [])) (mutableSide "P" (MkNonEmpty ("k", int8) []))))
-  , ("a natural lies within an int8 (checks' PullDone.tests into TestTally.n)", typeWithin [] (TypeScalar ScalarNatural) int8)
-  , ("an int8 does not lie within a natural", not (typeWithin [] int8 (TypeScalar ScalarNatural)))
+      oneOf isTypes (sidesAlignRefusals (MkKeyTypes [] []) [] (mutableSide "C" (MkNonEmpty ("a", TypeText [] BytesUnbounded) [])) (mutableSide "P" (MkNonEmpty ("k", int8) []))))
+  , ("aligned set-wise sides pass", null (sidesAlignRefusals (MkKeyTypes [] []) [] (mutableSide "C" (MkNonEmpty ("a", int8) [])) (mutableSide "P" (MkNonEmpty ("k", int8) []))))
+  , ("a natural lies within an int8 (checks' PullDone.tests into TestTally.n)", typeWithin (MkKeyTypes [] []) (TypeScalar ScalarNatural) int8)
+  , ("an int8 does not lie within a natural", not (typeWithin (MkKeyTypes [] []) int8 (TypeScalar ScalarNatural)))
   , ("a natural does not lie within a predicated refinement of int8 (read as itself, never as its base)",
-      not (typeWithin [positive] (TypeScalar ScalarNatural) (TypeRefinement (MkName "Positive" Refl))))
+      not (typeWithin (MkKeyTypes [positive] []) (TypeScalar ScalarNatural) (TypeRefinement (MkName "Positive" Refl))))
   , ("a natural lies within a refinement of int8 of no predicate",
-      typeWithin [plain] (TypeScalar ScalarNatural) (TypeRefinement (MkName "Plain" Refl))) ]
+      typeWithin (MkKeyTypes [plain] []) (TypeScalar ScalarNatural) (TypeRefinement (MkName "Plain" Refl))) ]
   where
     positive : RefinementDesc
     positive = MkRefinement (MkName "Positive" Refl) int8 (CheckPredicate (ExprLiteral (ValueBoolean True)))
@@ -223,7 +223,7 @@ besideOf : NonEmpty TypeDesc -> TypeDesc
 besideOf fs = TypeText [] (BytesBeside fs)
 
 roomOf : NonEmpty TypeDesc -> Integer
-roomOf fs = either (const (-1)) natToInteger (besideRoom [] fs)
+roomOf fs = either (const (-1)) natToInteger (besideRoom (MkKeyTypes [] []) fs)
 
 codes : QualName
 codes = MkQualName (MkSchemaName "S") "Codes"
@@ -231,11 +231,39 @@ codes = MkQualName (MkSchemaName "S") "Codes"
 -- The key's refusals over its columns in order: a text first, then `rest`.
 keyRefused : (0 pg : Pg19Assumed) -> TypeDesc -> List TypeDesc -> List Refusal
 keyRefused pg text rest =
-  keyRefusals (keyLimits pg) [] codes [] (MkNonEmpty ("code", Found text) (named 0 rest))
+  keyRefusals (keyLimits pg) (MkKeyTypes [] []) codes [] (MkNonEmpty ("code", Found text) (named 0 rest))
   where
     named : Nat -> List TypeDesc -> List (String, Lookup TypeDesc)
     named _ [] = []
     named j (ty :: tys) = ("f" ++ show j, Found ty) :: named (S j) tys
+
+-- A key over a sum (QTI's ObjectiveRef in metis analytics): the cell keyed as itself, its tag and its arm's fields,
+-- sized at its widest arm; `field` the type of its first arm's field.
+nameOf : String -> Name
+nameOf s = case mkName s of
+  IsName n => n
+  EmptyName => assert_total (idris_crash "a test's name is not empty")
+
+refSum : TypeDesc -> SumTypeDesc
+refSum field = MkSumType (nameOf "Ref") (nameOf "RefKind")
+  (MkNonEmpty (MkSumArm (nameOf "course") [MkAttribute (nameOf "id") field] CheckNone)
+    [ MkSumArm (nameOf "unit") [MkAttribute (nameOf "course") (TypeText [] (BytesAtMost (MkSafeInt 64 Refl))), MkAttribute (nameOf "n") (TypeScalar ScalarInt4)] CheckNone
+    , MkSumArm (nameOf "none") [] CheckNone ])
+
+sumKeyRefused : (0 pg : Pg19Assumed) -> TypeDesc -> List Refusal
+sumKeyRefused pg field =
+  keyRefusals (keyLimits pg) (MkKeyTypes [] [refSum field]) codes []
+    (MkNonEmpty ("ref", Found (TypeSum (nameOf "Ref"))) [("day", Found (TypeScalar ScalarDate))])
+
+unboundedText : Refusal -> Bool
+unboundedText r = case r.kind of
+  UnboundedKeyText _ _ => True
+  _ => False
+
+floatKey : Refusal -> Bool
+floatKey r = case r.kind of
+  NotImplemented (KeyOverFloat _) => True
+  _ => False
 
 tooWide : Refusal -> Bool
 tooWide r = case r.kind of
@@ -252,26 +280,30 @@ main = do
     PatternsUnbounded => putStrLn "     unbounded"
     PatternsRefused => putStrLn "     refused"
   t1 <- check "Assignment.child (^.+$, 69 bytes) within Person.person (^.{1,255}$)"
-          (typeWithin [] (TypeText [pat "^.+$"] (BytesAtMost (MkSafeInt 69 Refl))) (TypeText [pat "^.{1,255}$"] BytesUnbounded))
+          (typeWithin (MkKeyTypes [] []) (TypeText [pat "^.+$"] (BytesAtMost (MkSafeInt 69 Refl))) (TypeText [pat "^.{1,255}$"] BytesUnbounded))
   t2 <- check "Person.person (^.{1,255}$) not within ^.+$ of 69 bytes"
-          (not (typeWithin [] (TypeText [pat "^.{1,255}$"] BytesUnbounded) (TypeText [pat "^.+$"] (BytesAtMost (MkSafeInt 69 Refl)))))
+          (not (typeWithin (MkKeyTypes [] []) (TypeText [pat "^.{1,255}$"] BytesUnbounded) (TypeText [pat "^.+$"] (BytesAtMost (MkSafeInt 69 Refl)))))
   e1 <- check "an enumeration subset (some) within its full enumeration (every)"
-          (typeWithin [] (TypeEnum partKind (SubsetSome (MkNonEmpty testKind []))) (TypeEnum partKind SubsetEvery))
+          (typeWithin (MkKeyTypes [] []) (TypeEnum partKind (SubsetSome (MkNonEmpty testKind []))) (TypeEnum partKind SubsetEvery))
   e2 <- check "a full enumeration not within a subset of it"
-          (not (typeWithin [] (TypeEnum partKind SubsetEvery) (TypeEnum partKind (SubsetSome (MkNonEmpty testKind [])))))
-  i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits (keyLimits pg) [] [TypeText [pat "^.{1,255}$"] BytesUnbounded])
-  i2 <- check "no index can probe an unbounded text" (not (probeIndexFits (keyLimits pg) [] [TypeText [] BytesUnbounded]))
+          (not (typeWithin (MkKeyTypes [] []) (TypeEnum partKind SubsetEvery) (TypeEnum partKind (SubsetSome (MkNonEmpty testKind [])))))
+  i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits (keyLimits pg) (MkKeyTypes [] []) [TypeText [pat "^.{1,255}$"] BytesUnbounded])
+  i2 <- check "no index can probe an unbounded text" (not (probeIndexFits (keyLimits pg) (MkKeyTypes [] []) [TypeText [] BytesUnbounded]))
   let oneUuid = roomOf (MkNonEmpty uuidT [])
       uuidInt8 = roomOf (MkNonEmpty uuidT [int8T])
   k1 <- check ("keyTextBytes beside a uuid: " ++ show oneUuid ++ " bytes, the most a btree entry leaves") (oneUuid == 2704 - 8 - 16 - 7)
   k2 <- check ("keyTextBytes beside a uuid and an int8 lowers it: " ++ show uuidInt8) (uuidInt8 == oneUuid - 15)
   k3 <- check "a key of the text beside the fields it was sized by stands" (null (keyRefused pg (besideOf (MkNonEmpty uuidT [])) [uuidT]))
   k4 <- check "a key of it beside one more field is too wide (KeyTooWide)" (any tooWide (keyRefused pg (besideOf (MkNonEmpty uuidT [])) [uuidT, int8T]))
-  k5 <- check "a field of no byte bound sizes no text" (case besideRoom [] (MkNonEmpty (TypeText [] BytesUnbounded) []) of { Left (BesideFieldUnsized 0) => True; _ => False })
+  k5 <- check "a field of no byte bound sizes no text" (case besideRoom (MkKeyTypes [] []) (MkNonEmpty (TypeText [] BytesUnbounded) []) of { Left (BesideFieldUnsized 0) => True; _ => False })
+  s1 <- check "a key over a sum of bounded fields beside a date stands (the cell keyed as itself)" (null (sumKeyRefused pg (TypeText [] (BytesAtMost (MkSafeInt 64 Refl)))))
+  s2 <- check "a key over a sum holding an unbounded text is refused UnboundedKeyText" (any unboundedText (sumKeyRefused pg (TypeText [] BytesUnbounded)))
+  s3 <- check "a key over a sum holding a float is refused KeyOverFloat (-0 = 0)" (any floatKey (sumKeyRefused pg (TypeScalar ScalarFloat8)))
+  s4 <- check "a key over a sum whose widest arm passes the btree entry is refused KeyTooWide" (any tooWide (sumKeyRefused pg (TypeText [] (BytesAtMost (MkSafeInt 2600 Refl)))))
   sw <- traverse (\(what, ok) => check what ok) setWiseAlignChecks
   pb <- traverse (\(what, ok) => check what ok) publishedChecks
   el <- elabChecks
   bu <- bundleChecks
   sd <- sideChecks
   dr <- derivedChecks
-  if all id ([b, t1, t2, e1, e2, i1, i2, k1, k2, k3, k4, k5, el, bu, sd, dr] ++ pb ++ sw) then exitSuccess else exitWith (ExitFailure 1)
+  if all id ([b, t1, t2, e1, e2, i1, i2, k1, k2, k3, k4, k5, s1, s2, s3, s4, el, bu, sd, dr] ++ pb ++ sw) then exitSuccess else exitWith (ExitFailure 1)

@@ -685,7 +685,6 @@ unimplementedDoc KeyOverNestedRefinement = "a key over a refinement type over a 
 unimplementedDoc KeyOverVector = "a key over a vector"
 unimplementedDoc KeyOverUnboundedBytea = "a key over a bytea of no byte bound"
 unimplementedDoc KeyOverSearchDocument = "a key over a text search document"
-unimplementedDoc KeyOverSum = "a key over a sum type"
 unimplementedDoc KeyOverSet = "a key over a set"
 unimplementedDoc KeyOverUnfixedRange = "a key over a range of no fixed-width endpoint"
 unimplementedDoc InferredHeadOverBody = "a head attribute whose type is inferred over a body other than rules (a recursive rule, values, a nested relation), or over an atom of a let's, a call's, a sum arm's or an added relation's rows: state its type"

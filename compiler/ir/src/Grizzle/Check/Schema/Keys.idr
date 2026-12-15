@@ -266,7 +266,7 @@ data KeyOver : Type where
 ||| A declared key's check: its columns as the side resolved them, sized as a primary key is, or its refusals. `rule` is
 ||| the key rule's node (the side's terms at `rule ++ [side, terms]`); `over` is the relation it is declared over.
 export
-declaredKey : (0 kl : KeyLimits) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (over : KeyOver)
+declaredKey : (0 kl : KeyLimits) -> (keyTypes : KeyTypes) -> (rule : JsonPath) -> (over : KeyOver)
            -> ResolvedSide -> Verdict (NonEmpty SideColumn)
 declaredKey kl rs rule over side =
   let sideAt = rule ++ [AtKey "side"]

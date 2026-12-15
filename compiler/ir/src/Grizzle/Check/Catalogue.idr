@@ -713,7 +713,7 @@ record CheckedSchema where
   resolver : (TypeResolver envBase.roster)
   ||| Each refinement's declaration as described: what a stated byte bound beside fields is sized over
   ||| (KeySize.statedBound), where a program's declared type states one.
-  refinementDescs : List RefinementDesc
+  keyTypes : KeyTypes
   ||| The entry's assumption that the installation runs PostgreSQL 19.0, whence every axiom the catalogue relies on.
   0 assumed : Pg19Assumed
 
@@ -721,7 +721,7 @@ record CheckedSchema where
 ||| (KeySize.statedBound).
 export
 declaredBound : CheckedSchema -> ByteBoundDesc -> ByteBound
-declaredBound s = statedBound s.refinementDescs
+declaredBound s = statedBound s.keyTypes
 
 ||| An assumption the checked catalogue was checked under: from the entry's Pg19Assumed it carries, erased.
 export
@@ -1924,6 +1924,8 @@ record TypeNames (0 r : Roster) where
   constructor MkTypeNames
   declared : Declarations
   refinements : List RefinementDesc
+  ||| Each sum's declaration as described: what a key's cell is sized over (KeySize's sumDatum).
+  sumDescs : List SumTypeDesc
   enumerations : List (Layered EnumerationDesc)
   ||| The roster's speller (each slot's name, each enumeration's order).
   spell : RosterSpell r
@@ -1938,13 +1940,17 @@ record TypeNames (0 r : Roster) where
   0 assumed : Pg19Assumed
 
 -- The type names of a roster and its names.
-typeNamesFor : (ro : Roster) -> KindTables ro.counts Named -> Declarations -> List RefinementDesc -> List (Layered EnumerationDesc)
-            -> (0 _ : Pg19Assumed) -> TypeNames ro
-typeNamesFor ro names ds refs enums pg =
-  MkTypeNames ds refs enums (spellerOf (MkRosterNames ro names)) (\k, i => mapOutcome MkSlot (finOf (countOf ro.counts k) i))
+typeNamesFor : (ro : Roster) -> KindTables ro.counts Named -> Declarations -> List RefinementDesc -> List SumTypeDesc
+            -> List (Layered EnumerationDesc) -> (0 _ : Pg19Assumed) -> TypeNames ro
+typeNamesFor ro names ds refs sums enums pg =
+  MkTypeNames ds refs sums enums (spellerOf (MkRosterNames ro names)) (\k, i => mapOutcome MkSlot (finOf (countOf ro.counts k) i))
     (rangeRefined ro) (refinementRangeOf ro) pg
 
 
+
+-- What a key over the declared types is sized over (KeySize): the refinements and the sums.
+keyTypesOf : TypeNames r -> KeyTypes
+keyTypesOf sc = MkKeyTypes sc.refinements sc.sumDescs
 
 kindTy : ScalarKind -> (ScalarTy r)
 kindTy ScalarBool = TyBool
@@ -1964,7 +1970,7 @@ kindTy ScalarCidr = TyCidr
 
 -- A text's or byte string's bound, a refinement type by its base's description: its stated bound (one beside fields
 -- at its room, KeySize.statedBound), or the bound a text's patterns prove.
-boundOfDesc : List RefinementDesc -> TypeDesc -> ByteBound
+boundOfDesc : KeyTypes -> TypeDesc -> ByteBound
 boundOfDesc _ (TypeText pats BytesUnbounded) = case patternsBound pats of
   PatternsAtMost m => AtMostBytes m
   _ => NoByteBound
@@ -1973,7 +1979,7 @@ boundOfDesc rs (TypeBytea b _) = statedBound rs b
 boundOfDesc _ _ = NoByteBound
 
 -- A byte bound beside fields that sizes no text, refused at its node: the unsized field at its index, or the bound.
-besideRefused : List RefinementDesc -> JsonPath -> ByteBoundDesc -> Outcome ()
+besideRefused : KeyTypes -> JsonPath -> ByteBoundDesc -> Outcome ()
 besideRefused rs p (BytesBeside fs) = case besideRoom rs fs of
   Right _ => Done ()
   Left f@(BesideFieldUnsized j) => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "bytes", AtKey "fields", AtIndex j]) (TextBesideRefused f)) [])
@@ -2033,8 +2039,8 @@ typeOf _ _ (TypeNumeric PrecisionAny) = Done (plainTyped (TyNumeric NumericAny))
 typeOf _ _ (TypeNumeric PrecisionIntegral) = Done (plainTyped (TyNumeric NumericIntegral))
 typeOf tn p (TypeNumeric (PrecisionFixed pr sc)) =
   mapOutcome (plainTyped . TyNumeric) (fixedAt (axiomHolds tn.assumed AxTypeLimits) p pr.value sc.value)
-typeOf sc p t@(TypeText pats bytes) = andThen (besideRefused sc.refinements p bytes) (\() =>
-  mapOutcome (\cs => let b = boundOfDesc sc.refinements t in MkTyped TyText b (TextFacts (MkCheckedText cs b (decideNfc (axiomHolds sc.assumed AxIsNormalizedUAX15) (map patternRegex cs))))) (checkedPatterns (axiomHolds sc.assumed AxAreCompileLimits) p pats))
+typeOf sc p t@(TypeText pats bytes) = andThen (besideRefused (keyTypesOf sc) p bytes) (\() =>
+  mapOutcome (\cs => let b = boundOfDesc (keyTypesOf sc) t in MkTyped TyText b (TextFacts (MkCheckedText cs b (decideNfc (axiomHolds sc.assumed AxIsNormalizedUAX15) (map patternRegex cs))))) (checkedPatterns (axiomHolds sc.assumed AxAreCompileLimits) p pats))
 typeOf sc p (TypeRange e) =
   andThen (rangeOver e) (\_ => andThen (typeOf sc (p ++ [AtKey "endpoint"]) e) (\x =>
     mapOutcome (plainTyped . TyRange) (rangeOverOf x.ty)))
@@ -2062,11 +2068,11 @@ typeOf sc p (TypeRange e) =
     rangeOver _ = Done ()
 typeOf tn p (TypeVector d) = mapOutcome plainTyped (vectorAt (axiomHolds tn.assumed AxTypeLimits) p d.value)
 typeOf _ p (TypeBytea (BytesBeside _) _) = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "bytes"]) (TextBesideRefused BesideOverBytea)) [])
-typeOf sc _ t@(TypeBytea _ c) = let b = boundOfDesc sc.refinements t in Done (MkTyped TyBytea b (ByteaFacts (MkCheckedBytea b c)))
+typeOf sc _ t@(TypeBytea _ c) = let b = boundOfDesc (keyTypesOf sc) t in Done (MkTyped TyBytea b (ByteaFacts (MkCheckedBytea b c)))
 typeOf _ _ (TypeSearch c) = Done (plainTyped (TySearch c))
 typeOf sc p (TypeRefinement n) =
   andThen (known sc p DeclRefinement n) (\d => mapOutcome (\q => MkTyped (TyRefinement q)
-                            (case refinementNamed n.text sc.refinements of { Found rd => boundOfDesc sc.refinements rd.base; Missing => NoByteBound })
+                            (case refinementNamed n.text sc.refinements of { Found rd => boundOfDesc (keyTypesOf sc) rd.base; Missing => NoByteBound })
                             NoFacts) (sc.slotAt KRefinement d.dSlot))
 typeOf sc p (TypeSum n) = andThen (known sc p DeclSum n) (\d => mapOutcome (plainTyped . TySum) (sc.slotAt KSum d.dSlot))
 typeOf sc p (TypeEnum n only) =
@@ -2163,7 +2169,7 @@ unrefined _ t = t
 
 -- A text's patterns as IR with a superset of its byte bound (n bytes are at most n code points), or Missing when a
 -- pattern is refused. No pattern and no bound: the search language of every text, Eps's.
-leftLanguage : List RefinementDesc -> List PatternDesc -> ByteBoundDesc -> Lookup (List Regex)
+leftLanguage : KeyTypes -> List PatternDesc -> ByteBoundDesc -> Lookup (List Regex)
 leftLanguage rs pats bound = case parsedPatterns pats of
   Missing => Missing
   Found ps =>
@@ -2175,10 +2181,10 @@ leftLanguage rs pats bound = case parsedPatterns pats of
 ||| Whether every value of the first type is a value of the second: equal types; an enumeration's subset inside its
 ||| superset; a text whose language (its patterns and byte bound) lies inside the other's.
 export
-typeWithin : List RefinementDesc -> TypeDesc -> TypeDesc -> Bool
+typeWithin : KeyTypes -> TypeDesc -> TypeDesc -> Bool
 typeWithin rs f t =
   if typeEq f t then True
-  else case (unrefined rs f, unrefined rs t) of
+  else case (unrefined rs.refinements f, unrefined rs.refinements t) of
     (TypeEnum a sa, TypeEnum b sb) => andB (a.text == b.text) (subsetWithin sa sb)
     -- a natural is an int8 of at least 0
     (TypeScalar ScalarNatural, TypeScalar ScalarInt8) => True
@@ -3132,7 +3138,7 @@ checkRelation h cx (MkLayered layer p r) =
           kp = p ++ [AtKey "definition", AtKey "key"]
           layerConstraints = filter (\c => c.lLayer == layer) cx.constraints
           typed = map (\(j, a) => typeOf cx.typeNames (p ++ [AtKey "definition", AtKey "attributes", AtIndex j, AtKey "type"]) a.type) (indexed as)
-          keyed = keyCheck (keyLimits cx.typeNames.assumed) rs rel kp
+          keyed = keyCheck (keyLimits cx.typeNames.assumed) (keyTypesOf cx.typeNames) rel kp
                     (neMap (\k => (k.text, case findFirst (\a => a.name.text == k.text) as of
                                              Found a => Found a.type
                                              Missing => Missing)) key)
@@ -3369,7 +3375,7 @@ holdOf (OverDerived (KeyNotImplied _ _ _)) = HeldAsKey
 holdOf OverBase = HeldAsKey
 
 -- A declared key's check: its side, then Keys.
-checkKeyConstraint : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> QualName -> JsonPath -> SideDesc -> Outcome (Decided r)
+checkKeyConstraint : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> QualName -> JsonPath -> SideDesc -> Outcome (Decided r)
 checkKeyConstraint kl keys declared layers refs c p s =
   let rp = p ++ [AtKey "rule"]
       rels : Relations = \n => mapLookup snd (relationIn layers n.text) in
@@ -3389,7 +3395,7 @@ checkKeyConstraint kl keys declared layers refs c p s =
 ||| An inclusion dependency's two sides agree: as many attributes, and each child attribute's values within its parent
 ||| attribute's type. Every inclusion is held to it before it is routed (native or set-wise). Its refusals, at the rule.
 export
-sidesAlignRefusals : List RefinementDesc -> (rule : JsonPath) -> ResolvedSide -> ResolvedSide -> List Refusal
+sidesAlignRefusals : KeyTypes -> (rule : JsonPath) -> ResolvedSide -> ResolvedSide -> List Refusal
 sidesAlignRefusals refs rp f t =
   let fas = map (.attribute) (neToList f.columns)
       fts = map (.type) (neToList f.columns)
@@ -3439,7 +3445,7 @@ keyedOf ds rel = concatMap (\d => case d of
 -- is a key (Keys.targetKeyOf), or holds one where the UNIQUE on exactly its columns can be built (at most
 -- pgIndexMaxKeys columns, 54011 past them, whose btree entry fits), else checked at commit by probing an index leading
 -- with its target attributes; no key and no such index, refused GZ0401.
-nativeInclusion : (0 kl : KeyLimits) -> List RefinementDesc -> List (Decided r) -> JsonPath -> ResolvedSide -> ResolvedSide -> (aligned : List Refusal)
+nativeInclusion : (0 kl : KeyLimits) -> KeyTypes -> List (Decided r) -> JsonPath -> ResolvedSide -> ResolvedSide -> (aligned : List Refusal)
                -> Outcome (Decided r)
 nativeInclusion kl refs keyed rp f t aligned =
   let tts = map (.type) (neToList t.columns)
@@ -3459,7 +3465,7 @@ nativeInclusion kl refs keyed rp f t aligned =
        (x :: xs) => Refused (MkNonEmpty x xs)
 
 -- Every constraint but a declared key, given every admitted declared key.
-checkConstraint : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> List (Decided r)
+checkConstraint : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> List (Decided r)
                -> (sequences : SchemaName -> List (String, Lookup SequenceAt)) -> SchemaName -> JsonPath -> ConstraintDesc
                -> Outcome (Decided r)
 checkConstraint kl keys declared layers refs keyed sequences l p k =
@@ -3551,7 +3557,7 @@ importSideRefusals layers p rule = concatMap one (ruleRelations rule)
 
 -- Every constraint, in declaration order: one over an imported relation refused at its sides, its declared keys first
 -- decided (Keys), then every other constraint given the admitted ones.
-checkConstraints : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> List (Layered ConstraintDesc) -> List (Outcome (Decided r))
+checkConstraints : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> List (Layered ConstraintDesc) -> List (Outcome (Decided r))
 checkConstraints kl keys declared layers refs cs =
   let firstPass = map (\c => case importSideRefusals layers c.lPath c.lDesc.rule of
                          (x :: xs) => Left (Refused (MkNonEmpty x xs))
@@ -4164,7 +4170,7 @@ assemble : (0 pg : Pg19Assumed) -> (h : EnvBase) -> Vect h.roster.counts.nRefine
         -> (principals : List (PrincipalEntry h.roster.counts))
         -> (logins : List (LoginEntry h.roster.counts)) -> (psqls : List (PsqlEntry h.roster.counts))
         -> (watched : List (WatchEntry h.roster.counts)) -> (pubs : List (PublicationEntry h rels)) -> DomainPins h.roster -> (exported : List (RawExport h.roster.counts))
-        -> List RefinementDesc -> Outcome CheckedSchema
+        -> KeyTypes -> Outcome CheckedSchema
 assemble pg h facts checks sumFacts res ds rels decided groups principals logins psqls watched pubs pins exported refs =
   andThen (nativesOf h ds rels decided) (\natives =>
     withUniques natives (buildPer rels (\i => uniquesOf (index i rels).primary (index i rels).declared (referencesOnto rels natives i))))
@@ -4258,7 +4264,7 @@ checkSchema pg input =
      andThen (vectOfLength counts.nSums armCounts) (\arms =>
      andThen (vectOfLength counts.nRefinements (map (\x => refinementRangeOf x.lDesc) lRefs)) (\ranges =>
      andThen (vectOfLength counts.nRefinements (map (\x => refinementEqLeakproofOf refs x.lDesc) lRefs)) (\eqs =>
-     let sc0 = typeNamesFor (MkRoster counts metas arms ranges eqs) names ds refs lEnums pg
+     let sc0 = typeNamesFor (MkRoster counts metas arms ranges eqs) names ds refs (map (.lDesc) lSums) lEnums pg
          refinementEntries = map (refinementOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lRefs
          sums = map (sumEntryOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lSums
          claims = map (claimsEntryOf sc0) lClaims
@@ -4278,9 +4284,9 @@ checkSchema pg input =
      andThen (vectOfLength counts.nClaims cls) (\cv =>
      let (sigs ** checks) = splitRefinements rv
          MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts metas arms ranges eqs) names bound labels sigs fv cv sumv) (map (.facts) rv) checks sf
-         sc = typeNamesFor h.roster h.names ds refs lEnums pg
+         sc = typeNamesFor h.roster h.names ds refs (map (.lDesc) lSums) lEnums pg
          groups = map (lockGroupOf sc) lGroups
-         constraints = checkConstraints (keyLimits pg) (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons)) (declaredNameIn ds) layers refs lCons
+         constraints = checkConstraints (keyLimits pg) (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons)) (declaredNameIn ds) layers (MkKeyTypes refs (map (.lDesc) lSums)) lCons
          cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons))
                    (\n => findFirst (\l => l.lDesc.name.text == n.text) lRels)
                    (\n => findFirst (\l => l.lDesc.name.text == n.text) lQueries) ds
@@ -4320,7 +4326,7 @@ checkSchema pg input =
               andThen (outcomes (map (publicationOf h rels sc lSums layers) lPubs)) (\pubs =>
               andThen (outcomes exported) (\ex =>
               andThen (domainPinsOf h sc lSums) (\pins =>
-              andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex refs) (\s =>
+              andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex (MkKeyTypes refs (map (.lDesc) lSums))) (\s =>
                 mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns lPrincipals policies))))))))))))))))))))))))))))
   where
     mapV : Verdict a -> Verdict ()
