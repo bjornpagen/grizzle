@@ -119,8 +119,8 @@ export const moduleText = (checkout: string, file: string) => fileText(joinPath(
  */
 export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/analysis/src/Grizzle/Access/ErrorChannel.idr", 20],
-	["compiler/analysis/src/Grizzle/Access/ReadWrite.idr", 7],
-	["compiler/analysis/src/Grizzle/Access/Terms.idr", 8],
+	["compiler/analysis/src/Grizzle/Access/ReadWrite.idr", 1],
+	["compiler/analysis/src/Grizzle/Access/Terms.idr", 6],
 	["compiler/analysis/src/Grizzle/Analysis/Bounds.idr", 4],
 	["compiler/analysis/src/Grizzle/Analysis/Bounds/Term.idr", 2],
 	["compiler/analysis/src/Grizzle/Analysis/Catalogue.idr", 13],

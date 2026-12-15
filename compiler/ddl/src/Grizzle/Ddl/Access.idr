@@ -73,7 +73,7 @@ relationObjects : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))
                -> ViewRows (rosterOf (envOf sch)) -> (QualName, Privileges) -> Outcome (List (DbObject ev))
 relationObjects cat principal (readRole, writerRole) rows (rel, pv) =
   let table = catTable cat rel
-      cols = \ns => traverseO (\n => mapOutcome (catAttribute cat . Authored) (user n)) ns in
+      cols = \ns => Done (map (catAttribute cat) ns) in
   andThen (user rel.name) $ \t =>
   andThen (user principal.declName.name) $ \p =>
   let policyName = \op => andThen (user op) (\o => Done (spell (TableConstraint t (PolicyOf p o)))) in

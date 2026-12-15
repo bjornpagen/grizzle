@@ -337,7 +337,7 @@ proveAccess _ _ ls =
         one (ReadsRelation r) =
           let q = declName (envOf (schemaOf ls)) r
               site = MkSite p (MkDeclPath DeclRelation q) (declAt (envOf (schemaOf ls)) d)
-              touch = MkServedTouches p AsReader [TouchRead q (map (attrNameText . attributeName) (attributes (heading (envOf (schemaOf ls)) r)))] [] in
+              touch = MkServedTouches p AsReader [TouchRead q (map attributeName (attributes (heading (envOf (schemaOf ls)) r)))] [] in
           case viewsOf views p of
             NoViews => refuse site (NoReadPolicy q)
             ViewsFound v => case readGrant v q of

@@ -35,10 +35,10 @@ import Grizzle.Access.ReadWrite
 public export
 record Privileges where
   constructor MkPrivileges
-  reads : List String
-  writerReads : List String
-  inserts : List String
-  updates : List String
+  reads : List AttrName
+  writerReads : List AttrName
+  inserts : List AttrName
+  updates : List AttrName
   deletes : Bool
 
 noPrivileges : Privileges
@@ -136,16 +136,16 @@ derivePrivileges ls served =
     imported q = any (\r => case definition (schemaOf ls) r of
                         ImportedFrom _ => declName (envOf (schemaOf ls)) r == q
                         _ => False) (declarations (envOf (schemaOf ls)) KRelation)
-    headingOf : QualName -> List String
+    headingOf : QualName -> List AttrName
     headingOf q = case findFirst (\r => relationName r == q) (relationsIR ls) of
-      Found r => map (attrNameText . attributeName) (attributes (relationHeading r))
+      Found r => map attributeName (attributes (relationHeading r))
       Missing => []
     -- the body's reads, every relation of the catalogue read whole by the body's own reading
     owned : QualName -> ReadGrant (SetRoster ls)
     owned q = case headingOf q of
       [] => NoRead
       _ => ReadGranted EveryRow
-    bodyReads : DeclPath -> RelationIR (schemaOf ls) -> Outcome (List (QualName, List String))
+    bodyReads : DeclPath -> RelationIR (schemaOf ls) -> Outcome (List (QualName, List AttrName))
     bodyReads p r = case relDefinition r of
       Intensional body =>
         mapOutcome (\rd => mapToList rd.readColumns)
@@ -153,7 +153,7 @@ derivePrivileges ls served =
                        owned [MkSomeRel [] [] (relationHeading r) body])
       Extensional _ _ => Done []
     -- a read touch through derived relations to the base relations their bodies read
-    through : DeclPath -> Nat -> (QualName, List String) -> Outcome (List (QualName, List String))
+    through : DeclPath -> Nat -> (QualName, List AttrName) -> Outcome (List (QualName, List AttrName))
     through _ Z (q, _) = Internal (MkIce InAccessViews (Missed (LookupDecl (MkDeclPath DeclRelation q))))
     through p (S k) (q, cs) =
       if imported q then Done [] else case derivedOf q of

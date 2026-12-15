@@ -145,7 +145,7 @@ data RowOrdering = OrdersDecided | TiesByLayout
 public export
 record Reading where
   constructor MkReading
-  readColumns : TotalMap QualName (List String)
+  readColumns : TotalMap QualName (List AttrName)
   claimBound : List QualName
   conditions : Conditions
   ordering : RowOrdering
@@ -220,8 +220,8 @@ relsOf i (AtomsSnoc rest (AtomDerived (MkDerivedRef q hd _))) = (i, q, attribute
 relsOf i (AtomsSnoc rest _) = relsOf (S i) rest
 relsOf i (AtomsBuiltin rest _ _) = relsOf (S i) rest
 
-positionOf : String -> List (Attribute r) -> Lookup Nat
-positionOf n as = indexWhere (\a => attrNameText (attributeName a) == n) as
+positionOf : AttrName -> List (Attribute r) -> Lookup Nat
+positionOf n as = indexWhere (\a => attributeName a == n) as
 
 -- What a column of a region equals in every row it yields: a claim, directly or through a mapping.
 Bound : (0 r : Roster) -> Type
@@ -270,21 +270,21 @@ columnBound reg c = concatMap direct (classOf reg.colFacts c) ++ concatMap mappe
 ||| the column), the one recognition the write pins (newRowPins) read too.
 statesBinding : List (Attribute r) -> RegionFacts r -> Nat -> (ClaimBinding r) -> Bool
 statesBinding hd reg i b = case b.via of
-  ViaClaim => any (\q => andB (q.eqRow == i) (andB (nameAt hd q.eqCol == Found (attrNameText b.attribute))
+  ViaClaim => any (\q => andB (q.eqRow == i) (andB (nameAt hd q.eqCol == Found b.attribute)
                          (andB (q.eqClaim == b.claim) (andB (q.eqFolds == b.folds) (q.eqTy == b.ty))))) reg.claimFacts
-  ViaMapping _ _ _ => case positionOf (attrNameText b.attribute) hd of
+  ViaMapping _ _ _ => case positionOf b.attribute hd of
     Found ci => andB (null b.folds) (any (\(k, via) => andB (k == b.claim) (via == b.via)) (columnBound reg (i, ci)))
     Missing => False
   where
-    nameAt : List (Attribute r) -> Nat -> Lookup String
-    nameAt as n = mapLookup (attrNameText . attributeName) (indexList n as)
+    nameAt : List (Attribute r) -> Nat -> Lookup AttrName
+    nameAt as n = mapLookup attributeName (indexList n as)
 
-namesAt : List (Attribute r) -> List Nat -> List String
+namesAt : List (Attribute r) -> List Nat -> List AttrName
 namesAt as ps = go Z as
   where
-    go : Nat -> List (Attribute r) -> List String
+    go : Nat -> List (Attribute r) -> List AttrName
     go _ [] = []
-    go n (a :: rest) = if elem n ps then attrNameText (attributeName a) :: go (S n) rest else go (S n) rest
+    go n (a :: rest) = if elem n ps then attributeName a :: go (S n) rest else go (S n) rest
 
 ||| One occurrence of a catalogue relation at row `i` of its region, against the principal's Read grant.
 occurrence : Site -> (QualName -> (ReadGrant r)) -> RegionFacts r -> List (Nat, Nat) -> Nat -> QualName -> (Heading r) -> Outcome Reading

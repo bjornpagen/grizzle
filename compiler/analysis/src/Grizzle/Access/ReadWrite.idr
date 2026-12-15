@@ -43,10 +43,10 @@ import Grizzle.Access.Terms
 ||| What a proof touches (the confinement of a program).
 public export
 data Touch : Type where
-  TouchRead : QualName -> (cols : List String) -> Touch
+  TouchRead : QualName -> (cols : List AttrName) -> Touch
   ||| An insert of rows of the relation: every attribute of its heading (its statement names the row whole).
-  TouchInsert : QualName -> (cols : List String) -> Touch
-  TouchUpdate : QualName -> (cols : List String) -> Touch
+  TouchInsert : QualName -> (cols : List AttrName) -> Touch
+  TouchUpdate : QualName -> (cols : List AttrName) -> Touch
   TouchDelete : QualName -> Touch
 
 ||| The caller sees only what its Read views determine. Constructed here alone.
@@ -126,35 +126,49 @@ readsColumns s v rel = case readGrant v rel of
   -- a write runs as its writer role, which reads no barrier view: an import is read by programs alone
   ReadThroughImport => refuse s (NoReadPolicy rel)
 
+-- A set-wise check's attribute of relation `q`, which Check.Schema.SetWise holds by its author's text: the attribute it
+-- names (admission resolved each against the relation, so a text no author's name spells is an internal error).
+authoredOf : QualName -> String -> Outcome AttrName
+authoredOf q t = case userName t of
+  IsUserName u => Done (Authored u)
+  NotUserName _ _ => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclRelation q)))))
+
 ||| The touch a set-wise check's locking probe makes of its parent (Plan.Catalogue's locking probe, where the parent may
 ||| lose rows or an append moves its paired accumulator): PostgreSQL locks a row FOR KEY SHARE or FOR SHARE only for a
 ||| role holding UPDATE on a column of its table, under the table's UPDATE policy's USING (the view's rows, which the
 ||| probe's reads already hold), so the writer role takes UPDATE on the parent's paired columns. A check whose parent
 ||| only gains rows, or is derived, locks nothing.
-lockTouches : CheckedInclusion cs -> List Touch
-lockTouches (NativeInclusion _) = []
+lockTouches : CheckedInclusion cs -> Outcome (List Touch)
+lockTouches (NativeInclusion _) = Done []
 lockTouches (SetWise sw) = case sw.probes of
-  ProbeBothWays _ _ _ => [TouchUpdate sw.parent (nub (map (.parentAttribute) (neToList sw.columns)))]
-  ProbeAdvances _ _ => [TouchUpdate sw.parent (nub (map (.parentAttribute) (neToList sw.columns)))]
-  ProbeArrivals _ => []
-  ProbeDefinitions => []
+  ProbeBothWays _ _ _ => locked
+  ProbeAdvances _ _ => locked
+  ProbeArrivals _ => Done []
+  ProbeDefinitions => Done []
+  where
+    locked : Outcome (List Touch)
+    locked = mapOutcome (\cs => [TouchUpdate sw.parent (nub cs)]) (gatherAll (authoredOf sw.parent . (.parentAttribute)) (neToList sw.columns))
 
 ||| What an insert's statements read beside the rows it writes (Plan.Catalogue): its relation whole (ON CONFLICT on its
 ||| key, and the replay probe comparing the stored row of a submitted key), and each parent's columns a probe of an
 ||| inclusion out of it reads (a native foreign key's paired columns; a set-wise check's, with the parent's
 ||| selection), each a read touch; and each parent a set-wise check's probe locks (lockTouches).
-insertReads : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Decl (envOf cs) KRelation -> List String -> Outcome (List Touch)
+insertReads : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Decl (envOf cs) KRelation -> List AttrName -> Outcome (List Touch)
 insertReads s cs v r heading =
-  let reads = (declName (envOf cs) r, heading) :: concatMap parentReads (inclusionsOut cs r) in
-  mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads ++ concatMap lockTouches (inclusionsOut cs r)))
+  andThen (gatherAll parentReads (inclusionsOut cs r)) $ \parents =>
+  andThen (gatherAll lockTouches (inclusionsOut cs r)) $ \locks =>
+  let reads = (declName (envOf cs) r, heading) :: parents in
+  mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads ++ concat locks))
     (allOf (map (\(q, _) => readsColumns s v q) reads))
   where
-    selectionReads : SideFilter -> List String
-    selectionReads EveryRowOf = []
-    selectionReads (Filtered _ rs) = map fst (neToList rs)
-    parentReads : CheckedInclusion cs -> List (QualName, List String)
-    parentReads (NativeInclusion i) = [(declName (envOf cs) (nativeParent i), map (\pr => userNameText (columnName cs pr.parentColumn)) (neToList (nativePairs i)))]
-    parentReads (SetWise sw) = [(sw.parent, nub (map (.parentAttribute) (neToList sw.columns) ++ selectionReads sw.parentRows))]
+    sideReads : QualName -> SideFilter -> Outcome (List AttrName)
+    sideReads _ EveryRowOf = Done []
+    sideReads q (Filtered _ rs) = gatherAll (authoredOf q . fst) (neToList rs)
+    parentReads : CheckedInclusion cs -> Outcome (QualName, List AttrName)
+    parentReads (NativeInclusion i) = Done (declName (envOf cs) (nativeParent i), map (\pr => Authored (columnName cs pr.parentColumn)) (neToList (nativePairs i)))
+    parentReads (SetWise sw) =
+      andThen (gatherAll (authoredOf sw.parent . (.parentAttribute)) (neToList sw.columns)) $ \paired =>
+      mapOutcome (\sel => (sw.parent, nub (paired ++ sel))) (sideReads sw.parent sw.parentRows)
 
 ||| What a delete's commit-time probes read and lock beside its own relation, for each set-wise check into it whose probes
 ||| lock it (Plan.Catalogue's leavers' probe): the child's paired and key columns, its rows at the values the delete
@@ -167,9 +181,10 @@ leaverTouches s cs v r = mapOutcome concat (gatherAll one (inclusionsIn cs r))
     one i@(SetWise sw) = case sw.probes of
       ProbeBothWays _ _ _ => case relationNamed cs sw.child of
         Found c =>
-          let keyCols = map (\col => userNameText (columnName cs col)) (neToList (primaryKey cs c))
-              cols = nub (map (.childAttribute) (neToList sw.columns) ++ keyCols) in
-          mapOutcome (const (TouchRead sw.child cols :: lockTouches i)) (readsColumns s v sw.child)
+          let keyCols = map (\col => Authored (columnName cs col)) (neToList (primaryKey cs c)) in
+          andThen (gatherAll (authoredOf sw.child . (.childAttribute)) (neToList sw.columns)) $ \paired =>
+          andThen (lockTouches i) $ \locks =>
+          mapOutcome (const (TouchRead sw.child (nub (paired ++ keyCols)) :: locks)) (readsColumns s v sw.child)
         Missing => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation sw.child))))
       _ => Done []
 
@@ -239,8 +254,8 @@ changeWithin s cs v c = case relationNamed cs rel of
   Missing => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
   Found r => mapOutcome fst (both (bySite r (siteOf c)) (allOf [assignmentCalls (refinementEqOf (rosterOf (envOf cs))) s (assignment c), noCascade s cs r]))
   where
-    heading : List String
-    heading = map (attrNameText . attributeName) (attributes (targetHeading c))
+    heading : List AttrName
+    heading = map attributeName (attributes (targetHeading c))
     rel : QualName
     rel = relRefName (target c)
     bySite : Decl (envOf cs) KRelation -> WriteSite -> Outcome (List Touch)
@@ -252,9 +267,9 @@ changeWithin s cs v c = case relationNamed cs rel of
     -- a put inserts its new row where its key holds none and replaces the stored row where one does: the new row in the
     -- view, the replacement an update of that row, which is read whole (ON CONFLICT DO UPDATE and its replay); an update
     -- and a delete read their relation whole too (each locates its rows by the key), so each reads every attribute
-    bySite _ (PutSite _ _ set0) = let set = map attrNameText set0 in mapOutcome (const [TouchInsert rel heading, TouchUpdate rel set, TouchRead rel heading])
+    bySite _ (PutSite _ _ set) = mapOutcome (const [TouchInsert rel heading, TouchUpdate rel set, TouchRead rel heading])
       (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
-    bySite _ (UpdateSite _ set0 _) = let set = map attrNameText set0 in mapOutcome (const [TouchUpdate rel set, TouchRead rel heading])
+    bySite _ (UpdateSite _ set _) = mapOutcome (const [TouchUpdate rel set, TouchRead rel heading])
       (allOf [updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
     bySite r (DeleteSite _ _) = mapOutcome (\(_, leavers) => [TouchDelete rel, TouchRead rel heading] ++ leavers)
       (both (allOf [deleteWithin s v rel (keyPins c), readsWhole s v rel (keyPins c)]) (leaverTouches s cs v r))
