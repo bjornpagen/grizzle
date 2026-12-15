@@ -118,7 +118,7 @@ const importConfined = (
 				return nextResolve(specifier, { ...context, parentURL: configUrl })
 			}
 			if (specifier === apiSpecifier && parent !== undefined && isSchemaModule(parent)) {
-				// the guarded namespace of the API at the URL this import resolves it to, named in the module's own URL
+				/** The guarded namespace of the API at the URL this import resolves it to, named in the module's own URL. */
 				const at = nextResolve(specifier, context).url
 				return { url: `${surfaceSpecifier}?${encodeURIComponent(at)}`, shortCircuit: true }
 			}
@@ -129,9 +129,9 @@ const importConfined = (
 			) {
 				return nextResolve(specifier, context)
 			}
-			const resolved = nextResolve(specifier, context)
-			return listed.has(resolved.url) && isSchemaModule(resolved.url)
-				? resolved
+			const target = nextResolve(specifier, context)
+			return listed.has(target.url) && isSchemaModule(target.url)
+				? target
 				: refuse(parent, specifier)
 		},
 		load: (loaded, context, nextLoad) =>
@@ -149,7 +149,7 @@ const importConfined = (
 						}
 					: nextLoad(loaded, context)
 	})
-	try {
+	return Promise.try(() => {
 		for (const entry of entries) {
 			const at = import.meta.resolve(entry)
 			if (!isSchemaModule(at)) {
@@ -161,11 +161,9 @@ const importConfined = (
 			listed.add(at)
 			resolved.push(at)
 		}
-	} catch (cause) {
-		hooks.deregister()
-		return Promise.reject(cause)
-	}
-	return import("grizzle:schemas").finally(() => hooks.deregister())
+	})
+		.then(() => import("grizzle:schemas"))
+		.finally(() => hooks.deregister())
 }
 
 /**
@@ -260,7 +258,7 @@ export const describe = (
 				exports.push({ module, export: name, value: Reflect.get(ns, name) })
 			}
 		}
-		// a guarded call a rule's body makes as describe runs it is refused as one at import is
+		/** A guarded call a rule's body makes as describe runs it is refused as one at import is. */
 		const described = yield* Effect.try({
 			try: () => descOf(project.root, exports),
 			catch: (cause) =>

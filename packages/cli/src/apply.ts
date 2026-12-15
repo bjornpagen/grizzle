@@ -764,10 +764,12 @@ const applyFolder = (
 				recorded.rows,
 				"advance"
 			)
-			// A folder retiring a contract the previous generation accepts first takes the retirement barrier: the accepted
-			// contracts and the leases ACCESS EXCLUSIVE NOWAIT, so no call is past its call gate while it retires (one that is
-			// refuses this migration at once, GZ0931, and its transaction leaves the history as it was), and every call gated
-			// after it commits reads the retirement. The leases are read under the barrier.
+			/**
+			 * A folder retiring a contract the previous generation accepts first takes the retirement barrier: the accepted
+			 * contracts and the leases ACCESS EXCLUSIVE NOWAIT, so no call is past its call gate while it retires (one that is
+			 * refuses this migration at once, GZ0931, and its transaction leaves the history as it was), and every call gated
+			 * after it commits reads the retirement. The leases are read under the barrier.
+			 */
 			const retired = Arr.filter(
 				previous.value.stated.accepted,
 				(c) => !Arr.some(stated.accepted, (n) => n.id === c.id)
