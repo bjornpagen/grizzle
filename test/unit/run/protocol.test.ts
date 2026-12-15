@@ -137,6 +137,18 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 		kills: [
 			{
 				file: "packages/run/src/run.ts",
+				original: "Arr.findFirst(patterns, (p) => p.constraint === target.constraint)",
+				replacement: "Arr.findFirst(patterns, () => false)",
+				why: "A write's pattern guard (23514 under its pattern's constraint) would read as an unclaimed integrity violation, never the caller's input refused at its path."
+			},
+			{
+				file: "packages/run/src/run.ts",
+				original: ": patternRefused(only.path)",
+				replacement: ": patternRefused([])",
+				why: "A read's invalid pattern (2201B) would be refused naming no input, where the program states the one pattern it takes."
+			},
+			{
+				file: "packages/run/src/run.ts",
 				original:
 					"\tbegin: connection.utility(beginOf[form]),\n\tgate: connection.utility(callGate.utility)\n",
 				replacement:
@@ -218,7 +230,8 @@ export const aLeaseTheInstallationRefusesAtTheHandshakeIsStaleWithTheDiagnosis =
 		kills: [
 			{
 				file: "packages/run/src/run.ts",
-				original: '\t).pipe(Effect.catchTag("NotAnswered", () => diagnose(session)))',
+				original:
+					'\t).pipe(Effect.catchTag("NotAnswered", () => diagnose(session, { tag: "Fenced" })))',
 				replacement:
 					'\t).pipe(Effect.catchTag("NotAnswered", () => Effect.fail(unavailable("handshake", "the lease was refused"))))',
 				why: "A lease the installation refuses reads as an unavailable server, never as the stale binding it is."

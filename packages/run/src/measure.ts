@@ -215,6 +215,7 @@ export const explain = <I, O, L extends string, R extends string, P extends L>(
 			who,
 			"read",
 			program.gate,
+			program.patterns,
 			program.prepared.statement,
 			params,
 			"Explain"
@@ -271,7 +272,15 @@ export const measureWrite = <
 					? Effect.fail(
 							new Unavailable({ retry: "safe", phase: "connection", detail: ran.failure.message })
 						)
-					: failedWrite(session, who, program.refusals, ran.failure, input, false).pipe(
+					: failedWrite(
+							session,
+							who,
+							program.refusals,
+							program.patterns,
+							ran.failure,
+							input,
+							false
+						).pipe(
 							Effect.mapError((e): ReadError | NotPermitted | OverShare | RefusedFor<Ks> =>
 								e instanceof CommitUnknown
 									? new Unavailable({

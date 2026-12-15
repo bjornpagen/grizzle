@@ -95,7 +95,7 @@ const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "web", 
 	name: "titles",
 	logins: ["web"],
 	roles: ["author"],
-	patterns: [],
+	patterns: [{ constraint: "pattern standard", path: ["standard"] }],
 	gate: { tag: "Ungated" },
 	prepared: {
 		statement: statement(
@@ -124,7 +124,7 @@ const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"
 	name: "align",
 	logins: ["web"],
 	roles: ["author"],
-	patterns: [],
+	patterns: [{ constraint: "pattern item", path: ["item"] }],
 	calls: {
 		author: {
 			statement: statement("s_align", "SELECT * FROM w_align($1)", ""),
@@ -644,6 +644,24 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 		detail: "",
 		fatal: true
 	},
+	{
+		tag: "Server",
+		code: "23514",
+		schema: "",
+		dataType: "",
+		constraint: "pattern item",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "2201B",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: false
+	},
 	{ tag: "Lost" },
 	{ tag: "Silent" }
 ]
@@ -756,6 +774,12 @@ export const modelOf = (
 				return { tag: "Error", error: "Refused", detail: "Alignment.item ConcurrentChange" }
 			}
 			if (
+				(f.code === "23514" && f.constraint === (write ? "pattern item" : "pattern standard")) ||
+				f.code === "2201B"
+			) {
+				return { tag: "Error", error: "InputRefused", detail: write ? "item" : "standard" }
+			}
+			if (
 				f.code === "23514" &&
 				f.schema === "qti" &&
 				f.dataType === "ItemId" &&
@@ -780,6 +804,7 @@ export type Situation =
 	| "a refusal confirmed"
 	| "a refusal after a concurrent change"
 	| "a domain refusal"
+	| "a pattern refused"
 	| "a stale binding"
 	| "unavailable past the deadline"
 	| "unavailable, the connection lost"
@@ -794,6 +819,7 @@ export const situations: ReadonlyArray<Situation> & Readonly<{ 0: Situation }> =
 	"a refusal confirmed",
 	"a refusal after a concurrent change",
 	"a domain refusal",
+	"a pattern refused",
 	"a stale binding",
 	"unavailable past the deadline",
 	"unavailable, the connection lost",
@@ -827,6 +853,8 @@ export const situationOf = (outcome: Outcome, drawing: Drawing): Situation => {
 				: "a refusal confirmed"
 		case "DomainRefused":
 			return "a domain refusal"
+		case "InputRefused":
+			return "a pattern refused"
 		case "Stale":
 			return "a stale binding"
 		case "CommitUnknown":

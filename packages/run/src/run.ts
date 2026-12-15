@@ -58,6 +58,7 @@ import {
 	type Statement,
 	type UtilityStatement,
 	type StaleReason,
+	type PatternInput,
 	type Prepared,
 	type Write
 } from "#run/program.ts"
@@ -349,14 +350,20 @@ const diagnose = (
 	)
 }
 
+/** A caller's pattern at `path` that PostgreSQL's regular expressions refuse: the input refused, nothing ran. */
+const patternRefused = (path: ReadonlyArray<string>): InputRefused =>
+	new InputRefused({ fault: { path, fault: "a pattern that is no regular expression" } })
+
 /**
  * A failure no write refusal claims: a domain's CHECK refusing an input (23514 naming a domain constraint of the
- * login), a caller's pattern ARE refuses (2201B, the input's), the gate, staleness after diagnosis (a fenced call's, or an
+ * login), a caller's pattern refused (its write function's guard's 23514 under one of the program's listed pattern
+ * constraints, or a read's 2201B: the input's, at the pattern's path), the gate, staleness after diagnosis (a fenced call's, or an
  * unclaimed integrity violation's, which on a serving installation is a defect: verdictOf), a deadlock (a defect), a
  * server-enforced deadline, or an unavailable server, decided by one exhaustive switch over the failure's class.
  */
 const unclaimed = (
 	session: Session,
+	patterns: ReadonlyArray<PatternInput>,
 	failure: Failure
 ): Effect.Effect<
 	never,
@@ -367,6 +374,13 @@ const unclaimed = (
 		return Effect.fail(unavailable("connection", sessionGone(failure)))
 	}
 	const { code, target } = failure
+	const pattern =
+		code.tag === SqlStateCode.CheckViolation && target.tag === "Constraint"
+			? Arr.findFirst(patterns, (p) => p.constraint === target.constraint)
+			: Option.none()
+	if (Option.isSome(pattern)) {
+		return Effect.fail(patternRefused(pattern.value.path))
+	}
 	const domain =
 		code.tag === SqlStateCode.CheckViolation && target.tag === "Domain"
 			? Arr.findFirst(
@@ -394,7 +408,21 @@ const unclaimed = (
 			return diagnose(session, { tag: "Unclaimed", violation: detail })
 		case "Pattern":
 			return Effect.fail(
-				new InputRefused({ fault: { path: [], fault: "a pattern that is no regular expression" } })
+				Arr.match(patterns, {
+					onEmpty: () => patternRefused([]),
+					onNonEmpty: ([only, ...more]) =>
+						Arr.isReadonlyArrayNonEmpty(more)
+							? new InputRefused({
+									fault: {
+										path: [],
+										fault: `one of the patterns ${Arr.join(
+											Arr.map([only, ...more], (p) => Arr.join(p.path, ".")),
+											", "
+										)} is no regular expression`
+									}
+								})
+							: patternRefused(only.path)
+				})
 			)
 		case "Deadlock":
 			return Effect.die(
@@ -882,6 +910,7 @@ export const readAnswers = (
 	who: Principal<string, string>,
 	form: "read" | "snapshot",
 	gate: Gate,
+	patterns: ReadonlyArray<PatternInput>,
 	statement: Statement,
 	params: ReadonlyArray<Param>,
 	end: TxEnd
@@ -895,7 +924,7 @@ export const readAnswers = (
 			case "Answered":
 				return Effect.succeed(ran.answers)
 			case "Failed":
-				return unclaimed(session, ran.failure)
+				return unclaimed(session, patterns, ran.failure)
 			case "Silent":
 				return Effect.fail(
 					unavailable("deadline", `${statement.name} did not answer by the deadline`)
@@ -908,6 +937,7 @@ const readRows = (
 	session: Session,
 	who: Principal<string, string>,
 	gate: Gate,
+	patterns: ReadonlyArray<PatternInput>,
 	statement: Statement,
 	params: ReadonlyArray<Param>
 ): Effect.Effect<
@@ -916,7 +946,7 @@ const readRows = (
 	Deadline
 > =>
 	Effect.map(
-		readAnswers(session, who, "read", gate, statement, params, "Commit"),
+		readAnswers(session, who, "read", gate, patterns, statement, params, "Commit"),
 		(answers) => answers[2]?.rows ?? []
 	)
 
@@ -999,6 +1029,7 @@ const readForest = <I>(
 	who: Principal<string, string>,
 	roots: NonEmpty<Root<I>>,
 	gate: Gate,
+	patterns: ReadonlyArray<PatternInput>,
 	input: I,
 	snapshot: boolean,
 	end: "Commit" | "Measure"
@@ -1121,7 +1152,7 @@ const readForest = <I>(
 			case "Answered":
 				return yield* Effect.die(wire.unreadable("a read's round trips answered no rows"))
 			case "Failed":
-				return yield* unclaimed(session, ran.failure)
+				return yield* unclaimed(session, patterns, ran.failure)
 			case "Silent":
 				return yield* unavailable(
 					"deadline",
@@ -1137,6 +1168,7 @@ const readTree = <I>(
 	program: {
 		readonly prepared: Prepared<I>
 		readonly gate: Gate
+		readonly patterns: ReadonlyArray<PatternInput>
 		readonly children: ReadonlyArray<Child<I>>
 	},
 	input: I,
@@ -1149,6 +1181,7 @@ const readTree = <I>(
 			who,
 			[{ name: "", prepared: program.prepared, children: program.children }],
 			program.gate,
+			program.patterns,
 			input,
 			snapshot,
 			end
@@ -1163,11 +1196,17 @@ const statementsAs = <I, O, L extends string, R extends string>(
 ): {
 	readonly prepared: Prepared<I>
 	readonly gate: Gate
+	readonly patterns: ReadonlyArray<PatternInput>
 	readonly children: ReadonlyArray<Child<I>>
 } =>
 	program.tag === "Read"
 		? program
-		: { prepared: program.calls[role], gate: program.gate, children: [] }
+		: {
+				prepared: program.calls[role],
+				gate: program.gate,
+				patterns: program.patterns,
+				children: []
+			}
 
 /** Runs a read as `who`. */
 export const read = <I, O, L extends string, R extends string, P extends L>(
@@ -1239,7 +1278,16 @@ export const snapshot = <I, O, L extends string, R extends string, P extends L>(
 ): Effect.Effect<O, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb.of(who.login)
-		const forest = yield* readForest(session, who, program.bodies, ungated, input, false, "Commit")
+		const forest = yield* readForest(
+			session,
+			who,
+			program.bodies,
+			ungated,
+			program.patterns,
+			input,
+			false,
+			"Commit"
+		)
 		return yield* decoded(() => program.decode(forest.levels))
 	})
 
@@ -1287,7 +1335,14 @@ export const page = <
 		const session = yield* QueryDb.of(who.login)
 		const prepared = pagePrepared(program.form, call.from)
 		const params = yield* encoded(prepared.encode(call))
-		const rows = yield* readRows(session, who, program.gate, prepared.statement, params)
+		const rows = yield* readRows(
+			session,
+			who,
+			program.gate,
+			program.patterns,
+			prepared.statement,
+			params
+		)
 		const decodedRows = yield* decoded(() => Arr.map(rows, (row) => program.decode(row)))
 		const backward = call.from.tag === "Last" || call.from.tag === "Before"
 		const kept = decodedRows.slice(0, call.size)
@@ -1335,7 +1390,7 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 	}
 	return Effect.gen(function* () {
 		const params = yield* encoded(w.prepared.encode(input))
-		const rows = yield* readRows(session, who, ungated, w.prepared.statement, params)
+		const rows = yield* readRows(session, who, ungated, [], w.prepared.statement, params)
 		const keys = yield* decoded(() => Arr.map(rows, (row) => w.decode(row)))
 		return yield* refused(refusal.id, keys, refusal.keyJson)
 	})
@@ -1346,6 +1401,7 @@ export const failedWrite = <I, Ks extends RefusalKeys>(
 	session: Session,
 	who: Principal<string, string>,
 	refusals: ReadonlyArray<RefusalOf<I, Ks>>,
+	patterns: ReadonlyArray<PatternInput>,
 	failure: Failure,
 	input: I,
 	atCommit: boolean
@@ -1367,12 +1423,12 @@ export const failedWrite = <I, Ks extends RefusalKeys>(
 	/** Only a table's constraint is a write's refusal: a domain's CHECK names its data type, and is the input's. */
 	const { code, target } = failure
 	if (target.tag !== "Constraint") {
-		return unclaimed(session, failure)
+		return unclaimed(session, patterns, failure)
 	}
 	return Option.match(
 		Arr.findFirst(refusals, (r) => r.sqlstate === code.tag && r.constraint === target.constraint),
 		{
-			onNone: () => unclaimed(session, failure),
+			onNone: () => unclaimed(session, patterns, failure),
 			onSome: (refusal) => refusedFor(session, who, refusal, failure.detail, input)
 		}
 	)
@@ -1442,6 +1498,7 @@ export const write = <
 					session,
 					who,
 					program.refusals,
+					program.patterns,
 					ran.failure,
 					input,
 					ran.at === commitAt(backs.length)
@@ -1555,7 +1612,15 @@ export const load = <I, O, Ks extends RefusalKeys, L extends string, R extends s
 			})
 		).pipe(
 			Effect.catchTag("LoadEnded", (ended) =>
-				failedWrite(session, who, program.refusals, ended.failure, input, ended.atCommit)
+				failedWrite(
+					session,
+					who,
+					program.refusals,
+					program.patterns,
+					ended.failure,
+					input,
+					ended.atCommit
+				)
 			)
 		)
 		return out
