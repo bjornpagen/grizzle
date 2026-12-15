@@ -131,7 +131,15 @@ const served = (...extra: ReadonlyArray<Relation>): string =>
 		relations: [...layer.relations, ...extra],
 		loginRoles: [{ connections: 4, name: "editor_app", principals: ["editor"], slaMillis: 10000 }],
 		principals: [
-			{ claims: [], hiddenReads: [], name: "editor", reads: [], releases: [], requests: [], updates: [] }
+			{
+				claims: [],
+				hiddenReads: [],
+				name: "editor",
+				reads: [],
+				releases: [],
+				requests: [],
+				updates: []
+			}
 		]
 	}))
 
@@ -617,6 +625,20 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								refusedAt(stale),
 								["GZ1013 Web"],
 								"W2 cannot keep W0 when its real predecessor is W1"
+							)
+							// W2 restated alone (same) over W1 though it serves another contract: a changed singleton is no window
+							const changedAlone = yield* held(
+								w1,
+								textOf({
+									...parsed(w2),
+									accepted: [ownOf(w2)],
+									window: { kind: "alone", why: "same" }
+								})
+							)
+							assert.deepEqual(
+								refusedAt(changedAlone),
+								["GZ1013 Web"],
+								"W2 serving another contract than W1 cannot state its window alone, same"
 							)
 							break
 						}

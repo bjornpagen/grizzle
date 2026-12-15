@@ -105,11 +105,22 @@ positionAfter : History Snapshot -> Nat
 positionAfter Fresh = Z
 positionAfter (Installed s) = S (snapshotGeneration s).ordinal
 
--- Snapshot proves that the current digest occurs exactly once. Every other
--- accepted digest must come from the previous folder, even after a restamp.
+-- Snapshot proves that the current digest occurs exactly once and that the accepted contracts are exactly its window's.
+-- Every other accepted digest must come from the previous folder, even after a restamp, and the window links to that
+-- folder: initial only first, same only serving its contract again, adjacent only to its contract, breaking only
+-- retiring its generation while serving another contract (a changed singleton A->B stating alone, same is refused).
 withinWindow : History Snapshot -> Snapshot -> Bool
-withinWindow previous s = all allowed (snapshotAccepted s)
+withinWindow previous s = all allowed (snapshotAccepted s) && linked (snapshotWindow s) previous
   where
+    current : Digest
+    current = (snapshotGeneration s).contract
+    linked : SnapshotWindow -> History Snapshot -> Bool
+    linked (WindowAlone AloneInitial) Fresh = True
+    linked (WindowAlone AloneSame) (Installed p) = (snapshotGeneration p).contract == current
+    linked (WindowAlone (AloneBreaking n)) (Installed p) =
+      (snapshotGeneration p).ordinal == n && (snapshotGeneration p).contract /= current
+    linked (WindowAdjacent d) (Installed p) = (snapshotGeneration p).contract == d
+    linked _ _ = False
     allowed : InstallationContract -> Bool
     allowed c =
       let d = contractId c in d == (snapshotGeneration s).contract ||
@@ -153,7 +164,7 @@ linkFolders : History Snapshot -> Snapshot -> Outcome (History Chain)
 linkFolders previous s = case checkBool ((snapshotGeneration s).ordinal == positionAfter previous) of
   IsFalse _ => unreadableFolder [AtKey "generation", AtKey "ordinal"] "generation zero or the generation immediately after the previous folder"
   IsTrue adjacent => case checkBool (withinWindow previous s) of
-    IsFalse _ => unreadableFolder [AtKey "accepted"] "only the current contract and optionally the preceding folder's contract"
+    IsFalse _ => unreadableFolder [AtKey "window"] "a window linked to the preceding folder: initial first, same serving its contract again, adjacent to its contract, breaking retiring its generation"
     IsTrue retained => Done (Installed (Linked previous s adjacent retained))
 
 ||| Read the requested installation's own window once, before checking its description.
