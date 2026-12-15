@@ -1,5 +1,11 @@
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { isObject, type JsonObject, readJson } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Effect, Record as Rec, type Scope } from "effect"
+=======
+import * as R from "@bjornpagen/grizzle-run"
+import { isObject, type JsonObject, readJson } from "@bjornpagen/grizzle-text/json"
+import { Array as Arr, Duration, Effect, Record as Rec, type Scope } from "effect"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf } from "#edge/host.ts"
@@ -41,6 +47,7 @@ const oracleSessions: Sessions<never> = {
  * §6.4), which no name ever resolves to, so the metadata and challenges it answers name resources no authorization
  * server issues a grant for; its callers are its header's.
  */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const oracleResources = <S>(module: Endpoints<S>): McpResources => ({
 	authorizationServer: "https://clerk.oracle.invalid",
 	endpoints: Rec.fromEntries(
@@ -48,10 +55,23 @@ const oracleResources = <S>(module: Endpoints<S>): McpResources => ({
 			mcp.name,
 			{ uri: `https://oracle.invalid/mcp/${mcp.name}`, scopes: ["oracle"] as const }
 		])
+=======
+const oracleResources = <S>(modules: ReadonlyArray<Endpoints<string, S>>): McpResources => ({
+	authorizationServer: "https://clerk.oracle.invalid",
+	endpoints: Rec.fromEntries(
+		Arr.map(
+			Arr.flatMap(modules, (module) => module.mcp),
+			(mcp) => [
+				mcp.name,
+				{ uri: `https://oracle.invalid/mcp/${mcp.name}`, scopes: ["oracle"] as const }
+			]
+		)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	)
 })
 
 /**
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * Serves an endpoints module on 127.0.0.1 at `port` (0: a free one) for the oracle, its calls mounted with `services`
  * (the runtime's NodeDb over the oracle's cluster), until the scope closes: the HTTP origin and the MCP endpoints' base
  * (`<origin>/mcp`), which `grizzle serve` prints as `listening <http> <mcp>`.
@@ -63,13 +83,40 @@ export const serveOracle = <S>(
 	port: number
 ): Effect.Effect<{ readonly http: string; readonly mcp: string }, never, Scope.Scope> => {
 	const handler = handlerOf(module, mcpSettings, oracleResources(module))
+=======
+ * Serves endpoints modules, one per login, on 127.0.0.1 at `port` (0: a free one) for the oracle, as `mount` serves
+ * them (the MCP endpoints of one name, of every login, as one), its calls mounted with `services` (the runtime's NodeDb
+ * of each login over the oracle's cluster), each within its login's SLA, and its SQL tools on `sqlTools` (each psql login's session, by its
+ * name: none where the module serves no SQL tool), until the scope closes: the HTTP origin and the MCP endpoints' base
+ * (`<origin>/mcp`), which `grizzle serve` prints as `listening <http> <mcp>`.
+ */
+export const serveOracle = <S>(
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S>>,
+	services: Kept<S>,
+	sqlTools: ReadonlyArray<R.SqlToolSession>,
+	mcpSettings: { readonly [name: string]: string },
+	port: number
+): Effect.Effect<{ readonly http: string; readonly mcp: string }, never, Scope.Scope> => {
+	const handler = handlerOf(modules, mcpSettings, oracleResources(modules))
+	const tools = { sessions: new Map(Arr.map(sqlTools, (s) => [s.login.name, s] as const)) }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	return Effect.map(
 		listen(
 			(request) =>
 				handler(request, {
 					sessions: oracleSessions,
 					authorizedParties: [],
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					provide: services.provide
+=======
+					provide: (self, slaMillis) =>
+						services.provide(
+							self.pipe(
+								Effect.provideService(R.SqlToolDb, tools),
+								R.Deadline.within(Duration.millis(slaMillis))
+							)
+						)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				}),
 			port
 		),

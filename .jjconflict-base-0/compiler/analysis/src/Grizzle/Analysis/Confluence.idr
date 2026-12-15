@@ -33,6 +33,7 @@ opUpdates (PredDel _ _) _ = False
 opUpdates (KeyLock _ _ _) _ = False
 opUpdates (PredLock _ _ _) _ = False
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 opInserts : AccessOp -> Bool
 opInserts (Ins _ _) = True
 opInserts (KeySel _) = False
@@ -55,6 +56,8 @@ opDeletes (PredUpd _ _ _ _ _) = False
 opDeletes (KeyLock _ _ _) = False
 opDeletes (PredLock _ _ _) = False
 
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| Whether an access can add a violation through this atom (a write that moves rows into the atom's side).
 introducesAt : Atom -> Access -> Bool
 introducesAt atom a =
@@ -67,7 +70,11 @@ introducesAt atom a =
     AggregateEither => orB (opInserts a.op) (orB (opDeletes a.op) (opUpdates a.op atom.atomAttrs))
 
 programAccesses : ProgramFacts -> List Access
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 programAccesses p = concatMap (\s => neToList s.accesses) (programStatements p)
+=======
+programAccesses p = concatMap (\s => neToList s.accesses) (neToList (programStatements p))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 programIntroducesAt : Atom -> ProgramFacts -> Bool
 programIntroducesAt atom p = any (introducesAt atom) (programAccesses p)
@@ -124,11 +131,22 @@ crossTerms ps atoms =
 ||| - `LockGroupBarrier`: any other cross term; the check's reads stay in the summary graph as reads, and the
 |||   robustness proof's lock plan serializes the programs that form it.
 ||| PostgreSQL's own enforcement of a native constraint: a unique index (an insert waits on a concurrent insert of
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| its key, `_bt_check_unique`), a foreign key (its RI trigger's probe `FOR KEY SHARE` on the referenced row), or
 ||| a CHECK (tuple-local: it reads the row's final version alone).
 public export
 data NativeMechanism : Type where
   UniqueIndexWait : NativeMechanism
+=======
+||| its key, `_bt_check_unique`), an exclusion (a WITHOUT OVERLAPS key's GiST index: an insert waits on a concurrent
+||| insert overlapping it, `check_exclusion_or_unique_constraint`, AxExclusionArbitration), a foreign key (its RI
+||| trigger's probe `FOR KEY SHARE` on the referenced row), or a CHECK (tuple-local: it reads the row's final version
+||| alone).
+public export
+data NativeMechanism : Type where
+  UniqueIndexWait : NativeMechanism
+  ExclusionWait : NativeMechanism
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   ForeignKeyProbe : NativeMechanism
   TupleCheck : NativeMechanism
 
@@ -189,7 +207,13 @@ rowLockFit _ _ _ Denial _ = NeedsLockGroup
 rowLockFit ps c atoms (KeyedInclusion child parent) ts =
   if all id [not (child == parent), all childParent ts, all keyedProbe (concatMap programAccesses ps)]
     then case indexList parent atoms of
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       Found atom => RowLockFits (probeMode atom)
+=======
+      Found atom =>
+        let need = probeMode atom in
+        if all (\m => strongEnough m need) stated then RowLockFits (strongest need stated) else NeedsLockGroup
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
       Missing => NeedsLockGroup
     else NeedsLockGroup
   where
@@ -197,6 +221,7 @@ rowLockFit ps c atoms (KeyedInclusion child parent) ts =
     childParent t =
       orB (andB (t.leftAtom == child) (t.rightAtom == parent)) (andB (t.leftAtom == parent) (t.rightAtom == child))
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     -- a probe only a key lookup makes locks one row; a predicate probe needs the lock group
     keyedProbe : Access -> Bool
     keyedProbe a = case (a.origin, a.op) of
@@ -204,6 +229,34 @@ rowLockFit ps c atoms (KeyedInclusion child parent) ts =
       (CheckAccess d ParentProbe, _) => not (d == c)
       _ => True
 
+=======
+    -- a probe only a key lookup makes locks one row, whether the catalogue states it a plain read (the decision
+    -- promotes it) or a locking read already (Plan.Catalogue's locking probe of a parent that may lose rows); a
+    -- predicate probe needs the lock group
+    keyedProbe : Access -> Bool
+    keyedProbe a = case (a.origin, a.op) of
+      (CheckAccess d ParentProbe, KeySel _) => True
+      (CheckAccess d ParentProbe, KeyLock _ _ _) => True
+      (CheckAccess d ParentProbe, _) => not (d == c)
+      _ => True
+
+    -- the modes the catalogue states this constraint's probes lock in (a locking probe's, chosen at the check)
+    stated : List LockingRead
+    stated = concatMap (\a => case (a.origin, a.op) of
+                               (CheckAccess d ParentProbe, KeyLock _ m _) => if d == c then [m] else []
+                               _ => []) (concatMap programAccesses ps)
+
+    -- a stated mode serves where it blocks every write the needed mode blocks: FOR SHARE all of them
+    strongEnough : LockingRead -> LockingRead -> Bool
+    strongEnough ForShare _ = True
+    strongEnough ForKeyShare ForKeyShare = True
+    strongEnough ForKeyShare ForShare = False
+
+    -- the mode the probe takes: the stronger of what the cross terms need and what the catalogue states
+    strongest : LockingRead -> List LockingRead -> LockingRead
+    strongest need ms = if any (\m => case m of { ForShare => True; ForKeyShare => False }) (need :: ms) then ForShare else ForKeyShare
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     keyShareLetsThrough : AccessOp -> Bool
     keyShareLetsThrough (KeyUpd _ NonKeyColumns _ _) = True
     keyShareLetsThrough (PredUpd _ NonKeyColumns _ _ _) = True
@@ -219,6 +272,10 @@ rowLockFit ps c atoms (KeyedInclusion child parent) ts =
 decideConstraint : (cat : Catalogue) -> ConstraintFacts -> ConstraintDecision cat
 decideConstraint cat (MkConstraintFacts c cls) = case cls of
   NativeKey => Decided c (HeldNatively UniqueIndexWait)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+  NativeExclusion => Decided c (HeldNatively ExclusionWait)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   NativeInclusion => Decided c (HeldNatively ForeignKeyProbe)
   NativeTuple => Decided c (HeldNatively TupleCheck)
   SetWise (MkNonEmpty a as) shape =>
@@ -275,10 +332,13 @@ export
 enforcementOf : Coordination cat -> ConstraintRef -> Lookup ConcurrencyEnforcement
 enforcementOf (MkCoordination ds) c = mapLookup decisionEnforcement (findFirst (\d => decisionRef d == c) ds)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 promote : RowOrder -> LockingRead -> AccessOp -> AccessOp
 promote o m (KeySel r) = KeyLock o m r
 promote _ _ op = op
 
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| What becomes of one access in the summary graph: out of it (a CHECK on the row's own version, which reads
 ||| no other row), promoted to a locking read (the probe of a `RowLockEPQ`
 ||| constraint), or in it. Every other check read stays in the graph, an I-confluent constraint's and a foreign
@@ -299,9 +359,17 @@ graphAccess co probeRows a = case a.origin of
     Missing => InGraph a
     Found (NativePgLocked TupleCheck) => OutOfGraph a
     Found (NativePgLocked UniqueIndexWait) => InGraph a
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     Found (NativePgLocked ForeignKeyProbe) => InGraph a
     Found IConfluent => InGraph a
     Found (RowLockEPQ m _) => case role of
       ParentProbe => InGraph ({ op := promote probeRows m a.op } a)
+=======
+    Found (NativePgLocked ExclusionWait) => InGraph a
+    Found (NativePgLocked ForeignKeyProbe) => InGraph a
+    Found IConfluent => InGraph a
+    Found (RowLockEPQ m _) => case role of
+      ParentProbe => InGraph (lockingProbe probeRows m a)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
       ViolationRead => InGraph a
     Found (LockGroupBarrier _) => InGraph a

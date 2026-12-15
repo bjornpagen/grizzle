@@ -27,8 +27,13 @@ the dev tools and the testing library beside them and the tests and scripts at i
   `effectFree`), its zone in `.fallowrc.json` and its line in the root `tsconfig.json`'s references when it is composite.
 - **`grizzle generate`** is the Turbo task `generate` (`turbo.json`): a package with schema modules declares a
   `generate` script, and the task's key holds its sources, its `grizzle.config.ts`, its committed migrations and the
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   compiler, so an unchanged schema reruns nothing; its outputs, the generated pairs, migrations and documents, are
   committed.
+=======
+  compiler, so an unchanged schema reruns nothing. Commit the generated pairs, administration statements and documents.
+  `grizzle migrate new` owns the numbered migration folders, including each folder's snapshot and any interface.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 - **`vendor/toolchain`** is the [toolchain](https://github.com/bjornpagen/toolchain), every repository's one copy of
   the dev tools and the testing library, a git submodule pinned by commit (`git submodule update --init` after a clone
   or a pull that moves it). Its two packages join the workspace and run from source: `@bjornpagen/devtools`
@@ -106,7 +111,11 @@ A lane's scripts are committed under `scripts/`, never kept under `~/.cache`.
 | `pnpm format` / `pnpm format:write` | oxfmt's check, or its rewrite, over the repository. |
 | `pnpm dead-code` / `pnpm architecture` | fallow (`.fallowrc.json`): unused files, exports and dependencies; the zones each package may import. |
 | `pnpm documents` | The properties that read the tree's texts as data: references, optional members and retired names. |
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 | `turbo run generate` | `grizzle generate` over every package that declares it: the schema modules run, the compiler writes the generated modules, migrations and documents. |
+=======
+| `turbo run generate` | Runs `grizzle generate` for each package that declares it and writes the generated modules, administration statements and documents. |
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 | `node_modules/.bin/toolchain-test run [paths \| ids]` | Every test module, or the paths and properties named. |
 | `node_modules/.bin/toolchain-test fuzz <fuzztime> [paths \| ids]` | Fresh seeds round after round for the fuzz time. |
 | `node_modules/.bin/toolchain-test mutate` | The mutation tester. |

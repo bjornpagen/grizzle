@@ -1209,7 +1209,11 @@ derivedTestChecks arm anti (MkPlannedReads rs _ _) = case filter (\r => r.name =
 -- Review); finishGroups antijoins SweepPending, two arms each holding an antijoin of its own (den's sweeps); claimTasks
 -- antijoins PausedKind, a list of values (PauseKinds) joined to Paused (Pausing under an antijoin of Resumption, den's
 -- pause guard); claimRoots antijoins PausedRoot, Root joined to a list of values (RootTargets) and Paused; claimNone
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
 -- antijoins PausedNone over a list of no values. A list of values is read as its literal rows, never by its name; a one-row list, a write's as a read's (every write term optimized, Plan.Catalogue.WriteTerm), as the literals ConstantRow detaches (claimTasks seeks Pausing at 'sweeps' and compares its row's kind with 'sweep'). The
+=======
+-- antijoins PausedNone over a list of no values; spendNone antijoins the aggregate Spent by its group keys alone. A list of values is read as its literal rows, never by its name. The
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
 -- read freeRoots tests PausedRoot under an ordered limit: its one-row values list is detached into literals (Opt's
 -- ConstantRow), so Root and Pausing meet by no predicate inside the test and are crossed there. Every statement reads no
 -- derived relation's table, lays no statement fence, scans nothing, and seeks each relation it reads by the index named.
@@ -1224,7 +1228,8 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
             , ("claimRoots", ["Root__pkey", "Pausing__pkey", "Resumption__pkey"])
             , ("claimNone", [])
             , ("claimLit", ["Pausing__pkey", "Resumption__pkey"])
-            , ("claimByRoot", ["Root__pkey", "Pausing__pkey", "Resumption__pkey"]) ]
+            , ("claimByRoot", ["Root__pkey", "Pausing__pkey", "Resumption__pkey"])
+            , ("spendNone", ["Root__pkey", "AttemptEnd__how__root__task__idx", "Requeue__pkey"]) ]
   -- a test reading no row of its binding over several relations (PausedKind by a literal kind, PausedRoot by the root
   -- parameter): its closed inner side planned as its own statement, tested once as an InitPlan over its sublink fence,
   -- `NOT EXISTS (SELECT 1 FROM (<its statement> OFFSET 0) AS q_k)`, advised under q_k and its subquery NO_GATHER under
@@ -1235,7 +1240,13 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
                            else [w ++ " does not test its closed side over a sublink fence: " ++ show sts])
                           ++ (if isInfixOf "@exists_" sql then [] else [w ++ "'s sublink is not advised under its exists_<n>: " ++ show sts])
                         _ => [])
-               ["claimLit", "claimByRoot"]
+               ["claimLit", "claimByRoot", "spendNone"]
+  -- spendNone antijoins the aggregate Spent (a count of AttemptEnd ⋈ Requeue grouped by root and task) by its group
+  -- keys alone: a group is there exactly where a row of its body is, so the test reads the body, no aggregate
+  ++ (case filter (\(n, _) => isSuffixOf "spendNone" n) ws of
+        [(_, sts)] => let sql = concat sts in
+          if any (\a => isInfixOf a sql) ["count(", "GROUP BY"] then ["spendNone aggregates to test Spent's groups: " ++ show sts] else []
+        _ => [])
   ++ (case filter (\rg => rg.name == "freeRoots") rs of
         [rg] => checks "freeRoots" (rg.sql ++ rg.advice) ["Root__pkey", "Pausing__pkey", "Resumption__pkey"]
                   -- the crossed sides inside its NOT EXISTS: Root sought by the outer row's key, Pausing by the literal
@@ -1244,6 +1255,15 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
                   ++ map (\o => "freeRoots reads a crossed side by no bound seek: " ++ o)
                          (filter (\o => (isPrefixOf "own Pausing " o || isPrefixOf "own Resumption " o) && not (seekBound o)) rg.occurrences)
         _ => ["freeRoots is not planned once: " ++ show (map (.name) rs)])
+  -- heldRoots: putAdvanced's shape, a disjunction of a predicate and tests over two closed unions (Held, Spoken: a
+  -- derived relation of two rules each, by the read's parameter), each union planned once as a statement of its own
+  -- (its arms' UNION) and tested over its sublink fence, every arm sought by its key
+  ++ (case filter (\rg => rg.name == "heldRoots") rs of
+        [rg] => checks "heldRoots" (rg.sql ++ rg.advice) ["Root__pkey", "Pausing__pkey", "Resumption__pkey"]
+                  ++ (if isInfixOf "EXISTS (SELECT 1 FROM (SELECT " rg.sql && isInfixOf " UNION SELECT " rg.sql && isInfixOf "@exists_" rg.advice then []
+                      else ["heldRoots does not test its closed unions over sublink fences: " ++ rg.sql])
+                  ++ map (\o => "heldRoots reads by no bound seek: " ++ o) (filter (\o => isPrefixOf "own " o && not (seekBound o)) rg.occurrences)
+        _ => ["heldRoots is not planned once: " ++ show (map (.name) rs)])
   ++ (case filter (\(n, _) => isSuffixOf "claimTasks" n) ws of
         [(_, sts)] => if isInfixOf "g__1.\"target\" = E'sweeps'::text" (concat sts) && isInfixOf "E'sweep'::text = g__0.\"kind\"" (concat sts)
                            && not (isInfixOf "PauseKinds" (concat sts)) then []
@@ -1251,7 +1271,7 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
         _ => [])
   where
     derivedNames : List String
-    derivedNames = ["Reviewer", "SweepPending", "PauseKinds", "Paused", "PausedKind", "RootTargets", "PausedRoot", "NoKinds", "PausedNone"]
+    derivedNames = ["Reviewer", "SweepPending", "PauseKinds", "Paused", "PausedKind", "RootTargets", "PausedRoot", "NoKinds", "PausedNone", "Spent", "Held", "Spoken"]
     -- an occurrence read by a seek binding its index's key or a prefix of it (a range or a filter beside), never a walk
     -- of the whole index or a scan
     seekBound : String -> Bool
@@ -1264,7 +1284,7 @@ derivedWriteChecks (MkPlannedReads rs _ ws) =
       concatMap (\d => if isInfixOf ("\"Shop\".\"" ++ d ++ "\"") sql then [w ++ " reads a table of derived " ++ d ++ ": " ++ sql] else []) derivedNames
       ++ (if isInfixOf "MATERIALIZED" sql then [w ++ " lays a statement fence: " ++ sql] else [])
       ++ (if isInfixOf "SEQ_SCAN(" sql then [w ++ " scans: " ++ sql] else [])
-      ++ (if w /= "freeRoots" && not (isNil (unseeked sql)) then [w ++ " reads " ++ show (unseeked sql) ++ " by no seek: " ++ sql] else [])
+      ++ (if w /= "freeRoots" && w /= "heldRoots" && not (isNil (unseeked sql)) then [w ++ " reads " ++ show (unseeked sql) ++ " by no seek: " ++ sql] else [])
       ++ concatMap (\ix => if isInfixOf ("\"Shop\".\"" ++ ix ++ "\")") sql then [] else [w ++ " is not advised " ++ ix ++ "'s seek: " ++ sql]) ixs
 
 -- The read-back of write `w` reads Entry (`reads`) or does not: the semijoin stands where the write's call wrote a
@@ -1494,11 +1514,17 @@ nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullR
 -- joins nothing for it (no JOIN_ORDER or join method names q__k; its NO_GATHER is under exists_<n>, numbered in the
 -- order the WHERE prints the tests). PullTest is walked as declared, every other relation read by a key or index seek;
 -- the base relation Refusal (currentPassCounts) and the bound query passedRuns (currentRefusedCounts) take one path.
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
 -- Inside the tested fences (currentPassCounts' q__15, currentRefusedCounts' q__16 and q__18) and the keyed side of
 -- currentPassCounts' walk (q__18 beside g__0) every relation is reached by a seek binding every column of an index that
 -- holds a key of its relation, so each returns at most one row per outer row, and the order among such probes is a tie
 -- of the work (Plan.Node.leastPlan): held by that law (`keyedAt`), never by one join order, the counts and then the
 -- plans' printed order breaking the tie deterministically; the outer order starts with the walk of g__0.
+=======
+-- Inside the tested fences q__16 and q__18 (Pull by its key and its kind index, PullTest, PullDone, each keyed by the
+-- outer row) the chosen order is one no other outranks on the work over each scan's own size (Plan.Node.leastPlan):
+-- held by the law alone (every relation sought, none read whole), the counts choosing among those deterministically.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
 currentCountsChecks : Planned -> List String
 <<<<<<< d3f89ad30aff38f96cc41623653597e894062233
 currentCountsChecks (MkPlannedReads rs names _) =
@@ -1519,11 +1545,15 @@ currentCountsChecks (MkPlannedReads rs _ _) =
       , "INDEX_SCAN(g__2@q__15 \"checks_core\".\"PullTest__store__test__source__idx\")"
       , "JOIN_ORDER(g__6@q__16 (g__7@q__16 g__8@q__16) (g__9@q__16 g__10@q__16))"
       , "NO_GATHER(q__15@exists_1)", "NO_GATHER(q__16@exists_2)" ]
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
 >>>>>>> 23c689b85a99a86370b4580f64a13695fa03c203
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
   ++ one "currentRefusedCounts" ["q__16", "q__17", "q__18"]
       [ "JOIN_ORDER(g__0@q__20 g__1@q__20 (g__14@q__20 g__15@q__20))", "SEQ_SCAN(g__0@q__20)"
       , "INDEX_SCAN(g__1@q__20 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
       , "INDEX_SCAN(g__15@q__20 \"checks_core\".\"Refusal__pkey\")"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
 <<<<<<< d3f89ad30aff38f96cc41623653597e894062233
       , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
   ++ keyedAt "currentRefusedCounts" "q__20" ["q__16", "q__18"] ["g__4@q__16", "g__12@q__18"]
@@ -1532,6 +1562,11 @@ currentCountsChecks (MkPlannedReads rs _ _) =
       , "JOIN_ORDER(g__12@q__18 (g__11@q__18 g__13@q__18))"
       , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
 >>>>>>> 23c689b85a99a86370b4580f64a13695fa03c203
+=======
+      , "JOIN_ORDER(g__3@q__16 (g__4@q__16 (g__2@q__16 g__5@q__16)))"
+      , "JOIN_ORDER(g__12@q__18 (g__11@q__18 g__13@q__18))"
+      , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
   where
     -- the law at `regions`: every alias there but the walk g__0 (occurrence n is alias g__n) is reached by a seek bound
     -- by a prefix of its index (a key, prefix, range or filtered seek), never a walk of the index or a whole read, and is
@@ -1587,6 +1622,7 @@ currentCountsChecks (MkPlannedReads rs _ _) =
               ++ concatMap (\p => concatMap (scanned name) p.scans) rg.plan
       _ => [name ++ " is not planned once: " ++ show (map (.name) rs)]
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
 -- The own-row controls (nested-antijoin-grouped with passedRuns' Ran correlated on digest alone, own-row-partial-key;
 -- or with a condition of Ran's own beyond the correlation, check <> 'gate-allow-review', own-row-residual): the inner
 -- Ran is not the run's own row (a digest's runs are many; a filtered Ran may hold none), so Ran ▷ (Ran ▷ Refusal) stays
@@ -1605,6 +1641,8 @@ ownRowControlChecks which (MkPlannedReads rs _ _) = case filter (\rg => rg.name 
         go [] n = n
         go cs@(_ :: rest) n = if isPrefixOf (unpack needle) cs then go rest (S n) else go rest n
 
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
 -- The reject-probe case (nested-antijoin-grouped.desc without the inclusion PullDone ⊆ Pull, its scan Pull again): Pull
 -- is the walk, PullDone a key probe that can only reject a pull (at most one row), PullTest a fan-out. The work, the rows
 -- the scans visit over each scan's own size (Plan.Node.Work): PullDone right after Pull costs a probe a pull; after
@@ -1613,8 +1651,13 @@ ownRowControlChecks which (MkPlannedReads rs _ _) = case filter (\rg => rg.name 
 rejectProbeChecks : Planned -> List String
 rejectProbeChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullRefusedCounts") rs of
   [rg] => concatMap (\it => if elem it rg.items then [] else ["pullRefusedCounts: its advice lacks " ++ it ++ ": " ++ rg.advice])
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
             [ "JOIN_ORDER(g__0@q__6 g__1@q__6 g__2@q__6 g__3@q__6 g__4@q__6)"
             , "INDEX_SCAN(g__1@q__6 \"Checks\".\"PullDone__pkey\")", "NESTED_LOOP_PLAIN(g__1@q__6)" ]
+=======
+            [ "JOIN_ORDER(g__0@q__7 g__1@q__7 g__2@q__7 g__3@q__7 (g__4@q__7 g__5@q__7))"
+            , "INDEX_SCAN(g__1@q__7 \"Checks\".\"PullDone__pkey\")", "NESTED_LOOP_PLAIN(g__1@q__7)" ]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
   _ => ["pullRefusedCounts is not planned once: " ++ show (map (.name) rs)]
 
 -- One fixture's failures under its checks.
@@ -2219,11 +2262,14 @@ catalogueFailures = do
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/current-counts.desc" currentCountsChecks)
   -- a probe that can only reject runs right after its walk, before a fan-out (the work over each scan's own size)
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/reject-probe-early.desc" rejectProbeChecks)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/plan/src/CatalogueTest.idr
   -- an existence test of the left row's own row collapses only on a residual-free correlation over a whole key
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/own-row-partial-key.desc" (ownRowControlChecks "own-row-partial-key"))
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/own-row-residual.desc" (ownRowControlChecks "own-row-residual"))
   -- a write whose insert reads one pinned row three times, through its own atom and two bound queries (qti-pie's bnd2)
   lt <- map (lt ++) ((fixtureFailures pg) "fixtures/self-joined-pin.desc" selfJoinedPinChecks)
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/test/src/CatalogueTest.idr
   cd <- (refusedExactly pg) "fixtures/cardinality.desc"
           [ "`Cardinality.callerClaim` claims exactly one row but its parameters are the caller's"
           , "`Cardinality.rootOnly` claims exactly one row but its parameters do not bind the key of `Cardinality.CardInput`"

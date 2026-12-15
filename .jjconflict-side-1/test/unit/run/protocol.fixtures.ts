@@ -1,4 +1,17 @@
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { Deadline, QueryDb, principal, read, write } from "@bjornpagen/grizzle-run"
+=======
+import {
+	Deadline,
+	json,
+	QueryDb,
+	principal,
+	probeCache,
+	read,
+	readAtSnapshot,
+	write
+} from "@bjornpagen/grizzle-run"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import type {
 	Encoded,
 	Login,
@@ -14,7 +27,11 @@ import type {
  * "Program data"), a fake pg connection whose every reply a drawing scripts, the drawings, and the model of
  * the outcome the contract's "Errors" table states for each.
  */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
+=======
+import { element, type Gen } from "@bjornpagen/testing/gen"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import {
 	Array as Arr,
 	Cause,
@@ -27,7 +44,11 @@ import {
 	String as Str
 } from "effect"
 import { TestClock } from "effect/testing"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { type Answer, StatementFailed } from "#run/pg.ts"
+=======
+import { type Answer, type BackendKey, failureOf, StatementFailed } from "#run/pg.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import type { Lease, Session } from "#run/session.ts"
 
 const statement = (name: string, text: string, advice: string): Statement => ({
@@ -41,7 +62,12 @@ const statement = (name: string, text: string, advice: string): Statement => ({
 const encodedOf = <A>(value: A): Encoded<A> => ({ tag: "Encoded", value })
 
 /** The fixture's role: claims `{ sub }`, run as `r_author`. */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const author: Role<"author", { readonly sub: string }> = {
+=======
+const author: Role<"web", "author", { readonly sub: string }> = {
+	login: "web",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	name: "author",
 	dbRole: "r_author",
 	claims: () => encodedOf({ sub: "user_1" }),
@@ -49,30 +75,50 @@ const author: Role<"author", { readonly sub: string }> = {
 }
 
 /** The fixture's login, every statement named as the compiler names them. */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const login: Login<"web", { readonly author: typeof author }> = {
 	name: "web",
 	bindingFormatVersion: 1,
 	fingerprint: "f_1",
 	contractId: "c_1",
+=======
+export const login: Login<"web", { readonly author: typeof author }> = {
+	name: "web",
+	bindingFormatVersion: 1,
+	fingerprint: "f_1",
+	contractId: "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	connections: 2,
 	loadConnections: 1,
 	slaMillis: 20,
 	fence: {
 		sqlstate: "GZ001",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		constraint: "grizzle_fence",
 		diagnose: statement("s_diagnose", "SELECT diagnose($1)", "")
 	},
 	domains: [{ constraint: "ItemId_check", domain: "ItemId" }],
+=======
+		constraint: "grizzle__fence",
+		diagnose: statement("s_diagnose", "SELECT diagnose($1)", "")
+	},
+	domains: [{ schema: "qti", domain: "ItemId", constraint: "ItemId_check" }],
+	callGate: { utility: "LOCK TABLE internals.call_gate IN ACCESS SHARE MODE" },
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	prologue: statement("s_prologue", "SELECT prologue($1, $2, $3, $4, $5)", ""),
 	cacheProbe: {
 		read: statement("s_probe_read", "SELECT n FROM probe", ""),
 		bump: statement("s_probe_bump", "SELECT bump()", "")
 	},
 	handshake: statement("s_handshake", "SELECT handshake()", ""),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	lease: {
 		statement: statement("s_lease", "SELECT lease_binding($1, $2)", ""),
 		ttlMillis: 3_600_000
 	},
+=======
+	lease: statement("s_lease", "SELECT lease_binding($1, $2)", ""),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	verifier: {
 		lockKey: "42",
 		record: statement("s_record", "SELECT record_plan_verdict($1, $2, $3, $4)", ""),
@@ -82,10 +128,20 @@ const login: Login<"web", { readonly author: typeof author }> = {
 }
 
 /** A read of one text column, many rows, advised. */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "author"> = {
 	tag: "Read",
 	name: "titles",
 	roles: ["author"],
+=======
+const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "web", "author"> = {
+	tag: "Read",
+	name: "titles",
+	logins: ["web"],
+	roles: ["author"],
+	patterns: [{ constraint: "pattern standard", path: ["standard"] }],
+	gate: { tag: "Ungated" },
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	prepared: {
 		statement: statement(
 			"s_titles",
@@ -95,6 +151,7 @@ const titles: Read<{ readonly standard: string }, ReadonlyArray<string>, "author
 		encode: (i) => encodedOf([i.standard])
 	},
 	cardinality: "Many",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	decode: (rows) => Arr.map(rows, (cells) => cells[0] ?? "")
 }
 
@@ -108,6 +165,27 @@ const align: Write<
 	tag: "Write",
 	name: "align",
 	roles: ["author"],
+=======
+	children: [],
+	decode: (level) => Arr.map(level.rows, (cells) => cells[0] ?? "")
+}
+
+/** Each refusal's violating key: the item it names, typed by its constraint's key column. */
+type AlignKeys = {
+	readonly "Alignment.key": { readonly item: string }
+	readonly "Alignment.item": { readonly item: string }
+}
+
+const itemJson = (key: { readonly item: string }) => json.object([["item", json.of.text(key.item)]])
+
+/** A write whose function can be refused for `Alignment.key` (a Detail violating) or `Alignment.item` (a Read violating). */
+const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"> = {
+	tag: "Write",
+	name: "align",
+	logins: ["web"],
+	roles: ["author"],
+	patterns: [{ constraint: "pattern item", path: ["item"] }],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	calls: {
 		author: {
 			statement: statement("s_align", "SELECT * FROM w_align($1)", ""),
@@ -115,12 +193,21 @@ const align: Write<
 		}
 	},
 	outcome: (rows) => rows[0]?.[0] ?? "",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	footprint: { fixed: 4, perRow: [] },
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	refusals: [
 		{
 			sqlstate: "23505",
 			constraint: "alignment_pkey",
 			id: "Alignment.key",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			violating: { tag: "Detail", decode: (detail) => [detail] }
+=======
+			violating: { tag: "Detail", decode: (detail) => [{ item: detail }] },
+			keyJson: itemJson
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		},
 		{
 			sqlstate: "23503",
@@ -132,14 +219,24 @@ const align: Write<
 					statement: statement("s_violating", "SELECT item FROM alignment WHERE item = $1", ""),
 					encode: (i) => encodedOf([i.item])
 				},
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				decode: (cells) => cells[0] ?? ""
 			}
+=======
+				decode: (cells) => ({ item: cells[0] ?? "" })
+			},
+			keyJson: itemJson
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		}
 	]
 }
 
 /** How the fake server answers one message. */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 type Reply =
+=======
+export type Reply =
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	| {
 			readonly tag: "Ok"
 			readonly command: string
@@ -148,6 +245,11 @@ type Reply =
 	| {
 			readonly tag: "Server"
 			readonly code: string
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+			readonly schema: string
+			readonly dataType: string
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			readonly constraint: string
 			readonly detail: string
 			readonly fatal: boolean
@@ -156,11 +258,22 @@ type Reply =
 	| { readonly tag: "Silent" }
 
 /** One message the runtime sent: its statement's name (`""` for an unnamed one) or its utility text. */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 type Sent = { readonly name: string; readonly text: string }
 
 const text = (s: string): string => s
 
 /** The handshake's row: modes Off and Off, PostgreSQL 19, generic plans, JIT off, GEQO at 12, collapse limits 8. */
+=======
+export type Sent = { readonly name: string; readonly text: string }
+
+const text = (s: string): string => s
+
+/**
+ * The handshake's row: modes Off and Off, PostgreSQL 19, generic plans, JIT off, GEQO at 12, collapse limits 8, and a
+ * transaction's share of the lock table, 64 entries.
+ */
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 const handshakeRow: ReadonlyArray<string> = [
 	"Off",
 	"Off",
@@ -171,6 +284,7 @@ const handshakeRow: ReadonlyArray<string> = [
 	"12",
 	"8",
 	"8",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	""
 ]
 
@@ -179,6 +293,19 @@ const ordinary = (sent: Sent): Reply => {
 	switch (sent.name) {
 		case "s_handshake":
 			return { tag: "Ok", command: "SELECT", rows: [handshakeRow] }
+=======
+	"",
+	"64"
+]
+
+/** The default reply: each statement's ordinary answer. */
+export const ordinary = (sent: Sent): Reply => {
+	switch (sent.name) {
+		case "s_handshake":
+			return { tag: "Ok", command: "SELECT", rows: [handshakeRow] }
+		case "s_lease":
+			return { tag: "Ok", command: "SELECT", rows: [[text("t")]] }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		case "s_titles":
 			return { tag: "Ok", command: "SELECT", rows: [[text("a")], [text("b")]] }
 		case "s_align":
@@ -195,7 +322,13 @@ const ordinary = (sent: Sent): Reply => {
 						? "COMMIT"
 						: Str.startsWith("BEGIN")(sent.text)
 							? "BEGIN"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 							: "SELECT",
+=======
+							: Str.startsWith("LOCK TABLE")(sent.text)
+								? "LOCK"
+								: "SELECT",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				rows: []
 			}
 		default:
@@ -210,6 +343,7 @@ const promised = (reply: Reply): Promise<Answer> => {
 		case "Server":
 			return Promise.reject(
 				new StatementFailed({
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					failure: {
 						tag: "Server",
 						code: reply.code,
@@ -218,6 +352,18 @@ const promised = (reply: Reply): Promise<Answer> => {
 						message: reply.code,
 						fatal: reply.fatal
 					}
+=======
+					failure: failureOf(
+						Object.assign(new Error(reply.code), {
+							code: reply.code,
+							schema: reply.schema,
+							dataType: reply.dataType,
+							constraint: reply.constraint,
+							detail: reply.detail,
+							severity: reply.fatal ? "FATAL" : "ERROR"
+						})
+					)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				})
 			)
 		case "Lost":
@@ -237,7 +383,11 @@ interface Trace {
 	readonly sent: Array<Sent>
 	readonly silences: Array<Sent>
 	readonly releases: Array<"clean" | "destroy">
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly cancels: Array<number>
+=======
+	readonly cancels: Array<BackendKey>
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	readonly background: Array<string>
 }
 
@@ -256,19 +406,31 @@ const scripted = (script: (sent: Sent) => Reply, record: Trace): Session => {
 			statement: (name, t) => answer({ name, text: t }),
 			utility: (t) => answer({ name: "", text: t }),
 			copyIn: () => Effect.void,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			backend: 7
+=======
+			key: { pid: 7, secret: 11 }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		},
 		release: (how) => Effect.sync(() => record.releases.push(how))
 	}
 	return {
 		login,
 		transport: {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			mode: { tag: "Direct", cancel: (backend) => Effect.sync(() => record.cancels.push(backend)) },
+=======
+			mode: { tag: "Direct", cancel: (key) => Effect.sync(() => record.cancels.push(key)) },
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			acquire: Effect.succeed(lease),
 			background: () => Effect.sync(() => record.background.push("task")),
 			deploymentId: "d_1"
 		},
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		state: { facts: { tag: "Unknown" }, leaseRenewedAt: Number.MAX_SAFE_INTEGER }
+=======
+		state: { facts: { tag: "Unknown" } }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	}
 }
 
@@ -296,14 +458,23 @@ export const runScripted = (
 		const who = principal(author, { sub: "user_1" })
 		const effect: Effect.Effect<
 			unknown,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			WriteError<"Alignment.key" | "Alignment.item">,
 			QueryDb | Deadline
+=======
+			WriteError<AlignKeys>,
+			QueryDb<"web"> | Deadline
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		> = call === "read"
 			? read(titles, { standard: "S.1" }, who)
 			: write(align, { item: "i_1" }, who)
 		const fiber = yield* effect.pipe(
 			Deadline.within(Duration.millis(deadlineMillis)),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			Effect.provideService(QueryDb, session),
+=======
+			Effect.provideService(QueryDb.of("web"), session),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			Effect.forkChild
 		)
 		while (fiber.pollUnsafe() === undefined) {
@@ -312,6 +483,7 @@ export const runScripted = (
 				: Effect.yieldNow
 		}
 		const exit = yield* Fiber.await(fiber)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const outcome: Outcome = Exit.match(exit, {
 			onSuccess: (value): Outcome => ({ tag: "Value", value }),
 			onFailure: (cause): Outcome =>
@@ -335,6 +507,131 @@ const violatingText = (violating: ViolatingRows): string =>
 
 const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item">): string => {
 	switch (error._tag) {
+=======
+		const outcome = outcomeOfExit(exit)
+		return { outcome, record }
+	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
+
+/** The leader's and the follower's ends, and whether the follower ended while the leader still waited. */
+interface SharedRun {
+	readonly leader: Outcome
+	readonly follower: Outcome
+	readonly followerFirst: boolean
+	readonly followerSent: number
+}
+
+/** A call's outcome, as the runs read it. */
+const outcomeOfExit = (exit: Exit.Exit<unknown, WriteError<AlignKeys>>): Outcome =>
+	Exit.match(exit, {
+		onSuccess: (value): Outcome => ({ tag: "Value", value }),
+		onFailure: (cause): Outcome =>
+			cause.pipe(
+				Cause.findErrorOption,
+				Option.match({
+					onNone: (): Outcome => ({ tag: "Error", error: "Defect", detail: String(cause) }),
+					onSome: (error): Outcome => ({
+						tag: "Error",
+						error: error._tag,
+						detail: detailOf(error)
+					})
+				})
+			)
+	})
+
+/**
+ * Two reads on one cold session whose handshake the server never answers: the leader, of `leaderMillis`, sends the
+ * handshake; the follower, of `followerMillis` (shorter), joins it while it is pending. The test clock moves to the
+ * follower's deadline, then on until the leader ends.
+ */
+export const runShared = (leaderMillis: number, followerMillis: number): Effect.Effect<SharedRun> =>
+	Effect.gen(function* () {
+		const record: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
+		const session = scripted(
+			(sent) => (sent.name === "s_handshake" ? { tag: "Silent" } : ordinary(sent)),
+			record
+		)
+		const who = principal(author, { sub: "user_1" })
+		const call = (millis: number) =>
+			read(titles, { standard: "S.1" }, who).pipe(
+				Deadline.within(Duration.millis(millis)),
+				Effect.provideService(QueryDb.of("web"), session),
+				Effect.exit,
+				Effect.forkChild
+			)
+		const leader = yield* call(leaderMillis)
+		while (record.silences.length === 0) {
+			yield* Effect.yieldNow
+		}
+		const sentBefore = record.sent.length
+		const follower = yield* call(followerMillis)
+		yield* TestClock.adjust(Duration.millis(followerMillis))
+		while (follower.pollUnsafe() === undefined && leader.pollUnsafe() === undefined) {
+			yield* TestClock.adjust(Duration.millis(1))
+		}
+		const followerFirst = follower.pollUnsafe() !== undefined && leader.pollUnsafe() === undefined
+		const followerSent = record.sent.length - sentBefore
+		while (leader.pollUnsafe() === undefined || follower.pollUnsafe() === undefined) {
+			yield* TestClock.adjust(Duration.millis(leaderMillis))
+		}
+		const leaderExit = yield* Fiber.join(leader)
+		const followerExit = yield* Fiber.join(follower)
+		return {
+			leader: outcomeOfExit(leaderExit),
+			follower: outcomeOfExit(followerExit),
+			followerFirst,
+			followerSent
+		}
+	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
+
+/** A read at its snapshot's run: its outcome, the snapshot it answered, and every message it sent. */
+interface SnapshotRun {
+	readonly outcome: Outcome
+	readonly snapshot: string
+	readonly sent: ReadonlyArray<Sent>
+}
+
+/** The snapshot text the scripted server answers `pg_current_snapshot()` with. */
+export const scriptedSnapshot = "1000:1004:1001,1003"
+
+/**
+ * Runs `titles` at its snapshot on a warm session against the ordinary server, which answers the snapshot's read with
+ * `scriptedSnapshot`.
+ */
+export const runSnapshotRead: Effect.Effect<SnapshotRun> = Effect.gen(function* () {
+	const record: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
+	const session = scripted(
+		(sent) =>
+			sent.name === "" && Str.startsWith("SELECT pg_catalog.pg_current_snapshot()")(sent.text)
+				? { tag: "Ok", command: "SELECT", rows: [[scriptedSnapshot]] }
+				: ordinary(sent),
+		record
+	)
+	const who = principal(author, { sub: "user_1" })
+	const exit = yield* readAtSnapshot(titles, { standard: "S.1" }, who).pipe(
+		Deadline.within(Duration.millis(deadlineMillis)),
+		Effect.provideService(QueryDb.of("web"), session),
+		Effect.exit
+	)
+	return {
+		outcome: outcomeOfExit(exit.pipe(Exit.map((r) => r.out))),
+		snapshot: Exit.match(exit, { onSuccess: (r) => r.snapshot, onFailure: () => "" }),
+		sent: record.sent
+	}
+}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
+
+const violatingText = (violating: ViolatingRows<{ readonly item: string }>): string =>
+	violating.tag === "Confirmed"
+		? `Confirmed ${Arr.join(
+				Arr.map(violating.rows, (row) => row.key.item),
+				","
+			)}`
+		: "ConcurrentChange"
+
+const detailOf = (error: WriteError<AlignKeys>): string => {
+	switch (error._tag) {
+		case "NotPermitted":
+			return error._tag
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		case "Stale":
 			return error.reason
 		case "Unavailable":
@@ -342,11 +639,22 @@ const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item">): string
 		case "CommitUnknown":
 			return error.phase
 		case "DomainRefused":
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			return error.domain
+=======
+			return `${error.schema}.${error.domain}`
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		case "Refused":
 			return `${error.constraint} ${violatingText(error.violating)}`
 		case "InputRefused":
 			return Arr.join(error.fault.path, ".")
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+		case "OverShare":
+			return `${error.taking} of ${error.share}`
+		case "EngineFault":
+			return error.sqlstate
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	}
 }
 
@@ -354,6 +662,7 @@ const detailOf = (error: WriteError<"Alignment.key" | "Alignment.item">): string
 type Drawn = { readonly tag: "Ordinary" } | Reply
 
 const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	{ tag: "Server", code: "23505", constraint: "alignment_pkey", detail: "i_1", fatal: false },
 	{ tag: "Server", code: "23503", constraint: "alignment_item_fkey", detail: "", fatal: false },
 	{ tag: "Server", code: "23514", constraint: "ItemId_check", detail: "", fatal: false },
@@ -364,6 +673,179 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 	{ tag: "Server", code: "25P04", constraint: "", detail: "", fatal: true },
 	{ tag: "Server", code: "57P01", constraint: "", detail: "", fatal: true },
 	{ tag: "Server", code: "42501", constraint: "", detail: "", fatal: false },
+=======
+	{
+		tag: "Server",
+		code: "23505",
+		schema: "qti",
+		dataType: "",
+		constraint: "alignment_pkey",
+		detail: "i_1",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23503",
+		schema: "qti",
+		dataType: "",
+		constraint: "alignment_item_fkey",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		schema: "qti",
+		dataType: "ItemId",
+		constraint: "ItemId_check",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		schema: "qti",
+		dataType: "",
+		constraint: "ItemId_check",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		schema: "web",
+		dataType: "ItemId",
+		constraint: "ItemId_check",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		schema: "qti",
+		dataType: "",
+		constraint: "some_table_check",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "GZ001",
+		schema: "",
+		dataType: "",
+		constraint: "grizzle__fence",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "42883",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "57014",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "25P04",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: true
+	},
+	{
+		tag: "Server",
+		code: "57P01",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: true
+	},
+	{
+		tag: "Server",
+		code: "42501",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "57P05",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: true
+	},
+	{
+		tag: "Server",
+		code: "25P03",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: true
+	},
+	{
+		tag: "Server",
+		code: "53200",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: true
+	},
+	{
+		tag: "Server",
+		code: "XX000",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: true
+	},
+	{
+		tag: "Server",
+		code: "08P01",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: true
+	},
+	{
+		tag: "Server",
+		code: "23514",
+		schema: "",
+		dataType: "",
+		constraint: "pattern item",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
+		code: "2201B",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: false
+	},
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	{ tag: "Lost" },
 	{ tag: "Silent" }
 ]
@@ -371,6 +853,7 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 /** One drawn case: the call and the reply to each of its four messages (BEGIN, the prologue, the statement, COMMIT). */
 interface Drawing {
 	readonly call: Call
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly replies: readonly [Drawn, Drawn, Drawn, Drawn]
 }
 
@@ -388,6 +871,36 @@ export const drawingGen: Gen<Drawing> = (source) => ({
 		source.draw(drawnGen),
 		source.draw(drawnGen)
 	]
+=======
+	readonly replies: Replies
+}
+
+type Replies = readonly [Drawn, Drawn, Drawn, Drawn]
+
+const ordinaryReply: Drawn = { tag: "Ordinary" }
+
+/** The replies with `at`'s replaced by `failure`. */
+const failingAt = (at: 0 | 1 | 2 | 3, failure: Drawn): Replies => [
+	at === 0 ? failure : ordinaryReply,
+	at === 1 ? failure : ordinaryReply,
+	at === 2 ? failure : ordinaryReply,
+	at === 3 ? failure : ordinaryReply
+]
+
+/**
+ * Every pipeline's replies the contract tells apart: all ordinary, or one failure at one of its four messages (the
+ * first failure decides the outcome, so the replies after it are ordinary).
+ */
+const replyings: ReadonlyArray<Replies> & Readonly<{ 0: Replies }> = [
+	[ordinaryReply, ordinaryReply, ordinaryReply, ordinaryReply],
+	...Arr.flatMap([0, 1, 2, 3] as const, (at) => Arr.map(failing, (f) => failingAt(at, f)))
+]
+
+/** The call and its replies: every call with every pipeline's replies. */
+export const drawingGen: Gen<Drawing> = (source) => ({
+	call: source.draw(element(["read", "write"] as const)),
+	replies: source.draw(element(replyings))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 })
 
 /** The position of a message in the call's pipeline, or -1 for a message outside it (handshake, diagnosis, violating). */
@@ -453,8 +966,15 @@ export const modelOf = (
 			if (f.tag !== "Server") {
 				return write ? commitUnknown : { tag: "Error", error: "Unavailable", detail: "connection" }
 			}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			if (write && f.fatal && Option.exists(at, (i) => i === 3)) {
 				return commitUnknown
+=======
+			if (f.fatal) {
+				return write && Option.exists(at, (i) => i === 3)
+					? commitUnknown
+					: { tag: "Error", error: "Unavailable", detail: "connection" }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			}
 			if (write && f.code === "23505" && f.constraint === "alignment_pkey") {
 				return { tag: "Error", error: "Refused", detail: "Alignment.key Confirmed i_1" }
@@ -462,8 +982,24 @@ export const modelOf = (
 			if (write && f.code === "23503" && f.constraint === "alignment_item_fkey") {
 				return { tag: "Error", error: "Refused", detail: "Alignment.item ConcurrentChange" }
 			}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			if (f.code === "23514" && f.constraint === "ItemId_check") {
 				return { tag: "Error", error: "DomainRefused", detail: "ItemId" }
+=======
+			if (
+				(f.code === "23514" && f.constraint === (write ? "pattern item" : "pattern standard")) ||
+				f.code === "2201B"
+			) {
+				return { tag: "Error", error: "InputRefused", detail: write ? "item" : "standard" }
+			}
+			if (
+				f.code === "23514" &&
+				f.schema === "qti" &&
+				f.dataType === "ItemId" &&
+				f.constraint === "ItemId_check"
+			) {
+				return { tag: "Error", error: "DomainRefused", detail: "qti.ItemId" }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			}
 			if (f.code === "GZ001" || driftCodes.has(f.code) || Str.startsWith("23")(f.code)) {
 				return { tag: "Error", error: "Stale", detail: "Migrated" }
@@ -482,11 +1018,19 @@ export type Situation =
 	| "a refusal confirmed"
 	| "a refusal after a concurrent change"
 	| "a domain refusal"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	| "a pattern refused"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	| "a stale binding"
 	| "unavailable past the deadline"
 	| "unavailable, the connection lost"
 	| "unavailable, the server refused"
 	| "commit unknown, the connection lost"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	| "commit unknown, the server ended at COMMIT"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	| "commit unknown past the deadline"
 
 /** Every situation, for the property's required list. */
@@ -495,16 +1039,41 @@ export const situations: ReadonlyArray<Situation> & Readonly<{ 0: Situation }> =
 	"a refusal confirmed",
 	"a refusal after a concurrent change",
 	"a domain refusal",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	"a pattern refused",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	"a stale binding",
 	"unavailable past the deadline",
 	"unavailable, the connection lost",
 	"unavailable, the server refused",
 	"commit unknown, the connection lost",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	"commit unknown past the deadline"
 ]
 
 /** The situation an outcome is. */
 export const situationOf = (outcome: Outcome): Situation => {
+=======
+	"commit unknown, the server ended at COMMIT",
+	"commit unknown past the deadline"
+]
+
+/** Whether a drawing's pipeline answered ordinarily until the server ended its session at COMMIT. */
+const endedAtCommit = (drawing: Drawing): boolean => {
+	const [begin, prologue, statement, commit] = drawing.replies
+	return (
+		begin.tag === "Ordinary" &&
+		prologue.tag === "Ordinary" &&
+		statement.tag === "Ordinary" &&
+		commit.tag === "Server" &&
+		commit.fatal
+	)
+}
+
+/** The situation a drawing's outcome is. */
+export const situationOf = (outcome: Outcome, drawing: Drawing): Situation => {
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	if (outcome.tag === "Value") {
 		return "a value"
 	}
@@ -515,12 +1084,23 @@ export const situationOf = (outcome: Outcome): Situation => {
 				: "a refusal confirmed"
 		case "DomainRefused":
 			return "a domain refusal"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+		case "InputRefused":
+			return "a pattern refused"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		case "Stale":
 			return "a stale binding"
 		case "CommitUnknown":
 			return outcome.detail === "deadline"
 				? "commit unknown past the deadline"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				: "commit unknown, the connection lost"
+=======
+				: endedAtCommit(drawing)
+					? "commit unknown, the server ended at COMMIT"
+					: "commit unknown, the connection lost"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		default:
 			return outcome.detail === "deadline"
 				? "unavailable past the deadline"
@@ -529,3 +1109,55 @@ export const situationOf = (outcome: Outcome): Situation => {
 					: "unavailable, the server refused"
 	}
 }
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+
+/** What the cache probe's two reads answer: two counts, one count twice, or a read of no row. */
+export type ProbeReads = "a bumped count" | "one count twice" | "no row"
+
+const probeRows: Readonly<
+	Record<
+		ProbeReads,
+		readonly [ReadonlyArray<ReadonlyArray<string>>, ReadonlyArray<ReadonlyArray<string>>]
+	>
+> = {
+	"a bumped count": [[["1"]], [["2"]]],
+	"one count twice": [[["1"]], [["1"]]],
+	"no row": [[], []]
+}
+
+/**
+ * The cache probe over a server whose two reads answer `reads`: passed, refused Unavailable `cache` (the binding caches
+ * reads), or a defect (a read of no row is the server's broken contract, never a probe passed).
+ */
+export const runProbe = (reads: ProbeReads): Effect.Effect<"passed" | "cache" | "defect"> =>
+	Effect.gen(function* () {
+		const record: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
+		const [first, second] = probeRows[reads]
+		let readsSeen = 0
+		const session = scripted((sent) => {
+			if (sent.name !== "s_probe_read") {
+				return ordinary(sent)
+			}
+			readsSeen += 1
+			return { tag: "Ok", command: "SELECT", rows: readsSeen === 1 ? first : second }
+		}, record)
+		const exit = yield* Effect.exit(
+			probeCache("web").pipe(
+				Deadline.within(Duration.millis(deadlineMillis)),
+				Effect.provideService(QueryDb.of("web"), session)
+			)
+		)
+		return Exit.match(exit, {
+			onSuccess: () => "passed" as const,
+			onFailure: (cause) =>
+				cause.pipe(
+					Cause.findErrorOption,
+					Option.match({
+						onNone: () => "defect" as const,
+						onSome: (error) => (error.phase === "cache" ? ("cache" as const) : ("defect" as const))
+					})
+				)
+		})
+	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

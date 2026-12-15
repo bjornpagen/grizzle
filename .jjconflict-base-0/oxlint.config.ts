@@ -10,12 +10,24 @@ const { active, lintConfig } = standard(toolchain)
  * The dictionary doors that mint (@bjornpagen/testing/dictionary's dictionary, which import-doors lets no other module
  * import): each holds the vocabularies of the test module beside it that are the domain itself, never cases a person
  * chose: the packages whose sources the optional-members property reads, the documents and headings the references property
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * resolves, and the files, allowances and verbs the retired-names property reads.
  */
 const DICTIONARY_MINTS = [
 	"test/unit/dev/optional-members.dictionary.ts",
 	"test/unit/dev/references.dictionary.ts",
 	"test/unit/dev/retired-names.dictionary.ts"
+=======
+ * resolves, the files, allowances and verbs the retired-names property reads, and the compiler modules the string-bound
+ * property counts.
+ */
+const DICTIONARY_MINTS = [
+	"test/unit/dev/desc-canonical.dictionary.ts",
+	"test/unit/dev/optional-members.dictionary.ts",
+	"test/unit/dev/references.dictionary.ts",
+	"test/unit/dev/retired-names.dictionary.ts",
+	"test/unit/dev/string-bound.dictionary.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ] as const
 
 /** Every dictionary door, by its path from the repository root. */
@@ -288,7 +300,12 @@ export default defineConfig(
 			"**/*.g.ts",
 			"**/*.g.js",
 			"**/*.g.d.ts",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			"test/e2e/consumer/*/main.ts"
+=======
+			"test/e2e/consumer/*/main.ts",
+			"test/unit/codemod/fixtures/**"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		],
 		restrictedImports: { paths: [], patterns: [] },
 		restrictedGlobals: [],
@@ -363,7 +380,13 @@ export default defineConfig(
 			"no-dynamic-imports": {
 				allowed: [
 					{ file: "packages/cli/src/project.ts", specifier: "grizzle:config" },
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					{ file: "packages/cli/src/describe.ts", specifier: "grizzle:schemas" }
+=======
+					{ file: "packages/cli/src/describe.ts", specifier: "grizzle:schemas" },
+					{ file: "packages/cli/src/apply.ts", specifier: "grizzle:admin" },
+					{ file: "packages/cli/src/step.ts", specifier: "grizzle:step" }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				]
 			},
 			"test-no-prose-search": {
@@ -399,10 +422,29 @@ export default defineConfig(
 			},
 			{
 				/** A package's entry point is its public surface, the modules it re-exports. */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				files: ["packages/*/src/index.ts", "packages/cli/src/run.ts", "packages/cli/src/edge.ts"],
 				rules: active({ "oxc/no-barrel-file": "off" })
 			},
 			{
+=======
+				files: [
+					"packages/*/src/index.ts",
+					"packages/cli/src/run.ts",
+					"packages/cli/src/edge.ts",
+					"packages/cli/src/schema.ts",
+					"packages/cli/src/schema-flow.ts",
+					"packages/cli/src/sha256.ts"
+				],
+				rules: active({ "oxc/no-barrel-file": "off" })
+			},
+			{
+				/** `@bjornpagen/grizzle/schema` is the schema package's door in grizzle's umbrella: it re-exports the authoring entry whole. */
+				files: ["packages/cli/src/schema.ts"],
+				rules: active({ "devtools/grizzle-star-imports": "off" })
+			},
+			{
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				files: ["test/**"],
 				rules: active({
 					/** A test's support modules name production identifiers through the naming door too. */

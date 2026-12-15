@@ -13,6 +13,7 @@ import type { CallError } from "#edge/errors.ts"
  * PROVISIONAL (lane NEXT-EDGE's half of the generated-module contract, beside NEXT-RUN's docs/generated-module.md):
  * C-EMIT's Grizzle.Emit.Http and Grizzle.Emit.Mcp print this shape; a change to it is made here and in that document together.
  */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface Endpoints<S> {
 	readonly login: R.Login<string, unknown>
 	readonly http: ReadonlyArray<HttpEndpoint<S>>
@@ -40,6 +41,32 @@ export interface HttpEndpoint<S> {
 		readonly roles: ReadonlyArray<string>
 	}
 	readonly description: string
+=======
+export interface Endpoints<L extends string, S> {
+	readonly login: R.Login<L, unknown>
+	readonly http: ReadonlyArray<HttpEndpoint<S>>
+	readonly mcp: ReadonlyArray<McpEndpoint<S>>
+}
+
+/**
+ * A program as a role calls it: the role it runs as, its program (a read, a page or a write: QueryDb's, since
+ * Hyperdrive serves no COPY and no replication), its JSON Schemas (the documents OpenAPI and MCP's catalogue print),
+ * the most bytes its input may hold, and `authorize`. An MCP tool holds its call as this alone: it has no HTTP address,
+ * so no HTTP request reaches it (only its MCP endpoint resolves it, by the tool's name).
+ *
+ * `authorize` is the call's whole typed path, printed by the engine so the edge calls nothing at an unknown type:
+ * a verified session's payload to the role's claims (`role.claims`, refused as `InputRefused`, which the edge answers
+ * as `forbidden`), and with them the call, its principal fixed (R.principal): the input's JSON to the program's input
+ * (refused as R.InputRefused, with the member's path), the program run (R.read, R.page or R.write), its output to JSON.
+ */
+export interface ToolCall<S> {
+	readonly role: string
+	readonly program: {
+		readonly tag: "Read" | "RoleRead" | "Page" | "Write"
+		readonly name: string
+		readonly roles: ReadonlyArray<string>
+	}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	readonly inputSchema: JsonObject
 	readonly outputSchema: JsonObject
 	readonly maxBodyBytes: number
@@ -47,6 +74,33 @@ export interface HttpEndpoint<S> {
 }
 
 /**
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+ * An HTTP endpoint: a call (ToolCall) at a declared method and path (its endpoint declaration's), with its path's
+ * segments as the edge matches them. A GET binds every member of its program's input by its path and has no body (the
+ * engine serves only reads by GET); a POST binds the members its path names by its path and the rest by its body. Only
+ * declared routes are HTTP endpoints: an MCP tool's call is none (ToolCall).
+ */
+export interface HttpEndpoint<S> extends ToolCall<S> {
+	readonly method: "GET" | "POST"
+	readonly path: string
+	readonly segments: readonly [PathSegment, ...ReadonlyArray<PathSegment>]
+}
+
+/**
+ * One segment of an endpoint's path: a literal, matched as itself, or a member of the program's input the path binds,
+ * its text read as the member's JSON (a number's text, `true` or `false`, or the text itself).
+ */
+export type PathSegment =
+	| { readonly kind: "literal"; readonly text: string }
+	| {
+			readonly kind: "member"
+			readonly name: string
+			readonly json: "number" | "boolean" | "string"
+	  }
+
+/**
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  * An authorized call of an endpoint: its body's JSON decoded into the program's input (refused with the member's
  * path, before anything runs), and then, decoded, the call itself: the program run, its output as JSON.
  */
@@ -60,6 +114,7 @@ export interface PreparedCall<S> {
 }
 
 /**
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * An MCP endpoint: its name (its endpoint is `/mcp/<name>`), its description, what its MCP Apps views may call (`reads`:
  * only tools whose programs read, which the engine's Check.Access proves and the edge refuses otherwise at mount;
  * `readsAndWrites`: any of its tools), the most bytes one JSON-RPC request to it may hold (its tools' largest input
@@ -67,21 +122,65 @@ export interface PreparedCall<S> {
  * an HTTP endpoint of the module, called as its role.
  */
 export interface McpEndpoint {
+=======
+ * An MCP endpoint: its name (where it is reached is the protected resource its mount declares for it, mount.ts mcpResources), its description, what its MCP Apps views may call (`reads`:
+ * only tools whose programs read, which the engine's Check.Access proves and the edge refuses otherwise at mount;
+ * `readsAndWrites`: any of its tools), the most bytes one JSON-RPC request to it may hold (its tools' largest input
+ * bound and the envelope's, which the engine sums), its tools and its resources (a text, or an MCP Apps view a tool renders with). Every
+ * tool is one principal's: each tool's call, and each SQL tool's audit, runs as the one role of the endpoint's principal. A
+ * mount serves the MCP endpoints of one name, of every login it mounts, as one MCP endpoint (mount.ts): each the part
+ * of one principal.
+ */
+export interface McpEndpoint<S> {
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	readonly name: string
 	readonly description: string
 	readonly appAccess: "reads" | "readsAndWrites"
 	readonly maxRequestBytes: number
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly tools: ReadonlyArray<McpTool>
+=======
+	readonly tools: ReadonlyArray<McpTool<S>>
+	readonly sqlTools: ReadonlyArray<McpSqlTool<S>>
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	readonly resources: ReadonlyArray<McpResource>
 }
 
 /**
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * A tool: its name, the HTTP endpoint it calls, by path, whether it renders an MCP Apps view (McpToolUi), and whether a
  * person confirms each call before it runs (McpConfirm).
  */
 export interface McpTool {
 	readonly name: string
 	readonly endpoint: string
+=======
+ * A read-only SQL tool (Grizzle.Emit.Mcp McpSqlTool): its name (its psql login's), the PostgreSQL login it runs
+ * under, its cursor function's call (`$1` the statements as a text[]), its answer's budget in characters, and its
+ * audit: a write of the endpoint's role (ToolCall), which the edge commits with the call's statements (its input
+ * member `auditRows`, rows of one member `auditStatement`) before any statement is opened; an audit refused reads
+ * nothing.
+ */
+export interface McpSqlTool<S> {
+	readonly name: string
+	readonly login: string
+	readonly call: string
+	readonly budget: number
+	readonly audit: ToolCall<S>
+	readonly auditRows: string
+	readonly auditStatement: string
+}
+
+/**
+ * A tool: its name, its title (what it tells its caller it does), its call (ToolCall: no HTTP endpoint, so only its MCP
+ * endpoint reaches it), whether it renders an MCP Apps view (McpToolUi), and whether a person confirms each call before
+ * it runs (McpConfirm).
+ */
+export interface McpTool<S> {
+	readonly name: string
+	readonly title: string
+	readonly call: ToolCall<S>
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	readonly ui: McpToolUi
 	readonly confirm: McpConfirm
 }
@@ -138,19 +237,29 @@ export type McpVisibility = readonly ["model"] | readonly ["app"] | readonly ["m
 /**
  * A resource of an MCP endpoint, by name: a `text` (`grizzle://<login>/<name>`, plain text), or an `app`, an MCP Apps
  * view (`ui://<login>/<name>`, `text/html;profile=mcp-app`): its HTML5 document, its content security policy's four
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * lists of sources, the permissions it asks, and its border.
+=======
+ * lists of sources, the permissions it asks, and its border. A resource states no description: the schema gives it none.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  */
 export type McpResource =
 	| {
 			readonly kind: "text"
 			readonly name: string
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			readonly description: string
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			readonly text: string
 	  }
 	| {
 			readonly kind: "app"
 			readonly name: string
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			readonly description: string
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			readonly html: string
 			readonly csp: McpCsp
 			readonly permissions: McpPermissions

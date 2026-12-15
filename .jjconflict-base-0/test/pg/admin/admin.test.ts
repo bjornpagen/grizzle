@@ -1,10 +1,19 @@
 /**
  * An installation's internals (compiler/ddl Grizzle.Migrate.Admin and Grizzle.Migrate.AdminFunctions) on stock
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * PostgreSQL 19, every statement as the gate's build of compiler/ddl/test/grizzle-ddl-admin prints it (`sql Shop`): the
  * internals tables and their foreign keys installed on a fresh database (its printed text the checkout's
  * compiler/ddl/test/golden/admin.Shop.sql, which the gate's run of grizzle-ddl-admin holds equal to the print), the internals functions stated from their
  * specs as their printer states them, the lock run as itself and every other statement with its parameters, as `grizzle
  * migrate` runs them. No row is written by hand: install writes the installation's row, contract and member each
+=======
+ * PostgreSQL 19, every statement as the gate's build of compiler/ddl/test/grizzle-ddl-admin prints it (`sql Shop`):
+ * every object of the internals installed on a fresh database as an installation creates them, its tables, foreign
+ * keys, grants and functions (SECURITY DEFINER, owned by the internals role, EXECUTE to the login), its printed text
+ * the checkout's compiler/ddl/test/golden/admin.Shop.sql, which the gate's run of grizzle-ddl-admin holds equal to the
+ * print; the lock run as itself and every other statement with its parameters, as `grizzle migrate` runs them. No row
+ * is written by hand: install writes the installation's row and the cache probe's, contract and member each
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  * installation contract (the printed fixtures, ids as grizzle derives them), accept the accepted ones, lease_binding
  * each lease as the login itself, drain ends one, and the state moves only through transition.
  *
@@ -15,6 +24,11 @@
  * - Every wrong-state move (a fence of no row or of a migrating installation, serveRetry or rollback of a ready one,
  *   serveFromReady of a migrating one) raises GZ002 and its folder's transaction commits nothing: its table, its
  *   generation and its receipts are gone.
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+ * - The cache probe: the login reads the counter install wrote, cache_probe_bump moves it, and the login may read that
+ *   column alone; record_plan_verdict keeps one verdict per mode and statement, the latest.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  * - Bjorn's recovery sequence: A, a zero-file restamp C, a committed fence, a folder failing 23505; the installation
  *   reads Migrating, and only a rollback or the fixed retry leaves it.
  * - Registration and migration in both orders: a lease registered during a folder waits for its COMMIT, then stands
@@ -65,15 +79,24 @@ interface Vector {
 }
 
 /**
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * What the printer prints: the DDL, each statement by name, the lock, each internals function's create, the test's
  * contracts and the framing's vectors.
+=======
+ * What the printer prints: the DDL (the login, its CONNECT, and every object of the internals, their functions among
+ * them, as an installation creates them), each statement by name, the lock, the test's contracts and the framing's
+ * vectors.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  */
 interface Printed {
 	readonly ddl: ReadonlyArray<string>
 	readonly statements: ReadonlyMap<string, string>
 	readonly lock: string
 	readonly roles: ReadonlyArray<string>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly functions: ReadonlyArray<string>
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	readonly fixtures: ReadonlyMap<string, Fixture>
 	readonly vectors: ReadonlyArray<Vector>
 }
@@ -85,7 +108,10 @@ const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen
 	const cut = lines.indexOf("-- statements")
 	assert.ok(cut > 0, `${golden} holds no statements`)
 	const statements = new Map<string, string>()
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const functions: Array<string> = []
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	const fixtures = new Map<string, Fixture>()
 	const vectors: Array<Vector> = []
 	let lock = ""
@@ -95,9 +121,13 @@ const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen
 		if (line === "") {
 			continue
 		}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		if (name === "fn") {
 			functions.push(functionSql(fields))
 		} else if (name === "fixture") {
+=======
+		if (name === "fixture") {
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			const [, label = "", id = "", login = "", member = ""] = fields
 			fixtures.set(label, { id, login, member })
 		} else if (name === "vector") {
@@ -119,12 +149,17 @@ const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen
 		const rest = Str.slice(head.length)(line)
 		return [Str.slice(0, Str.indexOf('"')(rest).pipe(Option.getOrElse(() => 0)))(rest)]
 	})
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	return { ddl, statements, lock, roles, functions, fixtures, vectors }
+=======
+	return { ddl, statements, lock, roles, fixtures, vectors }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 })
 
 const schema = '"__grizzle__Shop"'
 
 /**
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * An internals function from its printed spec, as its printer states it: an answer a SQL function; a fenced one
  * PL/pgSQL, its write first, raising its code under its constraint when its guard answers no row; a moved one raising
  * when its update moved no row.
@@ -146,6 +181,8 @@ const functionSql = (f: ReadonlyArray<string>): string => {
 }
 
 /**
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  * The CPU a worker may spend opening the empty template the test's database clones.
  *
  * @limitKind provisional
@@ -429,6 +466,7 @@ const onDatabase = <A>(member: PgMember, database: string, own: string, run: Eff
 		)
 	)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /**
  * The internals installed, and the login's USAGE on their schema, which Migrate.AdminFunctions.internalsObjects grants
  * an installation's logins.
@@ -445,6 +483,20 @@ const loginSession = (member: PgMember, database: string) =>
 	Effect.acquireRelease(
 		Effect.promise(() => {
 			const client = new Pg.Client({ ...superuser(member, database), user: "l__Shop__web" })
+=======
+/** The internals installed as printed: every object Migrate.AdminFunctions.internalsObjects makes, in its order. */
+const installed = (p: Printed, client: Pg.Client) =>
+	Effect.forEach(p.ddl, (sql) => rows(client, sql, [], `install: ${sql}`), { discard: true })
+
+/** The installation's web login. */
+const web = "l__Shop__web"
+
+/** A session as the login `user`, on `database`. */
+const loginSession = (member: PgMember, database: string, user: string) =>
+	Effect.acquireRelease(
+		Effect.promise(() => {
+			const client = new Pg.Client({ ...superuser(member, database), user })
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			return client.connect().then(() => client)
 		}),
 		(client) => Effect.promise(() => client.end())
@@ -558,8 +610,13 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 				"",
 				"the login connects again"
 			)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			const w = yield* loginSession(member, database)
 			const w2 = yield* loginSession(member, database)
+=======
+			const w = yield* loginSession(member, database, web)
+			const w2 = yield* loginSession(member, database, web)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			yield* Effect.forEach(
 				p.vectors,
 				(v) =>
@@ -714,8 +771,63 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 							return `${cells[1] ?? ""}|${String(cells.length)}`
 						})[0] ?? ""
 				),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				"Off|10",
 				"the handshake statement answers its ten facts, the recorded mode Off"
+=======
+				"Off|11",
+				"the handshake statement answers its eleven facts, the recorded mode Off"
+			)
+			yield* is(
+				sh(w, stmt(p, "cacheProbeRead"), []),
+				"0",
+				"the login reads the cache probe install wrote"
+			)
+			yield* is(sh(w, stmt(p, "cacheProbeBump"), []), "1", "the bump answers the counter it moved")
+			yield* is(
+				sh(w, stmt(p, "cacheProbeRead"), []),
+				"1",
+				"read after the bump: an uncached binding answers the new count"
+			)
+			yield* is(
+				sh(w, `SELECT id::text FROM ${schema}.cache_probe`, []),
+				"fails 42501",
+				"the login may read the counter alone"
+			)
+			yield* is(
+				sh(w, `UPDATE ${schema}.cache_probe SET n = 0`, []),
+				"fails 42501",
+				"only cache_probe_bump moves the counter"
+			)
+			yield* is(
+				sh(w, stmt(p, "recordVerdict"), ["Off", "s_a", "Held", ["first"]]),
+				"t",
+				"the login stores a verdict"
+			)
+			yield* is(
+				sh(w, stmt(p, "recordVerdict"), ["Off", "s_a", "Drifted", ["second", "notes"]]),
+				"t",
+				"a second verdict on the same mode and statement"
+			)
+			yield* is(
+				sh(w, stmt(p, "recordVerdict"), ["On", "s_a", "Held", []]),
+				"t",
+				"a verdict under the other mode"
+			)
+			yield* is(
+				sh(
+					c,
+					`SELECT mode, statement, verdict, notes::text FROM ${schema}.plan_verdict ORDER BY mode, statement`,
+					[]
+				),
+				"Off|s_a|Drifted|{second,notes},On|s_a|Held|{}",
+				"each mode and statement holds its latest verdict alone"
+			)
+			yield* is(
+				sh(w, `SELECT verdict FROM ${schema}.plan_verdict`, []),
+				"fails 42501",
+				"the login writes verdicts only through record_plan_verdict"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			)
 			yield* is(
 				Effect.as(
@@ -829,6 +941,186 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 	)
 
 /** Bjorn's recovery sequence on its own database: only a rollback or the fixed retry leaves a committed Migrating. */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/** Each form a call's transaction opens in (packages/run's beginOf): a write, a plain read, a snapshot read. */
+const callForms = [
+	["READ COMMITTED write", "BEGIN"],
+	["plain read", "BEGIN READ ONLY"],
+	["REPEATABLE READ read", "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"]
+] as const
+
+/** The forms a watch hub round opens (packages/run hub.ts): a poll's snapshot and a collection's write. */
+const hubForms = [
+	["hub poll", "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"],
+	["hub collection", "BEGIN"]
+] as const
+
+/**
+ * The call gate against a retirement for the watch hub, whose login holds USAGE on the internals schema and SELECT on
+ * the gate alone (test/pg/watch/hub.fixtures.ts hubSetup), in each form a hub round opens. Admin first: the round's
+ * gate waits for the retirement's COMMIT, and the round's snapshot then holds the retirement's transaction as
+ * committed. Round first: a round holding the gate makes the retirement's barrier fail at once (55P03).
+ */
+const hubRound = (
+	p: Printed,
+	member: PgMember,
+	database: string,
+	c: Pg.Client,
+	observer: Pg.Client,
+	accept: (label: Label) => Effect.Effect<unknown>
+) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const hub = `${database}_hub`
+			yield* Effect.acquireRelease(
+				Effect.forEach(
+					[
+						`CREATE ROLE "${hub}" LOGIN`,
+						`GRANT USAGE ON SCHEMA ${schema} TO "${hub}"`,
+						`GRANT SELECT ON ${schema}.call_gate TO "${hub}"`
+					],
+					(sql) => rows(c, sql, [], sql),
+					{ discard: true }
+				),
+				() =>
+					Effect.forEach(
+						[
+							`REVOKE ALL ON ${schema}.call_gate FROM "${hub}"`,
+							`REVOKE ALL ON SCHEMA ${schema} FROM "${hub}"`,
+							`DROP ROLE "${hub}"`
+						],
+						(sql) => ran(c, sql, []),
+						{ discard: true }
+					)
+			)
+			const h = yield* loginSession(member, database, hub)
+			const pid = yield* pidOf(h)
+			for (const [form, begin] of hubForms) {
+				yield* Effect.forEach(
+					["BEGIN", stmt(p, "retirementLock"), stmt(p, "withdraw")],
+					(sql) => rows(c, sql, [], `${form}: ${sql}`),
+					{ discard: true }
+				)
+				yield* rows(c, stmt(p, "accept"), [idOf(p, "C")], `${form}: accept C`)
+				const [retirement] = yield* rows(
+					c,
+					"SELECT pg_current_xact_id()::text",
+					[],
+					`${form}: the retirement's xid`
+				)
+				yield* rows(h, begin, [], `${form}: ${begin}`)
+				const gated = yield* Effect.forkScoped(ran(h, stmt(p, "callGate"), []))
+				yield* waits(observer, pid, `${form}: the round's gate behind the retirement`)
+				yield* rows(c, "COMMIT", [], `${form}: the retirement commits`)
+				yield* is(
+					gated.pipe(Fiber.join, Effect.map(shown)),
+					"",
+					`${form}: the gate taken after the retirement commits`
+				)
+				yield* is(
+					sh(h, "SELECT pg_visible_in_snapshot($1::xid8, pg_current_snapshot())::text", [
+						retirement
+					]),
+					"true",
+					`${form}: a round gated after the retirement reads in a snapshot that holds it`
+				)
+				yield* ran(h, "ROLLBACK", [])
+				yield* accept("A")
+				yield* rows(h, begin, [], `${form}: ${begin}`)
+				yield* is(sh(h, stmt(p, "callGate"), []), "", `${form}: the round takes the gate`)
+				yield* rows(c, "BEGIN", [], `${form}: BEGIN`)
+				yield* is(
+					sh(c, stmt(p, "retirementLock"), []),
+					"fails 55P03",
+					`${form}: the retirement refuses while a round holds the gate`
+				)
+				yield* ran(c, "ROLLBACK", [])
+				yield* ran(h, "ROLLBACK", [])
+			}
+		})
+	)
+
+/**
+ * The call gate against a retirement, both ways, in every form a call opens (MG's PG19 race): a call locks the gate
+ * right after BEGIN, before any snapshot. Admin first: the retirement holds its barrier, a call's gate waits for its
+ * COMMIT, and the call's fence then refuses the retired contract A (GZ001), never answering from a snapshot taken before
+ * the retirement. Call first: a call holding the gate makes the retirement's barrier fail at once (55P03). Then the same
+ * race for a watch hub round (hubRound).
+ */
+const gateRace = (p: Printed, member: PgMember, database: string) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const c = yield* session(member, database)
+			const observer = yield* session(member, database)
+			yield* installed(p, c)
+			yield* is(
+				folderOn(
+					p,
+					c,
+					{
+						move: "install",
+						ordinal: 0,
+						folder: "1_init",
+						contract: "A",
+						accepted: ["A", "C"],
+						receipts: [],
+						ddl: []
+					},
+					Effect.void
+				),
+				"committed",
+				"A and C accepted"
+			)
+			const w = yield* loginSession(member, database, web)
+			const pid = yield* pidOf(w)
+			const accept = (label: Label) =>
+				Effect.forEach(["BEGIN", p.lock], (sql) => rows(c, sql, [], sql), {
+					discard: true
+				}).pipe(
+					Effect.andThen(rows(c, stmt(p, "accept"), [idOf(p, label)], "accept")),
+					Effect.andThen(rows(c, "COMMIT", [], "COMMIT"))
+				)
+			for (const [form, begin] of callForms) {
+				yield* Effect.forEach(
+					["BEGIN", stmt(p, "retirementLock"), stmt(p, "withdraw")],
+					(sql) => rows(c, sql, [], `${form}: ${sql}`),
+					{ discard: true }
+				)
+				yield* rows(c, stmt(p, "accept"), [idOf(p, "C")], `${form}: accept C`)
+				yield* rows(w, begin, [], `${form}: ${begin}`)
+				const gated = yield* Effect.forkScoped(ran(w, stmt(p, "callGate"), []))
+				yield* waits(observer, pid, `${form}: the call's gate behind the retirement`)
+				yield* rows(c, "COMMIT", [], `${form}: the retirement commits`)
+				yield* is(
+					gated.pipe(Fiber.join, Effect.map(shown)),
+					"",
+					`${form}: the gate taken after the retirement commits`
+				)
+				yield* is(
+					call(w, "fence", [memberOf(p, "A")]),
+					"fails GZ001",
+					`${form}: a call gated after A's retirement is refused A, never answered from an earlier snapshot`
+				)
+				yield* ran(w, "ROLLBACK", [])
+				yield* accept("A")
+				yield* rows(w, begin, [], `${form}: ${begin}`)
+				yield* is(sh(w, stmt(p, "callGate"), []), "", `${form}: the call takes the gate`)
+				yield* rows(c, "BEGIN", [], `${form}: BEGIN`)
+				yield* is(
+					sh(c, stmt(p, "retirementLock"), []),
+					"fails 55P03",
+					`${form}: the retirement refuses while a call holds the gate`
+				)
+				yield* ran(c, "ROLLBACK", [])
+				yield* is(call(w, "fence", [memberOf(p, "A")]), "t", `${form}: the call still serves A`)
+				yield* ran(w, "ROLLBACK", [])
+			}
+			yield* hubRound(p, member, database, c, observer, accept)
+		})
+	)
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 const recovery = (p: Printed, member: PgMember, database: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
@@ -919,7 +1211,11 @@ const recovery = (p: Printed, member: PgMember, database: string) =>
 				"0|migrating|{A,C}",
 				"and it commits nothing"
 			)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			const w = yield* loginSession(member, database)
+=======
+			const w = yield* loginSession(member, database, web)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			yield* is(call(w, "fence", [memberOf(p, "C")]), "fails GZ001", "the fence stays")
 
 			yield* is(sh(c, stmt(p, "rollback"), []), "t", "rollback: Migrating to Ready")
@@ -971,6 +1267,15 @@ export const internalsHold = property.exhaust(
 							`${clone.name}_recovery`,
 							recovery(p, clone.member, `${clone.name}_recovery`)
 						).pipe(Effect.ensuring(dropRoles(p, clone.member, clone.name)))
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+						yield* onDatabase(
+							clone.member,
+							clone.name,
+							`${clone.name}_gate`,
+							gateRace(p, clone.member, `${clone.name}_gate`)
+						).pipe(Effect.ensuring(dropRoles(p, clone.member, clone.name)))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					})
 				),
 		oracle: { kind: "specification", name: "Grizzle.Migrate.Admin's and AdminFunctions' specs" },
@@ -979,9 +1284,21 @@ export const internalsHold = property.exhaust(
 		kills: [
 			{
 				file: "compiler/ddl/test/golden/admin.Shop.sql",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				original:
 					"WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0))\t",
 				replacement: "WHERE g__2.contract = g__1.contract AND (g__2.member = p__0))\t",
+=======
+				original: 'callGate\t\tLOCK TABLE "__grizzle__Shop".call_gate IN ACCESS SHARE MODE',
+				replacement: "callGate\t\tSHOW server_version",
+				why: "A call takes no gate before its snapshot: its fence answers a retired contract from a snapshot taken before the retirement committed."
+			},
+			{
+				file: "compiler/ddl/test/golden/admin.Shop.sql",
+				original:
+					"WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0))) THEN",
+				replacement: "WHERE g__2.contract = g__1.contract AND (g__2.member = p__0))) THEN",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				why: "The fence checks the member alone, not the calling login, so a login passes with a member an accepted contract holds for another login."
 			}
 		]

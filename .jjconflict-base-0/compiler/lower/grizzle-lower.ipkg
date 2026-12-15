@@ -13,8 +13,24 @@ opts = "--total"
 sourcedir = "src"
 modules = Grizzle.Emit.Codecs
         , Grizzle.Emit.Dts
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+        , Grizzle.Emit.Admin
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
         , Grizzle.Emit.Js
         , Grizzle.Emit.Http
         , Grizzle.Emit.Mcp
         , Grizzle.Emit.OpenApi
         , Grizzle.Lower.Locks
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+        , Grizzle.Lower.Founding
+        , Grizzle.Lower.Endpoints
+        , Grizzle.Lower.Program
+        , Grizzle.Lower.Prepared
+        , Grizzle.Lower.LoadLaws
+        , Grizzle.Lower.LoadStage
+        , Grizzle.Lower.LoadApply
+        , Grizzle.Lower.Login
+        , Grizzle.Emit.LoginData
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

@@ -26,6 +26,14 @@
 		"test/fixtures/e2e-v1/request.json",
 		"test/fixtures/e2e-v1/refused.json",
 		"test/fixtures/consumers/blueprint/release.request.json",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		"compiler/test/edsl/counterparts/*.desc.json"
+=======
+		"compiler/test/edsl/counterparts/*.desc.json",
+		"test/fixtures/apply/*/snapshot.json",
+		"test/unit/codemod/fixtures/**",
+		"packages/schema/src/desc.ts",
+		"packages/schema/src/shape.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	]
 }

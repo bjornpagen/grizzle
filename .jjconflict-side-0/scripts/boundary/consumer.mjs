@@ -135,6 +135,7 @@ check("a write's refusal maps its SQLSTATE and constraint, its violating keys fr
 	assert.deepEqual(m.tagItem.outcome([['(i_a,"{a,b}")']]), { item: "i_a", tags: ["a", "b"] })
 })
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 check("a load streams PGCOPY, each column checked", () => {
 	const bytes = encoded(m.loadItems.stagingTables[0].encode({ items: [{ id: "i_a", rank: 3n }] }))
 	const all = Buffer.concat([...bytes])
@@ -143,6 +144,30 @@ check("a load streams PGCOPY, each column checked", () => {
 		"items",
 		"rank"
 	])
+=======
+check("a load streams its documents in PGCOPY, each column checked, a sum as its tag and arm arrays", () => {
+	const row = (rank, shape) => ({ id: "i_a", rank, kind: "draft", shape })
+	const stage = m.loadItems.stagingTables[0]
+	const bytes = encoded(
+		stage.encode([{ items: [row(3n, { tag: "Circle", radius: 1.5 })] }, { items: [row(3n, { tag: "Dot" })] }])
+	)
+	const all = Buffer.concat([...bytes])
+	assert.equal(all.subarray(0, 11).toString("latin1"), "PGCOPY\n\xff\r\n\0")
+	assert.equal(all.readInt16BE(19), stage.columns.length, "a tuple holds every stage column")
+	refused(stage.encode([{ items: [] }, { items: [row(2n ** 63n, { tag: "Dot" })] }]), [
+		"1",
+		"items",
+		"0",
+		"rank"
+	])
+	refused(stage.encode([{ items: [row(1n, { tag: "Square", side: 0.5 })] }]), [
+		"0",
+		"items",
+		"0",
+		"shape",
+		"side"
+	])
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 })
 
 check("each role decodes its own claims from the principal payload's token", () => {

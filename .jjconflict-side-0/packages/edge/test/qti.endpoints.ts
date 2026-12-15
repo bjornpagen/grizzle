@@ -19,7 +19,11 @@ import {
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Effect, String as Str } from "effect"
 import type { CallError } from "#edge/errors.ts"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import type { EndpointCall, Endpoints } from "#edge/generated.ts"
+=======
+import type { EndpointCall, Endpoints, ToolCall } from "#edge/generated.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** A placeholder statement, never sent. */
 const statement = (name: string): R.Statement => ({
@@ -59,6 +63,7 @@ const isIdOf = (prefix: string, text: string): boolean => {
 	)
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "author"> = {
 	tag: "Read",
 	name: "Item.list",
@@ -79,6 +84,52 @@ export const insertItem: R.Write<Item, { readonly inserted: Item }, "Item.key", 
 
 /** The author's claims: a verified credential's `token.sub`, a `user_` id (its claims declaration's source: the token). */
 export const author: R.Role<"author", AuthorClaims> = {
+=======
+export const listItems: R.Read<Record<string, never>, ReadonlyArray<Item>, "web", "author"> = {
+	tag: "Read",
+	name: "Item.list",
+	logins: ["web"],
+	roles: ["author"],
+	prepared: { statement: statement("s-item-list"), encode: () => encoded([]) },
+	gate: { tag: "Ungated" },
+	patterns: [],
+	cardinality: "Many",
+	children: [],
+	decode: () => []
+}
+
+/** Item's key: the refusals of Item.key name the violating item by its id. */
+type ItemKeys = { readonly "Item.key": { readonly id: string } }
+
+/** An Item.key violating key's JSON. */
+export const itemKeyJson = (key: { readonly id: string }) =>
+	R.json.object([["id", R.json.of.text(key.id)]])
+
+export const insertItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "web", "author"> = {
+	tag: "Write",
+	name: "Item.insert",
+	logins: ["web"],
+	roles: ["author"],
+	calls: { author: { statement: statement("s-item-insert"), encode: () => encoded([]) } },
+	outcome: () => ({ inserted: { id: "", title: "" } }),
+	footprint: { fixed: 3, perRow: [] },
+	refusals: [],
+	patterns: []
+}
+
+/**
+ * Item.publish: an insert a person confirms (the confirmed tool's program), so, as the engine's GZ0806 holds, no
+ * declared HTTP route calls it: it is reached only as its MCP tool.
+ */
+export const publishItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "web", "author"> = {
+	...insertItem,
+	name: "Item.publish"
+}
+
+/** The author's claims: a verified credential's `token.sub`, a `user_` id (its claims declaration's source: the token). */
+export const author: R.Role<"web", "author", AuthorClaims> = {
+	login: "web",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	name: "author",
 	dbRole: "qti_author",
 	json: (claims) => writeJson(jsonObject([["sub", claims.sub]])),
@@ -91,6 +142,43 @@ export const author: R.Role<"author", AuthorClaims> = {
 	}
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/** A reviewer's claims: the token's `sub` and the Grant's `client_id`, as a role whose claims read `Grant.client_id` decodes them. */
+interface ReviewerClaims {
+	readonly sub: string
+	readonly client: string
+}
+
+/**
+ * A role whose claims read the Grant's `client_id` from the token (metis's reviewer, its audit recording the client): a
+ * Clerk OAuth grant's payload holds it, a session token's does not, so a session caller is no reviewer.
+ */
+export const reviewer: R.Role<"web", "reviewer", ReviewerClaims> = {
+	login: "web",
+	name: "reviewer",
+	dbRole: "qti_reviewer",
+	json: (claims) =>
+		writeJson(
+			jsonObject([
+				["client", claims.client],
+				["sub", claims.sub]
+			])
+		),
+	claims: (payload) => {
+		const token = payload.members.get("token")
+		const sub = token !== undefined && isObject(token) ? token.members.get("sub") : undefined
+		const client =
+			token !== undefined && isObject(token) ? token.members.get("client_id") : undefined
+		return typeof sub !== "string" || !isIdOf("user_", sub)
+			? refused(["token", "sub"], "is no user_ id")
+			: typeof client !== "string" || client === ""
+				? refused(["token", "client_id"], "is no Grant client_id")
+				: encoded({ sub, client })
+	}
+}
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 const web: R.Login<"web", { readonly author: typeof author }> = {
 	name: "web",
 	bindingFormatVersion: 1,
@@ -99,12 +187,22 @@ const web: R.Login<"web", { readonly author: typeof author }> = {
 	connections: 1,
 	loadConnections: 1,
 	slaMillis: 2000,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	fence: { sqlstate: "GZ001", constraint: "grizzle_fence", diagnose: statement("s-diagnose") },
 	domains: [],
 	prologue: statement("s-prologue"),
 	handshake: statement("s-handshake"),
 	cacheProbe: { read: statement("s-probe-read"), bump: statement("s-probe-bump") },
 	lease: { statement: statement("s-lease"), ttlMillis: 60_000 },
+=======
+	fence: { sqlstate: "GZ001", constraint: "grizzle__fence", diagnose: statement("s-diagnose") },
+	domains: [],
+	callGate: { utility: "LOCK TABLE internals.call_gate IN ACCESS SHARE MODE" },
+	prologue: statement("s-prologue"),
+	handshake: statement("s-handshake"),
+	cacheProbe: { read: statement("s-probe-read"), bump: statement("s-probe-bump") },
+	lease: statement("s-lease"),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	verifier: { lockKey: "1", record: statement("s-record"), cases: [] },
 	roles: { author }
 }
@@ -148,16 +246,29 @@ export const itemOf = (json: Json): R.Encoded<Item> => {
  * in a test, a model's.
  */
 export interface Runs<S> {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly list: (who: R.Principal<"author">) => Effect.Effect<ReadonlyArray<Item>, CallError, S>
 	readonly insert: (
 		item: Item,
 		who: R.Principal<"author">
+=======
+	readonly list: (
+		who: R.Principal<"web", "author">
+	) => Effect.Effect<ReadonlyArray<Item>, CallError, S>
+	readonly insert: (
+		item: Item,
+		who: R.Principal<"web", "author">
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	) => Effect.Effect<{ readonly inserted: Item }, CallError, S>
 }
 
 /** The author's authorization of a call: the claims decoded, then the call, its principal fixed. */
 const authorized =
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	<S>(call: (who: R.Principal<"author">) => EndpointCall<S>) =>
+=======
+	<S>(call: (who: R.Principal<"web", "author">) => EndpointCall<S>) =>
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	(payload: JsonObject): R.Encoded<EndpointCall<S>> => {
 		const claims = author.claims(payload)
 		return claims.tag === "Encoded" ? encoded(call(R.principal(author, claims.value))) : claims
@@ -174,6 +285,7 @@ export const listJson = (rows: ReadonlyArray<Item>): Json =>
 export const insertedJson = (outcome: { readonly inserted: Item }): Json =>
 	jsonObject([["inserted", itemJson(outcome.inserted)]])
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 	login: web,
 	http: [
@@ -312,3 +424,204 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<S> => ({
 		}
 	]
 })
+=======
+export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => {
+	const listCall: ToolCall<S> = {
+		role: "author",
+		program: listItems,
+		authorize: authorized((who) => ({
+			input: () =>
+				encoded({
+					run: Effect.map(runs.list(who), (rows) =>
+						jsonObject([["rows", jsonArray(Arr.map(rows, itemJson))]])
+					)
+				})
+		})),
+		inputSchema: jsonObject([
+			["type", "object"],
+			["properties", jsonObject([])],
+			["additionalProperties", false]
+		]),
+		outputSchema: jsonObject([
+			["type", "object"],
+			[
+				"properties",
+				jsonObject([
+					[
+						"rows",
+						jsonObject([
+							["type", "array"],
+							["items", itemSchema]
+						])
+					]
+				])
+			],
+			["required", jsonArray(["rows"])]
+		]),
+		maxBodyBytes: 64
+	}
+	const insertCall: ToolCall<S> = {
+		role: "author",
+		program: insertItem,
+		authorize: authorized((who) => ({
+			input: (json) => {
+				const item = itemOf(json)
+				return item.tag === "InputRefused"
+					? item
+					: encoded({
+							run: Effect.map(runs.insert(item.value, who), (outcome) =>
+								jsonObject([["inserted", itemJson(outcome.inserted)]])
+							)
+						})
+			}
+		})),
+		inputSchema: itemSchema,
+		outputSchema: jsonObject([
+			["type", "object"],
+			["properties", jsonObject([["inserted", itemSchema]])],
+			["required", jsonArray(["inserted"])],
+			["maxProperties", jsonNumber("1")]
+		]),
+		maxBodyBytes: 512
+	}
+	const publishCall: ToolCall<S> = { ...insertCall, program: publishItem }
+	return {
+		login: web,
+		http: [
+			{
+				method: "GET",
+				path: "/web/author/items/{id}",
+				role: "author",
+				program: listItems,
+				segments: [
+					{ kind: "literal", text: "web" },
+					{ kind: "literal", text: "author" },
+					{ kind: "literal", text: "items" },
+					{ kind: "member", name: "id", json: "string" }
+				],
+				authorize: authorized((who) => ({
+					input: (json) => {
+						const id = isObject(json) ? json.members.get("id") : null
+						return typeof id === "string"
+							? encoded({
+									run: Effect.map(runs.list(who), (rows) =>
+										jsonObject([
+											[
+												"rows",
+												jsonArray(
+													Arr.map(
+														Arr.filter(rows, (row) => row.id === id),
+														itemJson
+													)
+												)
+											]
+										])
+									)
+								})
+							: refused(["id"], "a text")
+					}
+				})),
+				inputSchema: jsonObject([
+					["type", "object"],
+					["properties", jsonObject([["id", jsonObject([["type", "string"]])]])],
+					["required", jsonArray(["id"])],
+					["additionalProperties", false]
+				]),
+				outputSchema: jsonObject([["type", "object"]]),
+				maxBodyBytes: 64
+			},
+			{
+				...listCall,
+				method: "POST",
+				path: "/web/author/Item.list",
+				segments: [
+					{ kind: "literal", text: "web" },
+					{ kind: "literal", text: "author" },
+					{ kind: "literal", text: "Item.list" }
+				]
+			},
+			{
+				...insertCall,
+				method: "POST",
+				path: "/web/author/Item.insert",
+				segments: [
+					{ kind: "literal", text: "web" },
+					{ kind: "literal", text: "author" },
+					{ kind: "literal", text: "Item.insert" }
+				]
+			}
+		],
+		mcp: [
+			{
+				name: "qti",
+				description: "List and insert QTI items.",
+				appAccess: "readsAndWrites",
+				maxRequestBytes: 4096,
+				tools: [
+					{
+						name: "list_items",
+						title: "The items, in key order.",
+						call: listCall,
+						ui: { kind: "app", resource: "items", visibility: ["model", "app"] },
+						confirm: { kind: "none" }
+					},
+					{
+						name: "insert_item",
+						title: "Insert an item.",
+						call: insertCall,
+						ui: { kind: "none" },
+						confirm: { kind: "none" }
+					},
+					{
+						name: "insert_item_confirmed",
+						title: "Insert an item.",
+						call: publishCall,
+						ui: { kind: "none" },
+						confirm: {
+							kind: "elicit",
+							message: "Insert this item?",
+							fields: [
+								{
+									kind: "boolean",
+									name: "understood",
+									title: "I understand",
+									description: "The item is published."
+								}
+							]
+						}
+					}
+				],
+				sqlTools: [],
+				resources: [
+					{
+						kind: "app",
+						name: "items",
+						html: "<!doctype html><html><body><ul id=items></ul></body></html>",
+						csp: {
+							connectDomains: [],
+							resourceDomains: [
+								{ kind: "setting", name: "MEDIA_ORIGIN" },
+								{ kind: "origin", origin: "https://cdn.example.com" }
+							],
+							frameDomains: [],
+							baseUriDomains: []
+						},
+						permissions: {
+							camera: false,
+							microphone: false,
+							geolocation: false,
+							clipboardWrite: true
+						},
+						border: "visible"
+					},
+					{
+						kind: "text",
+						name: "guide",
+						text: "Write each item once."
+					}
+				]
+			}
+		]
+	}
+}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

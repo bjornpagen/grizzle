@@ -12,11 +12,19 @@
 ||| of databases that the observation tells apart (the refusal guards a real channel, seen by this evaluator).
 module AccessTest
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Data.List
+=======
+import Grizzle.UserName.Literal
+import Decidable.Equality
+import Data.List
+import Data.Vect
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import System
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
@@ -26,6 +34,46 @@ import Grizzle.Access.Terms
 
 %default total
 
+=======
+import Grizzle.Roster
+import Grizzle.Refusal
+import Grizzle.Scalar.Registry
+import Grizzle.Logical.Expr
+import Grizzle.Name
+import Grizzle.Logical.Rel
+import Grizzle.Access.Views
+import Grizzle.Logical.Build
+import Grizzle.Access.Terms
+import Grizzle.Analysis.Catalogue
+import Grizzle.Check.Catalogue
+import Grizzle.TypeSpelling
+
+%default total
+
+-- Access.ErrorChannel.relationConstraints classifies every declared constraint by an exhaustive case over
+-- ConstraintRole: every role is classified (classifiesEvery), and a classification that leaves a role out does not
+-- type-check.
+classifiesEvery : ConstraintRole s -> List ()
+classifiesEvery (KeyOf _ _) = [()]
+classifiesEvery (OverlapKeyOf _ _) = [()]
+classifiesEvery (PartialKeyOf _ _ _) = [()]
+classifiesEvery (ProbedKeyOf _ _) = [()]
+classifiesEvery (InclusionOf _ _) = [()]
+classifiesEvery (TupleOf _ _) = [()]
+classifiesEvery (DenseSequenceOf _ _) = [()]
+classifiesEvery (ProvedTupleOf _) = [()]
+classifiesEvery (ProbedTupleOf _ _) = [()]
+classifiesEvery (SequenceOf _) = [()]
+classifiesEvery (FoldOf _) = [()]
+
+-- bug B31 (control classifiesEvery): the error channel's hand-kept list of constraint kinds left out the overlap key (23P01), its channel unproved
+failing "forgetsOverlap is not covering"
+  forgetsOverlap : ConstraintRole s -> List ()
+  forgetsOverlap (KeyOf _ _) = [()]
+  forgetsOverlap (InclusionOf _ _) = [()]
+  forgetsOverlap (TupleOf _ _) = [()]
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ------------------------------------------------------------------------------------------------------------------------
 -- Fixtures
 ------------------------------------------------------------------------------------------------------------------------
@@ -33,6 +81,7 @@ import Grizzle.Access.Terms
 qual : String -> QualName
 qual n = MkQualName (MkSchemaName "T") n
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 hDoc : Heading
 hDoc = MkHeading (qual "Doc") [MkAttribute "id" TyInt8, MkAttribute "org" TyInt8, MkAttribute "v" TyInt8] Refl
 
@@ -56,12 +105,38 @@ col ctx r n = case lookupRow ctx r of
   RowMissing => ELit TyInt8 (LitInteger 99)
 
 applied : ScalarFn -> (t : ScalarTy) -> List (AnyExpr ctx) -> Expr ctx t
+=======
+hDoc : (Heading EmptyRoster)
+hDoc = MkHeading [MkAttribute (Authored (userNameLit "id")) TyInt8, MkAttribute (Authored (userNameLit "org")) TyInt8, MkAttribute (Authored (userNameLit "v")) TyInt8] Refl
+
+hOne : (Heading EmptyRoster)
+hOne = MkHeading [MkAttribute (Authored (userNameLit "x")) TyInt8] Refl
+
+hTwo : (Heading EmptyRoster)
+hTwo = MkHeading [MkAttribute (Authored (userNameLit "x")) TyInt8, MkAttribute (Authored (userNameLit "y")) TyInt8] Refl
+
+doc : RelRef {r = EmptyRoster} AccessTest.hDoc
+doc = MkRelRef (qual "Doc") hDoc (MkNonEmpty (MkNonEmpty 1 [0]) []) []
+
+-- A column of a context row by name, as int8 (every attribute here is int8).
+col : (ctx : List (Heading EmptyRoster)) -> Nat -> UserName -> Expr {r = EmptyRoster} ctx TyInt8
+col ctx r n = case lookupRow ctx r of
+  RowFound h ix => case lookupColNamed h (Authored n) of
+    ColFound t c => case decEq t TyInt8 of
+      Yes Refl => ECol ix c
+      No _ => ELit TyInt8 (LitInteger 99)
+    ColMissing => ELit TyInt8 (LitInteger 99)
+  RowMissing => ELit TyInt8 (LitInteger 99)
+
+applied : (ScalarFn EmptyRoster) -> (t : (ScalarTy EmptyRoster)) -> List (AnyExpr {r = EmptyRoster} ctx) -> Expr {r = EmptyRoster} ctx t
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 applied f t args = case applyFn f args of
   Found x => case asTyped t x of
     IsTyped e => e
     NotTyped _ => ELit t (LitInteger 99)
   Missing => ELit t (LitInteger 99)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 cmp : CmpOp -> Expr ctx TyInt8 -> Expr ctx TyInt8 -> Expr ctx TyBool
 cmp op a b = applied (FnCompare op TyInt8) TyBool [MkAnyExpr TyInt8 a, MkAnyExpr TyInt8 b]
 
@@ -89,6 +164,48 @@ docTwo : (cenv : List Heading) -> List (Expr (AccessTest.hDoc :: cenv) TyBool) -
 docTwo cenv sel a b = mkJoin hTwo oneDoc sel (ProjCons (col (hDoc :: cenv) 0 a) (ProjCons (col (hDoc :: cenv) 0 b) ProjNil)) BagHead
 
 bound : (cenv : List Heading) -> Expr (AccessTest.hDoc :: cenv) TyBool
+=======
+cmp : CmpOp -> Expr {r = EmptyRoster} ctx TyInt8 -> Expr {r = EmptyRoster} ctx TyInt8 -> Expr {r = EmptyRoster} ctx TyBool
+cmp op a b = applied (FnCompare op TyInt8) TyBool [MkAnyExpr TyInt8 a, MkAnyExpr TyInt8 b]
+
+divide : Expr {r = EmptyRoster} ctx TyInt8 -> Expr {r = EmptyRoster} ctx TyInt8 -> Expr {r = EmptyRoster} ctx TyInt8
+divide a b = applied (FnArith Div TyInt8) TyInt8 [MkAnyExpr TyInt8 a, MkAnyExpr TyInt8 b]
+
+-- The claim C.org, an int8 field of a token's payload (a fixture spec: the checker mints real ones from HeldClaims).
+claimOf : String -> String -> Lookup (ClaimSpec EmptyRoster)
+claimOf c f = case (userName c, userName f) of
+  (IsUserName cu, IsUserName fu) => Found (mintClaimSpec (MkQualName (MkSchemaName "S") c) cu fu (FromToken AtPayload) TyInt8 TyInt8 InEveryArm)
+  _ => Missing
+
+orgClaim : Lookup (ClaimSpec EmptyRoster)
+orgClaim = claimOf "C" "org"
+
+claim : Expr {r = EmptyRoster} ctx TyInt8
+claim = case orgClaim of
+  Found k => case asTyped TyInt8 (MkAnyExpr _ (EClaim k)) of
+    IsTyped e => e
+    NotTyped _ => ELit TyInt8 (LitInteger 99)
+  Missing => ELit TyInt8 (LitInteger 99)
+
+param : Expr {r = EmptyRoster} ctx TyInt8
+param = EParam "p" TyInt8
+
+lit : Integer -> Expr {r = EmptyRoster} ctx TyInt8
+lit i = ELit TyInt8 (LitInteger i)
+
+oneDoc : Atoms {r = EmptyRoster} [] cenv (AccessTest.hDoc :: cenv)
+oneDoc = AtomsSnoc AtomsNil (AtomRel doc)
+
+-- σ_sel Doc projected to one column.
+docOne : (cenv : List (Heading EmptyRoster)) -> List (Expr {r = EmptyRoster} (AccessTest.hDoc :: cenv) TyBool) -> UserName -> Rel {r = EmptyRoster} [] cenv AccessTest.hOne
+docOne cenv sel c = mkJoin hOne oneDoc sel (ProjCons (col (hDoc :: cenv) 0 c) ProjNil) BagHead
+
+-- σ_sel Doc projected to two columns.
+docTwo : (cenv : List (Heading EmptyRoster)) -> List (Expr {r = EmptyRoster} (AccessTest.hDoc :: cenv) TyBool) -> UserName -> UserName -> Rel {r = EmptyRoster} [] cenv AccessTest.hTwo
+docTwo cenv sel a b = mkJoin hTwo oneDoc sel (ProjCons (col (hDoc :: cenv) 0 a) (ProjCons (col (hDoc :: cenv) 0 b) ProjNil)) BagHead
+
+bound : (cenv : List (Heading EmptyRoster)) -> Expr {r = EmptyRoster} (AccessTest.hDoc :: cenv) TyBool
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 bound cenv = cmp CmpEq (col (hDoc :: cenv) 0 "org") claim
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -108,10 +225,17 @@ record Env where
   p : Integer
 
 -- An erased-typed argument.
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Arg : List Heading -> Type where
   MkArg : {0 t : ScalarTy} -> Expr ctx t -> Arg ctx
 
 argList : Args ctx ts -> List (Arg ctx)
+=======
+data Arg : List (Heading EmptyRoster) -> Type where
+  MkArg : {0 t : (ScalarTy EmptyRoster)} -> Expr {r = EmptyRoster} ctx t -> Arg ctx
+
+argList : Args {r = EmptyRoster} ctx ts -> List (Arg ctx)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 argList ArgNil = []
 argList (ArgCons x xs) = MkArg x :: argList xs
 
@@ -122,13 +246,21 @@ boolV : Bool -> Val
 boolV b = V (if b then 1 else 0)
 
 mutual
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   eval : Env -> List Row -> Expr ctx t -> Val
+=======
+  eval : Env -> List Row -> Expr {r = EmptyRoster} ctx t -> Val
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   eval _ rows (ECol r c) = case at (rowPos r) rows of
     Found row => case at (colPos c) row of
       Found x => V x
       Missing => Fails
     Missing => Fails
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   eval _ _ (EClaim _ _ _) = V 1
+=======
+  eval _ _ (EClaim _) = V 1
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   eval e _ (EParam _ _) = V e.p
   eval _ _ (ELit _ (LitInteger i)) = V i
   eval _ _ (ELit _ (LitBool b)) = boolV b
@@ -144,6 +276,7 @@ mutual
   eval e rows (EApply (FnArith Div _) args) = case evalArgs e rows args of
     [V a, V b] => if b == 0 then Fails else V (div a b)
     _ => Fails
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   eval e rows (EAnd x xs) = andAll (eval e rows x :: evalList e rows xs)
   eval _ _ _ = Fails
 
@@ -152,6 +285,16 @@ mutual
   evalArgs e rows (ArgCons x xs) = eval e rows x :: evalArgs e rows xs
 
   evalList : Env -> List Row -> List (Expr ctx t) -> List Val
+=======
+  eval e rows (EAnd x y ys) = andAll (eval e rows x :: eval e rows y :: evalList e rows ys)
+  eval _ _ _ = Fails
+
+  evalArgs : Env -> List Row -> Args {r = EmptyRoster} ctx ts -> List Val
+  evalArgs _ _ ArgNil = []
+  evalArgs e rows (ArgCons x xs) = eval e rows x :: evalArgs e rows xs
+
+  evalList : Env -> List Row -> List (Expr {r = EmptyRoster} ctx t) -> List Val
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   evalList _ _ [] = []
   evalList e rows (x :: xs) = eval e rows x :: evalList e rows xs
 
@@ -191,7 +334,11 @@ Eq Obs where
 failsOnly : Obs
 failsOnly = MkObs Missing True
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 projRow : Env -> List Row -> Proj ctx fs -> List Val
+=======
+projRow : Env -> List Row -> Proj {r = EmptyRoster} ctx fs -> List Val
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 projRow _ _ ProjNil = []
 projRow e rows (ProjCons x rest) = eval e rows x :: projRow e rows rest
 
@@ -201,6 +348,7 @@ allVals (V x :: rest) = mapLookup (x ::) (allVals rest)
 allVals (Fails :: _) = Missing
 
 -- The atoms' candidate rows: the product of Doc's rows, in the context order (the last atom is row 0).
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 candidates : Env -> Atoms [] cenv out -> List Row -> List (List Row)
 candidates _ AtomsNil outer = [outer]
 candidates e (AtomsSnoc rest (AtomRel _)) outer = [r :: c | c <- candidates e rest outer, r <- e.db]
@@ -213,6 +361,21 @@ conjunctList (x :: rest) = x :: conjunctList rest
 
 mutual
   evalRel : Env -> List Row -> Rel [] cenv h -> Obs
+=======
+candidates : Env -> Atoms {r = EmptyRoster} [] cenv out -> List Row -> List (List Row)
+candidates _ AtomsNil outer = [outer]
+candidates e (AtomsSnoc rest (AtomRel _)) outer = [r :: c | c <- candidates e rest outer, r <- e.db]
+candidates _ (AtomsSnoc _ _) _ = []
+candidates _ (AtomsBuiltin _ _ _) _ = []
+
+conjunctList : List (Expr {r = EmptyRoster} ctx TyBool) -> List (Expr {r = EmptyRoster} ctx TyBool)
+conjunctList [] = []
+conjunctList (EAnd a b bs :: rest) = a :: b :: bs ++ conjunctList rest
+conjunctList (x :: rest) = x :: conjunctList rest
+
+mutual
+  evalRel : Env -> List Row -> Rel {r = EmptyRoster} [] cenv h -> Obs
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   evalRel e outer (Join _ atoms sel proj sb _) =
     let fates = map (\c => (c, fate (map (eval e c) (conjunctList sel)))) (candidates e atoms outer)
         mustFail = any (\(_, f) => case f of { MustFail => True; _ => False }) fates
@@ -231,11 +394,19 @@ mutual
   evalRel e outer (FacetUnion a b rest _) = unionObs (evalRel e outer a :: evalRel e outer b :: armsObs e outer rest)
   evalRel _ _ _ = failsOnly
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   armsObs : Env -> List Row -> List (Rel [] cenv h) -> List Obs
   armsObs _ _ [] = []
   armsObs e outer (a :: as) = evalRel e outer a :: armsObs e outer as
 
   dependent : Env -> List Row -> Bool -> Rel [] cenv l -> Rel [] (l :: cenv) r -> Obs
+=======
+  armsObs : Env -> List Row -> List (Rel {r = EmptyRoster} [] cenv h) -> List Obs
+  armsObs _ _ [] = []
+  armsObs e outer (a :: as) = evalRel e outer a :: armsObs e outer as
+
+  dependent : Env -> List Row -> Bool -> Rel {r = EmptyRoster} [] cenv l -> Rel {r = EmptyRoster} [] (l :: cenv) r -> Obs
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   dependent e outer keepIfAny left right = case evalRel e outer left of
     MkObs (Found rows) f =>
       let inner = map (\row => (row, evalRel e (row :: outer) right)) rows
@@ -291,6 +462,7 @@ colIndex "id" = 0
 colIndex "org" = 1
 colIndex _ = 2
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- The view a grant gives of a database: the bag π_cols σ_rows Doc (claims C.org = 1).
 viewOf : ReadGrant -> List Row -> List Row
 viewOf NoRead _ = []
@@ -300,11 +472,29 @@ viewOf (ReadGranted cols rows) db =
     holds : ViewRows -> Row -> Bool
     holds EveryRow _ = True
     holds (ClaimBound bs) r = all (\b => at (colIndex b.attribute) r == Found 1) (neToList bs)
+=======
+-- The view a grant gives of a database: the bag σ_rows Doc, every column (claims C.org = 1).
+viewOf : (ReadGrant EmptyRoster) -> List Row -> List Row
+viewOf NoRead _ = []
+-- A grant through a derived relation's body: no case of this table grants one (every case reads the base Doc), so it
+-- shows nothing here.
+viewOf ReadThroughBody _ = []
+viewOf (ReadReleased _) _ = []
+-- An import's barrier view: no case of this table reads one (every case reads the base Doc).
+viewOf ReadThroughImport _ = []
+viewOf (ReadGranted rows) db =
+  sort (map (\r => map (\c => valueAt (colIndex c) r) ["id", "org", "v"]) (filter (holds rows) db))
+  where
+    holds : (ViewRows EmptyRoster) -> Row -> Bool
+    holds EveryRow _ = True
+    holds (ClaimBound bs) r = all (\b => at (colIndex (attrNameText b.attribute)) r == Found 1) (neToList bs)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Cases
 ------------------------------------------------------------------------------------------------------------------------
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 orgBinding : ClaimBinding
 orgBinding = MkClaimBinding "org" TyInt8 "C" "org"
 
@@ -316,6 +506,20 @@ tenantNoV = ReadGranted ["id", "org"] (ClaimBound (MkNonEmpty orgBinding []))
 
 everyNoV : ReadGrant
 everyNoV = ReadGranted ["id", "org"] EveryRow
+=======
+-- The org-bound rows (every row where the fixture's claim is no spec, which never holds: its names are names, and the
+-- cases expecting a refusal would then fail).
+orgBound : (ViewRows EmptyRoster)
+orgBound = case orgClaim of
+  Found k => ClaimBound (MkNonEmpty (MkClaimBinding (Authored "org") TyInt8 k [] ViaClaim) [])
+  Missing => EveryRow
+
+tenantAll : (ReadGrant EmptyRoster)
+tenantAll = ReadGranted orgBound
+
+everyRow : (ReadGrant EmptyRoster)
+everyRow = ReadGranted EveryRow
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| Admitted (and every view-equal pair observed alike); refused with a channel this evaluator shows; or refused for a
 ||| channel only PostgreSQL's physical layout shows (ties broken by heap order: research/RED-TEAM/probes/access-ties.sql),
@@ -325,6 +529,7 @@ data Expect = Admitted | RefusedWithChannel | RefusedByLayout
 record Case where
   constructor MkCase
   name : String
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   grant : ReadGrant
   term : SomeRel
   expect : Expect
@@ -334,6 +539,17 @@ top {h} r = MkSomeRel [] [] h r
 
 -- The right side of a dependent join under Doc's left row (the left row's id at row 1 of the right region).
 underLeft : List (Expr [AccessTest.hDoc, AccessTest.hOne] TyBool) -> Rel [] [AccessTest.hOne] AccessTest.hOne
+=======
+  grant : (ReadGrant EmptyRoster)
+  term : (SomeRel EmptyRoster)
+  expect : Expect
+
+top : {h : (Heading EmptyRoster)} -> Rel {r = EmptyRoster} [] [] h -> (SomeRel EmptyRoster)
+top {h} r = MkSomeRel [] [] h r
+
+-- The right side of a dependent join under Doc's left row (the left row's id at row 1 of the right region).
+underLeft : List (Expr {r = EmptyRoster} [AccessTest.hDoc, AccessTest.hOne] TyBool) -> Rel {r = EmptyRoster} [] [AccessTest.hOne] AccessTest.hOne
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 underLeft sel = docOne [hOne] sel "id"
 
 cases : List Case
@@ -344,6 +560,7 @@ cases =
   , MkCase "read without the binding" tenantAll (top (docTwo [] [cmp CmpEq (col [hDoc] 0 "id") param] "id" "v")) RefusedWithChannel
   , MkCase "a raising condition beside the binding" tenantAll
       (top (docOne [] [bound [], cmp CmpGt (divide (lit 1) (col [hDoc] 0 "id")) (lit 0)] "id")) RefusedWithChannel
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   , MkCase "a hidden column projected" tenantNoV (top (docOne [] [bound []] "v")) RefusedWithChannel
   , MkCase "a hidden column filtered" tenantNoV (top (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "v") param] "id")) RefusedWithChannel
   , MkCase "a hidden column of an every-row grant" everyNoV (top (docOne [] [] "v")) RefusedWithChannel
@@ -352,6 +569,13 @@ cases =
       (top (mkGroupBy hOne (docOne [] [bound []] "id") (GroupAgg AggCount (MkAnyExpr TyInt8 (lit 1)) GroupNil))) Admitted
   , MkCase "count of all rows" tenantAll
       (top (mkGroupBy hOne (docOne [] [] "id") (GroupAgg AggCount (MkAnyExpr TyInt8 (lit 1)) GroupNil))) RefusedWithChannel
+=======
+  , MkCase "every row, every column" everyRow (top (docTwo [] [cmp CmpEq (col [hDoc] 0 "id") param] "id" "org")) Admitted
+  , MkCase "count of the bound rows" tenantAll
+      (top (mkGroupBy hOne (docOne [] [bound []] "id") (GroupAgg AggCount (lit 1) CountRows GroupNil))) Admitted
+  , MkCase "count of all rows" tenantAll
+      (top (mkGroupBy hOne (docOne [] [] "id") (GroupAgg AggCount (lit 1) CountRows GroupNil))) RefusedWithChannel
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   , MkCase "semijoin, both sides bound" tenantAll
       (top (mkDJoin DSemi (docOne [] [bound []] "id")
               (underLeft [bound [hOne], cmp CmpNe (col [hDoc, hOne] 0 "id") (col [hDoc, hOne] 1 "x")]) SemiOut)) Admitted
@@ -364,6 +588,7 @@ cases =
   , MkCase "union of bound arms" tenantAll
       (top (mkFacetUnion (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "v") (lit 0)] "id") (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "id") param] "id") [])) Admitted
   , MkCase "ordered by every column, one row kept" tenantAll
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       (top (mkOrderLimit ExactOrder (docTwo [] [bound []] "id" "v")
               (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "x")) Asc) [MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "y")) Asc])
               (LimitTo (lit 1)))) Admitted
@@ -375,6 +600,17 @@ cases =
       (top (mkOrderLimit NearestFirst (docTwo [] [bound []] "id" "v")
               (MkOrderBy (MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "x")) Asc) [MkOrderKey (MkAnyExpr TyInt8 (col [hTwo] 0 "y")) Asc])
               (LimitTo (lit 1)))) RefusedByLayout
+=======
+      (top (mkOrderLimit (docTwo [] [bound []] "id" "v")
+              (ExactOrder (MkOrderBy (MkOrderKey (col [hTwo] 0 "x") Asc) [MkOrderKey (col [hTwo] 0 "y") Asc])
+              (LimitTo (lit 1))))) Admitted
+  , MkCase "ordered by one column of two, one row kept" tenantAll
+      (top (mkOrderLimit (docTwo [] [bound []] "id" "v")
+              (ExactOrder (MkOrderBy (MkOrderKey (col [hTwo] 0 "y") Asc) []) (LimitTo (lit 1))))) RefusedByLayout
+  , MkCase "nearest first" tenantAll
+      (top (mkOrderLimit (docTwo [] [bound []] "id" "v")
+              (NearestFirst (MkOrderBy (MkOrderKey (col [hTwo] 0 "x") Asc) [MkOrderKey (col [hTwo] 0 "y") Asc]) (lit 1)))) RefusedByLayout
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   , MkCase "union with an unbound arm" tenantAll
       (top (mkFacetUnion (docOne [] [bound []] "id") (docOne [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1)] "id") [])) RefusedWithChannel
   ]
@@ -387,11 +623,19 @@ site : Site
 site = MkSite (MkDeclPath DeclPrincipal (qual "P")) (MkDeclPath DeclQuery (qual "q")) []
 
 admitted : Case -> Bool
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 admitted c = case readingWith site (\q => if q == qual "Doc" then c.grant else NoRead) [c.term] of
   Done _ => True
   _ => False
 
 observe : SomeRel -> List Row -> Integer -> Obs
+=======
+admitted c = case readingWith site (refinementEqOf EmptyRoster) (\q => if q == qual "Doc" then c.grant else NoRead) [c.term] of
+  Done _ => True
+  _ => False
+
+observe : (SomeRel EmptyRoster) -> List Row -> Integer -> Obs
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 observe (MkSomeRel [] [] _ r) db p = evalRel (MkEnv db p) [] r
 observe _ _ _ = failsOnly
 
@@ -416,10 +660,25 @@ verdict c = case (c.expect, admitted c, leak c) of
   (RefusedByLayout, False, _) => []
   (RefusedByLayout, True, _) => ["admitted, expected refused (ties broken by layout): " ++ c.name]
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 covering
 main : IO ()
 main = do
   let failures = concatMap verdict cases
+=======
+-- Lock keys of claims: two claims that share a field name (Org.id, Team.id) are two keys; one claim is one key.
+claimKeyFailures : List String
+claimKeyFailures = case (claimOf "Org" "id", claimOf "Team" "id", claimOf "Org" "id") of
+  (Found org, Found team, Found org2) =>
+    (if the (KeyTerm SpellText) (claimKey org) == claimKey team then ["Org.id and Team.id lock one key"] else [])
+    ++ (if the (KeyTerm SpellText) (claimKey org) == claimKey org2 then [] else ["one claim locks two keys"])
+  _ => ["the fixture's claims are no specs"]
+
+covering
+main : IO ()
+main = do
+  let failures = concatMap verdict cases ++ claimKeyFailures
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   traverse_ putStrLn failures
   putStrLn ("access: " ++ show (length cases) ++ " cases over " ++ show (length databases) ++ " databases, "
             ++ show (length failures) ++ " failures")

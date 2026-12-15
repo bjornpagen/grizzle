@@ -32,6 +32,11 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Analysis.Cover
 import Grizzle.Check.Schema
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+import Grizzle.Schema.Env
+import Grizzle.Logical.Tuple
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Build
@@ -72,13 +77,22 @@ record DeclaredConstraint where
   constraintPath : DeclPath
   body : ConstraintBody
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ice : String -> Outcome a
 ice what = Internal (MkIce ("Analysis.Entails: " ++ what))
+=======
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InAnalysisEntails f)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 allColumns : Dependencies -> QualName -> Outcome (List Bits32)
 allColumns deps q = case lookupMap q deps.relations of
   Found rd => Done (upFrom 0 rd.columnNames)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   Missing => ice (q.name ++ " is no relation of the dependencies")
+=======
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   where
     upFrom : Bits32 -> List String -> List Bits32
     upFrom _ [] = []
@@ -86,15 +100,23 @@ allColumns deps q = case lookupMap q deps.relations of
 
 positionsOf : Dependencies -> QualName -> List String -> Outcome (List Bits32)
 positionsOf deps q names = case lookupMap q deps.relations of
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   Missing => ice (q.name ++ " is no relation of the dependencies")
   Found rd => gatherAll (\n => case position 0 rd.columnNames n of
                                  Found p => Done p
                                  Missing => ice (q.name ++ "." ++ n ++ " is no column")) names
+=======
+  Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+  Found rd => gatherAll (\n => case position 0 rd.columnNames n of
+                                 Found p => Done p
+                                 Missing => ice (Missed (LookupMember MColumn (SubjectRelation q)))) names
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   where
     position : Bits32 -> List String -> String -> Lookup Bits32
     position _ [] _ = Missing
     position i (m :: ms) n = if m == n then Found i else position (i + 1) ms n
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The constraints a checked schema declares, each relation's in its listing order: its keys (the primary key first),
 ||| its outgoing inclusion dependencies (as the dependencies resolved them, by path), and its dense sequences and tuple
 ||| constraints over all its columns (the widest reach, so never under-reached).
@@ -115,6 +137,40 @@ declaredConstraints c deps = mapOutcome concat (gatherAll ofRelation (mapKeys de
         one (InclusionIn _ _ _ _) = Done []
         one (DenseSequenceOf path _) = mapOutcome (\cs => [MkDeclaredConstraint path (DenialConstraint [MkDenialRead q NonMonotoneRead cs])]) (allColumns deps q)
         one (TupleOf path) = mapOutcome (\cs => [MkDeclaredConstraint path (TupleConstraint q cs)]) (allColumns deps q)
+=======
+||| The constraints a checked schema declares, read from its catalogue, each relation's in its listing order: its keys
+||| (the primary key first, at the relation's path, then each declared key at its constraint's), its outgoing native
+||| inclusion dependencies (as the dependencies resolved them, by path), and its tuple constraints over all its columns
+||| (the widest reach, so never under-reached).
+export
+declaredConstraints : CheckedSchema -> Dependencies -> List DeclaredConstraint
+declaredConstraints c deps = concatMap ofRelation (declarations (envOf c) KRelation)
+  where
+    pos : Column c r -> Bits32
+    pos col = cast (columnPos col)
+
+    declaredKeys : (r : Decl (envOf c) KRelation) -> List (DeclPath, NonEmpty Bits32)
+    declaredKeys r = concatMap one (declarations (envOf c) KConstraint)
+      where
+        one : Decl (envOf c) KConstraint -> List (DeclPath, NonEmpty Bits32)
+        one d = case constraintRole c d of
+          KeyOf r' k => case decEqDecl r' r of
+            Yes Refl => [(declPath (envOf c) d, neMap pos (keyColumns k))]
+            No _ => []
+          ProbedKeyOf r' k => case decEqDecl r' r of
+            Yes Refl => [(declPath (envOf c) d, neMap pos (keyColumns k))]
+            No _ => []
+          _ => []
+
+    ofRelation : Decl (envOf c) KRelation -> List DeclaredConstraint
+    ofRelation r =
+      let q = declName (envOf c) r
+          cs = map pos (neToList (columns c r))
+          primary = MkDeclaredConstraint (declPath (envOf c) r) (KeyConstraint q (neMap pos (primaryKey c r)))
+          keyCs = map (\(path, cols) => MkDeclaredConstraint path (KeyConstraint q cols)) (declaredKeys r)
+          incCs = map (\d => MkDeclaredConstraint d.incPath (InclusionConstraint d)) (filter (\d => d.incDep.from == q) deps.inclusions) in
+      primary :: keyCs ++ incCs ++ map (\(d, _) => MkDeclaredConstraint (declPath (envOf c) d) (TupleConstraint q cs)) (tupleConstraints c r)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Effects
@@ -148,11 +204,19 @@ Derivations = List (QualName, List QualName)
 
 export
 derivationsOf : LogicalSet -> Derivations
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 derivationsOf s = map (\r => (relName r, readsOf (relDefinition r))) (derivedRelations s)
   where
     readsOf : Definition h -> List QualName
     readsOf (Intensional q) = relationsRead q
     readsOf (Extensional _) = []
+=======
+derivationsOf s = map (\r => (relationName r, readsOf (relDefinition r))) (derivedRelations s)
+  where
+    readsOf : Definition h -> List QualName
+    readsOf (Intensional q) = relationsRead q
+    readsOf (Extensional _ _) = []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 effectRel : Effect -> QualName
 effectRel (Inserts q) = q
@@ -163,6 +227,7 @@ relSet : List QualName -> TotalMap QualName ()
 relSet qs = mapFromList (map (\q => (q, ())) qs)
 
 ||| The relations a cascade deletes once `start` loses rows: every child of a deleted relation whose inclusion cascades,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| transitively. Each relation enters once, so the inclusions' count of rounds suffices.
 cascades : List Inclusion -> List QualName -> List QualName
 cascades incs start = mapKeys (go (S (length incs)) start (relSet start))
@@ -179,6 +244,22 @@ cascades incs start = mapKeys (go (S (length incs)) start (relSet start))
         isCascade : InclusionAction -> Bool
         isCascade CascadeChildren = True
         isCascade RestrictChildren = False
+=======
+||| transitively. A round fires every pending cascading inclusion whose parent is deleted, deleting its child, and drops
+||| it from the pending ones; a round that fires none is the fixpoint. Every round before it fires at least one, so the
+||| cascading inclusions' count of rounds reaches it whatever `start` holds.
+cascades : List Inclusion -> List QualName -> List QualName
+cascades incs start = mapKeys (rounds (length cascading) cascading (relSet start))
+  where
+    cascading : List Inclusion
+    cascading = filter (\d => case d.incAction of { CascadeChildren => True; RestrictChildren => False }) incs
+
+    rounds : Nat -> List Inclusion -> TotalMap QualName () -> TotalMap QualName ()
+    rounds Z _ deleted = deleted
+    rounds (S k) pending deleted = case partition (\d => memberMap d.incDep.to deleted) pending of
+      ([], _) => deleted
+      (fired, rest) => rounds k rest (foldl (\m, d => insertMap d.incDep.from () m) deleted fired)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| The derived relations a change to `changed` reaches, transitively.
 derivedReached : Derivations -> List QualName -> List QualName
@@ -212,8 +293,13 @@ effectsOf deps ds w sites =
     siteEffects : WriteSite -> Outcome (List Effect)
     siteEffects (InsertSite q) = Done [Inserts q]
     siteEffects (InsertOrSelectSite q _) = Done [Inserts q]
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     siteEffects (PutSite q _ set) = mapOutcome (\cs => [Inserts q, Updates q cs]) (positionsOf deps q set)
     siteEffects (UpdateSite q set _) = mapOutcome (\cs => [Updates q cs]) (positionsOf deps q set)
+=======
+    siteEffects (PutSite q _ set) = mapOutcome (\cs => [Inserts q, Updates q cs]) (positionsOf deps q (map attrNameText set))
+    siteEffects (UpdateSite q set _) = mapOutcome (\cs => [Updates q cs]) (positionsOf deps q (map attrNameText set))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     siteEffects (DeleteSite q _) = Done [Deletes q]
 
     derivedEffects : QualName -> Outcome (List Effect)
@@ -319,6 +405,7 @@ eliminate deps cs = go (premisesFor StatementEnd incs) (premisesFor TransactionE
         if not (restricts d.incAction) then go st tx rest acc else
           let st' = dropPremise d.incPath st
               tx' = dropPremise d.incPath tx
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
            in case d.incEnforcement of
                 Immediate => case implies st' d.incDep of
                   Proved prf => go st' tx' rest (ByImplication c.constraintPath StatementEnd (implicationPath prf) :: acc)
@@ -328,6 +415,17 @@ eliminate deps cs = go (premisesFor StatementEnd incs) (premisesFor TransactionE
                   Proved prf => go st' tx' rest (ByImplication c.constraintPath TransactionEnd (implicationPath prf) :: acc)
                   NotProved => go st tx rest acc
                   Malformed why => ice why
+=======
+           in case d.incBoundary of
+                StatementEnd => case implies st' d.incDep of
+                  Proved prf => go st' tx' rest (ByImplication c.constraintPath StatementEnd (implicationPath prf) :: acc)
+                  NotProved => go st tx rest acc
+                  Malformed i => Internal i
+                TransactionEnd => case implies tx' d.incDep of
+                  Proved prf => go st' tx' rest (ByImplication c.constraintPath TransactionEnd (implicationPath prf) :: acc)
+                  NotProved => go st tx rest acc
+                  Malformed i => Internal i
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
       _ => go st tx rest acc
 
 ||| The eliminations, checked: built only by `checkEliminations`.
@@ -354,7 +452,11 @@ checkEliminations cs es =
       goneSet = mapFromList (map (\p => (p, ())) gone)
       allIncs = concatMap (\c => case c.body of { InclusionConstraint d => [d]; _ => [] }) cs
       enforced = filter (\d => not (memberMap d.incPath goneSet)) allIncs
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
    in if mapSize goneSet /= length gone then ice "a constraint eliminated twice"
+=======
+   in if mapSize goneSet /= length gone then ice (TwoWhereOne TwiceElimination WholeInstallation)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
         else mapOutcome (\_ => MkCheckedEliminations gone)
                (back allIncs goneSet (MkLive (liveAt StatementEnd enforced) (liveAt TransactionEnd enforced)) (reverse es))
   where
@@ -381,6 +483,7 @@ checkEliminations cs es =
         (Found (KeyConstraint rel k), Found (KeyConstraint rel' k2)) =>
           if rel == rel' && neToList k2 == neToList k' && strictSubset (neToList k') (neToList k)
              && not (isPrimaryKey path) && not (referenced allIncs rel (neToList k)) && not (memberMap smaller goneSet)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
             then Done live else ice "a key elimination the check refuses"
         _ => ice "a key elimination of no declared key"
     one _ _ live (ByImplication path b hops) =
@@ -390,6 +493,17 @@ checkEliminations cs es =
              && replays live b d.incDep hops
             then Done (admit d live) else ice "an inclusion elimination the check refuses"
         _ => ice "an inclusion elimination of no declared inclusion dependency"
+=======
+            then Done live else ice (Rejected (EliminationRefused MKey) (SubjectDecl path))
+        _ => ice (Rejected (EliminationUndeclared MKey) (SubjectDecl path))
+    one _ _ live (ByImplication path b hops) =
+      case declared path of
+        Found (InclusionConstraint d) =>
+          if restricts d.incAction && not (memberMap d.incPath live.atCommit) && sameBoundary b d.incBoundary
+             && replays live b d.incDep hops
+            then Done (admit d live) else ice (Rejected (EliminationRefused MInclusion) (SubjectDecl path))
+        _ => ice (Rejected (EliminationUndeclared MInclusion) (SubjectDecl path))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
     back : List Inclusion -> TotalMap DeclPath () -> Live -> List Elimination -> Outcome ()
     back _ _ _ [] = Done ()
@@ -437,9 +551,14 @@ export
 entailConstraints : CheckedSchema -> LogicalSet -> Outcome ConstraintPlans
 entailConstraints c logical =
   andThen (dependenciesOf c) (\deps =>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   andThen (declaredConstraints c deps) (\cs =>
   andThen (gatherAll (\w => effectsOf deps (derivationsOf logical) (path w) (writeSites w)) (writePrograms logical)) (\ws =>
     constraintPlans deps cs ws)))
+=======
+  andThen (gatherAll (\w => effectsOf deps (derivationsOf logical) (path w) (writeSites w)) (writePrograms logical)) (\ws =>
+    constraintPlans deps (declaredConstraints c deps) ws))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| The decision for one write and one constraint. A pair the plans do not hold is no write program's or no declared
 ||| constraint's, and nothing was proved for it: `Checked`.

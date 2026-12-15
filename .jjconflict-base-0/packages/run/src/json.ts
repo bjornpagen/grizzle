@@ -16,8 +16,21 @@ import {
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { type Checked, checkedWithin, keyPart, refuse, refusing } from "#run/kit.ts"
 import type { BidirectionalFrom, Edge, Encoded, PageOf, PageRequest } from "#run/program.ts"
+=======
+import * as calendar from "#run/calendar.ts"
+import {
+	type ByteContent,
+	checkedWithin,
+	isRefusal,
+	keyPart,
+	refuse,
+	refusing
+} from "#run/kit.ts"
+import type { BidirectionalFrom, Edge, Encoded, NonEmpty, PageOf, PageRequest } from "#run/program.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import * as wire from "#run/wire.ts"
 
 type Path = ReadonlyArray<string>
@@ -33,6 +46,10 @@ export interface JsonCheck {
 	readonly int2: (json: Json, path: Path) => number
 	readonly int4: (json: Json, path: Path) => number
 	readonly int8: (json: Json, path: Path) => bigint
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	readonly natural: (json: Json, path: Path) => bigint
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	readonly float4: (json: Json, path: Path) => number
 	readonly float8: (json: Json, path: Path) => number
 	readonly numeric: (json: Json, precision: number, scale: number, path: Path) => string
@@ -45,8 +62,19 @@ export interface JsonCheck {
 	readonly inet: (json: Json, path: Path) => string
 	readonly cidr: (json: Json, path: Path) => string
 	readonly money: (json: Json, path: Path) => string
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly bytea: (json: Json, maxBytes: number, path: Path) => Uint8Array
 	readonly sha256: (json: Json, path: Path) => Uint8Array
+=======
+	readonly bytea: (json: Json, maxBytes: number, content: ByteContent, path: Path) => Uint8Array
+	readonly sha256: (json: Json, path: Path) => Uint8Array
+	/** An enumeration's handle, refused unless one of `codes`' keys. */
+	readonly handle: <H extends string>(
+		json: Json,
+		codes: Readonly<Record<H, number>>,
+		path: Path
+	) => H
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	readonly record: <A>(json: Json, path: Path, read: (e: JsonObject, c: JsonCheck) => A) => A
 	readonly array: <A>(
 		json: Json,
@@ -60,6 +88,14 @@ export interface JsonCheck {
 	) => A
 	/** A keyset or positioned page's request: `{ input, size, from: First | After cursor }`. */
 	readonly page: <I>(json: Json, read: (e: Json, c: JsonCheck) => I) => PageRequest<I, "Keyset">
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	/**
+	 * A claims sum's value: each arm read in order (its name and its reader), the first whose every member reads is the
+	 * value, decided once; the input bytes a refused arm read are not charged. No arm reading is refused, naming them.
+	 */
+	readonly firstArm: <const Arms extends NonEmpty<readonly [string, (c: JsonCheck) => object]>>(arms: Arms) => ArmOf<Arms>
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	/** A bidirectional page's request: its start also `Last` or `Before cursor`. */
 	readonly pageBidirectional: <I>(
 		json: Json,
@@ -67,6 +103,14 @@ export interface JsonCheck {
 	) => PageRequest<I, "Bidirectional">
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/** A claims sum's value: one of its arms' members, tagged by the arm's name (a union over the arms). */
+export type ArmOf<Arms extends ReadonlyArray<readonly [string, (c: JsonCheck) => object]>> = {
+	readonly [K in keyof Arms]: Arms[K] extends readonly [infer T, (c: JsonCheck) => infer V] ? { readonly tag: T } & V : never
+}[number]
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 const stringOf = (json: Json, path: Path): string =>
 	typeof json === "string" ? json : refuse(path, "a string")
 
@@ -101,7 +145,18 @@ const base64Of = (json: Json, path: Path): Uint8Array => {
 	return bytes.toBase64() === text ? bytes : refuse(path, "base64 in its one spelling")
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const readerOf = (v: Checked): JsonCheck => {
+=======
+/** Whether a text is one of an enumeration's handles (a key of its codes). */
+const isHandleOf = <H extends string>(
+	codes: Readonly<Record<H, number>>,
+	text: string
+): text is H => Arr.some(Rec.keys(codes), (key) => key === text)
+
+const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck => {
+	const v = checkedWithin(budget)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	const c: JsonCheck = {
 		at: (payload, path) =>
 			Arr.reduce(path, payload, (json: Json, key, i) => memberOf(json, key, Arr.take(path, i))),
@@ -111,6 +166,10 @@ const readerOf = (v: Checked): JsonCheck => {
 		int2: (json, path) => v.int2(integerOf(json, path), path),
 		int4: (json, path) => v.int4(integerOf(json, path), path),
 		int8: (json, path) => v.int8(exactInteger(json, path), path),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+		natural: (json, path) => v.natural(exactInteger(json, path), path),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		float4: (json, path) => v.float4(Number(numberText(json, path)), path),
 		float8: (json, path) => v.float8(Number(numberText(json, path)), path),
 		numeric: (json, precision, scale, path) =>
@@ -119,6 +178,7 @@ const readerOf = (v: Checked): JsonCheck => {
 		numericIntegral: (json, path) => v.numericIntegral(exactInteger(json, path), path),
 		bool: (json, path) =>
 			v.bool(typeof json === "boolean" ? json : refuse(path, "a boolean"), path),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		date: (json, path) => {
 			try {
 				return v.date(wire.date(stringOf(json, path)), path)
@@ -133,12 +193,38 @@ const readerOf = (v: Checked): JsonCheck => {
 				return refuse(path, "a timestamp, YYYY-MM-DD HH:MM:SS[.ffffff]")
 			}
 		},
+=======
+		date: (json, path) =>
+			v.date(
+				Option.getOrElse(calendar.dateFromText(stringOf(json, path)), () =>
+					refuse(path, "a date, YYYY-MM-DD")
+				),
+				path
+			),
+		timestamp: (json, path) =>
+			v.timestamp(
+				Option.getOrElse(calendar.timestampFromText(stringOf(json, path)), () =>
+					refuse(path, "a timestamp, YYYY-MM-DD HH:MM:SS[.ffffff]")
+				),
+				path
+			),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		uuid: (json, path) => v.uuid(stringOf(json, path), path),
 		inet: (json, path) => v.inet(stringOf(json, path), path),
 		cidr: (json, path) => v.cidr(stringOf(json, path), path),
 		money: (json, path) => v.money(stringOf(json, path), path),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		bytea: (json, maxBytes, path) => v.bytea(base64Of(json, path), maxBytes, path),
 		sha256: (json, path) => v.sha256(base64Of(json, path), path),
+=======
+		bytea: (json, maxBytes, content, path) =>
+			v.bytea(base64Of(json, path), maxBytes, content, path),
+		sha256: (json, path) => v.sha256(base64Of(json, path), path),
+		handle: <H extends string>(json: Json, codes: Readonly<Record<H, number>>, path: Path): H => {
+			const text = stringOf(json, path)
+			return isHandleOf(codes, text) ? text : refuse(path, "one of its enumeration's handles")
+		},
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		record: (json, path, read) => read(objectOf(json, path), c),
 		array: (json, path, read) =>
 			isArray(json) ? Arr.map(json.items, (e) => read(e, c)) : refuse(path, "an array"),
@@ -150,6 +236,28 @@ const readerOf = (v: Checked): JsonCheck => {
 				onSome: (arm) => arm(object, c)
 			})
 		},
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+		firstArm: <const Arms extends NonEmpty<readonly [string, (c: JsonCheck) => object]>>(arms: Arms): ArmOf<Arms> => {
+			const tried = (rest: ReadonlyArray<readonly [string, (c: JsonCheck) => object]>): ArmOf<Arms> => {
+				const [arm, ...later] = rest
+				if (arm === undefined) {
+					return refuse([], `the claims of one of its arms (${Arr.join(Arr.map(arms, ([name]) => name), ", ")})`)
+				}
+				const spent = budget.spent
+				try {
+					const members = arm[1](c)
+					const tagged: unknown = { tag: arm[0], ...members }
+					return tagged as ArmOf<Arms>
+				} catch (thrown) {
+					if (!isRefusal(thrown)) throw thrown
+					budget.spent = spent
+					return tried(later)
+				}
+			}
+			return tried(arms)
+		},
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		page: (json, read) => {
 			const start = startOf(json)
 			return {
@@ -198,7 +306,11 @@ const startOf = (json: Json): { readonly tag: string; readonly cursor: () => str
 
 /** Reads `build`'s value from JSON under a budget of `maxBytes` input bytes; the first refusal answers InputRefused. */
 export const decode = <A>(maxBytes: number, build: (c: JsonCheck) => A): Encoded<A> =>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	refusing(maxBytes, (budget) => readerOf(checkedWithin(budget)), build)
+=======
+	refusing(maxBytes, readerOf, build)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** The JSON of each scalar of an output. */
 export const of = Object.freeze({
@@ -206,6 +318,10 @@ export const of = Object.freeze({
 	int2: (value: number): Json => jsonNumber(String(value)),
 	int4: (value: number): Json => jsonNumber(String(value)),
 	int8: (value: bigint): Json => jsonNumber(value.toString()),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	natural: (value: bigint): Json => jsonNumber(value.toString()),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	float4: (value: number): Json => jsonNumber(String(value)),
 	float8: (value: number): Json => jsonNumber(String(value)),
 	numeric: (value: string): Json => jsonNumber(value),
@@ -222,7 +338,12 @@ export const of = Object.freeze({
 })
 
 /** An object of its entries, in order. */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const object = (entries: ReadonlyArray<readonly [string, Json]>): Json => jsonObject(entries)
+=======
+export const object = (entries: ReadonlyArray<readonly [string, Json]>): JsonObject =>
+	jsonObject(entries)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** A JSON array of its items. */
 export const list = (items: ReadonlyArray<Json>): Json => jsonArray(items)
@@ -255,6 +376,36 @@ export const canonical = (entries: ReadonlyArray<readonly [string, Json]>): stri
 		)
 	)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/**
+ * A claims sum's canonical JSON (the prologue's): the entries its decoded arm's writer answers, dispatched by the
+ * claims' `tag` (the arm the decoder chose), sorted as `canonical` sorts them. An arm holds exactly its own members, so
+ * a member of another arm is never written.
+ */
+export const canonicalArm = <V extends { readonly tag: string }>(
+	value: V,
+	arms: {
+		readonly [T in V["tag"]]: (arm: Extract<V, { readonly tag: T }>) => ReadonlyArray<readonly [string, Json]>
+	}
+): string => {
+	const arm: unknown = Reflect.get(arms, value.tag)
+	if (typeof arm !== "function") {
+		throw wire.unreadable(`no claims arm ${value.tag}`)
+	}
+	const written: unknown = Reflect.apply(arm, undefined, [value])
+	if (!isEntries(written)) {
+		throw wire.unreadable(`the claims arm ${value.tag} answered no entries`)
+	}
+	return canonical(written)
+}
+
+/** Whether an arm answered entries: pairs of a key and a JSON value. */
+const isEntries = (value: unknown): value is ReadonlyArray<readonly [string, Json]> =>
+	Arr.isArray(value) &&
+	Arr.every(value, (entry: unknown) => Arr.isArray(entry) && entry.length === 2 && typeof entry[0] === "string" && isJson(entry[1]))
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 /** A sum value's JSON, dispatched by its `tag` to its arm (generated code holds no conditional). */
 export const sumOf = <V extends { readonly tag: string }>(
 	value: V,

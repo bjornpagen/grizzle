@@ -2,19 +2,33 @@
 |||
 ||| Every region of up to three binary atoms over the variables x, y, z (each slot's variable a restricted growth
 ||| string, so no two queries differ by a renaming), each atom a keyed table (by both columns, by its first or by its
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| second) or a rows parameter (a bag), and every database over the domain {0, 1} that satisfies the keys (bags of at
 ||| most two rows): the region's bag count never exceeds `evalBound` of its size whenever that size is `Proved`. Then
+=======
+||| second) or a rows parameter (a set, by construction), and every database over the domain {0, 1} that satisfies the
+||| keys and holds each parameter as a set: the region's bag count never exceeds `evalBound` of its size whenever that size is `Proved`. Then
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| VALUES lists (three literal rows, one repeated), self-joins, constants, the AGM worst case of the triangle (tight),
 ||| and the arms: a VALUES list proved by its count, a call proved only when its row bound is checked, a let of unknown
 ||| size estimated.
 module BoundsTest
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+import Grizzle.UserName.Literal
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import Data.List
 import Data.Nat
 import System
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+import Grizzle.Roster
+import Data.Vect
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
@@ -24,6 +38,11 @@ import Grizzle.Logical.Build
 import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+import Grizzle.Logical.Computed
+import Grizzle.Logical.Position
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 %default total
 
@@ -44,7 +63,11 @@ Show Kind where
   show KeyBoth = "key(a,b)"
   show Key0 = "key(a)"
   show Key1 = "key(b)"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   show Param = "bag"
+=======
+  show Param = "set"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   show Lit = "values"
 
 ||| An atom: its kind and the relation it reads (two table atoms of one relation are a self-join; a parameter atom's
@@ -69,17 +92,29 @@ schema : SchemaName
 schema = MkSchemaName "t"
 
 ||| Every atom's heading: two int8 attributes a and b (a heading's attributes ascend by name).
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 H : Heading
 H = MkHeading (MkQualName schema "r") [MkAttribute "a" TyInt8, MkAttribute "b" TyInt8] Refl
+=======
+H : Heading EmptyRoster
+H = MkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, MkAttribute (Authored (userNameLit "b")) TyInt8] Refl
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 litRow : Integer -> Integer -> LitRow (attributes H)
 litRow x y = LitCons (LitInteger x) (LitCons (LitInteger y) LitNil)
 
 atomOfQ : QAtom -> Atom [] [] H
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 atomOfQ (MkQAtom KeyBoth r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 0 [1]) []))
 atomOfQ (MkQAtom Key0 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 0 []) []))
 atomOfQ (MkQAtom Key1 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 1 []) []))
 atomOfQ (MkQAtom Param r) = AtomRows r H
+=======
+atomOfQ (MkQAtom KeyBoth r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 0 [1]) []) [])
+atomOfQ (MkQAtom Key0 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 0 []) []) [])
+atomOfQ (MkQAtom Key1 r) = AtomRel (MkRelRef (MkQualName schema r) H (MkNonEmpty (MkNonEmpty 1 []) []) [])
+atomOfQ (MkQAtom Param r) = AtomRows (RowsOfParam r) H
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 atomOfQ (MkQAtom Lit _) = AtomValues H [litRow 0 0, litRow 0 0, litRow 1 0]
 
 numbered : List a -> List (Nat, a)
@@ -170,14 +205,22 @@ subsets (x :: xs) = let r = subsets xs in r ++ map (x ::) r
 unique : (Tuple -> Nat) -> List Tuple -> Bool
 unique f ts = let ks = map f ts in length (nub ks) == length ks
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The relations a kind admits: every subset of the domain's tuples its key allows; a bag's multisets of at most two.
+=======
+||| The relations a kind admits: every subset of the domain's tuples its key allows (a rows parameter's: every subset).
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 relationsOf : Kind -> List (List Tuple)
 relationsOf KeyBoth = subsets allTuples
 relationsOf Key0 = filter (unique fst) (subsets allTuples)
 relationsOf Key1 = filter (unique snd) (subsets allTuples)
 relationsOf Lit = [[(0, 0), (0, 0), (1, 0)]]
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 relationsOf Param = [[]] ++ map (\t => [t]) allTuples
                     ++ concatMap (\(i, t) => map (\u => [t, u]) (drop i allTuples)) (numbered allTuples)
+=======
+relationsOf Param = subsets allTuples
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 
 ||| Every database for a query's atoms: one relation per distinct relation name (a self-join reads one relation).
@@ -223,7 +266,11 @@ count q db = go [] (map (\a => relOf db a.relName) q.atoms)
 
 -- No call declares a row bound, and every relation the family reads is a base relation.
 noCalls : SizeEnv
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 noCalls = MkSizeEnv (\_, _ => NoRowBound) (\_ => BaseRows)
+=======
+noCalls = MkSizeEnv (\_ => NoRowBound) (\_ => BaseRows)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| The query's size, end to end: Logical.Rel's term, Closure's closureAt at the root, Bounds' certified size.
 sizeOfQuery : SizeEnv -> Query -> Lookup Size
@@ -258,7 +305,11 @@ checkQuery t q = case sizeOfQuery noCalls q of
         tallyOne : Tally -> List (String, List Tuple) -> Tally
         tallyOne acc db =
           let actual = count q db
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
               limit = evalBound b (tableRows q.atoms db) (\p => length (relOf db p))
+=======
+              limit = evalBound b (tableRows q.atoms db) (\p => case p of { RowsOfParam n => length (relOf db n); RowsOfParent => 0; RowsAdded _ => 0 })
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
            in if actual > limit
                 then { violations $= (("under-bound " ++ show actual ++ " > " ++ show limit ++ " on " ++ show q
                                        ++ " db " ++ show db) ::) } acc
@@ -304,7 +355,11 @@ withConstants =
 -- The arms that must not be proved, and the tight triangle
 
 namedCalls : SizeEnv
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 namedCalls = MkSizeEnv (\fn, _ => if fn == "checked" then Checked 2 else if fn == "declared" then Declared 2 else NoRowBound)
+=======
+namedCalls = MkSizeEnv (\fn => if fn == "declared" then Declared 2 else NoRowBound)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
                        (\_ => BaseRows)
 
 ||| A one-atom region over the atom, its head the atom's two columns.
@@ -326,7 +381,10 @@ arms =
   -- three literal rows: proved by their count (ranked as a table they claimed 1 row over empty tables, N = 1)
   expectProvedConstant "VALUES of three rows" (relSize noCalls NoBindings (single (AtomValues H [litRow 0 0, litRow 0 0, litRow 1 0]))) 3
   ++ expectEstimated "call with a declared row bound" (relSize namedCalls NoBindings (single (AtomCall "declared" H NamedNil)))
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ++ expectProvedConstant "call with a checked row bound" (relSize namedCalls NoBindings (single (AtomCall "checked" H NamedNil))) 2
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   ++ expectEstimated "call with no row bound" (relSize namedCalls NoBindings (single (AtomCall "none" H NamedNil)))
   ++ expectEstimated "let of unknown size"
        (relSize noCalls (Binds (Unknown NotComputed) NoBindings) (single (AtomLet H (MkLetIx 0 Refl))))
@@ -347,6 +405,7 @@ triangle =
         _ => ["triangle: not proved"]
 
 ||| A planner's key edge: a table keyed by its first column is at most one row per value of that column; one keyed by
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| both columns is not; a bag never is.
 keyEdges : List String
 keyEdges = check "key(a) given a" (MkQAtom Key0 "r0") True
@@ -363,18 +422,62 @@ keyEdges = check "key(a) given a" (MkQAtom Key0 "r0") True
         Done (Consistent f) => case atomsOf f of
           [x] => case columnClasses f x of
             (c :: _) => if isOne (oneRowPer (MkAtomSizes (const (Unknown NotComputed)) noCalls.callRows noCalls.relationRows) f [x] (classesOf [c])) == expected
+=======
+||| both columns is not; a rows parameter (a set, keyed by its whole heading) is one row per value of both columns,
+||| never of one; a VALUES list (which may repeat) never is.
+keyEdges : List String
+keyEdges = check "key(a) given a" (MkQAtom Key0 "r0") 1 True
+           ++ check "key(a,b) given a" (MkQAtom KeyBoth "r0") 1 False
+           ++ check "rows parameter given a" (MkQAtom Param "p0") 1 False
+           ++ check "rows parameter given a and b" (MkQAtom Param "p0") 2 True
+           ++ check "VALUES given a and b" (MkQAtom Lit "v0") 2 False
+  where
+    isOne : OneRowDecision q at atoms given -> Bool
+    isOne (IsOneRowPer _) = True
+    isOne (NotOneRowPer _) = False
+
+    check : String -> QAtom -> Nat -> Bool -> List String
+    check what a given expected = case single (atomOfQ a) of
+      Join _ as sel p sb m => case closureAt H as sel p sb m (AtRoot {q = whole (Join H as sel p sb m)}) of
+        Done (Consistent f) => case atomsOf f of
+          [x] => case columnClasses f x of
+            cs@(_ :: _) => if isOne (oneRowPer (MkAtomSizes (const (Unknown NotComputed)) noCalls.callRows noCalls.relationRows) f [x] (classesOf (take given cs))) == expected
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
                           then [] else [what ++ ": expected " ++ show expected]
             [] => [what ++ ": no class"]
           _ => [what ++ ": not one atom"]
         _ => [what ++ ": region not closed"]
       _ => [what ++ ": not a join"]
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+||| A rows parameter is a set, keyed by its whole heading: its rows projected onto both columns are distinct (no DISTINCT
+||| needed), onto one column they are not; a VALUES list (which may repeat) is distinct on no projection.
+setParams : List String
+setParams = unique "rows parameter onto a and b" (MkQAtom Param "p0") ["a", "b"] True
+            ++ unique "rows parameter onto a" (MkQAtom Param "p0") ["a"] False
+            ++ unique "VALUES onto a and b" (MkQAtom Lit "v0") ["a", "b"] False
+  where
+    unique : String -> QAtom -> List String -> Bool -> List String
+    unique what a cols expected = case single (atomOfQ a) of
+      Join _ as sel p sb m => case closureAt H as sel p sb m (AtRoot {q = whole (Join H as sel p sb m)}) of
+        Done (Consistent f) => case atomsOf f of
+          [x] => let terms = map snd (filter (\(n, _) => elem n cols) (zip ["a", "b"] (atomColumns x))) in
+                 case uniqueOutput f terms of
+                   IsUnique _ => if expected then [] else [what ++ ": unique, expected not"]
+                   NotUnique _ => if expected then [what ++ ": not unique, expected unique"] else []
+          _ => [what ++ ": not one atom"]
+        _ => [what ++ ": region not closed"]
+      _ => [what ++ ": not a join"]
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| A derived relation is never sized as a table: d = r0 x r1 (keyed tables, no equality) holds |r0| * |r1| rows, up to
 ||| N^2. Sized by its definition through the catalogue it is Proved N^2 and never below the count on any database; the
 ||| kill: sized as a base table (N^1, the code before this fix) it under-bounds, and the same exhaustive check sees it.
 derived : List String
 derived =
   let defQ = MkQuery [MkQAtom Key0 "r0", MkQAtom Key0 "r1"] [0, 1, 2, 3] []
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       readD = single (AtomRel (MkRelRef (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 [1]) [])))
    in case relOfQuery defQ of
         Missing => ["derived: definition not built"]
@@ -382,6 +485,17 @@ derived =
           let base = \n => MkRelationIR (MkQualName schema n) H (MkNonEmpty (MkNonEmpty 0 []) []) (Extensional InsertOnly) [] []
               cat = [base "r0", base "r1", MkRelationIR (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 [1]) []) (Intensional def) [] []]
               byDefinition = relSize (catalogueSizes (\_, _ => NoRowBound) cat) NoBindings readD
+=======
+      readD = single (AtomRel (MkRelRef (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 [1]) []) []))
+   in case relOfQuery defQ of
+        Missing => ["derived: definition not built"]
+        Found def =>
+          let base : String -> CatalogueExtent EmptyRoster
+              base n = BaseExtent (MkQualName schema n)
+              cat : List (CatalogueExtent EmptyRoster)
+              cat = [base "r0", base "r1", DerivedExtent (MkQualName schema "d") def]
+              byDefinition = relSize (catalogueSizes (\_ => NoRowBound) cat) NoBindings readD
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
               asTable = relSize noCalls NoBindings readD
               dbs = databases defQ.atoms
            in case (byDefinition, asTable) of
@@ -398,6 +512,7 @@ derived =
 falseDerivedKey : List String
 falseDerivedKey =
   let defQ = MkQuery [MkQAtom Key0 "r0", MkQAtom Key0 "r1"] [0, 1, 2, 3] []
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       dAtom = AtomRel (MkRelRef (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 []) []))
       q = MkQuery [MkQAtom KeyBoth "d", MkQAtom Key0 "r2"] [0, 1, 0, 2] []
    in case (relOfQuery defQ, joinOf rows2 (AtomsSnoc (AtomsSnoc AtomsNil dAtom) (atomOfQ (MkQAtom Key0 "r2"))) q) of
@@ -405,12 +520,27 @@ falseDerivedKey =
           let base = \n => MkRelationIR (MkQualName schema n) H (MkNonEmpty (MkNonEmpty 0 []) []) (Extensional InsertOnly) [] []
               cat = [base "r0", base "r1", base "r2", MkRelationIR (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 []) []) (Intensional def) [] []]
            in case relSize (catalogueSizes (\_, _ => NoRowBound) cat) NoBindings region of
+=======
+      dAtom = AtomRel (MkRelRef (MkQualName schema "d") H (MkNonEmpty (MkNonEmpty 0 []) []) [])
+      q = MkQuery [MkQAtom KeyBoth "d", MkQAtom Key0 "r2"] [0, 1, 0, 2] []
+   in case (relOfQuery defQ, joinOf rows2 (AtomsSnoc (AtomsSnoc AtomsNil dAtom) (atomOfQ (MkQAtom Key0 "r2"))) q) of
+        (Found def, Found region) =>
+          let base : String -> CatalogueExtent EmptyRoster
+              base n = BaseExtent (MkQualName schema n)
+              cat : List (CatalogueExtent EmptyRoster)
+              cat = [base "r0", base "r1", base "r2", DerivedExtent (MkQualName schema "d") def]
+           in case relSize (catalogueSizes (\_ => NoRowBound) cat) NoBindings region of
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
                 Proved c =>
                   let b = certifiedValue c
                       dbs = databases [MkQAtom Key0 "r0", MkQAtom Key0 "r1", MkQAtom Key0 "r2"]
                       actual = \db => let d = concatMap (\_ => relOf db "r0") (relOf db "r1")
                                        in length [ () | (x, _) <- d, (y, _) <- relOf db "r2", x == y ]
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
                       rows = \db => foldl max 0 (map (\n => length (relOf db n)) ["r0", "r1", "r2"])
+=======
+                      rows = \db => foldl max 0 (map (\n => length (relOf db n)) (the (List String) ["r0", "r1", "r2"]))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
                    in if all (\db => actual db <= evalBound b (rows db) (const 0)) dbs then []
                         else ["false derived key: under-bound"]
                 _ => ["false derived key: not proved"]
@@ -421,7 +551,11 @@ main = do
   let qs = family 1 [KeyBoth, Key0, Key1, Param] ++ family 2 [KeyBoth, Key0, Key1, Param, Lit]
            ++ family 3 [KeyBoth, Key0, Param] ++ selfJoins ++ withConstants
       t = foldl checkQuery emptyTally qs
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       fixed = arms ++ triangle ++ keyEdges ++ derived ++ falseDerivedKey
+=======
+      fixed = arms ++ triangle ++ keyEdges ++ setParams ++ derived ++ falseDerivedKey
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   traverse_ putStrLn (take 20 (reverse t.violations))
   traverse_ putStrLn fixed
   putStrLn ("bounds: " ++ show t.queries ++ " queries (" ++ show t.proved ++ " proved, " ++ show t.estimated

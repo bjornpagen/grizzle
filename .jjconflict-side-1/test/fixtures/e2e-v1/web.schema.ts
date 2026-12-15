@@ -1,5 +1,6 @@
 /** The first end-to-end schema of grizzle v2: two base relations, an inclusion dependency, a query, an update program, a principal, its policies and a login role; no flow, no pattern. */
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import * as g from "@bjornpagen/grizzle-schema"
 
 export const Web = g.schema("Web")
@@ -35,3 +36,59 @@ export const visitorReadsItems = Web.readPolicy(Visitor, Item, ["id", "title"], 
 export const visitorReadsTags = Web.readPolicy(Visitor, Tag, ["item", "tag"], g.allTuples)
 export const visitorTags = Web.insertPolicy(Visitor, Tag, g.allTuples)
 export const Site = Web.loginRole("site", [Visitor], 10, 1_000)
+=======
+import * as g from "@bjornpagen/grizzle/schema"
+
+const ItemId = g.refinement("ItemId", g.str.bytes(64))
+const Item = g.relation("Item", { id: ItemId, title: g.str.bytes(200) }, (i) => [i.id])
+const Tag = g.relation("Tag", { item: ItemId, tag: g.str.bytes(32) }, (t) => [t.item, t.tag])
+const taggedItem = g.inclusion(
+	"taggedItem",
+	g.hidden,
+	g.on(Tag, (t) => [t.item]),
+	g.on(Item, (i) => [i.id])
+)
+
+export const Web = g.schema("Web", [Item, Tag], [taggedItem])
+
+/** The items carrying one tag. */
+export const itemsByTag = g
+	.query("itemsByTag", Web)
+	.params({ tag: g.str.bytes(32) })
+	.rule((r, p) => {
+		const { t, i } = r.vars({ t: Tag, i: Item })
+		return r
+			.atom(Tag, { item: t.item, tag: t.tag })
+			.atom(Item, { id: t.item, title: i.title })
+			.select(g.eq(t.tag, p.tag))
+			.project({ id: t.item, title: i.title })
+	})
+
+/** Tags items. */
+export const tagItems = g.updateProgram(
+	"tagItems",
+	Web,
+	g.call,
+	g
+		.transition(Web)
+		.params({ tags: g.tuplesOf(Tag) })
+		.changes((u, p) => [u.insert(Tag, p.tags)]),
+	[],
+	[],
+	() => []
+)
+
+export const visitor = g.principal(
+	"visitor",
+	Web,
+	[],
+	[itemsByTag],
+	[tagItems],
+	[],
+	[],
+	[g.policy(Item, g.allTuples), g.policy(Tag, g.allTuples)],
+	[],
+	[]
+)
+export const site = g.loginRole("site", Web, [visitor], 10, 1_000)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

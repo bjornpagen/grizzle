@@ -203,18 +203,31 @@ intersectionWithin ls q =
     member : Pairing -> List Pairing -> Bool
     member p = anyOf (pairingEq p)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     successors : List Char -> Pairing -> List (Pairing, List Char)
     successors text x =
       concatMap (\c => let ch = chr (cast c) in
                        map (\t => (MkPairing t (dfaAdvance dq x.right ch), ch :: text)) (advanceTuple c x.left)) cps
 
     enqueue : List Pairing -> List (Pairing, List Char) -> List (Pairing, List Char) -> List (Pairing, List Char)
+=======
+    successors : List CodePoint -> Pairing -> List (Pairing, List CodePoint)
+    successors text x =
+      concatMap (\c => let ch = chr (cast c) in
+                       map (\t => (MkPairing t (dfaAdvance dq x.right ch), c :: text)) (advanceTuple c x.left)) cps
+
+    enqueue : List Pairing -> List (Pairing, List CodePoint) -> List (Pairing, List CodePoint) -> List (Pairing, List CodePoint)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     enqueue _ queue [] = queue
     enqueue seen queue ((y, t) :: ys) =
       if orB y.right.matched (orB (member y seen) (anyOf (\e => pairingEq (fst e) y) queue))
         then enqueue seen queue ys else enqueue seen (queue ++ [(y, t)]) ys
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     explore : Nat -> List Pairing -> List (Pairing, List Char) -> Inclusion
+=======
+    explore : Nat -> List Pairing -> List (Pairing, List CodePoint) -> Inclusion
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     explore _ _ [] = Included
     explore Z _ (_ :: _) = InclusionUndecided
     explore (S f) seen ((p, text) :: queue) =
@@ -222,5 +235,9 @@ intersectionWithin ls q =
           fresh = filter (\x => andB (not x.right.matched) (not (member x seen))) closed
           seen' = fresh ++ seen
       in if anyOf (\x => andB (tupleAccepts ls x.left) (not (dfaAccepting dq x.right))) closed
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
            then NotIncluded (pack (reverse text))
+=======
+           then NotIncluded (reverse text)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
            else explore f seen' (enqueue seen' queue (concatMap (successors text) fresh))

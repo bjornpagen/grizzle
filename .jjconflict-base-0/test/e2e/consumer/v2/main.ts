@@ -9,6 +9,10 @@
  *   node main.ts review <sku> <author> <body>   adds one review
  *   node main.ts reviews <sku>        the reviews of one product
  *   node main.ts orphan <sku>         adds a review of no product, which reviewedProduct refuses
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+ *   node main.ts long <sku>           adds a review whose author is past every B-tree entry, refused at admission
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  */
 
 import { Deadline, NodeDb, principal, type QueryDb, read, write } from "@bjornpagen/grizzle/run"
@@ -25,12 +29,23 @@ const env = (name: string): string => {
 
 const db = NodeDb.layer({
 	login: till,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	connection: {
 		host: env("PGHOST"),
 		port: Number(env("PGPORT")),
 		database: env("PGDATABASE"),
 		user: env("PGUSER")
 	},
+=======
+	reach: {
+		tag: "Socket",
+		directory: env("PGHOST"),
+		port: Number(env("PGPORT")),
+		database: env("PGDATABASE")
+	},
+	credential: { tag: "Peer" },
+	host: { tag: "LongLived" },
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	deploymentId: "e2e"
 })
 
@@ -95,6 +110,30 @@ switch (command) {
 		print({ command, value: outcome })
 		break
 	}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	default:
 		throw new Error(`no command ${String(command)}: read, write, refuse, review, reviews or orphan`)
+=======
+	case "long": {
+		const [sku = ""] = args
+		const outcome = await run(
+			write(
+				addReviews,
+				{ reviews: [{ sku, author: "a".repeat(2705), body: "too long an author" }] },
+				who
+			).pipe(
+				Effect.as({ refused: false as const }),
+				Effect.catchTag("InputRefused", (e) =>
+					Effect.succeed({ refused: true as const, path: e.fault.path, fault: e.fault.fault })
+				)
+			)
+		)
+		print({ command, value: outcome })
+		break
+	}
+	default:
+		throw new Error(
+			`no command ${String(command)}: read, write, refuse, review, reviews, orphan or long`
+		)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 }

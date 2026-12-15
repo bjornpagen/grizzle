@@ -1,5 +1,9 @@
 /**
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * What e2e.test.ts reads: the first end-to-end refused request (engine request version 1), the request the command line
+=======
+ * What e2e.test.ts reads: the first end-to-end refused request (engine request version 2), the request the command line
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  * sends the engine for test/fixtures/e2e-v1/refused.schema.ts on a fresh installation.
  */
 
@@ -33,7 +37,21 @@ const refusedRequest = (): string => {
 	}
 	const written = encodeInput(input)
 	return written.kind === "text"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		? requestLine({ kind: "generate", inputs: [written.text] })
+=======
+		? requestLine({
+				kind: "generate",
+				installations: [
+					{
+						input: written.text,
+						history: { kind: "fresh" },
+						planAdvice: "off",
+						installer: "bootstrapSuperuser"
+					}
+				]
+			})
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		: assert.fail(written.refusal.message)
 }
 

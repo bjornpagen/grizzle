@@ -74,12 +74,20 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 	{
 		id: "QTI-006",
 		consumer: "qti",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		need: "A dense sequence below a count: a parent's count (TestRoot.parts) equals its members' positions, gapless from 0 (TestPart), checked at commit; the importer carries it as an overlap term.",
+=======
+		need: "A dense sequence below a count: a parent's count (TestRoot.parts) equals its members' positions, gapless from 0 (TestPart), checked at commit; v1 states it by a predecessor term (`pred`, a position's predecessor), which the importer refuses as a named gap.",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		caller: `${q}:packages/pantry/src/qti/tests.ts:94 TestPart`,
 		owner: "C-CHECK",
 		coverage: {
 			kind: "open",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			status: `GZ0090 a temporal (overlap) term: 24 in timeback, 1 in pantry (${audit}); the construct is a dense sequence of positions, not a period`
+=======
+			status: `importer gap: a pred term in a side (an attribute's predecessor): 29 in timeback, 4 in pantry (qti-pie 59868524's dumps); the construct is a dense sequence of positions, not a period, and no Next side term states it`
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		}
 	},
 	{
@@ -135,7 +143,11 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		coverage: {
 			kind: "open",
 			status:
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				"missing: g.bytea.utf8(n) is in the TypeScript API and Desc version 3 (NEXT-API 35c66abf); Idris Desc.Decode reads only version 2 (C-DESC, in land-push), the octet_length and UTF-8 CHECKs are C-DDL's; importer gap: a refinedBytea field (SourceBytes, RawXmlBytes left out)"
+=======
+				"missing: g.bytea.utf8(n) is in the TypeScript API; the importer carries v1's refined bytea (SourceBytes, RawXmlBytes) as a bytea of its byte bound, UTF-8 or opaque as v1 states; its octet_length and UTF-8 CHECKs in the generated DDL, and their refusals of one byte more and of invalid UTF-8, are not yet observed (C-DDL)"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		}
 	},
 	{
@@ -385,9 +397,15 @@ export const qtiRequirements: ReadonlyArray<Requirement> = [
 		caller: `${q}:packages/timeback/src/logins.ts:1256 modulePathsOf`,
 		owner: "C-MAIN",
 		coverage: {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			kind: "open",
 			status:
 				"missing: at next 344efa6e the two-relation fixture (not all of timeback) decodes and passes Check.Schema and Check.Access; no DDL, lowering, generated module or PostgreSQL run has touched it: grizzle-compile's pipeline is the day-one stub (C-MAIN); fixture test/fixtures/consumers/qti/timeback.schema.ts"
+=======
+			kind: "tested",
+			proof: "pg19",
+			tests: ["test/pg/cli/gate-one.test.ts#gateOneServesTheGoldenOnPostgres"]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		}
 	},
 	{

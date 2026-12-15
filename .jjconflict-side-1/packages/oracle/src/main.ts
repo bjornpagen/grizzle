@@ -14,6 +14,10 @@ import { type Chain, corpus, describe, type Entry } from "#oracle/corpus.ts"
 import { clusterName, holdCluster } from "#oracle/databases.ts"
 import { EntryAwaiting, OracleError, RunBroken, UsageRefused } from "#oracle/errors.ts"
 import { type Home, runOf } from "#oracle/home.ts"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+import { prepareImported } from "#oracle/import/candidate.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import { auditDriver, auditSection, importConfig } from "#oracle/import/run.ts"
 import { isObject, parseJson } from "#oracle/json.ts"
 import {
@@ -138,6 +142,14 @@ const prepareBoth = Effect.fn("prepareBoth")(function* (
 	const fs = yield* FileSystem.FileSystem
 	yield* fs.makeDirectory(run, { recursive: true })
 	const { reference, candidate } = sides
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	if (candidate.cli === "v2") {
+		const r = yield* prepareEntry(home, run, reference, entry, reference.checkout)
+		const c = yield* prepareImported(run, candidate, r)
+		return { reference, candidate, r, c }
+	}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	const [r, c] = yield* Effect.all(
 		[
 			prepareEntry(home, run, reference, entry, reference.checkout),
@@ -303,6 +315,7 @@ const tier2Chain = Effect.fn("tier2Chain")(function* (
 	)
 	const last = Arr.lastNonEmpty(source.links)
 	const candidateRun = `${run}/candidate-link`
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const candidateConfigs = yield* prepareConsumer(
 		home,
 		candidateRun,
@@ -312,6 +325,24 @@ const tier2Chain = Effect.fn("tier2Chain")(function* (
 	)
 	const claims = yield* claimsOf(entry)
 	const lastConfigs = Option.getOrElse(Arr.last(prepared), (): ReadonlyArray<Link> => [])
+=======
+	const lastConfigs = Option.getOrElse(Arr.last(prepared), (): ReadonlyArray<Link> => [])
+	const candidateConfigs =
+		sides.candidate.cli === "v2"
+			? yield* prepareImported(
+					candidateRun,
+					sides.candidate,
+					Arr.map(lastConfigs, (link) => link.config)
+				)
+			: yield* prepareConsumer(
+					home,
+					candidateRun,
+					sides.candidate,
+					{ kind: "consumer", consumer: source.consumer, commit: last.consumer },
+					scripts
+				)
+	const claims = yield* claimsOf(entry)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	const audits: Array<string> = []
 	const configs = yield* Effect.forEach(lastConfigs, (lastLink, index) =>
 		Effect.scoped(
@@ -542,7 +573,12 @@ const importAudit = Effect.fn("importAudit")(function* (
 	yield* fs.makeDirectory(run, { recursive: true })
 	const driver = yield* auditDriver(home, sides.candidate)
 	const configs = yield* prepareEntry(home, run, sides.reference, entry, sides.reference.checkout)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const audits = yield* Effect.forEach(configs, (config) => importConfig(run, config, driver))
+=======
+	const perConfig = yield* Effect.forEach(configs, (config) => importConfig(run, config, driver))
+	const audits = Arr.flatten(perConfig)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	const lines = [
 		`import ${entry.name}: reference ${sides.reference.commit}, engine ${sides.candidate.commit}`,
 		...Arr.flatMap(audits, auditSection),

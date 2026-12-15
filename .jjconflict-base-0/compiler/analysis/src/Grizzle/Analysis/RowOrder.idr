@@ -98,6 +98,11 @@ keyWaitServes : (insertWait : Bool) -> Serializer -> Bool
 keyWaitServes False _ = True
 keyWaitServes True (ByGroup (Declared _) _ _) = True
 keyWaitServes True (ByGroup (ConstraintKey _) _ _) = False
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+-- a grain is a projection of a group's key, which leads the relation's: two inserts of one key share its grain value
+keyWaitServes True (ByGroup (GrainOf _ _) _ _) = True
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 keyWaitServes True (ByRelation _) = True
 
 inserts : RowMode -> Bool

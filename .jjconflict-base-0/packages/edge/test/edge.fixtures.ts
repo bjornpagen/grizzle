@@ -13,16 +13,39 @@ import {
 	safeInteger,
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { Array as Arr, Context, Effect, Layer, Order, Redacted, String as Str } from "effect"
+=======
+import {
+	Array as Arr,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	Redacted,
+	Result,
+	String as Str
+} from "effect"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import type { Signature } from "effect/crypto"
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { Jwk, Jws } from "effect/jose"
 import {
 	author,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	reviewer,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	encodedEmpty,
 	endpointsOver,
 	insertedJson,
 	insertItem,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	itemKeyJson,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	type Item,
 	itemOf,
 	listItems,
@@ -30,11 +53,19 @@ import {
 	type Runs
 } from "#edge-test/qti.endpoints.ts"
 import { authorize, type Query } from "#edge/authorize.ts"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { clerkCrypto } from "#edge/clerk.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf, providing } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
 import { mount, type Mounted } from "#edge/mount.ts"
+=======
+import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
+import type { Endpoints } from "#edge/generated.ts"
+import { handlerOf, providing } from "#edge/host.ts"
+import { kept } from "#edge/kept.ts"
+import { type Admits, callerPrincipal, mount, type Mounted } from "#edge/mount.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import type { McpResources, ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { serveOracle } from "#edge/oracle.ts"
 import type { Hyperdrive } from "#edge/runtime.ts"
@@ -363,7 +394,11 @@ const modelRuns: Runs<ModelDb> = {
 		Effect.gen(function* () {
 			const db = yield* reachable
 			if (db.items.has(item.id)) {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				return yield* R.refused("Item.key", { tag: "Confirmed", keys: [item.id] })
+=======
+				return yield* R.refused("Item.key", [{ id: item.id }], itemKeyJson)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			}
 			db.items.set(item.id, item)
 			return { inserted: item }
@@ -383,7 +418,11 @@ const reachable: Effect.Effect<Store, R.Unavailable, ModelDb> = Effect.gen(funct
 })
 
 /** The fixture module over the model. */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const endpoints: Endpoints<ModelDb> = endpointsOver(modelRuns)
+=======
+export const endpoints: Endpoints<string, ModelDb> = endpointsOver(modelRuns)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** The Worker's environment: Clerk's key secret holding the instance's current and previous keys, and Hyperdrive. */
 interface Env {
@@ -394,6 +433,7 @@ interface Env {
 /** The deploy-time settings the fixture's app names: its media origin. */
 const mcpSettings = { MEDIA_ORIGIN: "https://media.example.com" } as const
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A host serving `module` as a production mount does (Clerk's sessions), over the model's store. */
 const worker =
 	(store: Store, module: Endpoints<ModelDb>, lifetime: number) =>
@@ -402,6 +442,16 @@ const worker =
 			module,
 			mcpSettings,
 			resources
+=======
+/** A host serving `module` as a production mount does (Clerk's sessions), over the model's store, its MCP endpoints the protected resources `declared` states. */
+const worker =
+	(store: Store, module: Endpoints<string, ModelDb>, lifetime: number, declared: McpResources) =>
+	(request: Request, env: Env): Promise<Response> =>
+		handlerOf<ModelDb | Signature.Signature | HttpClient.HttpClient>(
+			[module],
+			mcpSettings,
+			declared
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		)(request, {
 			sessions: clerkSessions({
 				keys: {
@@ -414,6 +464,7 @@ const worker =
 				organizations: [staffOrganization]
 			}),
 			authorizedParties: [appOrigin],
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			provide: providing(
 				Layer.mergeAll(
 					clerkCrypto,
@@ -421,6 +472,17 @@ const worker =
 					Layer.succeed(ModelDb, store)
 				)
 			)
+=======
+			provide: (self, slaMillis) =>
+				providing(
+					Layer.mergeAll(
+						clerkCrypto,
+						Layer.succeed(HttpClient.HttpClient, clerkBackend),
+						Layer.succeed(ModelDb, store),
+						R.noSqlTools
+					)
+				)(self.pipe(R.Deadline.within(Duration.millis(slaMillis))))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		})
 
 const envOf = (k: Keys): Env => ({
@@ -793,7 +855,11 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 				"Refused",
 				(json) =>
 					member(json, "constraint") === "Item.key" &&
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					member(json, "violating", "keys", 0) === "i_a"
+=======
+					member(json, "violating", "keys", 0, "id") === "i_a"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			),
 			holds: "Refused Item.key, violating i_a"
 		}
@@ -832,6 +898,34 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		}
 	},
 	{
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+		name: "a GET whose path binds its input's member",
+		situation: "a mounted answer",
+		...plain,
+		request: (k) =>
+			Effect.map(
+				sessionToken(activeSession, k.current),
+				(token) =>
+					new Request(at("/web/author/items/i_a"), {
+						headers: { authorization: `Bearer ${token}` }
+					})
+			),
+		expected: {
+			status: 200,
+			body: (json) => member(json, "rows", 0, "id") === "i_a",
+			holds: "rows [i_a]"
+		}
+	},
+	{
+		name: "a POST to a GET endpoint's path",
+		situation: "refused at the MCP endpoint",
+		...plain,
+		request: call("/web/author/items/i_a", empty, activeSession),
+		expected: { status: 405, body: refusal("method"), holds: "method" }
+	},
+	{
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		name: "a write",
 		situation: "a mounted answer",
 		...plain,
@@ -1275,7 +1369,11 @@ export const answered = (
 		}
 		const request = yield* c.request(k)
 		const response = yield* Effect.promise(() =>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			worker(store, endpoints, c.lifetime)(request, envOf(k))
+=======
+			worker(store, endpoints, c.lifetime, resources)(request, envOf(k))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		)
 		const text = yield* Effect.promise(() => response.text())
 		const read = readJson(text)
@@ -1293,6 +1391,10 @@ export const answered = (
  * instance's keys (a browser's session token among its makers): its status, its headers and its body's text.
  */
 export const workerAnswer = (
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	declared: McpResources,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	request: (session: {
 		readonly token: Effect.Effect<string>
 		readonly post: typeof post
@@ -1303,7 +1405,11 @@ export const workerAnswer = (
 		const store: Store = { items: new Map([["i_a", { id: "i_a", title: "a" }]]), reachable: true }
 		const sent = yield* request({ token: sessionToken(activeSession, k.current), post })
 		const response = yield* Effect.promise(() =>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			worker(store, endpoints, farFuture)(sent, envOf(k))
+=======
+			worker(store, endpoints, farFuture, declared)(sent, envOf(k))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		)
 		const text = yield* Effect.promise(() => response.text())
 		return { status: response.status, headers: response.headers, text }
@@ -1329,6 +1435,7 @@ export { clerkApi, issuer }
 /** A module the engine never emits, by what breaks it, each one mutation of the fixture module. */
 interface BrokenModule {
 	readonly name: string
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly module: Endpoints<ModelDb>
 }
 
@@ -1337,10 +1444,41 @@ const [qtiMcp] = endpoints.mcp
 
 export const brokenModules: ReadonlyArray<BrokenModule> =
 	listEndpoint === undefined || insertEndpoint === undefined || qtiMcp === undefined
+=======
+	readonly modules: Arr.NonEmptyReadonlyArray<Endpoints<string, ModelDb>>
+}
+
+const listEndpoint = Option.getOrUndefined(Arr.findFirst(endpoints.http, (e) => e.path === list))
+const insertEndpoint = Option.getOrUndefined(
+	Arr.findFirst(endpoints.http, (e) => e.path === insert)
+)
+const [qtiMcp] = endpoints.mcp
+const listTool = Option.getOrUndefined(
+	Arr.findFirst(qtiMcp?.tools ?? [], (t) => t.name === "list_items")
+)
+const insertTool = Option.getOrUndefined(
+	Arr.findFirst(qtiMcp?.tools ?? [], (t) => t.name === "insert_item")
+)
+
+/** The fixture module again, as login `staff`'s: a second login's module, its MCP endpoint of the same name. */
+const staffModule: Endpoints<string, ModelDb> = {
+	...endpoints,
+	login: { ...endpoints.login, name: "staff" },
+	http: []
+}
+
+export const brokenModules: ReadonlyArray<BrokenModule> =
+	listEndpoint === undefined ||
+	insertEndpoint === undefined ||
+	qtiMcp === undefined ||
+	listTool === undefined ||
+	insertTool === undefined
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		? []
 		: [
 				{
 					name: "an endpoint whose role may not run its program",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					module: { ...endpoints, http: [{ ...listEndpoint, role: "editor" }] }
 				},
 				{
@@ -1517,6 +1655,225 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 				{
 					name: "an MCP endpoint at an endpoint's path",
 					module: { ...endpoints, http: [...endpoints.http, { ...listEndpoint, path: "/mcp/qti" }] }
+=======
+					modules: [{ ...endpoints, http: [{ ...listEndpoint, role: "editor" }] }]
+				},
+				{
+					name: "two endpoints at one path",
+					modules: [
+						{
+							...endpoints,
+							http: [
+								listEndpoint,
+								{ ...insertEndpoint, path: listEndpoint.path, segments: listEndpoint.segments }
+							]
+						}
+					]
+				},
+				{
+					name: "two endpoints of one method whose paths reach one path through a member",
+					modules: [
+						{
+							...endpoints,
+							http: [
+								...endpoints.http,
+								{
+									...listEndpoint,
+									path: "/web/author/{id}",
+									segments: [
+										{ kind: "literal", text: "web" },
+										{ kind: "literal", text: "author" },
+										{ kind: "member", name: "id", json: "string" }
+									]
+								}
+							]
+						}
+					]
+				},
+				{
+					name: "an MCP endpoint of no tool",
+					modules: [{ ...endpoints, mcp: [{ ...qtiMcp, tools: [] }] }]
+				},
+				{
+					name: "an MCP endpoint whose tools run as two roles",
+					modules: [
+						{
+							...endpoints,
+							mcp: [
+								{
+									...qtiMcp,
+									tools: [
+										{ ...listTool, name: "list" },
+										{
+											...insertTool,
+											name: "insert",
+											call: {
+												...insertTool.call,
+												role: "editor",
+												program: {
+													...insertTool.call.program,
+													roles: [...insertTool.call.program.roles, "editor"]
+												}
+											}
+										}
+									]
+								}
+							]
+						}
+					]
+				},
+				{
+					name: "a tool whose program its role may not run",
+					modules: [
+						{
+							...endpoints,
+							mcp: [
+								{
+									...qtiMcp,
+									tools: [
+										{
+											...listTool,
+											call: { ...listTool.call, program: { ...listTool.call.program, roles: [] } }
+										}
+									]
+								}
+							]
+						}
+					]
+				},
+				{
+					name: "two tools of one name",
+					modules: [
+						{
+							...endpoints,
+							mcp: [{ ...qtiMcp, tools: [listTool, { ...insertTool, name: listTool.name }] }]
+						}
+					]
+				},
+				{
+					name: "two modules of one login",
+					modules: [endpoints, { ...endpoints, http: [], mcp: [] }]
+				},
+				{
+					name: "two parts of one MCP endpoint, one login's one role",
+					modules: [
+						{
+							...endpoints,
+							mcp: [qtiMcp, { ...qtiMcp, tools: [{ ...listTool, name: "again" }], resources: [] }]
+						}
+					]
+				},
+				{
+					name: "two logins' parts of one MCP endpoint stating two descriptions",
+					modules: [
+						endpoints,
+						{
+							...staffModule,
+							mcp: [
+								{
+									...qtiMcp,
+									description: "Another door.",
+									tools: [{ ...listTool, name: "staff_list" }],
+									resources: []
+								}
+							]
+						}
+					]
+				},
+				{
+					name: "two logins' parts of one MCP endpoint holding one tool name",
+					modules: [endpoints, { ...staffModule, mcp: [{ ...qtiMcp, tools: [listTool] }] }]
+				},
+				{
+					name: "an app whose HTML is no document",
+					modules: [
+						{
+							...endpoints,
+							mcp: [
+								{
+									...qtiMcp,
+									resources: Arr.map(qtiMcp.resources, (r) =>
+										r.kind === "app" ? { ...r, html: "<ul></ul>" } : r
+									)
+								}
+							]
+						}
+					]
+				},
+				{
+					name: "an app whose CSP names no origin",
+					modules: [
+						{
+							...endpoints,
+							mcp: [
+								{
+									...qtiMcp,
+									resources: Arr.map(qtiMcp.resources, (r) =>
+										r.kind === "app"
+											? {
+													...r,
+													csp: {
+														...r.csp,
+														connectDomains: [{ kind: "origin", origin: "https://10.0.0.1" }]
+													}
+												}
+											: r
+									)
+								}
+							]
+						}
+					]
+				},
+				{
+					name: "a tool rendering an app its MCP endpoint lacks",
+					modules: [{ ...endpoints, mcp: [{ ...qtiMcp, resources: [] }] }]
+				},
+				{
+					name: "a tool rendering a text resource",
+					modules: [
+						{
+							...endpoints,
+							mcp: [
+								{
+									...qtiMcp,
+									tools: Arr.map(qtiMcp.tools, (t) =>
+										t.ui.kind === "app"
+											? { ...t, ui: { kind: "app", resource: "guide", visibility: ["model"] } }
+											: t
+									)
+								}
+							]
+						}
+					]
+				},
+				{
+					name: "an MCP endpoint whose apps may only read, with a tool that writes",
+					modules: [{ ...endpoints, mcp: [{ ...qtiMcp, appAccess: "reads" }] }]
+				},
+				{
+					name: "a confirmation asking one field twice",
+					modules: [
+						{
+							...endpoints,
+							mcp: [
+								{
+									...qtiMcp,
+									tools: Arr.map(qtiMcp.tools, (t) =>
+										t.confirm.kind === "elicit"
+											? {
+													...t,
+													confirm: {
+														...t.confirm,
+														fields: [...t.confirm.fields, ...t.confirm.fields]
+													}
+												}
+											: t
+									)
+								}
+							]
+						}
+					]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				}
 			]
 
@@ -1536,7 +1893,11 @@ export const brokenSettings: ReadonlyArray<{
 /** Whether mounting the fixture module with `settings` throws. */
 export const settingsRefused = (settings: { readonly [name: string]: string }): boolean => {
 	try {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		handlerOf(endpoints, settings, resources)
+=======
+		handlerOf([endpoints], settings, resources)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		return false
 	} catch {
 		return true
@@ -1546,7 +1907,11 @@ export const settingsRefused = (settings: { readonly [name: string]: string }): 
 /** Whether mounting the fixture module with `declared` as its MCP endpoints' resources throws. */
 export const resourcesRefused = (declared: McpResources): boolean => {
 	try {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		handlerOf(endpoints, mcpSettings, declared)
+=======
+		handlerOf([endpoints], mcpSettings, declared)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		return false
 	} catch {
 		return true
@@ -1554,9 +1919,17 @@ export const resourcesRefused = (declared: McpResources): boolean => {
 }
 
 /** Whether mounting `module` throws, as a Worker's module evaluation would. */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const mountRefuses = (module: Endpoints<ModelDb>): boolean => {
 	try {
 		handlerOf(module, mcpSettings, resources)
+=======
+export const mountRefuses = (
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, ModelDb>>
+): boolean => {
+	try {
+		handlerOf(modules, mcpSettings, resources)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		return false
 	} catch {
 		return true
@@ -1595,7 +1968,11 @@ export const oracleAnswer = (c: OracleCase): Effect.Effect<number> =>
 		Effect.gen(function* () {
 			const services = kept(Layer.succeed(ModelDb, { items: new Map(), reachable: true }))
 			yield* Effect.addFinalizer(() => Effect.promise(() => services.dispose()))
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			const mounted = yield* serveOracle(endpoints, services, mcpSettings, 0)
+=======
+			const mounted = yield* serveOracle([endpoints], services, [], mcpSettings, 0)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			const headers: Record<string, string> =
 				c.claims.kind === "header" ? { "x-oracle-claims": c.claims.value } : {}
 			const response = yield* HttpClient.execute(
@@ -1612,8 +1989,13 @@ export const oracleAnswer = (c: OracleCase): Effect.Effect<number> =>
  * The fixture module over grizzle's runtime itself, each endpoint's authorize built as a generated module builds it,
  * by the edge's authorize helpers (authorize.read, authorize.write) over R.read and R.write.
  */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const runtimeEndpoints: Endpoints<Query> = ((): Endpoints<Query> => {
 	const over = endpointsOver<Query>({
+=======
+const runtimeEndpoints: Endpoints<"web", Query<"web">> = ((): Endpoints<"web", Query<"web">> => {
+	const over = endpointsOver<Query<"web">>({
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		list: (who) => R.read(listItems, {}, who),
 		insert: (written, who) => R.write(insertItem, written, who)
 	})
@@ -1631,7 +2013,16 @@ const runtimeEndpoints: Endpoints<Query> = ((): Endpoints<Query> => {
 })()
 
 /** A database no host can reach: nothing listens on port 1. */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const unreachable = "postgresql://web@127.0.0.1:1/qti"
+=======
+const unreachableString = "postgresql://web@127.0.0.1:1/qti"
+
+const unreachable = {
+	reach: { tag: "Socket", directory: "/nonexistent", port: 1, database: "qti" },
+	credential: { tag: "Peer" }
+} as const
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** A request to a mounted host, and the status it must answer. */
 interface HostCase {
@@ -1676,12 +2067,18 @@ export const hostCases: ReadonlyArray<HostCase> = [
 
 /**
  * The status a host `mount` built answers a read of Item.list with, its runtime the real one over a database nothing
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * listens for, so a verified call ends Unavailable (503) and an unverified one 401; and, for Vercel, how many pools the
  * mount handed to attachDatabasePool by then.
  */
 export const hostAnswer = (
 	c: HostCase
 ): Effect.Effect<{ readonly status: number; readonly attached: number }> =>
+=======
+ * listens for, so a verified call ends Unavailable (503) and an unverified one 401.
+ */
+export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number }> =>
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	Effect.scoped(
 		Effect.gen(function* () {
 			const k = yield* keys
@@ -1706,19 +2103,31 @@ export const hostAnswer = (
 					body: "{}",
 					headers: { "content-type": "application/json", ...headers }
 				})
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			let attached = 0
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			const fetched = (mounted: Mounted) =>
 				Effect.acquireRelease(Effect.succeed(mounted), (s) => Effect.promise(() => s.dispose()))
 			switch (c.host) {
 				case "workers":
 				case "workers' cache probe": {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					const mounted = mount(runtimeEndpoints, {
+=======
+					const mounted = mount({
+						modules: [runtimeEndpoints],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 						clerk,
 						mcpResources: { qti: qtiDeclared },
 						mcpSettings,
 						kind: "workers",
 						host: {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 							hyperdrive: () => ({ connectionString: unreachable }),
+=======
+							hyperdrive: () => ({ connectionString: unreachableString }),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 							deployment: () => "test",
 							deployToken: () => deployToken
 						}
@@ -1733,21 +2142,38 @@ export const hostAnswer = (
 					const response = yield* Effect.promise(() =>
 						mounted.fetch(sent, env, { waitUntil: () => undefined })
 					)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					return { status: response.status, attached }
 				}
 				case "node":
 				case "node over HTTP": {
 					const node = mount(runtimeEndpoints, {
+=======
+					return { status: response.status }
+				}
+				case "node":
+				case "node over HTTP": {
+					const node = mount({
+						modules: [runtimeEndpoints],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 						clerk,
 						mcpResources: { qti: qtiDeclared },
 						mcpSettings,
 						kind: "node",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 						host: { env, connection: { connectionString: unreachable }, deploymentId: "test" }
+=======
+						host: { env, ...unreachable, deploymentId: "test", sqlTools: [] }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					})
 					yield* fetched(node)
 					if (c.host === "node") {
 						const response = yield* Effect.promise(() => node.fetch(request("http://127.0.0.1")))
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 						return { status: response.status, attached }
+=======
+						return { status: response.status }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					}
 					const origin = yield* node.listen(0)
 					const response = yield* HttpClient.execute(
@@ -1756,27 +2182,45 @@ export const hostAnswer = (
 							HttpClientRequest.bodyText("{}", "application/json")
 						)
 					).pipe(Effect.provide(FetchHttpClient.layer), Effect.orDie)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					return { status: response.status, attached }
 				}
 				case "vercel": {
 					const vercel = mount(runtimeEndpoints, {
+=======
+					return { status: response.status }
+				}
+				case "vercel": {
+					const vercel = mount({
+						modules: [runtimeEndpoints],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 						clerk,
 						mcpResources: { qti: qtiDeclared },
 						mcpSettings,
 						kind: "vercel",
 						host: {
 							env,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 							connection: { connectionString: unreachable },
 							deploymentId: "test",
 							attachDatabasePool: () => {
 								attached += 1
 							},
+=======
+							...unreachable,
+							deploymentId: "test",
+							sqlTools: [],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 							waitUntil: () => undefined
 						}
 					})
 					yield* fetched(vercel)
 					const response = yield* Effect.promise(() => vercel.fetch(request("https://app.example")))
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					return { status: response.status, attached }
+=======
+					return { status: response.status }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				}
 			}
 		})
@@ -1812,7 +2256,11 @@ export const confirmRoundTrip = (
 			Effect.gen(function* () {
 				const sent = yield* request
 				const response = yield* Effect.promise(() =>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					worker(store, endpoints, farFuture)(sent, envOf(k))
+=======
+					worker(store, endpoints, farFuture, resources)(sent, envOf(k))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				)
 				const text = yield* Effect.promise(() => response.text())
 				const read = readJson(text)
@@ -1852,3 +2300,157 @@ export const originCases: ReadonlyArray<{ readonly text: string; readonly origin
 	{ text: "https://[::1]", origin: false },
 	{ text: "https://example..com", origin: false }
 ]
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+
+/**
+ * The fixture's Clerk configuration as a deployment states it to `mount`, its Organizations none, so reading a caller
+ * fetches no attestation.
+ */
+const fixtureClerk: ClerkConfig<Env> = {
+	issuer,
+	jwtKey: (env) => env.CLERK_JWT_KEY,
+	authorizedParties: [appOrigin],
+	tokenLifetimeSeconds: farFuture,
+	apiUrl: clerkApi.apiUrl,
+	secretKey: () => clerkApi.secretKey,
+	organizations: []
+}
+
+/** What a server action admits (session tokens alone) and what a route an MCP client reaches admits (grants for qti too). */
+const sessionsAlone: Admits = { kind: "sessions" }
+const qtiGrants: Admits = { kind: "sessionsAndGrants", resource: qtiDeclared }
+
+/** A caller of the deployment that is no endpoint, its bearer as each case makes it and what it admits. */
+export const callerCases: ReadonlyArray<{
+	readonly name: string
+	readonly role: "author" | "reviewer"
+	readonly admits: Admits
+	readonly token: (k: Keys) => Effect.Effect<string>
+	readonly caller:
+		| { readonly kind: "principal"; readonly claims: string; readonly sub: string }
+		| { readonly kind: "refused"; readonly refusal: string }
+}> = [
+	{
+		name: "an active session of a user_: the author, its claims the token's sub",
+		role: "author",
+		admits: sessionsAlone,
+		token: (k) => sessionToken(activeSession, k.current),
+		caller: { kind: "principal", claims: '{"sub":"user_2abc"}', sub: "user_2abc" }
+	},
+	{
+		name: "a session the rotated-from key signed: the author",
+		role: "author",
+		admits: sessionsAlone,
+		token: (k) => sessionToken(activeSession, k.previous),
+		caller: { kind: "principal", claims: '{"sub":"user_2abc"}', sub: "user_2abc" }
+	},
+	{
+		name: "a session where grants are admitted too: the author",
+		role: "author",
+		admits: qtiGrants,
+		token: (k) => sessionToken(activeSession, k.current),
+		caller: { kind: "principal", claims: '{"sub":"user_2abc"}', sub: "user_2abc" }
+	},
+	{
+		name: "a token no key of the instance signed: unauthenticated",
+		role: "author",
+		admits: sessionsAlone,
+		token: (k) => sessionToken(activeSession, k.stranger),
+		caller: { kind: "refused", refusal: "unauthenticated" }
+	},
+	{
+		name: "an ended session: unauthenticated",
+		role: "author",
+		admits: sessionsAlone,
+		token: (k) => sessionToken({ ...activeSession, sts: "ended" }, k.current),
+		caller: { kind: "refused", refusal: "unauthenticated" }
+	},
+	{
+		name: "a session whose sub is no user_ id: forbidden, not the author's claims",
+		role: "author",
+		admits: sessionsAlone,
+		token: (k) => sessionToken({ ...activeSession, sub: "org_2abc" }, k.current),
+		caller: { kind: "refused", refusal: "forbidden" }
+	},
+	{
+		name: "a grant for qti where grants for qti are admitted: the author, its claims the grant's sub",
+		role: "author",
+		admits: qtiGrants,
+		token: () => Effect.succeed(grants.staff),
+		caller: { kind: "principal", claims: '{"sub":"user_2abc"}', sub: "user_2abc" }
+	},
+	{
+		name: "a grant where session tokens alone are admitted: unauthenticated",
+		role: "author",
+		admits: sessionsAlone,
+		token: () => Effect.succeed(grants.staff),
+		caller: { kind: "refused", refusal: "unauthenticated" }
+	},
+	{
+		name: "a grant Clerk issued for another resource: unauthenticated",
+		role: "author",
+		admits: qtiGrants,
+		token: () => Effect.succeed(grants.elsewhere),
+		caller: { kind: "refused", refusal: "unauthenticated" }
+	},
+	{
+		name: "a bearer of neither kind (a Clerk secret key): unauthenticated, verified by neither",
+		role: "author",
+		admits: qtiGrants,
+		token: () => Effect.succeed(clerkApi.secretKey),
+		caller: { kind: "refused", refusal: "unauthenticated" }
+	},
+	{
+		name: "G13: a session token, whose payload holds no Grant client_id, where the role's claims read it: 403 forbidden",
+		role: "reviewer",
+		admits: qtiGrants,
+		token: (k) => sessionToken(activeSession, k.current),
+		caller: { kind: "refused", refusal: "forbidden" }
+	},
+	{
+		name: "G13 control: a grant for qti, whose payload holds its client_id, as the same role: the reviewer",
+		role: "reviewer",
+		admits: qtiGrants,
+		token: () => Effect.succeed(grants.staff),
+		caller: {
+			kind: "principal",
+			claims: '{"client":"client_fixture","sub":"user_2abc"}',
+			sub: "user_2abc"
+		}
+	}
+]
+
+/**
+ * Who `token` names as the author (its principal's claims JSON, and its typed claims' `sub`, decoded once by the edge),
+ * read by the edge's one caller reader under the fixture's configuration, its Clerk services provided here, the test's
+ * entry point: Web Crypto, and the model of Clerk's Backend API, which holds the fixture's grants.
+ */
+export const callerAs = (
+	role: "author" | "reviewer",
+	admits: Admits,
+	token: (k: Keys) => Effect.Effect<string>
+): Effect.Effect<
+	| { readonly kind: "principal"; readonly claims: string; readonly sub: string }
+	| { readonly kind: "refused"; readonly refusal: string }
+> =>
+	Effect.gen(function* () {
+		const k = yield* keys
+		const text = yield* token(k)
+		const services = Layer.merge(clerkCrypto, Layer.succeed(HttpClient.HttpClient, clerkBackend))
+		const read = yield* Effect.result(
+			role === "author"
+				? Effect.map(callerPrincipal(fixtureClerk, envOf(k), author, admits, text), (c) => ({
+						claims: c.principal.claims,
+						sub: c.claims.sub
+					}))
+				: Effect.map(callerPrincipal(fixtureClerk, envOf(k), reviewer, admits, text), (c) => ({
+						claims: c.principal.claims,
+						sub: c.claims.sub
+					}))
+		).pipe(Effect.provide(services))
+		return Result.isSuccess(read)
+			? { kind: "principal" as const, claims: read.success.claims, sub: read.success.sub }
+			: { kind: "refused" as const, refusal: read.failure.kind }
+	})
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

@@ -10,7 +10,12 @@ depends = grizzle-core
 opts = "--total"
 sourcedir = "src"
 modules = Grizzle.Migrate.Auth
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         , Grizzle.Ddl.TupleCheck
+=======
+        , Grizzle.Migrate.Crossing
+        , Grizzle.Ddl.Computed
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
         , Grizzle.Ddl.Outcomes
         , Grizzle.Migrate.Kinds
         , Grizzle.Migrate.Locks
@@ -18,16 +23,44 @@ modules = Grizzle.Migrate.Auth
         , Grizzle.Migrate.Graph
         , Grizzle.Migrate.Demand
         , Grizzle.Migrate.Gate
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+        , Grizzle.Migrate.Sequence
+        , Grizzle.Migrate.Sequencing
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
         , Grizzle.Ddl.Key
         , Grizzle.Ddl.Graph
         , Grizzle.Ddl.Print
         , Grizzle.Ddl.Functions
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+        , Grizzle.Ddl.Claims
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
         , Grizzle.Ddl.Codec
         , Grizzle.Ddl.Drop
         , Grizzle.Ddl.CodecRead
         , Grizzle.Ddl.ConstraintName
         , Grizzle.Ddl.Objects
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         , Grizzle.Ddl.Alter
         , Grizzle.Ddl.Snapshot
         , Grizzle.Migrate.Installation
         , Grizzle.Migrate.Published
+=======
+        , Grizzle.Ddl.EnumCodes
+        , Grizzle.Ddl.Alter
+        , Grizzle.Ddl.Snapshot
+        , Grizzle.Ddl.Access
+        , Grizzle.Ddl.Reader
+        , Grizzle.Ddl.Published
+        , Grizzle.Ddl.SqlTool
+        , Grizzle.Migrate.Installation
+        , Grizzle.Migrate.RoleCatalog
+        , Grizzle.Migrate.ViewIdentity
+        , Grizzle.Migrate.Verified
+        , Grizzle.Migrate.Steps
+        , Grizzle.Migrate.Draft
+        , Grizzle.Migrate.Coordinated
+        , Grizzle.Migrate.Admin
+        , Grizzle.Migrate.AdminFunctions
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

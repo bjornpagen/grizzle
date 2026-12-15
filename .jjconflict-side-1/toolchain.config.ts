@@ -104,6 +104,13 @@ export default toolchain({
 		},
 		diagnostics: {
 			apiStabilityLeak: "unstable Effect APIs stay usable, so exposing one is no defect",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+			globalJson:
+				"Effect Schema is for types, never runtime validation (owner, 2026-11-04), so JSON is written through each boundary's one typed encoder, whose input type proves it serializable; the diagnostic's remedy is the runtime Schema grizzle bans (lead, 2026-12-15)",
+			globalJsonInEffect:
+				"Effect Schema is for types, never runtime validation (owner, 2026-11-04), so JSON is written through each boundary's one typed encoder, whose input type proves it serializable; the diagnostic's remedy is the runtime Schema grizzle bans (lead, 2026-12-15)",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			experimentalApiUsage:
 				"unstable Effect APIs stay usable, so using an experimental one is no defect",
 			missingPipeableSignature:
@@ -136,5 +143,18 @@ export default toolchain({
 	effectFree: ["packages/engine", "packages/schema", "packages/text"],
 	packs: { grizzle: true },
 	bannedPackages: [],
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	assertionModules: ["packages/schema/src/claim.ts"]
+=======
+	assertionModules: ["packages/schema/src/claim.ts"],
+	schemaModules: [
+		"test/e2e/consumer/v1",
+		"test/e2e/consumer/v2",
+		"test/fixtures/bound-query/qti",
+		"test/fixtures/consumers/blueprint",
+		"test/fixtures/consumers/qti",
+		"test/fixtures/e2e-v1",
+		"test/fixtures/next-gate/qti"
+	]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 })

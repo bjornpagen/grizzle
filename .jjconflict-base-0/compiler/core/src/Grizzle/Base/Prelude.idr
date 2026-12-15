@@ -8,6 +8,13 @@ data Lookup : Type -> Type where
   Found   : a -> Lookup a
   Missing : Lookup a
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+export
+Uninhabited (Missing = Found x) where
+  uninhabited Refl impossible
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 public export
 isFound : Lookup a -> Bool
 isFound (Found _) = True
@@ -633,3 +640,12 @@ memberOf x (y :: ys) = if x == y then True else memberOf x ys
 public export
 inRange : Int -> Int -> Int -> Bool
 inRange lo hi n = if n >= lo then n <= hi else False
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+
+||| Lexicographic order: the first difference decides, and the rest is read only on a tie.
+public export
+thenCompare : Ordering -> Lazy Ordering -> Ordering
+thenCompare EQ o = o
+thenCompare o _ = o
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

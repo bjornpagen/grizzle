@@ -210,10 +210,17 @@ public export
 Count : Type
 Count = Bits64
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The count a numeral reads as: its value, held at 2^53.
 public export
 countOf : Integer -> Count
 countOf i = if i > 9007199254740992 then 9007199254740992 else fromInteger i
+=======
+||| The count a numeral reads as: its value (a natural number, so no count is negative), held at 2^53.
+public export
+countOf : Nat -> Count
+countOf i = if i > 9007199254740992 then 9007199254740992 else fromInteger (natToInteger i)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| The greatest count of a repetition: a whole number, or none.
 public export
@@ -861,8 +868,14 @@ data Token : Type where
   TOpen : Nat -> Token
   TClose : Nat -> Token
   TBar : Nat -> Token
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ||| A quantifier: its offset, its text, its counts, and whether a lazy `?` follows it.
   TQuant : Nat -> String -> Count -> RepeatMax -> Bool -> Token
+=======
+  ||| A quantifier: its offset, its length as written (the lazy `?` apart), its counts, and whether a lazy `?` follows
+  ||| it.
+  TQuant : Nat -> Nat -> Count -> RepeatMax -> Bool -> Token
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- What a piece of the lexer read from `cs`: a value and the code points after it, no more than cs holds.
 public export
@@ -887,8 +900,13 @@ liftRead p (ReadOk x r q) = ReadOk x r (natLeTrans q p)
 liftRead _ (ReadFault e) = ReadFault e
 
 public export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 fault : Nat -> String -> PatternReason -> Read cs a
 fault at construct reason = ReadFault (MkPatternFault at construct reason)
+=======
+fault : Nat -> Nat -> PatternReason -> Read cs a
+fault at span reason = ReadFault (MkPatternFault at span reason)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- The offset of the first code point of `rest` within a source of srcLen code points.
 public export
@@ -899,7 +917,11 @@ offsetOf srcLen rest = minus srcLen (len rest)
 public export
 record Digits (cs : List Char) where
   constructor MkDigits
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   value : Integer
+=======
+  value : Nat
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   count : Nat
   rest : List Char
   0 within : (len rest <= len cs) = True
@@ -908,7 +930,11 @@ public export
 readDigits : (cs : List Char) -> Digits cs
 readDigits cs = go 0 0 cs (leSelf cs)
   where
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     go : Integer -> Nat -> (ys : List Char) -> (0 _ : (len ys <= len cs) = True) -> Digits cs
+=======
+    go : Nat -> Nat -> (ys : List Char) -> (0 _ : (len ys <= len cs) = True) -> Digits cs
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     go v n [] p = MkDigits v n [] p
     go v n (y :: ys) p =
       if isDigitChar y then go (v * 10 + cast (ord y - ord '0')) (S n) ys (natLeTrans (natLeSuccR (leSelf ys)) p)
@@ -946,19 +972,32 @@ atomSet (AtomSet s) = s
 
 -- A code point a pattern spells: NUL and a lone surrogate are no admitted text.
 public export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 literal : Nat -> String -> CodePoint -> (rest : List Char) -> (0 _ : (len rest <= len cs) = True) -> Read cs Atom
 literal at construct c rest p =
   if c == 0 then fault at construct NulCharacter
   else if isSurrogate c then fault at construct LoneSurrogate
+=======
+literal : Nat -> Nat -> CodePoint -> (rest : List Char) -> (0 _ : (len rest <= len cs) = True) -> Read cs Atom
+literal at span c rest p =
+  if c == 0 then fault at span NulCharacter
+  else if isSurrogate c then fault at span LoneSurrogate
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   else ReadOk (AtomChar c) rest p
 
 -- `\u{H..}`'s closing brace (cs follows the digits).
 public export
 bracedEnd : Nat -> Bits32 -> Nat -> (cs : List Char) -> Read cs Atom
 bracedEnd at v n ('}' :: r) =
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   if andB (n > 0) (v <= maxCodePoint) then literal at "\\u{" v r (leDrop ['}'] r)
                                       else fault at "\\u{" InvalidUnicodeEscape
 bracedEnd at _ _ _ = fault at "\\u{" InvalidUnicodeEscape
+=======
+  if andB (n > 0) (v <= maxCodePoint) then literal at 3 v r (leDrop ['}'] r)
+                                      else fault at 3 InvalidUnicodeEscape
+bracedEnd at _ _ _ = fault at 3 InvalidUnicodeEscape
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- The trail of a surrogate pair `\uHHHH\uHHHH` (cs follows the lead's four digits).
 public export
@@ -966,10 +1005,17 @@ trailSurrogate : Nat -> CodePoint -> (cs : List Char) -> Read cs Atom
 trailSurrogate at lead ('\\' :: 'u' :: e :: f :: g :: h :: r) = case hex4 e f g h of
   Found t =>
     if andB (t >= 0xDC00) (t <= 0xDFFF)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
        then literal at "\\u" (0x10000 + (lead - 0xD800) * 0x400 + (t - 0xDC00)) r (leDrop ['\\', 'u', e, f, g, h] r)
        else fault at "\\u" LoneSurrogate
   Missing => fault at "\\u" LoneSurrogate
 trailSurrogate at _ _ = fault at "\\u" LoneSurrogate
+=======
+       then literal at 2 (0x10000 + (lead - 0xD800) * 0x400 + (t - 0xDC00)) r (leDrop ['\\', 'u', e, f, g, h] r)
+       else fault at 2 LoneSurrogate
+  Missing => fault at 2 LoneSurrogate
+trailSurrogate at _ _ = fault at 2 LoneSurrogate
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- `\u` (cs follows the `u`): `\u{H..}`, or `\uHHHH`, a lead surrogate joined with a following trail as the flag `u`
 -- reads the pair.
@@ -981,30 +1027,52 @@ unicodeEscape at ('{' :: cs) =
 unicodeEscape at (a :: b :: c :: d :: r) = case hex4 a b c d of
   Found v =>
     if andB (v >= 0xD800) (v <= 0xDBFF) then liftRead (leDrop [a, b, c, d] r) (trailSurrogate at v r)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     else literal at "\\u" v r (leDrop [a, b, c, d] r)
   Missing => fault at "\\u" InvalidUnicodeEscape
 unicodeEscape at _ = fault at "\\u" InvalidUnicodeEscape
+=======
+    else literal at 2 v r (leDrop [a, b, c, d] r)
+  Missing => fault at 2 InvalidUnicodeEscape
+unicodeEscape at _ = fault at 2 InvalidUnicodeEscape
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- `\cX` (cs follows the `c`).
 public export
 controlEscape : Nat -> (cs : List Char) -> Read cs Atom
 controlEscape at (x :: r) =
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   if isAsciiLetter x then ReadOk (AtomChar (cpOf x `mod` 32)) r (leDrop [x] r) else fault at "\\c" InvalidControlEscape
 controlEscape at [] = fault at "\\c" InvalidControlEscape
+=======
+  if isAsciiLetter x then ReadOk (AtomChar (cpOf x `mod` 32)) r (leDrop [x] r) else fault at 2 InvalidControlEscape
+controlEscape at [] = fault at 2 InvalidControlEscape
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- `\xHH` (cs follows the `x`).
 public export
 hexEscape : Nat -> (cs : List Char) -> Read cs Atom
 hexEscape at (a :: b :: r) = case (hexVal a, hexVal b) of
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   (Found h, Found l) => literal at "\\x" (h * 16 + l) r (leDrop [a, b] r)
   _ => fault at "\\x" InvalidHexEscape
 hexEscape at _ = fault at "\\x" InvalidHexEscape
+=======
+  (Found h, Found l) => literal at 2 (h * 16 + l) r (leDrop [a, b] r)
+  _ => fault at 2 InvalidHexEscape
+hexEscape at _ = fault at 2 InvalidHexEscape
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- `\0` (cs follows the `0`): NUL, or malformed before a digit.
 public export
 nulEscape : Nat -> (cs : List Char) -> Read cs Atom
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 nulEscape at (x :: _) = if isDigitChar x then fault at "\\0" InvalidEscape else fault at "\\0" NulCharacter
 nulEscape at [] = fault at "\\0" NulCharacter
+=======
+nulEscape at (x :: _) = if isDigitChar x then fault at 2 InvalidEscape else fault at 2 NulCharacter
+nulEscape at [] = fault at 2 NulCharacter
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- The escapes a class and the outside read alike (cs follows the escape's letter e), or Missing.
 public export
@@ -1014,10 +1082,17 @@ characterEscape at e cs = case e of
   'D' => Found (ReadOk (AtomSet (csComplement digitSet)) cs (leSelf cs))
   'w' => Found (ReadOk (AtomSet wordSet) cs (leSelf cs))
   'W' => Found (ReadOk (AtomSet (csComplement wordSet)) cs (leSelf cs))
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   's' => Found (fault at "\\s" WhitespaceClass)
   'S' => Found (fault at "\\S" WhitespaceClass)
   'p' => Found (fault at "\\p" PropertyEscape)
   'P' => Found (fault at "\\P" PropertyEscape)
+=======
+  's' => Found (fault at 2 WhitespaceClass)
+  'S' => Found (fault at 2 WhitespaceClass)
+  'p' => Found (fault at 2 PropertyEscape)
+  'P' => Found (fault at 2 PropertyEscape)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   't' => Found (ReadOk (AtomChar 0x09) cs (leSelf cs))
   'n' => Found (ReadOk (AtomChar 0x0A) cs (leSelf cs))
   'v' => Found (ReadOk (AtomChar 0x0B) cs (leSelf cs))
@@ -1032,6 +1107,7 @@ characterEscape at e cs = case e of
 -- An escape outside a class (cs follows the backslash).
 public export
 escapeOutside : Nat -> (cs : List Char) -> Read cs Atom
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 escapeOutside at [] = fault at "\\" TrailingBackslash
 escapeOutside at (e :: cs) = case characterEscape at e cs of
   Found r => liftRead (leDrop [e] cs) r
@@ -1042,37 +1118,72 @@ escapeOutside at (e :: cs) = case characterEscape at e cs of
       ('<' :: _) => fault at "\\k" NamedBackreference
       _ => fault at "\\k" InvalidEscape)
     else fault at (pack ['\\', e]) InvalidEscape
+=======
+escapeOutside at [] = fault at 1 TrailingBackslash
+escapeOutside at (e :: cs) = case characterEscape at e cs of
+  Found r => liftRead (leDrop [e] cs) r
+  Missing =>
+    if orB (e == 'b') (e == 'B') then fault at 2 WordBoundary
+    else if andB (e >= '1') (e <= '9') then fault at 2 Backreference
+    else if e == 'k' then (case cs of
+      ('<' :: _) => fault at 2 NamedBackreference
+      _ => fault at 2 InvalidEscape)
+    else fault at 2 InvalidEscape
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- An escape inside a class (cs follows the backslash): there `\b` is U+0008 and `\-` is `-`.
 public export
 escapeInClass : Nat -> (cs : List Char) -> Read cs Atom
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 escapeInClass at [] = fault at "\\" TrailingBackslash
+=======
+escapeInClass at [] = fault at 1 TrailingBackslash
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 escapeInClass at (e :: cs) = case characterEscape at e cs of
   Found r => liftRead (leDrop [e] cs) r
   Missing =>
     if e == 'b' then ReadOk (AtomChar 0x08) cs (leDrop [e] cs)
     else if e == '-' then ReadOk (AtomChar 0x2D) cs (leDrop [e] cs)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     else fault at (pack ['\\', e]) InvalidEscape
+=======
+    else fault at 2 InvalidEscape
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- One class atom starting with c (cs follows c).
 public export
 classAtom : Nat -> (c : Char) -> (cs : List Char) -> Read cs Atom
 classAtom at '\\' cs = escapeInClass at cs
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 classAtom at c cs = literal at (pack [c]) (cpOf c) cs (leSelf cs)
 
 -- After a class atom a (cs follows it): a range `a-b`, or the atom alone (a `-` before `]` is a literal).
 public export
 rangeTail : Nat -> Nat -> Char -> Atom -> (cs : List Char) -> Read cs CharSet
 rangeTail srcLen at c a ('-' :: d :: r) =
+=======
+classAtom at c cs = literal at 1 (cpOf c) cs (leSelf cs)
+
+-- After a class atom a (cs follows it): a range `a-b`, or the atom alone (a `-` before `]` is a literal).
+public export
+rangeTail : Nat -> Nat -> Atom -> (cs : List Char) -> Read cs CharSet
+rangeTail srcLen at a ('-' :: d :: r) =
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   if d == ']' then ReadOk (atomSet a) ('-' :: d :: r) (leSelf ('-' :: d :: r))
   else case classAtom (offsetOf srcLen (d :: r)) d r of
     ReadFault e => ReadFault e
     ReadOk b r' p => case (a, b) of
       (AtomChar l, AtomChar h) =>
         if l <= h then ReadOk (csRange l h) r' (natLeTrans p (leDrop ['-', d] r))
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
                   else fault at (pack [c, '-', d]) ClassRangeOutOfOrder
       _ => fault at (pack [c, '-', d]) ClassRangeOfSet
 rangeTail _ _ _ a cs = ReadOk (atomSet a) cs (leSelf cs)
+=======
+                  else fault at (minus (offsetOf srcLen r') at) ClassRangeOutOfOrder
+      _ => fault at (minus (offsetOf srcLen r') at) ClassRangeOfSet
+rangeTail _ _ a cs = ReadOk (atomSet a) cs (leSelf cs)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- One class item starting with c (cs follows c): an atom or a range.
 public export
@@ -1081,14 +1192,22 @@ classItem srcLen c cs =
   let at = offsetOf srcLen (c :: cs) in
   case classAtom at c cs of
     ReadFault e => ReadFault e
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     ReadOk a r p => liftRead p (rangeTail srcLen at c a r)
+=======
+    ReadOk a r p => liftRead p (rangeTail srcLen at a r)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- A class's items up to its `]` (xs follows `[` or `[^`): the union of its atoms and ranges. Each item consumes its
 -- first code point, so the fuel, the length of what is left, goes down by one at least.
 public export
 classBody : Nat -> Nat -> (fuel : Nat) -> CharSet -> (xs : List Char) -> (0 _ : (len xs <= fuel) = True)
          -> Read xs CharSet
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 classBody _ opened _ _ [] _ = fault opened "[" UnterminatedClass
+=======
+classBody _ opened _ _ [] _ = fault opened 1 UnterminatedClass
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 classBody _ _ Z _ (_ :: _) Refl impossible
 classBody _ _ (S f) acc (']' :: cs) _ = ReadOk acc cs (leDrop [']'] cs)
 classBody srcLen opened (S f) acc (c :: cs) fp = case classItem srcLen c cs of
@@ -1107,6 +1226,7 @@ classToken srcLen at cs = case classBody srcLen at (len cs) csEmpty cs (leSelf c
 
 -- After `{m,` (cs follows the comma's digits).
 public export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 maxEnd : Nat -> Integer -> Integer -> Nat -> (cs : List Char) -> Read cs (String, Count, RepeatMax)
 maxEnd at m x k ('}' :: r) =
   if k == 0 then fault at "{" IncompleteQuantifier
@@ -1137,11 +1257,44 @@ greedyOnly : Nat -> String -> Count -> RepeatMax -> (rest : List Char) -> (0 _ :
           -> Read cs Token
 greedyOnly at text m x ('?' :: r) p = ReadOk (TQuant at text m x True) r (natLeTrans (leDrop ['?'] r) p)
 greedyOnly at text m x rest p = ReadOk (TQuant at text m x False) rest p
+=======
+maxEnd : Nat -> Nat -> Nat -> Nat -> Nat -> (cs : List Char) -> Read cs (Count, RepeatMax)
+maxEnd srcLen at m x k ('}' :: r) =
+  if k == 0 then fault at 1 IncompleteQuantifier
+  else if m <= x then ReadOk (countOf m, UpTo (countOf x)) r (leDrop ['}'] r)
+  else fault at (minus (offsetOf srcLen r) at) QuantifierOutOfOrder
+maxEnd _ at _ _ _ _ = fault at 1 IncompleteQuantifier
+
+-- After `{m` (cs follows its digits).
+public export
+minEnd : Nat -> Nat -> Nat -> (cs : List Char) -> Read cs (Count, RepeatMax)
+minEnd _ at m ('}' :: r) = ReadOk (countOf m, UpTo (countOf m)) r (leDrop ['}'] r)
+minEnd _ at m (',' :: '}' :: r) = ReadOk (countOf m, NoLimit) r (leDrop [',', '}'] r)
+minEnd srcLen at m (',' :: r) =
+  let MkDigits x k r' p = readDigits r in
+  liftRead (natLeTrans p (leDrop [','] r)) (maxEnd srcLen at m x k r')
+minEnd _ at _ _ = fault at 1 IncompleteQuantifier
+
+-- `{` (cs follows it): `{m}`, `{m,}` or `{m,n}`; anything else is malformed under the flag `u`.
+public export
+braceQuantifier : Nat -> Nat -> (cs : List Char) -> Read cs (Count, RepeatMax)
+braceQuantifier srcLen at cs =
+  let MkDigits m n r p = readDigits cs in
+  if n == 0 then fault at 1 IncompleteQuantifier else liftRead p (minEnd srcLen at m r)
+
+-- A quantifier and whether the lazy suffix `?` follows it (refused once the parser knows it quantifies an atom).
+public export
+greedyOnly : Nat -> Nat -> Count -> RepeatMax -> (rest : List Char) -> (0 _ : (len rest <= len cs) = True)
+          -> Read cs Token
+greedyOnly at span m x ('?' :: r) p = ReadOk (TQuant at span m x True) r (natLeTrans (leDrop ['?'] r) p)
+greedyOnly at span m x rest p = ReadOk (TQuant at span m x False) rest p
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- `(` (cs follows it): a group's opened, capturing or not; every other `(?` construct is refused.
 public export
 groupOpen : Nat -> (cs : List Char) -> Read cs Token
 groupOpen at ('?' :: ':' :: r) = ReadOk (TOpen at) r (leDrop ['?', ':'] r)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 groupOpen at ('?' :: '=' :: _) = fault at "(?=" Lookahead
 groupOpen at ('?' :: '!' :: _) = fault at "(?!" Lookahead
 groupOpen at ('?' :: '<' :: '=' :: _) = fault at "(?<=" Lookbehind
@@ -1150,6 +1303,16 @@ groupOpen at ('?' :: '<' :: _) = fault at "(?<" NamedGroup
 groupOpen at ('?' :: m :: _) =
   if elem m (unpack "ims-") then fault at (pack ['(', '?', m]) InlineModifiers else fault at "(?" InvalidGroup
 groupOpen at ('?' :: []) = fault at "(?" InvalidGroup
+=======
+groupOpen at ('?' :: '=' :: _) = fault at 3 Lookahead
+groupOpen at ('?' :: '!' :: _) = fault at 3 Lookahead
+groupOpen at ('?' :: '<' :: '=' :: _) = fault at 4 Lookbehind
+groupOpen at ('?' :: '<' :: '!' :: _) = fault at 4 Lookbehind
+groupOpen at ('?' :: '<' :: _) = fault at 3 NamedGroup
+groupOpen at ('?' :: m :: _) =
+  if elem m (unpack "ims-") then fault at 3 InlineModifiers else fault at 2 InvalidGroup
+groupOpen at ('?' :: []) = fault at 2 InvalidGroup
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 groupOpen at cs = ReadOk (TOpen at) cs (leSelf cs)
 
 public export
@@ -1169,6 +1332,7 @@ token dot srcLen c cs =
     ')' => ReadOk (TClose at) cs (leSelf cs)
     '(' => groupOpen at cs
     '.' => ReadOk (TSet at dot) cs (leSelf cs)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     '*' => greedyOnly at "*" 0 NoLimit cs (leSelf cs)
     '+' => greedyOnly at "+" 1 NoLimit cs (leSelf cs)
     '?' => greedyOnly at "?" 0 (UpTo 1) cs (leSelf cs)
@@ -1180,6 +1344,19 @@ token dot srcLen c cs =
     '[' => classToken srcLen at cs
     '\\' => asToken at (escapeOutside at cs)
     _ => asToken at (literal at (pack [c]) (cpOf c) cs (leSelf cs))
+=======
+    '*' => greedyOnly at 1 0 NoLimit cs (leSelf cs)
+    '+' => greedyOnly at 1 1 NoLimit cs (leSelf cs)
+    '?' => greedyOnly at 1 0 (UpTo 1) cs (leSelf cs)
+    '{' => case braceQuantifier srcLen at cs of
+      ReadOk (m, x) r p => greedyOnly at (minus (offsetOf srcLen r) at) m x r p
+      ReadFault e => ReadFault e
+    '}' => fault at 1 LoneBracket
+    ']' => fault at 1 LoneBracket
+    '[' => classToken srcLen at cs
+    '\\' => asToken at (escapeOutside at cs)
+    _ => asToken at (literal at 1 (cpOf c) cs (leSelf cs))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 public export
 data Lexed : Type where
@@ -1233,13 +1410,18 @@ data RegexParse : Type where
 public export
 parseTokens : List Token -> Frame -> List Frame -> RegexParse
 parseTokens [] top [] = ParsedRegex (closeFrame top).regex
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 parseTokens [] fr (_ :: _) = RefusedPattern (MkPatternFault fr.openAt "(" UnterminatedGroup)
+=======
+parseTokens [] fr (_ :: _) = RefusedPattern (MkPatternFault fr.openAt 1 UnterminatedGroup)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 parseTokens (TSet _ s :: ts) cur stack =
   parseTokens ts ({ items $= (IAtom (if csIsEmpty s then neverNode else nodeOf (Chars s)) ::) } cur) stack
 parseTokens (TBol _ :: ts) cur stack = parseTokens ts ({ items $= (IAnchor (nodeOf Bol) ::) } cur) stack
 parseTokens (TEol _ :: ts) cur stack = parseTokens ts ({ items $= (IAnchor (nodeOf Eol) ::) } cur) stack
 parseTokens (TBar _ :: ts) cur stack = parseTokens ts ({ arms $= (closeArm cur.items ::), items := [] } cur) stack
 parseTokens (TOpen at :: ts) cur stack = parseTokens ts (MkFrame at [] []) (cur :: stack)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 parseTokens (TClose at :: _) _ [] = RefusedPattern (MkPatternFault at ")" UnmatchedClose)
 parseTokens (TClose _ :: ts) cur (outer :: stack) =
   parseTokens ts ({ items $= (IAtom (closeFrame cur) ::) } outer) stack
@@ -1248,6 +1430,16 @@ parseTokens (TQuant at text m x lazy :: ts) cur stack = case cur.items of
     if lazy then RefusedPattern (MkPatternFault at (text ++ "?") LazyQuantifier)
     else parseTokens ts ({ items := IQuantified (repeatNode n m x) :: rest } cur) stack
   _ => RefusedPattern (MkPatternFault at text NothingToRepeat)
+=======
+parseTokens (TClose at :: _) _ [] = RefusedPattern (MkPatternFault at 1 UnmatchedClose)
+parseTokens (TClose _ :: ts) cur (outer :: stack) =
+  parseTokens ts ({ items $= (IAtom (closeFrame cur) ::) } outer) stack
+parseTokens (TQuant at span m x lazy :: ts) cur stack = case cur.items of
+  (IAtom n :: rest) =>
+    if lazy then RefusedPattern (MkPatternFault at (S span) LazyQuantifier)
+    else parseTokens ts ({ items := IQuantified (repeatNode n m x) :: rest } cur) stack
+  _ => RefusedPattern (MkPatternFault at span NothingToRepeat)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| What a pattern's flags make of `.`: under `s` every code point, else every code point but a line terminator.
 public export

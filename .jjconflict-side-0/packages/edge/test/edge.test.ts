@@ -32,6 +32,11 @@ import {
 	oracleAnswer,
 	oracleCases,
 	requestCases,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	callerAs,
+	callerCases,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	type Situation
 } from "#edge-test/edge.fixtures.ts"
 import { isCspOrigin } from "#edge/apps.ts"
@@ -107,8 +112,13 @@ export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = pro
 			},
 			{
 				file: "packages/edge/src/mcp.ts",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				original: "yield* admitted(route.admission, payload)",
 				replacement: "",
+=======
+				original: "const parts = new Set(Arr.filter(door.parts, (part) => decodes(part, payload)))",
+				replacement: "const parts = new Set(door.parts)",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				why: "An MCP endpoint lists its tools and resources to a session its principal's claims refuse (metis's Blueprint Builder endpoint: a session of no editor or admin role reaches nothing): the tools/list and resources/list cases of such a session answer 200."
 			},
 			{
@@ -129,8 +139,13 @@ export const mountingAModuleTheEngineNeverEmitsThrowsSoItsWorkerNeverDeploys = p
 		situations: [],
 		check: () => (value) =>
 			Effect.sync(() => {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				assert.ok(mountRefuses(value.module), `${value.name}: mount throws`)
 				assert.ok(!mountRefuses(endpoints), "the fixture module mounts")
+=======
+				assert.ok(mountRefuses(value.modules), `${value.name}: mount throws`)
+				assert.ok(!mountRefuses([endpoints]), "the fixture module mounts")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			}),
 		show: (value) => value.name,
 		oracle: {
@@ -142,8 +157,13 @@ export const mountingAModuleTheEngineNeverEmitsThrowsSoItsWorkerNeverDeploys = p
 		kills: [
 			{
 				file: "packages/edge/src/serve.ts",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				original: "({ route }) => route.endpoint.role !== first.route.endpoint.role",
 				replacement: '({ route }) => route.endpoint.role === ""',
+=======
+				original: "const other = Arr.findFirst(rest, (tool) => tool.call.role !== first.call.role)",
+				replacement: 'const other = Arr.findFirst(rest, (tool) => tool.call.role === "")',
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				why: "An MCP endpoint whose tools run as two roles mounts, so its admission (its first tool's role) decides for a tool of another role."
 			}
 		]
@@ -173,9 +193,15 @@ export const theOraclesTestHostTakesClaimsFromItsHeaderAlone = property.exhaust(
 )
 
 /**
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * mount serves the same module on every host, each over grizzle's runtime itself (R.CloudflareDb, R.NodeDb,
  * R.VercelDb) and a database nothing listens for: an unverified request answers 401 before any service is built, a
  * verified one reaches the runtime and answers Unavailable (503); Vercel's pools are handed to attachDatabasePool.
+=======
+ * mount serves the same module on every host, each over grizzle's runtime itself (R.CloudflareDb, R.NodeDb on a
+ * long-lived or a freezable host) and a database nothing listens for: an unverified request answers 401 before any
+ * service is built, a verified one reaches the runtime and answers Unavailable (503).
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  */
 export const mountServesOneModuleOnEveryHost = property.exhaust(
 	finite((source) => Arr.getUnsafe(hostCases, source.draw(int(0, hostCases.length - 1)))),
@@ -185,9 +211,12 @@ export const mountServesOneModuleOnEveryHost = property.exhaust(
 		check: () => (value) =>
 			Effect.map(hostAnswer(value), (answer) => {
 				assert.equal(answer.status, value.status, `${value.name}: the status`)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				if (value.host === "vercel" && value.token === "valid") {
 					assert.ok(answer.attached > 0, `${value.name}: its pools attached`)
 				}
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			}),
 		show: (value) => value.name,
 		oracle: {
@@ -274,3 +303,45 @@ export const aCspOriginIsAnHttpsDnsHostAlone = property.exhaust(
 		kills: []
 	}
 )
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+
+/**
+ * A caller that is no endpoint (a Next.js server action, or a route an MCP client reaches with its grant) reads its
+ * bearer through the edge's one reader (mount.ts callerPrincipal): read once into its kind, verified by that kind's one
+ * verifier as an HTTP endpoint's session or an MCP endpoint's grant is, its claims decoded as a generated endpoint's
+ * `authorize` decodes them, refused as an endpoint refuses, a grant where sessions alone are admitted included.
+ */
+export const aCallerReadsItsCredentialAsAnEndpointDoes = property.exhaust(
+	finite((source) => Arr.getUnsafe(callerCases, source.draw(int(0, callerCases.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.map(callerAs(value.role, value.admits, value.token), (caller) =>
+				assert.deepEqual(caller, value.caller, value.name)
+			),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "Clerk's session token (version 2), Clerk's OAuth access token (oat_, RFC 8707 audience) and the role's claims, per bearer"
+		},
+		box: "every bearer of callerCases",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/mount.ts",
+				original: "? yield* notRoleClaims(role.name, caller.fault)",
+				replacement: "? yield* Effect.die(caller.fault)",
+				why: "Claims not the role's escape as a defect, not 403 forbidden: the org_ sub case dies."
+			},
+			{
+				file: "packages/edge/src/mount.ts",
+				original: ': admits.kind === "sessions"',
+				replacement: ": admits.kind !== admits.kind",
+				why: "A grant opens a caller that admits session tokens alone: the grant-where-sessions case answers the author."
+			}
+		]
+	}
+)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

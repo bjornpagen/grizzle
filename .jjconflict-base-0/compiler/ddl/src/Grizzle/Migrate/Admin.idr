@@ -14,6 +14,10 @@
 ||| what the engine's admission re-checks against the next publications before any file runs.
 module Grizzle.Migrate.Admin
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+import Grizzle.Ddl.Key
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Encoding.Sha256
@@ -21,8 +25,16 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Program
 import Grizzle.Ddl.Object
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Ddl.Snapshot
 import Data.List1
+=======
+import Grizzle.Ddl.Print
+import Grizzle.Sql.Print
+import Grizzle.Ddl.Snapshot
+import Data.List1
+import Data.Vect
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import Grizzle.Base.Collections
 
 %default total
@@ -32,6 +44,7 @@ import Grizzle.Base.Collections
 public export
 record UtilityStmt where
   constructor MkUtilityStmt
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   statement : SqlStmt
 
 ||| One admin statement, run prepared: the statement, its `$n` parameters' types in order, and its result columns.
@@ -41,6 +54,26 @@ record AdminStmt where
   statement : SqlBody
   params    : List SqlType
   columns   : List Column
+=======
+  statement : SqlStmt 0
+
+||| A utility statement's text, as the runtime runs it.
+export
+utilityText : UtilityStmt -> String
+utilityText u = printSql u.statement
+
+||| One admin statement, run prepared: its `$n` parameters' types in order, the statement over exactly those, and its
+||| result columns.
+public export
+record AdminStmt where
+  constructor MkAdminStmt
+  {arity : Nat}
+  params    : Vect arity SqlType
+  statement : SqlBody arity
+  columns   : List Column
+  ||| It names no object but the installation's internals (proved by its form, so it is advised by none).
+  {auto 0 internalsOnly : relationsNamed statement = []}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| `grizzle migrate`'s statements over the installation's internals tables.
 public export
@@ -49,6 +82,19 @@ record AdminHistory where
   ||| LOCK TABLE every internals table the folder reads or writes IN SHARE ROW EXCLUSIVE MODE NOWAIT (55P03 when held):
   ||| a lease registered meanwhile waits for the migration's COMMIT, so `live` read under it is every lease there is.
   lock            : UtilityStmt
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+  ||| The running role's standing (`bool` superuser, `bool` may create roles, `bool` may create in the database, `text`
+  ||| the plan-advice mode the server gives it, `text` the database): read before any folder, checked against the
+  ||| installer and the plan-advice switch the configuration states.
+  installer       : AdminStmt
+  ||| The role `$1` (`text`, one of the committed snapshot's) if it stands and the running role holds no ADMIN OPTION on it
+  ||| (`text`): a managed administrator acts for each role it owns objects through (Ddl.Print.actingFor).
+  unadministered  : AdminStmt
+  ||| Every stored large object (`int8` id, `text` owner): grizzle writes none, so `grizzle migrate` refuses, naming each,
+  ||| its owner and the statement that removes it, before any folder; it never removes one itself.
+  largeObjects    : AdminStmt
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   ||| After a refused lock: per table, a waiting SHARE UPDATE EXCLUSIVE request; a row names each table still held.
   autovacuumProbe : AdminStmt
   ||| Every applied file: folder, file, digest, in application order.
@@ -150,6 +196,14 @@ export
 tableOf : RootName -> InternalTable -> QualIdent
 tableOf r t = spellIn (internalsOf r) (Fixed (internalTable t))
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+||| An internals table as a statement names it: an internals object of the installation, never a checked relation.
+export
+tableRef : RootName -> InternalTable -> ObjRef
+tableRef r t = Internals r (Fixed (internalTable t))
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 export
 colOf : InternalColumn -> SqlIdent
 colOf c = spell (Fixed (internalColumn c))
@@ -171,8 +225,13 @@ bytea = TyBuiltin TBytea
 
 -- A text literal the code itself states.
 export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 lit : (s : String) -> {auto 0 ok : hasNul s = False} -> SqlExpr NotNull
 lit s = ELit (LitText s ok)
+=======
+lit : {0 ar : Nat} -> (s : String) -> {auto 0 ok : hasNul s = False} -> SqlExpr ar NotNull
+lit s = ELit (LitText (MkPgText s ok))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| An installation's state: ready (serving its accepted contracts) or migrating (fenced before a breaking change).
 ||| Each is written as its one literal, never a text a caller supplies.
@@ -180,7 +239,11 @@ public export
 data InstallationState = Ready | Migrating
 
 export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 stateLit : InstallationState -> SqlExpr NotNull
+=======
+stateLit : {0 ar : Nat} -> InstallationState -> SqlExpr ar NotNull
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 stateLit Ready = lit "ready"
 stateLit Migrating = lit "migrating"
 
@@ -189,6 +252,7 @@ stateLit Migrating = lit "migrating"
 ||| - Apply: the next folder from Ready, staying Ready (`serveFromReady`);
 ||| - Retry: the fenced folder from Migrating (its first attempt or a retry), ending Ready (`serveRetry`);
 ||| - Rollback: Migrating to Ready with nothing applied, giving a failed folder up (`rollback`).
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 public export
 data Move = Fence | Apply | Retry | Rollback
 
@@ -200,19 +264,40 @@ moveStates Fence = (Ready, Migrating)
 moveStates Apply = (Ready, Ready)
 moveStates Retry = (Migrating, Ready)
 moveStates Rollback = (Migrating, Ready)
+=======
+||| A move is indexed by the state it leaves and the state it reaches: the three edges the state machine has (a fence,
+||| an apply staying ready, a retry or rollback leaving migrating), and no other is writable.
+public export
+data Move : InstallationState -> InstallationState -> Type where
+  Fence    : Move Ready Migrating
+  Apply    : Move Ready Ready
+  Retry    : Move Migrating Ready
+  Rollback : Move Migrating Ready
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- One internal table: its columns (each NOT NULL under its own name), its primary key and its other constraints.
 table : RootName -> InternalTable -> NonEmpty (InternalColumn, SqlType) -> (pk : KeyShape) -> List TableConstraint -> TableObj
 table r t cols pk more =
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkTableObj (tableOf r t) Logged (neMap (\(c, ty) => column t c ty) cols) (conName t InternalPrimaryKey, pk) more
+=======
+  MkTableObj (tableOf r t) Logged (neMap (\(c, ty) => column t c ty) cols) (conName t InternalPrimaryKey, pk) more Written
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 unique : InternalTable -> NonEmpty InternalColumn -> KeyShape -> TableConstraint
 unique t cs k = UniqueKey (conName t (InternalUnique cs)) k
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 check : InternalTable -> InternalColumn -> SqlExpr NotNull -> TableConstraint
 check t c e = RowCheck (conName t (InternalCheck c)) e
 
 unqual : InternalColumn -> SqlExpr NotNull
+=======
+check : InternalTable -> InternalColumn -> SqlExpr 0 NotNull -> TableConstraint
+check t c e = RowCheck (conName t (InternalCheck c)) e
+
+unqual : {0 ar : Nat} -> InternalColumn -> SqlExpr ar NotNull
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 unqual c = EUnqualCol (colOf c)
 
 nonNegative : InternalTable -> TableConstraint
@@ -237,7 +322,13 @@ digestLength t c = check t c (EBinOp OpEq (EFnCall (Catalog FnOctetLength) [unqu
 ||| - `installation`: one row (its key `true`, by CHECK), its state (ready or migrating) and advice mode (Off or On);
 ||| - `accepted_contract`: the installation contracts the installation accepts;
 ||| - `binding_lease`: one row per leased binding (deployment, login, member), live while it exists;
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| - `plan_verdict`: the verifier's verdict per mode and statement.
+=======
+||| - `plan_verdict`: the verifier's verdict per mode and statement;
+||| - `cache_probe`: one row (its key `true`, by CHECK), the counter `n` the cache probe reads and `cache_probe_bump`
+|||   moves, written at install and by nothing else, so a binding that answers the same `n` across a bump caches reads.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 export
 internalTables : RootName -> List TableObj
 internalTables r =
@@ -258,7 +349,12 @@ internalTables r =
   , table r TableBindingLease (MkNonEmpty (ColDeployment, text) [(ColLogin, text), (ColMember, bytea)])
       (PlainKey (MkNonEmpty (colOf ColDeployment) [colOf ColLogin, colOf ColMember]) Refl) []
   , table r TablePlanVerdict (MkNonEmpty (ColMode, text) [(ColStatement, text), (ColVerdict, text), (ColNotes, TyArray text)])
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       (PlainKey (MkNonEmpty (colOf ColMode) [colOf ColStatement]) Refl) [] ]
+=======
+      (PlainKey (MkNonEmpty (colOf ColMode) [colOf ColStatement]) Refl) [] 
+  , table r TableCacheProbe (MkNonEmpty (ColId, TyBuiltin TBool) [(ColCount, int8)]) (one ColId) [check TableCacheProbe ColId (unqual ColId)] ]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 fkey : RootName -> InternalTable -> InternalColumn -> InternalTable -> InternalColumn -> ForeignKeyObj
 fkey r t c target tc =
@@ -276,6 +372,7 @@ internalForeignKeys r =
 alias : SqlIdent
 alias = spell (Alias 0)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 item : SqlIdent -> InternalColumn -> SelectItem
 item a c = SelectExpr (ECol a (colOf c)) (Labelled (colOf c))
 
@@ -300,6 +397,38 @@ insertOf r t cs vs = MkInsertStmt [] (tableOf r t) alias (map colOf cs) (InsertV
 insertKept : RootName -> InternalTable -> List1 InternalColumn -> List1 (SqlExpr NotNull) -> (k : List1 InternalColumn) -> InsertStmt
 insertKept r t cs vs k =
   MkInsertStmt [] (tableOf r t) alias (map colOf cs) (InsertValues (vs ::: [])) (ConflictNothing (ConflictCols (map colOf k))) NoRowsReturned
+=======
+item : {0 ar : Nat} -> SqlIdent -> InternalColumn -> SelectItem ar
+item a c = SelectExpr (ECol a (colOf c)) (Labelled (colOf c))
+
+select : {0 ar : Nat} -> List1 (SelectItem ar) -> List (FromItem ar) -> WhereClause ar -> List (OrderItem ar) -> SelectStmt ar
+select items from w order = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items from w [] NoHaving)) order NoLimit NoOffset
+
+-- A read of one table's given columns, in the given order.
+readBody : {0 ar : Nat} -> RootName -> InternalTable -> List1 (InternalColumn, SqlType) -> List (OrderItem ar) -> SqlBody ar
+readBody r t cols order = BodySelect (select (map (\(c, _) => item alias c) cols) [FromTable (tableRef r t) alias] NoWhere order)
+
+-- A read of one table's given columns, in the given order: its select items and its result columns from one list, so
+-- they cannot differ. That it names the internals alone is decided at each read, where its columns and order are
+-- stated (an abstract list of items or order keys could hold anything).
+readOf : (r : RootName) -> (t : InternalTable) -> (cols : List1 (InternalColumn, SqlType)) -> (order : List (OrderItem 0))
+      -> {auto 0 internalsOnly : relationsNamed (readBody r t cols order) = []} -> AdminStmt
+readOf r t cols order =
+  MkAdminStmt []
+    (readBody r t cols order)
+    (map (\(c, ty) => MkColumn (identText (colOf c)) ty) (forget cols))
+
+ascBy : {0 ar : Nat} -> InternalColumn -> OrderItem ar
+ascBy c = MkOrderItem (ECol alias (colOf c)) SortAsc
+
+insertOf : {0 ar : Nat} -> RootName -> InternalTable -> List1 InternalColumn -> List1 (SqlExpr ar NotNull) -> InsertStmt ar
+insertOf r t cs vs = MkInsertStmt [] (tableRef r t) alias (map colOf cs) (InsertValues (vs ::: [])) NoConflict NoRowsReturned
+
+-- An insert that leaves a row already standing under the key `k` as it is.
+insertKept : {0 ar : Nat} -> RootName -> InternalTable -> List1 InternalColumn -> List1 (SqlExpr ar NotNull) -> (k : List1 InternalColumn) -> InsertStmt ar
+insertKept r t cs vs k =
+  MkInsertStmt [] (tableRef r t) alias (map colOf cs) (InsertValues (vs ::: [])) (ConflictNothing (ConflictCols (map colOf k))) NoRowsReturned
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| LOCK every internals table the folder reads or writes SHARE ROW EXCLUSIVE NOWAIT, in one statement and one order: a
 ||| held lock answers 55P03 at once (the CLI retries in a fresh transaction until its bounded wait ends), and a lease's
@@ -310,6 +439,18 @@ historyLock r =
   MkUtilityStmt (StmtLockTable (map (tableOf r) (TableMigrationHistory ::: [TableGeneration, TableContract, TableContractMember, TableInstallation, TableAcceptedContract, TableBindingLease]))
                                ShareRowExclusive NoWait)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+||| The retirement barrier: `LOCK TABLE <internals>.accepted_contract, <internals>.binding_lease IN ACCESS EXCLUSIVE MODE
+||| NOWAIT`, run first in a folder's transaction when the folder retires a contract (its accepted set loses one). A call
+||| holding the call gate (Program.callGate) or a lease registration in flight makes it fail at once (55P03), never wait;
+||| once held, every call after it locks the gate after its COMMIT and reads the retirement.
+export
+historyRetirementLock : RootName -> UtilityStmt
+historyRetirementLock r =
+  MkUtilityStmt (StmtLockTable (map (tableOf r) (TableAcceptedContract ::: [TableBindingLease])) AccessExclusive NoWait)
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| Every receipt, in application order: folder, file, digest.
 export
 historyApplied : RootName -> AdminStmt
@@ -320,6 +461,7 @@ historyApplied r =
 export
 historyReceipt : RootName -> AdminStmt
 historyReceipt r =
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkAdminStmt (BodyInsert (insertOf r TableMigrationHistory (ColOrdinal ::: [ColFolder, ColFile, ColDigest]) (EParam 0 ::: [EParam 1, EParam 2, EParam 3])))
     [int8, text, text, bytea] []
 
@@ -338,6 +480,39 @@ moveCall r m =
     (BodySelect (select (SelectExpr (EFnCall (Installed (spellIn (internalsOf r) (Fixed TransitionFn))) [stateLit from, stateLit to]) DerivedLabel ::: [])
                         [] NoWhere []))
     [] [MkColumn (identText (spell (Fixed TransitionFn))) (TyBuiltin TBool)]
+=======
+  MkAdminStmt [int8, text, text, bytea] (BodyInsert (insertOf r TableMigrationHistory (ColOrdinal ::: [ColFolder, ColFile, ColDigest]) (EParam 0 ::: [EParam 1, EParam 2, EParam 3])))
+    []
+
+||| The first folder's installation row, ready, under the advice mode ($1), and the cache probe's one row at 0, in one
+||| statement. A second meets either key (23505).
+-- The cache probe's one row at 0, a CTE of the installation's first insert.
+cacheProbeCte : RootName -> Cte 1
+cacheProbeCte r =
+  MkCte (spell (SubplanName 1)) [] CteDefault
+    (BodyInsert (insertOf r TableCacheProbe (ColId ::: [ColCount]) (ELit (LitBool True) ::: [ELit (LitInt 0)])))
+
+export
+historyInstall : RootName -> AdminStmt
+historyInstall r =
+  MkAdminStmt [text] (BodyInsert (MkInsertStmt [cacheProbeCte r] (tableRef r TableInstallation) alias (map colOf (ColId ::: [ColState, ColAdviceMode]))
+    (InsertValues ((ELit (LitBool True) ::: [stateLit Ready, EParam 0]) ::: [])) NoConflict NoRowsReturned))
+    []
+
+-- `transition(from, to)` for one move: its states its type's, so no caller can state an edge the machine lacks.
+moveBody : {0 ar : Nat} -> RootName -> InstallationState -> InstallationState -> SqlBody ar
+moveBody r from to =
+  BodySelect (select (SelectExpr (EFnCall (Installed (Internals r (Fixed TransitionFn))) [stateLit from, stateLit to]) DerivedLabel ::: [])
+                     [] NoWhere [])
+
+-- That it names the internals alone is decided at each move, where its states are known.
+moveCall : {from, to : InstallationState} -> (r : RootName) -> Move from to
+        -> {auto 0 internalsOnly : relationsNamed (moveBody {ar = 0} r from to) = []} -> AdminStmt
+moveCall r _ =
+  MkAdminStmt []
+    (moveBody r from to)
+    [MkColumn (identText (spell (Fixed TransitionFn))) (TyBuiltin TBool)]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 export
 historyFence : RootName -> AdminStmt
@@ -359,31 +534,54 @@ historyServeRetry r = moveCall r Retry
 export
 historyAdviceMode : RootName -> AdminStmt
 historyAdviceMode r =
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkAdminStmt
     (BodyUpdate (MkUpdateStmt [] (tableOf r TableInstallation) alias (MkSetAssign (colOf ColAdviceMode) (EParam 0) ::: []) [] DmlNoWhere NoReturning))
     [text] []
+=======
+  MkAdminStmt [text]
+    (BodyUpdate (MkUpdateStmt [] (tableRef r TableInstallation) alias (MkSetAssign (colOf ColAdviceMode) (EParam 0) ::: []) [] DmlNoWhere NoReturning))
+    []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| Every accepted contract withdrawn, before the folder accepts its set.
 export
 historyWithdraw : RootName -> AdminStmt
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 historyWithdraw r = MkAdminStmt (BodyDelete (MkDeleteStmt [] (tableOf r TableAcceptedContract) alias [] DmlNoWhere NoRowsReturned)) [] []
+=======
+historyWithdraw r = MkAdminStmt [] (BodyDelete (MkDeleteStmt [] (tableRef r TableAcceptedContract) alias [] DmlNoWhere NoRowsReturned)) []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| One installation contract ($1, its id) accepted; one the internals hold. Accepting it again changes nothing.
 export
 historyAccept : RootName -> AdminStmt
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 historyAccept r = MkAdminStmt (BodyInsert (insertKept r TableAcceptedContract (ColContract ::: []) (EParam 0 ::: []) (ColContract ::: []))) [bytea] []
+=======
+historyAccept r = MkAdminStmt [bytea] (BodyInsert (insertKept r TableAcceptedContract (ColContract ::: []) (EParam 0 ::: []) (ColContract ::: []))) []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| One installation contract ($1, its id) held; holding it again changes nothing.
 export
 historyContract : RootName -> AdminStmt
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 historyContract r = MkAdminStmt (BodyInsert (insertKept r TableContract (ColId ::: []) (EParam 0 ::: []) (ColId ::: []))) [bytea] []
+=======
+historyContract r = MkAdminStmt [bytea] (BodyInsert (insertKept r TableContract (ColId ::: []) (EParam 0 ::: []) (ColId ::: []))) []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| One member of an installation contract held: contract ($1), login ($2), member ($3); holding it again changes nothing.
 export
 historyMember : RootName -> AdminStmt
 historyMember r =
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkAdminStmt (BodyInsert (insertKept r TableContractMember (ColContract ::: [ColLogin, ColMember]) (EParam 0 ::: [EParam 1, EParam 2]) (ColContract ::: [ColLogin])))
     [bytea, text, bytea] []
+=======
+  MkAdminStmt [bytea, text, bytea] (BodyInsert (insertKept r TableContractMember (ColContract ::: [ColLogin, ColMember]) (EParam 0 ::: [EParam 1, EParam 2]) (ColContract ::: [ColLogin])))
+    []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| Every lease row as it stands (deployment, login, member), in key order: never joined, never inferred.
 export
@@ -394,7 +592,11 @@ historyLive r =
 ||| The lease of a deployment's binding, its login the session's (`session_user`, never a value the caller states) and
 ||| its member: `lease_binding`'s body (Migrate.AdminFunctions). A lease already standing is left as it is.
 export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 leaseInsert : RootName -> (deployment : SqlExpr NotNull) -> (member : SqlExpr NotNull) -> InsertStmt
+=======
+leaseInsert : {0 ar : Nat} -> RootName -> (deployment : SqlExpr ar NotNull) -> (member : SqlExpr ar NotNull) -> InsertStmt ar
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 leaseInsert r d m =
   insertKept r TableBindingLease (ColDeployment ::: [ColLogin, ColMember]) (d ::: [ECast ESessionUser text, m]) (ColDeployment ::: [ColLogin, ColMember])
 
@@ -402,21 +604,114 @@ leaseInsert r d m =
 export
 historyDrain : RootName -> AdminStmt
 historyDrain r =
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkAdminStmt
     (BodyDelete (MkDeleteStmt [] (tableOf r TableBindingLease) alias []
        (DmlWhereExpr (EBinOp OpEq (ECol alias (colOf ColDeployment)) (EParam 0))) NoRowsReturned))
     [text] []
+=======
+  MkAdminStmt [text]
+    (BodyDelete (MkDeleteStmt [] (tableRef r TableBindingLease) alias []
+       (dmlHolds (EBinOp OpEq (ECol alias (colOf ColDeployment)) (EParam 0))) NoRowsReturned))
+    []
+
+||| The schemas outside the installation's own (`own`) that the migrating role owns, or holds an object it owns in,
+||| itself or through a role it is a member of (one `text` column, each once): the owner fence the CLI runs first in
+||| every folder's transaction, before its lock, refusing the folder and naming the other installation when it answers
+||| any row, so no shared owner bridges two installations by ownership (QTI-service GRZ-2349).
+export
+historyOwnerForeign : List1 SqlIdent -> AdminStmt
+historyOwnerForeign own =
+  MkAdminStmt []
+    (BodySelect (select (SelectExpr (ECol alias (spell (Alias 1))) (Labelled (spell (Alias 1))) ::: [])
+                        [FromOwnedOutside own alias (spell (Alias 1))] NoWhere [MkOrderItem (ECol alias (spell (Alias 1))) SortAsc]))
+    [MkColumn (identText (spell (Alias 1))) text]
+
+||| The running role's standing, one row by name: whether it is a superuser, whether it may create roles, whether it
+||| may create in the database the statement runs in (three `bool`), the plan-advice mode its session has from the server
+||| (`text`, Off or On: Program.serverAdviceMode, as the handshake reads it) and the database's name (`text`). `grizzle migrate` reads it before any
+||| folder and refuses, naming each standing the configuration's installer lacks: the bootstrap superuser installs only
+||| as a superuser (its large-object revoke takes effect only then); a managed administrator needs CREATEROLE and CREATE
+||| on the database; and an installation planned under plan advice On needs the server to load pg_plan_advice for the
+||| database, which its definer functions' SET clauses name.
+export
+historyInstaller : AdminStmt
+historyInstaller =
+  MkAdminStmt []
+    (BodySelect (select (SelectExpr (ECol alias (spell (Alias 1))) (Labelled (spell (Alias 1)))
+                         ::: [ SelectExpr (ECol alias (spell (Alias 2))) (Labelled (spell (Alias 2)))
+                             , SelectExpr (EFnCall (Catalog FnHasDatabasePrivilege) [EFnCall (Catalog FnCurrentDatabase) [], lit "CREATE"])
+                                          (Labelled (spell (Alias 3)))
+                             , SelectExpr serverAdviceMode (Labelled (spell (Alias 4)))
+                             , SelectExpr (EFnCall (Catalog FnCurrentDatabase) []) (Labelled (spell (Alias 5))) ])
+                        [FromInstallerRole alias (spell (Alias 1)) (spell (Alias 2))] NoWhere []))
+    [ MkColumn (identText (spell (Alias 1))) (TyBuiltin TBool), MkColumn (identText (spell (Alias 2))) (TyBuiltin TBool)
+    , MkColumn (identText (spell (Alias 3))) (TyBuiltin TBool), MkColumn (identText (spell (Alias 4))) text
+    , MkColumn (identText (spell (Alias 5))) text ]
+
+||| The role `$1` (`text`: one of the installation's, as its committed snapshot names them) if it stands and the running
+||| role holds no ADMIN OPTION on it (one `text` column, no row otherwise): a managed administrator creates, replaces and
+||| drops each definer function acting for its owner (Ddl.Print.actingFor), which needs that option, so `grizzle
+||| migrate` asks it of each role and refuses, naming each it lacks, before any folder.
+export
+historyUnadministered : AdminStmt
+historyUnadministered =
+  MkAdminStmt [text]
+    (BodySelect (select (SelectExpr (ECol alias (spell (Alias 1))) (Labelled (spell (Alias 1))) ::: [])
+                        [FromUnadministered (EParam 0) alias (spell (Alias 1))] NoWhere []))
+    [MkColumn (identText (spell (Alias 1))) text]
+
+||| Every stored large object, its id (`int8`) and its owner (`text`), in id order: grizzle writes none (Ddl.Reader), so
+||| `grizzle migrate` refuses, naming every one, its owner and the statement that removes it, before any folder: removing
+||| data is the operator's, never grizzle's.
+export
+historyLargeObjects : AdminStmt
+historyLargeObjects =
+  MkAdminStmt []
+    (BodySelect (select (SelectExpr (ECol alias (spell (Alias 1))) (Labelled (spell (Alias 1)))
+                         ::: [SelectExpr (ECol alias (spell (Alias 2))) (Labelled (spell (Alias 2)))])
+                        [FromLargeObjects alias (spell (Alias 1)) (spell (Alias 2))] NoWhere
+                        [MkOrderItem (ECol alias (spell (Alias 1))) SortAsc]))
+    [MkColumn (identText (spell (Alias 1))) (TyBuiltin TInt8), MkColumn (identText (spell (Alias 2))) text]
+
+||| The superuser-only extensions (Sql.Ast extensionTrust) the installation's types live in that the database's
+||| extensions schema does not hold, each as its name and that schema (two `text` columns, by name): `grizzle migrate`
+||| reads it before any folder's transaction and refuses, naming each, when it answers a row, since only a superuser may
+||| create such an extension, and the folder's own CREATE EXTENSION would fail mid-transaction.
+export
+historyExtensionsAbsent : List Extension -> AdminStmt
+historyExtensionsAbsent es =
+  MkAdminStmt []
+    (BodySelect (select (SelectExpr (ECol alias (spell (Alias 1))) (Labelled (spell (Alias 1)))
+                         ::: [SelectExpr (ECol alias (spell (Alias 2))) (Labelled (spell (Alias 2)))])
+                        [FromExtensionsAbsent (filter superuserOnly es) alias (spell (Alias 1)) (spell (Alias 2))] NoWhere
+                        [MkOrderItem (ECol alias (spell (Alias 1))) SortAsc]))
+    [MkColumn (identText (spell (Alias 1))) text, MkColumn (identText (spell (Alias 2))) text]
+  where
+    superuserOnly : Extension -> Bool
+    superuserOnly e = case extensionTrust e of
+      SuperuserOnly => True
+      Trusted => False
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| Whether the installer may grant CONNECT on the database the statement runs in (one `bool` column): every login's
 ||| CONNECT is granted (and revoked) by name in the folder, so the CLI refuses, naming the database, when this is false.
 export
 historyConnectGrantable : AdminStmt
 historyConnectGrantable =
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkAdminStmt
     (BodySelect (select (SelectExpr (EFnCall (Catalog FnHasDatabasePrivilege)
                            [EFnCall (Catalog FnCurrentDatabase) [], lit "CONNECT WITH GRANT OPTION"]) (Labelled (spell (Alias 0))) ::: [])
                         [] NoWhere []))
     [] [MkColumn (identText (spell (Alias 0))) (TyBuiltin TBool)]
+=======
+  MkAdminStmt []
+    (BodySelect (select (SelectExpr (EFnCall (Catalog FnHasDatabasePrivilege)
+                           [EFnCall (Catalog FnCurrentDatabase) [], lit "CONNECT WITH GRANT OPTION"]) (Labelled (spell (Alias 0))) ::: [])
+                        [] NoWhere []))
+    [MkColumn (identText (spell (Alias 0))) (TyBuiltin TBool)]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| The installation's one row: its state and advice mode.
 export
@@ -432,8 +727,13 @@ historyAccepted r = readOf r TableAcceptedContract ((ColContract, bytea) ::: [])
 export
 historyGeneration : RootName -> AdminStmt
 historyGeneration r =
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   MkAdminStmt (BodyInsert (insertOf r TableGeneration (ColOrdinal ::: [ColFolder, ColContract]) (EParam 0 ::: [EParam 1, EParam 2])))
     [int8, text, bytea] []
+=======
+  MkAdminStmt [int8, text, bytea] (BodyInsert (insertOf r TableGeneration (ColOrdinal ::: [ColFolder, ColContract]) (EParam 0 ::: [EParam 1, EParam 2])))
+    []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| Every generation in ordinal order: contract, folder, ordinal.
 export
@@ -478,7 +778,11 @@ record LeaseRow where
 
 -- Whether an installation contract has the lease's login with the lease's member.
 covers : LeaseRow -> InstallationContract -> Bool
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 covers l c = any (\m => m.login == l.login && digestHex m.member == l.member) (forget (contractMembers c))
+=======
+covers l c = any (\m => catalogText m.login == l.login && digestHex m.member == l.member) (forget (contractMembers c))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| Every live lease covered by an installation contract the folder accepts (its snapshot's `accepted`): a lease whose
 ||| login and member no accepted contract holds would lose its binding, so each such lease is refused, never guessed. A
@@ -518,6 +822,7 @@ readInstallation st cs =
     stateOf "migrating" = Right Migrating
     stateOf other = Left (UnknownState other)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A move the installation's state does not allow.
 public export
 data Refused = AlreadyMigrating | MigrationPending | NotMigrating
@@ -535,3 +840,28 @@ decide Migrating Fence = Left AlreadyMigrating
 decide Migrating Apply = Left MigrationPending
 decide Migrating Retry = Right ()
 decide Migrating Rollback = Right ()
+=======
+
+||| The server's lock table's capacity, the entries every transaction shares (one `int8` column): PostgreSQL 19.0's
+||| lock.c NLOCKENTS, max_locks_per_transaction x (MaxBackends + max_prepared_transactions), MaxBackends postinit.c's
+||| max_connections + autovacuum_worker_slots + max_worker_processes + max_wal_senders + NUM_SPECIAL_WORKER_PROCS (2,
+||| proc.h), each setting read in this one statement. One transaction may hold any share of it while the others leave
+||| room, so `grizzle migrate` refuses, before BEGIN, only a first install whose `migrationLocks` (Migrate.Demand) passes
+||| it, which no server state could run; below it the transaction runs, and a table other sessions crowd rolls it back
+||| whole with 53200.
+export
+historyLockCapacity : AdminStmt
+historyLockCapacity =
+  MkAdminStmt []
+    (BodySelect (select (SelectExpr (EBinOp OpMul (setting MaxLocksPerTransaction)
+                                       (foldl (EBinOp OpAdd) (ELit (LitInt 2))
+                                          (map setting backends)))
+                                     (Labelled (spell (Alias 1))) ::: [])
+                        [] NoWhere []))
+    [MkColumn (identText (spell (Alias 1))) (TyBuiltin TInt8)]
+  where
+    setting : Setting -> SqlExpr 0 NotNull
+    setting s = ECast (ECurrentSetting s) (TyBuiltin TInt8)
+    backends : List Setting
+    backends = [MaxConnections, AutovacuumWorkerSlots, MaxWorkerProcesses, MaxWalSenders, MaxPreparedTransactions]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

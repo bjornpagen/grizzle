@@ -66,10 +66,22 @@ const smallStackModules: ReadonlyArray<string> = ["test/unit/text/**/*.test.ts"]
  */
 export default defineRunner({
 	budget: { run: runBudgetMillis, modules: importBudgetModules },
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	include: ["test/**/*.test.ts", "packages/edge/test/**/*.test.ts"],
 	smallStack: smallStackModules,
 	conditions: [],
 	environment: [],
+=======
+	include: [
+		"test/**/*.test.ts",
+		"packages/den-model/test/**/*.test.ts",
+		"packages/edge/test/**/*.test.ts"
+	],
+	smallStack: smallStackModules,
+	conditions: [],
+	/** The QTI adoption test reads the archived T1 checkout and C4 bundle. */
+	environment: ["GRIZZLE_QTI_V1_ARCHIVE", "GRIZZLE_QTI_C4_BUNDLE"],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	layer: grizzleCluster,
 	mutation: noMutation
 })

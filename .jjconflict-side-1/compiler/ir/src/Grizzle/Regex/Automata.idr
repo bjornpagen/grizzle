@@ -335,8 +335,13 @@ public export
 data Overlap : Type where
   ||| No text matches both.
   Disjoint : Overlap
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ||| A text both match.
   Shared : String -> Overlap
+=======
+  ||| A text both match, as its code points in order.
+  Shared : List CodePoint -> Overlap
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   ||| The exploration passed the continuations' bound before deciding (the bound is a true upper bound of the
   ||| product's states, so this arm marks a bound computed wrong, never a language).
   OverlapUndecided : Overlap
@@ -361,22 +366,36 @@ overlap r q = explore (S ((contBound r + 3) * (contBound q + 3) * 2)) [] [(MkJoi
     accepts : Joint -> Bool
     accepts x = andB (threadAccepts r x.jointAtStart x.leftThread) (threadAccepts q x.jointAtStart x.rightThread)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     successors : List Char -> Joint -> List (Joint, List Char)
     successors text x =
       concatMap (\c => let ch = chr (cast c) in
                        concatMap (\l => map (\t => (MkJoint l t False, ch :: text))
+=======
+    successors : List CodePoint -> Joint -> List (Joint, List CodePoint)
+    successors text x =
+      concatMap (\c => concatMap (\l => map (\t => (MkJoint l t False, c :: text))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
                                             (advanceThread x.jointAtStart c x.rightThread))
                                  (advanceThread x.jointAtStart c x.leftThread)) cps
 
     -- Adds the states neither seen (closed) nor already queued.
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     enqueue : List Joint -> List (Joint, List Char) -> List (Joint, List Char) -> List (Joint, List Char)
+=======
+    enqueue : List Joint -> List (Joint, List CodePoint) -> List (Joint, List CodePoint) -> List (Joint, List CodePoint)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     enqueue _ queue [] = queue
     enqueue seen queue ((y, t) :: ys) =
       if orB (memberJoint y seen) (anyOf (\e => jointCompare (fst e) y == EQ) queue)
         then enqueue seen queue ys else enqueue seen (queue ++ [(y, t)]) ys
 
     -- Each queued state is unclosed; the seen states are closed ones.
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     explore : Nat -> List Joint -> List (Joint, List Char) -> Overlap
+=======
+    explore : Nat -> List Joint -> List (Joint, List CodePoint) -> Overlap
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     explore _ _ [] = Disjoint
     explore Z _ (_ :: _) = OverlapUndecided
     explore (S f) seen ((p, text) :: queue) =
@@ -384,7 +403,11 @@ overlap r q = explore (S ((contBound r + 3) * (contBound q + 3) * 2)) [] [(MkJoi
           fresh = filter (\x => not (memberJoint x seen)) closed
           seen' = fresh ++ seen
       in if anyOf accepts closed
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
            then Shared (pack (reverse text))
+=======
+           then Shared (reverse text)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
            else explore f seen' (enqueue seen' queue (concatMap (successors text) fresh))
 
 
@@ -408,8 +431,13 @@ inclusionMaxStates = 2048
 public export
 data Inclusion : Type where
   Included : Inclusion
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ||| A text of the first the second does not match.
   NotIncluded : String -> Inclusion
+=======
+  ||| A text of the first the second does not match, as its code points in order.
+  NotIncluded : List CodePoint -> Inclusion
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   InclusionUndecided : Inclusion
 
 -- A state of the inclusion search: the left pattern's thread, the right pattern's subset state, the position.
@@ -445,6 +473,7 @@ includedIn r q =
     cps : List CodePoint
     cps = representatives (alphabetClasses [r, q])
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     successors : List Char -> Probe -> List (Probe, List Char)
     successors text x =
       concatMap (\c => let ch = chr (cast c) in
@@ -452,12 +481,25 @@ includedIn r q =
                            (advanceThread x.subset.atStart c x.thread)) cps
 
     enqueue : List Probe -> List (Probe, List Char) -> List (Probe, List Char) -> List (Probe, List Char)
+=======
+    successors : List CodePoint -> Probe -> List (Probe, List CodePoint)
+    successors text x =
+      concatMap (\c => let ch = chr (cast c) in
+                       map (\t => (MkProbe t (dfaAdvance dq x.subset ch), c :: text))
+                           (advanceThread x.subset.atStart c x.thread)) cps
+
+    enqueue : List Probe -> List (Probe, List CodePoint) -> List (Probe, List CodePoint) -> List (Probe, List CodePoint)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     enqueue _ queue [] = queue
     enqueue seen queue ((y, t) :: ys) =
       if orB y.subset.matched (orB (memberProbe y seen) (anyOf (\e => probeEq (fst e) y) queue))
         then enqueue seen queue ys else enqueue seen (queue ++ [(y, t)]) ys
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     explore : Nat -> List Probe -> List (Probe, List Char) -> Inclusion
+=======
+    explore : Nat -> List Probe -> List (Probe, List CodePoint) -> Inclusion
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     explore _ _ [] = Included
     explore Z _ (_ :: _) = InclusionUndecided
     explore (S f) seen ((p, text) :: queue) =
@@ -467,25 +509,48 @@ includedIn r q =
           fresh = filter (\x => andB (not x.subset.matched) (not (memberProbe x seen))) closed
           seen' = fresh ++ seen
       in if anyOf (\x => andB (threadAccepts r at x.thread) (not (dfaAccepting dq x.subset))) closed
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
            then NotIncluded (pack (reverse text))
+=======
+           then NotIncluded (reverse text)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
            else explore f seen' (enqueue seen' queue (concatMap (successors text) fresh))
 
 
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+||| Which of two patterns alone matches a text.
+public export
+data OnlyIn = OnlyInFirst | OnlyInSecond
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| Whether two patterns have one language.
 public export
 data Equivalence : Type where
   SameLanguage : Equivalence
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ||| A text one matches and the other does not.
   Differ : String -> Equivalence
+=======
+  ||| A text one pattern matches and the other does not: which one, and the text's code points in order.
+  Differ : OnlyIn -> List CodePoint -> Equivalence
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   EquivalenceUndecided : Equivalence
 
 public export
 sameLanguage : Regex -> Regex -> Equivalence
 sameLanguage r q = case includedIn r q of
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   NotIncluded t => Differ t
   InclusionUndecided => EquivalenceUndecided
   Included => case includedIn q r of
     NotIncluded t => Differ t
+=======
+  NotIncluded t => Differ OnlyInFirst t
+  InclusionUndecided => EquivalenceUndecided
+  Included => case includedIn q r of
+    NotIncluded t => Differ OnlyInSecond t
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     InclusionUndecided => EquivalenceUndecided
     Included => SameLanguage

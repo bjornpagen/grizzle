@@ -1,11 +1,18 @@
 /**
  * The project a command runs on: the configuration file the command names, its directory the project root every path
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * is read from and written to, and its default export read setting by setting (config.ts).
+=======
+ * is read from and written to, its default export read setting by setting (config.ts), and where its installations'
+ * compile inputs come from: the configuration's schema modules, run and described (describe.ts), or inputs already
+ * described, which the oracle's differential gives a v1 entry's import (packages/oracle/src/import).
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  */
 
 import { registerHooks } from "node:module"
 import { Effect, FileSystem, Path } from "effect"
 import { type Config, readConfig } from "#cli/config.ts"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { type CliError, cliError, ConfigMalformed, ConfigUnloaded } from "#cli/errors.ts"
 
 /** The project: its root (the configuration's directory, absolute), its configuration file's name and its settings. */
@@ -13,6 +20,27 @@ export interface Project {
 	readonly root: string
 	readonly configFile: string
 	readonly config: Config
+=======
+import type { Described } from "#cli/describe.ts"
+import { type CliError, cliError, ConfigMalformed, ConfigUnloaded } from "#cli/errors.ts"
+
+/** Where a project's compile inputs come from: its schema modules, or inputs already described, at least one. */
+export type Inputs =
+	| { readonly kind: "modules"; readonly modules: Config["modules"] }
+	| { readonly kind: "described"; readonly described: readonly [Described, ...Array<Described>] }
+
+/**
+ * The project: its root (the configuration's directory, absolute), its configuration file's name, its plan-advice
+ * switch and installer, and its inputs.
+ */
+export interface Project {
+	readonly root: string
+	readonly configFile: string
+	readonly planAdvice: Config["planAdvice"]
+	readonly installer: Config["installer"]
+	readonly retirements: Config["retirements"]
+	readonly inputs: Inputs
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 }
 
 /**
@@ -71,5 +99,30 @@ export const loadProject = (
 		if (read.kind === "refused") {
 			return yield* cliError(new ConfigMalformed({ file: configFile, fault: read.fault }))
 		}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		return { root: path.dirname(file), configFile, config: read.config }
 	})
+=======
+		return {
+			root: path.dirname(file),
+			configFile,
+			planAdvice: read.config.planAdvice,
+			installer: read.config.installer,
+			retirements: read.config.retirements,
+			inputs: { kind: "modules", modules: read.config.modules }
+		}
+	})
+
+/**
+ * The project of the configuration at `file` (absolute) whose installations are `described`, already described: its
+ * plan-advice switch and installer read from the configuration, its schema modules never run.
+ */
+export const describedProject = (
+	file: string,
+	described: readonly [Described, ...Array<Described>]
+): Effect.Effect<Project, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.map(loadProject(file), (project) => ({
+		...project,
+		inputs: { kind: "described", described }
+	}))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

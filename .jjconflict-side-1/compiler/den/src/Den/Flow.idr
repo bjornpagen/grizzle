@@ -6,6 +6,11 @@ module Den.Flow
 
 import Grizzle.Base.Prelude
 import Grizzle.Desc.Ast
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+import Data.Fin
+import Data.Vect
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 %default total
 
@@ -63,6 +68,45 @@ record Value where
   constructor MkValue
   fields : List Payload
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+||| A payload field's name.
+public export
+payloadName : Payload -> Name
+payloadName (Flat a) = a.name
+payloadName (Sequence n _) = n
+payloadName (Tagged n _) = n
+
+||| A value's field names, in declaration order: the heading a spawn of its kind binds.
+public export
+fieldNames : Value -> List Name
+fieldNames v = map payloadName v.fields
+
+||| A value for each field of a heading, in its order, each under its field's name: a spawn's bindings of its target's
+||| input, so a field bound by none, bound twice, or no field of the target is not an environment.
+public export
+data Env : List Name -> Type -> Type where
+  EnvNil : Env [] a
+  EnvCons : (field : Name) -> a -> Env fs a -> Env (field :: fs) a
+
+||| The value of the field at a position of the heading.
+public export
+envAt : Env fs a -> Fin (length fs) -> a
+envAt (EnvCons _ x _) FZ = x
+envAt (EnvCons _ _ xs) (FS i) = envAt xs i
+
+||| Each value, under its field's name, in the heading's order.
+public export
+envList : Env fs a -> List (Name, a)
+envList EnvNil = []
+envList (EnvCons f x xs) = (f, x) :: envList xs
+
+public export
+mapEnv : (a -> b) -> Env fs a -> Env fs b
+mapEnv _ EnvNil = EnvNil
+mapEnv g (EnvCons f x xs) = EnvCons f (g x) (mapEnv g xs)
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| What a task or a finish fails with: nothing typed, or a value.
 public export
 data Failure : Type where
@@ -83,12 +127,21 @@ longestDelayMillis : Bits64
 longestDelayMillis = 9214147718838775808
 
 ||| When a task is first due: when spawned, a positive delay in milliseconds after its spawn (at most den's longest),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| or at the timestamp its input holds in the named flat attribute.
 public export
 data Due : Type where
   AtSpawn : Due
   AfterMillis : (ms : Bits64) -> (0 bounded : (1 <= ms && ms <= Den.Flow.longestDelayMillis) = True) -> Due
   AtAttribute : Name -> Due
+=======
+||| or at the timestamp its input holds in a flat attribute, by its position in the input's heading.
+public export
+data Due : Value -> Type where
+  AtSpawn : Due v
+  AfterMillis : (ms : Bits64) -> (0 bounded : (1 <= ms && ms <= Den.Flow.longestDelayMillis) = True) -> Due v
+  AtAttribute : Fin (length (fieldNames v)) -> Due v
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| One field of a cron schedule, in UTC: the non-empty set of values it matches, as a bitmask whose bit `v` is value
 ||| `v`, within the field's valid bits. One form per meaning: "every value" is the full mask.
@@ -190,6 +243,7 @@ record Uses where
 public export
 data Elem = NoElement | ValueElement | TupleElement | ArmElement
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A term of den's projection language over the context a spawn, a read or an exclusivity key is written in, indexed
 ||| by what that context holds, so a projection reaching outside its context is not a value: an input field; an
 ||| output field (an edge's context alone); the value element or a tuple element's attribute an `Each` spawn ranges
@@ -204,6 +258,49 @@ data Proj : (output : Bool) -> Elem -> Type where
   FromArmAttribute     : Name -> Proj True ArmElement
   Literal              : ValueDesc -> Proj o e
   Computed             : ComputeFn -> List (Proj o e) -> Proj o e
+=======
+||| A leaf of den's projection language: what the context a spawn, a read or an exclusivity key is written in holds,
+||| indexed by that context, so a leaf reaching outside its context is not a value: an input field; an output field
+||| (an edge's context alone); the value element or a tuple element's attribute an `Each` spawn ranges over; an
+||| attribute the arm a `ByArm` spawn matched carries.
+public export
+data Leaf : (output : Bool) -> Elem -> Type where
+  FromInput            : Name -> Leaf o e
+  FromOutput           : Name -> Leaf True e
+  FromElement          : Leaf o ValueElement
+  FromElementAttribute : Name -> Leaf o TupleElement
+  FromArmAttribute     : Name -> Leaf True ArmElement
+
+||| A term of den's projection language: a leaf of its context, a literal, or a total computation of these. Nothing
+||| else: complex partitioning belongs in the preceding task's typed output.
+public export
+data Proj : (output : Bool) -> Elem -> Type where
+  Reach    : Leaf o e -> Proj o e
+  Literal  : ValueDesc -> Proj o e
+  Computed : ComputeFn -> List (Proj o e) -> Proj o e
+
+mutual
+  ||| A projection folded: each leaf, literal and computation by its own function, structurally.
+  export
+  foldProj : (Leaf o e -> a) -> (ValueDesc -> a) -> (ComputeFn -> List a -> a) -> Proj o e -> a
+  foldProj l _ _ (Reach x) = l x
+  foldProj _ v _ (Literal x) = v x
+  foldProj l v c (Computed fn ps) = c fn (foldProjs l v c ps)
+
+  foldProjs : (Leaf o e -> a) -> (ValueDesc -> a) -> (ComputeFn -> List a -> a) -> List (Proj o e) -> List a
+  foldProjs _ _ _ [] = []
+  foldProjs l v c (p :: ps) = foldProj l v c p :: foldProjs l v c ps
+
+||| A projection as a term of the description, each leaf lowered by the context it stands in.
+export
+lowerProj : (Leaf o e -> ExprDesc) -> Proj o e -> ExprDesc
+lowerProj l = foldProj l ExprLiteral ExprCompute
+
+||| Whether a projection reaches a leaf `p` holds of.
+export
+anyLeaf : (Leaf o e -> Bool) -> Proj o e -> Bool
+anyLeaf p = foldProj p (const False) (\_, bs => any id bs)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| A field bound to a projection: a spawned kind's input field, or a read's query parameter.
 public export
@@ -212,16 +309,40 @@ record Bind (o : Bool) (e : Elem) where
   field : Name
   value : Proj o e
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A declared read: a named query of the app, its parameters bound from the task's input.
+=======
+||| A relation parameter of a read's query bound to the rows of a sequence field of the task's input: one row per
+||| element, each attribute of the parameter by a projection over the element (`e`, a value's or a tuple's) and the
+||| task's input.
+public export
+record RowsBind where
+  constructor MkRowsBind
+  param    : Name
+  sequence : Name
+  element  : Elem
+  tuple    : NonEmpty (Bind False element)
+
+||| A declared read: a named query of the app, its scalar parameters bound from the task's input, its relation
+||| parameters to rows of the input's sequence fields.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 public export
 record Read where
   constructor MkRead
   name  : Name
   query : Name
   binds : List (Bind False NoElement)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
 ||| A fact a task awaits: the row of an app relation whose whole key the task's input names, each key field by the
 ||| flat input field holding its value. The task is eligible once the row exists.
+=======
+  rows  : List RowsBind
+
+||| A row of an app relation whose whole key the task's input names, each key field by the flat input field holding its
+||| value: a fact the task awaits (eligible once the row exists), or one its input is founded on (its input relation
+||| included in the relation, an inclusion constraint).
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 public export
 record KeyBind where
   constructor MkKeyBind
@@ -229,8 +350,13 @@ record KeyBind where
   inputField : Name
 
 public export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 record Await where
   constructor MkAwaitFact
+=======
+record RowAt where
+  constructor MkRowAt
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   relation : Name
   key      : NonEmpty KeyBind
 
@@ -251,6 +377,7 @@ data Commit : Type where
   CommitsNothing : Commit
   Through        : (updateProgram : Name) -> List ClockEntry -> Commit
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- Spawns ---------------------------------------------------------------------------------------------------------
 
 ||| A group's or a root's start: one spawn of `target` from its input, or one per position of a sequence field of its
@@ -276,6 +403,13 @@ mutual
     MkArmSpawn : (tag : Name) -> List (List (Bind True ArmElement)) -> ArmSpawns
 
 -- Kinds ----------------------------------------------------------------------------------------------------------
+=======
+-- Kinds' signatures ------------------------------------------------------------------------------------------------
+
+||| A flow is read in two phases. Its signatures come first: every kind's name, payloads, uses, timing and commit, none
+||| naming another kind. Its graph comes second: starts, edges and finishes' endings, each naming kinds by bounded
+||| indices into the signatures (`NodeIx`), so a spawn of a kind the flow does not declare is not a value.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 public export
 record TaskKind where
@@ -285,6 +419,7 @@ record TaskKind where
   output  : Value
   failure : Failure
   reads   : List Read
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   awaits  : List Await
   uses    : Uses
   retry   : Again
@@ -293,12 +428,26 @@ record TaskKind where
   commit  : Commit
 
 ||| A group's or a root's finish: run once every child has ended, reading the endings of the child kinds named.
+=======
+  awaits  : List RowAt
+  founded : List RowAt
+  uses    : Uses
+  retry   : Again
+  waits   : Again
+  due     : Due input
+  commit  : Commit
+
+||| A group's or a root's finish: run once every child has ended.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 public export
 record Finish where
   constructor MkFinishKind
   ||| The task kind the finish runs as, `<Group>Finish` (Den.Check composes it and holds it to 63 bytes).
   kind    : Name
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   endings : List Name
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   output  : Value
   failure : Failure
   uses    : Uses
@@ -311,6 +460,7 @@ record GroupKind where
   constructor MkGroupKind
   name   : Name
   input  : Value
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   start  : List StartSpawn
   finish : Finish
 
@@ -318,6 +468,10 @@ record GroupKind where
 public export
 data Command = ByOperator | ByApp
 
+=======
+  finish : Finish
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| Where a commanded root's input comes from: given by its request (recorded, so a key requested again with another
 ||| input is refused), or derived from its key by a query of the app (at most one row a key; nothing recorded).
 public export
@@ -330,7 +484,12 @@ data Source : Type where
 public export
 data Entry : Type where
   Scheduled : Schedule -> (query : Name) -> Entry
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   Commanded : Command -> Source -> Entry
+=======
+  ||| Requested by a write of its request relation (den's request program, or an app program writing it).
+  Commanded : Source -> Entry
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| Whether a root holds a seat for its whole life: shared (no), or one live root of its kind per key projected from
 ||| its input (or its derived key).
@@ -351,12 +510,16 @@ record RootKind where
   name         : Name
   entry        : Entry
   input        : Value
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   start        : List StartSpawn
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   finish       : Finish
   exclusive    : Exclusivity
   window       : Window
   precondition : Precondition
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| A spawn edge: from a task kind or a child group kind (its finish's output), to one task or child group kind, in
 ||| the group its source lives in. A node that fails spawns nothing; an edge spawns something.
 public export
@@ -369,11 +532,132 @@ record Edge where
 
 ||| A flow: its stem (its name, which prefixes every name it lowers to), the app principal its commits run under, its
 ||| kinds, edges, resources and pause handles.
+=======
+||| Every kind's signature: the tasks, the groups and the roots (at least one: `S nExtraRoots`), in declaration order.
+public export
+record FlowSigs where
+  constructor MkFlowSigs
+  nTasks      : Nat
+  nGroups     : Nat
+  nExtraRoots : Nat
+  tasks       : Vect nTasks TaskKind
+  groups      : Vect nGroups GroupKind
+  roots       : Vect (S nExtraRoots) RootKind
+
+-- Indices ----------------------------------------------------------------------------------------------------------
+
+||| A node of a flow's graph a spawn may target or an edge may leave: a task kind, or a child group kind. A root is
+||| never one (only a trigger starts a root). The signatures are erased: an index costs its `Fin`.
+public export
+data NodeIx : (0 s : FlowSigs) -> Type where
+  TaskIx  : Fin s.nTasks -> NodeIx s
+  GroupIx : Fin s.nGroups -> NodeIx s
+
+||| Every kind a task runs as: a task kind, a group's finish, a root's finish.
+public export
+data KindIx : (0 s : FlowSigs) -> Type where
+  TaskKindIx    : Fin s.nTasks -> KindIx s
+  GroupFinishIx : Fin s.nGroups -> KindIx s
+  RootFinishIx  : Fin (S s.nExtraRoots) -> KindIx s
+
+||| Every kind of group: a root (the group of its start) or a child group.
+public export
+data GroupKindIx : (0 s : FlowSigs) -> Type where
+  RootGroupIx  : Fin (S s.nExtraRoots) -> GroupKindIx s
+  ChildGroupIx : Fin s.nGroups -> GroupKindIx s
+
+-- Reading a node -----------------------------------------------------------------------------------------------------
+
+export
+taskAt : (s : FlowSigs) -> Fin s.nTasks -> TaskKind
+taskAt s i = index i s.tasks
+
+export
+groupAt : (s : FlowSigs) -> Fin s.nGroups -> GroupKind
+groupAt s i = index i s.groups
+
+export
+rootAt : (s : FlowSigs) -> Fin (S s.nExtraRoots) -> RootKind
+rootAt s i = index i s.roots
+
+public export
+nodeName : (s : FlowSigs) -> NodeIx s -> Name
+nodeName s (TaskIx i) = (taskAt s i).name
+nodeName s (GroupIx i) = (groupAt s i).name
+
+||| What a node is spawned with: a task's input, or a child group's.
+public export
+nodeInput : (s : FlowSigs) -> NodeIx s -> Value
+nodeInput s (TaskIx i) = (taskAt s i).input
+nodeInput s (GroupIx i) = (groupAt s i).input
+
+||| What a node gives the edges that leave it and the finish that reads it: a task's output, or a child group's
+||| finish's output.
+public export
+nodeOutput : (s : FlowSigs) -> NodeIx s -> Value
+nodeOutput s (TaskIx i) = (taskAt s i).output
+nodeOutput s (GroupIx i) = (groupAt s i).finish.output
+
+-- The graph --------------------------------------------------------------------------------------------------------
+
+||| A group's or a root's start: one spawn of `target` from its input, or one per position of a sequence field of its
+||| input (in position order), its element reachable.
+public export
+data StartSpawn : (0 s : FlowSigs) -> Type where
+  StartOne  : (target : NodeIx s) -> Env (fieldNames (nodeInput s target)) (Proj False NoElement) -> StartSpawn s
+  StartEach : (sequence : Name) -> (e : Elem) -> (target : NodeIx s) -> Env (fieldNames (nodeInput s target)) (Proj False e)
+           -> StartSpawn s
+
+mutual
+  ||| What an edge spawns, of the edge's one target kind: one, one per position of a sequence field of its source's
+  ||| input or output, or the spawns of the arm a tagged output field holds (its attributes reachable).
+  public export
+  data EdgeSpawn : List Name -> Type where
+    EdgeOne   : Env fs (Proj True NoElement) -> EdgeSpawn fs
+    EdgeEach  : SpawnOf -> (sequence : Name) -> (e : Elem) -> Env fs (Proj True e) -> EdgeSpawn fs
+    EdgeByArm : (field : Name) -> NonEmpty (ArmSpawns fs) -> EdgeSpawn fs
+
+  ||| The spawns of one arm of a tagged output field.
+  public export
+  data ArmSpawns : List Name -> Type where
+    ||| Each spawn of the edge's target this arm makes, at least one (an arm that spawns nothing is not listed), its
+    ||| binds reaching the arm's attributes.
+    MkArmSpawn : (tag : Name) -> NonEmpty (Env fs (Proj True ArmElement)) -> ArmSpawns fs
+
+||| A spawn edge, held by the node it leaves (a task kind, or a child group kind: its finish's output), to one task or
+||| child group kind, in the group its source lives in. A node that fails spawns nothing; an edge spawns something.
+public export
+record Edge (0 s : FlowSigs) where
+  constructor MkEdgeKind
+  name   : Name
+  to     : NodeIx s
+  spawns : NonEmpty (EdgeSpawn (fieldNames (nodeInput s to)))
+
+||| A child group's graph: its start, the kinds its finish reads the endings of, and the edges leaving it.
+public export
+record GroupGraph (0 s : FlowSigs) where
+  constructor MkGroupGraph
+  start   : List (StartSpawn s)
+  endings : List (NodeIx s)
+  edges   : List (Edge s)
+
+||| A root's graph: its start and the kinds its finish reads the endings of (no edge leaves a root).
+public export
+record RootGraph (0 s : FlowSigs) where
+  constructor MkRootGraph
+  start   : List (StartSpawn s)
+  endings : List (NodeIx s)
+
+||| A flow: its stem (its name, which prefixes every name it lowers to), the app principal its commits run under, its
+||| kinds' signatures, its graph (each task's edges, each group's and each root's graph, by index), its resources and
+||| pause handles.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 public export
 record Flow where
   constructor MkDenFlow
   stem         : Name
   writer       : Name
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   tasks        : List TaskKind
   groups       : List GroupKind
   roots        : NonEmpty RootKind
@@ -426,3 +710,148 @@ nodeIn ts gs n = case tasks ts of
 export
 nodeNamed : Flow -> Name -> Lookup Node
 nodeNamed f = nodeIn f.tasks f.groups
+=======
+  sigs         : FlowSigs
+  taskEdges    : Vect sigs.nTasks (List (Edge sigs))
+  groupGraphs  : Vect sigs.nGroups (GroupGraph sigs)
+  rootGraphs   : Vect (S sigs.nExtraRoots) (RootGraph sigs)
+  resources    : List ResourceSeats
+  pauseHandles : List Name
+
+-- Reading by index -------------------------------------------------------------------------------------------------
+
+||| Every index below `n`, in order.
+public export
+indices : (n : Nat) -> Vect n (Fin n)
+indices = Data.Vect.allFins
+
+||| The indices of each kind of declaration, in order.
+export
+taskIxs : (s : FlowSigs) -> List (Fin s.nTasks)
+taskIxs s = toList (indices s.nTasks)
+
+export
+groupIxs : (s : FlowSigs) -> List (Fin s.nGroups)
+groupIxs s = toList (indices s.nGroups)
+
+export
+rootIxs : (s : FlowSigs) -> List (Fin (S s.nExtraRoots))
+rootIxs s = toList (indices (S s.nExtraRoots))
+
+||| A table over the indices below `n`, the type of each slot its index's: what a lowering holds of each kind, typed by
+||| that kind's declaration (a kind of no field holds no relation, by its type, not by a lookup that may miss).
+public export
+data FinVect : (n : Nat) -> (Fin n -> Type) -> Type where
+  FVNil : FinVect Z p
+  FVCons : p FZ -> FinVect n (\j => p (FS j)) -> FinVect (S n) p
+
+public export
+fvIndex : (i : Fin n) -> FinVect n p -> p i
+fvIndex FZ (FVCons x _) = x
+fvIndex (FS j) (FVCons _ xs) = fvIndex j xs
+
+||| Each slot, read through `g`, in index order.
+public export
+fvToList : ((i : Fin n) -> p i -> b) -> FinVect n p -> List b
+fvToList _ FVNil = []
+fvToList g (FVCons x xs) = g FZ x :: fvToList (\j, y => g (FS j) y) xs
+
+||| Every edge of a flow with the node it leaves: each task's, then each group's.
+export
+allEdges : (f : Flow) -> List (NodeIx f.sigs, Edge f.sigs)
+allEdges f =
+  concatMap (\i => map (TaskIx i,) (index i f.taskEdges)) (toList (indices f.sigs.nTasks))
+  ++ concatMap (\i => map (GroupIx i,) (index i f.groupGraphs).edges) (toList (indices f.sigs.nGroups))
+
+public export
+kindName : (s : FlowSigs) -> KindIx s -> Name
+kindName s (TaskKindIx i) = (taskAt s i).name
+kindName s (GroupFinishIx i) = (groupAt s i).finish.kind
+kindName s (RootFinishIx i) = (rootAt s i).finish.kind
+
+public export
+kindOutput : (s : FlowSigs) -> KindIx s -> Value
+kindOutput s (TaskKindIx i) = (taskAt s i).output
+kindOutput s (GroupFinishIx i) = (groupAt s i).finish.output
+kindOutput s (RootFinishIx i) = (rootAt s i).finish.output
+
+public export
+kindFailure : (s : FlowSigs) -> KindIx s -> Failure
+kindFailure s (TaskKindIx i) = (taskAt s i).failure
+kindFailure s (GroupFinishIx i) = (groupAt s i).finish.failure
+kindFailure s (RootFinishIx i) = (rootAt s i).finish.failure
+
+export
+kindCommit : (s : FlowSigs) -> KindIx s -> Commit
+kindCommit s (TaskKindIx i) = (taskAt s i).commit
+kindCommit s (GroupFinishIx i) = (groupAt s i).finish.commit
+kindCommit s (RootFinishIx i) = (rootAt s i).finish.commit
+
+||| The edges a kind's done end spawns: a task kind's own, a group's at its finish; a root's finish spawns nothing.
+export
+kindEdges : (f : Flow) -> KindIx f.sigs -> List (Edge f.sigs)
+kindEdges f (TaskKindIx i) = index i f.taskEdges
+kindEdges f (GroupFinishIx i) = (index i f.groupGraphs).edges
+kindEdges _ (RootFinishIx _) = []
+
+||| Every kind a task runs as, in declaration order: the tasks, the groups' finishes, the roots' finishes.
+export
+kinds : (s : FlowSigs) -> List (KindIx s)
+kinds s = toList (map TaskKindIx (indices s.nTasks)) ++ toList (map GroupFinishIx (indices s.nGroups))
+       ++ toList (map RootFinishIx (indices (S s.nExtraRoots)))
+
+||| Every kind of group: the roots, then the child groups.
+export
+groupKinds : (s : FlowSigs) -> NonEmpty (GroupKindIx s)
+groupKinds s = let (r :: rs) = map RootGroupIx (indices (S s.nExtraRoots)) in
+  MkNonEmpty r (toList rs ++ toList (map ChildGroupIx (indices s.nGroups)))
+
+export
+groupKindName : (s : FlowSigs) -> GroupKindIx s -> Name
+groupKindName s (RootGroupIx i) = (rootAt s i).name
+groupKindName s (ChildGroupIx i) = (groupAt s i).name
+
+export
+groupFinishName : (s : FlowSigs) -> GroupKindIx s -> Name
+groupFinishName s (RootGroupIx i) = (rootAt s i).finish.kind
+groupFinishName s (ChildGroupIx i) = (groupAt s i).finish.kind
+
+||| The task kinds of a flow, as a list.
+export
+taskList : FlowSigs -> List TaskKind
+taskList s = toList s.tasks
+
+||| The group kinds of a flow, as a list.
+export
+groupList : FlowSigs -> List GroupKind
+groupList s = toList s.groups
+
+export
+groupGraphAt : (f : Flow) -> Fin f.sigs.nGroups -> GroupGraph f.sigs
+groupGraphAt f i = index i f.groupGraphs
+
+export
+rootGraphAt : (f : Flow) -> Fin (S f.sigs.nExtraRoots) -> RootGraph f.sigs
+rootGraphAt f i = index i f.rootGraphs
+
+||| Each root with its index, in declaration order.
+export
+rootsIndexed : (s : FlowSigs) -> List (Fin (S s.nExtraRoots), RootKind)
+rootsIndexed s = toList (zip (indices (S s.nExtraRoots)) s.roots)
+
+||| The roots of a flow, at least one.
+export
+rootsOf : FlowSigs -> NonEmpty RootKind
+rootsOf s = let (r :: rs) = s.roots in MkNonEmpty r (toList rs)
+
+||| A pair as a vector of two, for a two-column VALUES tuple (here, beside Data.Vect, so no module writing List literals
+||| imports Vect).
+export
+vect2 : a -> a -> Vect 2 a
+vect2 x y = [x, y]
+
+||| Pairs as vectors of two, for two-column VALUES tuples.
+export
+pairs2 : List (a, a) -> List (Vect 2 a)
+pairs2 = map (\(x, y) => vect2 x y)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

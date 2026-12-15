@@ -228,6 +228,40 @@ digestHex d = pack (concatMap word (digestWords d))
     word : Bits32 -> List Char
     word w = map (\i => hexDigit (prim__shr_Bits32 w (28 - 4 * i) .&. 0xF)) [0, 1, 2, 3, 4, 5, 6, 7]
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+-- A lowercase hexadecimal digit's value.
+hexValue : Char -> Lookup Bits32
+hexValue c = let n = ord c in
+  if andB (n >= 48) (n <= 57) then Found (cast (n - 48))
+  else if andB (n >= 97) (n <= 102) then Found (cast (n - 87))
+  else Missing
+
+-- Eight lowercase hexadecimal digits as one word, most significant first.
+hexWord : List Char -> Lookup Bits32
+hexWord cs = go cs 8 0
+  where
+    go : List Char -> Nat -> Bits32 -> Lookup Bits32
+    go [] Z acc = Found acc
+    go (c :: rest) (S k) acc = case hexValue c of
+      Found v => go rest k (prim__shl_Bits32 acc 4 .|. v)
+      Missing => Missing
+    go _ _ _ = Missing
+
+||| A digest read from 64 lowercase hexadecimal digits, the text digestHex writes; anything else is no digest.
+export
+digestOfHex : List Char -> Lookup Digest
+digestOfHex cs = case words cs of
+    Found [a, b, c, d, e, f, g, h] => Found (MkDigest a b c d e f g h)
+    _ => Missing
+  where
+    words : List Char -> Lookup (List Bits32)
+    words [] = Found []
+    words xs = case hexWord (take 8 xs) of
+      Found w => if length xs < 8 then Missing else mapLookup (w ::) (words (assert_smaller xs (drop 8 xs)))
+      Missing => Missing
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| The digest of exactly 32 bytes, read back, or the length of bytes that are not 32.
 public export
 data DigestRead : Type where

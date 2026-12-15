@@ -16,4 +16,21 @@ modules = Den.Flow
         , Den.Check
         , Den.Lower.Names
         , Den.Lower.Schema
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         , Den.Lower.Programs
+=======
+        , Den.Lower.Request
+        , Den.Lower.Payload
+        , Den.Lower.Spawn
+        , Den.Lower.Bind
+        , Den.Lower.Reads
+        , Den.Lower.Due
+        , Den.Lower.Forms
+        , Den.Lower.Admit
+        , Den.Lower.Endings
+        , Den.Lower.Requests
+        , Den.Lower.Standing
+        , Den.Lower.Manifest
+        , Den.Lower.Programs
+        , Den.Emit
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

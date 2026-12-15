@@ -60,7 +60,11 @@ export const aRelationParameterIsCheckedAgainstItsDeclaration = property.exhaust
 			kind: "specification",
 			name: "the writer's refusal codes (GZ0101-GZ0104) and the declared heading"
 		},
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		box: "the fourteen listed relation-parameter programs over one relation",
+=======
+		box: "the seventeen listed relation-parameter programs over one relation, three of them update programs",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		kept: [],
 		kills: []
 	}

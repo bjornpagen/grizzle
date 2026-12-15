@@ -1,5 +1,6 @@
 /** What blueprint.test.ts reads: metis's Learning Commons schema module and release admin, restated in v2's schema API. */
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
@@ -62,14 +63,28 @@ const inputOf = (exports: ReadonlyArray<ModuleExport>): CompileInput => {
 	assert.equal(described.inputs.length, 1, "one installation")
 	return Option.getOrElse(Arr.head(described.inputs), () => assert.fail("one installation"))
 }
+=======
+import type { ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
+import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
+import { assert } from "@bjornpagen/testing/assert"
+import { Effect } from "effect"
+import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
+import { blueprintReleaseRequest, inputOf } from "#test/support/written.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /**
  * The writer describes the fixture with no refusal, and its canonical text reads back as the same text: every
  * construct the schema module and its release admin use has a description node.
  */
 export const theWriterDescribes = (exported: ReadonlyArray<ModuleExport>) =>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	Effect.sync(() => {
 		const written = encodeInput(inputOf(exported))
+=======
+	Effect.gen(function* () {
+		const input = yield* inputOf("Blueprint's schema module", exported)
+		const written = encodeInput(input)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		if (written.kind !== "text") {
 			return assert.fail(
 				`the writer's input is refused at ${written.refusal.path}: ${written.refusal.message}`
@@ -81,6 +96,7 @@ export const theWriterDescribes = (exported: ReadonlyArray<ModuleExport>) =>
 		}
 		const again = encodeInput(decoded.input)
 		assert.equal(again.kind === "text" ? again.text : "", written.text, "and writes the same bytes")
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	})
 
 /** The path of currentRelease's request line, which the engine's end-to-end case reads. */
@@ -99,3 +115,13 @@ export const committedReleaseRequestIsCurrent = Effect.gen(function* () {
 		`${releaseRequestPath} is the command line's request`
 	)
 })
+=======
+	}).pipe(Effect.orDie)
+
+/** The committed request line for currentRelease's slice is the one the command line writes now (a fresh installation). */
+export const committedReleaseRequestIsCurrent = Effect.gen(function* () {
+	const written = yield* blueprintReleaseRequest
+	const committed = yield* fileText(joinPath(repoRoot, written.path))
+	assert.equal(committed, written.text, `${written.path} is the command line's request`)
+}).pipe(Effect.orDie)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

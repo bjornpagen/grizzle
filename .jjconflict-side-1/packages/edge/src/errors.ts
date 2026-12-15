@@ -1,4 +1,5 @@
 import type * as R from "@bjornpagen/grizzle-run"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { type Json, jsonArray, jsonObject } from "@bjornpagen/grizzle-text/json"
 import { Data } from "effect"
 
@@ -9,6 +10,20 @@ export type CallError = R.WriteError<string>
  * The status each runtime error is answered with: an input the program's encoders or a domain's CHECK refuse 400; a write its constraints
  * refuse 409; an installation that does not serve the deployed binding, or a call that reached no COMMIT, nothing
  * committed and safe to retry, 503; a COMMIT whose answer never came, which may have committed, 500. Total over the
+=======
+import { type Json, jsonArray, jsonNumber, jsonObject } from "@bjornpagen/grizzle-text/json"
+import { Array as Arr, Data } from "effect"
+
+/** Every error a callable program's run can answer (docs/generated-module.md 5.6). */
+export type CallError = R.WriteError<R.RefusalKeys>
+
+/**
+ * The status each runtime error is answered with: an input the program's encoders or a domain's CHECK refuse 400; a write its constraints
+ * refuse 409; a call past its transaction's share of the server's lock table, which the same input meets again, 413; an
+ * installation that does not serve the deployed binding, or a call that reached no COMMIT, nothing
+ * committed and safe to retry, 503; a COMMIT whose answer never came, which may have committed, or the engine's own fault
+ * (a statement that broke on a contract the installation serves), 500. Total over the
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  * runtime's tags, so a tag the runtime adds fails the edge's typecheck until it is given its status.
  */
 export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
@@ -16,8 +31,16 @@ export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
 	DomainRefused: 400,
 	Refused: 409,
 	Stale: 503,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	Unavailable: 503,
 	CommitUnknown: 500
+=======
+	EngineFault: 500,
+	Unavailable: 503,
+	CommitUnknown: 500,
+	NotPermitted: 403,
+	OverShare: 413
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 }
 
 /**
@@ -100,6 +123,10 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 		case "DomainRefused":
 			return jsonObject([
 				["_tag", error._tag],
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+				["schema", error.schema],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				["domain", error.domain]
 			])
 		case "Stale":
@@ -107,6 +134,15 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 				["_tag", error._tag],
 				["reason", error.reason]
 			])
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+		case "EngineFault":
+			return jsonObject([
+				["_tag", error._tag],
+				["sqlstate", error.sqlstate],
+				["message", error.message]
+			])
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		case "Unavailable":
 			return jsonObject([
 				["_tag", error._tag],
@@ -120,6 +156,17 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 				["retry", error.retry],
 				["phase", error.phase]
 			])
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+		case "NotPermitted":
+			return jsonObject([["_tag", error._tag]])
+		case "OverShare":
+			return jsonObject([
+				["_tag", error._tag],
+				["taking", jsonNumber(String(error.taking))],
+				["share", jsonNumber(String(error.share))]
+			])
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		case "Refused":
 			return jsonObject([
 				["_tag", error._tag],
@@ -129,7 +176,11 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 					error.violating.tag === "Confirmed"
 						? jsonObject([
 								["tag", error.violating.tag],
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 								["keys", jsonArray(error.violating.keys)]
+=======
+								["keys", jsonArray(Arr.map(error.violating.rows, (row) => row.json))]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 							])
 						: jsonObject([["tag", error.violating.tag]])
 				]

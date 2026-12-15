@@ -1,8 +1,13 @@
 ||| The probes that hold every row of the lock and rewrite table (Migrate.Axioms) on stock PostgreSQL 19.0: per
 ||| statement kind, the SQL a harness runs against a fixed fixture, the locks it must observe in `pg_locks`, and the
 ||| cost observation (`relfilenode`, and a counterexample row the statement refuses exactly when it reads the rows).
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| `grizzle-ddl-test probes` prints them as one JSON array (`probesJson`), which the oracle's PostgreSQL 19 axiom
 ||| runner executes in release.sh's database tier, failing on any mismatch.
+=======
+||| `grizzle-ddl-test probes` prints them as one JSON array (`probesJson`), held equal to golden/migrate.probes.json by
+||| grizzle-ddl-test's run; test/pg/migrate/probes.test.ts runs every one of them on PostgreSQL 19.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 module MigrateProbes
 
 import Grizzle.Base.Prelude
@@ -228,6 +233,18 @@ ddlProbe AlterPolicy =
 ddlProbe DropPolicy = onT AccessExclusive "DROP POLICY probe_t_read ON probe_t"
 ddlProbe GrantOnTable = onT AccessShare "GRANT SELECT ON probe_t TO PUBLIC"
 ddlProbe RevokeOnTable = onT AccessShare "REVOKE SELECT ON probe_t FROM PUBLIC"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+ddlProbe GrantOnDatabase =
+  MkDdlProbe ["CREATE ROLE probe_l LOGIN"]
+    "DO $$BEGIN EXECUTE pg_catalog.format('GRANT CONNECT ON DATABASE %I TO probe_l', pg_catalog.current_database()); END$$"
+    (SameTransaction []) RelfilenodeOnly
+ddlProbe RevokeOnDatabase =
+  MkDdlProbe ["CREATE ROLE probe_l LOGIN",
+              "DO $$BEGIN EXECUTE pg_catalog.format('GRANT CONNECT ON DATABASE %I TO probe_l', pg_catalog.current_database()); END$$"]
+    "DO $$BEGIN EXECUTE pg_catalog.format('REVOKE CONNECT ON DATABASE %I FROM probe_l', pg_catalog.current_database()); END$$"
+    (SameTransaction []) RelfilenodeOnly
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ddlProbe GrantOnSchema =
   MkDdlProbe [] "GRANT USAGE ON SCHEMA probe_s TO PUBLIC" (SameTransaction []) RelfilenodeOnly
 ddlProbe RevokeOnSchema =
@@ -276,6 +293,11 @@ ddlProbe RevokeOnFunction =
   MkDdlProbe [] "REVOKE EXECUTE ON FUNCTION probe_noop() FROM PUBLIC" (SameTransaction []) RelfilenodeOnly
 ddlProbe CreateSchema =
   MkDdlProbe [] "CREATE SCHEMA probe_s2" (SameTransaction []) RelfilenodeOnly
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+ddlProbe CreateExtension =
+  MkDdlProbe [] "CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA probe_s" (SameTransaction []) RelfilenodeOnly
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ddlProbe DropSchema =
   MkDdlProbe ["CREATE SCHEMA probe_s2"] "DROP SCHEMA probe_s2" (SameTransaction []) RelfilenodeOnly
 ddlProbe CreateRole =
@@ -331,10 +353,17 @@ rewrites kind subjects =
                       RewriteHeap => lookupName e.subject subjects
                       _ => []) (axiomOf kind).effects
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| One probe: `op` the kind's number (Migrate.Kinds ddlOpNumber), `setup` the fixture then the probe's own setup,
 ||| `statement`, `observe` how its locks are read, `expected` the locks (`locktype` relation, `mode`, `relation`) and
 ||| the rewritten relations its row states, `cost` its cost observation and `teardown` what runs after it whatever it
 ||| did. A relation not named in `expected.locks` may hold at most ACCESS SHARE.
+=======
+||| One probe: `op` the kind's number (Migrate.Kinds ddlOpNumber), `fixture` the tables every probe starts from,
+||| `setup` the probe's own, `statement`, `observe` how its locks are read, `expected` the locks (`locktype` relation,
+||| `mode`, `relation`) and the rewritten relations its row states, `cost` its cost observation and `teardown` what runs
+||| after it whatever it did. A relation not named in `expected.locks` may hold at most ACCESS SHARE.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 export
 probeJson : DdlOpKind -> Json
 probeJson k =
@@ -346,9 +375,16 @@ probeJson k =
         [ ("locks", JArray (map (\tm => JObject [ ("locktype", JString "relation"), ("mode", JString (pgLocksMode (snd tm)))
                                                  , ("relation", JString (fst tm)) ]) (expectedLocks k subjects)))
         , ("rewrites", JArray (map JString (rewrites k subjects))) ])
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     , ("observe", observationJson p.probeLocks)
     , ("op", JInt (cast (ddlOpNumber k)))
     , ("setup", JArray (map JString (probeFixture ++ p.probeSetup)))
+=======
+    , ("fixture", JArray (map JString probeFixture))
+    , ("observe", observationJson p.probeLocks)
+    , ("op", JInt (cast (ddlOpNumber k)))
+    , ("setup", JArray (map JString p.probeSetup))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     , ("statement", JString p.probeStatement)
     , ("teardown", JArray (map JString probeTeardown))
     ]

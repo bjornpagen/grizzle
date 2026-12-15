@@ -1817,7 +1817,10 @@ fi
 # (GENERIC_PLAN, PLAN_ADVICE) of its statement under its own advice reports every supplied item matched.
 g="$here/golden/greatest-correlated"
 if required "$g/shop.ddl.sql"; then
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/test/lower/pg19-qti.sh
 	cleanup; dbs=(); roles=()
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/lower/test/pg19-qti.sh
 	install greatestcorr "$g/shop.ddl.sql"
 	run "$d" -c "INSERT INTO \"Shop\".\"Version\" (\"identifier\", \"number\") VALUES ('a', 0), ('a', 5), ('b', 2)"
 	call=$(sed -n 3p "$g/shop.statements.sql")

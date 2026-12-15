@@ -177,6 +177,15 @@ axiomOf GrantOnSchema =
 axiomOf RevokeOnSchema =
   inTx []
     "catalog/aclchk.c ExecGrant_Namespace: pg_namespace rows only"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+axiomOf GrantOnDatabase =
+  inTx []
+    "catalog/aclchk.c ExecGrant_Database: pg_database rows only, the DO block's EXECUTE one utility statement"
+axiomOf RevokeOnDatabase =
+  inTx []
+    "catalog/aclchk.c ExecGrant_Database: pg_database rows only, the DO block's EXECUTE one utility statement"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 axiomOf CreateView =
   inTx [eff Target AccessExclusive CatalogOnly, eff Source AccessShare CatalogOnly]
     "commands/view.c DefineView; the view's query is analysed under AccessShareLock on its base tables"
@@ -228,6 +237,12 @@ axiomOf RevokeOnFunction =
 axiomOf CreateSchema =
   inTx []
     "commands/schemacmds.c CreateSchemaCommand: pg_namespace rows only"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+axiomOf CreateExtension =
+  inTx []
+    "commands/extension.c CreateExtension (IF NOT EXISTS, a no-op where the extension stands): pg_extension and the rows its script writes (btree_gist: pg_proc, pg_type, pg_operator, pg_opfamily, pg_opclass, pg_amop, pg_amproc) only"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 axiomOf DropSchema =
   inTx []
     "catalog/dependency.c performDeletion of an empty schema"

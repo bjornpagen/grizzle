@@ -4,7 +4,11 @@ package grizzle-lower-fixtures
 -- goldens under golden/boundary/ the TypeScript side type-checks and runs as an external consumer of the packed package.
 -- `idris2 --build grizzle-lower-fixtures.ipkg && build/exec/grizzle-lower-fixtures` (here, in compiler/lower/test)
 -- checks them; `… write` rewrites them.
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-lower
+=======
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-ddl, grizzle-lower
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 opts = "--total"
 sourcedir = "src"
 main = BoundaryFixtures

@@ -259,9 +259,29 @@ export
 planAlternatives : {n : Nat} -> ProblemSpot -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> Either PlanRefusal (List1 (Alternative {r} rg))
 planAlternatives {r} spot rg fits fenceAlts =
   case finishedFrontier rg (dphyp rg fits fenceAlts) of
-    [] => Left (NoCompletePlan spot)
+    [] => Left (FormNotPlanned (CallWhereConcurrencyProofReads dbgRegion))
     (c :: cs) => realizeAll (c ::: cs)
   where
+    dbgSet : RelSet n -> String
+    dbgSet s = show (map finToNat (members s))
+    dbgSrc : RegionRel {r} ip fv n -> String
+    dbgSrc rr = case rr.source of
+      TableRel o _ q => "T" ++ show o.occNumber ++ ":" ++ identText q.name
+      ArrayRows o _ => "A" ++ show o.occNumber
+      FencedRel _ f => "F" ++ show (finToNat f)
+      BuiltinRows o _ => "B" ++ show o.occNumber
+      ImportView o _ _ _ => "I" ++ show o.occNumber
+    dbgRel : Fin n -> String
+    dbgRel i = let rr = index i rg.rels in
+      show (finToNat i) ++ "=" ++ dbgSrc rr ++ " needs" ++ show (map (\a => dbgSet a.needs) (neToList rr.accesses))
+    dbgKind : JoinType -> String
+    dbgKind JoinInner = "I"
+    dbgKind JoinSemi = "S"
+    dbgKind JoinAnti = "A"
+    dbgEdge : Edge {r} n -> String
+    dbgEdge e = dbgKind e.kind ++ dbgSet e.left ++ "->" ++ dbgSet e.right
+    dbgRegion : String
+    dbgRegion = "DBGREGION rels " ++ show (map dbgRel (everyRel n)) ++ " edges " ++ show (map dbgEdge rg.edges)
     realize : (Cand {r} rg, PlanCost) -> Either PlanRefusal (Alternative {r} rg)
     realize (picked, _) =
       case candOf rg fenceAlts picked.fenceChoice picked.plan of

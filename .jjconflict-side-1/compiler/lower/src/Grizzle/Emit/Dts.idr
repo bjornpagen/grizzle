@@ -30,9 +30,15 @@ import Data.Vect
 ||| text only (the domain CHECK's `~`); a pattern over another base is the caller's ICE.
 refinementAlias : (DomainRef, Wire) -> Outcome TsDecl
 refinementAlias (d, base) = case (pattern d, textBase base) of
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   (Pattern src, True)  => Done (DTypeAlias (tsIdent (name d)) (TRun TyPattern [TLitString src]))
   (Pattern _,   False) => Internal (MkIce ("Emit.Dts: refinement type " ++ name d ++ " has a pattern over a base that is no text"))
   (NoPattern,   _)     => Done (DTypeAlias (tsIdent (name d)) (wireType base))
+=======
+  (Pattern src, True)  => Done (DTypeAlias (tsIdent d.decl.name) (TRun TyPattern [TLitString src]))
+  (Pattern _,   False) => Internal (MkIce InEmitDts (Mistyping (PatternNotText WholeInstallation)))
+  (NoPattern,   _)     => Done (DTypeAlias (tsIdent d.decl.name) (wireType base))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   where
     textBase : Wire -> Bool
     textBase (Text _)     = True
@@ -48,18 +54,44 @@ namedRecord : TsName -> List TsField -> TsDecl
 namedRecord n [] = DTypeAlias n (TRecord [])
 namedRecord n fs = DInterface n fs
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 programInterfaces : ProgramSpec -> List TsDecl
 programInterfaces p =
   [ namedRecord (inputTypeName p) (fieldTypes (input p))
   , namedRecord (rowTypeName p) (fieldTypes (output p)) ]
+=======
+programInterfaces : (ProgramSpec ev) -> List TsDecl
+programInterfaces p =
+  [ namedRecord (inputTypeName p) (fieldTypes (inputFields (input p)))
+  , namedRecord (rowTypeName p) (rowFields (shape p)) ]
+  where
+    -- A read's children are fields of its row (a Many child an array of its rows, a One child its row); a snapshot's
+    -- row is its bodies' results, each delivered as its read's.
+    rowFields : CaseSpec ev k -> List TsField
+    rowFields (ReadCase _ _ kids) = fieldTypes (output p) ++ childFieldTypes kids
+    rowFields (SnapshotCase bs) = map (\b => MkTsField b.bodyKey (deliveredType b.cardinality b.output b.children)) (forget bs)
+    rowFields _ = fieldTypes (output p)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 claimsInterfaces : LoginSpec -> List TsDecl
 claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))
   where
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     claimsInterface : (String, RoleSpec) -> TsDecl
     claimsInterface (name, r) =
       namedRecord (claimsTypeName l name)
         (map (\(m, c) => MkTsField m (wireType (scalarWire (wire c)))) (mapToList (claims r)))
+=======
+    claimField : (PropKey, Claim) -> TsField
+    claimField (m, c) = MkTsField m (wireType (scalarWire (wire c)))
+    -- a product's claims one record; a sum's the tagged union of its arms, each `{ tag, ...common, ...its own }`, so a
+    -- claim of one arm is read only once the arm is narrowed, and no member is maybe
+    claimsInterface : (String, RoleSpec) -> TsDecl
+    claimsInterface (name, r) = case claims r of
+      ProductRole cs => namedRecord (claimsTypeName l name) (map claimField (mapToList cs))
+      SumRole cs as => DTypeAlias (claimsTypeName l name)
+        (TUnion (map (\a => TRecord (MkTsField "tag" (TLitString a.armName) :: map claimField (mapToList cs ++ mapToList a.armClaims))) as))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One module's declarations
@@ -67,6 +99,7 @@ claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))
 ||| What one schema module declares, in the order the module prints them: the runtime import, the refinement types
 ||| ascending by name, then per program its interfaces, then per login its claims interfaces.
 export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 moduleTypes : List ProgramSpec -> List LoginSpec -> Outcome (List TsDecl)
 moduleTypes ps ls =
   if any (\p => fieldsShadowTag (input p) || fieldsShadowTag (output p)) ps
@@ -115,3 +148,17 @@ emitDts : TotalMap String (List ProgramSpec, List LoginSpec) -> Outcome (TotalMa
 emitDts groups =
   mapOutcome mapFromList
     (gatherAll (\(k, (ps, ls)) => mapOutcome (\ds => (k, ds)) (moduleTypes ps ls)) (mapToList groups))
+=======
+moduleTypes : List (ProgramSpec ev) -> List LoginSpec -> Outcome (List TsDecl)
+moduleTypes ps ls =
+  if any (\p => fieldsShadowTag (inputFields (input p)) || fieldsShadowTag (output p)) ps
+    then Internal (MkIce InEmitDts (TwoWhereOne TwiceTagField WholeInstallation))
+    else declared
+  where
+    declared : Outcome (List TsDecl)
+    declared =
+      andThen (moduleRefinements ps ls) (\refs =>
+        mapOutcome
+          (\aliases => DImport Runtime :: aliases ++ concatMap programInterfaces ps ++ concatMap claimsInterfaces ls)
+          (gatherAll refinementAlias refs))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

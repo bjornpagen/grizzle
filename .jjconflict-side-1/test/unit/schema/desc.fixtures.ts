@@ -1,7 +1,11 @@
 /** What the properties of desc.test.ts read: the fixture schema modules, their compile inputs, and the wire mutations. */
 
 import * as g from "@bjornpagen/grizzle-schema"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
+=======
+import { type CompileInput, descVersion } from "@bjornpagen/grizzle-schema/desc"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
 import { type Decoded, decodeInput, descDigest, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
@@ -109,6 +113,25 @@ export const roundTrips = (m: Modules, c: Case<RoundTripSituation>) =>
 				["Ids", "Auth", "Shop"],
 				"each layer once, after its bases, the root last"
 			)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+			const note = pipe(
+				inputOf(listed(m)).description.schemas,
+				Arr.flatMap((s) => s.relations),
+				Arr.findFirst((r) => r.name === "BuyerNote"),
+				Option.getOrElse(() => assert.fail("BuyerNote is described"))
+			)
+			assert.deepEqual(
+				note.definition.kind === "base" ? note.definition.writeMode : "derived",
+				{ kind: "insertOnly", clock: { kind: "group", lockGroup: "BuyerGroup" } },
+				"an insert-only relation under a lock group states the group's clock"
+			)
+			assert.deepEqual(
+				Arr.flatMap(inputOf(listed(m)).description.schemas, (s) => s.watches),
+				[{ name: "myOrdersWatch", query: "myOrders", freshnessMillis: 500 }],
+				"a layer states its watch: the query it re-reads and its freshness"
+			)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		}
 		const input = inputOf(listed(m))
 		const text = textOf(input)
@@ -141,18 +164,28 @@ const lineOf = (text: string, code: string): number =>
 export type SpanCase =
 	| "a relation"
 	| "a query's atom"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	| "a key naming no field"
 	| "a binding naming no field"
 	| "a call missing an argument"
 	| "a constraint exported in an array"
 	| "a relation exported only in an array"
 	| "a relation exported in an array and by name"
+=======
+	| "a key naming another relation's field"
+	| "a binding naming no attribute"
+	| "a call missing an argument"
+	| "a constraint its layer lists"
+	| "a relation no layer lists"
+	| "a relation two layers list"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 export const spanCases: Gen<SpanCase> = (s) =>
 	s.draw(
 		element([
 			"a relation",
 			"a query's atom",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			"a key naming no field",
 			"a binding naming no field",
 			"a call missing an argument",
@@ -191,10 +224,88 @@ const builds: Readonly<Record<SpanCase, () => unknown>> = {
 			const t = q.callAtom(spread, {})
 			return { id: t.id }
 		})
+=======
+			"a key naming another relation's field",
+			"a binding naming no attribute",
+			"a call missing an argument",
+			"a constraint its layer lists",
+			"a relation no layer lists",
+			"a relation two layers list"
+		] as const)
+	)
+
+const Thing = g.relation("Thing", { id: g.int8, note: g.str.bytes(10) }, (t) => [t.id])
+const wide = { id: g.int8 }
+const Wide = g.relation("Wide", wide, (w) => [w.id])
+/** A function whose arguments tsc reads as any record, so a call lacking one is refused only when built. */
+const wideArgs: Readonly<Record<string, g.FieldType<g.Prim<"int8">>>> = { id: g.int8 }
+const spread = g.relationFn("spread", wideArgs, { id: g.int8 }, 1, g.sql, g.immutable, "select id")
+const probe = (
+	relations: ReadonlyArray<g.Relation<string, g.Heading, g.Mode>>,
+	statements: ReadonlyArray<g.Member>
+) => g.schema("SpanProbe", [Thing, Wide, ...relations], [spread, ...statements])
+const S = probe([], [])
+
+const builds: Readonly<Record<SpanCase, () => Readonly<Record<string, unknown>>>> = {
+	"a relation": () => ({ S }),
+	"a query's atom": () => ({
+		S,
+		probe: g.query("probe", S).rule((r) => {
+			const { t } = r.vars({ t: Thing })
+			return r.atom(Thing, { id: t.id }).project({ id: t.id })
+		})
+	}),
+	"a key naming another relation's field": () => ({
+		S: probe([g.relation("Bad", wide, () => [Thing.row.id])], [])
+	}),
+	"a binding naming no attribute": () => ({
+		S,
+		bad: g.query("bad", S).rule((r) => {
+			const { t } = r.vars({ t: Thing })
+			return (
+				r
+					.atom(Thing, { id: t.id })
+					// @ts-expect-error nope is no attribute of Wide: refused when built too, at its line
+					.atom(Wide, { nope: t.id })
+					.project({ id: t.id })
+			)
+		})
+	}),
+	"a call missing an argument": () => ({
+		S,
+		bad: g.query("bad", S).rule((r) => {
+			const called = spread.call({})
+			const { s } = r.vars({ s: called })
+			return r.atom(called, { id: s.id }).project({ id: s.id })
+		})
+	}),
+	"a constraint its layer lists": () => ({
+		S: probe(
+			[],
+			[
+				g.key(
+					"thingKey",
+					g.hidden,
+					g.on(Thing, (t) => [t.note])
+				)
+			]
+		)
+	}),
+	"a relation no layer lists": () => ({
+		S,
+		Hidden: g.relation("Hidden", { id: g.int8 }, (h) => [h.id])
+	}),
+	"a relation two layers list": () => {
+		const Listed = g.relation("Listed", { id: g.int8 }, (l) => [l.id])
+		const A = probe([Listed], [])
+		return { A, B: g.layer("SpanProbeAbove", [A], [Listed], []) }
+	}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 }
 
 /** The code each case's call stands on, found in this file to read its line. */
 const marks: Readonly<Record<SpanCase, string>> = {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	"a relation": 'S.relation("Thing"',
 	"a query's atom": "q.atom(Thing)",
 	"a key naming no field": 'S.relation("Bad"',
@@ -211,6 +322,29 @@ const probes: ReadonlyArray<ModuleExport> = [
 	{ module: here, export: "Wide", value: Wide },
 	{ module: here, export: "spread", value: spread }
 ]
+=======
+	"a relation": 'g.relation("Thing"',
+	"a query's atom": "r.atom(Thing, { id: t.id }).project",
+	"a key naming another relation's field": 'g.relation("Bad"',
+	"a binding naming no attribute": "atom(Wide, { nope",
+	"a call missing an argument": "const called = spread.call({})",
+	"a constraint its layer lists": "g.key(",
+	"a relation no layer lists": 'g.relation("Hidden"',
+	"a relation two layers list": 'g.relation("Listed"'
+}
+
+/** The case's refusal code, where it is malformed. */
+const refusedWith: Readonly<Record<SpanCase, string>> = {
+	"a relation": "",
+	"a query's atom": "",
+	"a constraint its layer lists": "",
+	"a key naming another relation's field": "GZ0103",
+	"a binding naming no attribute": "GZ0103",
+	"a call missing an argument": "GZ0103",
+	"a relation no layer lists": "GZ0105",
+	"a relation two layers list": "GZ0104"
+}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** A value's span is the line of the call that built it; a malformed value is refused there, with its code. */
 export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
@@ -218,6 +352,7 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 		c.note(kind)
 		const source = yield* fileText(joinPath(repoRoot, here))
 		const line = lineOf(source, marks[kind])
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const built = builds[kind]()
 		switch (kind) {
 			case "a relation":
@@ -286,6 +421,56 @@ export const spansAreTheCallsLines = (kind: SpanCase, c: Case<SpanCase>) =>
 					)
 				}
 			}
+=======
+		const built = Arr.map(Rec.toEntries(builds[kind]()), ([name, value]) => ({
+			module: here,
+			export: name,
+			value
+		}))
+		const code = refusedWith[kind]
+		if (code === "") {
+			const input = inputOf(built)
+			const spans = input.spans.spans
+			assert.equal(
+				Arr.join(input.spans.files, ","),
+				here,
+				"every span's file, from the project root"
+			)
+			assert.ok(
+				Arr.some(spans, (s) => s.line === line),
+				"a node is spanned at its call's line"
+			)
+			assert.ok(
+				Arr.every(spans, (s, i) => i === 0 || s.node > (spans[i - 1]?.node ?? -1)),
+				"spans ascend by node"
+			)
+			assert.ok(
+				Arr.every(spans, (s) => s.node > 0),
+				"the desc root has no span"
+			)
+			return
+		}
+		const described = descOf(repoRoot, built)
+		assert.equal(described.kind, "refused", "a malformed value is refused")
+		if (described.kind === "refused") {
+			const refusal = Arr.head(described.refusals)
+			assert.equal(
+				refusal.pipe(
+					Option.map((r) => r.code),
+					Option.getOrElse(() => "none")
+				),
+				code,
+				"its code"
+			)
+			assert.equal(
+				refusal.pipe(
+					Option.map((r) => `${r.file}:${r.line}`),
+					Option.getOrElse(() => "none")
+				),
+				`${here}:${line}`,
+				"at the call"
+			)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		}
 	})
 
@@ -358,7 +543,11 @@ const withRefinements = (f: (items: ReadonlyArray<string>) => ReadonlyArray<stri
 const mutated: Readonly<Record<Mutation, () => string>> = {
 	whitespace: () => swapped(qtiText, '{"description"', '{ "desc"'),
 	"members out of order": () =>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		`{"version":3,${Str.slice(1)(swapped(qtiText, ',"version":3}', "}"))}`,
+=======
+		`{"version":${descVersion},${Str.slice(1)(swapped(qtiText, `,"version":${descVersion}}`, "}"))}`,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	"a set out of order": () => withRefinements(Arr.reverse),
 	"a duplicate set element": () =>
 		withRefinements((items) => Arr.prependAll(items, Arr.take(items, 1))),
@@ -367,7 +556,11 @@ const mutated: Readonly<Record<Mutation, () => string>> = {
 	"an extra member": () => swapped(qtiText, '{"root":', '{"note":"x","root":'),
 	"a string not NFC": () => swapped(qtiText, '"Qti"', '"Qtié"'),
 	"a fraction": () => swapped(qtiText, '"connections":20', '"connections":20.5'),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	"another version": () => swapped(qtiText, '"version":3', '"version":2'),
+=======
+	"another version": () => swapped(qtiText, `"version":${descVersion}`, `"version":${descVersion - 1}`),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	"a span past the last node": () =>
 		swapped(qtiText, '}]},"version"', '},{"column":1,"file":0,"line":1,"node":1000000}]},"version"')
 }

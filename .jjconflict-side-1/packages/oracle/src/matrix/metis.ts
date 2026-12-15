@@ -104,7 +104,11 @@ export const metisRequirements: ReadonlyArray<Requirement> = [
 	{
 		id: "METIS-009",
 		consumer: "metis",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		need: "dense sequence: a counter's numbers are exactly 1..n, each once, at every commit; concurrent allocations serialize so a rolled-back one leaves no gap",
+=======
+		need: "dense sequence: a counter's numbers are exactly 0..n−1, each once, at every commit; concurrent allocations serialize so a rolled-back one leaves no gap",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		caller:
 			"metis@3df2facee7:packages/assignment/src/level.ts:1126 g.series(AssignmentNumber); packages/schema/src/auth.ts:504 g.series(UserNumber); packages/schema/src/catalog.ts:394 g.series(TestIssued)",
 		owner: "C-CHECK + C-DELTA + C-LOCKS",

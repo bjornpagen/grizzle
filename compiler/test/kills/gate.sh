@@ -24,6 +24,7 @@ mkdir -p "$scratch"
 controls=(engine-absent engine-main-broken test-import-missing library-import-missing test-fails test-phase-deleted
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied module-unlisted keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 <<<<<<< d3f89ad30aff38f96cc41623653597e894062233
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest degrees-collapsed work-inverted own-row-residual utf8-surrogate utf8-overlong utf8-beyond-max
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
@@ -34,6 +35,11 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
 	cross-bounds-fence fence-ungrounded-built)
 >>>>>>> 23c689b85a99a86370b4580f64a13695fa03c203
+=======
+	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest degrees-collapsed work-inverted utf8-surrogate utf8-overlong utf8-beyond-max
+	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned group-keys-ignored union-side-unplanned lateral-row-unread clusters-past-need
+	cross-bounds-fence fence-ungrounded-built)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -185,7 +191,10 @@ mutate_walk-not-smallest() {
 # it (NoAccessInsideFence): qti-pie's currentRefusedCounts and currentPassCounts (plan-test's current-counts.desc) fail
 # as an internal error.
 mutate_tested-fence-materialized() {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 <<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^        Found (j, outer, p) => TestedForm j outer p$/        Found (j, outer, p) => probed [b]/' 'Found (j, outer, p) => probed [b]'
 }
 
@@ -209,7 +218,10 @@ mutate_cross-bounds-fence() {
 # planned yet (plan-search-test's ungrounded fence).
 mutate_fence-ungrounded-built() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^                IsTrue fits => case members (without (allRels k) (reached rels)) of$/                IsTrue fits => case the (List (Fin k)) [] of/' 'IsTrue fits => case the (List (Fin k)) [] of'
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 <<<<<<< d3f89ad30aff38f96cc41623653597e894062233
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 }
 
 # Collapse every size the work is counted in back to one N (Plan.Node.monomialOf): two fan-outs become one size, so the
@@ -223,6 +235,7 @@ mutate_degrees-collapsed() {
 # after the fan-out again, once a test, not once a pull.
 mutate_work-inverted() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^         SizeBelow => True$/         SizeBelow => False/; s/^         SizeAbove => False$/         SizeAbove => True/' '         SizeAbove => True'
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 }
 
 # Admit a residual condition beside an own-row test's correlation: a conjunct that is no correlation is skipped, so a
@@ -255,6 +268,8 @@ mutate_leavers-none-dropped() {
 =======
 	edit "$1/compiler/src/Grizzle/Plan/Enumerate.idr" 's/^        Found (j, outer, p) => TestedForm j outer p$/        Found (j, outer, p) => probed [e]/' 'Found (j, outer, p) => probed [e]'
 >>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 }
 
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered
@@ -303,6 +318,7 @@ mutate_inner-cross-dropped() {
 # as a statement of its own: planRel's closedSides finds no closed side, and the test is refused ExistenceOverOtherTerm.
 # Its observer: plan-test's derived-write contract (claimLit, claimByRoot).
 mutate_closed-side-unplanned() {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	edit "$1/compiler/src/Grizzle/Plan/Rel.idr" 's/^closedSide (FacetUnion _ _ _ _) = False$/closedSide _ = False\nclosedSide (FacetUnion _ _ _ _) = False/' 'closedSide _ = False'
 }
 
@@ -327,6 +343,25 @@ mutate_scope-holds-test-inner() {
 # den-request (every den golden at SweepsSpendAttempt).
 mutate_fenced-let-inlined() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^letForm _ _ = FencedLet$/letForm _ _ = InlinedLet/' 'letForm _ _ = InlinedLet'
+=======
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^  closedSide (FacetUnion _ _ _ _) = False$/  closedSide _ = False\n  closedSide (FacetUnion _ _ _ _) = False/' '  closedSide _ = False'
+}
+
+# A closed union (a bound query's or a derived relation's rules, by the reader's parameters alone: QTI's putAdvanced
+# tests, here heldRoots' Held and Spoken) is never a statement of its own: ownStatement takes no union, its test reaches
+# innerSide's FacetUnion, and the read is refused ExistenceOverOtherTerm.
+# Its observer: plan-test's derived-write contract (heldRoots), lower-qti's derived-write golden.
+mutate_union-side-unplanned() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^  ownStatement (FacetUnion _ _ _ _) = True$/  ownStatement (FacetUnion _ _ _ _) = False/' '  ownStatement (FacetUnion _ _ _ _) = False'
+}
+
+# A test over an aggregating derived relation reading only its group keys (den's SweepsSpent by root and task) is read
+# through its aggregate, never its rules' bodies (Check.Program's groupKeyed never taken): its closed side is a let of
+# the group, no match region, and the test is refused ExistenceBeyondOneRegion.
+# Its observer: plan-test's derived-write contract (spendNone), lower-qti's derived-write golden.
+mutate_group-keys-ignored() {
+	edit "$1/compiler/ir/src/Grizzle/Check/Program.idr" 's/^        (True, Found (hk, keyArms)) =>/        (False, Found (hk, keyArms)) =>/' '(False, Found (hk, keyArms))'
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 }
 
 # A lateral statement fence's correlation row read as nothing: rowRead answers no column of its row 0, so the

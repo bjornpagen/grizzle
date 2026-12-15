@@ -6,7 +6,14 @@
  * another tool's output is never touched, wherever it lies. `generate` writes each answered file whose bytes changed
  * (atomically, by a rename), deletes each recorded file the answer no longer names, and rewrites the record, which
  * owns the union of both while it works, so an interrupted run leaves nothing on disk unowned; `check`
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * writes nothing and refuses every such file. Neither reads or writes `migrations/`.
+=======
+ * writes nothing and refuses every such file. Both read committed snapshots and leave `migrations/` unchanged. A
+ * listed package module's generated pair is written beside its `*.schema.ts` in the package that owns it (its runtime
+ * imports it relatively), outside the manifest: the configuration's `modules` list is the closed set of those files,
+ * and generate never writes a package module the list does not name.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  */
 
 import {
@@ -19,6 +26,7 @@ import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { Array as Arr, Effect, FileSystem, Order, Path, Predicate, String as Str } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
 import { isInsidePath, isOwnedSegment } from "#cli/config.ts"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { type Engine, exchange } from "#cli/engine.ts"
 import { type CliError, cliError, Stale, type Staleness } from "#cli/errors.ts"
 import {
@@ -26,6 +34,24 @@ import {
 	installationsOf,
 	internal,
 	refusedAt,
+=======
+import { packageModuleFiles } from "#cli/describe.ts"
+import { type Engine, exchange } from "#cli/engine.ts"
+import {
+	type CliError,
+	cliError,
+	ManifestMalformed,
+	NotOwned,
+	Stale,
+	type Staleness,
+	Symlinked
+} from "#cli/errors.ts"
+import {
+	fileFault,
+	installedOf,
+	installationsOf,
+	internal,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	refusedLines,
 	textOrder
 } from "#cli/installations.ts"
@@ -37,16 +63,52 @@ interface OutputFile {
 	readonly text: string
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/**
+ * One file of a listed package module's generated pair, written beside the module inside the package that owns it
+ * (its `*.schema.ts`'s directory): its absolute path, its path as the project shows it, and its whole text. The
+ * configuration's `modules` list is the closed set of such files: only a listed module's pair is ever one.
+ */
+interface BesideFile {
+	readonly file: string
+	readonly shown: string
+	readonly text: string
+}
+
+/** Everything the run writes: the project's files, which the manifest owns, and each listed package module's pair. */
+interface Outputs {
+	readonly files: ReadonlyArray<OutputFile>
+	readonly besides: ReadonlyArray<BesideFile>
+}
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
 	Predicate.isObject(v) && !Arr.isArray(v)
 
 const stemOf = (module: string): string => Str.slice(0, -".ts".length)(module)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** The files a generated answer writes, each member checked against the request. */
 const filesOf = (
 	inputs: ReadonlyMap<string, CompileInput>,
 	answer: Extract<Answer, { readonly kind: "generated" }>
 ): Effect.Effect<ReadonlyArray<OutputFile>, CliError> =>
+=======
+/**
+ * The files a generated answer writes, each member checked against the request: a project module's pair beside it in
+ * the project; a listed package module's (describe names it by its file's path from the root, which leaves the root)
+ * beside its file in its package, which must be one of `packageFiles` (the listed package modules resolved); a module
+ * no installation emits, or a path outside the root no listed module resolves to, is the engine's fault.
+ */
+const filesOf = (
+	inputs: ReadonlyMap<string, CompileInput>,
+	answer: Extract<Answer, { readonly kind: "generated" }>,
+	packageFiles: ReadonlySet<string>,
+	absoluteOf: (module: string) => string,
+	shownOf: (file: string) => string
+): Effect.Effect<Outputs, CliError> =>
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	Effect.gen(function* () {
 		const emitted = new Set<string>()
 		for (const input of inputs.values()) {
@@ -55,16 +117,43 @@ const filesOf = (
 			}
 		}
 		const files: Array<OutputFile> = []
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+		const besides: Array<BesideFile> = []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		for (const m of answer.modules) {
 			if (!emitted.has(m.module)) {
 				return yield* internal(
 					`the engine answered the module ${m.module}, which no installation emits`
 				)
 			}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			files.push(
 				{ path: `${stemOf(m.module)}.g.js`, text: m.js },
 				{ path: `${stemOf(m.module)}.g.d.ts`, text: m.dts }
 			)
+=======
+			if (isInsidePath(m.module)) {
+				files.push(
+					{ path: `${stemOf(m.module)}.g.js`, text: m.js },
+					{ path: `${stemOf(m.module)}.g.d.ts`, text: m.dts }
+				)
+				continue
+			}
+			const file = absoluteOf(m.module)
+			if (!packageFiles.has(file)) {
+				return yield* internal(
+					`the engine answered the module ${m.module} outside the project, which no listed package module is`
+				)
+			}
+			for (const [extension, text] of [
+				[".g.js", m.js],
+				[".g.d.ts", m.dts]
+			] as const) {
+				const pair = `${stemOf(file)}${extension}`
+				besides.push({ file: pair, shown: shownOf(pair), text })
+			}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		}
 		for (const d of answer.documents) {
 			if (!inputs.has(d.root) || !isOwnedSegment(d.name)) {
@@ -82,6 +171,17 @@ const filesOf = (
 			}
 			files.push({ path: `admin/${a.root}.ts`, text: a.text })
 		}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+		for (const p of answer.publications) {
+			if (!inputs.has(p.root)) {
+				return yield* internal(
+					`the engine answered publications/${p.root}.json, which names no installation`
+				)
+			}
+			files.push({ path: `publications/${p.root}.json`, text: p.text })
+		}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		for (const r of answer.reports) {
 			if (!inputs.has(r.root) || !isOwnedSegment(r.name)) {
 				return yield* internal(
@@ -94,7 +194,12 @@ const filesOf = (
 		if (paths.size !== files.length) {
 			return yield* internal("the engine answered two files at one path")
 		}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		return files
+=======
+		const outputs: Outputs = { files, besides }
+		return outputs
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	})
 
 /**
@@ -105,17 +210,35 @@ const compile = (
 	project: Project,
 	engine: Engine
 ): Effect.Effect<
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	ReadonlyArray<OutputFile>,
+=======
+	Outputs,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	CliError,
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const installations = yield* installationsOf(project)
 		const inputs = new Map(Arr.map(installations, (i) => [i.root, i.input] as const))
 		const [first, ...rest] = Arr.map(installations, (i) => i.text)
 		const answer = yield* exchange(
 			engine,
 			requestLine({ kind: "generate", inputs: [first, ...rest] })
+=======
+		const path = yield* Path.Path
+		const installations = yield* installationsOf(project)
+		const packageFiles = new Set(
+			project.inputs.kind === "modules"
+				? (yield* packageModuleFiles(project, project.inputs.modules)).values()
+				: []
+		)
+		const inputs = new Map(Arr.map(installations, (i) => [i.root, i.input] as const))
+		const answer = yield* exchange(
+			engine,
+			requestLine({ kind: "generate", installations: yield* installedOf(project, installations) })
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		)
 		switch (answer.kind) {
 			case "ice":
@@ -127,11 +250,29 @@ const compile = (
 			case "refused":
 				return yield* refusedLines(project, installations, () => undefined, answer.refusals)
 			case "generated": {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				const answered = yield* filesOf(inputs, answer)
 				return [
 					...answered,
 					{ path: manifestFile, text: manifestText(Arr.map(answered, (f) => f.path)) }
 				]
+=======
+				const answered = yield* filesOf(
+					inputs,
+					answer,
+					packageFiles,
+					(module) => path.resolve(project.root, module),
+					(file) => path.relative(project.root, file)
+				)
+				const outputs: Outputs = {
+					files: [
+						...answered.files,
+						{ path: manifestFile, text: manifestText(Arr.map(answered.files, (f) => f.path)) }
+					],
+					besides: answered.besides
+				}
+				return outputs
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			}
 			case "migrations":
 			case "plans":
@@ -198,10 +339,14 @@ const contained = (
 			.realPath(path.join(project.root, prefix))
 			.pipe(Effect.mapError(fileFault(p)))
 		if (real !== path.join(root, prefix)) {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			return yield* refusedAt(
 				p,
 				"GZ0914 a generated file's path passes through a symbolic link; replace the link with a directory"
 			)
+=======
+			return yield* cliError(new Symlinked({ path: p }))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		}
 	})
 
@@ -232,10 +377,14 @@ const owned = (
 			new Set(paths).size !== paths.length ||
 			!Arr.every(paths, (p) => isOwnedPath(project, p))
 		) {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			return yield* refusedAt(
 				manifestFile,
 				"GZ0908 the record of generated files is malformed; restore it from version control"
 			)
+=======
+			return yield* cliError(new ManifestMalformed({ file: manifestFile }))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		}
 		return paths
 	})
@@ -260,10 +409,14 @@ const drift = (
 				continue
 			}
 			if (f.path !== manifestFile && !recorded.has(f.path)) {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				return yield* refusedAt(
 					f.path,
 					"GZ0909 generate answers a file it does not own; move or delete the file on disk"
 				)
+=======
+				return yield* cliError(new NotOwned({ path: f.path }))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			}
 			const onDisk = yield* fs.readFileString(abs).pipe(Effect.mapError(fileFault(f.path)))
 			if (onDisk !== f.text) {
@@ -299,9 +452,19 @@ export const check = (
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const files = yield* compile(project, engine)
 		const drifted = yield* drift(project, files)
 		const found = Arr.map(drifted, (d) => ({ path: d.path, staleness: stalenessOf(d) }))
+=======
+		const { files, besides } = yield* compile(project, engine)
+		const drifted = yield* drift(project, files)
+		const besideDrifted = yield* besideDrift(besides)
+		const found = [
+			...Arr.map(drifted, (d) => ({ path: d.path, staleness: stalenessOf(d) })),
+			...Arr.map(besideDrifted, (d) => ({ path: d.beside.shown, staleness: d.staleness }))
+		]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		if (Arr.isArrayNonEmpty(found)) {
 			return yield* cliError(new Stale({ files: found }))
 		}
@@ -317,7 +480,14 @@ export const generate = (
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const files = yield* compile(project, engine)
+=======
+		const { files, besides } = yield* compile(project, engine)
+		for (const d of yield* besideDrift(besides)) {
+			yield* writeAbsolute(d.beside.file, d.beside.shown, d.beside.text)
+		}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		const drifted = yield* drift(project, files)
 		if (drifted.length === 0) {
 			return
@@ -345,11 +515,16 @@ export const generate = (
 		yield* writeFile(project, { path: manifestFile, text: manifestText(answered) })
 	})
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** Writes one file atomically: its text to a hidden sibling, renamed over it. */
+=======
+/** Writes one file of the project atomically (writeAbsolute). */
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 const writeFile = (
 	project: Project,
 	f: OutputFile
 ): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
@@ -359,6 +534,52 @@ const writeFile = (
 		yield* fs.makeDirectory(directory, { recursive: true }).pipe(Effect.mapError(fileFault(f.path)))
 		yield* fs.writeFileString(temporary, f.text).pipe(Effect.mapError(fileFault(f.path)))
 		yield* fs.rename(temporary, abs).pipe(Effect.mapError(fileFault(f.path)))
+=======
+	Effect.flatMap(Path.Path, (path) =>
+		writeAbsolute(path.join(project.root, f.path), f.path, f.text)
+	)
+
+/** Writes one file atomically, `shown` naming it in a fault: its text to a hidden sibling, renamed over it. */
+const writeAbsolute = (
+	abs: string,
+	shown: string,
+	text: string
+): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const directory = path.dirname(abs)
+		const temporary = path.join(directory, `.${path.basename(abs)}.grizzle-write`)
+		yield* fs.makeDirectory(directory, { recursive: true }).pipe(Effect.mapError(fileFault(shown)))
+		yield* fs.writeFileString(temporary, text).pipe(Effect.mapError(fileFault(shown)))
+		yield* fs.rename(temporary, abs).pipe(Effect.mapError(fileFault(shown)))
+	})
+
+/** Each package module's file that is missing or differs from the answer: what generate writes and check refuses. */
+const besideDrift = (
+	besides: ReadonlyArray<BesideFile>
+): Effect.Effect<
+	ReadonlyArray<{ readonly beside: BesideFile; readonly staleness: "missing" | "differs" }>,
+	CliError,
+	FileSystem.FileSystem
+> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const found: Array<{ readonly beside: BesideFile; readonly staleness: "missing" | "differs" }> =
+			[]
+		for (const b of besides) {
+			const present = yield* fs.exists(b.file).pipe(Effect.mapError(fileFault(b.shown)))
+			if (!present) {
+				found.push({ beside: b, staleness: "missing" })
+				continue
+			}
+			const onDisk = yield* fs.readFileString(b.file).pipe(Effect.mapError(fileFault(b.shown)))
+			if (onDisk !== b.text) {
+				found.push({ beside: b, staleness: "differs" })
+			}
+		}
+		return found
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	})
 
 const removeFile = (

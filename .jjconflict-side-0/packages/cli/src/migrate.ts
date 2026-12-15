@@ -1,15 +1,26 @@
 /**
  * `grizzle migrate new` and `grizzle plan`: each installation's committed history and its current description, sent to
  * the engine in one request with the declared authorization. migrate new writes each changed installation's next
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * folder, `migrations/<key>/<n>_<name>/`, whole (built beside it and renamed in), then its snapshot.json and its
  * interface.json (or deletes interface.json when the installation exports nothing); it never rewrites an existing
  * folder. plan prints one verdict per installation and refuses when any is breaking.
+=======
+ * folder, `migrations/<key>/<n>_<name>/`, including its snapshot and any interface, by a single rename. It never rewrites a folder.
+ * plan prints one verdict per installation and refuses when any is breaking.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  */
 
 import {
 	type Answer,
 	type Change,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	type NonEmpty,
+=======
+	jsonString,
+	type NonEmpty,
+	type RetireDeclaration,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	requestLine
 } from "@bjornpagen/grizzle-engine/protocol"
 import { Array as Arr, Console, Effect, FileSystem, Path, String as Str } from "effect"
@@ -17,6 +28,7 @@ import type { ChildProcessSpawner } from "effect/process"
 import { argumentAt, type Declared } from "#cli/command.ts"
 import { isOwnedSegment } from "#cli/config.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { Breaking, type CliError, cliError } from "#cli/errors.ts"
 import {
 	fileFault,
@@ -74,6 +86,30 @@ const nextFolder = (
 		return `${highest + 1n}_${name}`
 	})
 
+=======
+import {
+	ArgumentsMalformed,
+	Breaking,
+	type CliError,
+	cliError,
+	ConfigMalformed,
+	FolderExists
+} from "#cli/errors.ts"
+import {
+	fileFault,
+	installedOf,
+	type Installation,
+	installationsOf,
+	internal,
+	readSnapshotAt,
+	refusedLines
+} from "#cli/installations.ts"
+import type { Project } from "#cli/project.ts"
+import { loadStep, type StepArgument } from "#cli/step.ts"
+
+type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 /** Fails with what an answer other than the one asked for means: the author's refusals, or the engine's fault. */
 const otherAnswer = (
 	project: Project,
@@ -108,6 +144,7 @@ const sameRoots = (
 	answered.length === installations.length &&
 	Arr.every(answered, (m, i) => m.root === installations[i]?.root)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /**
  * Writes one installation's draft: everything cleared under hidden names beside where it goes, then renamed in. A fresh
  * installation's whole directory (folder, snapshot, interface record) is one rename; an installed one's folder is
@@ -118,11 +155,23 @@ const commit = (
 	root: string,
 	folder: string,
 	fresh: boolean,
+=======
+/** Each draft names the successor of its own installation. */
+export const nextFolder = (i: Installation, name: string) => `${i.folders.length + 1}_${name}`
+
+/** Check each folder before publishing any of them. */
+export const verifyFolder = (
+	project: Project,
+	root: string,
+	folder: string,
+	ordinal: number,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	change: Extract<Change, { readonly kind: "folder" }>
 ): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const migrations = path.join(project.root, "migrations")
 		const dir = path.join(migrations, root)
 		const pending = path.join(fresh ? migrations : dir, `.${fresh ? root : folder}.grizzle-write`)
@@ -131,11 +180,47 @@ const commit = (
 		yield* cleared(pending)
 		const folderIn = fresh ? path.join(pending, folder) : pending
 		yield* fs.makeDirectory(folderIn, { recursive: true }).pipe(Effect.mapError(fileFault(pending)))
+=======
+		if (!Arr.every(change.files, (f) => isOwnedSegment(f.path) && Str.endsWith(".sql")(f.path))) {
+			return yield* internal(
+				`the engine answered a folder file of ${root} that is no plain SQL file name`
+			)
+		}
+		const target = `migrations/${root}/${folder}`
+		const snapshot = readSnapshotAt(change.snapshot, root, ordinal)
+		if (snapshot.kind !== "read") {
+			return yield* internal(`${target}/snapshot.json: ${snapshot.detail}`)
+		}
+		const exists = yield* fs
+			.exists(path.join(project.root, target))
+			.pipe(Effect.mapError(fileFault(target)))
+		if (exists) {
+			return yield* cliError(new FolderExists({ folder: target }))
+		}
+	})
+
+/** One rename publishes the SQL, snapshot and exported interface together, including a change without SQL. */
+export const commit = (
+	project: Project,
+	root: string,
+	folder: string,
+	change: Extract<Change, { readonly kind: "folder" }>
+): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const dir = path.join(project.root, "migrations", root)
+		yield* fs.makeDirectory(dir, { recursive: true }).pipe(Effect.mapError(fileFault(dir)))
+		const folderIn = yield* fs
+			.makeTempDirectoryScoped({ directory: dir, prefix: ".grizzle-" })
+			.pipe(Effect.mapError(fileFault(dir)))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		for (const f of change.files) {
 			yield* fs
 				.writeFileString(path.join(folderIn, f.path), f.text)
 				.pipe(Effect.mapError(fileFault(f.path)))
 		}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		if (fresh) {
 			yield* fs
 				.writeFileString(path.join(pending, "snapshot.json"), change.snapshot)
@@ -169,12 +254,65 @@ const commit = (
 			? fs.rename(recordPending, record).pipe(Effect.mapError(fileFault(recordPending)))
 			: fs.remove(record, { force: true }).pipe(Effect.mapError(fileFault(record)))
 	})
+=======
+		yield* fs
+			.writeFileString(path.join(folderIn, "snapshot.json"), change.snapshot)
+			.pipe(Effect.mapError(fileFault(folderIn)))
+		if (change.interface.kind === "exports") {
+			yield* fs
+				.writeFileString(path.join(folderIn, "interface.json"), change.interface.record)
+				.pipe(Effect.mapError(fileFault(folderIn)))
+		}
+		yield* fs
+			.rename(folderIn, path.join(dir, folder))
+			.pipe(Effect.mapError(fileFault(`migrations/${root}/${folder}`)))
+	}).pipe(Effect.scoped)
+
+/**
+ * The configuration's `retirements` checked against the project: an entry naming no installation of it is refused
+ * (GZ0902), so a stale or misspelt root is never silently ignored.
+ */
+const strayRetirement = (
+	project: Project,
+	installations: ReadonlyArray<{ readonly root: string }>
+): Effect.Effect<void, CliError> => {
+	const stray = Arr.findFirst(
+		project.retirements,
+		(r) => !Arr.some(installations, (i) => i.root === r.root)
+	)
+	return stray._tag === "Some"
+		? cliError(
+				new ConfigMalformed({
+					file: project.configFile,
+					fault: {
+						kind: "malformedSetting",
+						setting: "retirements",
+						detail: `${jsonString(stray.value.root)} is no installation of this project`
+					}
+				})
+			)
+		: Effect.void
+}
+
+/**
+ * The retirement the configuration declares for the installation at `root`: the committed generation its entry names,
+ * or none where no entry names it. With none, an advance whose write functions cannot serve beside the committed ones
+ * is refused GZ1016; a declaration the engine has no use for, GZ1017 or GZ1018.
+ */
+const retirementOf = (project: Project, root: string): RetireDeclaration => {
+	const declared = Arr.findFirst(project.retirements, (r) => r.root === root)
+	return declared._tag === "Some"
+		? { kind: "predecessor", ordinal: declared.value.ordinal }
+		: { kind: "none" }
+}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** `grizzle migrate new`: drafts each changed installation's next folder; an unchanged one writes nothing. */
 export const migrateNew = (
 	project: Project,
 	engine: Engine,
 	name: string,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	declared: Declared
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
@@ -187,6 +325,36 @@ export const migrateNew = (
 				folder: nextFolder(project, i.root, name)
 			}).pipe(Effect.map((d) => ({ input: i.text, history: d.history, folder: d.folder })))
 		)
+=======
+	declared: Declared,
+	steps: ReadonlyArray<StepArgument>
+): Effect.Effect<void, CliError, Services> =>
+	Effect.gen(function* () {
+		const installations = yield* installationsOf(project)
+		const installed = yield* installedOf(project, installations)
+		yield* strayRetirement(project, installations)
+		const stray = Arr.findFirst(steps, (s) => !Arr.some(installations, (i) => i.root === s.root))
+		if (stray._tag === "Some") {
+			return yield* cliError(
+				new ArgumentsMalformed({
+					detail: `--step ${stray.value.root}=${stray.value.module}: ${jsonString(stray.value.root)} is no installation of this project`
+				})
+			)
+		}
+		const loaded = yield* Effect.forEach(steps, (s) =>
+			Effect.map(loadStep(project.root, s.module), (step) => ({ root: s.root, step }))
+		)
+		const drafted = Arr.map(Arr.zip(installations, installed), ([i, inst]) => ({
+			installed: inst,
+			ordinal: i.folders.length,
+			folder: nextFolder(i, name),
+			retirePredecessor: retirementOf(project, i.root),
+			steps: Arr.map(
+				Arr.filter(loaded, (l) => l.root === i.root),
+				(l) => l.step
+			)
+		}))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		const request = requestLine({
 			kind: "migrateNew",
 			installations: drafted,
@@ -202,13 +370,17 @@ export const migrateNew = (
 		const changed: Array<{
 			readonly root: string
 			readonly folder: string
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			readonly fresh: boolean
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			readonly change: Extract<Change, { readonly kind: "folder" }>
 		}> = []
 		for (const [m, d] of Arr.zip(answer.migrations, drafted)) {
 			if (m.change.kind === "unchanged") {
 				continue
 			}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			if (!Arr.every(m.change.files, (f) => isOwnedSegment(f.path))) {
 				return yield* internal(
 					`the engine answered a folder file of ${m.root} that is no plain path segment`
@@ -225,11 +397,21 @@ export const migrateNew = (
 				root: m.root,
 				folder: d.folder,
 				fresh: d.history.kind === "fresh",
+=======
+			yield* verifyFolder(project, m.root, d.folder, d.ordinal, m.change)
+			changed.push({
+				root: m.root,
+				folder: d.folder,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				change: m.change
 			})
 		}
 		for (const c of changed) {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			yield* commit(project, c.root, c.folder, c.fresh, c.change)
+=======
+			yield* commit(project, c.root, c.folder, c.change)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			yield* Console.log(`migrations/${c.root}/${c.folder}`)
 		}
 	})
@@ -242,12 +424,23 @@ export const plan = (
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const planned = yield* Effect.forEach(installations, (i) =>
 			Effect.map(historyOf(project, i.root), (history) => ({ input: i.text, history }))
 		)
 		const request = requestLine({
 			kind: "plan",
 			installations: planned,
+=======
+		const planned = yield* installedOf(project, installations)
+		yield* strayRetirement(project, installations)
+		const request = requestLine({
+			kind: "plan",
+			installations: Arr.map(Arr.zip(installations, planned), ([i, p]) => ({
+				installed: p,
+				retirePredecessor: retirementOf(project, i.root)
+			})),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			authorization: declared.authorization
 		})
 		const answer = yield* exchange(engine, request)

@@ -25,7 +25,11 @@ export const modulePathsDigestsRoundTripOrNameTheFirstBadRow = property.exhaust(
 					configDigest: Uint8Array.from({ length }, (_, j) => i + j)
 				}))
 				const encoded = gRun.kit.encode(Number.MAX_SAFE_INTEGER, (k) =>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					k.rows(digests, ["digests"], (row, field, path) => [
+=======
+					k.columns(digests, ["digests"], 1, (row, field, path) => [
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 						field.sha256Text(row.configDigest, Arr.append(path, "configDigest"))
 					])
 				)
@@ -37,12 +41,23 @@ export const modulePathsDigestsRoundTripOrNameTheFirstBadRow = property.exhaust(
 					return
 				}
 				assertVariant(encoded, "tag", "Encoded")
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				const rows = Arr.map(gRun.wire.array(encoded.value), (row) =>
 					Arr.map(gRun.wire.record(row), gRun.wire.sha256)
 				)
 				assert.deepEqual(
 					rows,
 					Arr.map(digests, (row) => [row.configDigest])
+=======
+				assert.equal(encoded.value.length, 1)
+				const rows: Array<Uint8Array> = Arr.map(
+					gRun.wire.array(gRun.kit.at(encoded.value, 0)),
+					gRun.wire.sha256
+				)
+				assert.deepEqual(
+					rows,
+					Arr.map(digests, (row) => row.configDigest)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				)
 				c.note(Arr.isArrayEmpty(rows) ? "empty" : rows.length === 1 ? "single" : "multiple")
 			}),

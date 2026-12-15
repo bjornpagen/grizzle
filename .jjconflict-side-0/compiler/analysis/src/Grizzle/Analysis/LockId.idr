@@ -3,9 +3,17 @@
 module Grizzle.Analysis.LockId
 
 import Data.List
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+=======
+import Grizzle.LockTable
+import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
+import Grizzle.Types
+import Grizzle.TypeSpelling
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Robust
@@ -39,7 +47,11 @@ programIx _ dp =
 public export
 data TakeTarget : Type where
   RelationTake : (rel : RelRef) -> TakeTarget
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   GroupTake : (group : GroupId) -> (keys : NonEmpty (NonEmpty KeyTerm)) -> TakeTarget
+=======
+  GroupTake : (group : GroupId) -> (keys : NonEmpty (GroupKey)) -> TakeTarget
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| One take of a program's lock statement: one lock group at its rank, in one mode (exclusive where any of its
 ||| locks is held exclusively).
@@ -56,6 +68,7 @@ takeGroup t = case t.target of
   RelationTake r => WholeRelation r
   GroupTake g _ => KeyedGroup g
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 takeOf : List Held -> (Bits32, LockGroupRef) -> Lookup LockTake
 takeOf held (rank, g) =
   case filter (\x => targetGroup x.target == g) held of
@@ -74,6 +87,27 @@ takeOf held (rank, g) =
     targetOf (KeyedGroup gid) ys = case neFromList (nub (concatMap keyOf ys)) of
       HasElements ks => Found (GroupTake gid ks)
       EmptyList => Missing
+=======
+modeOf : List Held -> LockMode
+modeOf xs = if any (\y => y.heldMode == ExclusiveLock) xs then ExclusiveLock else SharedLock
+
+-- One group's take of a program's holdings: a whole relation's lock, or a keyed group at every key the program binds it
+-- at (each once), exclusive where any of its locks is held exclusively; none where the program holds nothing of it.
+takeOf : List Held -> (Bits32, LockGroupRef) -> Lookup LockTake
+takeOf held (rank, WholeRelation r) = case filter (\x => x.target == RelationLock r) held of
+  [] => Missing
+  (x :: xs) => Found (MkLockTake (RelationTake r) rank (modeOf (x :: xs)))
+takeOf held (rank, KeyedGroup gid) = case keyedAt held of
+  [] => Missing
+  ((k, x) :: rest) =>
+    Found (MkLockTake (GroupTake gid (MkNonEmpty k (nub (filter (/= k) (map fst rest))))) rank (modeOf (x :: map snd rest)))
+  where
+    keyedAt : List Held -> List (GroupKey, Held)
+    keyedAt [] = []
+    keyedAt (y :: ys) = case y.target of
+      GroupAt g k => if g == gid then (k, y) :: keyedAt ys else keyedAt ys
+      RelationLock _ => keyedAt ys
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 takesAt : RobustPlan cat -> Nat -> List LockTake
 takesAt rp p =
@@ -85,6 +119,7 @@ export
 lockTakes : RobustPlan cat -> ProgramIx cat dp -> List LockTake
 lockTakes rp ix = takesAt rp (programIndexOf ix)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The advisory locks one call takes: a fixed count, plus counts per row of a batch input (the product of the
 ||| named inputs' rows where a key draws on several).
 public export
@@ -141,36 +176,175 @@ lockReport rp = go 0 cat.programs
     go : Nat -> List ProgramFacts -> List ProgramLockReport
     go _ [] = []
     go i (p :: ps) = let ts = takesAt rp i in MkProgramLockReport p.path ts (countTakes ts) :: go (S i) ps
+=======
+-- ===========================================================================================================
+-- A program's lock footprint
+-- ===========================================================================================================
+
+||| What one key binding's lock ids are drawn from: nothing (one id a call), a relation input's rows, or a split read's
+||| rows (one id a row of it). Lowering reads its rows from the same place (Lower.Locks).
+public export
+data KeyFrom = NoRows | RowsOf String | ReadOf Nat
+
+export
+Eq KeyFrom where
+  NoRows == NoRows = True
+  RowsOf a == RowsOf b = a == b
+  ReadOf a == ReadOf b = a == b
+  _ == _ = False
+
+||| What one key term draws on.
+export
+termInput : KeyTerm t -> KeyFrom
+termInput (KeyBatchField input _) = RowsOf input
+termInput (KeyFromRead n _) = ReadOf n
+termInput (KeyParam _) = NoRows
+termInput (KeyClaim _) = NoRows
+termInput (KeyConst _) = NoRows
+
+||| A key binding's one source, or the first two sources its terms mix: a lock id is one per row of one source, so a
+||| key over two is no lock statement (Lower.Locks refuses it, KeyFromMixedSources).
+public export
+data KeySource = KeyAlong KeyFrom | KeyMixes KeyFrom KeyFrom
+
+export
+keySourceOf : GroupKey -> KeySource
+keySourceOf k = foldl join (KeyAlong NoRows) (map (\(_ ** t) => termInput t) (keyTermsOf k.terms))
+  where
+    join : KeySource -> KeyFrom -> KeySource
+    join (KeyMixes a b) _ = KeyMixes a b
+    join (KeyAlong NoRows) f = KeyAlong f
+    join (KeyAlong f) NoRows = KeyAlong f
+    join (KeyAlong f) g = if f == g then KeyAlong f else KeyMixes f g
+
+||| A source a program's lock footprint scales with: a relation input's rows (its caller knows them, and packs a batch
+||| along them) or a split read's rows (known inside the call alone; the lock statement admits them, GZ005).
+public export
+data Source = InputRows String | ReadRows Nat
+
+export
+Eq Source where
+  InputRows a == InputRows b = a == b
+  ReadRows a == ReadRows b = a == b
+  _ == _ = False
+
+||| A program's lock footprint: its sources and, over them, the entries one call's transaction takes in the shared lock
+||| table (Grizzle.LockTable.Footprint): its own entries (ownEntries), one a whole-relation take, one a key binding over
+||| no rows, the domain's size once for a bulk group's grain of finitely many values bound over rows, and per row of
+||| each source one a key binding drawing on it. Each binding counts once a row although two
+||| may answer one id (the statement takes each id once), so the footprint bounds the entries from above.
+public export
+ProgramFootprint : Type
+ProgramFootprint = Sourced Source
+
+-- The entries per row of each source so far, each source once, in the order the takes first name them.
+addAlong : Source -> List (Source, Nat) -> List (Source, Nat)
+addAlong s [] = [(s, 1)]
+addAlong s ((t, n) :: rest) = if s == t then (t, S n) :: rest else (t, n) :: addAlong s rest
+
+||| A program's lock footprint under the plan, from its lock statement's takes; or the lock group a key of which mixes
+||| two sources (an engine fault: no lock statement takes it either).
+export
+footprintOf : RobustPlan cat -> ProgramIx cat dp -> Either LockGroupRef ProgramFootprint
+footprintOf rp ix = map close (foldlM add (ownEntries, []) (lockTakes rp ix))
+  where
+    addKey : LockGroupRef -> (Nat, List (Source, Nat)) -> GroupKey -> Either LockGroupRef (Nat, List (Source, Nat))
+    addKey ref (fixed, scaled) k = case keySourceOf k of
+      KeyMixes _ _ => Left ref
+      KeyAlong NoRows => Right (S fixed, scaled)
+      KeyAlong (RowsOf input) => Right (fixed, addAlong (InputRows input) scaled)
+      KeyAlong (ReadOf n) => Right (fixed, addAlong (ReadRows n) scaled)
+
+    add : (Nat, List (Source, Nat)) -> LockTake -> Either LockGroupRef (Nat, List (Source, Nat))
+    add (fixed, scaled) t = case t.target of
+      RelationTake _ => Right (S fixed, scaled)
+      -- a grain of finitely many values takes at most that many ids over its rows, whatever their count (the
+      -- statement takes each id once): its row-drawn keys cost the domain once, its keys of one call one each
+      GroupTake g@(GrainOf _ (FiniteGrain n)) ks =>
+        let rowKeys = filter keyDrawsRows (neToList ks)
+            callKeys = filter (not . keyDrawsRows) (neToList ks)
+         in foldlM (addKey (KeyedGroup g)) (if isNil rowKeys then fixed else fixed + n, scaled) callKeys
+      GroupTake g ks => foldlM (addKey (KeyedGroup g)) (fixed, scaled) (neToList ks)
+
+    close : (Nat, List (Source, Nat)) -> ProgramFootprint
+    close (fixed, scaled) = sourced fixed scaled
+
+||| A footprint's entries whatever its sizes, and each source with the entries one of its rows adds.
+export
+footprintParts : ProgramFootprint -> (Nat, List (Source, Nat))
+footprintParts fp = (fp.footprint.fixed, perSource fp)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- ===========================================================================================================
 -- The lock statement's proof
 -- ===========================================================================================================
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Proof term: these lock keys are the program's lock statement under the plan: one per take, in its order
 ||| (strictly ascending rank), each in its take's mode and with the lock ids the lowering resolved for that take.
 ||| Minted only by `orderLocks`, which builds the keys itself.
 export
 data LockOrder : RobustPlan cat -> ProgramIx cat dp -> List LockKey -> Type where
   MkLockOrder : LockOrder rp ix ks
+=======
+||| The advisory lock mode of a lock mode.
+public export
+advisoryMode : LockMode -> AdvisoryMode
+advisoryMode ExclusiveLock = LockExclusive
+advisoryMode SharedLock = LockShared
+
+||| The keys are the takes one for one, in their order: each key at its take's rank and in its take's mode, its lock
+||| ids whatever the lowering resolved for that take.
+public export
+data TakesMatchKeys : List LockTake -> List LockKey -> Type where
+  NoTakes : TakesMatchKeys [] []
+  TakeKey : (sel : SelectStmt 0) -> TakesMatchKeys ts ks
+         -> TakesMatchKeys (t :: ts) (MkLockKey t.rank (advisoryMode t.mode) sel :: ks)
+
+||| Proof term: these lock keys are the program's lock statement under the plan: one per take, in its order
+||| (strictly ascending rank), each in its take's mode and with the lock ids the lowering resolved for that take.
+||| Minted only by `orderLocks`, from the keys `resolveAll` built against the takes.
+export
+data LockOrder : RobustPlan cat -> ProgramIx cat dp -> List LockKey -> Type where
+  MkLockOrder : (0 matches : TakesMatchKeys (lockTakes rp ix) ks) -> LockOrder rp ix ks
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| The lock ids of one take, as the lowering resolves its key terms inside the function (parameters, claims,
 ||| a batch input's rows), or why it cannot (an engine fault: the function lacks a term the plan binds).
 public export
 data TakeSql : Type where
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   TakeSelect : SelectStmt -> TakeSql
   TakeUnresolved : (reason : String) -> TakeSql
 
 ||| The installation's one lock proof term, `lockEv` of every write and apply function: the keys are the lock
+=======
+  TakeSelect : SelectStmt 0 -> TakeSql
+  TakeUnresolved : (reason : Fault) -> TakeSql
+
+||| The installation's one lock proof term, `ev.locks` of every write and apply function (Lower.Locks.installationEvidence): the keys are the lock
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| statement the plan gives the function's own program (its path).
 export
 data InstallationLocks : RobustPlan cat -> DeclPath -> List LockKey -> Type where
   ProgramLocks : {0 ix : ProgramIx cat dp} -> (0 ordered : LockOrder rp ix ks) -> InstallationLocks rp dp ks
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+||| A bundle's lock proof term (Compile.Pipeline's coordinated migration): every write and apply function of the bundle's
+||| installations, each ordered by its own installation's robust plan, so the bundle's objects stand in one transaction
+||| while no function's lock statement loses the plan it was proved against.
+public export
+data BundleLocks : DeclPath -> List LockKey -> Type where
+  OwnPlan : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> (0 ordered : InstallationLocks rp dp ks) -> BundleLocks dp ks
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| What `orderLocks` gives: the lock statement's keys with their proof terms, or the take the lowering could
 ||| not resolve.
 public export
 data LockOrdering : (rp : RobustPlan cat) -> (dp : DeclPath) -> Type where
   LocksOrdered : (keys : List LockKey) -> (0 ordered : InstallationLocks rp dp keys) -> LockOrdering rp dp
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   LockUnresolved : (at : Nat) -> (reason : String) -> LockOrdering rp dp
 
 advisoryMode : LockMode -> AdvisoryMode
@@ -183,11 +357,25 @@ data Resolved : Type where
 
 resolveAll : (LockTake -> TakeSql) -> Nat -> List LockTake -> Resolved
 resolveAll _ _ [] = AllResolved []
+=======
+  LockUnresolved : (at : Nat) -> (reason : Fault) -> LockOrdering rp dp
+
+data Resolved : List LockTake -> Type where
+  AllResolved : (ks : List LockKey) -> (0 matches : TakesMatchKeys ts ks) -> Resolved ts
+  Unresolved : Nat -> Fault -> Resolved ts
+
+resolveAll : (LockTake -> TakeSql) -> Nat -> (ts : List LockTake) -> Resolved ts
+resolveAll _ _ [] = AllResolved [] NoTakes
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 resolveAll f i (t :: ts) = case f t of
   TakeUnresolved why => Unresolved i why
   TakeSelect sel => case resolveAll f (S i) ts of
     Unresolved j why => Unresolved j why
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     AllResolved ks => AllResolved (MkLockKey t.rank (advisoryMode t.mode) sel :: ks)
+=======
+    AllResolved ks m => AllResolved (MkLockKey t.rank (advisoryMode t.mode) sel :: ks) (TakeKey sel m)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| The program's lock statement: its takes in rank order, each resolved to its lock ids by the lowering, the
 ||| keys built here so they match the takes one for one in rank and mode. A program the plan gives no lock has
@@ -197,12 +385,23 @@ orderLocks : (rp : RobustPlan cat) -> (ix : ProgramIx cat dp) -> (resolve : Lock
           -> LockOrdering rp dp
 orderLocks rp ix resolve = case resolveAll resolve 0 (lockTakes rp ix) of
   Unresolved i why => LockUnresolved i why
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   AllResolved ks => LocksOrdered ks (ProgramLocks {ix} MkLockOrder)
+=======
+  AllResolved ks m => LocksOrdered ks (ProgramLocks {ix} (MkLockOrder m))
+
+||| Where a program's lock statement stands, as its placement: before its first statement, or right after its split
+||| reads (the plan's late points).
+export
+lockPlacementOf : RobustPlan cat -> ProgramIx cat dp -> LockPlacement
+lockPlacementOf rp ix = placementOf (planPoints rp.plan) (programIndexOf ix)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| Where a program's lock statement stands: before its first statement (0), or right after its split reads (the
 ||| length of `splitReadsOf`); never elsewhere.
 export
 lockPointOf : RobustPlan cat -> ProgramIx cat dp -> Nat
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 lockPointOf rp ix = pointOf (placementOf (planPoints rp.plan) (programIndexOf ix))
 
 ||| The Changes whose source queries a program reads before its lock statement, in Change order: split read n is
@@ -214,5 +413,18 @@ splitReadsOf : {cat : Catalogue} -> RobustPlan cat -> ProgramIx cat dp -> List N
 splitReadsOf _ ix = case indexList (programIndexOf ix) cat.programs of
   Found p => case p.body of
     WriteBody rs _ => map (\r => r.change) rs
+=======
+lockPointOf rp ix = pointOf (lockPlacementOf rp ix)
+
+||| What each split read a program reads before its lock statement feeds (its lets, then its Changes, in order): split
+||| read n is entry n of this list. Its length is the program's lock point where that point is late; at lock point 0 the
+||| split reads still run, after the lock statement (the catalogue's statements, and so their positions, never
+||| depend on the plan).
+export
+splitReadsOf : {cat : Catalogue} -> RobustPlan cat -> ProgramIx cat dp -> List SplitFeeds
+splitReadsOf _ ix = case indexList (programIndexOf ix) cat.programs of
+  Found p => case p.body of
+    WriteBody strata _ => map (.feeds) (leadingSplitReads strata)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     SnapshotRead _ => []
   Missing => []

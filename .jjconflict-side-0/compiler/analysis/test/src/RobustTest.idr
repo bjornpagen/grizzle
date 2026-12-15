@@ -11,15 +11,26 @@ import Data.Bits
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Refusal
 import Grizzle.Json
+=======
+import Grizzle.TypeSpelling
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Confluence
 import Grizzle.Analysis.SummaryGraph
 import Grizzle.Analysis.Cycles
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Analysis.LockPlanJson
+=======
+import Grizzle.Json
+import Grizzle.Name
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 %default total
 
@@ -31,6 +42,12 @@ sch = MkSchemaName "t"
 rel : String -> RelRef
 rel n = MkRelRef (MkQualName sch n)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+con : String -> ConstraintRef
+con c = ConstraintDecl (MkQualName sch c)
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 grp : String -> QualName
 grp n = MkQualName sch n
 
@@ -39,25 +56,68 @@ acc r op = MkAccess (rel r) op [] ProgramAccess
 
 ||| The access binds lock group `g` at parameter `p`.
 inGroup : String -> String -> Access -> Access
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 inGroup g p a = { binds $= (MkGroupBinding (Declared (grp g)) (MkNonEmpty (KeyParam p) []) ::) } a
 
 checkRead : String -> CheckRead -> Access -> Access
 checkRead c r a = { origin := CheckAccess (MkConstraintRef c) r } a
+=======
+inGroup g p a = { binds $= (MkGroupBinding (Declared (grp g)) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam p :& KNil)) ::) } a
+
+||| The access as a check's read of constraint `c` (a read or a locking read; a write stays the program's).
+checkRead : String -> CheckRead -> Access -> Access
+checkRead c r (MkAccess rl (KeySel x) bs _) = MkAccess rl (KeySel x) bs (CheckAccess (con c) r)
+checkRead c r (MkAccess rl (PredSel p x) bs _) = MkAccess rl (PredSel p x) bs (CheckAccess (con c) r)
+checkRead c r (MkAccess rl (KeyLock o m x) bs _) = MkAccess rl (KeyLock o m x) bs (CheckAccess (con c) r)
+checkRead c r (MkAccess rl (PredLock o m p) bs _) = MkAccess rl (PredLock o m p) bs (CheckAccess (con c) r)
+checkRead _ _ a = a
+
+-- A check's access that writes is unwritable: its origin admits a read or a locking read alone.
+failing "Can't find an implementation for OriginOp (CheckAccess"
+  checkDeletes : Access
+  checkDeletes = MkAccess (rel "parent") (KeyDel OneRow) [] (CheckAccess (con "fk") ParentProbe)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 stmt : Access -> List Access -> Statement
 stmt a as = MkStatement (MkNonEmpty a as)
 
 writer : String -> Statement -> List Statement -> ProgramFacts
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 writer n s ss = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch n)) (WriteBody [] (MkNonEmpty s ss))
+=======
+writer n s ss = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch n)) (WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty s ss)) []) [])
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 reader : String -> ReadAccess -> List ReadAccess -> ProgramFacts
 reader n r rs = MkProgramFacts (MkDeclPath DeclQuery (MkQualName sch n)) (SnapshotRead (MkNonEmpty r rs))
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 v : Attrs
 v = attrs [1]
 
 key : Attrs
 key = attrs [0]
+=======
+||| The attributes of these names (each an author's name; a text that is none names every attribute).
+named : List String -> Attrs
+named = go []
+  where
+    go : List AttrName -> List String -> Attrs
+    go acc [] = attrs acc
+    go acc (s :: rest) = case userName s of
+      IsUserName u => go (Authored u :: acc) rest
+      NotUserName _ _ => allAttrs
+
+||| The attributes `c<n>` of a test relation: its columns by name, their number standing for their place.
+cols : List Nat -> Attrs
+cols ns = named (map (\n => "c" ++ show n) ns)
+
+v : Attrs
+v = cols [1]
+
+key : Attrs
+key = cols [0]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- Assertions ----------------------------------------------------------------------------------------------
 
@@ -69,10 +129,18 @@ record Outcome where
 
 groupName : GroupId -> String
 groupName (Declared q) = q.name
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 groupName (ConstraintKey c) = c.constraintId
 
 showTarget : LockTarget -> String
 showTarget (GroupAt g (MkNonEmpty k ks)) = "group " ++ groupName g ++ "[" ++ show (length (k :: ks)) ++ "]"
+=======
+groupName (ConstraintKey c) = (constraintPath c).declName.name
+groupName (GrainOf q _) = q.name ++ "/grain"
+
+showTarget : LockTarget -> String
+showTarget (GroupAt g k) = "group " ++ groupName g ++ "[" ++ show (length (neToList k.keyTys)) ++ "]"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 showTarget (RelationLock r) = "relation " ++ r.relName.name
 
 showMode : LockMode -> String
@@ -110,7 +178,11 @@ planned : (cat : Catalogue) -> (RobustPlan cat -> List Outcome) -> String -> Lis
 planned cat k name = case planLocks cat of
   Done rp => k rp
   Refused _ => [MkOutcome (name ++ ": planned") False "refused"]
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   Internal (MkIce m) => [MkOutcome (name ++ ": planned") False m]
+=======
+  Internal m => [MkOutcome (name ++ ": planned") False (renderDoc (iceDoc m))]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 expectPlan : String -> Catalogue -> List (Nat, String) -> List Outcome
 expectPlan name cat want = planned cat k name
@@ -148,7 +220,11 @@ expectNoReaderLock name cat readers = planned cat k name
 expectEnforcement : String -> Catalogue -> String -> String -> List Outcome
 expectEnforcement name cat c want =
   let co = decideCoordination cat
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       got = case enforcementOf co (MkConstraintRef c) of
+=======
+      got = case enforcementOf co (con c) of
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
         Found (NativePgLocked _) => "native"
         Found IConfluent => "confluent"
         Found (RowLockEPQ _ _) => "row lock"
@@ -159,7 +235,11 @@ expectEnforcement name cat c want =
 ||| The mode a RowLockEPQ constraint's probe takes.
 expectProbe : String -> Catalogue -> String -> String -> List Outcome
 expectProbe name cat c want =
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   let got = case enforcementOf (decideCoordination cat) (MkConstraintRef c) of
+=======
+  let got = case enforcementOf (decideCoordination cat) (con c) of
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
         Found (RowLockEPQ ForKeyShare _) => "for key share"
         Found (RowLockEPQ ForShare _) => "for share"
         _ => "no row lock"
@@ -206,7 +286,11 @@ inclusion = MkCatalogue
   , writer "dropParent" (stmt (acc "parent" (KeyDel OneRow)) [])
       [stmt (checkRead "fk" ViolationRead (acc "child" (PredSel key noAttrs))) []]
   ]
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   [MkConstraintFacts (MkConstraintRef "fk")
+=======
+  [MkConstraintFacts (con "fk")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
      (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) key])
               (KeyedInclusion 0 1))]
 
@@ -216,6 +300,7 @@ inclusion = MkCatalogue
 inclusionOpen : Catalogue
 inclusionOpen = MkCatalogue
   [ writer "addChild" (stmt (acc "child" (Ins OneRow KeySlotOnly)) [])
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       [stmt (checkRead "fk" ParentProbe (acc "parent" (KeySel (attrs [0, 1])))) []]
   , writer "closeParent" (stmt (acc "parent" (KeyUpd OneRow NonKeyColumns noAttrs v)) [])
       [stmt (checkRead "fk" ViolationRead (acc "child" (PredSel key noAttrs))) []]
@@ -224,6 +309,57 @@ inclusionOpen = MkCatalogue
      (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) (attrs [0, 1])])
               (KeyedInclusion 0 1))]
 
+=======
+      [stmt (checkRead "fk" ParentProbe (acc "parent" (KeySel (cols [0, 1])))) []]
+  , writer "closeParent" (stmt (acc "parent" (KeyUpd OneRow NonKeyColumns noAttrs v)) [])
+      [stmt (checkRead "fk" ViolationRead (acc "child" (PredSel key noAttrs))) []]
+  ]
+  [MkConstraintFacts (con "fk")
+     (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) (cols [0, 1])])
+              (KeyedInclusion 0 1))]
+
+||| The constraint's key binds the access at parameter `p` (a lock per key value).
+atKeyOf : String -> String -> Access -> Access
+atKeyOf c p a = { binds $= (MkGroupBinding (ConstraintKey (con c)) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam p :& KNil)) ::) } a
+
+-- A keyed inclusion child -> parent checked set-wise at commit.
+keyedInclusionFacts : String -> String -> String -> ConstraintFacts
+keyedInclusionFacts c child parent =
+  MkConstraintFacts (con c)
+    (SetWise (MkNonEmpty (MkAtom (rel child) PositiveAtom key) [MkAtom (rel parent) (NegativeAtom AtMostOneMatch) key])
+             (KeyedInclusion 0 1))
+
+||| A cycle of inclusions whose both sides are mutable (lane MUTABLE-CYCLE; metis's Person ⊆ PersonAccommodations ⊆
+||| Person), as Analysis.Catalogue states its writes: `addBoth` inserts a row of each side, then its probes lock each
+||| side's parent rows FOR KEY SHARE in key order (Plan.Catalogue's locking probe); `dropBoth` deletes both, then each
+||| leavers' probe reads the children of the values it removed and locks the parent rows left at them; `addChild` inserts
+||| an insert-only child of `a` and locks its parent. Every access of a check's cross terms binds the check's key at the
+||| values it touches, and each access of `a` or `b` their lock group `sku` there. The row locks hold every check
+||| (RowLockEPQ, FOR KEY SHARE), the plan takes keyed locks alone, never a relation's, and every one is needed.
+mutableCycle : Catalogue
+mutableCycle = MkCatalogue
+  [ writer "addBoth" (stmt (atKeyOf "aInB" "k" (inGroup "sku" "k" (acc "a" (Ins KeyOrder KeySlotOnly)))) [])
+      [ stmt (atKeyOf "bInA" "k" (inGroup "sku" "k" (acc "b" (Ins KeyOrder KeySlotOnly)))) []
+      , stmt (atKeyOf "aInB" "k" (inGroup "sku" "k" (checkRead "aInB" ParentProbe (acc "b" (KeyLock KeyOrder ForKeyShare key))))) []
+      , stmt (atKeyOf "bInA" "k" (inGroup "sku" "k" (checkRead "bInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key))))) [] ]
+  , writer "dropBoth" (stmt (atKeyOf "aInB" "k" (inGroup "sku" "k" (acc "b" (KeyDel KeyOrder)))) [])
+      [ stmt (atKeyOf "bInA" "k" (atKeyOf "cInA" "k" (inGroup "sku" "k" (acc "a" (KeyDel KeyOrder))))) []
+      , stmt (leaver "aInB" (checkRead "aInB" ViolationRead (acc "a" (PredSel key noAttrs))))
+          [leaver "aInB" (checkRead "aInB" ParentProbe (acc "b" (KeyLock KeyOrder ForKeyShare key)))]
+      , stmt (leaver "bInA" (checkRead "bInA" ViolationRead (acc "b" (PredSel key noAttrs))))
+          [leaver "bInA" (checkRead "bInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key)))]
+      , stmt (leaver "cInA" (checkRead "cInA" ViolationRead (acc "c" (PredSel key noAttrs))))
+          [leaver "cInA" (checkRead "cInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key)))] ]
+  , writer "addChild" (stmt (atKeyOf "cInA" "k" (acc "c" (Ins KeyOrder KeySlotOnly))) [])
+      [stmt (atKeyOf "cInA" "k" (inGroup "sku" "k" (checkRead "cInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key))))) []]
+  ]
+  [keyedInclusionFacts "aInB" "a" "b", keyedInclusionFacts "bInA" "b" "a", keyedInclusionFacts "cInA" "c" "a"]
+  where
+    -- a leavers' probe's access: the check's key at the removed values, and the group `sku` there
+    leaver : String -> Access -> Access
+    leaver c a = atKeyOf c "k" (inGroup "sku" "k" a)
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| An invariant-confluent constraint's check read still orders schedules: P1 inserts a parent then sets a flag;
 ||| P2 reads the flag, then inserts a child whose check reads the parent. P2 -rw(flag)-> P1 -wr(parent)-> P2 is not
 ||| serializable under READ COMMITTED although no interleaving breaks the constraint, so the plan takes locks.
@@ -234,7 +370,11 @@ confluentReadOrders = MkCatalogue
   , writer "addChild" (stmt (acc "flag" (KeySel v)) [])
       [stmt (acc "child" (Ins OneRow KeySlotOnly)) [], stmt (checkRead "fk" ParentProbe (acc "parent" (KeySel key))) []]
   ]
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   [MkConstraintFacts (MkConstraintRef "fk")
+=======
+  [MkConstraintFacts (con "fk")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
      (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) key])
               (KeyedInclusion 0 1))]
 
@@ -246,8 +386,13 @@ confluentReadOrders = MkCatalogue
 joinedUpdate : Catalogue
 joinedUpdate = MkCatalogue
   [ writer "moveBoth" (stmt (acc "a" (KeyUpd OneRow NonKeyColumns noAttrs v)) [])
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       [stmt (acc "b" (KeyUpd OneRow NonKeyColumns noAttrs (attrs [1, 2]))) []]
   , writer "addFromB" (stmt (acc "a" (KeyUpd OneRow NonKeyColumns v v)) [acc "b" (KeySel (attrs [1, 2]))]) []
+=======
+      [stmt (acc "b" (KeyUpd OneRow NonKeyColumns noAttrs (cols [1, 2]))) []]
+  , writer "addFromB" (stmt (acc "a" (KeyUpd OneRow NonKeyColumns v v)) [acc "b" (KeySel (cols [1, 2]))]) []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   ] []
 
 ||| qti-pie's per-kind live total (C-DELTA's stored count): a writer adds to one partial row of its kind's counter,
@@ -280,7 +425,11 @@ inclusionInsertOnly = MkCatalogue
       [stmt (checkRead "fk" ParentProbe (acc "parent" (KeySel key))) []]
   , writer "addParent" (stmt (acc "parent" (Ins OneRow KeySlotOnly)) []) []
   ]
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   [MkConstraintFacts (MkConstraintRef "fk")
+=======
+  [MkConstraintFacts (con "fk")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
      (SetWise (MkNonEmpty (MkAtom (rel "child") PositiveAtom key) [MkAtom (rel "parent") (NegativeAtom AtMostOneMatch) key])
               (KeyedInclusion 0 1))]
 
@@ -291,7 +440,11 @@ capacity = MkCatalogue
   [ writer "enrol" (stmt (inGroup "course" "course" (acc "enrolment" (Ins OneRow KeySlotOnly))) [])
       [stmt (checkRead "cap" ViolationRead (inGroup "course" "course" (acc "enrolment" (PredSel key noAttrs)))) []]
   ]
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   [MkConstraintFacts (MkConstraintRef "cap")
+=======
+  [MkConstraintFacts (con "cap")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
      (SetWise (MkNonEmpty (MkAtom (rel "enrolment") AggregateGrows key) []) Denial)]
 
 ||| A transfer updates two accounts, `from` then `to`. Robust (key updates only), but two transfers in opposite
@@ -315,12 +468,17 @@ readOnlyAnomaly = MkCatalogue
   , reader "r" (MkReadAccess (rel "a") (KeyRead v)) [MkReadAccess (rel "b") (KeyRead v)]
   ] []
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The constraint's key binds the access at parameter `p` (a lock per key value).
 atKeyOf : String -> String -> Access -> Access
 atKeyOf c p a = { binds $= (MkGroupBinding (ConstraintKey (MkConstraintRef c)) (MkNonEmpty (KeyParam p) []) ::) } a
 
 fact : Attrs
 fact = attrs [0]
+=======
+fact : Attrs
+fact = cols [0]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| metis U17: a key over a derived relation whose two arms lie in two declared groups (FactIdentity = a learner's
 ||| facts in union with a stream's tail placements, key(fact)). Each insert probes the other arm at its fact; two
@@ -337,7 +495,11 @@ factIdentity = MkCatalogue
       [stmt (checkRead "factIdentity" ViolationRead
                (atKeyOf "factIdentity" "fact" (acc "learnerFact" (PredSel fact noAttrs)))) []]
   ]
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   [MkConstraintFacts (MkConstraintRef "factIdentity")
+=======
+  [MkConstraintFacts (con "factIdentity")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
      (SetWise (MkNonEmpty (MkAtom (rel "learnerFact") PositiveAtom fact) [MkAtom (rel "tailPlacement") PositiveAtom fact])
               Denial)]
 
@@ -349,10 +511,52 @@ lastGuardian = MkCatalogue
   [ writer "removeGuardian" (stmt (inGroup "student" "student" (acc "guardian" (KeyDel OneRow))) [])
       [stmt (checkRead "covered" ViolationRead (inGroup "student" "student" (acc "guardian" (PredSel key noAttrs)))) []]
   ]
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   [MkConstraintFacts (MkConstraintRef "covered")
      (SetWise (MkNonEmpty (MkAtom (rel "enrolment") PositiveAtom key) [MkAtom (rel "guardian") (NegativeAtom ManyMatches) key])
               Denial)]
 
+=======
+  [MkConstraintFacts (con "covered")
+     (SetWise (MkNonEmpty (MkAtom (rel "enrolment") PositiveAtom key) [MkAtom (rel "guardian") (NegativeAtom ManyMatches) key])
+              Denial)]
+
+||| An inclusion into a derived parent (Live, the rows of a mutable Item), checked through the definition: its facts are
+||| a denial over the relations the definition reads, the parent's with their role turned (Item negative, several rows
+||| may answer), never the view's own name, which no write touches. A tag's insert and an item's delete, each seeing the
+||| other's row still there, break it together: the unlocked catalogue is not robust (lane N-DERIVED2; with the view's
+||| name as the parent atom, the two writes had no atom in common and the skew went unseen).
+derivedParent : Catalogue
+derivedParent = MkCatalogue
+  [ writer "tagItems" (stmt (acc "tag" (Ins OneRow KeySlotOnly)) [])
+      [stmt (checkRead "taggedItem" ViolationRead (acc "tag" (PredSel allAttrs allAttrs)))
+            [checkRead "taggedItem" ViolationRead (acc "item" (PredSel allAttrs allAttrs))]]
+  , writer "dropItems" (stmt (inGroup "item" "id" (acc "item" (KeyDel OneRow))) [])
+      [stmt (checkRead "taggedItem" ViolationRead (acc "tag" (PredSel allAttrs allAttrs)))
+            [checkRead "taggedItem" ViolationRead (acc "item" (PredSel allAttrs allAttrs))]]
+  ]
+  [MkConstraintFacts (con "taggedItem")
+     (SetWise (MkNonEmpty (MkAtom (rel "tag") PositiveAtom allAttrs) [MkAtom (rel "item") (NegativeAtom ManyMatches) allAttrs])
+              Denial)]
+
+||| The same inclusion locked at its paired values (lane DERIVED-SIDE-KEYED): the tag insert's probe reads Item at the
+||| tag's item (its arrivals are its own rows, so it reads no tag), the tag insert at its item, and the item delete and
+||| its leavers' probe at the item it deletes, each by the check's own key. The constraint's key lock, one per item,
+||| serializes the two at the item both touch: no whole-relation lock, so writers of disjoint items never wait; a plan
+||| where either writer drops its key lock (the two hold no common key lock) is refused.
+derivedParentKeyed : Catalogue
+derivedParentKeyed = MkCatalogue
+  [ writer "tagItems" (stmt (atKeyOf "taggedItem" "item" (acc "tag" (Ins OneRow KeySlotOnly))) [])
+      [stmt (checkRead "taggedItem" ViolationRead (atKeyOf "taggedItem" "item" (acc "item" (PredSel allAttrs allAttrs)))) []]
+  , writer "dropItems" (stmt (atKeyOf "taggedItem" "id" (acc "item" (KeyDel OneRow))) [])
+      [stmt (checkRead "taggedItem" ViolationRead (atKeyOf "taggedItem" "id" (acc "tag" (PredSel allAttrs allAttrs))))
+            [checkRead "taggedItem" ViolationRead (atKeyOf "taggedItem" "id" (acc "item" (PredSel allAttrs allAttrs)))]]
+  ]
+  [MkConstraintFacts (con "taggedItem")
+     (SetWise (MkNonEmpty (MkAtom (rel "tag") PositiveAtom allAttrs) [MkAtom (rel "item") (NegativeAtom ManyMatches) allAttrs])
+              Denial)]
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| Two batch inserts into a relation with a secondary unique key, each in its own lock group: their key order
 ||| is not the secondary index's, so two calls can wait on each other's secondary keys. Only the relation's lock
 ||| orders them (the groups' locks do not: the waits are on key values across groups).
@@ -371,7 +575,11 @@ nativeForeignKey = MkCatalogue
             [checkRead "fk" ParentProbe (acc "parent" (KeyLock OneRow ForKeyShare key))]) []
   , writer "dropFamily" (stmt (acc "parent" (KeyDel OneRow)) []) [stmt (acc "child" (PredDel OneRow key)) []]
   ]
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   [MkConstraintFacts (MkConstraintRef "fk") NativeInclusion]
+=======
+  [MkConstraintFacts (con "fk") NativeInclusion]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 upd : String -> String -> Access
 upd r k = inGroup "g" k (acc r (KeyUpd OneRow NonKeyColumns v v))
@@ -391,12 +599,20 @@ newGeneration = MkCatalogue [writer "g" (stmt (upd "r2" "k") []) [stmt (upd "r1"
 
 acrossName : AcrossCheck -> String
 acrossName RunsTogether = "runs together"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 acrossName (Conflicts (MkNonEmpty r _)) = renderConflict r
+=======
+acrossName (Conflicts (MkNonEmpty r _)) = renderDoc (besideDoc (besideConflict r))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 expectAcross : String -> Catalogue -> Catalogue -> Bool -> List Outcome
 expectAcross name old new together = case (planLocks old, planLocks new) of
   (Done op, Done np) =>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     let got = checkAcross old op.plan np
+=======
+    let got = checkAcross (recordGeneration op) np
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
         ok = case got of { RunsTogether => together; Conflicts _ => not together }
      in [MkOutcome (name ++ ": across generations") ok (acrossName got)]
   _ => [MkOutcome (name ++ ": across generations") False "not planned"]
@@ -406,29 +622,48 @@ expectAcross name old new together = case (planLocks old, planLocks new) of
 factIdentityFromRead : Catalogue
 factIdentityFromRead = MkCatalogue
   [ MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch "addLearnerFact"))
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       (WriteBody [MkSplitRead 0 (MkNonEmpty (MkReadAccess (rel "incoming") (KeyRead fact)) [])]
         (MkNonEmpty (stmt (fromRead (acc "learnerFact" (Ins OneRow KeySlotOnly))) [])
           [stmt (checkRead "factIdentity" ViolationRead (fromRead (acc "tailPlacement" (PredSel fact noAttrs)))) []]))
+=======
+      (WriteBody (MkNonEmpty (MkStratumBody [MkSplitRead (FeedsChange 0) (MkNonEmpty (MkReadAccess (rel "incoming") (KeyRead fact)) [])]
+        (MkNonEmpty (stmt (fromRead (acc "learnerFact" (Ins OneRow KeySlotOnly))) []) [])) [])
+          [stmt (checkRead "factIdentity" ViolationRead (fromRead (acc "tailPlacement" (PredSel fact noAttrs)))) []])
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   , writer "addTailPlacement"
       (stmt (atKeyOf "factIdentity" "fact" (acc "tailPlacement" (Ins OneRow KeySlotOnly))) [])
       [stmt (checkRead "factIdentity" ViolationRead (atKeyOf "factIdentity" "fact" (acc "learnerFact" (PredSel fact noAttrs)))) []]
   ]
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   [MkConstraintFacts (MkConstraintRef "factIdentity")
+=======
+  [MkConstraintFacts (con "factIdentity")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
      (SetWise (MkNonEmpty (MkAtom (rel "learnerFact") PositiveAtom fact) [MkAtom (rel "tailPlacement") PositiveAtom fact])
               Denial)]
   where
     fromRead : Access -> Access
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     fromRead a = { binds $= (MkGroupBinding (ConstraintKey (MkConstraintRef "factIdentity")) (MkNonEmpty (KeyFromRead 0 "fact") []) ::) } a
+=======
+    fromRead a = { binds $= (MkGroupBinding (ConstraintKey (con "factIdentity")) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyFromRead 0 "fact" :& KNil)) ::) } a
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| The read-keyed writer's split read is Change 0 and its lock point is one statement in.
 splitReadsCase : List Outcome
 splitReadsCase = case planLocks factIdentityFromRead of
   Done rp => case programIx rp (MkDeclPath DeclUpdateProgram (MkQualName sch "addLearnerFact")) of
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     Found ix => [ MkOutcome "split reads: named Changes and lock point" (andB (splitReadsOf rp ix == [0]) (lockPointOf rp ix == 1))
+=======
+    Found ix => [ MkOutcome "split reads: named Changes and lock point" (andB (splitReadsOf rp ix == [FeedsChange 0]) (lockPointOf rp ix == 1))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
                     (show (splitReadsOf rp ix) ++ " at " ++ show (lockPointOf rp ix)) ]
     Missing => [MkOutcome "split reads: named Changes and lock point" False "no program"]
   _ => [MkOutcome "split reads: named Changes and lock point" False "not planned"]
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 constKeyed : Catalogue
 constKeyed = MkCatalogue
   [writer "touch" (stmt ({ binds := [MkGroupBinding (Declared (grp "tenant")) (MkNonEmpty (KeyConst TyInt8 "1") [])] }
@@ -449,6 +684,112 @@ codecRoundTrips =
     sameText : Lookup Json -> String -> Bool
     sameText (Found j) t = printJson j == t
     sameText Missing _ = False
+=======
+||| The installation audit's counterexample: N's relation r is (k, a, b, c); N+1 adds `_a0`, which sorts first, so every
+||| later column's ordinal moves by one. f (N) reads r.a by key, then updates r.b reading r.a again under its row lock; g
+||| (N+1) sets r.a by key; h (N) reads r.b by key, then updates r.c reading r.b again. Each generation alone is robust;
+||| f beside g is not (f reads a, g writes it); h beside g is disjoint. By ordinal, the widened g set ordinal 2, which
+||| is r.b in N: f beside it was admitted and h beside it refused. By name both are decided as the columns are.
+auditF : ProgramFacts
+auditF = writer "f" (stmt (acc "r" (KeySel (named ["a"]))) []) [stmt (acc "r" (KeyUpd OneRow NonKeyColumns (named ["a"]) (named ["b"]))) []]
+
+auditG : ProgramFacts
+auditG = writer "g" (stmt (acc "r" (KeyUpd OneRow NonKeyColumns noAttrs (named ["a"]))) []) []
+
+auditH : ProgramFacts
+auditH = writer "h" (stmt (acc "r" (KeySel (named ["b"]))) []) [stmt (acc "r" (KeyUpd OneRow NonKeyColumns (named ["b"]) (named ["c"]))) []]
+
+genN : Catalogue
+genN = MkCatalogue [auditF] []
+
+genNh : Catalogue
+genNh = MkCatalogue [auditH] []
+
+||| N+1's g: the same column r.a, whatever ordinal `_a0` moved it to.
+genN1 : Catalogue
+genN1 = MkCatalogue [auditG] []
+
+||| A recorded generation reads back as itself (its catalogue and plan, typed keys at their slot types), and a plan
+||| that is not its catalogue's (a lock point past its programs) is refused on reading.
+recordedCases : List Outcome
+recordedCases =
+  [ roundTrip "recorded: transfer reads back as itself" transfer
+  , roundTrip "recorded: a key read from a split read reads back as itself" factIdentityFromRead
+  , MkOutcome "recorded: a lock point past the programs is refused on reading"
+      (case recordedGenerationFromJson (pointPast counter) of { Left (NotItsPlan _) => True; _ => False }) "" ]
+  where
+    roundTrip : String -> Catalogue -> Outcome
+    roundTrip name cat = case planLocks cat of
+      Done rp =>
+        let j = recordedGenerationJson (recordGeneration rp) in
+        MkOutcome name (case recordedGenerationFromJson j of
+                          Right g => printJson (recordedGenerationJson g) == printJson j
+                          Left _ => False) ""
+      _ => MkOutcome name False "not planned"
+
+    -- the counter's catalogue recorded with a lock point for a fifth program it does not have
+    pointPast : Catalogue -> Json
+    pointPast cat = JObject [ ("catalogue", catalogueJson cat), ("holdings", JArray [])
+                            , ("points", JArray [JObject [("point", JInt 1), ("program", JInt 5)]]) ]
+
+auditCases : List Outcome
+auditCases =
+     expectAcross "audit: N beside itself" genN genN True
+  ++ expectAcross "audit: N+1 beside itself" genN1 genN1 True
+  ++ expectAcross "audit: N.f beside N+1.g conflicts (control, same heading)" genN genN1 False
+  ++ expectAcross "audit: N.f beside N+1.g conflicts after N+1 added _a0 (was a false admit)" genN genN1 False
+  ++ expectAcross "audit: N.h beside N+1.g runs together after N+1 added _a0 (was a false refusal)" genNh genN1 True
+
+||| A bulk group's two writers (QTI's itemsMetadataWrite and a single key's patch): `item` keyed by (id, kind) under
+||| group `meta`, bulk by `kind`. Each reads its rows and then updates them (a write skew each, against itself and the
+||| other). The batch writer binds the grain alone (its keys are its rows'); the single key's writer binds its key and
+||| the grain. The plan: the batch writer holds the grain exclusively, the single key's writer the grain shared and its
+||| key exclusively, so two batches and a batch beside a key serialize on the grain, two keys on their keys alone.
+grainAt : KeyTerm SpellInt8 -> Access -> Access
+grainAt t a = { binds $= (MkGroupBinding (GrainOf (grp "meta") (FiniteGrain 3)) (MkGroupKey (MkNonEmpty SpellInt8 []) (t :& KNil)) ::) } a
+
+metaKeyAt : Access -> Access
+metaKeyAt a = { binds $= (MkGroupBinding (Declared (grp "meta")) (MkGroupKey (MkNonEmpty SpellInt8 [SpellInt8]) (KeyParam "id" :& KeyParam "kind" :& KNil)) ::) } a
+
+singleKey : Access -> Access
+singleKey a = metaKeyAt (grainAt (KeyParam "kind") a)
+
+batchRows : Access -> Access
+batchRows = grainAt (KeyBatchField "items" "kind")
+
+bulkGroup : Catalogue
+bulkGroup = MkCatalogue
+  [ writer "patchOne" (stmt (singleKey (acc "item" (PredSel v v))) [])
+      [stmt (singleKey (acc "item" (KeyUpd OneRow NonKeyColumns noAttrs v))) []]
+  , writer "patchMany" (stmt (batchRows (acc "item" (PredSel v v))) [])
+      [stmt (batchRows (acc "item" (KeyUpd KeyOrder NonKeyColumns noAttrs v))) []]
+  ] []
+
+||| The modes the bulk group's plan holds: the single key's writer the grain shared and its key exclusively, the batch
+||| writer the grain exclusively.
+bulkModes : List Outcome
+bulkModes = planned bulkGroup k "bulk group"
+  where
+    k : RobustPlan bulkGroup -> List Outcome
+    k rp =
+      let got = planLocksHeld rp.plan
+          want = [(0, "group meta/grain[1]/shared"), (0, "group meta[2]/exclusive"), (1, "group meta/grain[1]/exclusive")]
+          shown = map (\(p, x) => (p, showTarget x.target ++ "/" ++ showMode x.heldMode)) got
+       in [MkOutcome "bulk group: modes" (andB (length want == length shown) (all (\w => elem w shown) want)) (showLocks got)]
+
+||| A plan where the batch writer holds the grain shared beside the single key's writer's shared grain is refused: a
+||| bulk writer and a keyed writer of one group must conflict on the grain.
+bulkUnserialized : List Outcome
+bulkUnserialized =
+  let grainLock = \t => GroupAt (GrainOf (grp "meta") (FiniteGrain 3)) (MkGroupKey (MkNonEmpty SpellInt8 []) (t :& KNil))
+      held = insertMap 1 [MkHeld (grainLock (KeyBatchField "items" "kind")) SharedLock]
+               (insertMap 0 [ MkHeld (grainLock (KeyParam "kind")) SharedLock
+                            , MkHeld (GroupAt (Declared (grp "meta")) (MkGroupKey (MkNonEmpty SpellInt8 [SpellInt8]) (KeyParam "id" :& KeyParam "kind" :& KNil))) ExclusiveLock ]
+                  emptyMap)
+      got = checkPlan bulkGroup (planOf (MkHoldings held) emptyMap)
+      ok = case got of { NotRobust _ => True; _ => False }
+   in [MkOutcome "bulk group: a batch writer sharing the grain with a keyed writer is refused" ok (checkName got)]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 cases : List Outcome
 cases =
@@ -459,19 +800,37 @@ cases =
   ++ expectPlan "write skew, no group" writeSkewNoGroup [(0, "relation oncall")]
   ++ expectEnforcement "inclusion" inclusion "fk" "row lock"
   ++ expectPlan "inclusion" inclusion []
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ++ expectMalformed "a point past the programs" counter (recordedPlan noHoldings (insertMap 5 1 emptyMap))
   ++ expectMalformed "a late point without split reads" counter (recordedPlan noHoldings (insertMap 0 1 emptyMap))
   ++ expectMalformed "a snapshot read holding a lock" writeSkew
        (recordedPlan (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "oncall")) SharedLock] emptyMap)) emptyMap)
+=======
+  ++ expectMalformed "a point past the programs" counter (planOf noHoldings (insertMap 5 1 emptyMap))
+  ++ expectMalformed "a late point without split reads" counter (planOf noHoldings (insertMap 0 1 emptyMap))
+  ++ expectMalformed "a snapshot read holding a lock" writeSkew
+       (planOf (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "oncall")) SharedLock] emptyMap)) emptyMap)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   ++ expectUnlockedRefused "joined update keeps its joined row at its snapshot" joinedUpdate
   ++ expectNoReaderLock "a kind's total read" countTotal [1]
   ++ expectUnlockedRefused "a stored join's two maintaining writers" storedJoin
   ++ expectPlan "a stored join's two maintaining writers" storedJoin
        [(0, "group joinF[1]"), (1, "group joinF[1]")]
   ++ expectMalformed "a kind's total read given a shared lock on its counter" countTotal
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
        (recordedPlan (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "kindCount")) SharedLock] emptyMap)) emptyMap)
   ++ expectProbe "inclusion" inclusion "fk" "for key share"
   ++ expectProbe "inclusion into open parents" inclusionOpen "fk" "for share"
+=======
+       (planOf (MkHoldings (insertMap 1 [MkHeld (RelationLock (rel "kindCount")) SharedLock] emptyMap)) emptyMap)
+  ++ expectProbe "inclusion" inclusion "fk" "for key share"
+  ++ expectProbe "inclusion into open parents" inclusionOpen "fk" "for share"
+  ++ expectEnforcement "mutable cycle" mutableCycle "cInA" "row lock"
+  ++ expectProbe "mutable cycle" mutableCycle "cInA" "for key share"
+  ++ expectPlan "mutable cycle" mutableCycle
+       [(0, "group sku[1]"), (1, "group cInA[1]"), (1, "group sku[1]"), (2, "group cInA[1]"), (2, "group sku[1]")]
+  ++ expectUnlockedRefused "mutable cycle" mutableCycle
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   ++ expectEnforcement "confluent read orders" confluentReadOrders "fk" "confluent"
   ++ expectUnlockedRefused "confluent read orders" confluentReadOrders
   ++ expectEnforcement "inclusion, insert only" inclusionInsertOnly "fk" "confluent"
@@ -488,16 +847,34 @@ cases =
   ++ expectEnforcement "last guardian" lastGuardian "covered" "barrier"
   ++ expectPlan "last guardian" lastGuardian [(0, "group student[1]")]
   ++ expectUnlockedRefused "last guardian" lastGuardian
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+  ++ expectUnlockedRefused "derived parent" derivedParent
+  ++ expectPlan "derived parent, keyed" derivedParentKeyed [(0, "group taggedItem[1]"), (1, "group taggedItem[1]")]
+  ++ expectUnlockedRefused "derived parent, keyed" derivedParentKeyed
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   ++ expectPlan "secondary unique" secondaryUnique [(0, "relation user")]
   ++ expectUnlockedRefused "secondary unique" secondaryUnique
   ++ expectUnlockedRefused "native foreign key" nativeForeignKey
   ++ expectPlan "fact identity from a read" factIdentityFromRead [(0, "group factIdentity[1]"), (1, "group factIdentity[1]")]
   ++ expectUnlockedRefused "fact identity from a read" factIdentityFromRead
   ++ splitReadsCase
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   ++ codecRoundTrips
   ++ expectPlan "old generation" oldGeneration [(0, "group g[1]"), (1, "group g[1]")]
   ++ expectAcross "dropped lock group" oldGeneration newGeneration False
   ++ expectAcross "same generation" oldGeneration oldGeneration True
+=======
+  ++ expectPlan "old generation" oldGeneration [(0, "group g[1]"), (1, "group g[1]")]
+  ++ expectAcross "dropped lock group" oldGeneration newGeneration False
+  ++ expectAcross "same generation" oldGeneration oldGeneration True
+  ++ auditCases
+  ++ recordedCases
+  ++ expectPlan "bulk group" bulkGroup [(0, "group meta/grain[1]"), (0, "group meta[2]"), (1, "group meta/grain[1]")]
+  ++ expectUnlockedRefused "bulk group" bulkGroup
+  ++ bulkModes
+  ++ bulkUnserialized
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- The planner's budget ----------------------------------------------------------------------------------------
 
@@ -519,15 +896,26 @@ accessOf : Bits64 -> Nat -> Access
 accessOf s rels =
   let r = pick s rels
       kind = pick (lcg s) 6
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       a1 = attrs [cast (pick (lcg (lcg s)) 4)]
       op = case kind of
              0 => KeySel a1
              1 => PredSel (attrs [0]) a1
+=======
+      a1 = cols [pick (lcg (lcg s)) 4]
+      op = case kind of
+             0 => KeySel a1
+             1 => PredSel (cols [0]) a1
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
              2 => Ins OneRow KeySlotOnly
              3 => KeyUpd OneRow NonKeyColumns a1 a1
              4 => KeyDel OneRow
              _ => PredSel a1 a1
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       grp = MkGroupBinding (Declared (MkQualName bsch ("g" ++ show (modNatNZ r 10 SIsNonZero)))) (MkNonEmpty (KeyParam "org") [])
+=======
+      grp = MkGroupBinding (Declared (MkQualName bsch ("g" ++ show (modNatNZ r 10 SIsNonZero)))) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "org" :& KNil))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
    in MkAccess (benchRel r) op (if modNatNZ r 3 SIsNonZero == 0 then [] else [grp]) ProgramAccess
 
 accesses : Nat -> Bits64 -> Nat -> (Bits64, List Access)
@@ -539,15 +927,25 @@ writerOf i s rels n =
   let (s1, as) = accesses n s rels
       stmts = map (\a => MkStatement (MkNonEmpty a [])) as
       body = case stmts of
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
                [] => WriteBody [] (MkNonEmpty (MkStatement (MkNonEmpty (accessOf s rels) [])) [])
                (x :: xs) => WriteBody [] (MkNonEmpty x xs)
+=======
+               [] => WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty (MkStatement (MkNonEmpty (accessOf s rels) [])) [])) []) []
+               (x :: xs) => WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty x xs)) []) []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
    in (s1, MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName bsch ("w" ++ show i))) body)
 
 readerOf : Nat -> Bits64 -> Nat -> ProgramFacts
 readerOf i s rels =
   MkProgramFacts (MkDeclPath DeclQuery (MkQualName bsch ("q" ++ show i)))
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     (SnapshotRead (MkNonEmpty (MkReadAccess (benchRel (pick s rels)) (PredRead (attrs [0]) (attrs [1])))
                               [MkReadAccess (benchRel (pick (lcg s) rels)) (KeyRead (attrs [1]))]))
+=======
+    (SnapshotRead (MkNonEmpty (MkReadAccess (benchRel (pick s rels)) (PredRead (cols [0]) (cols [1])))
+                              [MkReadAccess (benchRel (pick (lcg s) rels)) (KeyRead (cols [1]))]))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 catalogueOfSize : Nat -> Nat -> Nat -> Nat -> Catalogue
 catalogueOfSize writers readers rels stmts =

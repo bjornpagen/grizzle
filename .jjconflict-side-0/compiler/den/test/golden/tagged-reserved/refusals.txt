@@ -1,0 +1,1 @@
+GZ0810 $.schemas[0].flows[0] the flow `Sweeps`: output attribute `root` is declared twice

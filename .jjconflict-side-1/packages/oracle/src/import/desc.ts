@@ -2,6 +2,11 @@ import {
 	type Attribute,
 	type Binding,
 	type BaseAttribute,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	type BuiltinSource,
+	type Clock as WriteClock,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	type CompileInput,
 	type Constraint,
 	type Count,
@@ -14,6 +19,11 @@ import {
 	type LoginRole,
 	type NonEmpty,
 	type Ordering,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	type Param,
+	type PositionOrder,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	type Projected,
 	type Query,
 	type Relation,
@@ -21,18 +31,39 @@ import {
 	type Rule,
 	type Schema,
 	type Source,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	type Side,
 	type Type,
+=======
+	type SumType,
+	type Side,
+	type Type,
+	type UpdateProgram,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	type Value,
 	type Writing
 } from "@bjornpagen/grizzle-schema/desc"
 import { compareCodePoints } from "@bjornpagen/grizzle-schema/wire"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { Array as Arr, Option, Order, Record, String as Str } from "effect"
 import {
 	canonicalText,
 	isRecord,
 	type Lifts,
 	noLifts,
+=======
+import { Array as Arr, Option, Order, Record, Result, String as Str } from "effect"
+import {
+	canonicalText,
+	type Clock,
+	isRecord,
+	type LiftedQuery,
+	type Lifts,
+	noLifts,
+	noRows,
+	renamedParams,
+	boundArguments,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	exprOf,
 	handlesOf,
 	type Named,
@@ -40,7 +71,17 @@ import {
 	typeOf,
 	valueOf
 } from "#oracle/import/expr.ts"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { type Built, type Headings, importLogins, paramsOf } from "#oracle/import/logins.ts"
+=======
+import {
+	type Built,
+	type Headings,
+	importLogins,
+	nameLogins,
+	paramsOf
+} from "#oracle/import/logins.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import {
 	approximate,
 	at,
@@ -57,7 +98,11 @@ import {
 	unshared,
 	within
 } from "#oracle/import/read.ts"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { isArray, isObject, type Json } from "#oracle/json.ts"
+=======
+import { canonical, isArray, isObject, type Json, jsonArray, jsonObject } from "#oracle/json.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** One v1 description carried into v2: the compile input, what it could not carry, and what it carried weaker. */
 export interface Imported {
@@ -76,6 +121,7 @@ const codePoints: Order.Order<string> = Order.make((a: string, b: string) => {
 
 const byName = Order.mapInput(codePoints, (a: { readonly name: string }) => a.name)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A side of a key or inclusion dependency. */
 const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
 	const terms = Arr.map(listAt(side, "terms"), (t) =>
@@ -83,6 +129,20 @@ const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
 			? { kind: "attribute" as const, attribute: textAt(t, "field") }
 			: { kind: "overlap" as const, attribute: textAt(t, "field") }
 	)
+=======
+/**
+ * A side of a key or inclusion dependency: each term an attribute; any other term (v1's `pred`, an attribute's
+ * predecessor) is a named gap, never read as another construct.
+ */
+const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
+	const terms = Arr.flatMap(listAt(side, "terms"), (t) => {
+		if (kindOf(t) === "field") {
+			return [{ kind: "attribute" as const, attribute: textAt(t, "field") }]
+		}
+		gap(g, `a ${kindOf(t)} term of ${textAt(side, "relation")}.${textAt(t, "field")} in a side`)
+		return []
+	})
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	return {
 		relation: textAt(side, "relation"),
 		terms: Arr.isReadonlyArrayNonEmpty(terms)
@@ -96,7 +156,13 @@ const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
 }
 
 /**
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * How a base attribute is written. A v1 drawn position (one v1 drew from the nested arrays its writer gave) is the
+=======
+ * How a base attribute is written. A v1 instant (a clock stamp, monotonic per key) is Next's stamp: the call's time on
+ * its relation's clock, past the key's last (the relation's clock is its unit's where v1 clocked it under one). A v1
+ * drawn position (one v1 drew from the nested arrays its writer gave) is the
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  * caller's in v2: the writer states each position, and the family's v2 constraint (a sequence, or a hierarchy) refuses
  * any it holds wrong, so a stored state is the one v1 would hold; recorded as an approximation, since who computes the
  * positions moved.
@@ -106,6 +172,7 @@ const writingOf = (g: Gather, leaves: Leaves, writing: Json): Writing => {
 		case "caller":
 			return { kind: "caller" }
 		case "instant":
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			return { kind: "transactionTime" }
 		case "generated":
 			return { kind: "computed", expr: exprOf(g, leaves, at(writing, "expr")) }
@@ -115,6 +182,13 @@ const writingOf = (g: Gather, leaves: Leaves, writing: Json): Writing => {
 				? { kind: "position", order: { kind: "unordered" } }
 				: { kind: "position", order: { kind: "by", attribute: textAt(order, "field") } }
 		}
+=======
+			return { kind: "stamp" }
+		case "generated":
+			return { kind: "computed", expr: exprOf(g, leaves, at(writing, "expr")) }
+		case "place":
+			return { kind: "position" }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		case "drawn":
 			approximate(g, "a drawn position written by its caller, held by its sequence or hierarchy")
 			return { kind: "caller" }
@@ -212,6 +286,15 @@ const termType = (
 				case "utf16Length":
 				case "cardinality":
 					return { kind: "int4" }
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+				case "sha256":
+				case "framedSha256":
+				case "sumDigest":
+					return { kind: "sha256" }
+				case "hmacSha256":
+					return { kind: "bytea", bytes: { kind: "unbounded" }, content: { kind: "opaque" } }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				default:
 					gap(g, `a head term of the function ${textAt(term, "fn")}`)
 					return { kind: "bool" }
@@ -262,8 +345,25 @@ interface Rules {
 	readonly body: RelationExpr
 	readonly heading: ReadonlyArray<Attribute>
 	readonly reads: ReadonlyArray<string>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 }
 
+=======
+	/**
+	 * The gates its rules state over the login's claims alone (v1's gate of context matches only): conjuncts every
+	 * call must meet, which v2 states as an update program's `gates`, never as a selection.
+	 */
+	readonly gates: ReadonlyArray<Expr>
+}
+
+/** A rule's gates, where its import states them: none, or the conjuncts of each gate over claims alone. */
+const noGates: ReadonlyArray<Expr> = []
+
+/** A set of gates by their canonical texts, so two arms' gates compare as sets. */
+const gatesText = (gates: ReadonlyArray<Expr>): string =>
+	Arr.join(Arr.sort(Arr.map(gates, canonicalText), codePoints), "\n")
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 /** The atoms an expression's `attribute` leaves name. */
 const atomsOf = (value: unknown): ReadonlyArray<number> => {
 	if (Arr.isArray(value)) {
@@ -291,6 +391,414 @@ interface AtomSource {
 	readonly heading: string
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/**
+ * What a v1 match reads: an atom of the v2 rule; a source the import cannot carry, its gap already noted, which still
+ * holds its atom's place so every later atom keeps its index; or the login's context, which v2 states as no atom: each
+ * of its attributes is a claim expression (`{kind: "claim"}`, a q.claim), so a variable it binds first stands for that
+ * claim and every other binding of it is an equality in the selection.
+ */
+type Reading =
+	| { readonly kind: "atom"; readonly source: AtomSource }
+	| { readonly kind: "builtin"; readonly source: Json; readonly heading: ReadonlyMap<string, Type> }
+	| { readonly kind: "gapped" }
+	| { readonly kind: "claims"; readonly context: Json }
+	| { readonly kind: "gate"; readonly source: Json }
+
+/**
+ * Whether a match is a gate: an inline query bound to its parameters, matched with no binding, whose one rule has no
+ * head, so it only tests that a row exists (v1's `r.match(gate.bind(...))`).
+ */
+const isGate = (m: Json): boolean => {
+	const source = at(m, "source")
+	const stage = at(at(source, "query"), "stage")
+	const arms = listAt(stage, "arms")
+	return (
+		!Arr.isReadonlyArrayNonEmpty(entriesAt(m, "bindings")) &&
+		kindOf(stage) === "rules" &&
+		arms.length === 1 &&
+		Arr.every(arms, (arm) => !Arr.isReadonlyArrayNonEmpty(entriesAt(arm, "head")))
+	)
+}
+
+/**
+ * A gate as a semijoin conjunct of the rule that matches it (v2 states an existence test as no atom and no query of
+ * no attribute): its rule's one relation atom the semijoin's source, its reads of the login's context claim terms, a
+ * parameter the gate binds the outer term it is bound to, a literal itself. A gate whose rule reads more or other than
+ * one relation and the context, states a selection, or binds a variable the semijoin cannot carry, is an import gap,
+ * never approximated.
+ */
+const gateOf = (g: Gather, leaves: Leaves, source: Json): Gate => {
+	const arm = Arr.head(listAt(at(at(source, "query"), "stage"), "arms"))
+	if (Option.isNone(arm)) {
+		gap(g, "a gate of no rule")
+		return { kind: "gapped" }
+	}
+	const matches = listAt(arm.value, "matches")
+	const relations = Arr.filter(matches, (m) => kindOf(at(m, "source")) === "relation")
+	const claimReads = Arr.filter(matches, (m) => kindOf(at(m, "source")) === "context")
+	const [relation, ...others] = relations
+	if (relations.length + claimReads.length !== matches.length) {
+		gap(g, "a gate whose rule reads a source other than relations and the context")
+		return { kind: "gapped" }
+	}
+	if (relation === undefined) {
+		return claimGate(g, leaves, claimReads, listAt(arm.value, "where"))
+	}
+	if (
+		Arr.isReadonlyArrayNonEmpty(others) ||
+		Arr.isReadonlyArrayNonEmpty(listAt(arm.value, "where"))
+	) {
+		gap(g, "a gate whose rule reads more than one relation and the context, or states a selection")
+		return { kind: "gapped" }
+	}
+	const claimed = new Map<string, Expr>()
+	for (const c of claimReads) {
+		const claims = textAt(at(at(c, "source"), "context"), "name")
+		for (const [attribute, term] of entriesAt(c, "bindings")) {
+			if (kindOf(term) !== "var") {
+				gap(g, `a gate binding its context's ${attribute} to a ${kindOf(term)}`)
+				return { kind: "gapped" }
+			}
+			if (claimed.has(textAt(term, "var"))) {
+				gap(g, `a gate binding one variable to two claims (${textAt(term, "var")})`)
+				return { kind: "gapped" }
+			}
+			claimed.set(textAt(term, "var"), { kind: "claim", claims, attribute })
+		}
+	}
+	const bound = new Map(Arr.map(entriesAt(source, "bind"), ([name, term]) => [name, term] as const))
+	const bindings: Array<Binding> = []
+	for (const [attribute, term] of entriesAt(relation, "bindings")) {
+		switch (kindOf(term)) {
+			case "var": {
+				const claim = claimed.get(textAt(term, "var"))
+				if (claim === undefined) {
+					gap(g, `a gate binding ${attribute} to a variable of its own`)
+					return { kind: "gapped" }
+				}
+				bindings.push({ attribute, value: claim })
+				break
+			}
+			case "param": {
+				const outer = bound.get(textAt(term, "name"))
+				if (outer === undefined) {
+					gap(g, `a gate's parameter ${textAt(term, "name")} bound to nothing`)
+					return { kind: "gapped" }
+				}
+				bindings.push({ attribute, value: exprOf(g, leaves, outer) })
+				break
+			}
+			case "literal":
+				bindings.push({ attribute, value: exprOf(g, leaves, term) })
+				break
+			default:
+				gap(g, `a gate binding ${attribute} to a ${kindOf(term)}`)
+				return { kind: "gapped" }
+		}
+	}
+	return {
+		kind: "semijoin",
+		expr: {
+			kind: "semijoin",
+			source: { kind: "relation", name: textAt(at(relation, "source"), "name") },
+			bindings
+		}
+	}
+}
+
+/**
+ * A gate that reads the login's context alone (v1's `ctx:Session{} ctx:AdminRole{role: "admin"}`, or a variable of
+ * it its rule's selection holds to a set of labels): each attribute bound to a literal is the claim equal to it, each
+ * variable its claim in the rule's selection, a context matched with no binding nothing.
+ */
+const claimGate = (
+	g: Gather,
+	leaves: Leaves,
+	claimReads: ReadonlyArray<Json>,
+	where: ReadonlyArray<Json>
+): Gate => {
+	const vars = new Map(leaves.vars)
+	const conjuncts: Array<Expr> = []
+	for (const c of claimReads) {
+		const claims = textAt(at(at(c, "source"), "context"), "name")
+		for (const [attribute, term] of entriesAt(c, "bindings")) {
+			const claim: Expr = { kind: "claim", claims, attribute }
+			switch (kindOf(term)) {
+				case "var":
+					vars.set(textAt(term, "var"), claim)
+					break
+				case "literal":
+					conjuncts.push({ kind: "compare", op: "eq", left: claim, right: exprOf(g, leaves, term) })
+					break
+				default:
+					gap(g, `a gate binding its context's ${attribute} to a ${kindOf(term)}`)
+					return { kind: "gapped" }
+			}
+		}
+	}
+	const inner: Leaves = { ...leaves, vars }
+	return {
+		kind: "claims",
+		conjuncts: [...conjuncts, ...Arr.map(where, (w) => exprOf(g, inner, w))]
+	}
+}
+
+/** What a gate is in v2: a semijoin of the rule, conjuncts over the login's claims alone, or a gap already noted. */
+type Gate =
+	| { readonly kind: "semijoin"; readonly expr: Expr }
+	| { readonly kind: "claims"; readonly conjuncts: ReadonlyArray<Expr> }
+	| { readonly kind: "gapped" }
+
+/** A gapped match's atom: a relation of no name, which no import that noted the gap carries. */
+const gappedAtom: AtomSource = { source: { kind: "relation", name: "" }, heading: "" }
+
+/** Whether a match takes an atom of the v2 rule (a gapped one holds its place; a gate and the context take none). */
+const takesAtom = (r: Reading): boolean =>
+	r.kind === "atom" || r.kind === "builtin" || r.kind === "gapped"
+
+const builtinText: Type = { kind: "text", patterns: [], bytes: { kind: "unbounded" } }
+const builtinPlace: Type = { kind: "int8" }
+
+/**
+ * The heading of a v1 set-returning builtin Desc's SourceBuiltin carries (v1's TextSplit `rest`, `pieces`, `splitLast`,
+ * `tokens`, and `series`), each attribute named as v1's heading names it; any other of v1's splits is a named gap.
+ */
+const builtinHeading = (g: Gather, source: Json): Option.Option<ReadonlyMap<string, Type>> => {
+	if (kindOf(source) === "series") {
+		return Option.some(new Map<string, Type>([["at", builtinPlace]]))
+	}
+	const split = kindOf(at(source, "split"))
+	switch (split) {
+		case "rest":
+			return Option.some(new Map<string, Type>([["rest", builtinText]]))
+		case "pieces":
+			return Option.some(
+				new Map<string, Type>([
+					["at", builtinPlace],
+					["piece", builtinText]
+				])
+			)
+		case "splitLast":
+			return Option.some(
+				new Map<string, Type>([
+					["after", builtinText],
+					["before", builtinText]
+				])
+			)
+		case "tokens":
+			return Option.some(
+				new Map<string, Type>([
+					["at", builtinPlace],
+					["token", builtinText]
+				])
+			)
+		default:
+			gap(g, `a ${split} split source`)
+			return Option.none()
+	}
+}
+
+/** One Unicode scalar value but U+0000: the one separator Desc's builtins hold. */
+const isSeparator = (text: string): boolean => {
+	const scalars = Array.from(text)
+	return scalars.length === 1 && text !== "\u0000" && text.isWellFormed()
+}
+
+/** A v1 builtin source as Desc's, its arguments terms over the atoms before it; a separator Desc cannot hold is a gap. */
+const builtinOf = (g: Gather, leaves: Leaves, source: Json): Option.Option<BuiltinSource> => {
+	if (kindOf(source) === "series") {
+		return Option.some({
+			kind: "series",
+			low: exprOf(g, leaves, at(source, "low")),
+			high: exprOf(g, leaves, at(source, "high"))
+		})
+	}
+	const term = (name: string) => exprOf(g, leaves, at(at(source, "args"), name))
+	const split = at(source, "split")
+	const separated = (kind: "split" | "splitLast"): Option.Option<BuiltinSource> => {
+		const separator = textAt(split, "separator")
+		if (!isSeparator(separator)) {
+			gap(g, `a ${kindOf(split)} split at a separator of other than one character`)
+			return Option.none()
+		}
+		return Option.some({ kind, text: term("text"), separator })
+	}
+	switch (kindOf(split)) {
+		case "rest":
+			return Option.some({ kind: "rest", text: term("text"), prefix: term("prefix") })
+		case "pieces":
+			return separated("split")
+		case "splitLast":
+			return separated("splitLast")
+		case "tokens":
+			return Option.some({ kind: "tokens", text: term("text") })
+		default:
+			return Option.none()
+	}
+}
+
+/** Each match's atom in the v2 rule, the matches over the context taking none; their index past the atoms otherwise. */
+const atomIndexes = (reading: ReadonlyArray<Reading>): ReadonlyArray<number> => {
+	let next = 0
+	return Arr.map(reading, (r) => (takesAtom(r) ? next++ : -1))
+}
+
+/**
+ * A v1 selection over one relation's fields (`{kind: "field", field}`) as terms over the rule's one atom: each field a
+ * variable, `vars` holding it as atom 0's attribute.
+ */
+const fieldsAsVars = (node: Json, vars: Map<string, Expr>): Json => {
+	if (isArray(node)) {
+		return jsonArray(Arr.map(node.items, (item) => fieldsAsVars(item, vars)))
+	}
+	if (!isObject(node)) {
+		return node
+	}
+	if (kindOf(node) === "field" && node.members.size === 2) {
+		const attribute = textAt(node, "field")
+		const id = `field ${attribute}`
+		vars.set(id, { kind: "attribute", atom: 0, attribute })
+		return jsonObject([
+			["kind", "var"],
+			["var", id]
+		])
+	}
+	return jsonObject(
+		Arr.map(Arr.fromIterable(node.members), ([key, value]): readonly [string, Json] => [
+			key,
+			fieldsAsVars(value, vars)
+		])
+	)
+}
+
+/**
+ * The refinements each scalar parameter of a program meets: an attribute of a refinement type it is compared with or
+ * bound to, in any rule of the program (its atoms read the relations whose headings type them), or a parameter of that
+ * type of a query it binds the parameter to (`callee`), by the parameter's name.
+ */
+const refinementsMet = (
+	headings: Headings,
+	callee: (query: string, param: string) => Type | undefined,
+	value: unknown
+): ReadonlyMap<string, ReadonlySet<string>> => {
+	const met = new Map<string, Set<string>>()
+	/** A parameter meets the type an attribute or a callee's parameter it is bound to has, where one is found. */
+	const meet = (param: string, type: Type) => {
+		if (type.kind !== "refinement") {
+			return
+		}
+		const names = met.get(param) ?? new Set<string>()
+		names.add(type.name)
+		met.set(param, names)
+	}
+	const paramName = (v: unknown): string | undefined =>
+		isRecord(v) && v["kind"] === "param" && typeof v["name"] === "string" ? v["name"] : undefined
+	const walk = (v: unknown, atoms: ReadonlyArray<string>): void => {
+		if (Arr.isArray(v)) {
+			for (const x of v) {
+				walk(x, atoms)
+			}
+			return
+		}
+		if (!isRecord(v)) {
+			return
+		}
+		const ruleAtoms = v["atoms"]
+		const here = Arr.isArray(ruleAtoms)
+			? Arr.map(ruleAtoms, (a: unknown) => {
+					const source = isRecord(a) ? a["source"] : undefined
+					return isRecord(source) && typeof source["name"] === "string"
+						? source["name"]
+						: isRecord(source) && typeof source["relation"] === "string"
+							? source["relation"]
+							: ""
+				})
+			: atoms
+		if (Arr.isArray(ruleAtoms)) {
+			for (const [i, a] of ruleAtoms.entries()) {
+				const bindings = isRecord(a) ? a["bindings"] : undefined
+				for (const b of Arr.isArray(bindings) ? bindings : []) {
+					const param = isRecord(b) ? paramName(b["value"]) : undefined
+					if (param !== undefined && isRecord(b) && typeof b["attribute"] === "string") {
+						Option.map(Option.fromNullishOr(headings.get(here[i] ?? "")?.get(b["attribute"])), (t) =>
+							meet(param, t)
+						)
+					}
+				}
+			}
+		}
+		const bind = v["bind"]
+		if (v["kind"] === "query" && typeof v["name"] === "string" && Arr.isArray(bind)) {
+			const query = v["name"]
+			for (const b of bind) {
+				const param = isRecord(b) ? paramName(b["value"]) : undefined
+				if (param !== undefined && isRecord(b) && typeof b["name"] === "string") {
+					Option.map(Option.fromNullishOr(callee(query, b["name"])), (t) => meet(param, t))
+				}
+			}
+		}
+		if (v["kind"] === "compare") {
+			for (const [one, other] of [
+				[v["left"], v["right"]],
+				[v["right"], v["left"]]
+			] as const) {
+				const param = paramName(other)
+				if (
+					param !== undefined &&
+					isRecord(one) &&
+					one["kind"] === "attribute" &&
+					typeof one["atom"] === "number" &&
+					typeof one["attribute"] === "string"
+				) {
+					Option.map(
+						Option.fromNullishOr(headings.get(here[one["atom"]] ?? "")?.get(one["attribute"])),
+						(t) => meet(param, t)
+					)
+				}
+			}
+		}
+		for (const x of Record.values(v)) {
+			walk(x, here)
+		}
+	}
+	walk(value, [])
+	return met
+}
+
+/**
+ * A program whose scalar parameter v1 typed by a refinement's base (`pg int8`) and compares with or binds to attributes
+ * of that one refinement, the parameter typed as the refinement: v1 compared a refinement with its base, Next keeps a
+ * refinement its own type. A parameter meeting two refinements is a gap naming both, never a cast.
+ */
+const refinedParams = <T extends { readonly name: string; readonly params: ReadonlyArray<Param> }>(
+	top: Gather,
+	headings: Headings,
+	named: Named,
+	callee: (query: string, param: string) => Type | undefined,
+	built: Built<T>
+): Built<T> => {
+	const met = refinementsMet(headings, callee, built.value)
+	const params = Arr.map(built.value.params, (p): Param => {
+		const names = Arr.fromIterable(met.get(p.name) ?? new Set<string>())
+		if (p.type.kind !== "scalar" || p.type.type.kind === "refinement" || !Arr.isReadonlyArrayNonEmpty(names)) {
+			return p
+		}
+		const [only, ...others] = Arr.sort(names, codePoints)
+		if (Arr.isReadonlyArrayNonEmpty(others)) {
+			gap(within(top, built.declaration), `a parameter ${p.name} met by two refinements (${Arr.join([only, ...others], ", ")})`)
+			return p
+		}
+		const refinement = named.refinements.get(only)
+		return refinement !== undefined && canonicalText(refinement.base) === canonicalText(p.type.type)
+			? { ...p, type: { kind: "scalar", type: { kind: "refinement", name: only } } }
+			: p
+	})
+	return { ...built, value: { ...built.value, params } }
+}
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 /** The headings key of a relation parameter, apart from every relation's name. */
 export const paramHeadingKey = (name: string): string => `$param ${name}`
 
@@ -298,20 +806,46 @@ const ruleOf = (
 	g: Gather,
 	named: Named,
 	headings: Headings,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	clock: ReadonlySet<string>,
 	lift: Lifts,
+=======
+	clock: Clock,
+	outer: Lifts,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	rule: Json
 ): {
 	readonly rule: Rule
 	readonly heading: ReadonlyArray<Attribute>
 	readonly typing: Gather
 	readonly reads: ReadonlyArray<string>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 } => {
+=======
+	readonly gates: ReadonlyArray<Expr>
+} => {
+	const gates: Array<Expr> = []
+	/**
+	 * The rule's lifts: an inline query it reads, an atom's or a term's source, hoists its gates into the rule's, since
+	 * a read of a gated query refuses the call, never filters (B41).
+	 */
+	const lift: Lifts = {
+		relation: outer.relation,
+		query: (inner) =>
+			Option.map(outer.query(inner), (lifted) => {
+				for (const conjunct of lifted.gates) {
+					gates.push(conjunct)
+				}
+				return { name: lifted.name, gates: noGates }
+			})
+	}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	const vars = new Map<string, Expr>()
 	const varTypes = new Map<string, Type>()
 	const reads: Array<string> = []
 	const typing: Gather = { declaration: g.declaration, gaps: [], approximations: [] }
 	const matches = listAt(rule, "matches")
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const sources = Arr.map(matches, (m): Option.Option<AtomSource> => {
 		const source = at(m, "source")
 		switch (kindOf(source)) {
@@ -345,13 +879,110 @@ const ruleOf = (
 			onNone: () => undefined,
 			onSome: (s) => headings.get(s.heading)
 		})
+=======
+	const reading = Arr.map(matches, (m): Reading => {
+		const source = at(m, "source")
+		switch (kindOf(source)) {
+			case "relation":
+				return {
+					kind: "atom",
+					source: {
+						source: { kind: "relation", name: textAt(source, "name") },
+						heading: textAt(source, "name")
+					}
+				}
+			case "param":
+				return {
+					kind: "atom",
+					source: {
+						source: { kind: "relationParam", name: textAt(source, "name") },
+						heading: paramHeadingKey(textAt(source, "name"))
+					}
+				}
+			case "query":
+				if (isGate(m)) {
+					return { kind: "gate", source }
+				}
+				return Arr.isReadonlyArrayNonEmpty(entriesAt(source, "bind"))
+					? Option.match(lift.query(at(source, "query")), {
+							onNone: (): Reading => ({ kind: "gapped" }),
+							onSome: (lifted): Reading => ({
+								kind: "atom",
+								source: {
+									source: { kind: "query", name: lifted.name, bind: [], rows: [] },
+									heading: ""
+								}
+							})
+						})
+					: Option.match(lift.relation(at(source, "query")), {
+							onNone: (): Reading => ({ kind: "gapped" }),
+							onSome: (name): Reading => ({
+								kind: "atom",
+								source: { source: { kind: "relation", name }, heading: name }
+							})
+						})
+			case "context":
+				return { kind: "claims", context: at(source, "context") }
+			case "split":
+			case "series":
+				return Option.match(builtinHeading(g, source), {
+					onNone: (): Reading => ({ kind: "gapped" }),
+					onSome: (heading): Reading => ({ kind: "builtin", source, heading })
+				})
+			case "delta": {
+				if (textAt(source, "side") !== "added") {
+					gap(g, `a delta source of the side ${textAt(source, "side")}`)
+					return { kind: "gapped" }
+				}
+				const relation = textAt(source, "relation")
+				return { kind: "atom", source: { source: { kind: "added", relation }, heading: relation } }
+			}
+			default:
+				gap(g, `a ${kindOf(source)} source`)
+				return { kind: "gapped" }
+		}
+	})
+	const atomIndex = atomIndexes(reading)
+	const sources = Arr.flatMap(reading, (r): ReadonlyArray<Reading> => (takesAtom(r) ? [r] : []))
+	const atomMatches = Arr.flatMap(matches, (m, i) => {
+		const r = reading[i]
+		return r !== undefined && takesAtom(r) ? [m] : []
+	})
+	for (const [i, match] of matches.entries()) {
+		const r = reading[i]
+		const atom = atomIndex[i]
+		const claimTypes =
+			r?.kind === "claims"
+				? new Map(
+						Arr.map(
+							entriesAt(r.context, "fields"),
+							([name, desc]) => [name, typeOf(g, named, desc)] as const
+						)
+					)
+				: undefined
+		const heading =
+			r?.kind === "atom"
+				? headings.get(r.source.heading)
+				: r?.kind === "builtin"
+					? r.heading
+					: claimTypes
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		for (const [attribute, term] of entriesAt(match, "bindings")) {
 			if (kindOf(term) !== "var") {
 				continue
 			}
 			const id = textAt(term, "var")
 			if (!vars.has(id)) {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				vars.set(id, { kind: "attribute", atom, attribute })
+=======
+				vars.set(
+					id,
+					r?.kind === "claims"
+						? { kind: "claim", claims: textAt(r.context, "name"), attribute }
+						: { kind: "attribute", atom: atom ?? 0, attribute }
+				)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			}
 			const type = heading?.get(attribute)
 			if (type !== undefined && !varTypes.has(id)) {
@@ -359,6 +990,7 @@ const ruleOf = (
 			}
 		}
 	}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const leaves: Leaves = { named, vars, clock, lifts: lift }
 	const equalities: Array<Expr> = []
 	const atoms = Arr.map(matches, (m, i) => {
@@ -384,6 +1016,91 @@ const ruleOf = (
 							})
 						}
 					: atomSource.source,
+=======
+	const leaves: Leaves = {
+		named,
+		vars,
+		clock,
+		lifts: lift,
+		heading: (param) => Arr.fromIterable(headings.get(paramHeadingKey(param))?.keys() ?? []),
+		rows: (query, renames) => {
+			const rows = stageOf(
+				g,
+				"untyped",
+				named,
+				headings,
+				clock,
+				lift,
+				renamedParams(at(query, "stage"), renames)
+			)
+			if (Arr.isReadonlyArrayNonEmpty(rows.gates)) {
+				return Result.fail("rows whose rules are gated")
+			}
+			return rows.body.kind === "rules"
+				? Result.succeed(rows.body)
+				: Result.fail(`rows of a ${rows.body.kind} stage`)
+		}
+	}
+	const equalities: Array<Expr> = []
+	for (const r of reading) {
+		if (r.kind === "gate") {
+			const gate = gateOf(g, leaves, r.source)
+			switch (gate.kind) {
+				case "semijoin":
+					equalities.push(gate.expr)
+					break
+				case "claims":
+					for (const conjunct of gate.conjuncts) {
+						gates.push(conjunct)
+					}
+					break
+				case "gapped":
+					break
+			}
+		}
+	}
+	for (const [i, match] of matches.entries()) {
+		const r = reading[i]
+		if (r?.kind !== "claims") {
+			continue
+		}
+		for (const [attribute, term] of entriesAt(match, "bindings")) {
+			const claim: Expr = { kind: "claim", claims: textAt(r.context, "name"), attribute }
+			const value = exprOf(g, leaves, term)
+			if (
+				value.kind === "claim" &&
+				value.claims === claim.claims &&
+				value.attribute === attribute
+			) {
+				continue
+			}
+			equalities.push({ kind: "compare", op: "eq", left: claim, right: value })
+		}
+	}
+	const atoms = Arr.map(atomMatches, (m, i) => {
+		const placed = sources[i]
+		const atomSource =
+			placed?.kind === "builtin"
+				? Option.match(builtinOf(g, leaves, placed.source), {
+						onNone: () => gappedAtom.source,
+						onSome: (builtin): Source => builtin
+					})
+				: placed?.kind === "atom"
+					? placed.source.source
+					: gappedAtom.source
+		if (atomSource.kind === "relation" && atomSource.name !== "") {
+			reads.push(atomSource.name)
+		}
+		return {
+			source:
+				atomSource.kind === "query"
+					? {
+							kind: "query" as const,
+							name: atomSource.name,
+							...boundArguments(g, leaves, entriesAt(at(m, "source"), "bind"))
+						}
+					: atomSource,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			bindings: Arr.flatMap(
 				entriesAt(m, "bindings"),
 				([attribute, term]): ReadonlyArray<Binding> => {
@@ -428,9 +1145,18 @@ const ruleOf = (
 	return {
 		rule: {
 			atoms,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			selection: Arr.appendAll(
 				Arr.map(listAt(rule, "where"), (w) => exprOf(g, leaves, w)),
 				equalities
+=======
+			selection: Arr.dedupeWith(
+				Arr.appendAll(
+					Arr.map(listAt(rule, "where"), (w) => exprOf(g, leaves, w)),
+					equalities
+				),
+				(x, y) => canonicalText(x) === canonicalText(y)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			),
 			projection: Arr.isReadonlyArrayNonEmpty(projection)
 				? projection
@@ -444,7 +1170,12 @@ const ruleOf = (
 			type: termType(typing, named, varTypes, term)
 		})),
 		typing,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		reads
+=======
+		reads,
+		gates
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	}
 }
 
@@ -471,7 +1202,11 @@ const stageOf = (
 	need: HeadingNeed,
 	named: Named,
 	headings: Headings,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	clock: ReadonlySet<string>,
+=======
+	clock: Clock,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	lift: Lifts,
 	stage: Json
 ): Rules => {
@@ -508,6 +1243,13 @@ const stageOf = (
 				gap(g, "a union whose rules project different attributes")
 			}
 			const rules = Arr.map(arms, (a) => a.rule)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+			const gates = Option.match(Arr.head(arms), { onNone: () => noGates, onSome: (a) => a.gates })
+			if (!Arr.every(arms, (a) => gatesText(a.gates) === gatesText(gates))) {
+				gap(g, "a union whose rules are gated differently")
+			}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			return {
 				body: Arr.isReadonlyArrayNonEmpty(rules)
 					? { kind: "rules", arms: rules }
@@ -516,7 +1258,12 @@ const stageOf = (
 							return { kind: "values", heading: [{ name: "", type: { kind: "bool" } }], tuples: [] }
 						})(),
 				heading,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				reads: Arr.flatMap(arms, (a) => a.reads)
+=======
+				reads: Arr.flatMap(arms, (a) => a.reads),
+				gates
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			}
 		}
 		case "order": {
@@ -564,6 +1311,12 @@ const stageOf = (
 			if (need === "typed") {
 				gap(g, "a derived relation holding a nested relation")
 			}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+			if (Arr.isReadonlyArrayNonEmpty(child.gates)) {
+				gap(g, "a nested relation's gate")
+			}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			if (Arr.some(input.heading, (a) => a.name === textAt(attach, "name"))) {
 				gap(g, `a nested relation named as an attribute it shadows (${textAt(attach, "name")})`)
 			}
@@ -580,7 +1333,12 @@ const stageOf = (
 					child: child.body
 				},
 				heading: input.heading,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				reads: [...input.reads, ...child.reads]
+=======
+				reads: [...input.reads, ...child.reads],
+				gates: input.gates
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			}
 		}
 		default:
@@ -588,7 +1346,12 @@ const stageOf = (
 			return {
 				body: { kind: "values", heading: [{ name: "", type: { kind: "bool" } }], tuples: [] },
 				heading: [],
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				reads: []
+=======
+				reads: [],
+				gates: noGates
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			}
 	}
 }
@@ -603,6 +1366,48 @@ const headingOf = (g: Gather, heading: ReadonlyArray<Attribute>): NonEmpty<Attri
 	return [{ name: "", type: { kind: "bool" } }]
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/**
+ * The imports of a dumped v1 installation, one per root layer: v1 installed several roots as one installation, Next
+ * installs each root as its own, so each root's import holds the layers it reaches (itself and its bases, transitively)
+ * and the logins whose every workload runs over it.
+ */
+export const importRoots = (shared: Json): ReadonlyArray<Imported> => {
+	const dump = unshared(shared)
+	const layers = listAt(dump, "layers")
+	const bases = new Map(Arr.map(layers, (l) => [textAt(l, "name"), textsAt(l, "bases")] as const))
+	const reach = (root: string): ReadonlySet<string> => {
+		const seen = new Set<string>()
+		const visit = (name: string): void => {
+			if (!seen.has(name)) {
+				seen.add(name)
+				Arr.forEach(bases.get(name) ?? [], visit)
+			}
+		}
+		visit(root)
+		return seen
+	}
+	return Arr.map(textsAt(dump, "roots"), (root) => {
+		const reached = reach(root)
+		const logins = Arr.filter(listAt(dump, "logins"), (login) => {
+			const workloads = listAt(login, "workloads")
+			return (
+				Arr.isReadonlyArrayNonEmpty(workloads) &&
+				Arr.every(workloads, (w) => textAt(at(w, "desc"), "schema") === root)
+			)
+		})
+		return importDesc(
+			jsonObject([
+				["roots", jsonArray([root])],
+				["layers", jsonArray(Arr.filter(layers, (l) => reached.has(textAt(l, "name"))))],
+				["logins", jsonArray(logins)]
+			])
+		)
+	})
+}
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 /** The import of one dumped v1 installation (the dump the oracle's dumper writes: its roots and every layer, bases first). */
 export const importDesc = (shared: Json): Imported => {
 	const dump = unshared(shared)
@@ -610,6 +1415,10 @@ export const importDesc = (shared: Json): Imported => {
 	const approximations: Array<Gap> = []
 	const named: Named = { refinements: new Map(), sums: new Map() }
 	const headings: Headings = new Map()
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	const filled = new Map<string, ReadonlySet<string>>()
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	const layers = listAt(dump, "layers")
 	const root = Option.getOrElse(Arr.head(textsAt(dump, "roots")), () => "")
 	const top: Gather = { declaration: "the description", gaps, approximations }
@@ -643,7 +1452,11 @@ export const importDesc = (shared: Json): Imported => {
 			})
 			headings.set(
 				textAt(r, "name"),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				new Map([
+=======
+				new Map<string, Type>([
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					["id", { kind: "enum", name: textAt(r, "name"), only: { kind: "every" } } as const]
 				])
 			)
@@ -689,13 +1502,27 @@ export const importDesc = (shared: Json): Imported => {
 			if (at(s, "sealed") === true) {
 				approximate(g, "a sealed unit read as one written once (firstInsert writeOnce)")
 			}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+			if (locking === "bulk") {
+				approximate(g, "a bulk unit read as bulk by its whole key (its grain states none)")
+			}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			built.push({
 				declaration: g.declaration,
 				value: {
 					name: textAt(s, "name"),
 					key,
 					firstInsert: at(s, "sealed") === true ? "writeOnce" : "any",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					locking
+=======
+					locking:
+						locking === "bulk"
+							? { kind: "bulk", by: Arr.map(key, (k) => k.name) }
+							: { kind: "keyed" },
+					retention: { kind: "kept" }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				},
 				reads: []
 			})
@@ -704,6 +1531,7 @@ export const importDesc = (shared: Json): Imported => {
 	}
 	const allGroups = Arr.flatMap(Arr.fromIterable(lockGroups.values()), (b) => b)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const relations = new Map<string, Array<Built<Relation>>>()
 	for (const layer of layers) {
 		const built: Array<Built<Relation>> = []
@@ -712,6 +1540,44 @@ export const importDesc = (shared: Json): Imported => {
 			const g = within(top, `relation ${name}`)
 			const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
 			if (kindOf(r) === "relation") {
+=======
+	/**
+	 * Each v1 place (a position its relation stamps), by its layer, with the order v1 numbers a migration's stored
+	 * tuples by: its owning dense sequence states it (a v1 series over it, else one the import adds).
+	 */
+	const places = new Map<
+		string,
+		Array<{ readonly relation: string; readonly attribute: string; readonly order: PositionOrder }>
+	>()
+	const relations = new Map<string, Array<Built<Relation>>>()
+	for (const layer of layers) {
+		const built: Array<Built<Relation>> = []
+		const placed: Array<{
+			readonly relation: string
+			readonly attribute: string
+			readonly order: PositionOrder
+		}> = []
+		places.set(textAt(layer, "name"), placed)
+		for (const r of listAt(layer, "relations")) {
+			const name = textAt(r, "name")
+			const g = within(top, `relation ${name}`)
+			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
+			if (kindOf(r) === "relation") {
+				for (const [field, f] of entriesAt(r, "fields")) {
+					const writing = at(f, "writing")
+					if (kindOf(writing) === "place") {
+						const order = at(writing, "order")
+						placed.push({
+							relation: name,
+							attribute: field,
+							order:
+								kindOf(order) === "unordered"
+									? { kind: "unordered" }
+									: { kind: "by", attribute: textAt(order, "field") }
+						})
+					}
+				}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				const attributes = Arr.map(entriesAt(r, "fields"), ([field, f]): BaseAttribute => ({
 					name: field,
 					type: typeOf(g, named, at(f, "type")),
@@ -735,10 +1601,22 @@ export const importDesc = (shared: Json): Imported => {
 					continue
 				}
 				headings.set(name, new Map(Arr.map(sorted, (a) => [a.name, a.type] as const)))
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+				filled.set(
+					name,
+					new Set(
+						Arr.filterMap(sorted, (a) =>
+							a.writing.kind === "caller" ? Result.failVoid : Result.succeed(a.name)
+						)
+					)
+				)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				built.push({
 					declaration: g.declaration,
 					value: {
 						name,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 						key,
 						definition: {
 							kind: "base",
@@ -746,6 +1624,24 @@ export const importDesc = (shared: Json): Imported => {
 								mutable.has(name) && Option.isSome(group)
 									? { kind: "mutable", lockGroup: group.value.value.name }
 									: { kind: "insertOnly" },
+=======
+						definition: {
+							kind: "base",
+							key,
+							writeMode:
+								mutable.has(name) && Option.isSome(group)
+									? { kind: "mutable", lockGroup: group.value.value.name }
+									: {
+											kind: "insertOnly",
+											clock: Option.match(group, {
+												onNone: (): WriteClock => ({ kind: "own" }),
+												onSome: (unit): WriteClock =>
+													Arr.some(attributes, (a) => a.writing.kind === "stamp")
+														? { kind: "group", lockGroup: unit.value.name }
+														: { kind: "own" }
+											})
+										},
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 							attributes: sorted
 						}
 					},
@@ -775,8 +1671,18 @@ export const importDesc = (shared: Json): Imported => {
 					declaration: g.declaration,
 					value: {
 						name,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 						key,
 						definition: { kind: "derived", heading, body: { kind: "values", heading, tuples } }
+=======
+						definition: {
+							kind: "derived",
+							key: { kind: "declared", attributes: key },
+							heading,
+							body: { kind: "values", heading, tuples },
+							gates: []
+						}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					},
 					reads: enumerationsIn(heading)
 				})
@@ -809,7 +1715,15 @@ export const importDesc = (shared: Json): Imported => {
 	}
 	const visiting = new Set<string>()
 	let lifted = 0
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const derive = (name: string, layerName: string, query: Json): void => {
+=======
+	/**
+	 * A derived relation's import, its inline queries lifted under `declaration`: its own name, or the declaration a lift
+	 * it was lifted to belongs to.
+	 */
+	const derive = (name: string, declaration: string, layerName: string, query: Json): void => {
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		if (headings.has(name) || visiting.has(name)) {
 			return
 		}
@@ -818,6 +1732,7 @@ export const importDesc = (shared: Json): Imported => {
 		for (const relation of relationsRead(query)) {
 			const node = derivedNodes.get(relation)
 			if (node !== undefined) {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				derive(relation, node[0], node[1])
 			}
 		}
@@ -832,13 +1747,36 @@ export const importDesc = (shared: Json): Imported => {
 				approximate(g, "a derived relation keyed by its whole heading")
 				return Arr.map(heading, (a) => a.name)
 			})()
+=======
+				derive(relation, relation, node[0], node[1])
+			}
+		}
+		const lift = liftsFor(declaration, layerName, g)
+		const rules = stageOf(g, "typed", named, headings, new Map(), lift, at(query, "stage"))
+		const heading = headingOf(g, rules.heading)
+		headings.set(name, new Map(Arr.map(heading, (a) => [a.name, a.type] as const)))
+		const stated = keyStatements.get(name)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		const built = relations.get(layerName) ?? []
 		built.push({
 			declaration: g.declaration,
 			value: {
 				name,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				key: Arr.isReadonlyArrayNonEmpty(key) ? key : [heading[0].name],
 				definition: { kind: "derived", heading, body: rules.body }
+=======
+				definition: {
+					kind: "derived",
+					key:
+						stated !== undefined && Arr.isReadonlyArrayNonEmpty(stated)
+							? { kind: "declared", attributes: stated }
+							: { kind: "inferred" },
+					heading,
+					body: rules.body,
+					gates: Arr.dedupeWith(rules.gates, (x, y) => canonicalText(x) === canonicalText(y))
+				}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			},
 			reads: [...rules.reads, ...enumerationsIn(heading)]
 		})
@@ -846,28 +1784,86 @@ export const importDesc = (shared: Json): Imported => {
 		visiting.delete(name)
 	}
 	const liftedQueries: Array<Built<Query>> = []
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const fresh = (owner: string, mark: string): string => {
 		let liftedName = ""
 		do {
 			lifted += 1
 			liftedName = `${owner}${mark}${String(lifted)}`
 		} while (headings.has(liftedName) || derivedNodes.has(liftedName) || visiting.has(liftedName))
+=======
+	/**
+	 * The installation's one namespace: its relations' names, then every name its logins declare (nameLogins, one pass
+	 * before any program is imported), then each lift's as it is minted.
+	 */
+	const namespace = new Set<string>([...headings.keys(), ...derivedNodes.keys()])
+	const loginNames = nameLogins(top, listAt(dump, "logins"), namespace)
+	/**
+	 * A lifted query's or relation's name: its declaration's name and the lift's ordinal among the installation's lifts,
+	 * `<declaration>_<n>`, never the path of lifts between them (a lift inside a lift is named by the same declaration),
+	 * so every SQL name derived from it stays as short as its declaration's; never a name the namespace holds.
+	 */
+	const fresh = (declaration: string): string => {
+		let liftedName = ""
+		do {
+			lifted += 1
+			liftedName = `${declaration}_${String(lifted)}`
+		} while (namespace.has(liftedName))
+		namespace.add(liftedName)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		return liftedName
 	}
 	/** Whether the import noted a gap of `declaration` since the gaps numbered `before`. */
 	const gappedSince = (before: number, declaration: string): boolean =>
 		Arr.some(Arr.drop(gaps, before), (x) => x.declaration === declaration)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const liftsFor = (owner: string, layerName: string, g: Gather): Lifts => ({
 		relation: (inner) => {
 			const liftedName = fresh(owner, "Q")
 			const before = gaps.length
 			derive(liftedName, layerName, inner)
+=======
+	/** The lifts of a declaration's inline queries, each named by the declaration (fresh). */
+	/**
+	 * Each v1 inline query bound to parameters lifted once: v1 builds one query afresh wherever its author calls the
+	 * function that makes it (QTI's filter readers repeat a few hundred queries 3,779 times), so a lift is keyed by the
+	 * query's canonical text and every later reader of an equal query reads the first lift. A lift that gapped is
+	 * lifted again where it is next read, since what it read may be imported by then (a relation it reads still being
+	 * derived).
+	 */
+	const liftedQueryTexts = new Map<string, Result.Result<LiftedQuery, string>>()
+	const once = <A>(
+		cache: Map<string, Result.Result<A, string>>,
+		inner: Json,
+		g: Gather,
+		lift: () => Result.Result<A, string>
+	): Option.Option<A> => {
+		const key = canonical(inner)
+		const outcome = cache.get(key) ?? lift()
+		if (Result.isSuccess(outcome)) {
+			cache.set(key, outcome)
+		}
+		return Result.match(outcome, {
+			onFailure: (construct) => {
+				gap(g, construct)
+				return Option.none()
+			},
+			onSuccess: Option.some
+		})
+	}
+	const liftsFor = (declaration: string, layerName: string, g: Gather): Lifts => ({
+		relation: (inner) => {
+			const liftedName = fresh(declaration)
+			const before = gaps.length
+			derive(liftedName, declaration, layerName, inner)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			if (gappedSince(before, `relation ${liftedName}`)) {
 				gap(g, `an inline query the import cannot carry (lifted as ${liftedName})`)
 				return Option.none()
 			}
 			return Option.some(liftedName)
 		},
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		query: (inner) => {
 			const liftedName = fresh(owner, "P")
 			const qg = within(top, `query ${liftedName}`)
@@ -911,16 +1907,77 @@ export const importDesc = (shared: Json): Imported => {
 	})
 	for (const [name, [layerName, query]] of derivedNodes) {
 		derive(name, layerName, query)
+=======
+		query: (inner) => once(liftedQueryTexts, inner, g, () => liftQuery(declaration, layerName, inner))
+	})
+	const liftQuery = (
+		declaration: string,
+		layerName: string,
+		inner: Json
+	): Result.Result<LiftedQuery, string> => {
+		const liftedName = fresh(declaration)
+		const qg = within(top, `query ${liftedName}`)
+		const before = gaps.length
+		const params = paramsOf(qg, named, new Map(), inner)
+		const local: Headings = new Map(headings)
+		for (const p of params) {
+			local.set(
+				paramHeadingKey(p.param.name),
+				new Map(Arr.map(p.heading, (a) => [a.name, a.type] as const))
+			)
+		}
+		const rules = stageOf(
+			qg,
+			"untyped",
+			named,
+			local,
+			new Map(),
+			liftsFor(declaration, layerName, qg),
+			at(inner, "stage")
+		)
+		if (gappedSince(before, qg.declaration)) {
+			return Result.fail(
+				`an inline query with its parameters bound the import cannot carry (lifted as ${liftedName})`
+			)
+		}
+		liftedQueries.push({
+			declaration: qg.declaration,
+			value: {
+				name: liftedName,
+				cardinality: "many",
+				params: Arr.map(params, (p) => p.param),
+				body: rules.body,
+				gates: [],
+				scans: [],
+				premise: { kind: "none" }
+			},
+			reads: rules.reads
+		})
+		return Result.succeed({ name: liftedName, gates: rules.gates })
+}
+	for (const [name, [layerName, query]] of derivedNodes) {
+		derive(name, name, layerName, query)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	}
 	const logins = importLogins(
 		{
 			top,
 			named,
 			headings,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+			filled,
+			enumerated: new Set(
+				Arr.flatMap(Arr.fromIterable(enumerations.values()), (built) =>
+					Arr.map(built, (e) => e.value.name)
+				)
+			),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			paramKey: paramHeadingKey,
 			body: (g, owner, local, clock, query) => {
 				const lift = liftsFor(owner, root, g)
 				const rules = stageOf(g, "untyped", named, local, clock, lift, at(query, "stage"))
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				return { body: rules.body, reads: rules.reads }
 			}
 		},
@@ -942,6 +1999,126 @@ export const importDesc = (shared: Json): Imported => {
 				case "key": {
 					const side = at(s, "side")
 					const name = named1("key", textAt(side, "relation"))
+=======
+				return { body: rules.body, reads: rules.reads, gates: rules.gates }
+			}
+		},
+		listAt(dump, "logins"),
+		loginNames
+	)
+
+	/**
+	 * A v1 partial key (a key side under a selection) as Next states it: a derived relation, one rule reading the base
+	 * relation under the selection and projecting the key's attributes and the base relation's own key, so no two base
+	 * rows merge in its set head, with the partial key declared on it, fewer attributes than its heading, which the
+	 * engine checks at commit by a keyed probe of each write's arrivals. No constraint beside it.
+	 */
+	const filteredKey = (side: Json, layerName: string): void => {
+		const relation = textAt(side, "relation")
+		const name = fresh(`${relation}_key`)
+		const g = within(top, `relation ${name}`)
+		const types = headings.get(relation)
+		const attributes = Arr.flatMap(listAt(side, "terms"), (t) => {
+			if (kindOf(t) !== "field") {
+				gap(g, `a ${kindOf(t)} term of ${relation}.${textAt(t, "field")} in a partial key`)
+				return []
+			}
+			return [textAt(t, "field")]
+		})
+		const baseKey = Arr.flatMap(Arr.flatten(Arr.fromIterable(relations.values())), (b) =>
+			b.value.name === relation && b.value.definition.kind === "base" ? b.value.definition.key : []
+		)
+		if (!Arr.isReadonlyArrayNonEmpty(baseKey)) {
+			gap(g, `a partial key over ${relation}, of no base key`)
+		}
+		const projectedAttributes = Arr.dedupe([...attributes, ...baseKey])
+		const heading = Arr.map(
+			projectedAttributes,
+			(attribute): Attribute => ({
+				name: attribute,
+				type:
+					types?.get(attribute) ??
+					(() => {
+						gap(g, `a partial key's attribute ${relation}.${attribute} of no known type`)
+						return { kind: "bool" as const }
+					})()
+			})
+		)
+		const vars = new Map<string, Expr>()
+		const where = Arr.map(listAt(at(side, "selection"), "conjuncts"), (c) =>
+			exprOf(
+				g,
+				{ named, vars, clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows },
+				fieldsAsVars(c, vars)
+			)
+		)
+		const [first, ...rest] = attributes
+		const [head, ...tail] = projectedAttributes
+		if (first === undefined || head === undefined) {
+			gap(g, "a partial key of no term")
+			return
+		}
+		const projected = (attribute: string): Projected => ({
+			name: attribute,
+			head: { kind: "term", value: { kind: "attribute", atom: 0, attribute } }
+		})
+		const built = relations.get(layerName) ?? []
+		built.push({
+			declaration: g.declaration,
+			value: {
+				name,
+				definition: {
+					kind: "derived",
+					key: { kind: "declared", attributes: [first, ...rest] },
+					heading: headingOf(g, heading),
+					body: {
+						kind: "rules",
+						arms: [
+							{
+								atoms: [{ source: { kind: "relation", name: relation }, bindings: [] }],
+								selection: where,
+								projection: [projected(head), ...Arr.map(tail, projected)]
+							}
+						]
+					},
+					gates: []
+				}
+			},
+			reads: [relation]
+		})
+		relations.set(layerName, built)
+	}
+	const constraints = new Map<string, Array<Built<Constraint>>>()
+	/** Each layer's first statement's ordinal among the installation's statements, layer after layer. */
+	const firsts = Arr.scan(layers, 0, (n, layer) => n + listAt(layer, "statements").length)
+	for (const [layer, first] of Arr.zip(layers, firsts)) {
+		const built: Array<Built<Constraint>> = []
+		const layerName = textAt(layer, "name")
+		const placed = places.get(layerName) ?? []
+		/** The places a v1 series owns; the import adds a dense sequence owning each other one. */
+		const owned = new Set<(typeof placed)[number]>()
+		for (const [j, s] of Arr.map(
+			listAt(layer, "statements"),
+			(statement, n) => [n, statement] as const
+		)) {
+			const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
+			const i = first + j
+			/**
+			 * A statement's constraint name: its kind and its ordinal among the installation's statements, unique among the
+			 * installation's constraints (one namespace across its layers) by construction, and never a parent's name (its
+			 * layer is its schema, its relation its table, and each SQL name derived from it spells them already). A check is
+			 * its v1 name, which v1 holds unique only within its relation, and its ordinal.
+			 */
+			const named1 = (kind: string) => `${kind}_${String(i)}`
+			switch (kindOf(s)) {
+				case "key": {
+					const side = at(s, "side")
+					const name = named1("key")
+					if (Arr.isReadonlyArrayNonEmpty(listAt(at(side, "selection"), "conjuncts"))) {
+						filteredKey(side, layerName)
+						break
+					}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					const g = within(top, `constraint ${name}`)
 					built.push({
 						declaration: g.declaration,
@@ -955,7 +2132,11 @@ export const importDesc = (shared: Json): Imported => {
 					break
 				}
 				case "contained": {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					const name = named1("in", textAt(at(s, "left"), "relation"))
+=======
+					const name = named1("in")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					const g = within(top, `constraint ${name}`)
 					built.push({
 						declaration: g.declaration,
@@ -973,7 +2154,11 @@ export const importDesc = (shared: Json): Imported => {
 					break
 				}
 				case "check": {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					const name = `${textAt(s, "relation")}_${textAt(s, "name")}`
+=======
+					const name = `${textAt(s, "name")}_${String(i)}`
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					const g = within(top, `constraint ${name}`)
 					built.push({
 						declaration: g.declaration,
@@ -991,7 +2176,20 @@ export const importDesc = (shared: Json): Imported => {
 					break
 				}
 				case "series": {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					const name = named1("dense", textAt(s, "relation"))
+=======
+					const name = named1("dense")
+					const relation = textAt(s, "relation")
+					const attribute = textAt(s, "field")
+					const place = Arr.findFirst(
+						placed,
+						(p) => p.relation === relation && p.attribute === attribute
+					)
+					if (Option.isSome(place)) {
+						owned.add(place.value)
+					}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					built.push({
 						declaration: `constraint ${name}`,
 						value: {
@@ -999,17 +2197,32 @@ export const importDesc = (shared: Json): Imported => {
 							disclosure: "hidden",
 							rule: {
 								kind: "denseSequence",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 								relation: textAt(s, "relation"),
 								attribute: textAt(s, "field")
 							}
 						},
 						reads: [textAt(s, "relation")]
+=======
+								relation,
+								attribute,
+								writing: Option.isSome(place)
+									? { kind: "position", order: place.value.order }
+									: { kind: "caller" }
+							}
+						},
+						reads: [relation]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					})
 					break
 				}
 				case "family": {
 					const member = at(s, "member")
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					const name = named1("sequence", textAt(member, "relation"))
+=======
+					const name = named1("sequence")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					const g = within(top, `constraint ${name}`)
 					if (textAt(s, "order") !== "ordered") {
 						gap(g, `a family ordered ${textAt(s, "order")}`)
@@ -1025,7 +2238,12 @@ export const importDesc = (shared: Json): Imported => {
 								slots: {
 									owner: textAt(at(s, "slots"), "owner"),
 									count: textAt(at(s, "slots"), "count")
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 								}
+=======
+								},
+								writing: { kind: "caller" }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 							}
 						},
 						reads: [textAt(member, "relation"), textAt(at(s, "slots"), "owner")]
@@ -1034,7 +2252,11 @@ export const importDesc = (shared: Json): Imported => {
 				}
 				case "tree": {
 					const member = at(s, "member")
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					const name = named1("hierarchy", textAt(member, "relation"))
+=======
+					const name = named1("hierarchy")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					const g = within(top, `constraint ${name}`)
 					const treeRoot = textsAt(s, "root")
 					if (!Arr.isReadonlyArrayNonEmpty(treeRoot)) {
@@ -1053,7 +2275,12 @@ export const importDesc = (shared: Json): Imported => {
 									owner: textAt(at(s, "slots"), "owner"),
 									count: textAt(at(s, "slots"), "count")
 								},
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 								root: treeRoot
+=======
+								root: treeRoot,
+								writing: { kind: "caller" }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 							}
 						},
 						reads: [textAt(member, "relation"), textAt(at(s, "slots"), "owner")]
@@ -1070,9 +2297,73 @@ export const importDesc = (shared: Json): Imported => {
 		for (const f of listAt(layer, "functions")) {
 			gap(within(top, `function ${textAt(f, "name")}`), "a declared function")
 		}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		constraints.set(layerName, built)
 	}
 
+=======
+		for (const place of placed) {
+			if (!owned.has(place)) {
+				const name = `place_${place.relation}_${place.attribute}`
+				built.push({
+					declaration: `constraint ${name}`,
+					value: {
+						name,
+						disclosure: "hidden",
+						rule: {
+							kind: "denseSequence",
+							relation: place.relation,
+							attribute: place.attribute,
+							writing: { kind: "position", order: place.order }
+						}
+					},
+					reads: [place.relation]
+				})
+			}
+		}
+		constraints.set(layerName, built)
+	}
+
+	/**
+	 * Programs' parameters typed by the refinements they meet, to a fixpoint: a reader that binds its parameter to a
+	 * query's refined one meets that refinement too, so a typing propagates up every chain of bound queries.
+	 */
+	const refinedAll = (): {
+		readonly queries: ReadonlyArray<Built<Query>>
+		readonly updatePrograms: ReadonlyArray<Built<UpdateProgram>>
+	} => {
+		const quiet: Gather = { declaration: "", gaps: [], approximations: [] }
+		let qs: ReadonlyArray<Built<Query>> = [...logins.queries, ...liftedQueries]
+		let us: ReadonlyArray<Built<UpdateProgram>> = logins.updatePrograms
+		for (let pass = 0; pass <= qs.length + us.length; pass++) {
+			const types = new Map(
+				Arr.map(qs, (q) => [q.value.name, new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))] as const)
+			)
+			const callee = (query: string, param: string): Type | undefined => {
+				const t = types.get(query)?.get(param)
+				return t?.kind === "scalar" ? t.type : undefined
+			}
+			const before = canonicalText(Arr.map(qs, (q) => q.value.params))
+			qs = Arr.map(qs, (q) => refinedParams(quiet, headings, named, callee, q))
+			us = Arr.map(us, (u) => refinedParams(quiet, headings, named, callee, u))
+			if (canonicalText(Arr.map(qs, (q) => q.value.params)) === before) {
+				break
+			}
+		}
+		const types = new Map(
+			Arr.map(qs, (q) => [q.value.name, new Map(Arr.map(q.value.params, (p) => [p.name, p.type] as const))] as const)
+		)
+		const callee = (query: string, param: string): Type | undefined => {
+			const t = types.get(query)?.get(param)
+			return t?.kind === "scalar" ? t.type : undefined
+		}
+		return {
+			queries: Arr.map(qs, (q) => refinedParams(top, headings, named, callee, q)),
+			updatePrograms: Arr.map(us, (u) => refinedParams(top, headings, named, callee, u))
+		}
+	}
+	const { queries, updatePrograms } = refinedAll()
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	const left = new Set(Arr.map(gaps, (x) => x.declaration))
 	const relationLeft = (r: string) =>
 		Str.startsWith("enumeration ")(r) ? left.has(r) : left.has(`relation ${r}`)
@@ -1082,9 +2373,14 @@ export const importDesc = (shared: Json): Imported => {
 		for (const built of [
 			...Arr.flatMap(Arr.fromIterable(relations.values()), (b) => b),
 			...Arr.flatMap(Arr.fromIterable(constraints.values()), (b) => b),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			...logins.queries,
 			...liftedQueries,
 			...logins.updatePrograms,
+=======
+			...queries,
+			...updatePrograms,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			...logins.policies
 		]) {
 			if (!left.has(built.declaration)) {
@@ -1108,8 +2404,13 @@ export const importDesc = (shared: Json): Imported => {
 			(b) => b.value
 		)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const keptQueries = kept([...logins.queries, ...liftedQueries])
 	const keptPrograms = kept(logins.updatePrograms)
+=======
+	const keptQueries = kept(queries)
+	const keptPrograms = kept(updatePrograms)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	const programs = new Set([
 		...Arr.map(keptQueries, (q) => q.name),
 		...Arr.map(keptPrograms, (u) => u.name)
@@ -1123,6 +2424,7 @@ export const importDesc = (shared: Json): Imported => {
 	}))
 	const principalNames = new Set(Arr.map(principals, (p) => p.name))
 	const policies = Arr.filter(kept(logins.policies), (p) => principalNames.has(p.principal))
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const loginRoles = Arr.flatMap(kept(logins.loginRoles), (l): ReadonlyArray<LoginRole> => {
 		const held = Arr.filter(l.principals, (p) => principalNames.has(p))
 		return Arr.isReadonlyArrayNonEmpty(held) ? [{ ...l, principals: held }] : []
@@ -1134,11 +2436,62 @@ export const importDesc = (shared: Json): Imported => {
 		if (e.kind !== "http") {
 			return [e]
 		}
+=======
+	/**
+	 * Every login role v1 declares, with every principal of it the import keeps; a principal the import leaves out (its declaration
+	 * gapped) is a gap of the role naming it, and a role none of whose principals is kept is a gap too, never dropped
+	 * unnamed.
+	 */
+	const loginRoles = Arr.flatMap(kept(logins.loginRoles), (l): ReadonlyArray<LoginRole> => {
+		const held = Arr.filter(l.principals, (p) => principalNames.has(p))
+		for (const p of Arr.filter(l.principals, (q) => !principalNames.has(q))) {
+			gap(within(top, `login role ${l.name}`), `a principal left out (${p})`)
+		}
+		return Arr.isReadonlyArrayNonEmpty(held) ? [{ ...l, principals: held }] : []
+	})
+	const endpoints = Arr.flatMap(kept(logins.endpoints), (e): ReadonlyArray<Endpoint> => {
+		if (e.kind !== "http") {
+			const tools = Arr.filter(e.tools, (t) => programs.has(t.program))
+			return Arr.isReadonlyArrayNonEmpty(tools) ? [{ ...e, tools }] : []
+		}
+		if (!principalNames.has(e.principal)) {
+			return []
+		}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		const routes = Arr.filter(e.routes, (r) => programs.has(r.program))
 		return Arr.isReadonlyArrayNonEmpty(routes) ? [{ ...e, routes }] : []
 	})
 	const order = layerOrder(layers, root)
 	const first = Option.getOrElse(Arr.head(order), () => root)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	/**
+	 * Each sum's tags, in the first layer beside it: the roster v1's variant names where its labels are exactly the
+	 * arms' tags, else an ordered enumeration `<Sum>Tag` of the arms' tags in v1's arm order, which the import adds.
+	 */
+	const firstEnumerations = enumerations.get(first) ?? []
+	const sums = Arr.map(Arr.fromIterable(named.sums.values()), (sum): SumType => {
+		const armTags = Arr.map(sum.arms, (arm) => arm.tag)
+		const roster = Arr.findFirst(firstEnumerations, (e) => e.value.name === sum.tags)
+		const sameLabels = Option.match(roster, {
+			onNone: () => false,
+			onSome: (e) =>
+				Arr.join(Arr.sort(e.value.values.values, codePoints), "\n") ===
+				Arr.join(Arr.sort(armTags, codePoints), "\n")
+		})
+		if (sameLabels) {
+			return sum
+		}
+		const tags = `${sum.name}Tag`
+		firstEnumerations.push({
+			declaration: `enumeration ${tags}`,
+			value: { name: tags, values: { kind: "ordered", values: armTags } },
+			reads: []
+		})
+		return { ...sum, tags }
+	})
+	enumerations.set(first, firstEnumerations)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	const schemas = Arr.map(order, (layerName): Schema => {
 		const layer = Option.getOrElse(
 			Arr.findFirst(layers, (l) => textAt(l, "name") === layerName),
@@ -1149,7 +2502,11 @@ export const importDesc = (shared: Json): Imported => {
 			bases: textsAt(layer, "bases"),
 			refinements: layerName === first ? Arr.fromIterable(named.refinements.values()) : [],
 			enumerations: kept(enumerations.get(layerName) ?? []),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			sums: layerName === first ? Arr.fromIterable(named.sums.values()) : [],
+=======
+			sums: layerName === first ? sums : [],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			relations: kept(relations.get(layerName) ?? []),
 			constraints: kept(constraints.get(layerName) ?? []),
 			lockGroups: kept(lockGroups.get(layerName) ?? []),
@@ -1157,11 +2514,23 @@ export const importDesc = (shared: Json): Imported => {
 			claims: layerName === root ? kept(logins.claims) : [],
 			policies: layerName === root ? policies : [],
 			queries: layerName === root ? keptQueries : [],
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			updatePrograms: layerName === root ? keptPrograms : [],
 			principals: layerName === root ? principals : [],
 			loginRoles: layerName === root ? loginRoles : [],
 			endpoints: layerName === root ? endpoints : [],
 			flows: []
+=======
+			snapshots: [],
+			updatePrograms: layerName === root ? keptPrograms : [],
+			principals: layerName === root ? principals : [],
+			loginRoles: layerName === root ? loginRoles : [],
+			psqlLogins: [],
+			publications: [],
+			endpoints: layerName === root ? endpoints : [],
+			flows: [],
+			watches: []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		}
 	})
 	return {
@@ -1173,13 +2542,33 @@ export const importDesc = (shared: Json): Imported => {
 				schemas: Arr.isReadonlyArrayNonEmpty(schemas) ? schemas : [emptyLayer(root)]
 			},
 			spans: { files: [], spans: [] },
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			emit: { exports: [] }
+=======
+			emit: {
+				exports: Arr.map(loginRoles, (l) => ({
+					kind: "loginRole" as const,
+					name: l.name,
+					module: importedModule(root),
+					export: l.name
+				}))
+			}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		},
 		gaps,
 		approximations
 	}
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/**
+ * The one module an imported installation's exports stand in, by its root: each login role's, so its generated module
+ * (`<root>.schema.g.js`) exports the login's endpoints, which the oracle's candidate host serves.
+ */
+export const importedModule = (root: string): string => `${root}.schema.ts`
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 const emptyLayer = (name: string): Schema => ({
 	name,
 	bases: [],
@@ -1193,11 +2582,23 @@ const emptyLayer = (name: string): Schema => ({
 	claims: [],
 	policies: [],
 	queries: [],
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	updatePrograms: [],
 	principals: [],
 	loginRoles: [],
 	endpoints: [],
 	flows: []
+=======
+	snapshots: [],
+	updatePrograms: [],
+	principals: [],
+	loginRoles: [],
+	psqlLogins: [],
+	publications: [],
+	endpoints: [],
+	flows: [],
+	watches: []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 })
 
 /**

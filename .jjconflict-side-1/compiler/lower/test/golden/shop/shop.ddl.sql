@@ -1,6 +1,10 @@
 CREATE ROLE "r__Shop__clerk" NOLOGIN NOINHERIT NOBYPASSRLS;
 CREATE ROLE "w__Shop__clerk" NOLOGIN NOINHERIT NOBYPASSRLS;
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 CREATE ROLE "l__Shop__till" LOGIN NOINHERIT NOBYPASSRLS;
+=======
+CREATE ROLE "l__Shop__till" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 10;
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ALTER ROLE "l__Shop__till" SET plan_cache_mode = force_generic_plan;
 ALTER ROLE "l__Shop__till" SET TimeZone = 'UTC';
 ALTER ROLE "l__Shop__till" SET DateStyle = 'ISO, YMD';
@@ -37,7 +41,10 @@ GRANT SELECT (member) ON TABLE "__grizzle__Shop".binding_lease TO "Shop__interna
 GRANT INSERT (deployment) ON TABLE "__grizzle__Shop".binding_lease TO "Shop__internals";
 GRANT INSERT (login) ON TABLE "__grizzle__Shop".binding_lease TO "Shop__internals";
 GRANT INSERT (member) ON TABLE "__grizzle__Shop".binding_lease TO "Shop__internals";
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 GRANT UPDATE (state) ON TABLE "__grizzle__Shop".installation TO "Shop__internals";
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 GRANT SELECT (n) ON TABLE "__grizzle__Shop".cache_probe TO "Shop__internals";
 GRANT UPDATE (n) ON TABLE "__grizzle__Shop".cache_probe TO "Shop__internals";
 GRANT SELECT (mode) ON TABLE "__grizzle__Shop".plan_verdict TO "Shop__internals";
@@ -50,6 +57,7 @@ GRANT INSERT (verdict) ON TABLE "__grizzle__Shop".plan_verdict TO "Shop__interna
 GRANT INSERT (notes) ON TABLE "__grizzle__Shop".plan_verdict TO "Shop__internals";
 GRANT UPDATE (verdict) ON TABLE "__grizzle__Shop".plan_verdict TO "Shop__internals";
 GRANT UPDATE (notes) ON TABLE "__grizzle__Shop".plan_verdict TO "Shop__internals";
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 CREATE FUNCTION "__grizzle__Shop".fence(p__0 bytea) RETURNS bool LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET pg_plan_advice.advice = '' SET grizzle_w.claims = '' SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\n\tIF NOT EXISTS (SELECT true FROM "__grizzle__Shop".installation AS g__0 WHERE g__0.state = E''ready'' AND EXISTS (SELECT true FROM "__grizzle__Shop".accepted_contract AS g__1, "__grizzle__Shop".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0))) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\n\tEND IF;\n\tRETURN true;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Shop".fence(bytea) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shop".fence(bytea) TO "l__Shop__till";
@@ -79,10 +87,67 @@ REVOKE ALL ON FUNCTION "__grizzle__Shop".transition(text, text) FROM PUBLIC;
 ALTER FUNCTION "__grizzle__Shop".transition(text, text) OWNER TO "Shop__internals";
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "l__Shop__till";
 GRANT SELECT (n) ON TABLE "__grizzle__Shop".cache_probe TO "l__Shop__till";
+=======
+GRANT "Shop__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "Shop__internals";
+CREATE FUNCTION "__grizzle__Shop".fence(p__0 bytea) RETURNS bool LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\n\tIF NOT EXISTS (SELECT true FROM "__grizzle__Shop".installation AS g__0 WHERE g__0.state = E''ready'' AND EXISTS (SELECT true FROM "__grizzle__Shop".accepted_contract AS g__1, "__grizzle__Shop".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0))) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\n\tEND IF;\n\tRETURN true;\nEND';
+REVOKE ALL ON FUNCTION "__grizzle__Shop".fence(bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__Shop".fence(bytea) TO "l__Shop__till";
+ALTER FUNCTION "__grizzle__Shop".fence(bytea) OWNER TO "Shop__internals";
+REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "Shop__internals";
+REVOKE "Shop__internals" FROM CURRENT_USER;
+GRANT "Shop__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "Shop__internals";
+CREATE FUNCTION "__grizzle__Shop".lease_binding(p__0 text, p__1 bytea) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\n\tINSERT INTO "__grizzle__Shop".binding_lease AS g__0 (deployment, login, member) VALUES (p__0, session_user::text, p__1) ON CONFLICT (deployment, login, member) DO NOTHING;\n\tIF NOT EXISTS (SELECT true FROM "__grizzle__Shop".installation AS g__0 WHERE g__0.state = E''ready'' AND EXISTS (SELECT true FROM "__grizzle__Shop".accepted_contract AS g__1, "__grizzle__Shop".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__1))) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\n\tEND IF;\n\tRETURN true;\nEND';
+REVOKE ALL ON FUNCTION "__grizzle__Shop".lease_binding(text, bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__Shop".lease_binding(text, bytea) TO "l__Shop__till";
+ALTER FUNCTION "__grizzle__Shop".lease_binding(text, bytea) OWNER TO "Shop__internals";
+REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "Shop__internals";
+REVOKE "Shop__internals" FROM CURRENT_USER;
+GRANT "Shop__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "Shop__internals";
+CREATE FUNCTION "__grizzle__Shop".diagnose(p__0 bytea) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'SELECT CASE WHEN g__0.state = E''migrating'' THEN E''Migrating'' WHEN g__3.c__0 THEN E''Behind'' WHEN g__4.c__0 THEN E''Migrated'' ELSE E''NotInstalled'' END FROM "__grizzle__Shop".installation AS g__0, (SELECT count(*) > 0 AS c__0 FROM "__grizzle__Shop".accepted_contract AS g__1, "__grizzle__Shop".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0)) AS g__3, (SELECT count(*) > 0 AS c__0 FROM "__grizzle__Shop".generation AS g__1, "__grizzle__Shop".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0)) AS g__4';
+REVOKE ALL ON FUNCTION "__grizzle__Shop".diagnose(bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__Shop".diagnose(bytea) TO "l__Shop__till";
+ALTER FUNCTION "__grizzle__Shop".diagnose(bytea) OWNER TO "Shop__internals";
+REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "Shop__internals";
+REVOKE "Shop__internals" FROM CURRENT_USER;
+GRANT "Shop__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "Shop__internals";
+CREATE FUNCTION "__grizzle__Shop".handshake() RETURNS TABLE (recorded text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'SELECT g__0.advice_mode AS recorded FROM "__grizzle__Shop".installation AS g__0';
+REVOKE ALL ON FUNCTION "__grizzle__Shop".handshake() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__Shop".handshake() TO "l__Shop__till";
+ALTER FUNCTION "__grizzle__Shop".handshake() OWNER TO "Shop__internals";
+REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "Shop__internals";
+REVOKE "Shop__internals" FROM CURRENT_USER;
+GRANT "Shop__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "Shop__internals";
+CREATE FUNCTION "__grizzle__Shop".cache_probe_bump() RETURNS int8 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'UPDATE "__grizzle__Shop".cache_probe AS g__0 SET n = g__0.n + 1 RETURNING g__0.n AS n';
+REVOKE ALL ON FUNCTION "__grizzle__Shop".cache_probe_bump() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__Shop".cache_probe_bump() TO "l__Shop__till";
+ALTER FUNCTION "__grizzle__Shop".cache_probe_bump() OWNER TO "Shop__internals";
+REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "Shop__internals";
+REVOKE "Shop__internals" FROM CURRENT_USER;
+GRANT "Shop__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "Shop__internals";
+CREATE FUNCTION "__grizzle__Shop".record_plan_verdict(p__0 text, p__1 text, p__2 text, p__3 text[]) RETURNS bool LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'INSERT INTO "__grizzle__Shop".plan_verdict AS g__0 (mode, statement, verdict, notes) VALUES (p__0, p__1, p__2, p__3) ON CONFLICT (mode, statement) DO UPDATE SET verdict = excluded.verdict, notes = excluded.notes RETURNING true';
+REVOKE ALL ON FUNCTION "__grizzle__Shop".record_plan_verdict(text, text, text, text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__Shop".record_plan_verdict(text, text, text, text[]) TO "l__Shop__till";
+ALTER FUNCTION "__grizzle__Shop".record_plan_verdict(text, text, text, text[]) OWNER TO "Shop__internals";
+REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "Shop__internals";
+REVOKE "Shop__internals" FROM CURRENT_USER;
+CREATE FUNCTION "__grizzle__Shop".transition(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS E'BEGIN\n\tUPDATE "__grizzle__Shop".installation AS g__0 SET state = p__1 WHERE g__0.state = p__0 AND (p__0 = E''ready'' OR p__1 = E''ready'');\n\tIF NOT FOUND THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\n\tEND IF;\n\tRETURN true;\nEND';
+REVOKE ALL ON FUNCTION "__grizzle__Shop".transition(text, text) FROM PUBLIC;
+CREATE VIEW "__grizzle__Shop".call_gate WITH (security_barrier = true) AS SELECT true FROM "__grizzle__Shop".accepted_contract AS g__0 WHERE false;
+GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "l__Shop__till";
+GRANT SELECT (n) ON TABLE "__grizzle__Shop".cache_probe TO "l__Shop__till";
+GRANT SELECT ON TABLE "__grizzle__Shop".call_gate TO "l__Shop__till";
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 CREATE SCHEMA "Shop";
 CREATE DOMAIN "Shop"."Sku" AS text NOT NULL CONSTRAINT "bytes__check" CHECK (pg_catalog.octet_length(VALUE) <= 32) CONSTRAINT "nfc__check" CHECK (VALUE IS NFC NORMALIZED);
 CREATE TABLE "Shop"."Product" ("name" text CONSTRAINT "name__not_null" NOT NULL, "sku" text CONSTRAINT "sku__not_null" NOT NULL, CONSTRAINT "Product__pkey" PRIMARY KEY ("sku"), CONSTRAINT "name__bytes__check" CHECK (pg_catalog.octet_length("name") <= 120), CONSTRAINT "name__nfc__check" CHECK ("name" IS NFC NORMALIZED), CONSTRAINT "sku__bytes__check" CHECK (pg_catalog.octet_length("sku") <= 32), CONSTRAINT "sku__nfc__check" CHECK ("sku" IS NFC NORMALIZED)) USING heap;
 ALTER TABLE "Shop"."Product" ENABLE ROW LEVEL SECURITY;
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
 GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
 GRANT SELECT ("name") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
@@ -90,12 +155,33 @@ GRANT SELECT ("name") ON TABLE "Shop"."Product" TO "w__Shop__clerk";
 GRANT SELECT ("sku") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
 GRANT SELECT ("sku") ON TABLE "Shop"."Product" TO "w__Shop__clerk";
 CREATE POLICY "clerk__select__policy" ON "Shop"."Product" AS PERMISSIVE FOR SELECT TO "r__Shop__clerk" USING (true);
+=======
+GRANT SELECT ("name") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
+GRANT SELECT ("sku") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
+CREATE POLICY "clerk__select__policy" ON "Shop"."Product" AS PERMISSIVE FOR SELECT TO "r__Shop__clerk" USING (true);
+GRANT SELECT ("name") ON TABLE "Shop"."Product" TO "w__Shop__clerk";
+GRANT SELECT ("sku") ON TABLE "Shop"."Product" TO "w__Shop__clerk";
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 CREATE POLICY "clerk__writer_select__policy" ON "Shop"."Product" AS PERMISSIVE FOR SELECT TO "w__Shop__clerk" USING (true);
 GRANT INSERT ("name") ON TABLE "Shop"."Product" TO "w__Shop__clerk";
 GRANT INSERT ("sku") ON TABLE "Shop"."Product" TO "w__Shop__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shop"."Product" AS PERMISSIVE FOR INSERT TO "w__Shop__clerk" WITH CHECK (true);
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
 CREATE FUNCTION "__grizzle__Shop".w__7p7woa7feiau7aczebwanhxec5utplvveiwp6kxet3roaaq4yjlq(p__1 text[], p__2 "Shop"."Sku"[]) RETURNS xid8 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET pg_plan_advice.advice = '' SET grizzle_w.claims = '' SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tIF cardinality(p__1) <> cardinality(p__1) OR EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e(__v) WHERE __e.__v IS NULL) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__2), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tIF cardinality(p__2) <> cardinality(p__1) OR EXISTS (SELECT FROM pg_catalog.unnest(p__2) AS __e(__v) WHERE __e.__v IS NULL) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0)'';\n\tINSERT INTO "Shop"."Product" AS g__1 ("name", "sku") SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM unnest($1, $2) AS g__0("name", "sku") ORDER BY g__0."sku" ON CONFLICT ("sku") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0 g__1) NO_GATHER(g__0) INDEX_SCAN(g__1 "Shop"."Product__pkey") NO_GATHER(g__1) NESTED_LOOP_PLAIN(g__1) SEMIJOIN_NON_UNIQUE(g__1)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."sku")::text ORDER BY ROW(__v."sku")::text), ''{}'') INTO __keys FROM (SELECT g__0."sku" AS "sku" FROM unnest($1, $2) AS g__0("name", "sku") WHERE EXISTS (SELECT 1 FROM "Shop"."Product" AS g__1 WHERE g__1."sku" = g__0."sku" AND g__1."name" <> g__0."name")) AS __v;\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Product__pkey'', MESSAGE = E''Product__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\tRETURN pg_catalog.pg_current_xact_id();\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__Shop".w__7p7woa7feiau7aczebwanhxec5utplvveiwp6kxet3roaaq4yjlq(text[], "Shop"."Sku"[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Shop".w__7p7woa7feiau7aczebwanhxec5utplvveiwp6kxet3roaaq4yjlq(text[], "Shop"."Sku"[]) TO "r__Shop__clerk";
 ALTER FUNCTION "__grizzle__Shop".w__7p7woa7feiau7aczebwanhxec5utplvveiwp6kxet3roaaq4yjlq(text[], "Shop"."Sku"[]) OWNER TO "w__Shop__clerk";
+=======
+GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
+GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
+GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
+GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";
+CREATE FUNCTION "__grizzle__Shop".w__elzmku5bvzvu2vrj3nlxcxc6og5c6ewzqhido67dopdf3camlrcq(p__1 text[], p__2 "Shop"."Sku"[], OUT o__0 xid8) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'DECLARE\n\t__keys text[] := ''{}'';\n\t__lock record;\n\t__n bigint;\nBEGIN\n\tPERFORM set_config(''grizzle_w.claims'', current_setting(''grizzle_r.claims''), true);\n\tIF current_setting(''transaction_isolation'') <> ''read committed'' THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''25Z01'', MESSAGE = ''grizzle writes run under READ COMMITTED'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__1), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tIF cardinality(p__1) <> cardinality(p__1) OR EXISTS (SELECT FROM pg_catalog.unnest(p__1) AS __e(__v) WHERE __e.__v IS NULL) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tIF coalesce(array_ndims(p__2), 1) <> 1 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tIF cardinality(p__2) <> cardinality(p__1) OR EXISTS (SELECT FROM pg_catalog.unnest(p__2) AS __e(__v) WHERE __e.__v IS NULL) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''22023'', MESSAGE = ''grizzle: a relation parameter''''s arrays are not one row each'';\n\tEND IF;\n\tSET LOCAL pg_plan_advice.advice = E''NO_GATHER(g__0)'';\n\tINSERT INTO "Shop"."Product" AS g__1 ("name", "sku") SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM unnest($1, $2) AS g__0("name", "sku") ORDER BY g__0."sku" ON CONFLICT ("sku") DO NOTHING;\n\tSET LOCAL pg_plan_advice.advice = E''JOIN_ORDER(g__0 g__1) NO_GATHER(g__0) INDEX_SCAN(g__1 "Shop"."Product__pkey") NO_GATHER(g__1) NESTED_LOOP_PLAIN(g__1)'';\n\tSELECT coalesce(array_agg(DISTINCT ROW(__v."sku")::text ORDER BY ROW(__v."sku")::text), ''{}'') INTO __keys FROM (SELECT g__0."sku" AS "sku" FROM unnest($1, $2) AS g__0("name", "sku") JOIN "Shop"."Product" AS g__1 ON g__1."sku" = g__0."sku" AND g__1."name" <> g__0."name") AS __v;\n\tIF cardinality(__keys) > 0 THEN\n\t\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Product__pkey'', MESSAGE = E''Product__pkey'', DETAIL = __keys::text;\n\tEND IF;\n\to__0 := pg_current_xact_id();\n\tRETURN;\nEND';
+REVOKE ALL ON FUNCTION "__grizzle__Shop".w__elzmku5bvzvu2vrj3nlxcxc6og5c6ewzqhido67dopdf3camlrcq(text[], "Shop"."Sku"[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__Shop".w__elzmku5bvzvu2vrj3nlxcxc6og5c6ewzqhido67dopdf3camlrcq(text[], "Shop"."Sku"[]) TO "r__Shop__clerk";
+ALTER FUNCTION "__grizzle__Shop".w__elzmku5bvzvu2vrj3nlxcxc6og5c6ewzqhido67dopdf3camlrcq(text[], "Shop"."Sku"[]) OWNER TO "w__Shop__clerk";
+REVOKE CREATE ON SCHEMA "__grizzle__Shop" FROM "w__Shop__clerk";
+REVOKE "w__Shop__clerk" FROM CURRENT_USER;
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

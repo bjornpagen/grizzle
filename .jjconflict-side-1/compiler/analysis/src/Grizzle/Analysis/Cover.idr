@@ -31,6 +31,10 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+import Grizzle.Schema.Env
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import Grizzle.Refusal
 
 %default total
@@ -38,14 +42,28 @@ import Grizzle.Refusal
 -- ---------------------------------------------------------------------------------------------------------------
 -- Dependencies
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| What one relation declares: its columns' names (in heading order), its keys (the primary key first, so never none),
 ||| and its columns whose values have no byte bound (a text no btree entry holds).
+=======
+||| Where a relation's rows are: a table of this installation, whose seeks its own indexes serve; or another
+||| installation's publication, read through a barrier view, whose seeks its publisher's key indexes serve.
+public export
+data RelStorage = OwnTable | PublishedRows
+
+||| What one relation declares: its columns' names (in heading order), its keys (the primary key first, so never none),
+||| its columns whose values have no byte bound (a text no btree entry holds), and where its rows are.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 public export
 record RelDeps where
   constructor MkRelDeps
   columnNames : List String
   relKeys : NonEmpty (NonEmpty Bits32)
   noByteBound : List Bits32
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+  storage : RelStorage
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| A relation's column count.
 export
@@ -82,6 +100,13 @@ distinctTargets ps = go (map snd (neToList ps)) emptyMap
     go [] _ = True
     go (t :: ts) seen = if memberMap t seen then False else go ts (insertMap t () seen)
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+||| Where a inclusion dependency must hold: at the end of every statement, or at the end of the transaction.
+public export
+data Boundary = StatementEnd | TransactionEnd
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ||| A declared inclusion dependency: its constraint's path, its inclusion dependency, when it is enforced and what deleting a
 ||| referenced row does. Its target positions are distinct (a referenced key is a permutation of distinct columns).
 public export
@@ -89,7 +114,14 @@ record Inclusion where
   constructor MkInclusion
   incPath : DeclPath
   incDep : InclusionDep
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   incEnforcement : InclusionEnforcement
+=======
+  ||| The boundary it is enforced at: each statement's end for a native foreign key (the catalogue's Immediate), the
+  ||| transaction's end for a commit-time probe (AtCommit); projected once from the catalogue's nativeEnforcement.
+  incBoundary : Boundary
+  ||| What deleting a referenced row does (the catalogue's nativeAction).
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   incAction : InclusionAction
   0 targetsDistinct : distinctTargets (pairs incDep) = True
 
@@ -98,14 +130,24 @@ data InclusionCheck = IsInclusion Inclusion | TargetRepeats
 
 ||| An inclusion dependency, or the refusal of one whose target positions repeat.
 export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 mkInclusion : DeclPath -> (c : InclusionDep) -> InclusionEnforcement -> InclusionAction -> InclusionCheck
+=======
+mkInclusion : DeclPath -> (c : InclusionDep) -> Boundary -> InclusionAction -> InclusionCheck
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 mkInclusion p c e a with (distinctTargets (pairs c)) proof distinct
   _ | True = IsInclusion (MkInclusion p c e a distinct)
   _ | False = TargetRepeats
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 enforcementTag : InclusionEnforcement -> Nat
 enforcementTag Immediate = 0
 enforcementTag AtCommit = 1
+=======
+enforcementTag : Boundary -> Nat
+enforcementTag StatementEnd = 0
+enforcementTag TransactionEnd = 1
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 actionTag : InclusionAction -> Nat
 actionTag RestrictChildren = 0
@@ -114,7 +156,11 @@ actionTag CascadeChildren = 1
 export
 Eq Inclusion where
   a == b = a.incPath == b.incPath && a.incDep == b.incDep
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
            && enforcementTag a.incEnforcement == enforcementTag b.incEnforcement
+=======
+           && enforcementTag a.incBoundary == enforcementTag b.incBoundary
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
            && actionTag a.incAction == actionTag b.incAction
 
 ||| The schema's dependencies: each relation's, and the declared inclusion dependencies.
@@ -124,6 +170,7 @@ record Dependencies where
   relations : TotalMap QualName RelDeps
   inclusions : List Inclusion
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| The dependencies a checked schema declares: each relation's columns, keys (its primary key, then each declared
 ||| key) and columns of no byte bound, and its inclusion dependencies as Check.Schema resolved them (positions,
 ||| enforcement and delete action, never looked up again). A
@@ -193,10 +240,63 @@ dependenciesOf c =
     inclusionOf r = case mkInclusion r.path (MkInclusionDep r.child r.parent r.pairs) r.enforcement r.action of
       IsInclusion inc => Done inc
       TargetRepeats => ice ("an inclusion dependency of " ++ r.child.name ++ " references a column twice")
+=======
+||| The dependencies a checked schema declares, read from its catalogue: each relation's columns (in heading order,
+||| the one position space), keys (its primary key, then each declared key) and columns of no byte bound, and its
+||| native inclusion dependencies as the catalogue resolved them (column pairs, enforcement), never looked up again. A
+||| computed attribute states no functional dependency: inputs equal under PostgreSQL's `=` need not give equal outputs
+||| (numeric 1.0 = 1.00, yet their text differs). A referenced side whose positions repeat is an internal compiler error,
+||| never a dependency quietly dropped. Each inclusion's boundary and delete action are the catalogue's, decided once by
+||| the check.
+export
+dependenciesOf : CheckedSchema -> Outcome Dependencies
+dependenciesOf c =
+  let rels = declarations (envOf c) KRelation in
+  mapOutcome (MkDependencies (mapFromList (map (\r => (declName (envOf c) r, relDeps r)) rels)))
+    (gatherAll inclusionOf (concatMap natives rels))
+  where
+    pos : Column c r -> Bits32
+    pos col = cast (columnPos col)
+
+    -- Whether a column holds a text: a text type, or a refinement whose base is one. Only a text can lack a byte bound;
+    -- a byte string, a digest and every fixed-width type bound themselves.
+    isText : ScalarTy (rosterOf (envOf c)) -> Bool
+    isText TyText = True
+    isText (TyRefinement d) = case refinementBaseTy c (MkDecl d) of { TyText => True; _ => False }
+    isText _ = False
+
+    relDeps : Decl (envOf c) KRelation -> RelDeps
+    relDeps r =
+      let cols = neToList (columns c r) in
+      MkRelDeps (map (userNameText . columnName c) cols) (neMap (\k => neMap pos (keyColumns k)) (keys c r))
+                (map pos (filter (\col => andB (isText (columnType c col)) (case columnBytes c col of { NoByteBound => True; AtMostBytes _ => False })) cols))
+                (case definition c r of { ImportedFrom _ => PublishedRows; _ => OwnTable })
+
+    natives : Decl (envOf c) KRelation -> List (ResolvedInclusion c)
+    natives r = concatMap one (inclusionsOut c r)
+      where
+        one : CheckedInclusion c -> List (ResolvedInclusion c)
+        one (NativeInclusion i) = [i]
+        one (SetWise _) = []
+
+    boundaryOfEnforcement : Enforcement c p -> Boundary
+    boundaryOfEnforcement (Immediate _) = StatementEnd
+    boundaryOfEnforcement AtCommit = TransactionEnd
+
+    -- the catalogue's resolved inclusion, as it is: positions, enforcement and action decided once there
+    inclusionOf : ResolvedInclusion c -> Outcome Inclusion
+    inclusionOf i =
+      let dep = MkInclusionDep (declName (envOf c) (nativeChild i)) (declName (envOf c) (nativeParent i))
+                  (neMap (\pr => (pos pr.childColumn, pos pr.parentColumn)) (nativePairs i)) in
+      case mkInclusion (declPath (envOf c) (nativePath i)) dep (boundaryOfEnforcement (nativeEnforcement i)) (nativeAction i) of
+        IsInclusion inc => Done inc
+        TargetRepeats => Internal (MkIce InAnalysisCover (TwoWhereOne TwiceColumn (SubjectDecl (declPath (envOf c) (nativePath i)))))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Boundaries and premises
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Where a inclusion dependency must hold: at the end of every statement, or at the end of the transaction.
 public export
 data Boundary = StatementEnd | TransactionEnd
@@ -206,36 +306,62 @@ public export
 boundaryOf : InclusionEnforcement -> Boundary
 boundaryOf Immediate = StatementEnd
 boundaryOf AtCommit = TransactionEnd
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| A declaration enforced `e` is a premise at boundary `b`: an immediate one at either boundary, one checked at commit
 ||| only at the transaction's end (inside a transaction it may be violated).
 public export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data Due : InclusionEnforcement -> Boundary -> Type where
   DueImmediate : Due Immediate b
   DueAtCommit : Due AtCommit TransactionEnd
 
 export
 Uninhabited (Due AtCommit StatementEnd) where
+=======
+data Due : Boundary -> Boundary -> Type where
+  DueImmediate : Due StatementEnd b
+  DueAtCommit : Due TransactionEnd TransactionEnd
+
+export
+Uninhabited (Due TransactionEnd StatementEnd) where
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   uninhabited DueImmediate impossible
   uninhabited DueAtCommit impossible
 
 public export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 data DueCheck : InclusionEnforcement -> Boundary -> Type where
+=======
+data DueCheck : Boundary -> Boundary -> Type where
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   IsDue : Due e b -> DueCheck e b
   NotDue : (Due e b -> Void) -> DueCheck e b
 
 export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 dueAt : (e : InclusionEnforcement) -> (b : Boundary) -> DueCheck e b
 dueAt Immediate _ = IsDue DueImmediate
 dueAt AtCommit TransactionEnd = IsDue DueAtCommit
 dueAt AtCommit StatementEnd = NotDue absurd
+=======
+dueAt : (e : Boundary) -> (b : Boundary) -> DueCheck e b
+dueAt StatementEnd _ = IsDue DueImmediate
+dueAt TransactionEnd TransactionEnd = IsDue DueAtCommit
+dueAt TransactionEnd StatementEnd = NotDue absurd
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| A declaration due at `b`.
 public export
 record Premise (b : Boundary) where
   constructor MkPremise
   decl : Inclusion
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   0 due : Due (incEnforcement decl) b
+=======
+  0 due : Due (incBoundary decl) b
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 public export
 data PremiseCheck : Boundary -> Type where
@@ -246,7 +372,11 @@ data PremiseCheck : Boundary -> Type where
 ||| The declaration as a premise at `b`, or why it is none there.
 export
 premiseAt : (b : Boundary) -> Inclusion -> PremiseCheck b
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 premiseAt b d = case dueAt (incEnforcement d) b of
+=======
+premiseAt b d = case dueAt (incBoundary d) b of
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   IsDue prf => IsPremise (MkPremise d prf)
   NotDue _ => NotDueAt d
 
@@ -477,7 +607,11 @@ data Answer : {0 b : Boundary} -> Premises b -> InclusionDep -> Type where
   Proved : {0 b : Boundary} -> {0 ps : Premises b} -> {0 goal : InclusionDep} -> Implication ps goal -> Answer ps goal
   NotProved : {0 b : Boundary} -> {0 ps : Premises b} -> {0 goal : InclusionDep} -> Answer ps goal
   ||| The search produced a path the replay refuses: the engine's own fault, never a proof.
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   Malformed : {0 b : Boundary} -> {0 ps : Premises b} -> {0 goal : InclusionDep} -> String -> Answer ps goal
+=======
+  Malformed : {0 b : Boundary} -> {0 ps : Premises b} -> {0 goal : InclusionDep} -> Ice -> Answer ps goal
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 ||| Whether `goal` holds at `b` whenever the premises `ps` hold.
 export
@@ -488,12 +622,23 @@ implies ps goal =
    in if start == source then checked [] else
         case bfs ps source (stateBound ps goal) (MkQueue [start] []) (singletonMap start Origin) of
           Exhausted => NotProved
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
           OutOfFuel => Malformed "Analysis.Cover.implies: the state bound ran out before the search"
           Reached seen => case walk seen (S (mapSize seen)) source of
             Found path => checked path
             Missing => Malformed "Analysis.Cover.implies: a reached state with no path back"
+=======
+          OutOfFuel => Malformed (MkIce InAnalysisCover (FuelRanOut FuelImplicationStates))
+          Reached seen => case walk seen (S (mapSize seen)) source of
+            Found path => checked path
+            Missing => Malformed (MkIce InAnalysisCover (Missed (LookupMember MDependency WholeInstallation)))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   where
     checked : List (Hop b) -> Answer ps goal
     checked path with (replayPath (premiseLive ps) goal path) proof replayed
       _ | True = Proved (Implied path replayed)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       _ | False = Malformed "Analysis.Cover.implies: a search path the replay refuses"
+=======
+      _ | False = Malformed (MkIce InAnalysisCover (Rejected ImplicationReplayRefused WholeInstallation))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

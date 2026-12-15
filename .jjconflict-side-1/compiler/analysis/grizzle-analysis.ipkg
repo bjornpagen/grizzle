@@ -10,17 +10,26 @@ opts = "--total"
 sourcedir = "src"
 modules = Grizzle.Access.Endpoint
         , Grizzle.Access.ErrorChannel
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+        , Grizzle.Access.Privileges
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
         , Grizzle.Access.Program
         , Grizzle.Access.ReadWrite
         , Grizzle.Access.Terms
         , Grizzle.Access.Views
         , Grizzle.Analysis.Bounds
         , Grizzle.Analysis.Bounds.Term
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+        , Grizzle.Analysis.Cardinality
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
         , Grizzle.Analysis.Catalogue
         , Grizzle.Analysis.Closure
         , Grizzle.Analysis.Confluence
         , Grizzle.Analysis.Cover
         , Grizzle.Analysis.Cycles
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         , Grizzle.Analysis.Delta
         , Grizzle.Analysis.Delta.Shape
         , Grizzle.Analysis.Delta.Term
@@ -33,4 +42,11 @@ modules = Grizzle.Access.Endpoint
         , Grizzle.Analysis.Storage
         , Grizzle.Analysis.Storage.Decide
         , Grizzle.Analysis.Storage.Input
+=======
+        , Grizzle.Analysis.Entails
+        , Grizzle.Analysis.Index
+        , Grizzle.Analysis.LockId
+        , Grizzle.Analysis.Robust
+        , Grizzle.Analysis.RowOrder
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
         , Grizzle.Analysis.SummaryGraph

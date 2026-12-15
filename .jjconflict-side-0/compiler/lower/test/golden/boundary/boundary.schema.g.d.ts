@@ -4,11 +4,19 @@ import type * as R from "@bjornpagen/grizzle/run";
 
 export type ItemId = R.Pattern<"^i_[0-9a-z]{1,32}$">;
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface NestedInput {
 	readonly org: string;
 }
 
 export interface NestedRow {
+=======
+export interface nested$Input {
+	readonly org: string;
+}
+
+export interface nested$Row {
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	readonly id: ItemId;
 	readonly title: string;
 	readonly meta: { readonly lang: string; readonly tags: ReadonlyArray<string> };
@@ -16,37 +24,62 @@ export interface NestedRow {
 	readonly at: bigint;
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface ItemsAtInput {
 	readonly org: string;
 }
 
 export interface ItemsAtRow {
+=======
+export interface itemsAt$Input {
+	readonly org: string;
+}
+
+export interface itemsAt$Row {
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	readonly position: bigint;
 	readonly title: string;
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface TagItemInput {
+=======
+export interface tagItem$Input {
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	readonly item: ItemId;
 	readonly tags: ReadonlyArray<string>;
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface TagItemRow {
 	readonly item: ItemId;
 	readonly tags: ReadonlyArray<string>;
 }
 
 export interface MeasureInput {
+=======
+export interface tagItem$Row {
+	readonly tagged: ReadonlyArray<{ readonly item: ItemId; readonly tag: string }>;
+}
+
+export interface measure$Input {
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	readonly shape: { readonly tag: "Circle"; readonly radius: number } | { readonly tag: "Square"; readonly side: number } | { readonly tag: "Dot" };
 	readonly factor: string;
 	readonly copies: bigint;
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface MeasureRow {
+=======
+export interface measure$Row {
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	readonly shape: { readonly tag: "Circle"; readonly radius: number } | { readonly tag: "Square"; readonly side: number } | { readonly tag: "Dot" };
 	readonly area: string;
 	readonly copies: bigint;
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface LoadItemsInput {
 	readonly items: ReadonlyArray<{ readonly id: ItemId; readonly rank: bigint }>;
 }
@@ -56,10 +89,35 @@ export interface LoadItemsRow {
 }
 
 export interface Web_AuthorClaims {
+=======
+export interface byKind$Input {
+	readonly kind: "draft" | "published";
+}
+
+export interface byKind$Row {
+	readonly kind: "draft" | "published";
+	readonly title: string;
+}
+
+export interface loadItems$Input {
+	readonly items: ReadonlyArray<{ readonly id: ItemId; readonly rank: bigint; readonly kind: "draft" | "published"; readonly shape: { readonly tag: "Circle"; readonly radius: number } | { readonly tag: "Square"; readonly side: number } | { readonly tag: "Dot" } }>;
+}
+
+export interface loadItems$Row {
+	readonly document: number;
+	readonly pass: number;
+	readonly sqlstate: string;
+	readonly constraint: string;
+	readonly detail: string;
+}
+
+export interface web$author$Claims {
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	readonly org: string;
 	readonly sub: string;
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export interface Web_ReaderClaims {
 	readonly sub: string;
 }
@@ -75,3 +133,22 @@ export declare const measure: R.Read<MeasureInput, MeasureRow, "reader">;
 export declare const loadItems: R.Load<LoadItemsInput, LoadItemsRow, never, "author">;
 
 export declare const web: R.Login<"web", { readonly author: R.Role<"author", Web_AuthorClaims>; readonly reader: R.Role<"reader", Web_ReaderClaims> }>;
+=======
+export interface web$reader$Claims {
+	readonly sub: string;
+}
+
+export declare const nested: R.Read<nested$Input, ReadonlyArray<nested$Row>, "l__qti__web", "author" | "reader">;
+
+export declare const itemsAt: R.Page<itemsAt$Input, itemsAt$Row, "Positioned", "l__qti__web", "reader">;
+
+export declare const tagItem: R.Write<tagItem$Input, tagItem$Row, { readonly "Tag.key": { readonly item: ItemId; readonly tag: string } }, "l__qti__web", "author">;
+
+export declare const measure: R.Read<measure$Input, measure$Row, "l__qti__web", "reader">;
+
+export declare const byKind: R.Read<byKind$Input, ReadonlyArray<byKind$Row>, "l__qti__web", "reader">;
+
+export declare const loadItems: R.Load<loadItems$Input, Readonly<Record<string, never>>, "l__qti__web", "author">;
+
+export declare const web: R.Login<"l__qti__web", { readonly author: R.Role<"l__qti__web", "author", web$author$Claims>; readonly reader: R.Role<"l__qti__web", "reader", web$reader$Claims> }>;
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

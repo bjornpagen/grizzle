@@ -16,13 +16,34 @@
  * the author's.
  */
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+import { framed } from "@bjornpagen/grizzle-text/framing"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import {
 	canonicalJson,
 	compareCodePoints,
 	type Json,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readJson,
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
+=======
+	isArray,
+	isObject,
+	readJson,
+	writeJson
+} from "@bjornpagen/grizzle-text/json"
+import { sha256 } from "@bjornpagen/grizzle-text/sha256"
+
+/** The installation contract id, over the ordered login names and their decoded member digests. */
+export const contractId = (
+	members: ReadonlyArray<Readonly<{ login: string; member: Uint8Array }>>
+): string => {
+	const encoder = new TextEncoder()
+	return sha256(framed(members.flatMap((m) => [encoder.encode(m.login), m.member]))).toHex()
+}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** The version both line formats carry; a reader reads exactly its own. */
 export const protocolVersion = 2
@@ -31,13 +52,23 @@ export const protocolVersion = 2
 export type NonEmpty<A> = readonly [A, ...Array<A>]
 
 /**
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * An installation's history, read by the command line from `migrations/<root>/snapshot.json`: none yet (no folder),
  * or the committed snapshot's canonical text, the engine's own format. A folder holding no snapshot, or a snapshot that
  * is no canonical JSON text, is refused by the command line before any request.
+=======
+ * An installation's last two committed folders, as canonical snapshot texts. No folders is fresh, the first folder
+ * alone is installed (generation zero), every later folder follows its immediate predecessor. A folder without a
+ * snapshot or out of sequence is refused by the command line before any request.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  */
 export type HistoryText =
 	| { readonly kind: "fresh" }
 	| { readonly kind: "installed"; readonly snapshot: string }
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	| { readonly kind: "following"; readonly previous: string; readonly snapshot: string }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /**
  * What the author declares that no schema can state, for migrateNew and plan, request-wide: renames (`--rename
@@ -54,6 +85,7 @@ export interface Authorization {
 
 /**
  * A request, one of three kinds, every installation of the project in one request, ascending by root, each once:
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * - generate: every installation's compile input (its canonical text; packages/schema's CompileInput, carrying the
  *   imported installations' interface record verbatim, each in `interfaces`). Generated names are content-addressed, so it
  *   reads no history and its Turbo key holds no migration. Answered by `generated`.
@@ -71,14 +103,98 @@ export type Request =
 				readonly input: string
 				readonly history: HistoryText
 				readonly folder: string
+=======
+ * - generate: every installation (Installed): its compile input (its canonical text; packages/schema's CompileInput,
+ *   carrying the imported installations' interface record verbatim, each in `interfaces`), its history, whose committed
+ *   snapshot holds the codebook every generated codec prints, the project's installer and its plan-advice switch. Answered by
+ *   `generated`.
+ * - migrateNew: each installation and the folder its draft is written as, `<n>_<name>` (n one more than the highest
+ *   committed ordinal, 1 on a fresh history), with the authorization. Answered by `migrations`.
+ * - plan: each installation, with the authorization: whether applying the drafts keeps every object a running binding
+ *   still uses. Answered by `plans`.
+ * - cross: one installed installation (its root, its committed snapshot's canonical text) with the v1 source it carries
+ *   (CrossSource). Answered by `migrations`, one folder, which the command line writes as `<n>_crossing`.
+ * Any kind may instead be answered `refused`, `unreadable` or `ice`.
+ */
+export type Request =
+	| { readonly kind: "generate"; readonly installations: NonEmpty<Installed> }
+	| {
+			readonly kind: "migrateNew"
+			readonly installations: NonEmpty<{
+				readonly installed: Installed
+				readonly folder: string
+				readonly retirePredecessor: RetireDeclaration
+				readonly steps: ReadonlyArray<DataStep>
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			}>
 			readonly authorization: Authorization
 	  }
 	| {
 			readonly kind: "plan"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			readonly installations: NonEmpty<{ readonly input: string; readonly history: HistoryText }>
 			readonly authorization: Authorization
 	  }
+=======
+			readonly installations: NonEmpty<{
+				readonly installed: Installed
+				readonly retirePredecessor: RetireDeclaration
+			}>
+			readonly authorization: Authorization
+	  }
+	| {
+			readonly kind: "cross"
+			readonly root: string
+			readonly snapshot: string
+			readonly source: CrossSource
+	  }
+
+/**
+ * A data step of a `migrateNew` installation (its `steps`, in the author's order): a call of the write program named
+ * `program` as the principal `principal`, under its claims' canonical JSON (`claims`, as the role's writer prints
+ * them), on `args`, each parameter in its type's text input form, in the program's parameter order (the call's encoder
+ * answers them: a string as itself, bytes as `\x` and their hex). The engine prints it as one call in the folder's
+ * transaction; it refuses a program the principal does not call (GZ1019), arguments not the program's in number
+ * (GZ1020) and a step whose every argument is an empty array (GZ1021).
+ */
+export interface DataStep {
+	readonly program: string
+	readonly principal: string
+	readonly claims: string
+	readonly args: ReadonlyArray<string>
+}
+
+/**
+ * An installation's declared retirement of its committed generation (`retirePredecessor`, stated on every `migrateNew` and
+ * `plan` installation, never on `generate`): none, or the committed generation it retires by ordinal, which an advance
+ * whose write functions cannot serve beside the committed ones needs (the folder snapshot's window is then alone, why
+ * `breaking`, retiring that generation).
+ */
+export type RetireDeclaration =
+	| { readonly kind: "none" }
+	| { readonly kind: "predecessor"; readonly ordinal: number }
+
+/**
+ * The project's plan-advice switch (its configuration's `planAdvice`, stated, never defaulted): whether the server's
+ * pg_plan_advice holds every generated statement's plan (`on`), or not (`off`).
+ */
+export type PlanAdvice = "off" | "on"
+
+/** One installation as every request carries it: its compile input's text, its history, the installer and the plan-advice switch. */
+export interface Installed {
+	readonly input: string
+	readonly history: HistoryText
+	readonly planAdvice: PlanAdvice
+	readonly installer: Installer
+}
+
+/**
+ * Who installs the project's databases (its configuration's `installer`, stated, never defaulted): a bootstrap
+ * superuser, as on a local or self-hosted PostgreSQL 19, or a managed service's administrator, which cannot revoke
+ * large-object writes from PUBLIC (PostgreSQL 19 accepts the REVOKE and changes nothing).
+ */
+export type Installer = "bootstrapSuperuser" | "managedAdministrator"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** A schema module's generated pair, one member so half a pair cannot be answered: `<m>.g.js` and `<m>.g.d.ts`. */
 export interface ModuleOutput {
@@ -104,6 +220,19 @@ export interface Admin {
 	readonly text: string
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/**
+ * An installation's publications, the file `publications/<root>.json`: each publication it serves with its relation and
+ * the digest of its definition (Check.Installation publicationDefinition, the one GZ1110 compares), which an importing
+ * installation pins. Answered only for an installation that publishes.
+ */
+export interface Publications {
+	readonly root: string
+	readonly text: string
+}
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 /** One report of an installation (plans, locks, indexes, policy review), the file `reports/<root>/<name>`. */
 export interface Report {
 	readonly root: string
@@ -121,6 +250,10 @@ export type At =
 	| { readonly kind: "node"; readonly root: string; readonly node: number }
 	| { readonly kind: "snapshot"; readonly root: string; readonly path: string }
 	| { readonly kind: "authorization"; readonly path: string }
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	| { readonly kind: "source"; readonly path: string }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** One of the author's mistakes: its code (`GZ` and four digits, never GZ0001 or GZ0002, which are unreadable's), where it is, and its message. */
 export interface EngineRefusal {
@@ -131,8 +264,13 @@ export interface EngineRefusal {
 
 /**
  * An installation's interface record after a folder: the `grizzle.interface` record (the canonical value of
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * `migrations/<root>/interface.json`, packages/schema's codec), or none when it exports nothing (no file; a committed
  * one is deleted). The engine is its one author: the command line writes it, never computes it.
+=======
+ * `migrations/<root>/<folder>/interface.json`, packages/schema's codec), or none when it exports nothing.
+ * The engine is its one author: the command line writes it, never computes it.
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  */
 export type Published =
 	| { readonly kind: "exports"; readonly record: string }
@@ -141,7 +279,11 @@ export type Published =
 /**
  * One installation's draft: unchanged, or a new folder: its files (each one path segment, written as
  * `migrations/<root>/<folder>/<path>`, ascending by path, each once), the snapshot after it (written as
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * `migrations/<root>/snapshot.json`) and its interface record. On the wire the snapshot and the record are JSON objects
+=======
+ * `migrations/<root>/<folder>/snapshot.json`) and its interface record. On the wire the snapshot and the record are JSON objects
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  * embedded in the answer; the reader gives each as its canonical text. An existing folder is never rewritten.
  */
 export type Change =
@@ -161,7 +303,11 @@ export type Verdict =
 /**
  * An answer:
  * - generated: every output of a generate run, each list ascending and each member once (modules by module, documents
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  *   by kind, root and name, admin by root, reports by root and name); every path is built from a root the request
+=======
+ *   by kind, root and name, admin and publications by root, reports by root and name); every path is built from a root the request
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  *   holds, so two installations cannot answer one file;
  * - migrations, plans: one member per installation of the request, in its order;
  * - refused: the author's mistakes; nothing is written;
@@ -175,6 +321,10 @@ export type Answer =
 			readonly modules: ReadonlyArray<ModuleOutput>
 			readonly documents: ReadonlyArray<Document>
 			readonly admin: ReadonlyArray<Admin>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+			readonly publications: ReadonlyArray<Publications>
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			readonly reports: ReadonlyArray<Report>
 	  }
 	| {
@@ -437,8 +587,23 @@ const readAt = (v: unknown): Read<At> => {
 				? read({ kind: "authorization", path })
 				: malformed("an authorization at's path is no string")
 		}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		default:
 			return malformed("a refusal's at is no node, snapshot or authorization")
+=======
+		case "source": {
+			const r = exactly(v, ["kind", "path"], "a source at")
+			if (r.kind === "malformed") {
+				return r
+			}
+			const { path } = r.value
+			return typeof path === "string"
+				? read({ kind: "source", path })
+				: malformed("a source at's path is no string")
+		}
+		default:
+			return malformed("a refusal's at is no node, snapshot, authorization or source")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	}
 }
 
@@ -457,6 +622,7 @@ const readRefusal = (v: unknown): Read<EngineRefusal> => {
 		: malformed("a refusal's members are malformed")
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const readAdmin = (v: unknown): Read<Admin> => {
 	const r = exactly(v, ["root", "text"], "an admin module")
 	if (r.kind === "malformed") {
@@ -467,6 +633,21 @@ const readAdmin = (v: unknown): Read<Admin> => {
 		? read({ root, text })
 		: malformed("an admin module's members are no strings")
 }
+=======
+/** An installation's one file of the answer, by its root: its admin module, or its publications. */
+const readRootFile =
+	(what: string) =>
+	(v: unknown): Read<{ readonly root: string; readonly text: string }> => {
+		const r = exactly(v, ["root", "text"], what)
+		if (r.kind === "malformed") {
+			return r
+		}
+		const { root, text } = r.value
+		return isSegment(root) && typeof text === "string"
+			? read({ root, text })
+			: malformed(`${what}'s members are no strings`)
+	}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 const readReport = (v: unknown): Read<Report> => {
 	const r = exactly(v, ["name", "root", "text"], "a report")
@@ -480,7 +661,15 @@ const readReport = (v: unknown): Read<Report> => {
 }
 
 const readGenerated = (v: JsonRecord): Read<Answer> => {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const r = exactly(v, ["admin", "documents", "kind", "modules", "reports"], "generated")
+=======
+	const r = exactly(
+		v,
+		["admin", "documents", "kind", "modules", "publications", "reports"],
+		"generated"
+	)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	if (r.kind === "malformed") {
 		return r
 	}
@@ -496,10 +685,26 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 	if (documents.kind === "malformed") {
 		return documents
 	}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const admin = readSeq(r.value["admin"], "admin", readAdmin, (a) => [a.root])
 	if (admin.kind === "malformed") {
 		return admin
 	}
+=======
+	const admin = readSeq(r.value["admin"], "admin", readRootFile("an admin module"), (a) => [a.root])
+	if (admin.kind === "malformed") {
+		return admin
+	}
+	const publications = readSeq(
+		r.value["publications"],
+		"publications",
+		readRootFile("an installation's publications"),
+		(p) => [p.root]
+	)
+	if (publications.kind === "malformed") {
+		return publications
+	}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	const reports = readSeq(r.value["reports"], "reports", readReport, (p) => [p.root, p.name])
 	if (reports.kind === "malformed") {
 		return reports
@@ -509,6 +714,10 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 		modules: modules.value,
 		documents: documents.value,
 		admin: admin.value,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+		publications: publications.value,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		reports: reports.value
 	})
 }
@@ -738,8 +947,30 @@ export const readAnswer = (line: string): Read<Answer> => {
 	}
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const historyText = (h: HistoryText): string =>
 	h.kind === "fresh" ? `{"kind":"fresh"}` : `{"kind":"installed","snapshot":${h.snapshot}}`
+=======
+const installedMembers = (i: Installed): string =>
+	`"history":${historyText(i.history)},"input":${i.input},"installer":${jsonString(i.installer)},"planAdvice":${jsonString(i.planAdvice)}`
+
+const retireText = (r: RetireDeclaration): string =>
+	r.kind === "none" ? `{"kind":"none"}` : `{"kind":"predecessor","ordinal":${String(r.ordinal)}}`
+
+const stepText = (s: DataStep): string =>
+	`{"args":[${s.args.map(jsonString).join(",")}],"claims":${jsonString(s.claims)},"principal":${jsonString(s.principal)},"program":${jsonString(s.program)}}`
+
+const historyText = (h: HistoryText): string => {
+	switch (h.kind) {
+		case "fresh":
+			return `{"kind":"fresh"}`
+		case "installed":
+			return `{"kind":"installed","snapshot":${h.snapshot}}`
+		case "following":
+			return `{"kind":"following","previous":${h.previous},"snapshot":${h.snapshot}}`
+	}
+}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** An authorization entry's canonical text, as the request's sets hold it. */
 export const dropText = (name: string): string => jsonString(name)
@@ -763,19 +994,195 @@ export const requestLine = (request: Request): string => {
 	const body = ((): string => {
 		switch (request.kind) {
 			case "generate":
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				return `{"inputs":[${request.inputs.join(",")}],"kind":"generate"}`
+=======
+				return `{"installations":[${request.installations.map((i) => `{${installedMembers(i)}}`).join(",")}],"kind":"generate"}`
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			case "migrateNew":
 				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
 					.map(
 						(i) =>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 							`{"folder":${jsonString(i.folder)},"history":${historyText(i.history)},"input":${i.input}}`
+=======
+							`{"folder":${jsonString(i.folder)},${installedMembers(i.installed)},"retirePredecessor":${retireText(i.retirePredecessor)},"steps":[${i.steps.map(stepText).join(",")}]}`
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					)
 					.join(",")}],"kind":"migrateNew"}`
 			case "plan":
 				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					.map((i) => `{"history":${historyText(i.history)},"input":${i.input}}`)
 					.join(",")}],"kind":"plan"}`
+=======
+					.map(
+						(i) =>
+							`{${installedMembers(i.installed)},"retirePredecessor":${retireText(i.retirePredecessor)}}`
+					)
+					.join(",")}],"kind":"plan"}`
+			case "cross":
+				return `{"kind":"cross","root":${jsonString(request.root)},"snapshot":${request.snapshot},"source":${crossSourceText(request.source)}}`
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		}
 	})()
 	return `{"format":"grizzle.engine.request","request":${body},"version":${protocolVersion}}`
 }
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+
+/**
+ * How a v1 column is stored, as the database's catalogue holds it: a base type (pg_type.typname), or a domain (its
+ * schema and name) over a base type (the typname its chain of domains ends at).
+ */
+export type V1Stored =
+	| { readonly kind: "base"; readonly base: string }
+	| {
+			readonly kind: "domain"
+			readonly schema: string
+			readonly name: string
+			readonly base: string
+	  }
+
+/** A v1 relation: where it stands and its name (the v1 snapshot's), its table and its columns in the catalogue's order. */
+export interface V1Relation {
+	readonly relation: string
+	readonly schema: string
+	readonly table: string
+	readonly columns: ReadonlyArray<{ readonly column: string; readonly stored: V1Stored }>
+}
+
+/** A v1 enumeration's roster: each code's handle, by code, live or retired. */
+export interface V1Roster {
+	readonly name: string
+	readonly slots: ReadonlyArray<{ readonly kind: "live" | "retired"; readonly handle: string }>
+}
+
+/** What the v1 snapshot states that a crossing reads: its format, layers, relations' tables and rosters. */
+export interface V1Snapshot {
+	readonly format: string
+	/** Schema to layer name, in declaration order, including layers without stored relations. */
+	readonly layers: ReadonlyMap<string, string>
+	/** Each relation's schema, table and name. */
+	readonly tables: ReadonlyArray<{
+		readonly schema: string
+		readonly table: string
+		readonly relation: string
+	}>
+	readonly rosters: ReadonlyArray<V1Roster>
+}
+
+/** Read the declared v1 fields in their recorded order. Its file need not use the Next wire format. */
+export const readV1Snapshot = (text: string): Read<V1Snapshot> => {
+	const parsed = readJson(text)
+	if (parsed.tag === "Refused") {
+		return malformed("no v1 snapshot: not JSON")
+	}
+	const value = parsed.value
+	if (!isObject(value)) {
+		return malformed("no v1 snapshot: not an object")
+	}
+	const format = value.members.get("format")
+	const levels = value.members.get("levels")
+	const derived = value.members.get("derived")
+	const rosters = value.members.get("rosters")
+	if (
+		typeof format !== "string" ||
+		levels === undefined ||
+		!isArray(levels) ||
+		derived === undefined ||
+		!isObject(derived) ||
+		rosters === undefined ||
+		!isObject(rosters)
+	) {
+		return malformed("no v1 snapshot: it states no format, levels (an array), derived and rosters")
+	}
+	const layers = new Map<string, string>()
+	const names = new Set<string>()
+	for (const level of levels.items) {
+		if (!isObject(level)) {
+			return malformed("a v1 level is no object")
+		}
+		const name = level.members.get("name")
+		const schema = level.members.get("schema")
+		if (typeof name !== "string" || typeof schema !== "string") {
+			return malformed("a v1 level states no name and schema")
+		}
+		if (layers.has(schema)) {
+			return malformed(`the v1 snapshot repeats schema ${jsonString(schema)}`)
+		}
+		if (names.has(name)) {
+			return malformed(`the v1 snapshot repeats layer ${jsonString(name)}`)
+		}
+		layers.set(schema, name)
+		names.add(name)
+	}
+	const byTable = derived.members.get("tables")
+	if (byTable === undefined || !isObject(byTable)) {
+		return malformed("the v1 snapshot states no derived.tables")
+	}
+	const tables: Array<{ schema: string; table: string; relation: string }> = []
+	for (const [schema, ts] of byTable.members) {
+		if (!isObject(ts)) {
+			return malformed(`derived.tables.${schema} is no object`)
+		}
+		for (const [table, t] of ts.members) {
+			const relation = isObject(t) ? t.members.get("relation") : undefined
+			if (typeof relation !== "string") {
+				return malformed(`derived.tables.${schema}.${table} states no relation`)
+			}
+			tables.push({ schema, table, relation })
+		}
+	}
+	const rostersRead: Array<V1Roster> = []
+	for (const [name, slots] of rosters.members) {
+		if (!isArray(slots)) {
+			return malformed(`the roster ${name} is no array`)
+		}
+		const entries: Array<{ kind: "live" | "retired"; handle: string }> = []
+		for (const slot of slots.items) {
+			if (!isObject(slot)) {
+				return malformed(`the roster ${name} holds a slot of no handle and kind`)
+			}
+			const handle = slot.members.get("handle")
+			const kind = slot.members.get("kind")
+			if (typeof handle !== "string" || (kind !== "live" && kind !== "retired")) {
+				return malformed(`the roster ${name} holds a slot of no handle and kind`)
+			}
+			entries.push({ kind, handle })
+		}
+		rostersRead.push({ name, slots: entries })
+	}
+	return read({ format, layers, tables, rosters: rostersRead })
+}
+
+/**
+ * A crossing's v1 source (compiler/ddl Migrate.Crossing): the v1 snapshot's format (which declared source it is), its
+ * relations with the catalogue's columns, its rosters, and the author's renames of v1 layers to Next ones.
+ */
+export interface CrossSource extends Pick<V1Snapshot, "format" | "layers" | "rosters"> {
+	/** Each Next login and the v1 login it replaces, by role name: the crossing proves the v1 login can no longer reach the moved data. */
+	readonly logins: ReadonlyArray<{ readonly from: string; readonly to: string }>
+	readonly relations: ReadonlyArray<V1Relation>
+	readonly renames: ReadonlyArray<{ readonly from: string; readonly to: string }>
+}
+
+const storedText = (s: V1Stored): string =>
+	s.kind === "base"
+		? `{"base":${jsonString(s.base)},"kind":"base"}`
+		: `{"base":${jsonString(s.base)},"kind":"domain","name":${jsonString(s.name)},"schema":${jsonString(s.schema)}}`
+
+/** A crossing source's canonical text. */
+export const crossSourceText = (s: CrossSource): string =>
+	`{"format":${jsonString(s.format)},"layers":[${[...s.layers].map(([schema, name]) => `{"name":${jsonString(name)},"schema":${jsonString(schema)}}`).join(",")}],"logins":[${s.logins.map(renameText).join(",")}],"relations":[${s.relations
+		.map(
+			(r) =>
+				`{"columns":[${r.columns.map((c) => `{"column":${jsonString(c.column)},"stored":${storedText(c.stored)}}`).join(",")}],"relation":${jsonString(r.relation)},"schema":${jsonString(r.schema)},"table":${jsonString(r.table)}}`
+		)
+		.join(",")}],"renames":[${s.renames.map(renameText).join(",")}],"rosters":[${s.rosters
+		.map(
+			(r) =>
+				`{"name":${jsonString(r.name)},"slots":[${r.slots.map((x) => `{"handle":${jsonString(x.handle)},"kind":${jsonString(x.kind)}}`).join(",")}]}`
+		)
+		.join(",")}]}`
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

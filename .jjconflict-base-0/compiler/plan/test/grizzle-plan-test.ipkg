@@ -1,9 +1,18 @@
 package grizzle-plan-test
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 -- The optimizer's rule checks: `idris2 --build grizzle-plan-test.ipkg && build/exec/grizzle-plan-test`.
 depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-plan
+=======
+-- The optimizer's rule checks and the catalogue planner over real QTI programs (CatalogueTest): `idris2 --build grizzle-plan-test.ipkg && build/exec/grizzle-plan-test`.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-plan, grizzle-ddl
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 opts = "--total"
 sourcedir = "src"
 main = OptTest
 executable = grizzle-plan-test
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 modules = BagTheory, ForgeControl, OptTest
+=======
+modules = BagTheory, CatalogueTest, DerivedReadControl, ForgeControl, OptTest, RegionControl, SeekControl, SortControl, SublinkControl
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

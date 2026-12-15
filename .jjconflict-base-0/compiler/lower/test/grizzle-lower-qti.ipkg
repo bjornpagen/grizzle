@@ -1,0 +1,12 @@
+package grizzle-lower-qti
+
+-- Lane N-EMIT: real QTI programs through the whole lowering (Check.Schema, Check.Program, Check.Access,
+-- Logical.Build, Lower.Program, Emit.Js and Emit.Dts, Ddl.Objects), each carved from QTI's own description by
+-- carve.ts (fixtures/), its generated module and DDL held as goldens under golden/. Run from compiler/lower/test;
+-- `… write` rewrites the goldens.
+depends = grizzle-core, grizzle-ir, grizzle-analysis, grizzle-plan, grizzle-ddl, grizzle-lower
+opts = "--total"
+sourcedir = "src"
+main = QtiLower
+executable = grizzle-lower-qti
+modules = QtiLower

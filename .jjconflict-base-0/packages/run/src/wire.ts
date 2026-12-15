@@ -7,7 +7,15 @@
  * format (docs, COPY, "Binary Format"). A reader throws WireUnreadable only on text the server cannot have sent for the
  * type, which the runtime reports as a defect.
  */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { Array as Arr, Data, Number as Num, Option, String as Str } from "effect"
+=======
+import { Decimal } from "@bjornpagen/grizzle-text/decimal"
+import { Sha256 } from "@bjornpagen/grizzle-text/digest"
+import { regex } from "arkregex"
+import { Array as Arr, Data, Number as Num, Option, String as Str } from "effect"
+import * as calendar from "#run/calendar.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** Bytes a reader cannot have been sent for its type: a defect of the generated module or of the server. */
 export class WireUnreadable extends Data.TaggedError("WireUnreadable")<{
@@ -74,6 +82,18 @@ export const int4 = (cell: string): number => Number(integerText(cell, "int4"))
 /** An `int8`, exact. */
 export const int8 = (cell: string): bigint => BigInt(integerText(cell, "int8"))
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/** A natural: an `int8` of the column's CHECK, at least 0 (a negative cell is unreadable). */
+export const natural = (cell: string): bigint => {
+	const value = int8(cell)
+	if (value < 0n) {
+		throw unreadable(`a natural is at least 0, not ${cell}`)
+	}
+	return value
+}
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 /** An integral `numeric` (scale 0), exact at any size. */
 export const numericIntegral = (cell: string): bigint => BigInt(integerText(cell, "numeric"))
 
@@ -110,6 +130,7 @@ export const bytea = (cell: string): Uint8Array => {
 }
 
 /** A SHA-256 digest's `bytea` text: exactly 32 bytes. */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 export const sha256 = (cell: string): Uint8Array => {
 	const bytes = bytea(cell)
 	if (bytes.length !== 32) {
@@ -178,6 +199,36 @@ export const timestamp = (cell: string): bigint => {
 	}
 	return (days * 86_400n + seconds) * 1_000_000n + BigInt(fraction)
 }
+=======
+export const sha256 = (cell: string): Sha256 => {
+	const read = Sha256.fromBytes(bytea(cell))
+	if (read.tag === "Refused") {
+		throw unreadable("a SHA-256 digest is 32 bytes")
+	}
+	return read.value
+}
+
+/** A `numeric` as numeric_out prints it: a finite Decimal at its display scale. */
+export const numeric = (cell: string): Decimal => {
+	const read = Decimal.fromText(cell)
+	if (read.tag === "Refused") {
+		throw unreadable(`numeric is no finite decimal (${read.fault}): ${cell}`)
+	}
+	return read.value
+}
+
+/** A finite PostgreSQL date, in days since 1970-01-01. */
+export const date = (cell: string): number =>
+	Option.getOrThrowWith(calendar.dateFromText(cell), () => unreadable(`not an ISO date: ${cell}`))
+
+/** A timestamptz result includes +00 under the login's UTC setting. Cursor text omits it. */
+const utcSuffix = regex("([0-9])\\+00( BC)?$")
+
+export const timestamp = (cell: string): bigint =>
+	Option.getOrThrowWith(calendar.timestampFromText(Str.replace(utcSuffix, "$1$2")(cell)), () =>
+		unreadable(`not a UTC timestamp: ${cell}`)
+	)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /**
  * The items of a composite's or an array's text form between `open` and `close`, split at its outermost commas, each
@@ -273,6 +324,34 @@ export const writeDate = (days: number): Uint8Array =>
 /** A `float8`'s binary form. */
 export const writeFloat8 = (value: number): Uint8Array => fixed(8, (v) => v.setFloat64(0, value))
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/**
+ * A one-dimensional array's binary form (`array_send`): its dimension count (0 for the empty array, else 1), its flags
+ * (0: no element is NULL), its element type's OID, then for one dimension its length and lower bound 1 and each element
+ * as its length and its binary form. No element is NULL, so none is written as one.
+ */
+export const writeArray = (elements: ReadonlyArray<Uint8Array>, elementOid: number): Uint8Array => {
+	const header = elements.length === 0 ? 12 : 20
+	const out = new Uint8Array(Arr.reduce(elements, header, (n, e) => n + 4 + e.byteLength))
+	const v = new DataView(out.buffer)
+	v.setInt32(0, elements.length === 0 ? 0 : 1)
+	v.setInt32(4, 0)
+	v.setUint32(8, elementOid)
+	if (elements.length > 0) {
+		v.setInt32(12, elements.length)
+		v.setInt32(16, 1)
+	}
+	let at = header
+	for (const e of elements) {
+		v.setInt32(at, e.byteLength)
+		out.set(e, at + 4)
+		at += 4 + e.byteLength
+	}
+	return out
+}
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 /** A `text`'s binary form: its UTF-8 bytes. */
 export const writeText = (value: string): Uint8Array => utf8Out.encode(value)
 
@@ -392,6 +471,7 @@ export const copyTuple = (fields: ReadonlyArray<Uint8Array>): Uint8Array => {
 	}
 	return out
 }
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 
 /** A whole PGCOPY stream of rows: the header, one tuple per row, the trailer. */
 export const copyStream = <Row>(
@@ -403,3 +483,5 @@ export const copyStream = <Row>(
 		Iterator.from(rows).map((row) => copyTuple(fields(row))),
 		[copyTrailer]
 	)
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

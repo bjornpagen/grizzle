@@ -26,7 +26,13 @@ mkdir -p "$scratch"
 controls=(engine-absent engine-main-broken test-import-missing library-import-missing test-fails test-package-deleted
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	merge-unordered output-column-erased utf8-surrogate utf8-overlong utf8-beyond-max)
+=======
+	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest degrees-collapsed work-inverted utf8-surrogate utf8-overlong utf8-beyond-max
+	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned group-keys-ignored union-side-unplanned lateral-row-unread clusters-past-need
+	cross-bounds-fence fence-ungrounded-built)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -143,6 +149,82 @@ mutate_mixed-delta-dropped() {
 		'(map (withOld (changedOf b.positions)) a.terms'
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+# Refuse a let read inside an existence test: innerAtoms reads a test's let atom no longer as its fence (InnerLet), so a
+# test whose inner side is itself a tested query over stated rows (plan-test's self-joined-test.desc, QTI's filterFacet
+# matchAll) is refused ExistenceOverOtherTerm, as before the nested and fenced existence tests.
+mutate_nested-let-test-refused() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" '/^innerAtoms (AtomsSnoc rest (AtomLet h ix)) =$/,+1d' 'innerAtoms (AtomsSnoc _ _) = Left (FormNotPlanned ExistenceOverOtherTerm)'
+	! grep -qF 'innerAtoms (AtomsSnoc rest (AtomLet h ix))' "$1/compiler/plan/src/Grizzle/Plan/Rel.idr"
+}
+
+# Refuse a bare chain of existence tests: planShape reads `B ▷ T` with no reader over it as a dependent join again, so an
+# aggregation over an antijoin chain (plan-test's nested-antijoin-grouped.desc, qti-pie's pullRefusedCounts) is refused
+# DependentJoinPlanned.
+mutate_bare-chain-refused() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" '/^planShape inp base facts vs want q@(DJoin DAnti _ _ AntiOut _) = planChain/d' 'planShape inp base facts vs want q@(DJoin DSemi _ _ SemiOut _) = planChain'
+	! grep -qF 'planShape inp base facts vs want q@(DJoin DAnti' "$1/compiler/plan/src/Grizzle/Plan/Rel.idr"
+}
+
+# Reach every outer row from any join: paramsReachable admits a composite PostgreSQL reads unparameterized, so
+# pullRefusedCounts (nested-antijoin-grouped.desc) goes bushy, PullTest inside a composite whose (store, source) seek
+# PostgreSQL never parameterizes (it walks PullTest whole under every PullDone row).
+mutate_composite-params-reached() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Node.idr" 's/^paramsReachable rg s p =$/paramsReachable rg s p = True\nparamsReachableUnused : JoinRegion {r} ip fv n -> (s : RelSet n) -> (p : RelSet n) -> Bool\nparamsReachableUnused rg s p =/' 'paramsReachable rg s p = True'
+}
+
+# Walk the first unreached atom whatever the inclusions say: wholeReads names the larger side of an inclusion over the
+# smaller's key as the walk, so pullRefusedCounts (nested-antijoin-grouped.desc, its scan PullDone) is refused
+# UndeclaredScan for Pull, walked over every pull not yet done.
+mutate_walk-not-smallest() {
+	edit "$1/compiler/analysis/src/Grizzle/Analysis/Index.idr" 's/^    walked un@(first :: _) = case filter/    walked un@(first :: _) = Found first\n    walkedUnused : List (AtomAt {r} q at) -> Lookup (AtomAt {r} q at)\n    walkedUnused [] = Missing\n    walkedUnused un@(first :: _) = case filter/' 'walked un@(first :: _) = Found first'
+}
+
+# Fence an existence test's whole inner side as before: buildFence never takes the tested form, so a region past
+# joinProblemCap materializes each test's side, whose relations are keyed by the outer row and so have no access inside
+# it (NoAccessInsideFence): qti-pie's currentRefusedCounts and currentPassCounts (plan-test's current-counts.desc) fail
+# as an internal error.
+mutate_tested-fence-materialized() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^        Found (j, outer, p) => TestedForm j outer p$/        Found (j, outer, p) => probed [b]/' 'Found (j, outer, p) => probed [b]'
+}
+
+# Fence past the need: clusters merges along every edge whatever the width, so a region the tested sides alone bring
+# within joinProblemCap also fences its walk's join (PullTest ⋈ Ran in qti-pie's currentPassCounts and
+# currentRefusedCounts, plan-test's current-counts.desc) as a CTE of its own, one more pass over every row.
+mutate_clusters-past-need() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^    narrow touch cs = if length cs <= cap then cs else mergeTouching cap touch cs$/    narrow touch cs = mergeTouching cap touch cs/' 'narrow touch cs = mergeTouching cap touch cs'
+}
+
+# A crossing bounds a fence: a cross edge (Plan.Rel's crossing of components no predicate connects) applies something,
+# so it counts as a boundary edge, and an antijoin's whole inner side in a wide region of two components is materialized,
+# its seeks by the outer side dropped (qti-pie's bnd2, plan-search-test's crossed components, GZ0920). The
+# compile-fail test crossBounds elaborates once a cross edge has an Applies.
+mutate_cross-bounds-fence() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^  AppliesLateral : Applies (LateralEdge j l rg)$/  AppliesLateral : Applies (LateralEdge j l rg)\n  AppliesCross : Applies (CrossEdge l rg)/;s/^appliesOf (CrossEdge _ _) = Missing$/appliesOf (CrossEdge _ _) = Found AppliesCross/' 'appliesOf (CrossEdge _ _) = Found AppliesCross'
+}
+
+# Build an ungrounded fence: buildFence lays a fence some relation of which its own accesses do not reach, so its
+# region has no plan and DPhyp's frontier is empty (an internal error) where FenceUngrounded refuses it as a form not
+# planned yet (plan-search-test's ungrounded fence).
+mutate_fence-ungrounded-built() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^                IsTrue fits => case members (without (allRels k) (reached rels)) of$/                IsTrue fits => case the (List (Fin k)) [] of/' 'IsTrue fits => case the (List (Fin k)) [] of'
+}
+
+# Collapse every size the work is counted in back to one N (Plan.Node.monomialOf): two fan-outs become one size, so the
+# work orders plans it cannot (a course's classes against a standing's learners), and nested-query's gradeEnrollments
+# and semijoin's filterIdentifiers leave their keyed plans for hash-joined walks.
+mutate_degrees-collapsed() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Node.idr" 's/(if b.tables.num == 0 then \[\] else \[own\])/(if b.tables.num == 0 then [] else [ScanDegree 0 0 0 0])/' 'else [ScanDegree 0 0 0 0])'
+}
+
+# Prune by more work, not less: costDominates keeps the plan that visits more rows, so reject-probe-early probes PullDone
+# after the fan-out again, once a test, not once a pull.
+mutate_work-inverted() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^         SizeBelow => True$/         SizeBelow => False/; s/^         SizeAbove => False$/         SizeAbove => True/' '         SizeAbove => True'
+}
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered
 # orders unread (Plan.Node's methodViable, which both the enumeration and validatePlan read).
 mutate_merge-unordered() {
@@ -171,6 +253,54 @@ mutate_utf8-beyond-max() {
 	edit "$1/compiler/core/src/Grizzle/Base/Bytes.idr" 's/else if b0 < 0xF5 then case rest of/else if b0 < 0xF8 then case rest of/' 'b0 < 0xF8 then case rest of'
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+# A test over a derived relation of values (den's PausedKind over KindUses) reads its literal rows inside the test:
+# Plan.Rel's inner sides refuse a one-row list of values (ExistenceOverOtherTerm). Its observer: plan-test's
+# derived-write contract (claimTasks, claimRoots).
+mutate_values-inner-refused() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^innerAtoms (AtomsSnoc rest (AtomValues h rows)) =$/innerAtoms (AtomsSnoc rest (AtomValues h rows@(_ :: _ :: _))) =/' 'rows@(_ :: _ :: _)'
+}
+
+# A test whose inner atoms meet by no predicate (a one-row values list detached into literals between them) gets no
+# cross edge inside its EXISTS: no plan joins its inner side (the planner failed a read). Its observers: plan-test's
+# derived-write (freeRoots) and den-standing (SweepsDueScan) contracts.
+mutate_inner-cross-dropped() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/inner = innerCrosses found in Right/inner = the (List (Edge {r} (length ds))) [] in Right/' 'inner = the (List'
+}
+
+# A test reading no row of its binding over several relations (den's PausedRoot by its root parameter) is never planned
+# as a statement of its own: planRel's closedSides finds no closed side, and the test is refused ExistenceOverOtherTerm.
+# Its observer: plan-test's derived-write contract (claimLit, claimByRoot).
+mutate_closed-side-unplanned() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^  closedSide (FacetUnion _ _ _ _) = False$/  closedSide _ = False\n  closedSide (FacetUnion _ _ _ _) = False/' '  closedSide _ = False'
+}
+
+# A closed union (a bound query's or a derived relation's rules, by the reader's parameters alone: QTI's putAdvanced
+# tests, here heldRoots' Held and Spoken) is never a statement of its own: ownStatement takes no union, its test reaches
+# innerSide's FacetUnion, and the read is refused ExistenceOverOtherTerm.
+# Its observer: plan-test's derived-write contract (heldRoots), lower-qti's derived-write golden.
+mutate_union-side-unplanned() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^  ownStatement (FacetUnion _ _ _ _) = True$/  ownStatement (FacetUnion _ _ _ _) = False/' '  ownStatement (FacetUnion _ _ _ _) = False'
+}
+
+# A test over an aggregating derived relation reading only its group keys (den's SweepsSpent by root and task) is read
+# through its aggregate, never its rules' bodies (Check.Program's groupKeyed never taken): its closed side is a let of
+# the group, no match region, and the test is refused ExistenceBeyondOneRegion.
+# Its observer: plan-test's derived-write contract (spendNone), lower-qti's derived-write golden.
+mutate_group-keys-ignored() {
+	edit "$1/compiler/ir/src/Grizzle/Check/Program.idr" 's/^        (True, Found (hk, keyArms)) =>/        (False, Found (hk, keyArms)) =>/' '(False, Found (hk, keyArms))'
+}
+
+# A lateral statement fence's correlation row read as nothing: rowRead answers no column of its row 0, so the
+# correlated set reads no column of the row it runs under (a correlated shaped atom, Check.Program's stepChain). Its
+# observer: lower-qti's greatest-correlated case (advanced, greatest bound by its own Version atom), refused as an
+# internal error where it printed `JOIN LATERAL (... WHERE g_0.identifier = g_1.identifier ...)`.
+mutate_lateral-row-unread() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Project.idr" 's/^    col Z p = case indexList p cols of$/    col Z p = case the (Lookup (SqlExpr ar NotNull)) Missing of/' 'case the (Lookup (SqlExpr ar NotNull)) Missing of'
+}
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 # --- Running -------------------------------------------------------------------------------------------------------
 
 # observers <root>: each independent observer of the copy, one line `<name> green|red`, its output in <root>.observers

@@ -12,7 +12,20 @@ import { json } from "@bjornpagen/grizzle-run"
 import { readJson, writeJson, type Json } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { array, boolean, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+=======
+import {
+	array,
+	boolean,
+	constant,
+	element,
+	finite,
+	type Gen,
+	int,
+	weighted
+} from "@bjornpagen/testing/gen"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 
@@ -94,7 +107,11 @@ const read = (text: string) => {
 			count: k.int8(k.member(o, "count", []), ["count"]),
 			active: k.bool(k.member(o, "active", []), ["active"]),
 			at: k.timestamp(k.member(o, "at", []), ["at"]),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			blob: k.bytea(k.member(o, "blob", []), 100, ["blob"]),
+=======
+			blob: k.bytea(k.member(o, "blob", []), 100, "opaque", ["blob"]),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			scores: k.array(k.member(o, "scores", []), ["scores"], (e, kk) => kk.int4(e, ["scores"])),
 			plan: k.sum(k.member(o, "plan", []), ["plan"], {
 				paid: (p, kk): Plan => ({
@@ -161,3 +178,109 @@ export const anInputWrittenAsJsonReadsBackAsItselfAMemberOfTheWrongTypeIsRefused
 		kept: [],
 		kills: []
 	})
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+
+type ArmFeature =
+	| "a verified arm"
+	| "an unverified arm"
+	| "no arm"
+	| "a refused arm's bytes uncharged"
+
+type ArmCase =
+	| { readonly tag: "Verified"; readonly sub: string; readonly email: string }
+	| { readonly tag: "Unverified"; readonly sub: string }
+	| { readonly tag: "None" }
+
+const armGen: Gen<ArmCase> = (source) => {
+	const sub = source.draw(element(["u1", "user_2abc"] as const))
+	return source.draw(
+		element([
+			{
+				tag: "Verified",
+				sub,
+				email: source.draw(element(["a@b.c", "verified.person@example.org"] as const))
+			},
+			{ tag: "Unverified", sub },
+			{ tag: "None" }
+		] as const)
+	)
+}
+
+const armPayload = (a: ArmCase): Json =>
+	a.tag === "Verified"
+		? json.object([
+				["email", a.email],
+				["sub", a.sub]
+			])
+		: a.tag === "Unverified"
+			? json.object([["sub", a.sub]])
+			: json.object([["org", "o"]])
+
+/**
+ * Reads a claims sum, Verified first: a payload with both members is the Verified arm, one with `sub` alone the
+ * Unverified arm.
+ */
+const readArms = (payload: Json, maxBytes: number) =>
+	json.decode(maxBytes, (c) =>
+		c.record(payload, [], (o, k) =>
+			k.firstArm([
+				[
+					"Verified",
+					(kk) => ({
+						sub: kk.text(kk.member(o, "sub", []), 64, ["sub"]),
+						email: kk.text(kk.member(o, "email", []), 64, ["email"])
+					})
+				],
+				["Unverified", (kk) => ({ sub: kk.text(kk.member(o, "sub", []), 64, ["sub"]) })]
+			])
+		)
+	)
+
+/**
+ * A claims sum reads its first arm whose every member reads, tagged by the arm's name (a union over the arms), charges no
+ * refused arm's bytes, and refuses when no arm reads. The Verified arm reads `sub` before it is refused at
+ * `email`: under a budget of `sub`'s bytes alone the Unverified arm still reads, so the refused arm's bytes were not
+ * charged.
+ */
+export const aClaimsSumReadsItsFirstArmWhoseEveryMemberReads = property.exhaust(finite(armGen), {
+	box: "each arm (Verified with each of two emails, Unverified, none) over each of two subjects",
+	needs: {},
+	situations: [
+		"a verified arm",
+		"an unverified arm",
+		"no arm",
+		"a refused arm's bytes uncharged"
+	] satisfies ReadonlyArray<Reached<ArmFeature>>,
+	check: (_, c: Case<ArmFeature>) => (a) =>
+		Effect.sync(() => {
+			const decoded = readArms(armPayload(a), 10_000)
+			if (a.tag === "None") {
+				c.note("no arm")
+				assert.deepEqual(decoded, {
+					tag: "InputRefused",
+					fault: { path: [], fault: "the claims of one of its arms (Verified, Unverified)" }
+				})
+				return
+			}
+			if (a.tag === "Verified") {
+				c.note("a verified arm")
+				assert.deepEqual(decoded, {
+					tag: "Encoded",
+					value: { tag: "Verified", email: a.email, sub: a.sub }
+				})
+				return
+			}
+			c.note("an unverified arm")
+			assert.deepEqual(decoded, { tag: "Encoded", value: { tag: "Unverified", sub: a.sub } })
+			c.note("a refused arm's bytes uncharged")
+			assert.deepEqual(readArms(armPayload(a), new TextEncoder().encode(a.sub).length), {
+				tag: "Encoded",
+				value: { tag: "Unverified", sub: a.sub }
+			})
+		}),
+	oracle: { kind: "second-implementation", name: "each arm's members, written by hand per case" },
+	kept: [],
+	kills: []
+})
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

@@ -1,5 +1,6 @@
 /** What e2e.test.ts reads: the first end-to-end request (engine request version 1) the command line sends the engine. */
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { compileInputShape } from "@bjornpagen/grizzle-schema/shape"
@@ -41,3 +42,16 @@ export const committedRequestIsCurrent = Effect.gen(function* () {
 		"test/fixtures/e2e-v1/request.json is the writer's request"
 	)
 })
+=======
+import { assert } from "@bjornpagen/testing/assert"
+import { Effect } from "effect"
+import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
+import { e2eRequest } from "#test/support/written.ts"
+
+/** The committed request is the one the writer writes now (`pnpm gen:fixtures` writes it). */
+export const committedRequestIsCurrent = Effect.gen(function* () {
+	const written = yield* e2eRequest
+	const committed = yield* fileText(joinPath(repoRoot, written.path))
+	assert.equal(committed, written.text, `${written.path} is the writer's request`)
+}).pipe(Effect.orDie)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

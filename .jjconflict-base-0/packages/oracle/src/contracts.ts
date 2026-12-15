@@ -1,5 +1,6 @@
 import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import { choices } from "#oracle/choice.ts"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import {
 	canonical,
 	isArray,
@@ -9,6 +10,10 @@ import {
 	member,
 	parseJson
 } from "#oracle/json.ts"
+=======
+import { OracleError, RunBroken } from "#oracle/errors.ts"
+import { canonical, itemsOf, type Json, jsonObject, member, parseJson } from "#oracle/json.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import { type Hosted, httpFor } from "#oracle/serve.ts"
 import { type Answer, exchange, type Request } from "#oracle/workload/call.ts"
 import { draw } from "#oracle/workload/draw.ts"
@@ -146,6 +151,7 @@ const paramsOf = (members: ReadonlyArray<readonly [string, Json]>): Json =>
 		["_meta", jsonObject([["io.modelcontextprotocol/protocolVersion", mcpRevision]])]
 	])
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** The MCP probes of one catalogue (`<schema>/mcp/<login>.json`): lists, an unknown method, each tool called. */
 const mcpProbes = (catalogue: Json, claims: Json, seed: number): ReadonlyArray<Probe> => {
 	const login = Option.flatMap(member(catalogue, "login"), (l) =>
@@ -182,6 +188,76 @@ const mcpProbes = (catalogue: Json, claims: Json, seed: number): ReadonlyArray<P
 		mcpRequest(login.value, claims, "resources/list", { kind: "method" }, paramsOf([])),
 		mcpRequest(login.value, claims, "oracle/no-such-method", { kind: "method" }, paramsOf([])),
 		...tools
+=======
+/** A tool of a catalogue, as the oracle calls it: its name and its input schema. */
+interface CatalogueTool {
+	readonly name: string
+	readonly inputSchema: Json
+}
+
+/**
+ * A login's MCP catalogue as the reference writes it (v1's live/catalogue.ts McpCatalogue): its login, and its tools,
+ * at least one, each its name and its input schema; the whole document, which each tool's schema references resolve in.
+ */
+export interface Catalogue {
+	readonly login: string
+	readonly tools: readonly [CatalogueTool, ...ReadonlyArray<CatalogueTool>]
+	readonly document: Json
+}
+
+/**
+ * A catalogue decoded by its shape, or why it is none: a catalogue of no login, of no tool, or a tool of no name or no
+ * input schema is refused, never read as a door of nothing to probe, so a run that would compare no tool fails.
+ */
+export const catalogueOf = (
+	document: Json
+):
+	| { readonly kind: "catalogue"; readonly catalogue: Catalogue }
+	| { readonly kind: "refused"; readonly why: string } => {
+	const login = Option.getOrUndefined(member(document, "login"))
+	if (typeof login !== "string") {
+		return { kind: "refused", why: "no login" }
+	}
+	const tools: Array<CatalogueTool> = []
+	const listed = Option.match(member(document, "tools"), {
+		onNone: (): ReadonlyArray<Json> => [],
+		onSome: itemsOf
+	})
+	for (const tool of listed) {
+		const name = Option.getOrUndefined(member(tool, "name"))
+		const inputSchema = member(tool, "inputSchema")
+		if (typeof name !== "string" || Option.isNone(inputSchema)) {
+			return { kind: "refused", why: "a tool of no name or no input schema" }
+		}
+		tools.push({ name, inputSchema: inputSchema.value })
+	}
+	const [first, ...rest] = tools
+	return first === undefined
+		? { kind: "refused", why: "no tool: an MCP door the oracle would call no tool of" }
+		: { kind: "catalogue", catalogue: { login, tools: [first, ...rest], document } }
+}
+
+/** The MCP probes of one catalogue (`<schema>/mcp/<login>.json`): lists, an unknown method, each tool called. */
+const mcpProbes = (catalogue: Catalogue, claims: Json, seed: number): ReadonlyArray<Probe> => {
+	const stream = choices(seed)
+	const login = catalogue.login
+	return [
+		mcpRequest(login, claims, "tools/list", { kind: "method" }, paramsOf([])),
+		mcpRequest(login, claims, "resources/list", { kind: "method" }, paramsOf([])),
+		mcpRequest(login, claims, "oracle/no-such-method", { kind: "method" }, paramsOf([])),
+		...Arr.map(catalogue.tools, (tool) =>
+			mcpRequest(
+				login,
+				claims,
+				"tools/call",
+				{ kind: "tool", name: tool.name },
+				paramsOf([
+					["name", tool.name],
+					["arguments", draw(catalogue.document, tool.inputSchema, stream, 0, "valid")]
+				])
+			)
+		)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	]
 }
 
@@ -189,7 +265,11 @@ const mcpProbes = (catalogue: Json, claims: Json, seed: number): ReadonlyArray<P
 const cataloguesIn = Effect.fn("cataloguesIn")(function* (migrations: string) {
 	const fs = yield* FileSystem.FileSystem
 	if (!(yield* fs.exists(migrations))) {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		const none: ReadonlyArray<Json> = []
+=======
+		const none: ReadonlyArray<Catalogue> = []
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		return none
 	}
 	const listed = yield* fs.readDirectory(migrations, { recursive: true })
@@ -197,11 +277,28 @@ const cataloguesIn = Effect.fn("cataloguesIn")(function* (migrations: string) {
 		Arr.filter(listed, (path) => Str.includes("/mcp/")(`/${path}`) && Str.endsWith(".json")(path)),
 		Order.String
 	)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const read = yield* Effect.forEach(files, (file) =>
 		Effect.map(fs.readFileString(`${migrations}/${file}`), parseJson)
 	)
 	return Arr.flatMap(read, (catalogue) =>
 		Option.isSome(catalogue) && !isArray(catalogue.value) ? [catalogue.value] : []
+=======
+	return yield* Effect.forEach(files, (file) =>
+		Effect.gen(function* () {
+			const text = yield* fs.readFileString(`${migrations}/${file}`)
+			const decoded = Option.match(parseJson(text), {
+				onNone: () => ({ kind: "refused" as const, why: "no JSON" }),
+				onSome: catalogueOf
+			})
+			if (decoded.kind === "refused") {
+				return yield* new OracleError({
+					reason: new RunBroken({ detail: `the MCP catalogue ${file} is none: ${decoded.why}` })
+				})
+			}
+			return decoded.catalogue
+		})
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	)
 })
 

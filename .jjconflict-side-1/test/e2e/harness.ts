@@ -206,7 +206,11 @@ export const stringMember = (value: Json, key: string): string | undefined => {
 }
 
 /** The member `key` of an object, or none. */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const member = (value: Json, key: string): Json | undefined =>
+=======
+export const member = (value: Json, key: string): Json | undefined =>
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	isObject(value) ? value.members.get(key) : undefined
 
 /** A consumer command's answer: one JSON line `{"command": command, "value": …}`, its value. */
@@ -335,12 +339,20 @@ const filesOf = (
 
 /**
  * Whether a file under migrations/ lies in a migration folder, migrations/<key>/<n>_<name>/<file>: a folder is written
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * once and never rewritten, while an installation's snapshot.json and interface.json, beside its folders, move with
  * each draft.
  */
 const inFolder = (path: string): boolean => Str.split("/")(path).length >= 3
 
 /** The migration files generate wrote beside the ones before it: at least one new, each a non-empty SQL text. */
+=======
+ * once, with the snapshot and any interface for that generation.
+ */
+const inFolder = (path: string): boolean => Str.split("/")(path).length >= 3
+
+/** The migration files migrate new wrote beside the ones before it: at least one new, each a non-empty SQL text. */
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 const newMigrations = (
 	before: ReadonlyArray<readonly [string, string]>,
 	after: ReadonlyArray<readonly [string, string]>

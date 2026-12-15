@@ -621,7 +621,21 @@ planned _ (Left (TermRefused rs)) = Refused rs
 planned _ (Left (TermBroken ice)) = Internal ice
 planned at (Left RegionUnclosed) = refuseAt at (NotImplemented PlanUnclosedSelection)
 planned at (Left (FenceUnbuilt (FenceUngrounded _))) = refuseAt at (NotImplemented PlanUngroundedFence)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c:compiler/src/Grizzle/Plan/Catalogue.idr
 planned at (Left _) = Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
+=======
+planned at (Left x) = refuseAt at (NotImplemented (CallWhereConcurrencyProofReads (dbgWhy x)))
+  where
+    dbgWhy : PlanRefusal -> String
+    dbgWhy (FenceUnbuilt _) = "DBG FenceUnbuilt"
+    dbgWhy (ProblemMalformed _) = "DBG ProblemMalformed"
+    dbgWhy (NoCompletePlan _) = "DBG NoCompletePlan"
+    dbgWhy (PlanInvalid _ _) = "DBG PlanInvalid"
+    dbgWhy (SeekNotPlanned n) = "DBG SeekNotPlanned " ++ show n
+    dbgWhy (PositionPastRegion n) = "DBG PositionPastRegion " ++ show n
+    dbgWhy ArmNotSet = "DBG ArmNotSet"
+    dbgWhy _ = "DBG other"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9:compiler/plan/src/Grizzle/Plan/Catalogue.idr
 
 -- A term Logical.Sql refuses to spell is the author's (its refusals), a nested child whose parent rows its top region
 -- does not read a form not planned yet (at the program's node); every other fault is the planner's own error.

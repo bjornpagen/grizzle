@@ -267,6 +267,12 @@ importers:
       '@bjornpagen/grizzle':
         specifier: link:packages/cli
         version: link:packages/cli
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+      '@bjornpagen/grizzle-den-model':
+        specifier: link:packages/den-model
+        version: link:packages/den-model
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
       '@bjornpagen/grizzle-engine':
         specifier: link:packages/engine
         version: link:packages/engine
@@ -333,6 +339,12 @@ importers:
       '@bjornpagen/grizzle-schema':
         specifier: workspace:*
         version: link:../schema
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+      '@bjornpagen/grizzle-text':
+        specifier: workspace:*
+        version: link:../text
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
@@ -341,6 +353,18 @@ importers:
         specifier: 'catalog:'
         version: 4.1.7
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+  packages/den-model:
+    dependencies:
+      '@bjornpagen/testing':
+        specifier: workspace:*
+        version: link:../../vendor/toolchain/packages/testing
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   packages/edge:
     dependencies:
       '@bjornpagen/grizzle-run':

@@ -41,12 +41,20 @@ const env = (name: string): string => {
 	return value
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const connection = {
 	host: env("PGHOST"),
 	port: Number(env("PGPORT")),
 	database: env("PGDATABASE"),
 	user: env("PGUSER")
 }
+=======
+const reached = {
+	reach: { tag: "Socket", directory: env("PGHOST"), port: Number(env("PGPORT")), database: env("PGDATABASE") },
+	credential: { tag: "Peer" },
+	host: { tag: "LongLived" }
+} as const
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 const run = <A, E>(
 	db: Layer.Layer<QueryDb | CopyDb>,
@@ -54,9 +62,15 @@ const run = <A, E>(
 ): Promise<A> =>
 	Effect.runPromise(effect.pipe(Deadline.within(Duration.seconds(30)), Effect.provide(db)))
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const admin = NodeDb.layer({ login: standards_admin, connection, deploymentId: "e2e" })
 const loader = NodeDb.layer({ login: standards, connection, deploymentId: "e2e" })
 const app = NodeDb.layer({ login: blueprint_app, connection, deploymentId: "e2e" })
+=======
+const admin = NodeDb.layer({ login: standards_admin, ...reached, deploymentId: "e2e" })
+const loader = NodeDb.layer({ login: standards, ...reached, deploymentId: "e2e" })
+const app = NodeDb.layer({ login: blueprint_app, ...reached, deploymentId: "e2e" })
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 const anAdmin = principal(releaseAdmin, { sub: "user_admin", role: "admin" })
 const theLoader = principal(standardsLoader, {})
 const anEditor = principal(builder, { sub: "user_x", role: "editor" })

@@ -20,6 +20,10 @@ import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Check.Schema
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+import Grizzle.PgAxiom
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import Grizzle.Check.Access
 
 detail : RefusalKind -> String
@@ -36,6 +40,10 @@ pathOf : RefusalAt -> String
 pathOf (InDescription p) = printJsonPath p
 pathOf (InAuthorization p) = "authorization " ++ printJsonPath p
 pathOf (InSnapshot p) = "snapshot " ++ printJsonPath p
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+pathOf (InSource p) = "source " ++ printJsonPath p
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 pathOf (InDeclaration _) = "declaration"
 
 line : Refusal -> String
@@ -47,7 +55,11 @@ printAll checker (Refused (MkNonEmpty x xs)) = do
   putStrLn (checker ++ " refused " ++ show (S (length xs)))
   traverse_ (putStrLn . line) (x :: xs)
   pure False
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 printAll checker (Internal ice) = do putStrLn (checker ++ " ICE " ++ ice.iceMessage); pure False
+=======
+printAll checker (Internal ice) = do putStrLn (checker ++ " ICE " ++ renderDoc (iceDoc ice)); pure False
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 main : IO ()
 main = do
@@ -59,9 +71,17 @@ main = do
     NotDecoded u => do putStrLn ("not decoded " ++ printJsonPath u.path ++ " " ++ u.message); exitWith (ExitFailure 1)
     Decoded input => do
       putStrLn "decoded"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
       case checkSchema input.description of
         Done checked => do
           _ <- printAll "schema" (Done checked)
           _ <- printAll "policies" (checkPolicies checked)
+=======
+      pg <- assumePg19
+      case checkSchema pg input of
+        Done (checked ** admitted) => do
+          _ <- printAll "schema" (Done checked)
+          _ <- printAll "policies" (checkPolicies checked admitted)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
           pure ()
         other => do _ <- printAll "schema" other; pure ()

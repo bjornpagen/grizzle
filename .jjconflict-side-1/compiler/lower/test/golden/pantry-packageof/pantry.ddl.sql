@@ -1,6 +1,10 @@
 CREATE ROLE "r__QtiTraits__author_app_author" NOLOGIN NOINHERIT NOBYPASSRLS;
 CREATE ROLE "w__QtiTraits__author_app_author" NOLOGIN NOINHERIT NOBYPASSRLS;
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 CREATE ROLE "l__QtiTraits__author_app" LOGIN NOINHERIT NOBYPASSRLS;
+=======
+CREATE ROLE "l__QtiTraits__author_app" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 10;
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ALTER ROLE "l__QtiTraits__author_app" SET plan_cache_mode = force_generic_plan;
 ALTER ROLE "l__QtiTraits__author_app" SET TimeZone = 'UTC';
 ALTER ROLE "l__QtiTraits__author_app" SET DateStyle = 'ISO, YMD';
@@ -37,7 +41,10 @@ GRANT SELECT (member) ON TABLE "__grizzle__QtiTraits".binding_lease TO "QtiTrait
 GRANT INSERT (deployment) ON TABLE "__grizzle__QtiTraits".binding_lease TO "QtiTraits__internals";
 GRANT INSERT (login) ON TABLE "__grizzle__QtiTraits".binding_lease TO "QtiTraits__internals";
 GRANT INSERT (member) ON TABLE "__grizzle__QtiTraits".binding_lease TO "QtiTraits__internals";
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 GRANT UPDATE (state) ON TABLE "__grizzle__QtiTraits".installation TO "QtiTraits__internals";
+=======
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 GRANT SELECT (n) ON TABLE "__grizzle__QtiTraits".cache_probe TO "QtiTraits__internals";
 GRANT UPDATE (n) ON TABLE "__grizzle__QtiTraits".cache_probe TO "QtiTraits__internals";
 GRANT SELECT (mode) ON TABLE "__grizzle__QtiTraits".plan_verdict TO "QtiTraits__internals";
@@ -50,6 +57,7 @@ GRANT INSERT (verdict) ON TABLE "__grizzle__QtiTraits".plan_verdict TO "QtiTrait
 GRANT INSERT (notes) ON TABLE "__grizzle__QtiTraits".plan_verdict TO "QtiTraits__internals";
 GRANT UPDATE (verdict) ON TABLE "__grizzle__QtiTraits".plan_verdict TO "QtiTraits__internals";
 GRANT UPDATE (notes) ON TABLE "__grizzle__QtiTraits".plan_verdict TO "QtiTraits__internals";
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 CREATE FUNCTION "__grizzle__QtiTraits".fence(p__0 bytea) RETURNS bool LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET pg_plan_advice.advice = '' SET grizzle_w.claims = '' SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\n\tIF NOT EXISTS (SELECT true FROM "__grizzle__QtiTraits".installation AS g__0 WHERE g__0.state = E''ready'' AND EXISTS (SELECT true FROM "__grizzle__QtiTraits".accepted_contract AS g__1, "__grizzle__QtiTraits".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0))) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\n\tEND IF;\n\tRETURN true;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__QtiTraits".fence(bytea) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__QtiTraits".fence(bytea) TO "l__QtiTraits__author_app";
@@ -79,11 +87,68 @@ REVOKE ALL ON FUNCTION "__grizzle__QtiTraits".transition(text, text) FROM PUBLIC
 ALTER FUNCTION "__grizzle__QtiTraits".transition(text, text) OWNER TO "QtiTraits__internals";
 GRANT USAGE ON SCHEMA "__grizzle__QtiTraits" TO "l__QtiTraits__author_app";
 GRANT SELECT (n) ON TABLE "__grizzle__QtiTraits".cache_probe TO "l__QtiTraits__author_app";
+=======
+GRANT "QtiTraits__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__QtiTraits" TO "QtiTraits__internals";
+CREATE FUNCTION "__grizzle__QtiTraits".fence(p__0 bytea) RETURNS bool LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\n\tIF NOT EXISTS (SELECT true FROM "__grizzle__QtiTraits".installation AS g__0 WHERE g__0.state = E''ready'' AND EXISTS (SELECT true FROM "__grizzle__QtiTraits".accepted_contract AS g__1, "__grizzle__QtiTraits".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0))) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\n\tEND IF;\n\tRETURN true;\nEND';
+REVOKE ALL ON FUNCTION "__grizzle__QtiTraits".fence(bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__QtiTraits".fence(bytea) TO "l__QtiTraits__author_app";
+ALTER FUNCTION "__grizzle__QtiTraits".fence(bytea) OWNER TO "QtiTraits__internals";
+REVOKE CREATE ON SCHEMA "__grizzle__QtiTraits" FROM "QtiTraits__internals";
+REVOKE "QtiTraits__internals" FROM CURRENT_USER;
+GRANT "QtiTraits__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__QtiTraits" TO "QtiTraits__internals";
+CREATE FUNCTION "__grizzle__QtiTraits".lease_binding(p__0 text, p__1 bytea) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\n\tINSERT INTO "__grizzle__QtiTraits".binding_lease AS g__0 (deployment, login, member) VALUES (p__0, session_user::text, p__1) ON CONFLICT (deployment, login, member) DO NOTHING;\n\tIF NOT EXISTS (SELECT true FROM "__grizzle__QtiTraits".installation AS g__0 WHERE g__0.state = E''ready'' AND EXISTS (SELECT true FROM "__grizzle__QtiTraits".accepted_contract AS g__1, "__grizzle__QtiTraits".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__1))) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\n\tEND IF;\n\tRETURN true;\nEND';
+REVOKE ALL ON FUNCTION "__grizzle__QtiTraits".lease_binding(text, bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__QtiTraits".lease_binding(text, bytea) TO "l__QtiTraits__author_app";
+ALTER FUNCTION "__grizzle__QtiTraits".lease_binding(text, bytea) OWNER TO "QtiTraits__internals";
+REVOKE CREATE ON SCHEMA "__grizzle__QtiTraits" FROM "QtiTraits__internals";
+REVOKE "QtiTraits__internals" FROM CURRENT_USER;
+GRANT "QtiTraits__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__QtiTraits" TO "QtiTraits__internals";
+CREATE FUNCTION "__grizzle__QtiTraits".diagnose(p__0 bytea) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'SELECT CASE WHEN g__0.state = E''migrating'' THEN E''Migrating'' WHEN g__3.c__0 THEN E''Behind'' WHEN g__4.c__0 THEN E''Migrated'' ELSE E''NotInstalled'' END FROM "__grizzle__QtiTraits".installation AS g__0, (SELECT count(*) > 0 AS c__0 FROM "__grizzle__QtiTraits".accepted_contract AS g__1, "__grizzle__QtiTraits".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0)) AS g__3, (SELECT count(*) > 0 AS c__0 FROM "__grizzle__QtiTraits".generation AS g__1, "__grizzle__QtiTraits".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0)) AS g__4';
+REVOKE ALL ON FUNCTION "__grizzle__QtiTraits".diagnose(bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__QtiTraits".diagnose(bytea) TO "l__QtiTraits__author_app";
+ALTER FUNCTION "__grizzle__QtiTraits".diagnose(bytea) OWNER TO "QtiTraits__internals";
+REVOKE CREATE ON SCHEMA "__grizzle__QtiTraits" FROM "QtiTraits__internals";
+REVOKE "QtiTraits__internals" FROM CURRENT_USER;
+GRANT "QtiTraits__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__QtiTraits" TO "QtiTraits__internals";
+CREATE FUNCTION "__grizzle__QtiTraits".handshake() RETURNS TABLE (recorded text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'SELECT g__0.advice_mode AS recorded FROM "__grizzle__QtiTraits".installation AS g__0';
+REVOKE ALL ON FUNCTION "__grizzle__QtiTraits".handshake() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__QtiTraits".handshake() TO "l__QtiTraits__author_app";
+ALTER FUNCTION "__grizzle__QtiTraits".handshake() OWNER TO "QtiTraits__internals";
+REVOKE CREATE ON SCHEMA "__grizzle__QtiTraits" FROM "QtiTraits__internals";
+REVOKE "QtiTraits__internals" FROM CURRENT_USER;
+GRANT "QtiTraits__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__QtiTraits" TO "QtiTraits__internals";
+CREATE FUNCTION "__grizzle__QtiTraits".cache_probe_bump() RETURNS int8 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'UPDATE "__grizzle__QtiTraits".cache_probe AS g__0 SET n = g__0.n + 1 RETURNING g__0.n AS n';
+REVOKE ALL ON FUNCTION "__grizzle__QtiTraits".cache_probe_bump() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__QtiTraits".cache_probe_bump() TO "l__QtiTraits__author_app";
+ALTER FUNCTION "__grizzle__QtiTraits".cache_probe_bump() OWNER TO "QtiTraits__internals";
+REVOKE CREATE ON SCHEMA "__grizzle__QtiTraits" FROM "QtiTraits__internals";
+REVOKE "QtiTraits__internals" FROM CURRENT_USER;
+GRANT "QtiTraits__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__QtiTraits" TO "QtiTraits__internals";
+CREATE FUNCTION "__grizzle__QtiTraits".record_plan_verdict(p__0 text, p__1 text, p__2 text, p__3 text[]) RETURNS bool LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'INSERT INTO "__grizzle__QtiTraits".plan_verdict AS g__0 (mode, statement, verdict, notes) VALUES (p__0, p__1, p__2, p__3) ON CONFLICT (mode, statement) DO UPDATE SET verdict = excluded.verdict, notes = excluded.notes RETURNING true';
+REVOKE ALL ON FUNCTION "__grizzle__QtiTraits".record_plan_verdict(text, text, text, text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__QtiTraits".record_plan_verdict(text, text, text, text[]) TO "l__QtiTraits__author_app";
+ALTER FUNCTION "__grizzle__QtiTraits".record_plan_verdict(text, text, text, text[]) OWNER TO "QtiTraits__internals";
+REVOKE CREATE ON SCHEMA "__grizzle__QtiTraits" FROM "QtiTraits__internals";
+REVOKE "QtiTraits__internals" FROM CURRENT_USER;
+CREATE FUNCTION "__grizzle__QtiTraits".transition(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS E'BEGIN\n\tUPDATE "__grizzle__QtiTraits".installation AS g__0 SET state = p__1 WHERE g__0.state = p__0 AND (p__0 = E''ready'' OR p__1 = E''ready'');\n\tIF NOT FOUND THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\n\tEND IF;\n\tRETURN true;\nEND';
+REVOKE ALL ON FUNCTION "__grizzle__QtiTraits".transition(text, text) FROM PUBLIC;
+CREATE VIEW "__grizzle__QtiTraits".call_gate WITH (security_barrier = true) AS SELECT true FROM "__grizzle__QtiTraits".accepted_contract AS g__0 WHERE false;
+GRANT USAGE ON SCHEMA "__grizzle__QtiTraits" TO "l__QtiTraits__author_app";
+GRANT SELECT (n) ON TABLE "__grizzle__QtiTraits".cache_probe TO "l__QtiTraits__author_app";
+GRANT SELECT ON TABLE "__grizzle__QtiTraits".call_gate TO "l__QtiTraits__author_app";
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 CREATE SCHEMA "Qti";
 CREATE SCHEMA "QtiTraits";
 CREATE TABLE "Qti"."Package" ("digest" bytea CONSTRAINT "digest__not_null" NOT NULL, "package" bytea CONSTRAINT "package__not_null" NOT NULL, CONSTRAINT "Package__pkey" PRIMARY KEY ("package"), CONSTRAINT "digest__sha256__check" CHECK (pg_catalog.octet_length("digest") = 32), CONSTRAINT "package__sha256__check" CHECK (pg_catalog.octet_length("package") = 32)) USING heap;
 ALTER TABLE "Qti"."Package" ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA "Qti" TO "r__QtiTraits__author_app_author";
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 GRANT USAGE ON SCHEMA "Qti" TO "w__QtiTraits__author_app_author";
 GRANT SELECT ("digest") ON TABLE "Qti"."Package" TO "r__QtiTraits__author_app_author";
 GRANT SELECT ("digest") ON TABLE "Qti"."Package" TO "w__QtiTraits__author_app_author";
@@ -91,3 +156,8 @@ GRANT SELECT ("package") ON TABLE "Qti"."Package" TO "r__QtiTraits__author_app_a
 GRANT SELECT ("package") ON TABLE "Qti"."Package" TO "w__QtiTraits__author_app_author";
 CREATE POLICY "author_app_author__select__policy" ON "Qti"."Package" AS PERMISSIVE FOR SELECT TO "r__QtiTraits__author_app_author" USING (true);
 CREATE POLICY "author_app_author__writer_select__policy" ON "Qti"."Package" AS PERMISSIVE FOR SELECT TO "w__QtiTraits__author_app_author" USING (true);
+=======
+GRANT SELECT ("digest") ON TABLE "Qti"."Package" TO "r__QtiTraits__author_app_author";
+GRANT SELECT ("package") ON TABLE "Qti"."Package" TO "r__QtiTraits__author_app_author";
+CREATE POLICY "author_app_author__select__policy" ON "Qti"."Package" AS PERMISSIVE FOR SELECT TO "r__QtiTraits__author_app_author" USING (true);
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9

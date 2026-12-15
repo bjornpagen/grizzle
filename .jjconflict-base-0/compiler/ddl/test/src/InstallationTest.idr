@@ -7,9 +7,24 @@ import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Encoding.Sha256
 import Grizzle.Types
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import Grizzle.Name
 import Grizzle.Logical.Rel
 import Grizzle.Desc.Interface
+=======
+import Grizzle.TypeSpelling
+import Grizzle.Name
+import Grizzle.Logical.Rel
+import Grizzle.Desc.Interface
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Encode
+import Grizzle.Desc.History
+import Grizzle.PgAxiom
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Check.Installation
+import Grizzle.Check.Published
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import Grizzle.Migrate.Installation
 
 %default total
@@ -26,15 +41,30 @@ record Project where
 document : QualName
 document = MkQualName (MkSchemaName "Public") "Document"
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 domain : String -> ScalarTy
 domain s = TyRefinement (MkQualName (MkSchemaName s) "Score")
+=======
+-- A published column: its name, its type as spelled, and its type definition's pin.
+col : (n : String) -> {auto 0 named : isUserName n = True} -> TypeSpelling -> String -> PublishedColumn
+col n t pin = MkPublishedColumn (Authored (userNameLit n)) t (sha256Utf8 pin)
+
+-- A refinement named by schema `s`, spelled alike under any definition.
+domain : String -> TypeSpelling
+domain s = SpellRefinement (MkQualName (MkSchemaName s) "Score")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 -- The demanded columns have a composite primary key in a different order from the canonical heading.
 plain : Project -> RootName -> PublishedRelation
 plain p r =
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
   let h = MkHeading document [MkAttribute "id" TyInt8, MkAttribute "score" (domain "Points"),
                               MkAttribute "tenant" TyInt4] Refl
   in Publish r p.principal p.policy (MkRelRef document h (neSingleton (MkNonEmpty 2 [0])))
+=======
+  let h = [col "id" SpellInt8 "int8", col "score" (domain "Points") "Points", col "tenant" SpellInt4 "int4"]
+  in Publish r p.principal p.policy (MkPublishedRef document h (neSingleton (MkNonEmpty 2 [0])))
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 Edge : Type
 Edge = (RootName, RootName)
@@ -64,6 +94,7 @@ checkGraph p owners grants reads = case admit (graph p owners grants reads) of
     sort (map pair edges) == sort reads && all (removal p reads world) owners
   where
     pair : ReadEdge -> Edge
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     pair edge = withReadEdge edge (\c, o, _, _, _ => (c.root, o.root))
 
 -- The requested key refers to names. A new column before that key moves its positions. The other two axes change
@@ -85,6 +116,28 @@ provider p c score more reversed =
     column Omitted = []
     column Same = [MkAttribute "score" (domain "Points")]
     column DifferentDomain = [MkAttribute "score" (domain "Percent")]
+=======
+    pair edge = withReadEdge edge (\c, o, _, _, _, _ => (c.root, o.root))
+
+-- The requested key refers to names. A new column before that key moves its positions. The other two axes change
+-- a required attribute or key order while a second owner continues to offer the original shape.
+data Score = Omitted | Same | DifferentDomain | OtherDefinition
+
+provider : Project -> RootName -> Score -> Bool -> Bool -> Either String PublishedRelation
+provider p c score more reversed =
+  let attrs = (if more then [col "extra" SpellBool "bool"] else []) ++
+              [col "id" SpellInt8 "int8"] ++ column score ++ [col "tenant" SpellInt4 "int4"]
+      pos : Nat = if more then 1 else 0
+      key = if reversed then MkNonEmpty pos [minus (length attrs) 1]
+                        else MkNonEmpty (minus (length attrs) 1) [pos] in
+  Right (Publish c p.principal p.policy (MkPublishedRef document attrs (neSingleton key)))
+  where
+    column : Score -> List PublishedColumn
+    column Omitted = []
+    column Same = [col "score" (domain "Points") "Points"]
+    column DifferentDomain = [col "score" (domain "Percent") "Percent"]
+    column OtherDefinition = [col "score" (domain "Points") "Points, redefined"]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 checkChange : Project -> RootName -> RootName -> RootName -> Score -> Bool -> Bool -> Bool
 checkChange p owner reader other score more reversed =
@@ -101,12 +154,23 @@ checkChange p owner reader other score more reversed =
         (Omitted, _, Left (Incompatible _ _ _ (MissingColumn "score"))) => True
         (DifferentDomain, _, Left (Incompatible _ _ _ (ChangedType "score" from to))) =>
           from == domain "Points" && to == domain "Percent"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
         (Same, True, Left (Incompatible _ _ _ ChangedKeys)) => True
         (Same, False, Right b) => case (checkTransition a b, checkTransition b a) of
           (Right t, Left (NotAdjacent _ _)) => case readDependencies (after t) of
             [e] => withReadEdge e (\c, o, role, h, policy =>
               c.root == reader && o == versionOf changed && role == p.principal &&
               map attributeName h.attributes == ["id", "score", "tenant"] && policy == p.policy)
+=======
+        (OtherDefinition, _, Left (Incompatible _ _ _ (ChangedType "score" from to))) =>
+          from == domain "Points" && to == domain "Points"
+        (Same, True, Left (Incompatible _ _ _ ChangedKeys)) => True
+        (Same, False, Right b) => case (checkTransition a b, checkTransition b a) of
+          (Right t, Left (NotAdjacent _ _)) => case readDependencies (after t) of
+            [e] => withReadEdge e (\c, o, role, _, h, policy =>
+              c.root == reader && o == versionOf changed && role == p.principal &&
+              map (attrNameText . columnName) h == ["id", "score", "tenant"] && policy == p.policy)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
             _ => False
           _ => False
         _ => False
@@ -191,6 +255,75 @@ inventories p owners =
           Left (TargetRootsDiffer want got) => want == required && sort got == sort proposed && sort want /= sort got
           Left _ => False
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+-- Build real catalogues. The publisher offers two columns, the reader binds just its key.
+-- Obtain the definition from the checker, so no test holds a second spelling of the pin.
+checkedPair : (0 pg : Pg19Assumed) -> Name -> Name -> Either String CheckedBundle
+checkedPair pg owner reader = do
+  let field = MkName "id" Refl
+      title = MkName "title" Refl
+      item = MkName "Item" Refl
+      items = MkName "items" Refl
+      visitor = MkName "visitor" Refl
+      ty = TypeScalar ScalarInt4
+      base = MkRelation item (DefinitionBase (neSingleton field) (WriteInsertOnly ClockOwnRows)
+                            (MkNonEmpty (MkBaseAttribute field ty WritingCaller) [MkBaseAttribute title ty WritingCaller]))
+      offer = MkPublication items item (MkNonEmpty field [title]) (neSingleton (MkRecipient reader visitor))
+  source <- checked owner base [] [offer]
+  Done (Publishes (MkNonEmpty p [])) <- pure (installationPublishes source)
+    | _ => Left "publisher did not make exactly one offer"
+  let fromOwner = MkImportSource owner owner items (PinnedDigest (publishedDefinition p))
+      imported = MkRelation (MkName "Zone" Refl)
+                    (DefinitionImported (neSingleton field) fromOwner (neSingleton (MkAttribute field ty)))
+  target <- checked reader imported [MkPrincipal visitor [] [] [] [] [] [] [] []] []
+  case checkBundle (MkNonEmpty source [target]) of
+    Bundled b => Right b
+    BundleRefused (MkNonEmpty r _) => Left (renderDoc (refusalMessage r.refusal))
+    BundleIce e => Left (renderDoc (iceDoc e))
+  where
+    checked : Name -> RelationDesc -> List PrincipalDesc -> List PublicationDesc -> Either String CheckedInstallation
+    checked root r users offers =
+      let d = oneLayer (MkSchema root noNames [] [] [] [r] [] [] [] [] [] [] [] [] users [] [] offers [] [] []) in
+      case (checkInstallation pg) Fresh authorsOnly (unspanned d (MkEmitMap [])) of
+        Done c => Right c
+        Refused (MkNonEmpty r _) => Left (renderDoc (refusalMessage r))
+        Internal e => Left (renderDoc (iceDoc e))
+
+failing "Mismatch between: source and target"
+  rebind : (source, target : CheckedBundle) -> SealedGeneration source -> SealedGeneration target
+  rebind source target sealed = sealed
+
+failing "SealGeneration is private"
+  unseal : SealedGeneration b -> Predecessor
+  unseal (SealGeneration p _ _) = p
+
+-- Each installation can advance independently. A third root cannot claim either side's evidence.
+sealedPair : Project -> CheckedBundle -> (owner, reader, absent : RootName) -> List RootName -> Bool
+sealedPair p b owner reader absent advanced =
+  case (generation owner, generation reader, generation absent) of
+    (Right source, Right target, Left _) => case (bundleContracts b, source.published, admit [source, target]) of
+      ([bound], [offer], Right c) =>
+        let h = take 1 (publishedAttributes offer)
+            name = MkQualName (MkSchemaName (userNameText owner)) "items"
+            requested = Publish reader (userNameLit "visitor") (contractDefinition bound)
+                          (MkPublishedRef name h (neSingleton (neSingleton 0))) in
+        versionOf source == expected owner && versionOf target == expected reader &&
+        map (\c => (attrNameText c.columnName, c.columnType)) (publishedAttributes offer) == [("id", SpellInt4), ("title", SpellInt4)] &&
+        null source.reads && null target.published &&
+        target.reads == [Reads owner requested] && length (readDependencies c) == 1
+      _ => False
+    _ => False
+  where
+    generation : RootName -> Either Ice Generation
+    generation r =
+      let prior = if elem r advanced then Following (MkVersion r 0 p.first) else Initial r in
+      map generationOfBundle (sealedGeneration b prior p.next)
+
+    expected : RootName -> Version
+    expected r = MkVersion r (if elem r advanced then 1 else 0) p.next
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 assert : String -> Bool -> IO ()
 assert label True = putStrLn ("grizzle-ddl: holds: " ++ label)
 assert label False = do
@@ -201,6 +334,7 @@ export
 checkInstallations : IO ()
 checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics", userName "Analyst") of
   (IsUserName q, IsUserName m, IsUserName a, IsUserName role) => do
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     let p = MkProject role (sha256Utf8 "visible") (sha256Utf8 "first") (sha256Utf8 "next")
         owners = [q, m, a]
         graphs = subsets [(c, o) | c <- owners, o <- owners, c /= o]
@@ -208,12 +342,30 @@ checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics
       (all (\grants => all (checkGraph p owners grants) graphs) graphs)
     assert "only the current QTI projection can satisfy Analytics, irrespective of Metis or a retained QTI version"
       (all id [checkChange p q a m col more rev | col <- [Omitted, Same, DifferentDomain],
+=======
+    pg <- assumePg19
+    Right b <- pure ((checkedPair pg) (MkName "QTI" Refl) (MkName "Analytics" Refl))
+      | Left reason => assert reason False
+    let p = MkProject role (sha256Utf8 "visible") (sha256Utf8 "first") (sha256Utf8 "next")
+        owners = [q, m, a]
+        graphs = subsets [(c, o) | c <- owners, o <- owners, c /= o]
+    assert "a checked bundle seals each member's exact projection and refuses an absent owner"
+      (all (sealedPair p b q a m) (subsets owners))
+    assert "every simultaneous read resolves in this candidate and prevents removal of its publisher"
+      (all (\grants => all (checkGraph p owners grants) graphs) graphs)
+    assert "only the current QTI projection can satisfy Analytics, irrespective of Metis or a retained QTI version"
+      (all id [checkChange p q a m score more rev | score <- [Omitted, Same, DifferentDomain, OtherDefinition],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
            more <- [False, True], rev <- [False, True]])
     assert "one owner per installation, linked successors and permission for the requesting principal"
       (all id [checkIdentity p x y z | x <- owners, y <- owners, z <- owners, x /= y, y /= z, x /= z])
     assert "the installed roots and declared additions appear exactly once, including owners without reads"
       (inventories p owners)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     putStrLn "grizzle-ddl: 4 installation checks hold"
+=======
+    putStrLn "grizzle-ddl: 5 installation checks hold"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
   _ => assert "valid installation and principal names" False
 
 main : IO ()

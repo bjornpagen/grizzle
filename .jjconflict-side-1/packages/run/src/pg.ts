@@ -1,12 +1,20 @@
 /**
  * The runtime's one contact with node-postgres: a Connection over a pg client, which sends named prepared statements
  * and unnamed utility statements with text results, and COPY streams, and classifies every rejection pg gives into
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
  * a server error (its SQLSTATE, constraint and DETAIL) or a lost connection. Nothing past this module sees pg's types,
+=======
+ * a server error (its SQLSTATE, schema, data type, constraint and DETAIL) or a lost connection. Nothing past this module sees pg's types,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
  * whose rows and values are `any`.
  */
 import { Array as Arr, Data, type Effect, String as Str } from "effect"
 import type * as Pg from "pg"
 import type { Cells, Param } from "#run/program.ts"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+import { type SqlState, sqlStateOf } from "#run/sqlstate.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** What a statement answered: its command tag and its rows' text cells. */
 export interface Answer {
@@ -14,6 +22,7 @@ export interface Answer {
 	readonly rows: ReadonlyArray<Cells>
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** Why a statement failed: the server refused it (an ErrorResponse), or the connection is gone. */
 export type Failure =
 	| {
@@ -25,6 +34,42 @@ export type Failure =
 			/** Whether the server ended the session with it (severity FATAL or PANIC), not only the statement. */
 			readonly fatal: boolean
 	  }
+=======
+/**
+ * What a server error names beside its SQLSTATE: no constraint, a table's constraint (or the fence's), or a domain's
+ * CHECK, which alone names the domain's schema and data type.
+ */
+export type ErrorTarget =
+	| { readonly tag: "None" }
+	| { readonly tag: "Constraint"; readonly constraint: string }
+	| {
+			readonly tag: "Domain"
+			readonly schema: string
+			readonly domain: string
+			readonly constraint: string
+	  }
+
+/** The server refused a statement (an ErrorResponse). */
+export interface ServerFailure {
+	readonly tag: "Server"
+	readonly code: SqlState
+	readonly target: ErrorTarget
+	/** PostgreSQL's DETAIL, empty when it sent none: foreign text a refusal's keys are read from. */
+	readonly detail: string
+	readonly message: string
+}
+
+/**
+ * Why a statement failed, by what happened to the session: the server refused the statement and the session stands
+ * (`Server`, an ErrorResponse of severity ERROR, its SQLSTATE typed); the server ended the session (`Ended`, severity
+ * FATAL or PANIC, whatever its SQLSTATE: an administrator's shutdown, an idle or transaction timeout, a crash, a proxy's
+ * own error); or the connection is gone with no word from the server (`Lost`). A session that ended or was lost ran
+ * nothing after its failure, whatever code it named.
+ */
+export type Failure =
+	| ServerFailure
+	| { readonly tag: "Ended"; readonly code: SqlState; readonly message: string }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	| { readonly tag: "Lost"; readonly message: string }
 
 /** A failure carried as a rejection, so a pipeline's promises keep their order. */
@@ -40,8 +85,22 @@ export interface Connection {
 	readonly statement: (name: string, text: string, values: ReadonlyArray<Param>) => Promise<Answer>
 	readonly utility: (text: string) => Promise<Answer>
 	readonly copyIn: CopyIn
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	/** The backend's process id, for `pg_cancel_backend` from another connection. */
 	readonly backend: number
+=======
+	/** The key the session's BackendKeyData gave it, which a CancelRequest names it by. */
+	readonly key: BackendKey
+}
+
+/**
+ * The key BackendKeyData gives a session: its process id and secret. A CancelRequest naming it cancels what the session
+ * runs and needs no session of its own, so a cancel takes nothing from the login's budget.
+ */
+export interface BackendKey {
+	readonly pid: number
+	readonly secret: number
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 }
 
 /** Every type parser the identity: a cell arrives as the text the server sent, untouched. */
@@ -54,6 +113,20 @@ const textField = (error: object, key: string): string => {
 
 const sqlstateLength = 5
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/** What a server error names: its constraint, and the domain whose CHECK raised it when it names a data type. */
+const targetOf = (error: object): ErrorTarget => {
+	const constraint = textField(error, "constraint")
+	const domain = textField(error, "dataType")
+	return constraint === ""
+		? { tag: "None" }
+		: domain === ""
+			? { tag: "Constraint", constraint }
+			: { tag: "Domain", schema: textField(error, "schema"), domain, constraint }
+}
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 /** pg's rejection as a Failure: a DatabaseError carries a SQLSTATE; anything else lost the connection. */
 export const failureOf = (cause: unknown): Failure => {
 	if (cause instanceof StatementFailed) {
@@ -61,6 +134,7 @@ export const failureOf = (cause: unknown): Failure => {
 	}
 	if (Error.isError(cause)) {
 		const code = textField(cause, "code")
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		return code.length === sqlstateLength && code === Str.toUpperCase(code)
 			? {
 					tag: "Server",
@@ -72,6 +146,20 @@ export const failureOf = (cause: unknown): Failure => {
 						textField(cause, "severity") === "FATAL" || textField(cause, "severity") === "PANIC"
 				}
 			: { tag: "Lost", message: cause.message }
+=======
+		const severity = textField(cause, "severity")
+		return code.length !== sqlstateLength || code !== Str.toUpperCase(code)
+			? { tag: "Lost", message: cause.message }
+			: severity === "FATAL" || severity === "PANIC"
+				? { tag: "Ended", code: sqlStateOf(code), message: cause.message }
+				: {
+						tag: "Server",
+						code: sqlStateOf(code),
+						target: targetOf(cause),
+						detail: textField(cause, "detail"),
+						message: cause.message
+					}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	}
 	return { tag: "Lost", message: String(cause) }
 }
@@ -103,6 +191,16 @@ const answerOf = (result: PgResult): Answer => ({
 	rows: Arr.map(result.rows, cellsOf)
 })
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/**
+ * A utility text's answer: its statement's, or, for a text of several statements (a migration's file, run whole by
+ * the simple protocol, which answers each in turn, never split by its semicolons), its last one's.
+ */
+const utilityAnswerOf = (result: PgResult | Arr.NonEmptyReadonlyArray<PgResult>): Answer =>
+	answerOf("command" in result ? result : Arr.lastNonEmpty(result))
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 const rejected = (cause: unknown): never => {
 	throw new StatementFailed({ failure: failureOf(cause) })
 }
@@ -118,6 +216,7 @@ export interface PgQuery {
 
 /** The pg client surface a Connection uses (structural, so tests pass a fake). */
 export interface PgClient {
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly query: (query: PgQuery) => Promise<PgResult>
 	readonly processID: number
 }
@@ -126,6 +225,29 @@ export interface PgClient {
 export const pgClientOf = (client: Pg.ClientBase, processID: number): PgClient => ({
 	query: (query) => client.query(query),
 	processID
+=======
+	/** One result per statement: a text of several, which only the simple protocol runs, answers each in turn. */
+	readonly query: (query: PgQuery) => Promise<PgResult | Arr.NonEmptyReadonlyArray<PgResult>>
+	readonly key: BackendKey
+}
+
+/** The BackendKeyData pg read (pg keeps it on the client; its types leave it out). */
+export const backendKeyOf = (client: Pg.ClientBase): BackendKey => {
+	const pid: unknown = Reflect.get(client, "processID")
+	const secret: unknown = Reflect.get(client, "secretKey")
+	if (typeof pid !== "number" || typeof secret !== "number") {
+		throw new StatementFailed({
+			failure: { tag: "Lost", message: "the server sent no BackendKeyData" }
+		})
+	}
+	return { pid, secret }
+}
+
+/** A pg client as a PgClient. */
+export const pgClientOf = (client: Pg.ClientBase): PgClient => ({
+	query: (query) => client.query(query),
+	key: backendKeyOf(client)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 })
 
 /** The COPY entry a CopyDb layer supplies (pg-copy-streams' `from` over its client). */
@@ -139,6 +261,7 @@ export const connectionOf = (client: PgClient, copyIn: CopyIn): Connection => ({
 	statement: (name, text, values) =>
 		client
 			.query({ name, text, values: [...values], rowMode: "array", types: rawTypes })
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			.then(answerOf, rejected),
 	utility: (text) =>
 		client
@@ -146,4 +269,13 @@ export const connectionOf = (client: PgClient, copyIn: CopyIn): Connection => ({
 			.then(answerOf, rejected),
 	copyIn,
 	backend: client.processID
+=======
+			.then(utilityAnswerOf, rejected),
+	utility: (text) =>
+		client
+			.query({ name: "", text, values: [], rowMode: "array", types: rawTypes })
+			.then(utilityAnswerOf, rejected),
+	copyIn,
+	key: client.key
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 })

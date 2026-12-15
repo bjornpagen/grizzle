@@ -4,16 +4,30 @@
  * write), itemsPage (a keyset page) and loadItems (a load), each a frozen object literal of the program's data and its
  * codecs over the runtime's wire library.
  */
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { wire } from "@bjornpagen/grizzle-run"
+=======
+import { json, kit, wire } from "@bjornpagen/grizzle-run"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /** A value an encoder hands the runtime. */
 const encoded = (value) => Object.freeze({ tag: "Encoded", value })
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/** A violating key's JSON: its one text column. */
+const keyJsonOf = (column) => (key) => json.object([[column, json.of.text(key[column])]])
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 /** A text cell, or the empty text for a cell the row lacks. */
 const text = (cell) => wire.text(cell ?? "")
 
 /** The role `author`: claims `{ sub }`, a string member of the verified token's payload. */
 export const author = Object.freeze({
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	login: "l_qti_web",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	name: "author",
 	dbRole: "r_qti_author",
 	claims: (payload) => {
@@ -51,24 +65,43 @@ export const web = Object.freeze({
 	slaMillis: 2000,
 	fence: Object.freeze({
 		sqlstate: "GZ001",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		constraint: "grizzle_fence",
+=======
+		constraint: "grizzle__fence",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		diagnose: {
 			name: "s_n5d447kugnbokm32ypngbfxuf7ymkmd3uvsaly7uqwdz4q57yoaa",
 			text: 'SELECT "__grizzle_qti".diagnose($1)',
 			advice: "",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			params: ["text"],
+=======
+			params: ["bytea"],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			columns: [{ name: "diagnose", type: "text" }]
 		}
 	}),
 	domains: Object.freeze([
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		{ constraint: "ItemId_check", domain: "ItemId" },
 		{ constraint: "StandardId_check", domain: "StandardId" }
 	]),
+=======
+		{ schema: "qti", domain: "ItemId", constraint: "ItemId_check" },
+		{ schema: "qti", domain: "StandardId", constraint: "StandardId_check" }
+	]),
+	callGate: Object.freeze({ utility: 'LOCK TABLE "__grizzle_qti".call_gate IN ACCESS SHARE MODE' }),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	prologue: Object.freeze({
 		name: "s_tekc4xop4xeii7rqko46y4xupropgqidltdjuuh25rg2d5ku7ebq",
 		text: "SELECT set_config(E'role', $1, true), set_config(E'statement_timeout', $2, true), set_config(E'lock_timeout', $2, true), set_config(E'grizzle_r.claims', $3, true), set_config(E'pg_plan_advice.advice', $4, true), \"__grizzle_qti\".fence($5)",
 		advice: "",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		params: ["text", "text", "text", "text", "text"],
+=======
+		params: ["text", "text", "text", "text", "bytea"],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		columns: [
 			{ name: "set_config", type: "text" },
 			{ name: "set_config", type: "text" },
@@ -93,7 +126,12 @@ export const web = Object.freeze({
 			{ name: "geqo_threshold", type: "int4" },
 			{ name: "join_collapse_limit", type: "int4" },
 			{ name: "from_collapse_limit", type: "int4" },
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			{ name: "stash", type: "text" }
+=======
+			{ name: "stash", type: "text" },
+			{ name: "max_locks_per_transaction", type: "int4" }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		]
 	}),
 	cacheProbe: Object.freeze({
@@ -113,6 +151,7 @@ export const web = Object.freeze({
 		}
 	}),
 	lease: Object.freeze({
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		statement: {
 			name: "s_7weg3iguotj6u4yozu6vtqcjtuuncpzrdr3rsars4jee7mwqfyuq",
 			text: 'SELECT "__grizzle_qti".lease_binding($1, $2)',
@@ -121,6 +160,13 @@ export const web = Object.freeze({
 			columns: [{ name: "lease_binding", type: "bool" }]
 		},
 		ttlMillis: 86400000
+=======
+		name: "s_7weg3iguotj6u4yozu6vtqcjtuuncpzrdr3rsars4jee7mwqfyuq",
+		text: 'SELECT "__grizzle_qti".lease_binding($1, $2)',
+		advice: "",
+		params: ["text", "bytea"],
+		columns: [{ name: "lease_binding", type: "bool" }]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	}),
 	verifier: Object.freeze({
 		lockKey: "7368",
@@ -151,7 +197,13 @@ export const web = Object.freeze({
 export const titles = Object.freeze({
 	tag: "Read",
 	name: "titles",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	roles: Object.freeze(["author"]),
+=======
+	logins: ["l_qti_web"],
+	roles: Object.freeze(["author"]),
+	gate: Object.freeze({ tag: "Ungated" }),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	prepared: Object.freeze({
 		statement: Object.freeze({
 			name: "s_h5b2ac4eizfonkkiyhjq7neqedgjt5q4gfeohnhax6mdh4p2ghoa",
@@ -163,13 +215,198 @@ export const titles = Object.freeze({
 		encode: (input) => encoded([input.standard])
 	}),
 	cardinality: "Many",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	decode: (rows) => rows.map((cells) => text(cells[0]))
+=======
+	children: [],
+	decode: (level) => level.rows.map((cells) => text(cells[0]))
+})
+
+/**
+ * An organisation's courses, each with its units (Many) and each unit with its one lead (One): a nested read of two
+ * levels, in the shape the planner gives a child (its parent's columns as arrays, unnested WITH ORDINALITY, each
+ * parent row one keyed probe; each row led by its parent's ordinal).
+ */
+export const courseTree = Object.freeze({
+	tag: "Read",
+	name: "courseTree",
+	logins: ["l_qti_web"],
+	roles: Object.freeze(["author"]),
+	gate: Object.freeze({ tag: "Ungated" }),
+	prepared: Object.freeze({
+		statement: Object.freeze({
+			name: "s_coursetree_courses",
+			text: 'SELECT g_0."id", g_0."title" FROM "qti"."Course" AS g_0 WHERE g_0."org" = $1::text ORDER BY g_0."id"',
+			advice: "",
+			params: ["text"],
+			columns: [
+				{ name: "id", type: "text" },
+				{ name: "title", type: "text" }
+			]
+		}),
+		encode: (input) => encoded([input.org])
+	}),
+	cardinality: "Many",
+	children: Object.freeze([
+		Object.freeze({
+			name: "units",
+			prepared: Object.freeze({
+				statement: Object.freeze({
+					name: "s_coursetree_units",
+					text: 'SELECT p."#ordinal", g_1."id", g_1."course", g_1."title" FROM unnest($2::text[]) WITH ORDINALITY AS p("id", "#ordinal") JOIN "qti"."Unit" AS g_1 ON g_1."org" = $1::text AND g_1."course" = p."id" ORDER BY p."#ordinal", g_1."id"',
+					advice:
+						'JOIN_ORDER(p g_1) NESTED_LOOP_PLAIN(g_1) INDEX_SCAN(g_1 "qti"."Unit_pkey") NO_GATHER(p) NO_GATHER(g_1)',
+					params: ["text", "text[]"],
+					columns: [
+						{ name: "#ordinal", type: "int8" },
+						{ name: "id", type: "text" },
+						{ name: "course", type: "text" },
+						{ name: "title", type: "text" }
+					]
+				}),
+				encode: (call) =>
+					kit.encode(4096, (c) => [
+						c.text(call.input.org, 64, ["org"]),
+						...c.parents(call.parents, [0])
+					])
+			}),
+			children: Object.freeze([
+				Object.freeze({
+					name: "lead",
+					prepared: Object.freeze({
+						statement: Object.freeze({
+							name: "s_coursetree_lead",
+							text: 'SELECT p."#ordinal", g_2."teacher" FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS p("course", "unit", "#ordinal") JOIN "qti"."UnitLead" AS g_2 ON g_2."org" = $1::text AND g_2."course" = p."course" AND g_2."unit" = p."unit" ORDER BY p."#ordinal"',
+							advice:
+								'JOIN_ORDER(p g_2) NESTED_LOOP_PLAIN(g_2) INDEX_SCAN(g_2 "qti"."UnitLead_pkey") NO_GATHER(p) NO_GATHER(g_2)',
+							params: ["text", "text[]", "text[]"],
+							columns: [
+								{ name: "#ordinal", type: "int8" },
+								{ name: "teacher", type: "text" }
+							]
+						}),
+						encode: (call) =>
+							kit.encode(4096, (c) => [
+								c.text(call.input.org, 64, ["org"]),
+								...c.parents(call.parents, [1, 0])
+							])
+					}),
+					children: Object.freeze([])
+				})
+			])
+		})
+	]),
+	decode: (l) =>
+		l.rows.map((r, n) => ({
+			id: text(r[0]),
+			title: text(r[1]),
+			units: kit.many(l, 0, n, (r, n, l) => ({
+				id: text(r[0]),
+				course: text(r[1]),
+				title: text(r[2]),
+				lead: kit.single(l, 0, n, (r) => ({ teacher: text(r[0]) }))
+			}))
+		}))
+})
+
+/**
+ * A snapshot of an organisation: its courses (Many), its course count (One) and its courses each with its units (a
+ * nested body), every body in one READ ONLY REPEATABLE READ transaction. `held` first waits for a shared hold of the
+ * advisory lock 7 (the snapshot test's gate), so a test can commit a write while the snapshot is open between its
+ * prologue and its bodies.
+ */
+export const courseSnapshot = Object.freeze({
+	tag: "Snapshot",
+	name: "courseSnapshot",
+	logins: ["l_qti_web"],
+	roles: Object.freeze(["author"]),
+	bodies: Object.freeze([
+		Object.freeze({
+			name: "held",
+			prepared: Object.freeze({
+				statement: Object.freeze({
+					name: "s_coursesnapshot_held",
+					text: 'SELECT g_0."id" FROM "qti"."Course" AS g_0, pg_catalog.pg_advisory_xact_lock_shared(7) AS w WHERE g_0."org" = $1::text ORDER BY g_0."id"',
+					advice: "",
+					params: ["text"],
+					columns: [{ name: "id", type: "text" }]
+				}),
+				encode: (input) => encoded([input.org])
+			}),
+			cardinality: "Many",
+			children: Object.freeze([])
+		}),
+		Object.freeze({
+			name: "counted",
+			prepared: Object.freeze({
+				statement: Object.freeze({
+					name: "s_coursesnapshot_counted",
+					text: 'SELECT count(*)::text AS "courses" FROM "qti"."Course" AS g_0 WHERE g_0."org" = $1::text',
+					advice: "",
+					params: ["text"],
+					columns: [{ name: "courses", type: "text" }]
+				}),
+				encode: (input) => encoded([input.org])
+			}),
+			cardinality: "One",
+			children: Object.freeze([])
+		}),
+		Object.freeze({
+			name: "tree",
+			prepared: Object.freeze({
+				statement: Object.freeze({
+					name: "s_coursesnapshot_tree",
+					text: 'SELECT g_0."id" FROM "qti"."Course" AS g_0 WHERE g_0."org" = $1::text ORDER BY g_0."id"',
+					advice: "",
+					params: ["text"],
+					columns: [{ name: "id", type: "text" }]
+				}),
+				encode: (input) => encoded([input.org])
+			}),
+			cardinality: "Many",
+			children: Object.freeze([
+				Object.freeze({
+					name: "units",
+					prepared: Object.freeze({
+						statement: Object.freeze({
+							name: "s_coursesnapshot_units",
+							text: 'SELECT p."#ordinal", g_1."id" FROM unnest($2::text[]) WITH ORDINALITY AS p("id", "#ordinal") JOIN "qti"."Unit" AS g_1 ON g_1."org" = $1::text AND g_1."course" = p."id" ORDER BY p."#ordinal", g_1."id"',
+							advice: "",
+							params: ["text", "text[]"],
+							columns: [
+								{ name: "#ordinal", type: "int8" },
+								{ name: "id", type: "text" }
+							]
+						}),
+						encode: (call) =>
+							kit.encode(4096, (c) => [
+								c.text(call.input.org, 64, ["org"]),
+								...c.parents(call.parents, [0])
+							])
+					}),
+					children: Object.freeze([])
+				})
+			])
+		})
+	]),
+	decode: (levels) => ({
+		held: kit.body(levels, "held", (l) => l.rows.map((r) => text(r[0]))),
+		counted: kit.body(levels, "counted", (l) => kit.one(l.rows, (r) => ({ courses: text(r[0]) }))),
+		tree: kit.body(levels, "tree", (l) =>
+			l.rows.map((r, n) => ({ id: text(r[0]), units: kit.many(l, 0, n, (r) => text(r[0])) }))
+		)
+	})
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 })
 
 /** An alignment of an item to S.1, by one call of its write function over the rows `t_` holds. */
 export const align = Object.freeze({
 	tag: "Write",
 	name: "align",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+	logins: ["l_qti_web"],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	roles: Object.freeze(["author"]),
 	calls: Object.freeze({
 		author: Object.freeze({
@@ -186,13 +423,27 @@ export const align = Object.freeze({
 			encode: (input) => encoded([wire.arrayLiteral([wire.recordLiteral([input.item, "S.1"])])])
 		})
 	}),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	outcome: (rows) => Object.freeze({ item: text(rows[0]?.[0]), standard: text(rows[0]?.[1]) }),
+=======
+	reads: Object.freeze([]),
+	outcome: (rows) => Object.freeze({ item: text(rows[0]?.[0]), standard: text(rows[0]?.[1]) }),
+	footprint: Object.freeze({ fixed: 4, perRow: Object.freeze([]) }),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	refusals: Object.freeze([
 		Object.freeze({
 			sqlstate: "23505",
 			constraint: "Alignment_pkey",
 			id: "Alignment.key",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			violating: Object.freeze({ tag: "Detail", decode: (detail) => [detail] })
+=======
+			violating: Object.freeze({
+				tag: "Detail",
+				decode: (detail) => [Object.freeze({ item: detail })]
+			}),
+			keyJson: keyJsonOf("item")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		}),
 		Object.freeze({
 			sqlstate: "23503",
@@ -210,8 +461,14 @@ export const align = Object.freeze({
 					}),
 					encode: (input) => encoded([input.item])
 				}),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				decode: (cells) => text(cells[0])
 			})
+=======
+				decode: (cells) => Object.freeze({ item: text(cells[0]) })
+			}),
+			keyJson: keyJsonOf("item")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		})
 	])
 })
@@ -220,7 +477,13 @@ export const align = Object.freeze({
 export const itemsPage = Object.freeze({
 	tag: "Page",
 	name: "itemsPage",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	roles: Object.freeze(["author"]),
+=======
+	logins: ["l_qti_web"],
+	roles: Object.freeze(["author"]),
+	gate: Object.freeze({ tag: "Ungated" }),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	form: Object.freeze({
 		tag: "Keyset",
 		first: Object.freeze({
@@ -259,15 +522,28 @@ export const itemsPage = Object.freeze({
 export const loadItems = Object.freeze({
 	tag: "Load",
 	name: "loadItems",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	roles: Object.freeze(["author"]),
 	stagingTables: Object.freeze([
 		Object.freeze({
 			copy: 'COPY "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq ("id", "title", "standard") FROM STDIN (FORMAT binary)',
 			columns: Object.freeze([
+=======
+	logins: ["l_qti_web"],
+	roles: Object.freeze(["author"]),
+	stagingTables: Object.freeze([
+		Object.freeze({
+			copy: 'COPY "__grizzle_qti".st_o4cv34qchbslqvtcwbbmweiyzakytc5pnhfhpr5ywtrunq54todq ("__o", "__document", "__settled", "id", "title", "standard") FROM STDIN (FORMAT binary)',
+			columns: Object.freeze([
+				{ name: "__o", type: "int8" },
+				{ name: "__document", type: "int4" },
+				{ name: "__settled", type: "bool" },
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				{ name: "id", type: "text" },
 				{ name: "title", type: "text" },
 				{ name: "standard", type: "text" }
 			]),
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			encode: (input) =>
 				encoded(
 					wire.copyStream(input.items, (item) => [
@@ -275,6 +551,19 @@ export const loadItems = Object.freeze({
 						wire.writeText(item.title),
 						wire.writeText(item.standard)
 					])
+=======
+			encode: (documents) =>
+				kit.copy(
+					documents,
+					(i) => i.items,
+					["items"],
+					4096,
+					(e, c, q) => [
+						c.text(e.id, 64, [...q, "id"]),
+						c.text(e.title, 64, [...q, "title"]),
+						c.text(e.standard, 64, [...q, "standard"])
+					]
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				)
 		})
 	]),
@@ -282,6 +571,7 @@ export const loadItems = Object.freeze({
 		author: Object.freeze({
 			statement: Object.freeze({
 				name: "s_d6hj7xycisyqkizbplstbhrzl7b4gsez5peaupusmjusho53yoma",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				text: 'SELECT "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()',
 				advice: "",
 				params: [],
@@ -291,12 +581,36 @@ export const loadItems = Object.freeze({
 		})
 	}),
 	outcome: (rows) => wire.int8(rows[0]?.[0] ?? "0"),
+=======
+				text: 'SELECT * FROM "__grizzle_qti".a_zsennbd4ygji7qztwfgskty6nam3zbsx7felibh4cd2g2jd5cvoq()',
+				advice: "",
+				params: [],
+				columns: [
+					{ name: "l_document", type: "int4" },
+					{ name: "l_pass", type: "int4" },
+					{ name: "l_sqlstate", type: "text" },
+					{ name: "l_constraint", type: "text" },
+					{ name: "l_detail", type: "text" }
+				]
+			})
+		})
+	}),
+	footprint: Object.freeze({ fixed: 3, perRow: Object.freeze([]) }),
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	refusals: Object.freeze([
 		Object.freeze({
 			sqlstate: "23505",
 			constraint: "Item_pkey",
 			id: "Item.key",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			violating: Object.freeze({ tag: "Detail", decode: (detail) => [detail] })
+=======
+			violating: Object.freeze({
+				tag: "Detail",
+				decode: (detail) => [Object.freeze({ id: detail })]
+			}),
+			keyJson: keyJsonOf("id")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		})
 	])
 })

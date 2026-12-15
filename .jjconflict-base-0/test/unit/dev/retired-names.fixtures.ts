@@ -220,6 +220,7 @@ const gitToplevel = "git's --show-toplevel flag (the checkout's root), never a c
 const metisCaller =
 	"metis's own file path or declaration name, quoted verbatim as the requirement's caller"
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 const unitWord =
 	"a UTF-16 code unit, a systemd unit or the unit test tier (test/unit), never a lock group"
 const gitTree = "git's tree, a checkout's working tree or a build's tree, never a hierarchy"
@@ -278,10 +279,35 @@ const metisNames =
 const metisCallers =
 	"metis's own code quoted as a requirement's caller (its paths, levels, declarations and v1 API calls: packages/*/src/level.ts, qti-pie's Ledger and Delivery, g.series, g.place, g.race, g.mirrors, g.contained, g.derived, change sets, drawn seeds) and the oracle importer's gap labels (an interior stage, a take stage), verbatim"
 
+=======
+const provenance =
+	"a bound's measured provenance, which names the v1 test files it was measured on (test/pg/laws)"
+
+const v1Api =
+	"v1's public API and file layout (servedLogin, served/, levelOrder, g.relation, ChangeSet, contexts, scope), which the oracle's reference side and its generated programs call as main's frozen compiler spells them"
+const v1Desc =
+	"v1's description vocabulary (its node kinds and members: stage, variant, roster, closed relation, unit, sealed, borrows, place, instant, series, attachment, tree, scope, contexts, topLevel, ChangeSet), which the importer reads to translate a v1 description into v2's"
+
+const metisCallers =
+	"metis's own code quoted as a requirement's caller (its paths, levels, declarations and v1 API calls: packages/*/src/level.ts, qti-pie's Ledger and Delivery, g.series, g.place, g.race, g.mirrors, g.contained, g.derived, change sets, drawn seeds) and the oracle importer's gap labels (an interior stage, a take stage), verbatim"
+
+/** The v1-to-Next codemod (scripts/codemod) and its fixtures: v1's API and description vocabulary (ChangeSet, g.contained, borrows, closed relation, topLevel), which it reads and rewrites, and the v1 author's comments it carries into the Next module. */
+const v1Codemod =
+	"the v1-to-Next codemod's input: v1's API and description vocabulary, which it reads and rewrites, and the v1 author's comments it carries"
+const v1Session =
+	"v1's session functions and its borrow lock (__borrow, __borrow_escalating), which the format migration drops by name and the lock table's history names"
+const topLevelWord =
+	"English's and PostgreSQL's top level (a top-level transaction, a list's top-level items, a plan's outermost read), never a claims source"
+const apiCredits = "a speech service's API credits, never a per-document row tally"
+const adjacentNames =
+	"two names standing side by side (constructors, a name ending a line beside one starting the next), never the retired concept"
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 /** Every ordinary use of a retired word in the tree, by file and phrase. */
 const allowances: ReadonlyArray<Allowance> = [
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "ChangeSet", why: metisCallers },
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "closed relation", why: metisCallers },
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "delivery", why: metisCallers },
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "drawn", why: metisCallers },
 	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "fold", why: metisCallers },
@@ -336,10 +362,19 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/unit/oracle/import.test.ts", phrase: "scope", why: v1Desc },
 	{ file: "packages/oracle/src/import/desc.ts", phrase: "tree", why: v1Desc },
 	{ file: "packages/oracle/src/import/logins.ts", phrase: "scope", why: v1Desc },
+=======
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "g.contained", why: metisCallers },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "borrow", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "closed relation", why: v1Desc },
+	{ file: "packages/oracle/src/import/expr.ts", phrase: "closed relation", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "ChangeSet", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "contexts", why: v1Desc },
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	{ file: "packages/oracle/src/import/logins.ts", phrase: "contexts", why: v1Desc },
 	{ file: "packages/oracle/src/import/logins.ts", phrase: "topLevel", why: v1Desc },
 	{ file: "packages/oracle/src/import/logins.ts", phrase: "ChangeSet", why: v1Desc },
 	{ file: "packages/oracle/src/import/dump.ts", phrase: "ChangeSet", why: v1Desc },
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	{ file: "test/unit/oracle/import.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/matrix.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "test/unit/oracle/report.test.ts", phrase: "drawn", why: drawnCase },
@@ -740,6 +775,52 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "tsconfig.json", phrase: "race first", why: effectDiagnostic },
 	{ file: "tsconfig.json", phrase: "scope", why: scopeWord },
 	{ file: "turbo.json", phrase: "tree", why: gitTree }
+=======
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "ChangeSet", why: v1Api },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "contexts", why: v1Api },
+	{ file: "pg.config.ts", phrase: "plan laws", why: provenance },
+	{ file: "scripts/land-push.sh", phrase: "toplevel", why: gitToplevel },
+	{ file: "scripts/tree.sh", phrase: "toplevel", why: gitToplevel },
+	{ file: "packages/oracle/src/matrix/blueprint.ts", phrase: "contexts", why: metisCaller },
+	{ file: "compiler/core/src/Grizzle/LockTable.idr", phrase: "borrow", why: v1Session },
+	{ file: "compiler/core/test/src/LockTableTest.idr", phrase: "borrow", why: v1Session },
+	{ file: "compiler/ddl/src/Grizzle/Migrate/Crossing.idr", phrase: "borrow", why: v1Session },
+	{ file: "compiler/den/src/Den/Lower/Names.idr", phrase: "open relation", why: adjacentNames },
+	{ file: "compiler/ir/src/Grizzle/Check/Claims.idr", phrase: "topLevel", why: topLevelWord },
+	{ file: "compiler/lower/src/Grizzle/Lower/Founding.idr", phrase: "topLevel", why: topLevelWord },
+	{ file: "compiler/lower/src/Grizzle/Lower/LoadLaws.idr", phrase: "topLevel", why: topLevelWord },
+	{ file: "compiler/plan/src/Grizzle/Plan/Dml.idr", phrase: "ChangeSet", why: adjacentNames },
+	{ file: "compiler/plan/src/Grizzle/Plan/Rel.idr", phrase: "topLevel", why: topLevelWord },
+	{ file: "packages/schema/src/surface.ts", phrase: "topLevel", why: topLevelWord },
+	{ file: "scripts/codemod/project.ts", phrase: "ChangeSet", why: v1Codemod },
+	{ file: "scripts/codemod/project.ts", phrase: "borrow", why: v1Codemod },
+	{ file: "scripts/codemod/project.ts", phrase: "closed relation", why: v1Codemod },
+	{ file: "scripts/codemod/project.ts", phrase: "generated field", why: v1Codemod },
+	{ file: "scripts/codemod/project.ts", phrase: "topLevel", why: v1Codemod },
+	{ file: "scripts/codemod/rewrite.ts", phrase: "ChangeSet", why: v1Codemod },
+	{ file: "scripts/codemod/rewrite.ts", phrase: "closed relation", why: v1Codemod },
+	{ file: "scripts/codemod/rewrite.ts", phrase: "g.contained", why: v1Codemod },
+	{ file: "scripts/codemod/rewrite.ts", phrase: "topLevel", why: v1Codemod },
+	{ file: "scripts/codemod/schema-split.ts", phrase: "topLevel", why: v1Codemod },
+	{ file: "scripts/codemod/specialize.ts", phrase: "topLevel", why: v1Codemod },
+	{ file: "test/pg/adopt/crossing.test.ts", phrase: "advice-absent", why: v1Api },
+	{ file: "test/pg/adopt/offline-adoption.test.ts", phrase: "advice-absent", why: v1Api },
+	{ file: "test/pg/cli/engine-scale.test.ts", phrase: "contexts", why: v1Desc },
+	{ file: "test/pg/cli/partial-key.test.ts", phrase: "ChangeSet", why: v1Desc },
+	{ file: "test/pg/cli/partial-key.test.ts", phrase: "contexts", why: v1Desc },
+	{ file: "test/pg/cli/stamp.test.ts", phrase: "ChangeSet", why: v1Desc },
+	{ file: "test/pg/cli/stamp.test.ts", phrase: "contexts", why: v1Desc },
+	{ file: "test/pg/load/load.fixtures.ts", phrase: "topLevel", why: topLevelWord },
+	{ file: "test/unit/codemod/fixtures/gaps.v1.txt", phrase: "ChangeSet", why: v1Codemod },
+	{ file: "test/unit/codemod/fixtures/login.v1.txt", phrase: "contexts", why: v1Codemod },
+	{ file: "test/unit/codemod/fixtures/shop.next.ts", phrase: "ChangeSet", why: v1Codemod },
+	{ file: "test/unit/codemod/fixtures/shop.v1.txt", phrase: "ChangeSet", why: v1Codemod },
+	{ file: "test/unit/codemod/fixtures/shop.v1.txt", phrase: "g.contained", why: v1Codemod },
+	{ file: "test/unit/schema/fixtures/speech.schema.ts", phrase: "credit", why: apiCredits },
+	{ file: "scripts/codemod/rewrite.ts", phrase: "borrow", why: v1Codemod },
+	{ file: "test/pg/cli/stamp.test.ts", phrase: "borrow", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "borrow", why: v1Desc }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 ]
 
 /** Where a scan of a markdown text's lines stands: in a fence or not, in a verbatim quotation or not. */

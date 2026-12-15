@@ -68,8 +68,13 @@
 					"globalErrorInEffectFailure": "error",
 					"globalFetch": "error",
 					"globalFetchInEffect": "error",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					"globalJson": "error",
 					"globalJsonInEffect": "error",
+=======
+					"globalJson": "off",
+					"globalJsonInEffect": "off",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 					"globalRandom": "error",
 					"globalRandomInEffect": "error",
 					"globalTimers": "error",
@@ -164,7 +169,11 @@
 					"unnecessaryTypeofType": "error",
 					"unsafeEffectTypeAssertion": "error",
 					"unstableApiUsage": "off",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 					"yieldInCallArgument": "error"
+=======
+					"yieldInCallArgument": "off"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				},
 				"keyPatterns": [
 					{
@@ -209,6 +218,7 @@
 						}
 					},
 					{
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 <<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 						"include": [
 							"compiler/lower/test/golden/boundary/boundary.schema.g.ts",
@@ -225,6 +235,9 @@
 =======
 						"include": ["compiler/lower/test/golden/boundary/boundary.schema.g.ts"],
 >>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+=======
+						"include": ["**/*.g.ts"],
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 						"options": {
 							"diagnosticSeverity": {
 								"preferEffectArray": "off"
@@ -232,6 +245,7 @@
 						}
 					},
 					{
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 <<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 						"include": [
 							"scripts/pack.ts",
@@ -253,6 +267,38 @@
 =======
 								"preferEffectRecord": "off"
 >>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+=======
+						"include": [
+							"scripts/pack.ts",
+							"scripts/boundary.ts",
+							"scripts/codemod/v1-to-next.ts",
+							"scripts/codemod/rewrite.ts",
+							"scripts/codemod/surface.ts",
+							"scripts/codemod/project.ts",
+							"scripts/codemod/syntax.ts",
+							"scripts/codemod/edits.ts",
+							"scripts/codemod/resolve.ts",
+							"scripts/codemod/ast.ts",
+							"scripts/codemod/specialize.ts",
+							"scripts/codemod/schema-split.ts",
+							"scripts/codemod/grants-report.ts",
+							"scripts/codemod/policies.ts",
+							"scripts/codemod/layers.ts",
+							"scripts/codemod/redirect.ts",
+							"scripts/codemod/law-names.ts",
+							"scripts/codemod/physical-names.ts",
+							"scripts/codemod/outputs.ts",
+							"test/unit/codemod/outputs.test.ts",
+							"compiler/lower/test/detail-keys.ts"
+						],
+						"options": {
+							"diagnosticSeverity": {
+								"nodeBuiltinImport": "off",
+								"preferEffectArray": "off",
+								"preferEffectString": "off",
+								"preferEffectRecord": "off",
+								"globalConsole": "off"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 							}
 						}
 					}
@@ -269,6 +315,7 @@
 		"test",
 		"packages/cli/src/config-module.d.ts",
 		"packages/cli/src/schemas-module.d.ts",
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 		"scripts/gen",
 		"scripts/dev",
 		"scripts/pack.ts",
@@ -280,6 +327,16 @@
 		"compiler/lower/test/golden/boundary",
 		"compiler/lower/test/golden/host/transport.g.d.ts",
 >>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
+=======
+		"packages/cli/src/step-module.d.ts",
+		"scripts/gen",
+		"scripts/dev",
+		"scripts/codemod",
+		"scripts/pack.ts",
+		"scripts/boundary.ts",
+		"compiler/lower/test/golden",
+		"compiler/lower/test/detail-keys.ts",
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		"oxlint.config.ts",
 		"oxlint.ast.config.ts",
 		"pg.config.ts",

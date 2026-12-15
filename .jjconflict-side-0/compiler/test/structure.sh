@@ -1,7 +1,14 @@
 #!/bin/bash
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 # The compiler's structural rule, checked before anything builds: no package cycle. Each package depends only on
 # packages before it in the one order (compiler/README.md), so no lower package can reach a higher one (analysis never
 # depends on plan).
+=======
+# The compiler's structural rules, checked before anything builds: no package cycle, each package depending only on
+# packages before it in the one order (compiler/README.md), so no lower package can reach a higher one (analysis never
+# depends on plan); and no unary Nat arithmetic, Prelude's divNatNZ, modNatNZ and their kin, which take one step per
+# unit of the dividend (Emit.Codecs' maxBodyBytes divided a 2^30-byte budget so, 24 s for a one-query request).
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 set -euo pipefail
 compiler=$(cd "$(dirname "$0")/.." && pwd)
 failed=0
@@ -23,4 +30,24 @@ for i in "${!order[@]}"; do
 	done
 done
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+# Unary Nat division: each named function recurses once per unit of its dividend. Divide in Integer (`div`/`mod` on
+# Integer, a machine operation) and cast back.
+unary='\b(divNatNZ|modNatNZ|divCeilNZ|divCeil|divNat|modNat|divmodNatNZ)\b'
+if hits=$(grep -rnE "$unary" --include="*.idr" "$compiler"/*/src); then
+	echo "structure: unary Nat arithmetic, one step per unit of the dividend; divide in Integer and cast back:" >&2
+	echo "$hits" >&2
+	failed=1
+fi
+
+# A declaration count is the roster's (Schema.Env declarationCount, O(1)), never the length of a list of every
+# declaration of the kind, built per call.
+if hits=$(grep -rnE 'length \(?\$? ?\(?declarations ' --include="*.idr" "$compiler"/*/src); then
+	echo "structure: a declaration count built as a list's length; read declarationCount (the roster's count) instead:" >&2
+	echo "$hits" >&2
+	failed=1
+fi
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 exit $failed

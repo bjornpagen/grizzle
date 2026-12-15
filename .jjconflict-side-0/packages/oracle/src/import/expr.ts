@@ -5,8 +5,16 @@ import type {
 	ComputeFn,
 	Expr,
 	NonEmpty,
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	PatternFlag,
 	Refinement,
+=======
+	MatchFlag,
+	PatternFlag,
+	Refinement,
+	RelationExpr,
+	RowsArgument,
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	Source,
 	SumArm,
 	SumType,
@@ -14,7 +22,11 @@ import type {
 	Value
 } from "@bjornpagen/grizzle-schema/desc"
 import { computeFns } from "@bjornpagen/grizzle-schema/desc"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { Array as Arr, Option, Order, Record, String as Str } from "effect"
+=======
+import { Array as Arr, Option, Order, Record, Result, String as Str } from "effect"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 import {
 	approximate,
 	at,
@@ -29,7 +41,11 @@ import {
 	textAt,
 	textsAt
 } from "#oracle/import/read.ts"
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 import { isArray, isNumber, isObject, type Json } from "#oracle/json.ts"
+=======
+import { isArray, isNumber, isObject, type Json, jsonArray, jsonObject } from "#oracle/json.ts"
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 
 /**
  * The named types the import meets inline in v1's field descriptors (v1 states a domain and a variant where it is
@@ -45,12 +61,65 @@ export interface Named {
 export interface Leaves {
 	readonly named: Named
 	readonly vars: ReadonlyMap<string, Expr>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	/** The parameters a clocked program binds to the database's clock, each read as the transaction's timestamp. */
 	readonly clock: ReadonlySet<string>
 	/** How an inline query this term reads (a semijoin's or an antijoin's source) is carried. */
 	readonly lifts: Lifts
 }
 
+=======
+	/** The parameters a clocked program binds to the database's clock, each by its resolution (Clock). */
+	readonly clock: Clock
+	/** How an inline query this term reads (a semijoin's or an antijoin's source) is carried. */
+	readonly lifts: Lifts
+	/** The attributes of a relation parameter the program declares, by its name: none where it declares none. */
+	readonly heading: (param: string) => ReadonlyArray<string>
+	/**
+	 * A v1 rows value (`{kind: "rows", query, bind}`) as Desc's: the bound query's rules, each of its relation
+	 * parameters read as the reader's it is bound to (`renames`), or the construct that cannot be carried.
+	 */
+	readonly rows: (query: Json, renames: ReadonlyMap<string, string>) => Result.Result<RelationExpr, string>
+}
+
+/** Where no rows value can be carried: a term outside any rule. */
+export const noRows: Leaves["rows"] = () =>
+	Result.fail("a query bound to rows written out outside a rule")
+
+/** A v1 stage with each relation parameter `renames` names read as the one it maps it to. */
+export const renamedParams = (node: Json, renames: ReadonlyMap<string, string>): Json => {
+	if (isArray(node)) {
+		return jsonArray(Arr.map(node.items, (item) => renamedParams(item, renames)))
+	}
+	if (!isObject(node)) {
+		return node
+	}
+	const renamed = kindOf(node) === "param" ? renames.get(textAt(node, "name")) : undefined
+	return jsonObject(
+		Arr.map(Arr.fromIterable(node.members), ([key, value]): readonly [string, Json] =>
+			key === "name" && renamed !== undefined ? [key, renamed] : [key, renamedParams(value, renames)]
+		)
+	)
+}
+
+/** The resolution a v1 clocked parameter counts the database's clock in, since the epoch. */
+type ClockResolution = "millis" | "micros"
+
+/** The function that reads the transaction time since the epoch in each resolution, one each. */
+const epochOf: { readonly [R in ClockResolution]: "epochMicros" | "epochMillis" } = {
+	micros: "epochMicros",
+	millis: "epochMillis"
+}
+
+/**
+ * A clocked program's parameters bound to the database's clock, each by its resolution: each reads as the transaction
+ * time since the epoch in that resolution, exactly (epochMicros or epochMillis of transactionTime), never a value the
+ * caller states and never rounded at import, so a program ordering by the raw reading keeps it and a label rounds where
+ * it is declared.
+ */
+export type Clock = ReadonlyMap<string, ClockResolution>
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 /**
  * How an inline query is carried: with no parameter bound, as a derived relation of its own (`relation`); with
  * parameters bound, as a query of its own its reader binds (`query`). Each gives the declaration's name, or none where
@@ -58,7 +127,20 @@ export interface Leaves {
  */
 export interface Lifts {
 	readonly relation: (query: Json) => Option.Option<string>
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	readonly query: (query: Json) => Option.Option<string>
+=======
+	readonly query: (query: Json) => Option.Option<LiftedQuery>
+}
+
+/**
+ * An inline query lifted as a query of its own: its name, and the gates over claims its rules state, which the rule
+ * reading it hoists (none once hoisted).
+ */
+export interface LiftedQuery {
+	readonly name: string
+	readonly gates: ReadonlyArray<Expr>
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 }
 
 /** Where no inline query can be carried: a term outside any rule (a check, a computed attribute, a side). */
@@ -93,6 +175,23 @@ const flagsOf = (g: Gather, flags: string): ReadonlyArray<PatternFlag> => {
 	return Arr.contains(stated, "s") ? ["s", "u"] : ["u"]
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/**
+ * A caller pattern's flags as v2 states them: `i` and `s` where v1 states them; `u` dropped, a pattern reading code
+ * points always (PostgreSQL's ARE in a UTF-8 database); another flag is a gap.
+ */
+const matchFlagsOf = (g: Gather, flags: string): ReadonlyArray<MatchFlag> => {
+	const stated = Str.split(flags, "")
+	for (const flag of stated) {
+		if (flag !== "i" && flag !== "s" && flag !== "u") {
+			gap(g, `a caller pattern's flag ${flag}`)
+		}
+	}
+	return Arr.filter(["i", "s"] as const, (f) => Arr.contains(stated, f))
+}
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 /** The v2 type of a v1 field descriptor, declaring each refinement and sum it names in `named`. */
 export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 	switch (kindOf(desc)) {
@@ -110,6 +209,27 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 					scale: Number(numberText(at(desc, "scale")))
 				}
 			}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+		case "computedNumeric": {
+			/** A bound of d integer digits and s fraction digits holds every value unrounded in numeric(d + s, s). */
+			const bound = at(desc, "bound")
+			const scale = Number(numberText(at(bound, "scale")))
+			const precision = Number(numberText(at(bound, "digits"))) + scale
+			if (!Number.isSafeInteger(precision) || precision < 1) {
+				gap(g, "a computedNumeric bound of no digit")
+				return noType
+			}
+			if (precision > 1000) {
+				approximate(
+					g,
+					"a computedNumeric bound past numeric's 1000 digits, held as numeric of no typmod (every value unrounded, the bound not restated)"
+				)
+				return { kind: "numeric", precision: { kind: "any" } }
+			}
+			return { kind: "numeric", precision: { kind: "fixed", precision, scale } }
+		}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		case "exact":
 			switch (textAt(desc, "carrier")) {
 				case "exactInteger":
@@ -124,6 +244,28 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 			return { kind: "uuid" }
 		case "bytea":
 			return { kind: "bytea", bytes: { kind: "unbounded" }, content: { kind: "opaque" } }
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+		case "refinedBytea": {
+			const refinement = at(desc, "refinement")
+			const kind = kindOf(refinement)
+			const octets = at(refinement, "octets")
+			if (kind !== "within" && kind !== "utf8") {
+				gap(g, `a bytea refinement of kind ${kind}`)
+				return noType
+			}
+			const bytes = Number(numberText(octets))
+			if (!Number.isSafeInteger(bytes) || bytes < 1) {
+				gap(g, "a bytea refinement without a positive byte bound")
+				return noType
+			}
+			return {
+				kind: "bytea",
+				bytes: { kind: "atMost", bytes },
+				content: kind === "utf8" ? { kind: "utf8" } : { kind: "opaque" }
+			}
+		}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		case "sha256":
 			return { kind: "sha256" }
 		case "text": {
@@ -171,6 +313,12 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 		}
 		case "variant":
 			return sumType(g, named, desc)
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+		case "callPattern":
+		case "patternParam":
+			return { kind: "pattern", flags: matchFlagsOf(g, textAt(desc, "flags")) }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		default:
 			gap(g, `a ${kindOf(desc)} field`)
 			return noType
@@ -184,7 +332,11 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
 		return { kind: "natural" }
 	}
 	const predicate = at(desc, "predicate")
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
+=======
+	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	const refinement: Refinement = {
 		name,
 		base: typeOf(g, named, at(desc, "base")),
@@ -196,10 +348,20 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
 	return { kind: "refinement", name }
 }
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 /** A variant: a sum, its arms in v1's order. */
 const sumType = (g: Gather, named: Named, desc: Json): Type => {
 	const name = textAt(desc, "name")
 	const leaves: Leaves = { named, vars: new Map(), clock: new Set(), lifts: noLifts }
+=======
+/**
+ * A variant: a sum, its arms in v1's order, its tag typed by the roster v1's variant names (g.variant(name, tagEnum,
+ * arms)), the enumeration whose labels are its arms' tags, so a sum's tag fills a column of that roster.
+ */
+const sumType = (g: Gather, named: Named, desc: Json): Type => {
+	const name = textAt(desc, "name")
+	const leaves: Leaves = { named, vars: new Map(), clock: new Map(), lifts: noLifts, heading: () => [], rows: noRows }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	const arms = Arr.map(listAt(desc, "arms"), (arm): SumArm => ({
 		tag: textAt(arm, "handle"),
 		attributes: Arr.map(listAt(arm, "fields"), (f) => ({
@@ -214,7 +376,16 @@ const sumType = (g: Gather, named: Named, desc: Json): Type => {
 		gap(g, `the variant ${name} of no arm`)
 		return noType
 	}
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 	declare(g, named.sums, { name, arms }, "sum")
+=======
+	const tags = textAt(desc, "roster")
+	if (tags === "") {
+		gap(g, `the variant ${name} naming no roster of its tags`)
+		return noType
+	}
+	declare(g, named.sums, { name, tags, arms }, "sum")
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 	return { kind: "sum", name }
 }
 
@@ -276,6 +447,13 @@ export const valueOf = (g: Gather, literal: Json): Value => {
 		}
 		if (literal.members.has("parts") && literal.members.has("text")) {
 			const text = textAt(literal, "text")
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+			const special = kindOf(at(literal, "parts"))
+			if (special === "nan" || special === "infinity" || special === "-infinity") {
+				return { kind: "typed", type: { kind: "numeric", precision: { kind: "any" } }, text }
+			}
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 			return Str.includes(".")(text)
 				? { kind: "decimal", decimal: text }
 				: { kind: "integer", integer: text }
@@ -304,6 +482,74 @@ const bindingsOf = (g: Gather, leaves: Leaves, node: Json, key: string): Readonl
 		value: exprOf(g, leaves, value)
 	}))
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
+=======
+/**
+ * A v1 query's `bind`, as v2's query source binds it: each scalar parameter to a term (`bind`), each relation parameter
+ * to one of the reader's own (`rows`, v1's `.bind({ clauses: p.clauses })`), the one-atom rule over it projecting its
+ * heading (the reader's relation parameter's attributes); a parameter bound to rows the reader writes out,
+ * or to a relation parameter of no known heading, is a named gap.
+ */
+export const boundArguments = (
+	g: Gather,
+	leaves: Leaves,
+	bind: ReadonlyArray<readonly [string, Json]>
+): { readonly bind: ReadonlyArray<Argument>; readonly rows: ReadonlyArray<RowsArgument> } => ({
+	bind: Arr.flatMap(bind, ([name, term]): ReadonlyArray<Argument> =>
+		kindOf(term) === "relationParam" || kindOf(term) === "rows"
+			? []
+			: [{ name, value: exprOf(g, leaves, term) }]
+	),
+	rows: Arr.flatMap(bind, ([name, term]): ReadonlyArray<RowsArgument> => {
+		if (kindOf(term) === "rows") {
+			const bound = entriesAt(term, "bind")
+			const scalar = Arr.findFirst(bound, ([, t]) => kindOf(t) !== "relationParam")
+			if (Option.isSome(scalar)) {
+				gap(g, `rows whose query binds a scalar parameter (${name}.${scalar.value[0]})`)
+				return []
+			}
+			const renames = new Map(Arr.map(bound, ([p, t]) => [p, textAt(t, "name")] as const))
+			return Result.match(leaves.rows(at(term, "query"), renames), {
+				onFailure: (construct) => {
+					gap(g, `${construct} (${name})`)
+					return []
+				},
+				onSuccess: (value) => [{ name, value }]
+			})
+		}
+		if (kindOf(term) !== "relationParam") {
+			return []
+		}
+		const param = textAt(term, "name")
+		const [first, ...rest] = Arr.sort(leaves.heading(param), Str.Order)
+		if (first === undefined) {
+			gap(g, `a query bound to a relation parameter of no known heading (${name})`)
+			return []
+		}
+		const projected = (attribute: string) => ({
+			name: attribute,
+			head: { kind: "term" as const, value: { kind: "attribute" as const, atom: 0, attribute } }
+		})
+		return [
+			{
+				name,
+				value: {
+					kind: "rules",
+					arms: [
+						{
+							atoms: [{ source: { kind: "relationParam", name: param }, bindings: [] }],
+							selection: [],
+							projection: [projected(first), ...Arr.map(rest, projected)]
+						}
+					]
+				}
+			}
+		]
+	})
+})
+
+
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 /** A source a term reads (a semijoin's or an antijoin's): a relation or a relation parameter. */
 const sourceOf = (g: Gather, leaves: Leaves, source: Json): Source => {
 	switch (kindOf(source)) {
@@ -311,13 +557,18 @@ const sourceOf = (g: Gather, leaves: Leaves, source: Json): Source => {
 			const bind = entriesAt(source, "bind")
 			const bound = Arr.isReadonlyArrayNonEmpty(bind)
 			const name = bound
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				? leaves.lifts.query(at(source, "query"))
+=======
+				? Option.map(leaves.lifts.query(at(source, "query")), (lifted) => lifted.name)
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				: leaves.lifts.relation(at(source, "query"))
 			if (Option.isNone(name)) {
 				gap(g, "an inline query source the import cannot carry here")
 				return { kind: "self" }
 			}
 			return bound
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 				? {
 						kind: "query",
 						name: name.value,
@@ -329,6 +580,9 @@ const sourceOf = (g: Gather, leaves: Leaves, source: Json): Source => {
 							return [{ name: param, value: exprOf(g, leaves, term) }]
 						})
 					}
+=======
+				? { kind: "query", name: name.value, ...boundArguments(g, leaves, bind) }
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 				: { kind: "relation", name: name.value }
 		}
 		case "relation":
@@ -371,6 +625,7 @@ export const exprOf = (g: Gather, leaves: Leaves, e: Json): Expr => {
 		case "parent":
 			return { kind: "outer", attribute: textAt(e, "column") }
 		case "param":
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 			if (leaves.clock.has(textAt(e, "name"))) {
 				approximate(
 					g,
@@ -379,6 +634,16 @@ export const exprOf = (g: Gather, leaves: Leaves, e: Json): Expr => {
 				return { kind: "transactionTime" }
 			}
 			return { kind: "param", name: textAt(e, "name") }
+=======
+			return Option.match(Option.fromNullishOr(leaves.clock.get(textAt(e, "name"))), {
+				onNone: (): Expr => ({ kind: "param", name: textAt(e, "name") }),
+				onSome: (resolution): Expr => ({
+					kind: "compute",
+					fn: epochOf[resolution],
+					args: [{ kind: "transactionTime" }]
+				})
+			})
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 		case "literal":
 			return { kind: "literal", value: valueOf(g, at(e, "value")) }
 		case "compute": {

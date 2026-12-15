@@ -32,6 +32,7 @@ hexValue c =
       else if andB (n >= 97) (n <= 102) then Found (cast (n - 87))
       else Missing
 
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 ||| Bytes read back from their spelling, or why the spelling is not canonical.
 public export
 data TextRead : Type where
@@ -54,6 +55,44 @@ fromHex s =
     go [] _ acc = ReadBytes (builtBytes acc)
     go [c] off _ = BadCharacter off c
     go (a :: b :: rest) off acc = case hexValue a of
+=======
+||| The text encodings of bytes.
+public export
+data ByteEncoding = Hex | Base32
+
+||| Bytes read back from their spelling in an encoding, or why the spelling is not canonical. Spare bits exist only in
+||| base32 (hexadecimal spells whole bytes), so a hexadecimal read cannot report them.
+public export
+data TextRead : ByteEncoding -> Type where
+  ReadBytes : Bytes -> TextRead enc
+  ||| A length no canonical spelling has.
+  BadLength : (length : Nat) -> TextRead enc
+  ||| A character outside the alphabet, at its offset.
+  BadCharacter : (offset : Nat) -> Char -> TextRead enc
+  ||| A final character whose spare bits are not zero.
+  NonZeroSpareBits : TextRead Base32
+
+-- A spelling as its pairs of characters, or odd.
+data PairSplit = EvenPairs (List (Char, Char)) | OddLength
+
+pairsOf : List Char -> PairSplit
+pairsOf [] = EvenPairs []
+pairsOf [_] = OddLength
+pairsOf (a :: b :: r) = case pairsOf r of
+  EvenPairs ps => EvenPairs ((a, b) :: ps)
+  OddLength => OddLength
+
+||| Bytes from their lowercase hexadecimal spelling; an odd length is refused before any character is read.
+export
+fromHex : String -> TextRead Hex
+fromHex s = case pairsOf (unpack s) of
+  OddLength => BadLength (length s)
+  EvenPairs ps => go ps 0 newBuilder
+  where
+    go : List (Char, Char) -> Nat -> ByteBuilder -> TextRead Hex
+    go [] _ acc = ReadBytes (builtBytes acc)
+    go ((a, b) :: rest) off acc = case hexValue a of
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
       Missing => BadCharacter off a
       Found x => case hexValue b of
         Missing => BadCharacter (S off) b
@@ -94,13 +133,21 @@ base32 bs = pack (go (bytesToList bs) 0 0)
 ||| Bytes from their canonical base32 spelling: a length of 1, 3 or 6 mod 8 is refused before any character is read,
 ||| as are a character outside the alphabet and spare bits that are not zero.
 export
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
 fromBase32 : String -> TextRead
+=======
+fromBase32 : String -> TextRead Base32
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
 fromBase32 s =
   let n = length s
       r = n `mod` 8
    in if orB (r == 1) (orB (r == 3) (r == 6)) then BadLength n else go (unpack s) 0 0 0 newBuilder
   where
+<<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
     go : List Char -> Nat -> Bits32 -> Bits32 -> ByteBuilder -> TextRead
+=======
+    go : List Char -> Nat -> Bits32 -> Bits32 -> ByteBuilder -> TextRead Base32
+>>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
     go [] _ acc bits out = if acc == 0 then ReadBytes (builtBytes out) else NonZeroSpareBits
     go (c :: rest) off acc bits out = case base32Value c of
       Missing => BadCharacter off c
