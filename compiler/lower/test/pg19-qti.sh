@@ -535,8 +535,9 @@ if required "$g/sums.ddl.sql"; then
 	install sums "$g/sums.ddl.sql"
 	stmt() { # stmt <program>: its PREPARE line, by the statement name the generated module gives it
 		local s
-		s=$(grep -o "name: \"$1\", roles: \[[^]]*\], [a-z]*: { [a-z]*: { statement: { name: \"s__[a-z0-9]*\"\|name: \"$1\", roles: \[[^]]*\], prepared: { statement: { name: \"s__[a-z0-9]*\"" "$g/sums.schema.g.ts" | sed -n 's/.*name: "\(s__[a-z0-9]*\)"$/\1/p' | head -1)
-		grep "PREPARE $s" "$g/sums.statements.sql"
+		s=$(grep -o "name: \"$1\", logins: \[[^]]*\], roles: \[[^]]*\], [a-z]*: { [a-z]*: { statement: { name: \"s__[a-z0-9]*\"\|name: \"$1\", logins: \[[^]]*\], roles: \[[^]]*\], prepared: { statement: { name: \"s__[a-z0-9]*\"" "$g/sums.schema.g.ts" | sed -n 's/.*name: "\(s__[a-z0-9]*\)"$/\1/p' | head -1)
+		[ -n "$s" ] || { echo "pg19-qti: sums.schema.g.ts names no statement of $1" >&2; return 1; }
+		grep -E "PREPARE ${s}( |\()" "$g/sums.statements.sql"
 	}
 	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Sums__till"' -c 'SET ROLE "r__Sums__clerk"' -c "SET grizzle_r.claims = '{}'")
 	add=$(stmt addPeople); an=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$add")
