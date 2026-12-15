@@ -87,12 +87,12 @@ overlapKeyIdent s r k =
   andThen (Done (map (columnName s) (neToList k.equal ++ [k.period]))) (\cs =>
   Done (spell (Derived ExclusionName (OnUser t cs)))))
 
-||| A key over selected rows' partial unique index, named as a declared key's UNIQUE is (`<T>__<decl>__key`, an index in
-||| its schema's relation namespace): the name PostgreSQL reports (CONSTRAINT_NAME) when a write puts two selected rows
-||| at one key.
+||| A declared key's own name, as its UNIQUE is named (`<T>__<decl>__key`, in its schema's relation namespace): a key over
+||| selected rows' partial unique index, the name PostgreSQL reports (CONSTRAINT_NAME) when a write puts two selected rows
+||| at one key; and a probed key over a derived relation, the name its commit-time probe refuses two rows at one key under.
 export
-partialKeyIdent : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Decl (envOf s) KConstraint -> Outcome SqlIdent
-partialKeyIdent s r k =
+declaredKeyIdent : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Decl (envOf s) KConstraint -> Outcome SqlIdent
+declaredKeyIdent s r k =
   andThen (user (declName (envOf s) r).name) (\t => mapOutcome (uniqueIdent t) (user (declName (envOf s) k).name))
 
 
@@ -119,7 +119,9 @@ constraintIdent s d = case constraintRole s d of
       OwnUnique => enforcedBy r d
       ImpliedBy o => enforcedBy r o
     OverlapKeyOf r k => overlapKeyIdent s r k
-    PartialKeyOf r _ _ => partialKeyIdent s r d
+    PartialKeyOf r _ _ => declaredKeyIdent s r d
+    -- a key over a derived relation probed at commit: its probe's violation is named as its UNIQUE would be
+    ProbedKeyOf r _ => declaredKeyIdent s r d
     InclusionOf child _ => andThen (user (declName (envOf s) child).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName (envOf s) d).name))
     TupleOf r _ => andThen (user (declName (envOf s) r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName (envOf s) d).name))
     -- a dense sequence owning a position is held by the stamp and the primary key (group, position) it ends

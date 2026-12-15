@@ -116,6 +116,9 @@ declaredConstraints c deps = concatMap ofRelation (declarations (envOf c) KRelat
           KeyOf r' k => case decEqDecl r' r of
             Yes Refl => [(declPath (envOf c) d, neMap pos (keyColumns k))]
             No _ => []
+          ProbedKeyOf r' k => case decEqDecl r' r of
+            Yes Refl => [(declPath (envOf c) d, neMap pos (keyColumns k))]
+            No _ => []
           _ => []
 
     ofRelation : Decl (envOf c) KRelation -> List DeclaredConstraint

@@ -774,7 +774,6 @@ data Unimplemented : Type where
   KeyOfOverlapAlone : Unimplemented
   KeyOfTwoOverlaps : Unimplemented
   KeyOverPredecessors : Unimplemented
-  DerivedKeyBeyondOwn : Unimplemented
   KeyOverFloat : (attribute : String) -> Unimplemented
   KeyOverUnprecisedNumeric : Unimplemented
   KeyOverIntegralNumeric : Unimplemented

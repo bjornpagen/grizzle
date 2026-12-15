@@ -834,6 +834,96 @@ if required "$g/shop.ddl.sql"; then
 	echo "pg19-qti: reviewers answers Reviewer's rows, read off Review:"; echo "$plan"
 	echo "pg19-qti: a derived relation is read through its definition, and its tuple constraint and key are probed at commit, valid writes accepted, violating ones refused"
 fi
+# Keys declared over derived relations (lane N-DERIVED4; fixture derived-keys.desc, qti-pie's four shapes: SittingStage
+# a union of TestSession's and ItemStage's stages, CatTestOutcomeOwner and LimitedTestAttempt joins under an antijoin,
+# UnendedSitting TestSession under an antijoin on SittingEnd). Each key the body does not prove is a law its author
+# states, probed at commit by every write that makes rows arrive in the relation, each probe a keyed seek: a violating
+# write is refused whole, 23514 under the key's own name (<relation>__<key>__key), exactly the violating keys in DETAIL;
+# a conforming one is accepted. UnendedSitting_child_stage_key, which TestSession's key proves, emits nothing. Two
+# sessions racing to take a second unended sitting of one test are serialized: the second waits for the first's commit,
+# then is refused.
+g="$here/golden/derived-keys"
+if required "$g/sittings.ddl.sql"; then
+	grep -q UnendedSitting_child_stage_key "$g/sittings.ddl.sql" && { echo "pg19-qti: the proved key UnendedSitting_child_stage_key is checked" >&2; exit 1; }
+	cleanup; dbs=(); roles=()
+	install derived_keys "$g/sittings.ddl.sql"
+	sit_write() { # sit_write <relation>: the PREPARE line of the Sittings write inserting into <relation>
+		local fn
+		fn=$(grep "^CREATE FUNCTION \"__grizzle__Sittings\".w__.*INSERT INTO \"Sittings\".\"$1\"" "$g/sittings.ddl.sql" | sed -n 's/^CREATE FUNCTION "__grizzle__Sittings".\(w__[a-z0-9]*\)(.*/\1/p')
+		grep "$fn(" "$g/sittings.statements.sql"
+	}
+	sit_call() { # sit_call <write PREPARE line> <args> [<sql after>]: one session as the login's principal, nested plans logged
+		local name
+		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+			-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+			-c 'SET ROLE "l__Sittings__desk"' -c 'SET ROLE "r__Sittings__proctor"' -c "SET grizzle_r.claims = '{}'" -c "$1" \
+			-c "BEGIN" -c "EXECUTE $name($2)" -c "${3:-SELECT 1}" -c "COMMIT" 2>&1
+	}
+	accepted() { grep -q "ERROR" <<<"$2" && { printf 'pg19-qti: %s was refused:\n%s\n' "$1" "$2" >&2; exit 1; }; return 0; }
+	sessions=$(sit_write TestSession); items=$(sit_write ItemStage); ends=$(sit_write SittingEnd)
+	cats=$(sit_write CatSession); feeds=$(sit_write CatOutcomeFeed); attempts=$(sit_write Attempt); members=$(sit_write TestMember)
+	# SittingStage (child, stage): a stage is a test's sitting or an item stage, never both
+	out=$(sit_call "$sessions" "'{c1}', '{p}', '{t1}', '{s1}'"); accepted "a test sitting" "$out"
+	derived_seeks "SittingStage's probe of ItemStage" "$out" ItemStage ItemStage__pkey
+	out=$(sit_call "$items" "'{c1}', '{s2}'"); accepted "an item stage" "$out"
+	out=$(sit_call "$items" "'{c1,c1}', '{s1,s3}'" || true)
+	derived_refused "an item stage at a test sitting's stage" "$out" SittingStage__SittingStage_child_stage_key__key '{"(c1,s1)"}'
+	out=$(sit_call "$sessions" "'{c1}', '{p}', '{t2}', '{s2}'" || true)
+	derived_refused "a test sitting at an item stage" "$out" SittingStage__SittingStage_child_stage_key__key '{"(c1,s2)"}'
+	# UnendedSitting (child, package, path): at most one unended sitting of a test a child
+	out=$(sit_call "$sessions" "'{c1}', '{p}', '{t1}', '{s4}'" || true)
+	derived_refused "a second unended sitting of a test" "$out" UnendedSitting__UnendedSitting_child_package_path_key__key '{"(c1,p,t1)"}'
+	derived_seeks "UnendedSitting's probe of TestSession" "$out" TestSession TestSession__package__path__child__idx
+	out=$(sit_call "$sessions" "'{c2,c2}', '{p,p}', '{t1,t1}', '{s1,s2}'" || true)
+	derived_refused "two unended sittings of a test in one call" "$out" UnendedSitting__UnendedSitting_child_package_path_key__key '{"(c2,p,t1)"}'
+	out=$(sit_call "$ends" "'{c1}', '{s1}'"); accepted "an end of the sitting" "$out"
+	out=$(sit_call "$sessions" "'{c1}', '{p}', '{t1}', '{s4}'"); accepted "a sitting of a test whose last sitting ended" "$out"
+	# LimitedTestAttempt (child, stage, item): one attempt of a limited member a sitting
+	out=$(sit_call "$members" "'{i1}', '{p}', '{t1}'"); accepted "a test member" "$out"
+	out=$(sit_call "$attempts" "'{a1}', '{c1}', '{i1}', '{s4}'"); accepted "an attempt" "$out"
+	derived_seeks "LimitedTestAttempt's probe of Attempt" "$out" Attempt Attempt__pkey
+	out=$(sit_call "$attempts" "'{a2}', '{c1}', '{i1}', '{s4}'" || true)
+	derived_refused "a second attempt of a limited member" "$out" LimitedTestAttempt__LimitedTestAttempt_key__key '{"(c1,i1,s4)"}'
+	# CatTestOutcomeOwner (child, stage, target): one engine a variable of a sitting's test
+	out=$(sit_call "$cats" "'{c1,c1}', '{e1,e2}', '{x1,x2}', '{s4,s4}'"); accepted "two CAT sessions" "$out"
+	out=$(sit_call "$feeds" "'{c1}', '{x1}', '{s4}', '{v}'"); accepted "a feed of a variable" "$out"
+	derived_seeks "CatTestOutcomeOwner's probe of CatOutcomeFeed" "$out" CatOutcomeFeed CatOutcomeFeed__child__stage__target__idx
+	out=$(sit_call "$feeds" "'{c1}', '{x2}', '{s4}', '{v}'" || true)
+	derived_refused "a second engine feeding a variable" "$out" CatTestOutcomeOwner__CatTestOutcomeOwner_key__key '{"(c1,s4,v)"}'
+	# metis's Active (child, user, test): one active assignment of a test a learner, over Assignment under a conjunction of
+	# antijoins, one bound by a literal event kind; AssignmentStanding (child, number): one standing an assignment, a
+	# union of literal-headed arms (open under antijoins, submitted, expired)
+	assigns=$(sit_write Assignment); events=$(sit_write SittingEvent); expiries=$(sit_write ExpiryHeld)
+	out=$(sit_call "$assigns" "'{c1}', '{g}', '{n1}', '{math}', '{T}', '{U}'"); accepted "an assignment" "$out"
+	derived_seeks "Active's probe of Assignment" "$out" Assignment Assignment__child__test__user__idx
+	out=$(sit_call "$assigns" "'{c1}', '{g}', '{n2}', '{math}', '{T}', '{U}'" || true)
+	derived_refused "a second active assignment of a test" "$out" Active__Active_child_user_test_key__key '{"(c1,T,U)"}'
+	out=$(sit_call "$events" "'{c1}', '{submit}', '{n1}'"); accepted "a submission" "$out"
+	out=$(sit_call "$assigns" "'{c1}', '{g}', '{n2}', '{math}', '{T}', '{U}'"); accepted "an assignment of a test whose last one was submitted" "$out"
+	out=$(sit_call "$expiries" "'{c1}', '{n1}'" || true)
+	derived_refused "an expiry of a submitted assignment" "$out" AssignmentStanding__AssignmentStanding_child_number_key__key '{"(c1,n1)"}'
+	out=$(sit_call "$expiries" "'{c1}', '{n2}'"); accepted "an expiry of an open assignment" "$out"
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Sittings\".\"Attempt\"") $(run "$d" -c "SELECT count(*) FROM \"Sittings\".\"CatOutcomeFeed\"") $(run "$d" -c "SELECT count(*) FROM \"Sittings\".\"ItemStage\"")" = "1 1 1" ] \
+		|| { echo "pg19-qti: a refused write left rows behind" >&2; exit 1; }
+	# The race: X takes a sitting of (c9, p, t9) and holds its transaction 3 s; Y, started while X holds, takes another
+	# of the same test. Y waits for X's commit, then its probe sees X's sitting and refuses it; one sitting stands.
+	race=$(mktemp -d)
+	start=$(date +%s.%N)
+	sit_call "$sessions" "'{c9}', '{p}', '{t9}', '{sA}'" "SELECT pg_sleep(3)" >"$race/X" 2>&1 &
+	xp=$!
+	sleep 1
+	out=$(sit_call "$sessions" "'{c9}', '{p}', '{t9}', '{sB}'" || true)
+	took=$(echo "$(date +%s.%N) - $start" | bc)
+	wait $xp
+	accepted "the first racing sitting" "$(cat "$race/X")"
+	derived_refused "the second racing sitting" "$out" UnendedSitting__UnendedSitting_child_package_path_key__key '{"(c9,p,t9)"}'
+	[ "$(echo "$took >= 3" | bc)" = 1 ] || { printf 'pg19-qti: the second racing sitting did not wait for the first (%s s)\n' "$took" >&2; exit 1; }
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Sittings\".\"TestSession\" WHERE child = 'c9'")" = 1 ] \
+		|| { echo "pg19-qti: the race left two sittings of one test" >&2; exit 1; }
+	rm -r "$race"
+	echo "pg19-qti: keys declared over derived relations hold as laws: conforming writes accepted, violating ones refused 23514 under the key, each probe a keyed seek, a proved key unchecked, a racing second sitting serialized after the first and refused (${took} s)"
+fi
 # A law over content joined to learner rows, at a founded key (lane DERIVED-SIDE-KEYED, Bjorn's rule: provable checks
 # emit nothing; fixture founded-law.desc): Product is clocked under the write-once group Catalog (its key, sku, founded
 # by the call that first writes it), Review[sku] ⊆ Product[sku], and Reviewer = Product ⋈ Review on sku carries the

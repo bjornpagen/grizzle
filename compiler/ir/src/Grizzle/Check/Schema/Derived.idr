@@ -90,6 +90,34 @@ probeable (RelRules arms) =
   all (\r => all (\p => case p.head of { HeadTerm _ => True; _ => False }) (neToList r.projection)) (neToList arms)
 probeable _ = False
 
+||| Why a key of a derived relation (its heading `heading`, its body `body`, the keys of what the body reads `keys`, the
+||| relations it may read as constants `rels`) holds: the whole heading (a set's rows are distinct); fewer attributes
+||| its body proves (Check.Schema.DerivedKey); or fewer it does not prove, probed at commit, where its body is rules
+||| none aggregating that a write can change. Missing: no write-time probe can hold it (a body of constant rows no
+||| write changes, or one a probe reads no arrivals of), so it is refused. The one decision of the own key
+||| (checkDerived) and of every key declared over the relation (Check.Catalogue's keyOver).
+export
+derivedKeyOf : SourceKeys -> Relations -> NonEmpty AttributeDesc -> RelationExprDesc -> NonEmpty Name -> Lookup DerivedKey
+derivedKeyOf keys rels heading body key =
+  let ks = map (.text) (neToList key) in
+  if all (\a => elem a.name.text ks) (neToList heading) then Found KeyedByHeading
+    else case bodyProof of
+      Found kp => Found (KeyedByBody key kp)
+      Missing => if andB (probeable body) (not (constantBody rels body)) then Found (KeyedByProbe key) else Missing
+  where
+    -- The proof the body gives a key of fewer attributes than its heading: its value tuples, or its rules.
+    bodyProof : Lookup KeyProof
+    bodyProof = case body of
+      RelValues vh _ _ => if tuplesHoldKey (map (.name) (neToList vh)) (neToList key) (valueRows body) then Found TuplesDistinct else Missing
+      RelRules arms => rulesHoldKey keys (neToList key) arms
+      _ => Missing
+
+||| The keys a derived relation's body proves, named by a refusal of a key it cannot hold: its whole heading, and a
+||| grouping rule's group-by columns.
+export
+provedKeysOf : NonEmpty AttributeDesc -> RelationExprDesc -> NonEmpty (NonEmpty Name)
+provedKeysOf heading body = MkNonEmpty (neMap (.name) heading) (case groupByOf body of { [] => []; (g :: gs) => [MkNonEmpty g gs] })
+
 ||| The derived relation `rel` (its description `r`), `at` its `definition` node, its declared heading and its body:
 ||| admitted with the proof its key holds, or refused. An inferred key is the whole heading (definedKey); a declared
 ||| one is checked at `definition.key.attributes`, against the keys of the relations its body reads (`keys`): proved by
@@ -112,13 +140,8 @@ checkDerived keys rels rel r at heading body gates =
       shape = if oneSet body then []
                 else [refuseAt (at ++ [AtKey "body"])
                         (NotImplemented DerivedOverShapedBody)]
-      group = groupByOf body
-      proved = MkNonEmpty (neMap (.name) heading) (case group of { [] => []; (g :: gs) => [MkNonEmpty g gs] })
-      why = if all (\h => elem h ks) hs then Found KeyedByHeading
-              else case bodyProof of
-                Found kp => Found (KeyedByBody (definedKey r) kp)
-                Missing => if andB (probeable body) (not (constantBody rels body)) then Found (KeyedByProbe (definedKey r)) else Missing
-      notImplied = refuseAt (at ++ [AtKey "key"]) (DerivedKeyNotImplied rel (definedKey r) proved)
+      why = derivedKeyOf keys rels heading body (definedKey r)
+      notImplied = refuseAt (at ++ [AtKey "key"]) (DerivedKeyNotImplied rel (definedKey r) (provedKeysOf heading body))
       narrower = case why of
         Found _ => []
         Missing => [notImplied]
@@ -126,13 +149,6 @@ checkDerived keys rels rel r at heading body gates =
        ([], Found w) => Accepted (MkDerivedRelation heading body w gates)
        ((x :: xs), _) => Declined (MkNonEmpty x xs)
        ([], Missing) => Declined (MkNonEmpty notImplied [])
-  where
-    -- The proof the body gives a key of fewer attributes than its heading: its value tuples, or its rules.
-    bodyProof : Lookup KeyProof
-    bodyProof = case body of
-      RelValues vh _ _ => if tuplesHoldKey (map (.name) (neToList vh)) (neToList (definedKey r)) (valueRows body) then Found TuplesDistinct else Missing
-      RelRules arms => rulesHoldKey keys (neToList (definedKey r)) arms
-      _ => Missing
 
 ||| What an expression reads, including types named by casts and typed literals.
 public export

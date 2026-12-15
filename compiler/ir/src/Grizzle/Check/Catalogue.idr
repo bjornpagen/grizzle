@@ -501,8 +501,15 @@ data RawPair : RelEntry h -> (ScalarTy h.roster) -> Type where
   RPairNone : RawPair e t
   RPairOf : (before : PlaneSlot e t) -> (after : PlaneSlot e t) -> RawPair e t
 
+||| How a declared key is held: as a key (a base relation's, by its index; a derived relation's its body proves, which
+||| nothing checks), or by a commit-time probe of a derived relation's arriving rows (a key its body does not prove).
+public export
+data KeyHold = HeldAsKey | HeldByProbe
+
 data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> PerRel h rels -> Type where
-  RKey : (r : Fin h.roster.counts.nRelations) -> (k : Fin (length (index r rels).declared)) -> RawConstraint h rels us
+  ||| A declared key, a member of its relation's declared keys (a functional dependency of every read over it), and how
+  ||| it is held.
+  RKey : (r : Fin h.roster.counts.nRelations) -> (k : Fin (length (index r rels).declared)) -> KeyHold -> RawConstraint h rels us
   ROverlapKey : (r : Fin h.roster.counts.nRelations) -> (k : Fin (length (index r rels).overlapKeys)) -> RawConstraint h rels us
   RInclusion : RawInclusion h rels us -> RawConstraint h rels us
   ||| A tuple constraint over a base relation, its predicate typed once over the relation's heading.
@@ -1349,6 +1356,10 @@ record CheckedFold (s : CheckedSchema) where
 public export
 data ConstraintRole : CheckedSchema -> Type where
   KeyOf : (r : Decl (envOf s) KRelation) -> KeyEntry s r -> ConstraintRole s
+  ||| A key declared over a derived relation its body does not prove: a law its author states, which a commit-time probe
+  ||| of each write's arriving rows of the relation (Logical.DerivedCheck) enforces, refusing two rows agreeing on the key
+  ||| and differing elsewhere. Like every key, a functional dependency of every read over the relation.
+  ProbedKeyOf : (r : Decl (envOf s) KRelation) -> KeyEntry s r -> ConstraintRole s
   ||| A key whose last term is an overlap: violated as 23P01, an exclusion, under its own name.
   OverlapKeyOf : (r : Decl (envOf s) KRelation) -> OverlapKeyEntry s r -> ConstraintRole s
   InclusionOf : (child : Decl (envOf s) KRelation) -> CheckedInclusion s -> ConstraintRole s
@@ -1371,7 +1382,8 @@ data ConstraintRole : CheckedSchema -> Type where
 export
 constraintRole : (s : CheckedSchema) -> Decl (envOf s) KConstraint -> ConstraintRole s
 constraintRole s d = case (index (slotIn d) s.constraints).role of
-  RKey r k => KeyOf (slotDecl r) (declaredEntry s (slotDecl r) (atSlot (index r s.relations).declared k))
+  RKey r k HeldAsKey => KeyOf (slotDecl r) (declaredEntry s (slotDecl r) (atSlot (index r s.relations).declared k))
+  RKey r k HeldByProbe => ProbedKeyOf (slotDecl r) (declaredEntry s (slotDecl r) (atSlot (index r s.relations).declared k))
   ROverlapKey r k => OverlapKeyOf (slotDecl r) (overlapEntry s (slotDecl r) (atSlot (index r s.relations).overlapKeys k))
   RInclusion inc@(RNative c _ _ _ _) => InclusionOf (slotDecl c) (inclusionOf s (slotIn d) inc)
   RInclusion inc@(RSetWise c _ _) => InclusionOf (slotDecl c) (inclusionOf s (slotIn d) inc)
@@ -1409,7 +1421,7 @@ allInclusions s = concatMap one (toList (zip (allSlots s.envBase.roster.counts.n
     one (k, e) = case e.role of
       RInclusion inc@(RNative c p _ _ _) => [(c, p, inclusionOf s k inc)]
       RInclusion inc@(RSetWise c p _) => [(c, p, inclusionOf s k inc)]
-      RKey _ _ => []
+      RKey _ _ _ => []
       ROverlapKey _ _ => []
       RTuple _ _ => []
       RDenseSequence _ _ => []
@@ -3273,7 +3285,7 @@ zipNe (MkNonEmpty a as) (MkNonEmpty b bs) = MkNonEmpty (a, b) (zip as bs)
 -- UNIQUE on exactly its target can be built: at most pgIndexMaxKeys columns whose btree entry fits). Every other
 -- admitted construct is refused until its typed payload lands.
 data Decided : (0 r : Roster) -> Type where
-  DKey : (relation : String) -> (columns : NonEmpty String) -> (Decided r)
+  DKey : (relation : String) -> (columns : NonEmpty String) -> KeyHold -> (Decided r)
   ||| A declared key whose last term is an overlap: its equality columns and its range column.
   DOverlapKey : (relation : String) -> (equal : NonEmpty String) -> (period : String) -> (Decided r)
   DNative : (child : String) -> (parent : String) -> (pairs : NonEmpty (String, String)) -> (unique : Bool) -> (Decided r)
@@ -3309,28 +3321,70 @@ splitLast (MkNonEmpty x (y :: ys)) = let (front, l) = go y ys in SplitAt (MkNonE
     go z [] = ([], z)
     go z (w :: ws) = let (front, l) = go w ws in (z :: front, l)
 
--- A derived relation's own key's attributes (a declared key over it must hold them); none for a base relation.
-ownKey : RelationDesc -> Lookup (NonEmpty String)
-ownKey r = case r.definition of
-  DefinitionDerived _ _ _ _ => Found (neMap (.text) (definedKey r))
-  DefinitionImported _ _ _ => Found (neMap (.text) (definedKey r))
+-- The relation a declared key is over, and, for a derived one, how the key holds (never taken on the author's word,
+-- since every read takes it as a functional dependency): a key holding the relation's own key holds as its superset
+-- does; any other is decided as the own key is (Check.Schema.Derived's derivedKeyOf, over the keys of what the body
+-- reads): proved by the body, emitting nothing; otherwise a law its author states, probed at commit; refused only where
+-- no probe can hold it, naming the keys the body proves. An imported relation's key is refused before this
+-- (importSideRefusals); a base relation's is enforced by its index. `key` is the key's attributes as the heading names
+-- them (Missing: an attribute the side resolved is not the heading's, the engine's own bug).
+keyOver : SourceKeys -> Relations -> QualName -> RelationDesc -> Lookup (NonEmpty Name) -> Outcome KeyOver
+keyOver keys rels rel r key = case r.definition of
+  DefinitionDerived _ hd body _ => case key of
+    Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel)))
+    Found k =>
+      let names = map (.text) (neToList k) in
+      Done (OverDerived (if all (\o => elem o.text names) (neToList (definedKey r)) then KeyProved
+                         else case derivedKeyOf keys rels hd body k of
+                           Found KeyedByHeading => KeyProved
+                           Found (KeyedByBody _ _) => KeyProved
+                           Found (KeyedByProbe _) => KeyProbed
+                           Missing => KeyNotImplied rel k (provedKeysOf hd body)))
+  DefinitionImported _ _ _ => Done OverBase
+  DefinitionBase _ _ _ => Done OverBase
+
+-- A declared key's attributes as its relation's heading names them, in the key's order.
+keyNamesOf : RelationDesc -> NonEmpty SideColumn -> Lookup (NonEmpty Name)
+keyNamesOf r cols = case r.definition of
+  DefinitionDerived _ hd _ _ => traverseNe (\c => mapLookup (.name) (findFirst (\a => a.name.text == c.attribute) (neToList hd))) cols
+  DefinitionImported _ _ _ => Missing
   DefinitionBase _ _ _ => Missing
+  where
+    traverseNe : (SideColumn -> Lookup Name) -> NonEmpty SideColumn -> Lookup (NonEmpty Name)
+    traverseNe f (MkNonEmpty x xs) = case (f x, traverseL xs) of
+        (Found y, Found ys) => Found (MkNonEmpty y ys)
+        _ => Missing
+      where
+        traverseL : List SideColumn -> Lookup (List Name)
+        traverseL [] = Found []
+        traverseL (z :: zs) = case (f z, traverseL zs) of
+          (Found w, Found ws) => Found (w :: ws)
+          _ => Missing
+
+-- How a declared key over the relation it is over is held: a derived relation's key its body does not prove, by a probe.
+holdOf : KeyOver -> KeyHold
+holdOf (OverDerived KeyProbed) = HeldByProbe
+holdOf (OverDerived KeyProved) = HeldAsKey
+holdOf (OverDerived (KeyNotImplied _ _ _)) = HeldAsKey
+holdOf OverBase = HeldAsKey
 
 -- A declared key's check: its side, then Keys.
-checkKeyConstraint : (0 kl : KeyLimits) -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> QualName -> JsonPath -> SideDesc -> Outcome (Decided r)
-checkKeyConstraint kl declared layers refs c p s =
-  let rp = p ++ [AtKey "rule"] in
+checkKeyConstraint : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> QualName -> JsonPath -> SideDesc -> Outcome (Decided r)
+checkKeyConstraint kl keys declared layers refs c p s =
+  let rp = p ++ [AtKey "rule"]
+      rels : Relations = \n => mapLookup snd (relationIn layers n.text) in
   case sideCheck declared layers c (rp ++ [AtKey "side"]) s of
     SideRefused rs => Refused rs
-    SideOk side => case declaredKey kl refs rp (ownKey side.desc) side of
-      Accepted cols => case side.terms of
-        WithOverlap _ => case splitLast (neMap (.attribute) cols) of
-          SplitAt eq p => Done (DOverlapKey side.relation.name eq p)
-          NoSplit => ice (Unproduced ShapeOverlapOfOne (SubjectDecl (MkDeclPath DeclConstraint c)))
-        _ => case side.rows of
-          SelectedRows sel => Done (DPartialKey side.relation.name (neMap (.attribute) cols) c sel.at (neMap rowTerm sel.conjuncts))
-          AllRows => Done (DKey side.relation.name (neMap (.attribute) cols))
-      Declined rs => Refused rs
+    SideOk side => andThen (keyOver keys rels side.relation side.desc (keyNamesOf side.desc side.columns)) $ \over =>
+      case declaredKey kl refs rp over side of
+        Accepted cols => case side.terms of
+          WithOverlap _ => case splitLast (neMap (.attribute) cols) of
+            SplitAt eq p => Done (DOverlapKey side.relation.name eq p)
+            NoSplit => ice (Unproduced ShapeOverlapOfOne (SubjectDecl (MkDeclPath DeclConstraint c)))
+          _ => case side.rows of
+            SelectedRows sel => Done (DPartialKey side.relation.name (neMap (.attribute) cols) c sel.at (neMap rowTerm sel.conjuncts))
+            AllRows => Done (DKey side.relation.name (neMap (.attribute) cols) (holdOf over))
+        Declined rs => Refused rs
 
 ||| An inclusion dependency's two sides agree: as many attributes, and each child attribute's values within its parent
 ||| attribute's type. Every inclusion is held to it before it is routed (native or set-wise). Its refusals, at the rule.
@@ -3378,7 +3432,7 @@ sidesAlignRefusals refs rp f t =
 -- The admitted declared keys, by relation, as names in each key's order.
 keyedOf : List (Decided r) -> String -> List (Keyed String ())
 keyedOf ds rel = concatMap (\d => case d of
-  DKey r cols => if r == rel then [MkKeyed () cols] else []
+  DKey r cols _ => if r == rel then [MkKeyed () cols] else []
   _ => []) ds
 
 -- An inclusion dependency between two plain sides of insert-only base relations: a native FOREIGN KEY when its target
@@ -3405,15 +3459,15 @@ nativeInclusion kl refs keyed rp f t aligned =
        (x :: xs) => Refused (MkNonEmpty x xs)
 
 -- Every constraint but a declared key, given every admitted declared key.
-checkConstraint : (0 kl : KeyLimits) -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> List (Decided r)
+checkConstraint : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> List (Decided r)
                -> (sequences : SchemaName -> List (String, Lookup SequenceAt)) -> SchemaName -> JsonPath -> ConstraintDesc
                -> Outcome (Decided r)
-checkConstraint kl declared layers refs keyed sequences l p k =
+checkConstraint kl keys declared layers refs keyed sequences l p k =
   let rp = p ++ [AtKey "rule"]
       refuse : List Refusal -> Outcome (Decided r)
       refuse rs = case rs of { (x :: xs) => Refused (MkNonEmpty x xs); [] => ice (WasEmpty NoRefusal (SubjectNode p)) }
   in case k.rule of
-    RuleKey s => checkKeyConstraint kl declared layers refs (MkQualName l k.name.text) p s
+    RuleKey s => checkKeyConstraint kl keys declared layers refs (MkQualName l k.name.text) p s
     RuleInclusion f t => case (sideCheck declared layers (MkQualName l k.name.text) (rp ++ [AtKey "from"]) f,
                                sideCheck declared layers (MkQualName l k.name.text) (rp ++ [AtKey "to"]) t) of
       (SideOk fs, SideOk ts) =>
@@ -3497,12 +3551,12 @@ importSideRefusals layers p rule = concatMap one (ruleRelations rule)
 
 -- Every constraint, in declaration order: one over an imported relation refused at its sides, its declared keys first
 -- decided (Keys), then every other constraint given the admitted ones.
-checkConstraints : (0 kl : KeyLimits) -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> List (Layered ConstraintDesc) -> List (Outcome (Decided r))
-checkConstraints kl declared layers refs cs =
+checkConstraints : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> List RefinementDesc -> List (Layered ConstraintDesc) -> List (Outcome (Decided r))
+checkConstraints kl keys declared layers refs cs =
   let firstPass = map (\c => case importSideRefusals layers c.lPath c.lDesc.rule of
                          (x :: xs) => Left (Refused (MkNonEmpty x xs))
                          [] => case c.lDesc.rule of
-                           RuleKey side => Left (checkKeyConstraint kl declared layers refs (MkQualName c.lLayer c.lDesc.name.text) c.lPath side)
+                           RuleKey side => Left (checkKeyConstraint kl keys declared layers refs (MkQualName c.lLayer c.lDesc.name.text) c.lPath side)
                            _ => Right c) cs
       keyed = concatMap (\x => case x of { Left (Done d) => [d]; _ => [] }) firstPass
       -- each layer's sequences, by name, each with its verdict: what a fold of the layer names as its family
@@ -3522,7 +3576,7 @@ checkConstraints kl declared layers refs cs =
                       _ => []) cs
   in map (\x => case x of
              Left o => o
-             Right c => checkConstraint kl declared layers refs keyed sequences c.lLayer c.lPath c.lDesc) firstPass
+             Right c => checkConstraint kl keys declared layers refs keyed sequences c.lLayer c.lPath c.lDesc) firstPass
 
 --------------------------------------------------------------------------------
 -- Assembly: the header, then the relations over it, then their keys, uniques and inclusions over the relations
@@ -3627,7 +3681,7 @@ declaredOf : (h : EnvBase) -> List (DecidedAt h) -> (name : String) -> (d : RelD
 declaredOf h decided name d =
   mapOutcome (enforcersOf d.primary)
     (outcomes (concatMap (\x => case x.decided of
-       DKey r cols => if r == name then [mapOutcome (\cs => MkKeyed x.slot cs) (slotsOfNames d.heading cols)] else []
+       DKey r cols _ => if r == name then [mapOutcome (\cs => MkKeyed x.slot cs) (slotsOfNames d.heading cols)] else []
        _ => []) decided))
 
 -- A relation's declared keys whose last term is an overlap, over its slots, in declaration order.
@@ -3656,7 +3710,7 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
 
     one : DecidedAt h -> List (Outcome (NativeAt h rels))
     one x = case x.decided of
-      DKey _ _ => []
+      DKey _ _ _ => []
       DOverlapKey _ _ _ => []
       DSetWise _ _ _ => []
       DTuple _ _ _ _ => []
@@ -3706,9 +3760,9 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
 
     one : DecidedAt h -> Outcome (ConstraintEntry h rels us)
     one x = case x.decided of
-      DKey r _ => andThen (relationSlot h ds r) (\ri =>
+      DKey r _ hold => andThen (relationSlot h ds r) (\ri =>
         case slotWhere (\(kd, _) => kd.decl == x.slot) (index ri rels).declared of
-          Found ki => Done (MkConstraintEntry (RKey ri ki) x.disclosure)
+          Found ki => Done (MkConstraintEntry (RKey ri ki hold) x.disclosure)
           Missing => ice (Missed (LookupMember MKey (SubjectRelation (index ri h.names.relations).namedName))))
       DOverlapKey r _ _ => andThen (relationSlot h ds r) (\ri =>
         case slotWhere (\k => k.decl == x.slot) (index ri rels).overlapKeys of
@@ -4226,7 +4280,7 @@ checkSchema pg input =
          MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts metas arms ranges eqs) names bound labels sigs fv cv sumv) (map (.facts) rv) checks sf
          sc = typeNamesFor h.roster h.names ds refs lEnums pg
          groups = map (lockGroupOf sc) lGroups
-         constraints = checkConstraints (keyLimits pg) (declaredNameIn ds) layers refs lCons
+         constraints = checkConstraints (keyLimits pg) (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons)) (declaredNameIn ds) layers refs lCons
          cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns lRels) lCons (sourceKeysOf (map (.lDesc) lRels) (map (.lDesc) lCons))
                    (\n => findFirst (\l => l.lDesc.name.text == n.text) lRels)
                    (\n => findFirst (\l => l.lDesc.name.text == n.text) lQueries) ds

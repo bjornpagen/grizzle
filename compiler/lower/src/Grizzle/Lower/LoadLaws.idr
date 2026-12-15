@@ -320,7 +320,7 @@ loadLaws cs cat ins probes =
           andThen (tableCols cat w.target w.targetHeading w.key) $ \ks =>
           andThen (gatherAll (\u => andThen (uniqueOf cs rg u) (\n => keyLaw hw w ks n [] (neMap columnPos u.columns))) (relationUniques cs rg)) $ \us =>
           mapOutcome (\ps => grouped (us ++ ps))
-            (gatherAll (\(k, cols, t) => andThen (partialKeyIdent cs rg k) (\n =>
+            (gatherAll (\(k, cols, t) => andThen (declaredKeyIdent cs rg k) (\n =>
                           keyLaw hw w ks n [rewrite sym prf in tupleCheckPred t] (neMap columnPos cols)))
                        (partialKeysOf cs rg))
 

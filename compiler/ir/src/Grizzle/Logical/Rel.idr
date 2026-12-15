@@ -1604,6 +1604,14 @@ dropLet body = case unlets (Drop ThinId) body of
   Found r => Dropped r
   Missing => ReadsLet
 
+||| A body under two lets, without the outer binding, when it never reads it: `let a = A in let b = B in y` is
+||| `let b = (let a = A in B) in y` where y reads b alone.
+export
+dropOuterLet : Rel (l2 :: l :: renv) cenv h -> DropLetR (l2 :: renv) cenv h
+dropOuterLet body = case unlets (Keep (Drop ThinId)) body of
+  Found r => Dropped r
+  Missing => ReadsLet
+
 ||| Moving a term out of a binding keeps its form, so its rows.
 0 unletsRows : (t : Thin r r') -> (q : Rel r' c h) -> unlets t q = Found q' -> rowsOf q' = rowsOf q
 unletsRows t (Join hd atoms sel p sb m) eq with (unletsAtoms t atoms)

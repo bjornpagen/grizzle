@@ -612,7 +612,7 @@ indexName s ix@(MkIndex r _ kind) =
         ++ concatMap (\(c, d) => userNameText c ++ (if d then " desc," else ",")) cols ++ ")")
 
 ||| A key over a base relation's selected rows: CREATE UNIQUE INDEX <name> ON <table> (<columns>) WHERE <selection>, named
-||| as its constraint (ConstraintName.partialKeyIdent), so a duplicate among the selected rows is 23505 under that name
+||| as its constraint (ConstraintName.declaredKeyIdent), so a duplicate among the selected rows is 23505 under that name
 ||| and rows outside the selection may repeat its columns.
 partialKeyIndex : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> Decl (envOf s) KConstraint
                -> (r : Decl (envOf s) KRelation) -> NonEmpty (Column s r) -> TupleCheck {r = rosterOf (envOf s)} (heading (envOf s) r)
@@ -621,7 +621,7 @@ partialKeyIndex s render k r cols sel =
   let q = declName (envOf s) r
       keys = neMap (\i => KeyColumn i DefaultOpClass SortAsc) (columnIdents s cols) in
   andThen (user q.schema.schemaText) (\l => andThen (user q.name) (\t =>
-  andThen (partialKeyIdent s r k) (\n =>
+  andThen (declaredKeyIdent s r k) (\n =>
   andThen (tupleCheckSql render (heading (envOf s) r) sel) (\pred =>
     unique n (spellIn (UserSchema l) (UserRelation t)) keys (Partial pred)))))
   where

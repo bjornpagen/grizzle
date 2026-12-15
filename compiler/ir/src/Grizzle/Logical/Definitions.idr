@@ -95,12 +95,22 @@ mutual
   letAtoms k s (AtomsSnoc rest _) = letAtoms k s rest
   letAtoms k s (AtomsBuiltin rest _ _) = letAtoms k s rest
 
+-- Whether a let's body reads it exactly once, positively: the one shape whose bound's positive reads are the term's, as
+-- readsRel signs them (boundHow) and arrivalsThrough carries arrivals through them (replaceRel), so the two never
+-- disagree on whether a write makes rows arrive.
+boundOnce : List ReadHow -> Bool
+boundOnce [ReadsPositively] = True
+boundOnce _ = False
+
 -- How a let's bound term is read, where its body reads it `uses` (signed from the body's top) and the let is read `s`:
--- every read positive, as the let; every one negative, turned; read mixed or opaquely, opaquely. An unread bound
--- reaches no row of the term: read as the let.
+-- read once, positively, as the let (`boundOnce`: the one read arrivalsThrough carries a bound's arrivals through);
+-- every read negative, turned; read twice or more positively, mixed or opaquely, opaquely (rows the body gains from
+-- arrivals in the bound pair them with its other reads, which no single arrivals term states). An unread bound reaches
+-- no row of the term: read as the let.
 boundHow : ReadHow -> List ReadHow -> ReadHow
+boundHow s [] = s
 boundHow s uses =
-  if all (== ReadsPositively) uses then s
+  if boundOnce uses then s
   else if all (== ReadsNegatively) uses then negated s
   else ReadsOpaquely
 
@@ -179,7 +189,7 @@ mutual
         ra = replaceRel q hq target rb.next (letThin (Drop ThinId) ix) False arm
     in MkReplaced ra.next (mkFix rb.term ra.term)
   replaceRel q hq target n ix pos (Let bound body _) =
-    let rb = replaceRel q hq target n ix False bound
+    let rb = replaceRel q hq target n ix (pos && boundOnce (letReads 0 ReadsPositively body)) bound
         ry = replaceRel q hq target rb.next (letThin (Drop ThinId) ix) pos body
     in MkReplaced ry.next (mkLet rb.term ry.term)
   replaceRel q hq target n ix pos (DJoin DAnti left right out _) =

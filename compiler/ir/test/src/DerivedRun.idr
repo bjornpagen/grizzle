@@ -257,7 +257,23 @@ derivedChecks = do
                                        InDescription p => case nodeIndex d p of { Found _ => True; Missing => False }
                                        _ => False) (neToList rs)
              _ => False)
-  pure (all id (the (List Bool) [d1, d2, k1, k2, k3, k4, k5, k6, k7, k8, g1, g2, s1, s2, s3, s4, s5, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, t1, t2, t3, t4, t5, t6, t7]))
+  dk1 <- check "a key declared over a derived relation its body does not prove is a law probed at commit, never refused"
+          (declaredKeyProbes pg [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))] (MkNonEmpty y []) == Found 1)
+  dk2 <- check "a key declared over a derived relation holding its own key is proved, probing nothing"
+          (declaredKeyProbes pg [derived (MkNonEmpty x []) (RelRules (MkNonEmpty rule []))] (MkNonEmpty x [y]) == Found 0)
+  dk3 <- check "a key declared over a derived relation its rules prove (its source's key) is proved, probing nothing"
+          (declaredKeyProbes pg [derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty rule []))] (MkNonEmpty x []) == Found 0)
+  dk4 <- check "two arms over one key with no exclusion between them, a key declared over them, are probed at commit"
+          (declaredKeyProbes pg [otherBase, tagged (MkNonEmpty x [y, z]) (armOf base [] [] (ValueBoolean True)) (armOf other [] [] (ValueBoolean False))]
+             (MkNonEmpty x []) == Found 1)
+  dk5 <- check "a key declared over constant rows agreeing on it is refused, naming the keys the body proves"
+          (case (checkSchema pg) (inputOf $ describeWith [valuesNamed other [[ValueBoolean True, ValueBoolean True], [ValueBoolean False, ValueBoolean True]]]
+                                   [MkConstraint (MkName "OtherKey" Refl) Hidden (RuleKey (MkSide other (MkNonEmpty (TermAttribute y) []) []))]) of
+             Refused qs => any (\q => isNotImplied q.kind) (neToList qs)
+             _ => False)
+  dk6 <- check "a key declared over a rule under an antijoin its body does not prove is probed at commit"
+          (declaredKeyProbes pg [otherBase, derived (MkNonEmpty x [y]) (RelRules (MkNonEmpty (antiOver other) []))] (MkNonEmpty y []) == Found 1)
+  pure (all id (the (List Bool) [d1, d2, k1, k2, k3, k4, k5, k6, k7, k8, g1, g2, s1, s2, s3, s4, s5, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, t1, t2, t3, t4, t5, t6, t7, dk1, dk2, dk3, dk4, dk5, dk6]))
   where
     cycles : (0 pg : Pg19Assumed) -> List RelationDesc -> Nat
     cycles pg rs = length (filter cycle ((kinds pg) rs))
@@ -322,6 +338,14 @@ derivedChecks = do
     pinnedY : Bool -> RuleDesc
     pinnedY b = MkRule [MkAtom (SourceRelation base) [MkBinding y (ExprLiteral (ValueBoolean b))]] []
       (MkNonEmpty (MkProjected x (HeadTerm (ExprAttribute (safeNat 0) x))) [MkProjected y (HeadTerm (ExprAttribute (safeNat 0) y))])
+
+    -- admitted with a key declared over View, its attributes `key`: the probes of keys declared over derived relations
+    -- (Logical.DerivedCheck's DeclaredKey), or Missing where it is refused
+    declaredKeyProbes : (0 pg : Pg19Assumed) -> List RelationDesc -> NonEmpty Name -> Lookup Nat
+    declaredKeyProbes pg rs (MkNonEmpty k ks) =
+      case (checkSchema pg) (inputOf $ describeWith rs [MkConstraint (MkName "ViewKey" Refl) Hidden (RuleKey (MkSide view (MkNonEmpty (TermAttribute k) (map TermAttribute ks)) []))]) of
+        Done (s ** _) => Found (length (filter (\c => case keyCheckKey c of { DeclaredKey _ _ => True; OwnKey => False }) (derivedKeyChecks s)))
+        _ => Missing
 
     -- `n`(x, y) of value tuples keyed by its heading.
     valuesNamed : Name -> List (Vect 2 ValueDesc) -> RelationDesc

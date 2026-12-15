@@ -1311,6 +1311,7 @@ nativeAtCommit k = case constraintRole s (checkPath k) of
   KeyOf _ _ => False
   OverlapKeyOf _ _ => False
   PartialKeyOf _ _ _ => False
+  ProbedKeyOf _ _ => False
   TupleOf _ _ => False
   DenseSequenceOf _ _ => False
   ProvedTupleOf _ => False
@@ -1359,6 +1360,9 @@ constraintsOfSchema s d checks =
       OverlapKeyOf _ _ => { keyed $= (MkConstraintFacts (declaredRef s k) NativeExclusion ::) } gs
       -- a partial unique index holds it natively, as a UNIQUE does, among the rows its selection holds of
       PartialKeyOf _ _ _ => { keyed $= (MkConstraintFacts (declaredRef s k) NativeKey ::) } gs
+      -- a key over a derived relation its body does not prove: probed at commit, a denial over what its body reads, as the
+      -- relation's own probed key is
+      ProbedKeyOf r _ => let rs = sideReadsOf d (declName (envOf s) r) in { keyed $= (derivedFacts (declaredRef s k) (rs ++ rs) ++) } gs
       InclusionOf _ (NativeInclusion i) => case nativeEnforcement i of
         Immediate _ => { native $= (MkConstraintFacts (declaredRef s k) NativeInclusion ::) } gs
         AtCommit => { native $= (setWiseFacts d (atCommitCheck i) ++) } gs
@@ -1896,6 +1900,13 @@ parentProbe how k =
 public export
 data DerivedGain = RowsArrive | RowsGainedOtherwise
 
+||| The constraint a derived relation's probed key is: its own key, by the relation; a declared key, by its declaration.
+export
+keyCheckRef : {s : CheckedSchema} -> DerivedKeyCheck s -> ConstraintRef
+keyCheckRef c = case keyCheckKey c of
+  OwnKey => PrimaryKeyOf (declName (envOf s) (keyCheckRelation c))
+  DeclaredKey k _ => declaredRef s k
+
 ||| One commit-time probe a write runs: a set-wise check and the probe its violation delta needs, or a probed tuple
 ||| constraint over a derived relation or a derived relation's probed key, the probe its gained rows need and the
 ||| relations its definition reads (at least one: a write gains rows of a relation only through one).
@@ -2178,7 +2189,7 @@ probeStatement d bound locked (MkCommitProbe k p) = case (checkObligation k, p) 
     boundBy : List GroupBinding -> Access -> Access
     boundBy bs a = { binds $= (bs ++) } a
 probeStatement _ _ _ (DerivedTupleProbe c _ reads) = [definedStatement (ConstraintDecl (declName (envOf s) (tupleCheckPath c))) (\_ => []) reads]
-probeStatement _ _ _ (DerivedKeyProbe c _ reads) = [definedStatement (PrimaryKeyOf (declName (envOf s) (keyCheckRelation c))) (\_ => []) reads]
+probeStatement _ _ _ (DerivedKeyProbe c _ reads) = [definedStatement (keyCheckRef c) (\_ => []) reads]
 
 -- A change's native foreign key checks: each inclusion out of its relation onto a key, probed (FOR KEY SHARE, as
 -- ri_FastPathCheck locks) where the change writes the paired columns.

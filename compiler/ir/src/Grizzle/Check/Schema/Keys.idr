@@ -240,13 +240,35 @@ nativeIndexOf pk us side = case exactTarget (neToList pk) (neToList side) of
     Found (u ** (e, t)) => Found (ViaUnique u e t)
     Missing => Missing
 
+||| How a key declared over a derived relation holds (Check.Catalogue's keyOver, by Check.Schema.Derived's derivedKeyOf,
+||| the one decision of the relation's own key too). Never taken on the author's word, since every read takes it as a
+||| functional dependency; never refused merely for being unproved: a key the body cannot prove is a law its author
+||| states, which a commit-time probe enforces.
+public export
+data DerivedKeyed : Type where
+  ||| The body proves it (it holds the relation's own key, or its rules or value tuples determine it): no write breaks
+  ||| it, so nothing checks it.
+  KeyProved : DerivedKeyed
+  ||| The body does not prove it, and rows arrive in the relation by writes (rules, none aggregating, not constant): a
+  ||| commit-time probe of each write's arriving rows refuses two rows agreeing on the key and differing elsewhere.
+  KeyProbed : DerivedKeyed
+  ||| The body neither proves it nor admits a probe (constant rows no write changes, an aggregation, a recursion):
+  ||| refused, naming the keys the body proves.
+  KeyNotImplied : (relation : QualName) -> (key : NonEmpty Name) -> (candidates : NonEmpty (NonEmpty Name)) -> DerivedKeyed
+
+||| The relation a declared key is over: a base relation's (its index enforces it), or a derived relation's, with how
+||| it holds. A key over an imported relation is refused before this (Catalogue's importSideRefusals).
+public export
+data KeyOver : Type where
+  OverBase : KeyOver
+  OverDerived : DerivedKeyed -> KeyOver
+
 ||| A declared key's check: its columns as the side resolved them, sized as a primary key is, or its refusals. `rule` is
-||| the key rule's node (the side's terms at `rule ++ [side, terms]`); `derivedKey` is the derived relation's own key's
-||| attributes (Found), or Missing for a base relation.
+||| the key rule's node (the side's terms at `rule ++ [side, terms]`); `over` is the relation it is declared over.
 export
-declaredKey : (0 kl : KeyLimits) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (derivedKey : Lookup (NonEmpty String))
+declaredKey : (0 kl : KeyLimits) -> (refinements : List RefinementDesc) -> (rule : JsonPath) -> (over : KeyOver)
            -> ResolvedSide -> Verdict (NonEmpty SideColumn)
-declaredKey kl rs rule derivedKey side =
+declaredKey kl rs rule over side =
   let sideAt = rule ++ [AtKey "side"]
       termsAt = sideAt ++ [AtKey "terms"]
       names = map (.attribute) (neToList side.columns)
@@ -256,9 +278,9 @@ declaredKey kl rs rule derivedKey side =
         -- a key over selected rows of a base relation: a partial unique index over its columns WHERE its selection holds
         -- (Ddl.Objects), unique among the selected rows alone. Over a derived relation, or beside an overlap or a
         -- predecessor term, no index states it yet
-        (SelectedRows _, AttributesOnly) => case derivedKey of
-          Missing => []
-          Found _ => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented KeyOverSelectedRows)]
+        (SelectedRows _, AttributesOnly) => case over of
+          OverBase => []
+          OverDerived _ => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented KeyOverSelectedRows)]
         (SelectedRows _, _) => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented KeyOverSelectedRows)]
         -- PostgreSQL holds one overlap term, last, after at least one equality column (WITHOUT OVERLAPS); its GiST index
         -- holds a non-range equality column by btree_gist's operator class, which every installation installs (Ddl.Alter
@@ -269,10 +291,11 @@ declaredKey kl rs rule derivedKey side =
           (MkNonEmpty _ [], _) => [refuseAt termsAt (NotImplemented KeyOfOverlapAlone)]
           (MkNonEmpty _ (o :: _), _) => [refuseAt (termsAt ++ [AtIndex o]) (NotImplemented KeyOfTwoOverlaps)]
         (AllRows, WithPredecessor _) => [refuseAt termsAt (NotImplemented KeyOverPredecessors)]
-      overDerived = case derivedKey of
-        Found own => if all (\k => elem k names) (neToList own) then []
-                     else [refuseAt termsAt (NotImplemented DerivedKeyBeyondOwn)]
-        Missing => []
+      overDerived = case over of
+        OverDerived (KeyNotImplied r k cs) => [refuseAt termsAt (DerivedKeyNotImplied r k cs)]
+        OverDerived KeyProved => []
+        OverDerived KeyProbed => []
+        OverBase => []
   in case sizing ++ rowsAndTerms ++ overDerived of
        [] => Accepted side.columns
        (x :: xs) => Declined (MkNonEmpty x xs)

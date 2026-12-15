@@ -678,7 +678,6 @@ unimplementedDoc KeyOverlapBeforeLast = "a key's overlap term before its last te
 unimplementedDoc KeyOfOverlapAlone = "a key of its overlap term alone"
 unimplementedDoc KeyOfTwoOverlaps = "a key of two overlap terms"
 unimplementedDoc KeyOverPredecessors = "a key over predecessor terms"
-unimplementedDoc DerivedKeyBeyondOwn = "a declared key over a derived relation, beyond its own key's attributes"
 unimplementedDoc (KeyOverFloat a) = "a key over the float " <+> Quote (QName a) <+> " (-0 and 0 are one value of =)"
 unimplementedDoc KeyOverUnprecisedNumeric = "a key over a numeric of no precision"
 unimplementedDoc KeyOverIntegralNumeric = "a key over an integral numeric"

@@ -48,27 +48,51 @@ derivedTupleChecks s = concatMap one (declarations (envOf s) KConstraint)
       ProbedTupleOf r t => [MkDerivedTupleCheck k r t]
       _ => []
 
-||| A derived relation whose declared key its body does not prove (Check.Schema.Derived's KeyedByProbe): a write that
-||| makes rows arrive in it runs a probe of each arriving row some other row of the relation agrees with on the key and
-||| differs from elsewhere, keyed through the definition's own relations.
+||| Which key of a derived relation a probe holds: its own key (Check.Schema.Derived's KeyedByProbe), or a key declared
+||| over it (Check.Catalogue's ProbedKeyOf, the declaration and its entry).
+public export
+data ProbedKey : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
+  OwnKey : ProbedKey s r
+  DeclaredKey : (k : Decl (envOf s) KConstraint) -> KeyEntry s r -> ProbedKey s r
+
+||| A key of a derived relation its body does not prove: a write that makes rows arrive in the relation runs a probe of
+||| each arriving row some other row of the relation agrees with on the key and differs from elsewhere, keyed through
+||| the definition's own relations.
 export
 record DerivedKeyCheck (s : CheckedSchema) where
   constructor MkDerivedKeyCheck
   relation : Decl (envOf s) KRelation
+  key : ProbedKey s relation
 
 export
 keyCheckRelation : DerivedKeyCheck s -> Decl (envOf s) KRelation
 keyCheckRelation = (.relation)
 
-||| Every derived relation whose key the checker admitted to be probed at commit, in declaration order.
+export
+keyCheckKey : (c : DerivedKeyCheck s) -> ProbedKey s (keyCheckRelation c)
+keyCheckKey c = c.key
+
+||| The probed key's columns as heading positions, in the key's order.
+export
+keyCheckPositions : {s : CheckedSchema} -> DerivedKeyCheck s -> NonEmpty Nat
+keyCheckPositions c = case c.key of
+  OwnKey => (keyPositions s c.relation).neHead
+  DeclaredKey _ e => neMap columnPos (keyColumns e)
+
+||| Every derived relation's key the checker admitted to be probed at commit: each relation's own key, in declaration
+||| order, then each declared key, in declaration order.
 export
 derivedKeyChecks : (s : CheckedSchema) -> List (DerivedKeyCheck s)
-derivedKeyChecks s = concatMap one (declarations (envOf s) KRelation)
+derivedKeyChecks s = concatMap own (declarations (envOf s) KRelation) ++ concatMap declared (declarations (envOf s) KConstraint)
   where
-    one : Decl (envOf s) KRelation -> List (DerivedKeyCheck s)
-    one r = case definition s r of
+    own : Decl (envOf s) KRelation -> List (DerivedKeyCheck s)
+    own r = case definition s r of
       DerivedBody dr => case dr.key of
-        KeyedByProbe _ => [MkDerivedKeyCheck r]
+        KeyedByProbe _ => [MkDerivedKeyCheck r OwnKey]
         KeyedByHeading => []
         KeyedByBody _ _ => []
+      _ => []
+    declared : Decl (envOf s) KConstraint -> List (DerivedKeyCheck s)
+    declared k = case constraintRole s k of
+      ProbedKeyOf r e => [MkDerivedKeyCheck r (DeclaredKey k e)]
       _ => []
