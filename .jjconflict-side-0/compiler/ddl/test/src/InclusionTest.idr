@@ -131,7 +131,11 @@ desc ks =
     ++ "],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Metis\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ relation "ItemMode" ["mode", "package", "path", "root"] ["package", "path", "mode"] ++ ","
     ++ relation "Document" ["package", "path", "root", "slug"] ["package", "path"]
+<<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:.jjconflict-side-0/compiler/ddl/test/src/InclusionTest.idr
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
+=======
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> c0223d261ac628ae8e1bbf6855b0aa3fdcf5f789:compiler/ddl/test/src/InclusionTest.idr
 
 checkedOf : (0 pg : Pg19Assumed) -> List Decl -> Outcome CheckedSchema
 checkedOf pg ks = case decodeInputBytes (bytesFromUtf8 (desc ks)) of
@@ -285,7 +289,11 @@ digestInput =
   "{\"description\":{\"root\":\"Metis\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Metis\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ "{\"definition\":{\"attributes\":[{\"name\":\"digest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},"
     ++ "{\"name\":\"note\",\"type\":" ++ text ++ ",\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"digest\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Blob\"}"
+<<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:.jjconflict-side-0/compiler/ddl/test/src/InclusionTest.idr
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
+=======
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> c0223d261ac628ae8e1bbf6855b0aa3fdcf5f789:compiler/ddl/test/src/InclusionTest.idr
 
 digestObjects : (0 pg : Pg19Assumed) -> Outcome SchemaObjects
 digestObjects pg = (inputObjects pg) "digest" digestInput
@@ -298,7 +306,11 @@ utf8Input =
     ++ "\"refinements\":[{\"base\":" ++ utf8 4 ++ ",\"check\":{\"kind\":\"none\"},\"name\":\"EncodedBytes\"}],\"relations\":["
     ++ joinBy "," [table "SourceBytes" (utf8 103026754), table "TinyBytes" (utf8 4), table "RawXmlBytes" (utf8 52428800),
                    table "Binary" "{\"bytes\":{\"kind\":\"unbounded\"},\"content\":{\"kind\":\"opaque\"},\"kind\":\"bytea\"}"]
+<<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:.jjconflict-side-0/compiler/ddl/test/src/InclusionTest.idr
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
+=======
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> c0223d261ac628ae8e1bbf6855b0aa3fdcf5f789:compiler/ddl/test/src/InclusionTest.idr
   where
     utf8 : Integer -> String
     utf8 n = "{\"bytes\":{\"bytes\":" ++ show n ++ ",\"kind\":\"atMost\"},\"content\":{\"kind\":\"utf8\"},\"kind\":\"bytea\"}"
@@ -333,7 +345,11 @@ utf8Unbounded pg = (inputObjects pg) "unbounded UTF-8" (pack (replaceUtf8 (unpac
 -- QTI's MediaFile (timeback's extension pattern and digest) with a natural: a pattern some text fails is its column's
 -- CHECK over the pattern's ARE, a natural an int8 with its floor.
 mediaFileInput : String
+<<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:.jjconflict-side-0/compiler/ddl/test/src/InclusionTest.idr
 mediaFileInput = "{\"description\":{\"root\":\"TimebackStored\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"TimebackStored\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"extension\",\"type\":{\"bytes\":{\"bytes\":16,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[{\"flags\":[\"u\"],\"source\":\"^[a-z0-9]+$\"}]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"mediaDigest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"n\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"mediaDigest\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"MediaFile\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
+=======
+mediaFileInput = "{\"description\":{\"root\":\"TimebackStored\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"TimebackStored\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"extension\",\"type\":{\"bytes\":{\"bytes\":16,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[{\"flags\":[\"u\"],\"source\":\"^[a-z0-9]+$\"}]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"mediaDigest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"n\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"mediaDigest\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"MediaFile\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> c0223d261ac628ae8e1bbf6855b0aa3fdcf5f789:compiler/ddl/test/src/InclusionTest.idr
 
 -- The check tags of each column, in order: extension (bytes, pattern: its ASCII pattern proves it NFC, so it states no
 -- NFC CHECK), mediaDigest (sha256), n (natural).
@@ -358,7 +374,11 @@ enumInput only =
     ++ "\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
     ++ "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},"
     ++ "{\"name\":\"mode\",\"type\":{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":" ++ only ++ "},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}"
+<<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:.jjconflict-side-0/compiler/ddl/test/src/InclusionTest.idr
     ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":42}"
+=======
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> c0223d261ac628ae8e1bbf6855b0aa3fdcf5f789:compiler/ddl/test/src/InclusionTest.idr
 
 export
 enumObjects : (0 pg : Pg19Assumed) -> Outcome SchemaObjects

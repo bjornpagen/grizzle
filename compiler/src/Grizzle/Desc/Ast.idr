@@ -2041,11 +2041,15 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
+<<<<<<< 9081eaf5d997b2b82a59ded335e18c33a379f163:compiler/src/Grizzle/Desc/Ast.idr
 <<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
 formatVersion = 43
 =======
 formatVersion = 44
 >>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
+=======
+formatVersion = 44
+>>>>>>> c0223d261ac628ae8e1bbf6855b0aa3fdcf5f789:compiler/core/src/Grizzle/Desc/Ast.idr
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

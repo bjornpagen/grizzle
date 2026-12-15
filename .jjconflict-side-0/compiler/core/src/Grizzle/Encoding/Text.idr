@@ -1,4 +1,4 @@
-||| Text encodings of bytes: lowercase hexadecimal and lowercase unpadded base32 (RFC 4648), each with its strict
+||| Text encodings of bytes: lowercase hexadecimal, lowercase unpadded base32 and padded base64 (RFC 4648), each with its strict
 ||| left inverse (only the canonical spelling decodes).
 module Grizzle.Encoding.Text
 
@@ -6,6 +6,7 @@ import Data.List
 import Data.Bits
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
+import Grizzle.Base.Ascii
 
 %default total
 
@@ -157,3 +158,118 @@ fromBase32 s =
          in if bits' >= 8
               then go rest (S off) (acc' .&. (prim__shl_Bits32 1 (bits' - 8) - 1)) (bits' - 8) (pushByte (cast (prim__shr_Bits32 acc' (bits' - 8))) out)
               else go rest (S off) acc' bits' out
+
+------------------------------------------------------------------------------
+-- Base64 (RFC 4648 section 4, padded)
+------------------------------------------------------------------------------
+
+base64Char : Bits32 -> AsciiChar
+base64Char n =
+  case checkBool (isPrintableAscii c) of
+    IsTrue ok => MkAsciiChar c ok
+    IsFalse _ => ascii 'A'
+  where
+    c : Char
+    c = if n < 26 then chr (cast n + 65)
+        else if n < 52 then chr (cast n + 71)
+        else if n < 62 then chr (cast n - 4)
+        else if n == 62 then '+'
+        else '/'
+
+padding : AsciiChar
+padding = ascii '='
+
+base64Value : Char -> Lookup Bits32
+base64Value c =
+  let n = ord c
+   in if andB (n >= 65) (n <= 90) then Found (cast (n - 65))
+      else if andB (n >= 97) (n <= 122) then Found (cast (n - 71))
+      else if andB (n >= 48) (n <= 57) then Found (cast (n + 4))
+      else if c == '+' then Found 62
+      else if c == '/' then Found 63
+      else Missing
+
+||| Bytes as padded base64 (RFC 4648 section 4): 4 characters per 3 bytes, a final partial group padded with `=` and its
+||| spare bits zero, the one spelling `fromBase64` reads back.
+export
+base64 : Bytes -> AsciiText
+base64 bs = go (bytesToList bs)
+  where
+    sextet : Bits32 -> Bits32 -> AsciiChar
+    sextet w shift = base64Char (prim__shr_Bits32 w shift .&. 63)
+    go : List Bits8 -> AsciiText
+    go [] = []
+    go [a] = let w = prim__shl_Bits32 (cast a) 16 in [sextet w 18, sextet w 12, padding, padding]
+    go [a, b] = let w = prim__shl_Bits32 (cast a) 16 .|. prim__shl_Bits32 (cast b) 8 in
+                  [sextet w 18, sextet w 12, sextet w 6, padding]
+    go (a :: b :: c :: rest) =
+      let w = prim__shl_Bits32 (cast a) 16 .|. prim__shl_Bits32 (cast b) 8 .|. cast c in
+        sextet w 18 :: sextet w 12 :: sextet w 6 :: sextet w 0 :: go rest
+
+||| Bytes from characters spelling them in padded base64, or none: a length not a multiple of 4, a character outside
+||| the alphabet, or padding anywhere but the last one or two characters. Spare bits are not read; a caller that holds
+||| only the canonical spelling compares base64 of the bytes with the characters it read.
+export
+fromBase64 : List Char -> Lookup Bytes
+fromBase64 cs = go cs newBuilder
+  where
+    v : Char -> Lookup Bits32
+    v = base64Value
+    go : List Char -> ByteBuilder -> Lookup Bytes
+    go [] out = Found (builtBytes out)
+    go [a, b, '=', '='] out = case (v a, v b) of
+      (Found x, Found y) => let w = prim__shl_Bits32 x 18 .|. prim__shl_Bits32 y 12 in
+                              Found (builtBytes (pushByte (cast (prim__shr_Bits32 w 16)) out))
+      _ => Missing
+    go [a, b, c, '='] out = case (v a, v b, v c) of
+      (Found x, Found y, Found z) =>
+        let w = prim__shl_Bits32 x 18 .|. prim__shl_Bits32 y 12 .|. prim__shl_Bits32 z 6 in
+          Found (builtBytes (pushByte (cast (prim__shr_Bits32 w 8 .&. 255)) (pushByte (cast (prim__shr_Bits32 w 16)) out)))
+      _ => Missing
+    go (a :: b :: c :: d :: rest) out = case (v a, v b, v c, v d) of
+      (Found x, Found y, Found z, Found t) =>
+        let w = prim__shl_Bits32 x 18 .|. prim__shl_Bits32 y 12 .|. prim__shl_Bits32 z 6 .|. t in
+          go rest (pushByte (cast (w .&. 255)) (pushByte (cast (prim__shr_Bits32 w 8 .&. 255)) (pushByte (cast (prim__shr_Bits32 w 16)) out)))
+      _ => Missing
+    go _ _ = Missing
+
+------------------------------------------------------------------------------
+-- UTF-8 (RFC 3629)
+------------------------------------------------------------------------------
+
+||| Whether bytes are well-formed UTF-8 (RFC 3629 and Unicode's table 3-7): each scalar value in its shortest form, no
+||| surrogate, nothing past U+10FFFF, no sequence cut short. Its normalization is not asked.
+export
+isUtf8 : Bytes -> Bool
+isUtf8 bs = go (bytesToList bs)
+  where
+    cont : Bits8 -> Bool
+    cont b = andB (b >= 0x80) (b <= 0xBF)
+    within : Bits8 -> Bits8 -> Bits8 -> Bool
+    within lo hi b = andB (b >= lo) (b <= hi)
+    go : List Bits8 -> Bool
+    go [] = True
+    go (a :: rest) =
+      if a <= 0x7F then go rest
+      else if within 0xC2 0xDF a then case rest of
+        (b :: r) => andB (cont b) (go r)
+        _ => False
+      else if a == 0xE0 then case rest of
+        (b :: c :: r) => andB (within 0xA0 0xBF b) (andB (cont c) (go r))
+        _ => False
+      else if orB (within 0xE1 0xEC a) (within 0xEE 0xEF a) then case rest of
+        (b :: c :: r) => andB (cont b) (andB (cont c) (go r))
+        _ => False
+      else if a == 0xED then case rest of
+        (b :: c :: r) => andB (within 0x80 0x9F b) (andB (cont c) (go r))
+        _ => False
+      else if a == 0xF0 then case rest of
+        (b :: c :: d :: r) => andB (within 0x90 0xBF b) (andB (cont c) (andB (cont d) (go r)))
+        _ => False
+      else if within 0xF1 0xF3 a then case rest of
+        (b :: c :: d :: r) => andB (cont b) (andB (cont c) (andB (cont d) (go r)))
+        _ => False
+      else if a == 0xF4 then case rest of
+        (b :: c :: d :: r) => andB (within 0x80 0x8F b) (andB (cont c) (andB (cont d) (go r)))
+        _ => False
+      else False
