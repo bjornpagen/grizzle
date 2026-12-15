@@ -5,7 +5,7 @@ export type * from "#run/program.ts"
 export * from "#run/errors.ts"
 export * as wire from "#run/wire.ts"
 export { Deadline } from "#run/deadline.ts"
-export { CopyDb, HubDb, type HubLogin, QueryDb } from "#run/session.ts"
+export { CopyDb, HubDb, QueryDb } from "#run/session.ts"
 export {
 	adminConnection,
 	CloudflareDb,
@@ -70,15 +70,7 @@ export {
 } from "#run/measure.ts"
 export { type Principal, principal } from "#run/principal.ts"
 export { watch, type WatchEvent, type WatchPosition, type WatchToken } from "#run/watch.ts"
-export {
-	type Hub,
-	type HubError,
-	type HubHandle,
-	type PolledScan,
-	type Route,
-	serve as serveHub,
-	watched
-} from "#run/hub.ts"
+export { type HubError, type HubHandle, type Route, serve as serveHub, watched } from "#run/hub.ts"
 export * as kit from "#run/kit.ts"
 export * as den from "#run/den.ts"
 export * as denQueue from "#run/den-queue.ts"

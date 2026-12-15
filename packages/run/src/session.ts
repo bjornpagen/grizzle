@@ -6,7 +6,7 @@
 import { Context, type Deferred, type Effect } from "effect"
 import { type EngineFault, type Stale, Unavailable } from "#run/errors.ts"
 import type { BackendKey, Connection } from "#run/pg.ts"
-import type { Login, PlanAdviceMode } from "#run/program.ts"
+import type { Hub, Login, PlanAdviceMode } from "#run/program.ts"
 import * as wire from "#run/wire.ts"
 
 /**
@@ -96,24 +96,14 @@ export const CopyDb = {
 }
 
 /**
- * A watch hub's login: the role holding EXECUTE on its installation's two hub functions (watch_poll, watch_gc) and
- * nothing else, and the SLA its rounds are held to (each round's deadline, and the grace a direct connection waits
- * after asking the server to cancel).
- */
-export interface HubLogin {
-	readonly name: string
-	readonly slaMillis: number
-}
-
-/**
- * The watch hub's session: its login over a transport. It is a session of its own kind, not a Session without a
- * fence: it validates nothing. The hub's login runs no prologue (it takes no role, claims or deadline setting, and
- * carries no member a fence could check), learns no handshake facts (its two statements call SECURITY DEFINER
- * functions, whose plans no advice reaches), and reads no relation; an installation whose hub functions changed or
- * are gone answers the call's own SQLSTATE, which the hub reads as Stale.
+ * The watch hub's session: its generated hub (its statements and its login) over a transport. It is a session of its
+ * own kind, not a Session without a fence: it validates nothing before a round. The hub's login runs no prologue (it
+ * takes no role, claims or deadline setting), learns no handshake facts (its two statements call SECURITY DEFINER
+ * functions, whose plans no advice reaches), and reads no relation; a statement that meets a catalog it was not
+ * prepared against runs the fence's diagnosis of its login's member, which alone may make the hub Stale (hub.ts).
  */
 export interface HubSession {
-	readonly login: HubLogin
+	readonly hub: Hub
 	readonly transport: Transport
 }
 

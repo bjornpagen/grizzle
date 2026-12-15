@@ -869,7 +869,7 @@ const hubForms = [
 
 /**
  * The call gate against a retirement for the watch hub, whose login holds USAGE on the internals schema and SELECT on
- * the gate alone (test/pg/watch/hub.fixtures.ts hubSetup), in each form a hub round opens. Admin first: the round's
+ * the gate alone (as Ddl.Objects.hubObjects grants it), in each form a hub round opens. Admin first: the round's
  * gate waits for the retirement's COMMIT, and the round's snapshot then holds the retirement's transaction as
  * committed. Round first: a round holding the gate makes the retirement's barrier fail at once (55P03).
  */

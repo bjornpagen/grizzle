@@ -93,7 +93,7 @@ descriptionOf r with (r.at) proof atPath
   _ | _ = []
 
 ||| What generate emits from the one lowering of a checked installation (Lower.Program.lower, lane N-EMIT): its
-||| lowered programs and its logins.
+||| lowered programs, its logins and its watch hub.
 export
 record Lowered where
   constructor MkLowered
@@ -105,6 +105,8 @@ record Lowered where
   ||| The lock-table entries a fresh install of it takes in its one migration transaction (Migrate.Demand): what the admin
   ||| module's migrationLocks states and `grizzle migrate` holds against the server's max_locks_per_transaction.
   migrationLocks : Nat
+  ||| Its watch hub, exported from the module of its root schema (`<root>$Hub`, Emit.Js.hubDecl).
+  hub : WatchHub
 
 export
 loweredOf : InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome (Publisher, Lowered)
@@ -113,7 +115,7 @@ loweredOf installer advice ks c =
     let objects = loweredObjects lp
         typed = objExtensions objects in
     mapOutcome (\crossing => (publisherOf c lp, MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
-                               (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing)))))
+                               (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing))) (loweredHub lp)))
       (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) (loweredDerivedSources lp) ks.contracts))
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
@@ -147,7 +149,7 @@ modulesOf es den lw =
       grouped = foldl (\m, l => case lookupMap (programKey DeclLoginRole (loginExport l)) byKey of
                                    Found mo => insertWithMap (\_, (ps, ls) => (ps, ls ++ [l])) mo ([], [l]) m
                                    Missing  => m) withPrograms lw.logins in
-  mapOutcome mapFromList (gatherAll pair (mapToList grouped))
+  andThen hubsIn (\hubs => mapOutcome mapFromList (gatherAll (pair hubs) (mapToList grouped)))
   where
     -- The export of a flow, where a module exports it.
     flowExport : FlowManifest -> Lookup Export
@@ -166,12 +168,23 @@ modulesOf es den lw =
     endpointsIn ls =
       mapOutcome concat
         (gatherAll (\e => endpointsOf e.spec e.http e.mcp) (filter (\e => elem (loginExport e.spec) (map loginExport ls)) lw.endpoints))
+    -- The installation's watch hub, in the module that exports its root schema (none without a hub); a hub whose root
+    -- schema no module exports is refused, as no module could serve it.
+    hubsIn : Outcome (ProjectPath -> List TsDecl)
+    hubsIn = case lw.hub of
+      Unwatched => Done (const [])
+      Watched h =>
+        let r = userNameText h.hubRoot in
+        case findFirst (\e => e.kind == DeclSchema && e.name.text == r) es of
+          Found e => Done (\mo => if mo == e.modulePath then hubDecls h else [])
+          Missing => Refused (MkNonEmpty (MkRefusal (InDescription [])
+                       (NotImplemented (LoweringExport (MkDeclPath DeclSchema (MkQualName (MkSchemaName r) r))))) [])
     -- The types, the values, the endpoints and the flows' manifests read the programs and logins alone and are emitted
     -- side by side, each refusal of any answered.
-    pair : (ProjectPath, (List (ProgramSpec ev), List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
-    pair (mo, (ps, ls)) =
+    pair : (ProjectPath -> List TsDecl) -> (ProjectPath, (List (ProgramSpec ev), List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
+    pair hubs (mo, (ps, ls)) =
       andThen (both (moduleTypes ps ls) (both (moduleValues (servedBy lw.logins) ps ls) (both (endpointsIn ls) (manifestsIn mo ps)))) $ \(types, (values, (eps, flows))) =>
-        mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values, eps, flows])
+        mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values, eps, flows, hubs mo])
 
 -- A construct this engine does not compute yet, refused at one path of the description.
 notYet : JsonPath -> Unimplemented -> Refusal
@@ -573,6 +586,13 @@ outputsOf es = case shared (neToList es) emptyMap of
       ps <- once o.publications (case e.publications of { PinsText t => [(e.root, t)]; NoPublications => [] })
       Right (MkOutputs ms ds as o.reports ps)
 
+-- The watch hub's login as a member of its installation's contract, beside every login's: its role and its member, the
+-- content address of the statements and facts its runtime binds (Emit.Hub.hubOf), so its fence's diagnosis answers
+-- whether the installation still serves it; none without a hub.
+hubMembers : WatchHub -> List Member
+hubMembers Unwatched = []
+hubMembers (Watched h) = [MkMember (catalogName h.hubLogin.hubRole) h.hubLogin.hubMember]
+
 -- One installation's part of the bundle's coordinated migration, before the committed bundle is read: its check, its
 -- root and contract, the contracts it retains, and its target once its committed plan is known (the objects its
 -- lowering and its cross-installation objects, Ddl.Published, install).
@@ -586,14 +606,14 @@ record Prepared where
 
 -- An installation's part prepared, from its one check and its one lowering under the current bundle: its target is the
 -- objects its lowering installs (each write function under its own plan, carried to the bundle's evidence) and its
--- publications' and imports' objects, the catalogue and lock plan the lowering gives, the contracts its logins serve,
+-- publications' and imports' objects, the catalogue and lock plan the lowering gives, the contract its logins and its hub serve,
 -- its description's digest and the project's plan-advice switch.
 preparedOf : CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Prepared)
 preparedOf b ks k@(MkChecked i prev c _ _) =
   let root = schemaRoot (envOf (installationSchema c)) in
   andThen (lower i.installer i.advice c ks) (\lp =>
   andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b)) (\crossing =>
-  case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
+  case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) ++ hubMembers (loweredHub lp) of
     [] => refuseNotYet [] MigrationWithoutLoginContract
     m :: ms => case mkContract (m ::: ms) of
       RepeatedLogin n => refuseNotYet [] (LoginRepeated (catalogText n))

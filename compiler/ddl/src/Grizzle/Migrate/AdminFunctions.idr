@@ -106,9 +106,15 @@ acceptedWhileReady r c =
     (WhereExpr (Holds (EBinOp OpEq (col g0 ColState) (stateLit Ready))
                 ::: [ExistsIn (membership r TableAcceptedContract c (trueItem ::: []))]))
 
-||| Who calls an internals function: every login, or `grizzle migrate` alone.
+||| Who calls an internals function: every login, every login and the watch hub's (the fence's diagnosis, which
+||| tells the hub whether a statement that met a catalog it was not prepared against means its installation no longer
+||| serves it), or `grizzle migrate` alone.
 public export
-data InternalCaller = CalledByLogins | CalledByMigrate
+data InternalCaller = CalledByLogins | CalledByLoginsAndHub | CalledByMigrate
+
+||| Whether the installation runs a watch hub, whose login calls the fence's diagnosis beside the logins.
+public export
+data HubCaller = NoHubCalls | HubCallsDiagnosis
 
 ||| An internals function's spec: its name, parameters, result and body, and who calls it.
 public export
@@ -152,7 +158,7 @@ diagnose r =
     (Answer (selectWhere (SelectExpr reason DerivedLabel ::: [])
                [ from r TableInstallation g0
                , FromSubquery NonLateral (held r TableAcceptedContract (var 0)) accepted
-               , FromSubquery NonLateral (held r TableGeneration (var 0)) generated ] NoWhere)) CalledByLogins
+               , FromSubquery NonLateral (held r TableGeneration (var 0)) generated ] NoWhere)) CalledByLoginsAndHub
 
 ||| `handshake()`: the installation's recorded advice mode, the one handshake fact that needs the internals row. Every
 ||| other fact describes the calling session and is read where Program.handshakeStmt runs, never inside this definer.
@@ -207,12 +213,18 @@ internalFunctions : RootName -> List InternalFn
 internalFunctions r = [fence r, leaseBinding r, diagnose r, handshake r, cacheProbeBump r, recordPlanVerdict r, transition r]
 
 ||| An internals function's object: one the logins call is SECURITY DEFINER owned by the internals role, EXECUTE to every
-||| login; the one `grizzle migrate` alone calls is SECURITY INVOKER, run with the migrating role's rights.
+||| login (and the diagnosis to the watch hub's login, where the installation runs a hub); the one `grizzle migrate`
+||| alone calls is SECURITY INVOKER, run with the migrating role's rights.
 export
-functionObject : RootName -> RoleRef InternalsRole -> List (RoleRef LoginRole) -> AdviceMode -> InternalFn -> FunctionObj
-functionObject r owner logins advice f = case f.calledBy of
+functionObject : RootName -> RoleRef InternalsRole -> List (RoleRef LoginRole) -> HubCaller -> AdviceMode -> InternalFn -> FunctionObj
+functionObject r owner logins hub advice f = case f.calledBy of
   CalledByLogins => mintInternal (spellIn (InternalsSchema r) (Fixed f.fn)) f.params f.result f.fits owner f.body logins advice
+  CalledByLoginsAndHub => mintInternal (spellIn (InternalsSchema r) (Fixed f.fn)) f.params f.result f.fits owner f.body (logins ++ hubLogins hub) advice
   CalledByMigrate => mintMigrateInternal (spellIn (InternalsSchema r) (Fixed f.fn)) f.params f.result f.fits f.body
+  where
+    hubLogins : HubCaller -> List (RoleRef LoginRole)
+    hubLogins NoHubCalls = []
+    hubLogins HubCallsDiagnosis = [hubRoleRef r]
 
 -- The internals role's privileges on the tables its functions read and write: SELECT on every column of installation,
 -- accepted_contract, generation and binding_lease it reads; INSERT on a lease's columns; the
@@ -235,7 +247,7 @@ internalsGrants r owner =
 
 ||| Every object an installation's internals are, from its root and its logins (the installation's, as the
 ||| lowering makes their roles): the internals schema; the internals role, with USAGE on it and its column grants; the
-||| internals tables and their foreign keys; the internals functions (the six login ones callable by every login, the
+||| internals tables and their foreign keys; the internals functions (the six login ones callable by every login, the diagnosis by the watch hub's login too where the installation runs one, the
 ||| transition by none); and each login's USAGE on the schema, so its handshake, fence, lease, diagnosis, cache probe
 ||| and verdict resolve, its SELECT of the cache probe's counter, which it reads itself, and its SELECT of the call gate, the view
 ||| every call locks in ACCESS SHARE mode right after BEGIN (Program.callGate).
@@ -245,8 +257,8 @@ callGateName : RootName -> QualIdent
 callGateName r = spellIn (InternalsSchema r) (Fixed CallGateView)
 
 export
-internalsObjects : (root : RootName) -> (logins : List (RoleRef LoginRole)) -> AdviceMode -> List (DbObject ev)
-internalsObjects r logins advice =
+internalsObjects : (root : RootName) -> (logins : List (RoleRef LoginRole)) -> HubCaller -> AdviceMode -> List (DbObject ev)
+internalsObjects r logins hub advice =
   let schema = spell (InternalsSchema r)
       roleObj = MkRoleObj (spell (InternalsRole r)) InternalsRole ()
       owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole r)) InternalsRole ()))
@@ -255,6 +267,6 @@ internalsObjects r logins advice =
   [DbSchema schema, DbRole roleObj, DbGrant InternalsRole (GrantUsage schema owner)]
     ++ map DbTable (internalTables r) ++ map DbForeignKey (internalForeignKeys r)
     ++ internalsGrants r owner
-    ++ map (DbFunction . functionObject r owner logins advice) (internalFunctions r)
+    ++ map (DbFunction . functionObject r owner logins hub advice) (internalFunctions r)
     ++ [DbView callGate]
     ++ concatMap (\l => [DbGrant LoginRole (GrantUsage schema l), DbGrant LoginRole (GrantSelect (tableOf r TableCacheProbe) (colOf ColCount) l), DbGrant LoginRole (GrantLockShare (callGateName r) l)]) logins

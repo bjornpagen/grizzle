@@ -1,7 +1,8 @@
 /**
  * The watch hub: one loop per installation and runtime that tells each watch when a committed transaction touched the
- * route values its read scans, and nothing else (Neon's blind hub, research/N-TEMPORAL/watch/hub-privilege). Its login
- * holds EXECUTE on the installation's watch_poll and watch_gc and reads no row, no change table and no route value
+ * route values its read scans, and nothing else (Neon's blind hub, research/N-TEMPORAL/watch/hub-privilege). It runs its
+ * installation's generated hub (`<root>$Hub`: its statements and its login, a member of the installation contract). Its login
+ * holds EXECUTE on the installation's watch_poll, watch_gc and the fence's diagnosis, and reads no row, no change table and no route value
  * itself; a watch re-reads through its subscriber's own read path (watch.ts).
  *
  * A round is one REPEATABLE READ READ ONLY transaction in two round trips on one lease: BEGIN and
@@ -21,7 +22,8 @@
  * when `round` asks: a write's commit in this runtime, or a resume, whose round starts after the request. After a round whose
  * S2's xmin passed the last window collected, `watch_gc(xmin(S2))` raises the floor and deletes the change rows below
  * it, in a transaction of its own: no round of this hub needs a row below its own S1's xmin. A round's failure leaves
- * S1 where it was, so the next round reads what it missed; a hub whose functions changed or are gone ends Stale, and
+ * S1 where it was, so the next round reads what it missed; a statement that met a catalog it was not prepared against
+ * asks the fence's diagnosis of the hub's member, and a hub whose installation no longer serves it ends Stale, and
  * every subscription's wake-ups fail with it.
  */
 
@@ -40,12 +42,13 @@ import {
 } from "effect"
 import type { Scope } from "effect"
 import { Deadline } from "#run/deadline.ts"
-import { EngineFault, type ReadError, Stale, Unavailable } from "#run/errors.ts"
+import { type EngineFault, type ReadError, type Stale, Unavailable } from "#run/errors.ts"
 import type { Failure } from "#run/pg.ts"
-import type { Param, Principal, Read, Statement, UtilityStatement } from "#run/program.ts"
+import type { Hub, Param, Principal, Read } from "#run/program.ts"
 import {
 	answered,
 	callClassOf,
+	diagnosed,
 	sessionGone,
 	currentSnapshot,
 	openCall,
@@ -54,31 +57,13 @@ import {
 	leased,
 	NotAnswered,
 	protocolViolation,
-	type Ran
+	type Ran,
+	type Suspicion
 } from "#run/run.ts"
 import { HubDb, type HubSession, type QueryDb } from "#run/session.ts"
 import { SqlStateCode, sqlStateText } from "#run/sqlstate.ts"
 import { type WatchEvent, type WatchPosition, watch } from "#run/watch.ts"
 import * as wire from "#run/wire.ts"
-
-/** One scan watch_poll polls: how many route columns it binds (none: any change of its relation wakes it). */
-export interface PolledScan {
-	readonly bound: number
-}
-
-/**
- * The installation's hub as its generated module states it: watch_poll's statement (its parameters S1, then per
- * polled scan its subscriptions' ids and one array per bound route column; its one row S2, whether S1 lies below the
- * floor, the matched subscriptions and their transactions), watch_gc's (its one parameter the window), and the polled
- * scans in the poll's order.
- */
-export interface Hub {
-	/** The call gate, every round's and collection's first statement after BEGIN (run.ts openCall). */
-	readonly callGate: UtilityStatement
-	readonly poll: Statement
-	readonly gc: Statement
-	readonly scans: ReadonlyArray<PolledScan>
-}
 
 /** One scan a watch's read makes: the polled scan's position in `Hub.scans` and its route values' texts, one per bound column. */
 export interface Route {
@@ -87,9 +72,9 @@ export interface Route {
 }
 
 /**
- * Why a hub's round did not answer: no connection or server by its deadline, an installation without the hub's schema,
- * or a statement that broke on a catalog nothing confirms changed (the engine's own fault: the hub's login holds no
- * fence that could confirm its installation migrated).
+ * Why a hub's round did not answer: no connection or server by its deadline (Unavailable), an installation that no
+ * longer serves the hub's member, as the fence's diagnosis confirms (Stale), or a statement that broke on a catalog
+ * the diagnosis confirms is still the one it was made against (the engine's own fault, an EngineFault).
  */
 export type HubError = Stale | EngineFault | Unavailable
 
@@ -138,24 +123,32 @@ const unavailable = (phase: Unavailable["phase"], detail: string): Unavailable =
 	new Unavailable({ retry: "safe", phase, detail })
 
 /**
- * A hub statement's failure: a lost connection or a deadline the server enforced is Unavailable (the next round
- * retries), an installation without the hub's schema is NotInstalled, and a statement that broke on a catalog it was
- * not prepared against (a drift code) is an EngineFault naming its SQLSTATE: only a fence's confirmation that the
- * installation no longer serves this contract makes such a failure Stale, and the hub's login holds none. The hub ends.
+ * What a hub statement's failure asks: a retry (a lost connection, a deadline the server enforced, the server's own
+ * error: Unavailable, the next round reads what this one missed), or the fence's diagnosis (a statement that met a
+ * catalog it was not prepared against, a drift code, or an installation without the hub's schema, 3F000): the hub's
+ * own diagnosis alone tells an installation that no longer serves the hub's member from the engine's own fault.
  */
-export const hubFailed = (failure: Failure): HubError => {
+export type HubFailure =
+	| { readonly tag: "Retried"; readonly error: Unavailable }
+	| { readonly tag: "Suspected"; readonly suspicion: Suspicion }
+
+export const hubFailureOf = (failure: Failure): HubFailure => {
 	if (failure.tag !== "Server") {
-		return unavailable("connection", sessionGone(failure))
+		return { tag: "Retried", error: unavailable("connection", sessionGone(failure)) }
+	}
+	const drifted: HubFailure = {
+		tag: "Suspected",
+		suspicion: { tag: "Drifted", sqlstate: sqlStateText(failure.code), message: failure.message }
 	}
 	if (failure.code.tag === SqlStateCode.InvalidSchemaName) {
-		return new Stale({ reason: "NotInstalled" })
+		return drifted
 	}
 	const detail = `${sqlStateText(failure.code)}: ${failure.message}`
 	switch (callClassOf(failure.code)) {
 		case "Drift":
-			return new EngineFault({ sqlstate: sqlStateText(failure.code), message: failure.message })
+			return drifted
 		case "Timeout":
-			return unavailable("deadline", detail)
+			return { tag: "Retried", error: unavailable("deadline", detail) }
 		case "Fence":
 		case "Gate":
 		case "LockShare":
@@ -163,19 +156,48 @@ export const hubFailed = (failure: Failure): HubError => {
 		case "Deadlock":
 		case "Pattern":
 		case "Server":
-			return unavailable("server", detail)
+			return { tag: "Retried", error: unavailable("server", detail) }
+	}
+}
+
+/**
+ * A hub statement's failure as the hub's error: a retry's Unavailable, or the verdict of the fence's diagnosis of the
+ * hub login's member on a fresh connection (run.ts diagnosed, diagnosisVerdict): Stale only when it confirms the installation
+ * no longer serves the member (Migrating, Migrated, NotInstalled), and, where the installation still serves it
+ * (Behind), an EngineFault naming the SQLSTATE: the catalog the hub's statements were made against is the serving one,
+ * so a statement it refuses is grizzle's own fault, never Stale. The hub ends on Stale.
+ */
+const hubFailed = (
+	session: HubSession,
+	failure: Failure
+): Effect.Effect<never, HubError, Deadline> => {
+	const asked = hubFailureOf(failure)
+	switch (asked.tag) {
+		case "Retried":
+			return Effect.fail(asked.error)
+		case "Suspected":
+			return diagnosed(
+				session,
+				{
+					statement: session.hub.login.diagnose,
+					member: Uint8Array.fromHex(session.hub.login.contractId)
+				},
+				asked.suspicion
+			)
 	}
 }
 
 /** A Ran that did not answer, as the hub's error. */
-const notAnswered = (ran: Ran): HubError => {
+const notAnswered = (session: HubSession, ran: Ran): Effect.Effect<never, HubError, Deadline> => {
 	switch (ran.tag) {
 		case "Answered":
-			return unavailable("server", "a hub statement answered and was read as unanswered")
+			return Effect.fail(
+				unavailable("server", "a hub statement answered and was read as unanswered")
+			)
 		case "Failed":
-			return hubFailed(ran.failure)
+			return hubFailed(session, ran.failure)
 		case "Silent":
-			return unavailable("deadline", "a hub round did not answer by its deadline")
+			return Effect.fail(unavailable("deadline", "a hub round did not answer by its deadline"))
 	}
 }
 
@@ -236,9 +258,10 @@ const roundOf = (
 	leased(session, (lease) =>
 		Effect.gen(function* () {
 			const c = lease.connection
+			const timed = { transport: session.transport, login: hub.login }
 			const opening = openCall(c, hub.callGate, "snapshot")
 			const snapshotRead = c.utility(currentSnapshot)
-			yield* exchanged(session, c, [opening.begin, opening.gate, snapshotRead]).pipe(
+			yield* exchanged(timed, c, [opening.begin, opening.gate, snapshotRead]).pipe(
 				Effect.flatMap(answered),
 				Effect.andThen(opens(opening))
 			)
@@ -253,12 +276,12 @@ const roundOf = (
 			const copy = state.tag === "Serving" ? Arr.fromIterable(state.subscribers) : []
 			const everyone = Arr.map(copy, ([, subscriber]) => subscriber)
 			const woken = yield* since.tag === "Unread"
-				? exchanged(session, c, [c.utility("COMMIT")]).pipe(
+				? exchanged(timed, c, [c.utility("COMMIT")]).pipe(
 						Effect.flatMap(answered),
 						Effect.flatMap((ran) => commanded(ran, 0, "COMMIT")),
 						Effect.as(everyone)
 					)
-				: exchanged(session, c, [
+				: exchanged(timed, c, [
 						c.statement(hub.poll.name, hub.poll.text, pollParams(hub, since.snapshot, copy)),
 						c.utility("COMMIT")
 					]).pipe(
@@ -283,7 +306,7 @@ const roundOf = (
 			const window = xminOf(s2)
 			if (window > collected) {
 				const collecting = openCall(c, hub.callGate, "write")
-				yield* exchanged(session, c, [
+				yield* exchanged(timed, c, [
 					collecting.begin,
 					collecting.gate,
 					c.statement(hub.gc.name, hub.gc.text, [String(window)]),
@@ -300,7 +323,7 @@ const roundOf = (
 				woken
 			} satisfies Rounded
 		})
-	).pipe(Effect.catchTag("NotAnswered", (e) => Effect.fail(notAnswered(e.ran))))
+	).pipe(Effect.catchTag("NotAnswered", (e) => notAnswered(session, e.ran)))
 
 /** The hub's period: the least freshness of its subscribers, or none while it has none. */
 const periodOf = (state: Registry): Option.Option<Duration.Duration> =>
@@ -317,127 +340,125 @@ const periodOf = (state: Registry): Option.Option<Duration.Duration> =>
 		: Option.none()
 
 /**
- * Runs `hub`'s loop in the scope, over the HubDb session; each round under a deadline of the hub login's SLA. The loop
+ * Runs the HubDb session's hub's loop in the scope; each round under a deadline of the hub login's SLA. The loop
  * ends with the scope, or Stale.
  */
-export const serve = (hub: Hub): Effect.Effect<HubHandle, never, HubDb | Scope.Scope> =>
-	Effect.gen(function* () {
-		const session = yield* HubDb
-		const registry = yield* Ref.make<Registry>({
-			tag: "Serving",
-			subscribers: new Map(),
-			next: 1n
-		})
-		const kick = yield* Queue.sliding<void>(1)
-		const requests = yield* Ref.make<ReadonlyArray<Deferred.Deferred<void, HubError>>>([])
-		const sla = Duration.millis(session.login.slaMillis)
-		const awaitRound = Ref.get(registry).pipe(
-			Effect.flatMap((state) =>
-				Option.match(periodOf(state), {
-					onNone: () => Queue.take(kick),
-					onSome: (period) => Queue.take(kick).pipe(Effect.timeoutOption(period), Effect.asVoid)
-				})
+export const serve: Effect.Effect<HubHandle, never, HubDb | Scope.Scope> = Effect.gen(function* () {
+	const session = yield* HubDb
+	const hub = session.hub
+	const registry = yield* Ref.make<Registry>({
+		tag: "Serving",
+		subscribers: new Map(),
+		next: 1n
+	})
+	const kick = yield* Queue.sliding<void>(1)
+	const requests = yield* Ref.make<ReadonlyArray<Deferred.Deferred<void, HubError>>>([])
+	const sla = Duration.millis(hub.login.slaMillis)
+	const awaitRound = Ref.get(registry).pipe(
+		Effect.flatMap((state) =>
+			Option.match(periodOf(state), {
+				onNone: () => Queue.take(kick),
+				onSome: (period) => Queue.take(kick).pipe(Effect.timeoutOption(period), Effect.asVoid)
+			})
+		)
+	)
+	const end = (stale: Stale): Effect.Effect<void> =>
+		Ref.getAndSet(registry, { tag: "Ended", stale }).pipe(
+			Effect.flatMap((state): Effect.Effect<void> =>
+				state.tag === "Serving"
+					? Effect.forEach(state.subscribers.values(), (s) => Queue.fail(s.wakeups, stale), {
+							discard: true
+						})
+					: Effect.void
 			)
 		)
-		const end = (stale: Stale): Effect.Effect<void> =>
-			Ref.getAndSet(registry, { tag: "Ended", stale }).pipe(
-				Effect.flatMap((state): Effect.Effect<void> =>
-					state.tag === "Serving"
-						? Effect.forEach(state.subscribers.values(), (s) => Queue.fail(s.wakeups, stale), {
-								discard: true
-							})
-						: Effect.void
-				)
+	const loop = (since: Since, collected: bigint): Effect.Effect<void> =>
+		Effect.gen(function* () {
+			yield* awaitRound
+			const waiting = yield* Ref.getAndSet(requests, [])
+			const exit = yield* roundOf(session, hub, registry, since, collected).pipe(
+				Deadline.within(sla),
+				Effect.exit
 			)
-		const loop = (since: Since, collected: bigint): Effect.Effect<void> =>
-			Effect.gen(function* () {
-				yield* awaitRound
-				const waiting = yield* Ref.getAndSet(requests, [])
-				const exit = yield* roundOf(session, hub, registry, since, collected).pipe(
-					Deadline.within(sla),
-					Effect.exit
-				)
-				yield* Effect.forEach(waiting, (d) => Deferred.done(d, Exit.asVoid(exit)), {
+			yield* Effect.forEach(waiting, (d) => Deferred.done(d, Exit.asVoid(exit)), {
+				discard: true
+			})
+			if (Exit.isSuccess(exit)) {
+				yield* Effect.forEach(exit.value.woken, (s) => Queue.offer(s.wakeups, undefined), {
 					discard: true
 				})
-				if (Exit.isSuccess(exit)) {
-					yield* Effect.forEach(exit.value.woken, (s) => Queue.offer(s.wakeups, undefined), {
-						discard: true
-					})
-					return yield* loop(exit.value.since, exit.value.collected)
-				}
-				const error = Exit.findErrorOption(exit)
-				if (Option.isNone(error)) {
-					return yield* Exit.isFailure(exit)
-						? exit.cause.pipe(Cause.squash, Effect.die)
-						: Effect.void
-				}
-				if (error.value._tag === "Stale") {
-					return yield* end(error.value)
-				}
-				return yield* loop(since, collected)
-			})
-		yield* Effect.forkScoped(loop({ tag: "Unread" }, 0n))
-		const subscribe = (
-			routes: ReadonlyArray<Route>,
-			freshness: Duration.Duration
-		): Effect.Effect<Stream.Stream<void, Stale>, never, Scope.Scope> =>
-			Effect.gen(function* () {
-				const misrouted = Arr.findFirst(routes, (r) => {
-					const scan = hub.scans[r.scan]
-					return scan === undefined || scan.bound !== r.values.length
-				})
-				if (Option.isSome(misrouted)) {
-					return yield* Effect.die(
-						wire.unreadable(
-							`a watch's route names scan ${misrouted.value.scan}, which the hub does not poll as such`
-						)
-					)
-				}
-				const wakeups = yield* Queue.sliding<void, Stale>(1)
-				const id = yield* Ref.modify(
-					registry,
-					(state): readonly [Option.Option<bigint>, Registry] => {
-						if (state.tag === "Ended") {
-							return [Option.none(), state]
-						}
-						const subscribers = new Map(state.subscribers)
-						subscribers.set(state.next, { routes, freshness, wakeups })
-						return [Option.some(state.next), { tag: "Serving", subscribers, next: state.next + 1n }]
-					}
-				)
-				yield* Option.match(id, {
-					onNone: () =>
-						Ref.get(registry).pipe(
-							Effect.flatMap((state) =>
-								state.tag === "Ended" ? Queue.fail(wakeups, state.stale) : Effect.void
-							)
-						),
-					onSome: (registered) =>
-						Effect.andThen(
-							Effect.addFinalizer(() =>
-								Ref.update(registry, (state) => {
-									if (state.tag === "Ended") {
-										return state
-									}
-									const subscribers = new Map(state.subscribers)
-									subscribers.delete(registered)
-									return { ...state, subscribers }
-								})
-							),
-							Queue.offer(kick, undefined)
-						)
-				})
-				return Stream.fromQueue(wakeups)
-			})
-		const round: Effect.Effect<void, HubError> = Effect.gen(function* () {
-			const done = yield* Deferred.make<void, HubError>()
-			yield* Ref.update(requests, Arr.append(done))
-			yield* Queue.offer(kick, undefined)
-			return yield* Deferred.await(done)
+				return yield* loop(exit.value.since, exit.value.collected)
+			}
+			const error = Exit.findErrorOption(exit)
+			if (Option.isNone(error)) {
+				return yield* Exit.isFailure(exit) ? exit.cause.pipe(Cause.squash, Effect.die) : Effect.void
+			}
+			if (error.value._tag === "Stale") {
+				return yield* end(error.value)
+			}
+			return yield* loop(since, collected)
 		})
-		return { subscribe, round } satisfies HubHandle
+	yield* Effect.forkScoped(loop({ tag: "Unread" }, 0n))
+	const subscribe = (
+		routes: ReadonlyArray<Route>,
+		freshness: Duration.Duration
+	): Effect.Effect<Stream.Stream<void, Stale>, never, Scope.Scope> =>
+		Effect.gen(function* () {
+			const misrouted = Arr.findFirst(routes, (r) => {
+				const scan = hub.scans[r.scan]
+				return scan === undefined || scan.bound !== r.values.length
+			})
+			if (Option.isSome(misrouted)) {
+				return yield* Effect.die(
+					wire.unreadable(
+						`a watch's route names scan ${misrouted.value.scan}, which the hub does not poll as such`
+					)
+				)
+			}
+			const wakeups = yield* Queue.sliding<void, Stale>(1)
+			const id = yield* Ref.modify(
+				registry,
+				(state): readonly [Option.Option<bigint>, Registry] => {
+					if (state.tag === "Ended") {
+						return [Option.none(), state]
+					}
+					const subscribers = new Map(state.subscribers)
+					subscribers.set(state.next, { routes, freshness, wakeups })
+					return [Option.some(state.next), { tag: "Serving", subscribers, next: state.next + 1n }]
+				}
+			)
+			yield* Option.match(id, {
+				onNone: () =>
+					Ref.get(registry).pipe(
+						Effect.flatMap((state) =>
+							state.tag === "Ended" ? Queue.fail(wakeups, state.stale) : Effect.void
+						)
+					),
+				onSome: (registered) =>
+					Effect.andThen(
+						Effect.addFinalizer(() =>
+							Ref.update(registry, (state) => {
+								if (state.tag === "Ended") {
+									return state
+								}
+								const subscribers = new Map(state.subscribers)
+								subscribers.delete(registered)
+								return { ...state, subscribers }
+							})
+						),
+						Queue.offer(kick, undefined)
+					)
+			})
+			return Stream.fromQueue(wakeups)
+		})
+	const round: Effect.Effect<void, HubError> = Effect.gen(function* () {
+		const done = yield* Deferred.make<void, HubError>()
+		yield* Ref.update(requests, Arr.append(done))
+		yield* Queue.offer(kick, undefined)
+		return yield* Deferred.await(done)
 	})
+	return { subscribe, round } satisfies HubHandle
+})
 
 /**
  * A watch of `program` at `input` as `who` from `position`, woken by `handle` over `routes` (the read's scans at

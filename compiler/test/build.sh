@@ -56,7 +56,7 @@ held_tests=$(
 build_engine
 # An executable test package's executable, kept out of its directory's build, which the next test package of that
 # directory replaces: the gate's own compiler/test/build/tools/<exe> (its launcher and its _app), what a test outside
-# compiler/ runs (a run test's too: test/pg/watch runs grizzle-watch-test's print-hub).
+# compiler/ runs (a run test's too: test/pg/watch runs grizzle-watch-test's print-appends).
 keep_tool() {
 	mkdir -p "$compiler/test/build/tools"
 	rm -rf "$compiler/test/build/tools/$1" "$compiler/test/build/tools/${1}_app"

@@ -1,6 +1,7 @@
-||| The blind watch hub's two installation functions, as bodies the admin install mints (Ddl.Function.mintAdmin):
-||| SECURITY DEFINER of the internals role, the hub's login holding EXECUTE on them and nothing else (Neon's review,
-||| research/N-TEMPORAL/watch/hub-privilege; held on PostgreSQL 19 by test/pg/watch/hub).
+||| The blind watch hub's two installation functions, as bodies the install mints (Ddl.Function.mintInternal): SECURITY
+||| DEFINER of the internals role, the hub's login holding EXECUTE on them and nothing else (Neon's review,
+||| research/N-TEMPORAL/watch/hub-privilege; held on PostgreSQL 19 by test/pg/watch/installed-hub). Their calls and the
+||| hub's login, as a runtime binds them, are Emit.Hub's.
 |||
 ||| `watch_poll(s1, ids and route values per scan)`, read in the caller's REPEATABLE READ snapshot S2: the snapshot,
 ||| whether s1 lies below the installation's floor (the subscription is Resynced), and every (subscription,
@@ -22,7 +23,6 @@ import Grizzle.Schema.Env
 import Grizzle.Check.Watch
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
-import Grizzle.Sql.Print
 import Data.String
 import Grizzle.Ddl.Function
 import Grizzle.Watch.Tables
@@ -44,18 +44,31 @@ record Floor where
   table : QualIdent
   column : SqlIdent
 
-||| A hub function's body: watch_poll answers one row (STABLE SQL, InternalBody's Answer); watch_gc writes (VOLATILE
-||| SQL: an UPDATE of the floor and the deletes, one statement).
+||| A hub function: watch_poll answers one row of its columns (STABLE SQL, InternalBody's Answer); watch_gc writes and
+||| answers nothing (VOLATILE SQL, `RETURNS void`: an UPDATE of the floor and the deletes, one statement). Each with its
+||| parameters.
 public export
-data HubBody = Answers (SelectStmt 0) | Writes (SqlBody 0)
+data HubFunction : Type where
+  AnswersRow : (params : List FnParam) -> (columns : NonEmpty CompositeField) -> SelectStmt 0 -> HubFunction
+  WritesOnly : (params : List FnParam) -> SqlBody 0 -> HubFunction
 
-||| A function's parameters, result and body.
+||| A hub function's parameters.
 public export
-record HubFunction where
-  constructor MkHubFunction
-  params : List FnParam
-  result : FnResult
-  body : HubBody
+hubParams : HubFunction -> List FnParam
+hubParams (AnswersRow ps _ _) = ps
+hubParams (WritesOnly ps _) = ps
+
+||| A hub function's result: its row's columns, or none.
+public export
+hubResult : HubFunction -> FnResult
+hubResult (AnswersRow _ cs _) = ResultTable cs
+hubResult (WritesOnly _ _) = ResultVoid
+
+||| A hub function's body, as the admin install mints it.
+export
+hubBody : HubFunction -> InternalBody
+hubBody (AnswersRow _ _ q) = Answer q
+hubBody (WritesOnly _ w) = Grizzle.Sql.PlPgSql.Writes w
 
 -- Statement-local names: every alias, label and parameter of the two bodies, each of its own class.
 alias : Bits32 -> SqlIdent
@@ -135,11 +148,11 @@ watchPoll ty floor scans =
                    (selectOf (BodySingle (core (SelectExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 0))) (Labelled (label 0)) ::: [])
                       [FromTable (Named floor.table) fa] (EBinOp OpLt (fn FnPgSnapshotXmin [s1]) (ECol fa floor.column)))))
                    fx
-      result = ResultTable (MkNonEmpty (MkCompositeField (label 0) (TyBuiltin TPgSnapshot))
+      columns = (MkNonEmpty (MkCompositeField (label 0) (TyBuiltin TPgSnapshot))
                  [ MkCompositeField (label 1) (TyBuiltin TBool)
                  , MkCompositeField (label 2) (TyArray (TyBuiltin TInt8))
                  , MkCompositeField (label 3) (TyArray (TyBuiltin TXid8)) ])
-   in MkHubFunction params result (Answers (polled (ECol fx (label 0)) exceeded cores))
+   in AnswersRow params columns (polled (ECol fx (label 0)) exceeded cores)
   where
     paramStarts : Nat -> List (PolledScan s) -> List (Nat, PolledScan s)
     paramStarts _ [] = []
@@ -204,7 +217,7 @@ watchGc floor tables =
           let MkDeleteStmt _ t a us wh ret = d
               others = map (\(j, o) => MkCte (spell (SubplanName (cast (2 + j)))) [] CteDefault (BodyDelete o)) (numbered 0 ds)
            in BodyDelete (MkDeleteStmt (raisedCte :: others) t a us wh ret)
-   in MkHubFunction [MkFnParam (param 0) (TyBuiltin TXid8)] ResultVoid (Writes body)
+   in WritesOnly [MkFnParam (param 0) (TyBuiltin TXid8)] body
 
 ||| Every scan of the installation's watches the hub polls, each with its relation's change table (`tables`, from
 ||| changeTablesOf) and the route columns the scan binds; one per scan, in the watches' order.
@@ -238,16 +251,3 @@ polledScans tables ws = each (concatMap scansOf ws)
     each (x :: xs) = case (polled x, each xs) of
       (Found p, Found ps) => Found (p :: ps)
       _ => Missing
-
-||| A hub function as text: its parameters (`name type`, comma-separated), its OUT columns (`OUT name type`, a void
-||| function none) and its body, as the admin install prints them inside CREATE FUNCTION.
-export
-hubText : HubFunction -> (String, String, String)
-hubText (MkHubFunction ps r b) =
-  ( joinBy ", " (map (\p => printIdent p.name ++ " " ++ printType p.type) ps)
-  , case r of
-      ResultTable fs => joinBy ", " (map (\f => "OUT " ++ printIdent f.name ++ " " ++ printType f.type) (neToList fs))
-      _ => ""
-  , case b of
-      Answers q => printSelect q
-      Writes w => printBody w )

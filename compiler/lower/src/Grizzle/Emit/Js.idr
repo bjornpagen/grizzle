@@ -25,6 +25,7 @@ import Grizzle.Program
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Print
+import Grizzle.Emit.Hub
 
 %default total
 
@@ -321,6 +322,13 @@ loginValue l =
 export
 loginDecl : LoginSpec -> Outcome TsDecl
 loginDecl l = mapOutcome (\n => DConst n (loginType l) (frozen (loginValue l))) (exportedName (loginExport l))
+
+||| An installation's watch hub as its module exports it: `<root>$Hub`, a `R.Hub` of its statements and its login
+||| (Emit.Hub.hubJson), which its runtime serves (packages/run's NodeDb.hub and serveHub) as it is, with the
+||| runtime's import its type names.
+export
+hubDecls : Hub -> List TsDecl
+hubDecls h = [DImport Runtime, DConst (derivedName (WatchHubOf h.hubRoot)) (TRun TyHub []) (frozen (jsonExpr (hubJson h)))]
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- One module's values

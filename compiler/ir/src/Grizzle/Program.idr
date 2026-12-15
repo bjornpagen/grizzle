@@ -253,20 +253,32 @@ export
 selectOnly : {0 ar : Nat} -> List1 (SelectItem ar) -> SelectStmt ar
 selectOnly is = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [] NoWhere [] NoHaving)) [] NoLimit NoOffset
 
-||| A call of an internals function of OUT parameters on `$1 .. $n`, as a prepared statement answering its one row's
-||| columns: `SELECT * FROM <internals>.f($1, …) AS __c` (a FROM function runs once; `(f(…)).*` would run it per column),
-||| advised by none, its body naming the internals alone.
+||| What a call of an internals function answers: its OUT columns, each as itself (`SELECT *`), or, for a function of no
+||| result (`RETURNS void`, whose one column no wire type reads), the one row its call ran, as `true`.
+public export
+data CallAnswer = OutColumns (List Column) | Ran
+
+-- The `$1 .. $k` of a call, in order.
+finsBelow : (k : Nat) -> List (Fin k)
+finsBelow Z = []
+finsBelow (S k) = FZ :: map FS (finsBelow k)
+
+||| A call of an internals function on `$1 .. $n`, as a prepared statement answering its one row:
+||| `SELECT * FROM <internals>.f($1, …) AS __c` for its OUT columns (a FROM function runs once; `(f(…)).*` would run it
+||| per column), `SELECT true FROM <internals>.f($1, …) AS __c` for a void one; advised by none, its body naming the
+||| internals alone.
 export
-internalCallStmt : {n : Nat} -> RootName -> Obj -> Vect n SqlType -> List Column -> Stmt ev
-internalCallStmt root fn types columns =
+internalCallStmt : {n : Nat} -> RootName -> Obj -> Vect n SqlType -> CallAnswer -> Stmt ev
+internalCallStmt root fn types (OutColumns columns) =
   mkStmt (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: [])
             [FromInstalled (Internals root fn) (paramExprs (finsBelow n)) (spell (Fixed LocalC)) (FnCols [])] NoWhere [] NoHaving))
             [] NoLimit NoOffset)
     (Internal (rewrite paramsWalkNone {p = n} (finsBelow n) in Refl)) types columns
-  where
-    finsBelow : (k : Nat) -> List (Fin k)
-    finsBelow Z = []
-    finsBelow (S k) = FZ :: map FS (finsBelow k)
+internalCallStmt root fn types Ran =
+  mkStmt (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitBool True)) DerivedLabel ::: [])
+            [FromInstalled (Internals root fn) (paramExprs (finsBelow n)) (spell (Fixed LocalC)) (FnCols [])] NoWhere [] NoHaving))
+            [] NoLimit NoOffset)
+    (Internal (rewrite paramsWalkNone {p = n} (finsBelow n) in Refl)) types [MkColumn "bool" (TyBuiltin TBool)]
 
 internalFn : RootName -> FixedObj -> FnRef
 internalFn root f = Installed (Internals root (Fixed f))
@@ -420,3 +432,50 @@ mkLogin root d =
 export
 alongRoles : (root : RootName) -> (d : LoginDecl) -> Vect (length d.roles) c -> Vect (length (mkLogin root d).roles) c
 alongRoles root d v = rewrite lengthMap {f = roleBindingOf root} d.roles in v
+
+------------------------------------------------------------------------------------------------------------------------
+-- The watch hub
+
+||| One scan the hub polls, as its runtime registers a watch's routes against it: how many route columns it binds
+||| (none: any change of its relation wakes it).
+public export
+record HubScan where
+  constructor MkHubScan
+  boundColumns : Nat
+
+||| The hub's statements (packages/run's Hub): `watch_poll`'s call (its parameters S1, then per polled scan its
+||| subscriptions' ids and one array per bound route column; its one row S2, whether S1 lies below the floor, the matched
+||| subscriptions and their transactions), `watch_gc`'s (its one parameter the window), and the polled scans in the
+||| poll's order; its call gate, which every round and collection takes right after BEGIN, is its root's
+||| (CallGate.callGateStmt). Made by Emit.Hub.hubOf from the very functions the install mints, never written by hand.
+public export
+record HubCalls where
+  constructor MkHubCalls
+  hubPoll : Stmt NoBodies
+  hubGc : Stmt NoBodies
+  hubScans : List HubScan
+
+||| The hub's login (`<root>__hub`) as its runtime binds it: its PostgreSQL role, its member of the installation
+||| contract (the content address of the hub's statements and this login's own members but the member itself:
+||| Emit.Contract.mkHub), the deadline of each round (the least freshness of the installation's watches), and the
+||| fence's diagnosis it runs when a statement meets a catalog it was not prepared against: only the diagnosis
+||| confirming that the installation no longer serves its member makes the hub Stale.
+public export
+record HubLogin where
+  constructor MkHubLogin
+  hubRole : SqlIdent
+  hubMember : Digest
+  hubSlaMillis : PositiveInt
+  hubDiagnose : Stmt NoBodies
+
+||| An installation's watch hub as its generated module exports it (`<root>$Hub`): its statements and its login.
+public export
+record Hub where
+  constructor MkHub
+  hubRoot : RootName
+  hubStatements : HubCalls
+  hubLogin : HubLogin
+
+||| Whether an installation runs a hub: none where no watch scans a relation, else its one hub.
+public export
+data WatchHub = Unwatched | Watched Hub

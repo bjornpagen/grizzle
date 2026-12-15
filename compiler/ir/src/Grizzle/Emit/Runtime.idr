@@ -383,6 +383,7 @@ data RType : Nat -> Type where
   TyNonEmpty  : RType 1
   TyQuery     : RType 1
   TyAdmin     : RType 0
+  TyHub       : RType 0
   TyEndpoints : RType 2
 
 export
@@ -399,6 +400,7 @@ typeRef TyPattern   = (Runtime, "Pattern")
 typeRef TyNonEmpty  = (Runtime, "NonEmpty")
 typeRef TyQuery     = (Edge, "Query")
 typeRef TyAdmin     = (Runtime, "Admin")
+typeRef TyHub       = (Runtime, "Hub")
 typeRef TyEndpoints = (Edge, "Endpoints")
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -480,7 +482,7 @@ allMembers =
      , method EncodeKit MPosition, method JsonKit JAt, method JsonKit JMember, method JsonKit JRecord
      , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional, method JsonKit JFirstArm ]
   ++ [ type TyRead, type TyRoleRead, type TyPage, type TyWrite, type TyLoad, type TySnapshot, type TyLogin, type TyRole, type TyPattern, type TyNonEmpty
-     , type TyQuery, type TyAdmin, type TyEndpoints ]
+     , type TyQuery, type TyAdmin, type TyHub, type TyEndpoints ]
 
 ||| An entry's identity: where it lives and its path (a type and a value never share a path's text).
 export

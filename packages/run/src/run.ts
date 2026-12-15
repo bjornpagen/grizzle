@@ -281,7 +281,7 @@ const staleReasonOf = (text: string): Option.Option<StaleReason> =>
  * not prepared against (`Drifted`, its SQLSTATE and the server's message), or an integrity violation no refusal of the
  * call claims (`Unclaimed`, its SQLSTATE and message).
  */
-type Suspicion =
+export type Suspicion =
 	| { readonly tag: "Fenced" }
 	| { readonly tag: "Drifted"; readonly sqlstate: string; readonly message: string }
 	| { readonly tag: "Unclaimed"; readonly violation: string }
@@ -303,7 +303,7 @@ class UnclaimedViolation extends Data.TaggedError("UnclaimedViolation")<{
  * or the defect UnclaimedViolation. Every other reason is the binding's, whatever asked: only the fence's confirmation
  * that the binding is not served makes a failure Stale.
  */
-const verdictOf = (
+export const diagnosisVerdict = (
 	suspicion: Suspicion,
 	reason: StaleReason
 ): Effect.Effect<never, Stale | EngineFault> => {
@@ -327,17 +327,19 @@ const verdictOf = (
 }
 
 /**
- * The fence's diagnosis on a fresh connection, as the login: fails with why the installation does not serve the binding,
- * read by what asked it (verdictOf).
+ * The fence's diagnosis of `member` (a login's contract id's 32 bytes) by `statement`, on a fresh connection of
+ * `session`, as its login: fails with why the installation does not serve the member, read by what asked it
+ * (diagnosisVerdict). A login's call and the watch hub (hub.ts) diagnose alike, each by its own login's statement and member.
  */
-const diagnose = (
-	session: Session,
+export const diagnosed = (
+	session: { readonly transport: Transport },
+	fence: { readonly statement: Statement; readonly member: Uint8Array },
 	suspicion: Suspicion
 ): Effect.Effect<never, Stale | EngineFault | Unavailable, Deadline> => {
-	const d = session.login.fence.diagnose
+	const d = fence.statement
 	return leased(session, (lease) =>
 		Effect.flatMap(
-			waitAll([lease.connection.statement(d.name, d.text, [memberOf(session)])], Duration.zero),
+			waitAll([lease.connection.statement(d.name, d.text, [fence.member])], Duration.zero),
 			(ran): Effect.Effect<never, Stale | EngineFault | Unavailable> => {
 				switch (ran.tag) {
 					case "Answered": {
@@ -347,7 +349,7 @@ const diagnose = (
 							{
 								onNone: () =>
 									Effect.die(wire.unreadable("the fence's diagnosis answers one stale reason")),
-								onSome: (reason) => verdictOf(suspicion, reason)
+								onSome: (reason) => diagnosisVerdict(suspicion, reason)
 							}
 						)
 					}
@@ -372,6 +374,17 @@ const diagnose = (
 	)
 }
 
+/** The fence's diagnosis of the session's binding: its login's diagnosis statement and member (diagnosed). */
+const diagnose = (
+	session: Session,
+	suspicion: Suspicion
+): Effect.Effect<never, Stale | EngineFault | Unavailable, Deadline> =>
+	diagnosed(
+		session,
+		{ statement: session.login.fence.diagnose, member: memberOf(session) },
+		suspicion
+	)
+
 /** A caller's pattern at `path` that PostgreSQL's regular expressions refuse: the input refused, nothing ran. */
 const patternRefused = (path: ReadonlyArray<string>): InputRefused =>
 	new InputRefused({ fault: { path, fault: "a pattern that is no regular expression" } })
@@ -380,7 +393,7 @@ const patternRefused = (path: ReadonlyArray<string>): InputRefused =>
  * A failure no write refusal claims: a domain's CHECK refusing an input (23514 naming a domain constraint of the
  * login), a caller's pattern refused (its write function's guard's 23514 under one of the program's listed pattern
  * constraints, or a read's 2201B: the input's, at the pattern's path), the gate, staleness after diagnosis (a fenced call's, or an
- * unclaimed integrity violation's, which on a serving installation is a defect: verdictOf), a deadlock (a defect), a
+ * unclaimed integrity violation's, which on a serving installation is a defect: diagnosisVerdict), a deadlock (a defect), a
  * server-enforced deadline, or an unavailable server, decided by one exhaustive switch over the failure's class.
  */
 const unclaimed = (
@@ -1400,7 +1413,10 @@ const positionOf = (from: BidirectionalFrom): bigint =>
 				)
 			)
 
-const pagePrepared = <I, Row>(form: PageForm<I, Row>, from: BidirectionalFrom): Prepared<PageCall<I>> => {
+const pagePrepared = <I, Row>(
+	form: PageForm<I, Row>,
+	from: BidirectionalFrom
+): Prepared<PageCall<I>> => {
 	if (form.tag === "Positioned") {
 		return form.at
 	}

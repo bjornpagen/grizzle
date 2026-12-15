@@ -27,12 +27,11 @@ import {
 	rawTypes,
 	StatementFailed
 } from "#run/pg.ts"
-import type { Login } from "#run/program.ts"
+import type { Hub, Login } from "#run/program.ts"
 import { cancelRequest, type Credential, clientConfigOf, type Reach } from "#run/reach.ts"
 import {
 	CopyDb,
 	HubDb,
-	type HubLogin,
 	type Lease,
 	QueryDb,
 	type Session,
@@ -129,9 +128,12 @@ export interface DbOptions<L extends string> {
 /** A session's state, learned nothing yet. */
 const freshState = (): SessionState => ({ facts: { tag: "Unknown" } })
 
-/** What a watch hub's deployment passes: the hub's login, where its session goes, how it signs in, its host and id. */
+/**
+ * What a watch hub's deployment passes: its installation's generated hub (`<root>$Hub`, its statements and its login),
+ * where its session goes, how its login signs in, its host and id.
+ */
 export interface HubOptions {
-	readonly login: HubLogin
+	readonly hub: Hub
 	readonly reach: Reach
 	readonly credential: Credential
 	readonly host: Host
@@ -199,9 +201,9 @@ export const NodeDb = Object.freeze({
 	},
 	/** A watch hub's layer: HubDb, its sessions in pipeline mode. */
 	hub: (options: HubOptions): Layer.Layer<HubDb> => {
-		const config = clientConfigOf(options.reach, options.credential, options.login.name)
+		const config = clientConfigOf(options.reach, options.credential, options.hub.login.name)
 		return Layer.succeed(HubDb, {
-			login: options.login,
+			hub: options.hub,
 			transport: transportOf(
 				options.reach,
 				{ ...config, pipeline: true },
@@ -249,7 +251,10 @@ export const CloudflareDb = Object.freeze({
 		state: freshState()
 	}),
 	/** One request's session of the isolate's login (QueryDb's service). */
-	session: <L extends string>(isolate: CloudflareIsolate<L>, request: CloudflareRequest): Session => ({
+	session: <L extends string>(
+		isolate: CloudflareIsolate<L>,
+		request: CloudflareRequest
+	): Session => ({
 		login: isolate.login,
 		transport: {
 			mode: { tag: "Hyperdrive" },

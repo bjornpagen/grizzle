@@ -542,3 +542,38 @@ export interface Login<Name extends string, Roles> {
 	}
 	readonly roles: Roles
 }
+
+/** One scan an installation's watch hub polls: how many route columns it binds (none: any change of its relation wakes it). */
+export interface PolledScan {
+	readonly bound: number
+}
+
+/**
+ * A watch hub's login (`<root>__hub`): the role holding EXECUTE on its installation's two hub functions (watch_poll,
+ * watch_gc) and the fence's diagnosis, and nothing else; its member of the installation contract (`contractId`, the
+ * content address of its hub's statements and its own members but this one), the deadline of each round (the least
+ * freshness of the installation's watches, and the grace a direct connection waits after asking the server to cancel),
+ * and the diagnosis it runs, on a fresh connection, when a hub statement meets a catalog it was not prepared against:
+ * only the diagnosis confirming that the installation no longer serves its member makes the hub Stale.
+ */
+export interface HubLogin {
+	readonly name: string
+	readonly contractId: string
+	readonly slaMillis: number
+	readonly diagnose: Statement
+}
+
+/**
+ * An installation's watch hub as its generated module exports it (`<root>$Hub`): the call gate (every round's and
+ * collection's first statement after BEGIN), watch_poll's call (its parameters S1, then per polled scan its
+ * subscriptions' ids and one array per bound route column; its one row S2, whether S1 lies below the floor, the matched
+ * subscriptions and their transactions), watch_gc's call (its one parameter the window), the polled scans in the
+ * poll's order, and its login.
+ */
+export interface Hub {
+	readonly callGate: UtilityStatement
+	readonly poll: Statement
+	readonly gc: Statement
+	readonly scans: ReadonlyArray<PolledScan>
+	readonly login: HubLogin
+}

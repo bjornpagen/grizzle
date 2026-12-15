@@ -84,6 +84,7 @@ import Grizzle.Program
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Function
 import Grizzle.Ddl.Objects
+import Grizzle.Emit.Hub
 import Grizzle.Ddl.Published
 import Grizzle.Ddl.Claims
 import Grizzle.Ddl.ConstraintName
@@ -1467,7 +1468,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                               ++ joinBy "," (map (\(_, t) => printType t) (forget (fnColumns fbody))) ++ "\n" ++ printFnBody binds fbody))
                   name = spellIn (InternalsSchema root) (Content WriteFn content)
                   spec = MkFnSpec WriteFunction (writeRef w).path name fps fits binds fbody
-                  call = internalCallStmt root (Content WriteFn content) (map (.type) fps) (map (\(v, t) => MkColumn (identText v) t) (forget (fnColumns fbody))) in
+                  call = internalCallStmt root (Content WriteFn content) (map (.type) fps) (OutColumns (map (\(v, t) => MkColumn (identText v) t) (forget (fnColumns fbody)))) in
               mapOutcome (\prepared => MkRoleWrite principal.declName.name prepared (fnObject spec writerRole readRole advice) content name writerRole readRole)
                 (preparedOf call members rps)
 
@@ -2016,6 +2017,8 @@ record InstallationObjects (0 ev : Evidence) where
   ||| MCP endpoint's SQL tool's cursor function (Ddl.SqlTool); none for an installation that declares no psql login.
   reader : List (DbObject ev)
   functions : List (DbObject ev)
+  ||| The watch hub its runtime serves, made with the hub's objects in `changes` (Emit.Hub.hubOf).
+  watchHub : WatchHub
 
 ||| An installation's objects, in creation order.
 export
@@ -2033,6 +2036,11 @@ readGatesOf ls = if any gated (logicalPrograms ls) then SomeReadGated else NoRea
     gated (ReadLogical r) = not (null r.readGates)
     gated (WriteLogical _) = False
 
+-- Whether the hub's login calls the fence's diagnosis: where the installation runs a hub.
+hubCaller : HubInstall ev -> HubCaller
+hubCaller NoHub = NoHubCalls
+hubCaller (HubInstalled _ _) = HubCallsDiagnosis
+
 objectsOf : (ls : LogicalSet) -> List (WatchProgram (schemaOf ls)) -> PolicyViews (SetRoster ls) -> DerivedPrivileges -> SchemaObjects -> CatalogRender (SetRoster ls)
          -> InstallerPrivilege -> AdviceMode -> List (ReleasedRead (SetRoster ls)) -> (ps : Parts)
          -> Outcome (InstallationObjects (installationEvidence ps.robust))
@@ -2043,15 +2051,15 @@ objectsOf ls watches views privileges schema render installer advice released ps
   let clocks = heads ++ foundings in
   andThen (changeObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority watches) (\changeTables =>
   andThen (hubObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) watches advice) (\hub =>
-  let changes = changeTables ++ hub in
+  let changes = changeTables ++ hubInstallObjects hub in
   andThen (claimAccessors (schemaOf ls) render.sqlNames ps.roles (readGatesOf ls)) (\claims =>
   andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released) (\surface =>
   andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
   andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained ps.judged) (\maintained =>
   andThen (rankObjects ps.root advice schema.tables authority ps.functions ps.ranks) (\ranked =>
   let maintenance = maintained ++ ranked in
-  Done (MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface (maintenance ++ ps.functions) (map DbTable schema.tables))
-          schema clocks changes claims authority maintenance (surface ++ tools) ps.functions)))))))))))
+  Done (MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins (hubCaller hub) advice) (helperObjects (schemaOf ls) render ps.root authority surface (maintenance ++ ps.functions) (map DbTable schema.tables))
+          schema clocks changes claims authority maintenance (surface ++ tools) ps.functions (watchHubOf hub))))))))))))
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation
@@ -2126,11 +2134,11 @@ export
 loweredEndpoints : LoweredPrograms i -> List LoginEndpoints
 loweredEndpoints = (.endpoints)
 
-||| The installation's closed contract members: every login's contract id, each once, in order (N-MIGRATE's one
-||| installation contract is the digest of this set; a login's fence still checks its own member).
+||| A lowering's watch hub: none where no watch scans a relation, else the hub its runtime serves, whose login is a
+||| member of the installation contract beside its logins (Compile.Pipeline).
 export
-loweredContractMembers : LoweredPrograms i -> List Digest
-loweredContractMembers lp = sort (nub (map (\l => l.login.contractId) lp.logins))
+loweredHub : LoweredPrograms i -> WatchHub
+loweredHub lp = lp.objects.watchHub
 
 ||| The catalogue its write functions' locks are proved over.
 export

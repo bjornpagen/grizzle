@@ -96,6 +96,7 @@ modules = Grizzle.Name,
           Grizzle.Watch.Append,
           Grizzle.Watch.Tables,
           Grizzle.Watch.Hub,
+          Grizzle.Emit.Hub,
           Grizzle.Check.Projection,
           Grizzle.Check.Published,
           Grizzle.Check.Dependencies

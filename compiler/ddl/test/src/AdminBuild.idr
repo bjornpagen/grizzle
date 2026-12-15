@@ -81,12 +81,12 @@ webRef r = roleRef (webLogin r)
 functionsDdl : RootName -> List String
 functionsDdl r =
   let owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole r)) InternalsRole ())) in
-  map (\f => joinBy "; " (neToList (printDdl {ev = Ev} (DbFunction (functionObject r owner [webRef r] AdviceOff f))))) (internalFunctions r)
+  map (\f => joinBy "; " (neToList (printDdl {ev = Ev} (DbFunction (functionObject r owner [webRef r] NoHubCalls AdviceOff f))))) (internalFunctions r)
 
 -- The test installation's DDL: its login, the login's CONNECT, then every object of its internals, as an installation
 -- creates them (Migrate.AdminFunctions.internalsObjects), one statement a line.
 ddl : RootName -> List String
-ddl r = concatMap (\o => map (++ ";") (neToList (printDdl {ev = Ev} o))) ([DbRole (webLogin r), connectGrant r] ++ internalsObjects r [webRef r] AdviceOff)
+ddl r = concatMap (\o => map (++ ";") (neToList (printDdl {ev = Ev} o))) ([DbRole (webLogin r), connectGrant r] ++ internalsObjects r [webRef r] NoHubCalls AdviceOff)
 
 -- The test's members: each label's, the SHA-256 of `member <label>`.
 memberOf : String -> Digest

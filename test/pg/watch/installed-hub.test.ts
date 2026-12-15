@@ -15,8 +15,6 @@
  * Oracle: the transactions each call committed, by its tag; the floor's history.
  */
 
-import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
-import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
@@ -36,6 +34,7 @@ import {
 	stateOf,
 	writeFunction
 } from "#test/pg/cli/cli.fixtures.ts"
+import { e2eCorpus, watchedInput } from "#test/pg/watch/watched.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -54,29 +53,6 @@ const empty = Template.database({
 	budget: templateBudgetMillis,
 	build: () => Effect.void
 })
-
-/** The e2e fixture's compile input with a watch of itemsByTag in its layer Web, as its canonical text. */
-const watchedInput = (corpus: string): string => {
-	const decoded = decodeInput(Str.trim(corpus))
-	assert.ok(decoded.kind === "decoded", "the e2e fixture reads")
-	const input: CompileInput = decoded.input
-	const watched: CompileInput = {
-		...input,
-		description: {
-			...input.description,
-			schemas: Arr.map(input.description.schemas, (s) =>
-				s.name !== "Web"
-					? s
-					: {
-							...s,
-							watches: [{ freshnessMillis: 1000, name: "itemsByTagWatch", query: "itemsByTag" }]
-						}
-			)
-		}
-	}
-	const written = encodeInput(watched)
-	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
-}
 
 const internals = `"__grizzle__Web"`
 
@@ -133,9 +109,7 @@ const subscriptions: Subscriptions = {
 const run = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
-		const corpus = yield* fs.readFileString(
-			`${checkoutRoot}/compiler/core/test/desc-corpus/e2e-v1-0.desc`
-		)
+		const corpus = yield* fs.readFileString(e2eCorpus(checkoutRoot))
 		const { dir, descs } = yield* projectOf(checkoutRoot, [["Web", watchedInput(corpus)]])
 		yield* installed(checkoutRoot, dir, descs, member, database)
 		const admin = yield* client(member, database)

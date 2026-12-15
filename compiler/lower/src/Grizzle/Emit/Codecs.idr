@@ -43,15 +43,17 @@ data ProgramPart = PartInput | PartRow
 
 ||| A TypeScript declaration a module derives from declared names, a closed set: a program's input and row types (by
 ||| its export name), a role's claims type (by its login's export name and the role's name), a pattern refinement
-||| type's guard (by its name).
+||| type's guard (by its name), an installation's watch hub (by its root's name).
 public export
 data DerivedName : Type where
   ProgramType  : (program : String) -> ProgramPart -> DerivedName
   RoleClaims   : (login, role : String) -> DerivedName
   DomainGuard  : (domain : String) -> DerivedName
+  ||| An installation's watch hub (by its root's name).
+  WatchHubOf   : RootName -> DerivedName
 
 ||| A derived name's spelling: its declared names verbatim, each followed by `$`, then its kind's tag
-||| (`titles$Input`, `web$author$Claims`, `ItemId$Guard`). Injective: a declared name holds no `$` (the checker's
+||| (`titles$Input`, `web$author$Claims`, `ItemId$Guard`, `Web$Hub`). Injective: a declared name holds no `$` (the checker's
 ||| naming rule), so the `$`s split a spelling back into its names and its tag, and the tags are distinct; no case is
 ||| folded; and no declared name, which holds no `$`, spells a derived one.
 public export
@@ -60,6 +62,7 @@ derivedText (ProgramType p PartInput) = p ++ "$Input"
 derivedText (ProgramType p PartRow) = p ++ "$Row"
 derivedText (RoleClaims l r) = l ++ "$" ++ r ++ "$Claims"
 derivedText (DomainGuard d) = d ++ "$Guard"
+derivedText (WatchHubOf r) = userNameText r ++ "$Hub"
 
 export
 derivedName : DerivedName -> TsName
