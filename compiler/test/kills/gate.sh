@@ -27,7 +27,7 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max
-	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned)
+	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned group-keys-ignored)
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -228,7 +228,15 @@ mutate_inner-cross-dropped() {
 # as a statement of its own: planRel's closedSides finds no closed side, and the test is refused ExistenceOverOtherTerm.
 # Its observer: plan-test's derived-write contract (claimLit, claimByRoot).
 mutate_closed-side-unplanned() {
-	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^closedSide (FacetUnion _ _ _ _) = False$/closedSide _ = False\nclosedSide (FacetUnion _ _ _ _) = False/' 'closedSide _ = False'
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^  closedSide (FacetUnion _ _ _ _) = False$/  closedSide _ = False\n  closedSide (FacetUnion _ _ _ _) = False/' '  closedSide _ = False'
+}
+
+# A test over an aggregating derived relation reading only its group keys (den's SweepsSpent by root and task) is read
+# through its aggregate, never its rules' bodies (Check.Program's groupKeyed never taken): its closed side is a let of
+# the group, no match region, and the test is refused ExistenceBeyondOneRegion.
+# Its observer: plan-test's derived-write contract (spendNone), lower-qti's derived-write golden.
+mutate_group-keys-ignored() {
+	edit "$1/compiler/ir/src/Grizzle/Check/Program.idr" 's/^        (True, Found (hk, keyArms)) =>/        (False, Found (hk, keyArms)) =>/' '(False, Found (hk, keyArms))'
 }
 
 # --- Running -------------------------------------------------------------------------------------------------------
