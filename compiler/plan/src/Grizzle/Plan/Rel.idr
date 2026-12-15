@@ -1999,7 +1999,6 @@ planPeeled :
 planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit = case tested 0 bound of
   Left why => Left why
   Right (MkBase _ atoms sel proj, steps, next) =>
-    if isNil steps && isNil ms then Left (FormNotPlanned LetBindingPlanned) else
     case markTests next (reverse ms) of
       Left why => Left why
       Right applied =>
@@ -2136,6 +2135,36 @@ planShape _ _ _ _ _ (Fix _ _ _) = Left (FormNotPlanned RecursiveRulePlanned)
 planShape _ _ _ _ _ (Let _ _ _) = Left (FormNotPlanned LetBindingPlanned)
 planShape _ _ _ _ _ (DJoin _ _ _ _ _) = Left (FormNotPlanned DependentJoinPlanned)
 
+export
+planRel : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
+
+||| A term planned as its regions (Closure's): one match region, or the arms of a split.
+planRegions : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
+
+||| A term's closed test sides: its binding's (a tested let's bound, or a bare chain), under its order; none for any
+||| other term.
+closedSides : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (List (Nat, LetBody {r} ip), Bits32)
+
+||| The inputs of a let's body: its bound planned (`set`), the body's let 0, its names and regions after the bound's.
+underLet : PlanInputs {r} ip -> Rel {r} renv cenv l -> PlannedRel {r} ip l -> PlanInputs {r} ip
+underLet inp bound set = case headingOfRel bound of
+  MkHeadingOf l => { firstFree := set.nextFree, lets $= (MkLetBody {bodyHeading = l} set.entry ::), regionBase $= (+ regionCount bound) } inp
+
+||| How a region reads a let. Inlined: its bound a binding under its chain of tests (a match region of a bag, or a
+||| semijoin, antijoin or mark over one) read by a body of that binding alone, planned as the binding's regions
+||| (planTested). Fenced: any other let, its bound a statement of its own, planned first and read by its body's regions
+||| as a fence (underLet), its body then a region term of its own, so a region never meets a let it cannot plan.
+data LetForm : Rel {r} renv cenv l -> Rel {r} (l :: renv) cenv h -> Type where
+  InlinedLet : LetForm {r} bound body
+  FencedLet : LetForm {r} bound body
+
+letForm : (bound : Rel {r} renv cenv l) -> (body : Rel {r} (l :: renv) cenv h) -> LetForm bound body
+letForm (Join _ _ _ _ BagHead _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
+letForm (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
+letForm (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
+letForm (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
+letForm _ _ = FencedLet
+
 ||| Closure enumerates every region of one arm before the next, including the body of a let. `whole` is the term whose
 ||| walk wants its regions' orders (Analysis.Closure's regionsUnder, the term the read's seeks were demanded of): `q`
 ||| itself, or an aggregation over `q` (its input wanted in its group keys' order), its regions `q`'s.
@@ -2162,8 +2191,42 @@ prepareRegionIn inp base whole q =
                                (\i => mapLookup (seekVisits inp.sizes f) (atomAt f i)))
       EmptyRegion _ => Left RegionUnclosed
 
-prepareRegion : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (Shape {r} ip h, Nat)
-prepareRegion inp base q = prepareRegionIn inp base q q
+mutual
+  ||| A term planned as its regions from region `base`, each fenced let (letForm) peeled off it first: its bound planned
+  ||| as its own statement where the let stands (its regions from `base`), its body's closed test sides after it, then
+  ||| the body (its regions after the bound's), under its order.
+  prepareRegion : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (Shape {r} ip h, Nat)
+  prepareRegion inp base q@(Let bound body _) = case letForm bound body of
+    InlinedLet => prepareRegionIn inp base q q
+    FencedLet => do
+      (inp', base') <- fencedBound inp base bound body
+      prepareRegion inp' base' body
+  prepareRegion inp base q@(OrderLimit (Let bound body _) spec _) = case letForm bound body of
+    InlinedLet => prepareRegionIn inp base q q
+    FencedLet => do
+      (inp', base') <- fencedBound inp base bound body
+      orderedUnder inp' base' body spec
+  prepareRegion inp base q = prepareRegionIn inp base q q
+
+  ||| A fenced let's body under the order `spec` its let stood under, its own fenced lets peeled off it the same way.
+  orderedUnder : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> OrderSpec {r} cenv h -> Either PlanRefusal (Shape {r} ip h, Nat)
+  orderedUnder inp base q@(Let bound body _) spec = case letForm bound body of
+    InlinedLet => let o = mkOrderLimit q spec in prepareRegionIn inp base o o
+    FencedLet => do
+      (inp', base') <- fencedBound inp base bound body
+      orderedUnder inp' base' body spec
+  orderedUnder inp base q spec = let o = mkOrderLimit q spec in prepareRegionIn inp base o o
+
+  -- A fenced let's bound planned (its regions from `base`), then its body's closed test sides: the body's inputs and its
+  -- first region. Each term planned is a strict subterm of the let peeled, so every walk back into planRel shrinks its
+  -- term; the size-change checker loses that measure where a union lists its arms (unionSides, planUnion), hence the
+  -- two assertions, each over a subterm of the let.
+  fencedBound : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv l -> Rel {r} (l :: renv) cenv h -> Either PlanRefusal (PlanInputs {r} ip, Nat)
+  fencedBound inp base bound body = do
+    set <- assert_total (planRel ({ regionBase := base } inp) bound)
+    let inp' = underLet ({ regionBase := base } inp) bound set
+    (sides, free) <- assert_total (closedSides inp' body)
+    Right ({ closed := sides, firstFree := free } inp', base + regionCount bound)
 
 -- The statement's probes have region numbers; SQL aliases have occurrence numbers.
 -- Each arm consumes all its regions and reserves one plan name beyond its occurrences and fences.
@@ -2326,11 +2389,7 @@ plannedRegions q = case groupedChild q of
   NotGroupedChild => Right (RegionsOf q)
 
 
-export
-planRel : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
 
-||| A term planned as its regions (Closure's): one match region, or the arms of a split.
-planRegions : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
 
 ||| A dependent join planned: a grouped child (`groupedChild`) as one Grouped over its fused region; any other as its
 ||| regions.
@@ -2343,11 +2402,6 @@ groupedOr inp q = case groupedChild q of
     shown <- itemsThrough (attributes ch) items p
     planGrouped inp ch over.whole over.fused shown order AllRows
   NotGroupedChild => planRegions inp q
-
-||| The inputs of a let's body: its bound planned (`set`), the body's let 0, its names and regions after the bound's.
-underLet : PlanInputs {r} ip -> Rel {r} renv cenv l -> PlannedRel {r} ip l -> PlanInputs {r} ip
-underLet inp bound set = case headingOfRel bound of
-  MkHeadingOf l => { firstFree := set.nextFree, lets $= (MkLetBody {bodyHeading = l} set.entry ::), regionBase $= (+ regionCount bound) } inp
 
 ||| Whether a test's inner side is closed and planned as a statement of its own: it reads no row of the binding (`b`),
 ||| and it is more than one relation alone (that is a constant probe over its key seek, testAt's `constant`) and no
@@ -2380,9 +2434,6 @@ mutual
                                 (planRel ({ firstFree := free', regionBase := inp.regionBase + next, closed := [] } inp) rg)
         else Right (sides, next + regionCount rg, free')
 
-  ||| A term's closed test sides: its binding's (a tested let's bound, or a bare chain), under its order; none for any
-  ||| other term.
-  closedSides : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (List (Nat, LetBody {r} ip), Bits32)
   closedSides inp (Let bound (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) =
     map (\(sides, _, free) => (sides, free)) (chainSides inp inp.firstFree 0 bound)
   closedSides inp (OrderLimit q _ _) = closedSides inp q
