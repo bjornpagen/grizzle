@@ -399,3 +399,101 @@ projectDml st (DmlMaintainCall fn occ keys) e =
     -- one key attribute's values, in the key's order; the empty array of its type where no key is reached
     gathered : (SqlIdent, SqlType) -> SqlExpr ar NotNull
     gathered (k, t) = ECoalesce (EAggNullable (AggUnary AggArray AggAll (ECol rg k) keyOrder)) (ELit (LitEmptyArray t))
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- A load law's statement (Lower.LoadLaws): its judged staged rows, probed by EXISTS and NOT EXISTS sublinks that
+-- PostgreSQL pulls up into the statement's one join tree.
+
+||| How a load law's probe asks of its rows: that one holds (EXISTS, a semi join) or that none does (NOT EXISTS, an anti
+||| join).
+public export
+data LawAsk = Holding | Lacking
+
+||| One probe of a load law's statement:
+||| - a user table's rows, sought by the plan's index for the probe's demand (`sk`: the index the plan planned for it,
+|||   its membership in the plan; `indexIdent` its name), filtered by `conj` (its bound key columns' equalities, then
+|||   its residual conditions): the inner side of a plain nested loop, an index scan per outer row;
+||| - a stage's rows of this transaction (an internals table read by its key index, led by the transaction), filtered by
+|||   `conj`, holding probes of its own (`below`, over its rows and theirs, never over the outer rows): the inner side of
+|||   a hash join, built once.
+||| No table probe holds a probe below it, so no nested loop's inner side rebuilds a hash per outer row.
+public export
+data LawProbe : {0 s : CheckedSchema} -> (ip : IndexPlan s) -> Type where
+  TableProbe : {0 d : SeekDemand s} -> LawAsk -> (table : QualIdent) -> (sk : PlannedSeek ip d) -> (indexIdent : QualIdent)
+            -> (alias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull)) -> LawProbe ip
+  StageProbe : LawAsk -> (stage : ObjRef) -> (stageKey : QualIdent) -> (alias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull))
+            -> (below : List (LawProbe ip)) -> LawProbe ip
+
+-- A probe's sublink: `[NOT] EXISTS (SELECT 1 FROM <rows> AS <alias> WHERE <conj> AND <below>)`.
+mutual
+  probeConjunct : LawProbe ip -> Conjunct 0
+  probeConjunct (TableProbe k t _ _ a cs) = asked k (MkSelectStmt [] (BodySingle (oneOf (FromTable (Named t) a) (map Holds cs))) [] NoLimit NoOffset)
+  probeConjunct (StageProbe k st _ a cs below) =
+    asked k (MkSelectStmt [] (BodySingle (oneOf (FromTable st a) (map Holds cs ++ probeConjuncts below))) [] NoLimit NoOffset)
+
+  probeConjuncts : List (LawProbe ip) -> List (Conjunct 0)
+  probeConjuncts [] = []
+  probeConjuncts (p :: ps) = probeConjunct p :: probeConjuncts ps
+
+  asked : LawAsk -> SelectStmt 0 -> Conjunct 0
+  asked Holding = ExistsIn
+  asked Lacking = NotExistsIn
+
+  oneOf : FromItem 0 -> List (Conjunct 0) -> SelectCore 0
+  oneOf from cs = MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [from]
+                    (case cs of { [] => NoWhere; (c :: rest) => WhereExpr (c ::: rest) }) [] NoHaving
+
+-- Every relation a probe and the probes below it read, in join order.
+mutual
+  probeAliases : LawProbe ip -> List1 SqlIdent
+  probeAliases (TableProbe _ _ _ _ a _) = a ::: []
+  probeAliases (StageProbe _ _ _ a _ below) = a ::: belowAliases below
+
+  belowAliases : List (LawProbe ip) -> List SqlIdent
+  belowAliases [] = []
+  belowAliases (p :: ps) = forget (probeAliases p) ++ belowAliases ps
+
+-- A probe's advice: its place in the join order (a sub-join of it and its probes), its join method (a nested loop
+-- over its table's index, or a hash join of its stage's sub-join), its scans, each by its index, and no gather.
+mutual
+  orderItem : LawProbe ip -> JoinOrderItem
+  orderItem (TableProbe _ _ _ _ a _) = OrderRel (MkAdviceTarget a Outermost)
+  orderItem (StageProbe _ _ _ a _ []) = OrderRel (MkAdviceTarget a Outermost)
+  orderItem (StageProbe _ _ _ a _ (b :: bs)) = OrderFixed (OrderRel (MkAdviceTarget a Outermost) ::: orderItems (b :: bs))
+
+  orderItems : List (LawProbe ip) -> List JoinOrderItem
+  orderItems [] = []
+  orderItems (p :: ps) = orderItem p :: orderItems ps
+
+  probeAdvice : LawProbe ip -> List AdviceItem
+  probeAdvice (TableProbe _ _ _ ident a _) =
+    let t = MkAdviceTarget a Outermost in [JoinMethodItem NestedLoopPlainTag (InnerRel t), IndexScanItem t ident, NoGatherItem t]
+  probeAdvice p@(StageProbe _ _ key a _ below) =
+    let t = MkAdviceTarget a Outermost
+        inner = case below of
+          [] => InnerRel t
+          (_ :: _) => InnerSet (map (\x => MkAdviceTarget x Outermost) (probeAliases p)) in
+    [JoinMethodItem HashJoinTag inner, IndexScanItem t key, NoGatherItem t] ++ probesAdvice below
+
+  probesAdvice : List (LawProbe ip) -> List AdviceItem
+  probesAdvice [] = []
+  probesAdvice (p :: ps) = probeAdvice p ++ probesAdvice ps
+
+||| A load law's statement and its complete advice, printed from one value: `SELECT <items> FROM <stage> AS <alias>
+||| WHERE <keeps> AND <each probe's sublink>`, the judged staged rows read by the stage's key index and each probe the
+||| next relation of the join order, its method and scans as the probe states them (LawProbe), so a table probe's index
+||| is the plan's for its demand and a missed index is the planner's internal error, never a plan PostgreSQL picks.
+export
+projectLawCore : List1 (SelectItem 0) -> (stage : ObjRef) -> (stageKey : QualIdent) -> (alias : SqlIdent) -> (keeps : List (SqlExpr 0 NotNull))
+              -> List (LawProbe ip) -> PrintedSelect 0
+projectLawCore items stage key alias keeps probes =
+  let x = MkAdviceTarget alias Outermost
+      conj = map Holds keeps ++ probeConjuncts probes
+      stmt = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items [FromTable stage alias]
+                                            (case conj of { [] => NoWhere; (c :: cs) => WhereExpr (c ::: cs) }) [] NoHaving))
+               [] NoLimit NoOffset
+      order = case probes of
+        [] => []
+        (p :: ps) => [JoinOrder (OrderRel x ::: orderItems (p :: ps))]
+      items' = order ++ [IndexScanItem x key, NoGatherItem x] ++ probesAdvice probes in
+  MkPrintedSelect stmt (MkAdvice items') FromItsPlan

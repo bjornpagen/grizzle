@@ -31,6 +31,9 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Print
+import Grizzle.Check.Schema
+import Grizzle.Analysis.Index
+import Grizzle.Plan.Dml
 import Grizzle.Lower.LoadLaws
 
 %default total
@@ -64,15 +67,18 @@ record AdvisedDelete (0 ev : Evidence) where
   delete : DeleteStmt 0
   advice : Advised ev (BodyDelete delete)
 
-||| A load's pass (LoadLaws' LoadPass), each statement with its advice: the witnesses by law, the prepass, the judge,
-||| the key step, the drops (a statement a stage) and the exit's read.
+||| A load's pass (LoadLaws' LoadPass), each statement with its advice: the witnesses by law, the prepass, the law
+||| statements (their plan's advice), the judge, the key laws' statements, the key step's judge, the drops (a statement a
+||| stage) and the exit's read.
 public export
 record AdvisedPass (0 ev : Evidence) where
   constructor MkAdvisedPass
   witnesses : List Witness
   prepass : AdvisedSelect ev
+  probes : List (AdvisedSelect ev)
   judge : AdvisedSelect ev
-  keyStep : AdvisedSelect ev
+  keyProbes : List (AdvisedSelect ev)
+  keyJudge : AdvisedSelect ev
   dropRefused : List1 (AdvisedDelete ev)
   unsettled : AdvisedSelect ev
 
@@ -83,22 +89,27 @@ internalSelect q = mapOutcome (MkAdvisedSelect q) (noRelation (BodySelect q))
 internalDelete : DeleteStmt 0 -> Outcome (AdvisedDelete ev)
 internalDelete d = mapOutcome (MkAdvisedDelete d) (noRelation (BodyDelete d))
 
-||| A pass whose every statement names the internals alone (its stages): each advised by its form. The judge and the
-||| key step read the relations the load writes (a parent's key, a key's holder), so they take the planner's advice
-||| (LOAD-LAWS's advised probes, Plan.Dml); until a pass carries it, a law reading a relation is the lowering's error.
+||| A pass with each statement's advice: a law statement its plan's (Plan.Dml's projectLawCore, carried into the
+||| function's evidence by `planned`), every other statement, naming the internals alone (the stages, the function's
+||| arrays), its form's.
 export
-advisedByForm : LoadPass r -> Outcome (AdvisedPass ev)
-advisedByForm p =
+advisedPass : {0 ev : Evidence} -> {0 cs : CheckedSchema} -> {0 ip : IndexPlan cs} -> ((s : PrintedSelect 0) -> Advised ev (BodySelect s.statement))
+           -> LoadPass ip -> Outcome (AdvisedPass ev)
+advisedPass planned p =
   andThen (internalSelect p.prepass) $ \pre =>
   andThen (internalSelect p.judge) $ \j =>
-  andThen (internalSelect p.keyStep) $ \k =>
+  andThen (internalSelect p.keyJudge) $ \k =>
   andThen (both (internalDelete (head p.dropRefused)) (gatherAll internalDelete (tail p.dropRefused))) $ \(d, ds) =>
-  mapOutcome (\u => MkAdvisedPass p.witnesses pre j k (d ::: ds) u) (internalSelect p.unsettled)
+  mapOutcome (\u => MkAdvisedPass p.witnesses pre (map lawStatement p.probes) j (map lawStatement p.keyProbes) k (d ::: ds) u)
+    (internalSelect p.unsettled)
+  where
+    lawStatement : PrintedSelect 0 -> AdvisedSelect ev
+    lawStatement s = MkAdvisedSelect s.statement (planned s)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The function's variables and columns
 
--- Each a lowering alias past every alias a pass statement uses (LoadLaws': below 40), so no statement of the body names
+-- Each a lowering alias past every alias a pass statement uses (LoadLaws': below 60, a probe's path past 200), so no statement of the body names
 -- one unqualified, and none is a name of the function's OUT columns.
 v : Bits32 -> SqlIdent
 v n = spell (LowerAlias n)
@@ -106,7 +117,8 @@ v n = spell (LowerAlias n)
 -- A step's refused documents, each one's law and DETAIL (the prepass's and the judge's), the documents awaiting the key
 -- step and each one's key law, the key step's refused, their laws and DETAILs, the documents a pass drops, the
 -- accumulated refusals (document, pass, law, DETAIL), the pass number, and the unsettled documents left (0 or 1).
-rDocs, rLaws, rDetails, kDocs, kLaws, sDocs, sLaws, sDetails, dropped, oDocs, oPasses, oLaws, oDetails, passV, leftV : SqlIdent
+rDocs, rLaws, rDetails, kDocs, kLaws, sDocs, sLaws, sDetails, dropped, oDocs, oPasses, oLaws, oDetails, passV, leftV,
+  lDocs, lGroups, lRanks, lLaws, lKeys, lCertain : SqlIdent
 rDocs = v 60
 rLaws = v 61
 rDetails = v 62
@@ -122,6 +134,13 @@ oLaws = v 71
 oDetails = v 72
 passV = v 73
 leftV = v 74
+-- the law rows the law statements gather (LoadLaws' six row arrays)
+lDocs = v 85
+lGroups = v 86
+lRanks = v 87
+lLaws = v 88
+lKeys = v 89
+lCertain = v 90
 
 -- The result's aliases and columns: the refusals unnested (u), the witnesses unnested (w).
 aliasU, aliasW, passCol, stateCol, constraintCol : SqlIdent
@@ -134,7 +153,7 @@ constraintCol = v 79
 ||| The variables a load's pass reads (LoadLaws' PassVars), the apply function's own: build the pass with these.
 export
 applyVars : PassVars
-applyVars = MkPassVars kDocs kLaws dropped
+applyVars = MkPassVars lDocs lGroups lRanks lLaws lKeys lCertain kDocs kLaws dropped
 
 int4s, texts : SqlType
 int4s = TyArray (TyBuiltin TInt4)
@@ -144,7 +163,8 @@ decls : List (SqlIdent, SqlType)
 decls =
   [ (rDocs, int4s), (rLaws, int4s), (rDetails, texts), (kDocs, int4s), (kLaws, int4s), (sDocs, int4s), (sLaws, int4s)
   , (sDetails, texts), (dropped, int4s), (oDocs, int4s), (oPasses, int4s), (oLaws, int4s), (oDetails, texts)
-  , (passV, TyBuiltin TInt4), (leftV, TyBuiltin TInt8) ]
+  , (passV, TyBuiltin TInt4), (leftV, TyBuiltin TInt8)
+  , (lDocs, int4s), (lGroups, int4s), (lRanks, TyArray (TyBuiltin TInt8)), (lLaws, int4s), (lKeys, texts), (lCertain, TyArray (TyBuiltin TBool)) ]
 
 ||| The columns the apply function returns, one row a refused document, NULL-free, which the runtime reads by position:
 ||| the document, the pass that refused it, the SQLSTATE, the constraint and the DETAIL of the per-call write's error for its
@@ -192,15 +212,27 @@ recorded docs laws details =
 drops : AdvisedPass ev -> List (PlStmt ev 0)
 drops p = map (\(MkAdvisedDelete d a) => PlRun (BodyDelete d) a NoCapture) (forget p.dropRefused)
 
--- One pass: judge, key step, the two steps' refusals recorded and dropped, then how many unsettled documents are left.
+-- The law rows emptied.
+emptied : List1 (PlStmt ev 0)
+emptied =
+  PlAssign lDocs (ELit (LitEmptyArray (TyBuiltin TInt4))) ::: [PlAssign lGroups (ELit (LitEmptyArray (TyBuiltin TInt4)))
+  , PlAssign lRanks (ELit (LitEmptyArray (TyBuiltin TInt8))), PlAssign lLaws (ELit (LitEmptyArray (TyBuiltin TInt4)))
+  , PlAssign lKeys (ELit (LitEmptyArray (TyBuiltin TText))), PlAssign lCertain (ELit (LitEmptyArray (TyBuiltin TBool))) ]
+
+-- Each law statement's rows appended to the law rows.
+gathered : List (AdvisedSelect ev) -> List (PlStmt ev 0)
+gathered = map (\s => into s (lDocs ::: [lGroups, lRanks, lLaws, lKeys, lCertain]))
+
+-- One pass: the law statements and the judge, the key laws' statements and the key step's judge, the two steps'
+-- refusals recorded and dropped, then how many unsettled documents are left.
 passStmts : AdvisedPass ev -> List1 (PlStmt ev 0)
 passStmts p =
-  into p.judge (rDocs ::: [rLaws, rDetails, kDocs, kLaws])
-  ::: [ into p.keyStep (sDocs ::: [sLaws, sDetails])
+  appendl emptied (gathered p.probes ++ [into p.judge (rDocs ::: [rLaws, rDetails, kDocs, kLaws])] ++ forget emptied ++ gathered p.keyProbes ++
+    [ into p.keyJudge (sDocs ::: [sLaws, sDetails])
       , append rDocs (var sDocs), append rLaws (var sLaws), append rDetails (var sDetails) ]
       ++ recorded rDocs rLaws rDetails
       ++ drops p
-      ++ [PlRun (BodySelect p.unsettled.query) p.unsettled.advice (RowCountInto leftV)]
+      ++ [PlRun (BodySelect p.unsettled.query) p.unsettled.advice (RowCountInto leftV)])
 
 -- The loop leaves when no unsettled document is left.
 noneLeft : LoopExit 0

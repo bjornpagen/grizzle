@@ -244,7 +244,7 @@ loadStagesOf cs render objs w =
         (t :: ts) =>
           let inputs = i ::: is
               stageOf = \p => case findFirst (\x => x.param == p) (i :: is) of
-                Found x => Done (MkStage x.table (rowSpelling x) (\a => map (\sc => sc.attr a) x.staged))
+                Found x => Done (MkStage x.tableRef x.keyIndex (rowSpelling x) (\a => map (\sc => sc.attr a) x.staged))
                 Missing => ice (Missed (LookupMember MParameter WholeInstallation))
               stages = MkStages documentCol ordinalCol settledCol render stageOf
               copies = map (\x => MkStagingTableCopy x.table ((ordinalCol, TyBuiltin TInt8) ::: ((documentCol, TyBuiltin TInt4) :: (settledCol, TyBuiltin TBool) :: concatMap (.columns) x.staged))) inputs
