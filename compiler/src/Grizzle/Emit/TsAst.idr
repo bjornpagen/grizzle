@@ -226,6 +226,10 @@ mutual
     EGuard : TsType -> TsExpr
     ||| An encoder's parameter list, `[$1, …]`.
     EParams : List ParamItem -> TsExpr
+    ||| `a === b`.
+    EEq : TsExpr -> TsExpr -> TsExpr
+    ||| `(c ? a : b)`: a choice TypeScript narrows in each branch by `c`.
+    ECond : TsExpr -> TsExpr -> TsExpr -> TsExpr
 
 public export
 data TsDecl : Type where
@@ -354,6 +358,8 @@ mutual
   printExpr Js (EGuard _) = "(_t) => true"
   printExpr _ (EGuard ty) = "(_t: unknown): _t is " ++ printType ty ++ " => true"
   printExpr t (EParams items) = "[" ++ commaSep (printItems t items) ++ "]"
+  printExpr t (EEq a b) = printExpr t a ++ " === " ++ printExpr t b
+  printExpr t (ECond c a b) = "(" ++ printExpr t c ++ " ? " ++ printExpr t a ++ " : " ++ printExpr t b ++ ")"
 
   printItems : TsTarget -> List ParamItem -> List String
   printItems _ [] = []

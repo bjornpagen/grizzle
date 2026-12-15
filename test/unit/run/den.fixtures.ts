@@ -15,9 +15,11 @@ import {
 	type WriteError
 } from "@bjornpagen/grizzle-run"
 import type { Role } from "@bjornpagen/grizzle-run"
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { assert } from "@bjornpagen/testing/assert"
 import { regex } from "arkregex"
 import { Array as Arr, Clock, DateTime, Duration, Effect, Fiber, Option, Result } from "effect"
+import { Hex } from "effect/encoding"
 import { TestClock } from "effect/testing"
 
 const writer: Role<"den", "writer", { readonly sub: string }> = {
@@ -60,6 +62,11 @@ type Seen =
 /** A claim's lease: it ends at this many milliseconds of the test clock, which starts at 0. */
 const leaseMillis = 200
 
+/** A task's id from its readable name, and back: the fixtures name their tasks, den's programs hold bytes. */
+const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text)
+const textOf = (bytes: Uint8Array): string =>
+	utf8Text(bytes) ?? assert.fail("a fixture's id is its own UTF-8 text")
+
 /** A holder's spelling: 32 bytes of lower-case hex. */
 const hex64 = regex("^[0-9a-f]{64}$")
 
@@ -71,8 +78,8 @@ export const passOf = (c: DenCase) =>
 	Effect.gen(function* () {
 		const seen: Array<Seen> = []
 		const dueTasks: ReadonlyArray<den.DueTask<{ readonly n: number }>> = [
-			{ root: "r", task: "t1", input: { n: 1 } },
-			{ root: "r", task: "t2", input: { n: 2 } }
+			{ root: bytesOf("r"), task: bytesOf("t1"), input: { n: 1 } },
+			{ root: bytesOf("r"), task: bytesOf("t2"), input: { n: 2 } }
 		]
 		let taken = 0
 		const runs: Array<string> = []
@@ -96,7 +103,7 @@ export const passOf = (c: DenCase) =>
 							})
 			})
 		const kind: den.KindPrograms<
-			"writer",
+			typeof who,
 			{ readonly n: number },
 			{ readonly n: number },
 			den.Bare,
@@ -113,18 +120,18 @@ export const passOf = (c: DenCase) =>
 						onSome: (t): den.Next<{ readonly n: number }> => ({ tag: "Due", task: t })
 					})
 				}),
-			done: (attempt) => () => ended(attempt.holder, "done"),
-			failed: (attempt) => () => ended(attempt.holder, "failed")
+			done: (attempt) => () => ended(Hex.encode(attempt.holder), "done"),
+			failed: (attempt) => () => ended(Hex.encode(attempt.holder), "failed")
 		}
-		const flow: den.Flow<"writer", { readonly Step: typeof kind }, never> = {
+		const flow: den.Flow<typeof who, { readonly Step: typeof kind }, never> = {
 			kinds: { Step: kind },
 			claim: (_task, holder) => () =>
 				Effect.sync(() => {
-					seen.push({ program: "claim", holder })
+					seen.push({ program: "claim", holder: Hex.encode(holder) })
 					const answers: {
 						readonly [T in ClaimAnswer]: Extract<den.ClaimOutcome, { readonly tag: T }>
 					} = {
-						claimed: { tag: "claimed", attempt: "a0", untilMillis: leaseMillis },
+						claimed: { tag: "claimed", attempt: bytesOf("a0"), untilMillis: leaseMillis },
 						held: { tag: "held" },
 						resulted: { tag: "resulted" },
 						due: { tag: "due", dueMillis: leaseMillis },
@@ -137,7 +144,7 @@ export const passOf = (c: DenCase) =>
 					seen.push({ program: "requeue", how, delayMillis })
 					return { tag: "ended", how } as const
 				}),
-			spend: (attempt) => () => ended(attempt.holder, "spend"),
+			spend: (attempt) => () => ended(Hex.encode(attempt.holder), "spend"),
 			lapse: () => () => Effect.succeed({ tag: "leaseLost" } as const),
 			admit: () => Effect.succeed({ tag: "admitted" } as const),
 			finishGroups: () => Effect.void,
@@ -149,7 +156,7 @@ export const passOf = (c: DenCase) =>
 			refused: () => den.bare,
 			run: (input, task) =>
 				Effect.gen(function* () {
-					runs.push(task.task)
+					runs.push(textOf(task.task))
 					switch (c.run) {
 						case "done":
 							return { tag: "Done", output: { n: input.n } } as const
@@ -347,7 +354,7 @@ export const tickRunRequestsEachInstantOnce = (run: (typeof tickRuns)[number]) =
 	Effect.gen(function* () {
 		const held = new Set<string>()
 		const writes: Array<string> = []
-		const schedule: den.Schedule<"writer", never> = {
+		const schedule: den.Schedule<typeof who, never> = {
 			root: "Window",
 			cron: run.cron,
 			members: ["a", "b"],
@@ -386,7 +393,7 @@ const pendingFlow = (tasks: ReadonlyArray<string>) => {
 	const pending = new Set<string>(tasks)
 	const runs: Array<string> = []
 	const kind: den.KindPrograms<
-		"writer",
+		typeof who,
 		{ readonly n: number },
 		{ readonly n: number },
 		den.Bare,
@@ -399,21 +406,21 @@ const pendingFlow = (tasks: ReadonlyArray<string>) => {
 					onNone: (): den.Next<{ readonly n: number }> => ({ tag: "Idle" }),
 					onSome: (task): den.Next<{ readonly n: number }> => ({
 						tag: "Due",
-						task: { root: "r", task, input: { n: 1 } }
+						task: { root: bytesOf("r"), task: bytesOf(task), input: { n: 1 } }
 					})
 				})
 			),
 		done: (attempt) => () =>
 			Effect.sync(() => {
-				pending.delete(attempt.task)
+				pending.delete(textOf(attempt.task))
 				return { tag: "ended", how: "done" } as const
 			}),
 		failed: () => () => Effect.succeed({ tag: "ended", how: "failed" } as const)
 	}
-	const flow: den.Flow<"writer", { readonly Step: typeof kind }, never> = {
+	const flow: den.Flow<typeof who, { readonly Step: typeof kind }, never> = {
 		kinds: { Step: kind },
 		claim: () => () =>
-			Effect.succeed({ tag: "claimed", attempt: "a0", untilMillis: leaseMillis } as const),
+			Effect.succeed({ tag: "claimed", attempt: bytesOf("a0"), untilMillis: leaseMillis } as const),
 		requeue: (_a, how) => () => Effect.succeed({ tag: "ended", how } as const),
 		spend: () => () => Effect.succeed({ tag: "ended", how: "spent" } as const),
 		lapse: () => () => Effect.succeed({ tag: "leaseLost" } as const),
@@ -428,7 +435,7 @@ const pendingFlow = (tasks: ReadonlyArray<string>) => {
 			refused: () => den.bare,
 			run: (input, task) =>
 				Effect.sync(() => {
-					runs.push(task.task)
+					runs.push(textOf(task.task))
 					return { tag: "Done", output: { n: input.n } } as const
 				})
 		}

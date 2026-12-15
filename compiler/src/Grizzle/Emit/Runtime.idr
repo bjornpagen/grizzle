@@ -162,6 +162,17 @@ data RMember : Nat -> Type where
   AuthorizePage   : RMember 4
   ||| `E.authorize.write(program, role, input, output)`.
   AuthorizeWrite  : RMember 4
+  ||| `R.den.flow(manifest, kinds)`: a flow's manifest bound to den's runtime, its kinds bound beside it.
+  DenFlow         : RMember 2
+  ||| `R.den.kind(manifest)`: a kind that fails with no value, bound to den's runtime.
+  DenKind         : RMember 1
+  ||| `R.den.kindTyped(manifest)`: a kind that fails with a value, bound to den's runtime.
+  DenKindTyped    : RMember 1
+  ||| `R.den.bind(program, input)`: one end program's call with its input, bound where the module states its types.
+  DenBind         : RMember 2
+  ||| `R.den.bindLoad(program, input, ended)`: one end program that is a load, bound with its input, its end read after
+  ||| it by the flow's Ended query.
+  DenBindLoad     : RMember 3
 
 ||| A function of `R` passed as a value, never called by the module (its arity is the runtime's call of it).
 public export
@@ -205,6 +216,11 @@ memberRef JsonPage        = (Runtime, ["json", "page"])
 memberRef AuthorizeRead   = (Edge, ["authorize", "read"])
 memberRef AuthorizePage   = (Edge, ["authorize", "page"])
 memberRef AuthorizeWrite  = (Edge, ["authorize", "write"])
+memberRef DenFlow         = (Runtime, ["den", "flow"])
+memberRef DenKind         = (Runtime, ["den", "kind"])
+memberRef DenKindTyped    = (Runtime, ["den", "kindTyped"])
+memberRef DenBind         = (Runtime, ["den", "bind"])
+memberRef DenBindLoad     = (Runtime, ["den", "bindLoad"])
 
 export
 valueRef : RValue -> (Import, List String, Nat)
@@ -384,6 +400,11 @@ data RType : Nat -> Type where
   TyQuery     : RType 1
   TyAdmin     : RType 0
   TyEndpoints : RType 2
+  ||| `R.DenEnd<Out, L, R>`: a den kind's end, from its attempt's keys and the ending's output `Out` to the bound call
+  ||| of the program its output chooses.
+  TyDenEnd    : RType 3
+  ||| `R.FlowOf<M>`: the den flow a manifest of type `M` binds.
+  TyFlowOf    : RType 1
 
 export
 typeRef : RType n -> (Import, String)
@@ -400,6 +421,8 @@ typeRef TyNonEmpty  = (Runtime, "NonEmpty")
 typeRef TyQuery     = (Edge, "Query")
 typeRef TyAdmin     = (Runtime, "Admin")
 typeRef TyEndpoints = (Edge, "Endpoints")
+typeRef TyDenEnd    = (Runtime, "DenEnd")
+typeRef TyFlowOf    = (Runtime, "FlowOf")
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The whole table
@@ -469,7 +492,8 @@ allMembers =
   [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBack, member KitBody, member KitMany, member KitSingle, member KitNonEmpty, member KitSome, member KitSum, member KitComposite
   , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonCanonicalArm, member JsonPage
-  , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys ]
+  , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys
+  , member DenFlow, member DenKind, member DenKindTyped, member DenBind, member DenBindLoad ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
   ++ [method EncodeKit MHandle, method JsonKit MHandle, method CopyKit MHandle, method CopyKit MArmField]
   ++ bounded EncodeKit ++ map (\t => method EncodeKit (MScalar t (EveryScalar EncodeNotCopy))) allFixed
@@ -480,7 +504,7 @@ allMembers =
      , method EncodeKit MPosition, method JsonKit JAt, method JsonKit JMember, method JsonKit JRecord
      , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional, method JsonKit JFirstArm ]
   ++ [ type TyRead, type TyRoleRead, type TyPage, type TyWrite, type TyLoad, type TySnapshot, type TyLogin, type TyRole, type TyPattern, type TyNonEmpty
-     , type TyQuery, type TyAdmin, type TyEndpoints ]
+     , type TyQuery, type TyAdmin, type TyEndpoints, type TyDenEnd, type TyFlowOf ]
 
 ||| An entry's identity: where it lives and its path (a type and a value never share a path's text).
 export

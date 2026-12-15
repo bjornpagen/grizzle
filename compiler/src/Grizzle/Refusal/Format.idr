@@ -929,8 +929,6 @@ unimplementedDoc (DenSequenceBinding k f) =
     <+> " bound by other than a whole sequence of its spawning site, or a sequence bound to a field that is not one"
 unimplementedDoc (DenInputTaggedField k f) =
   "den kind " <+> Quote (QName k.text) <+> "'s input tagged field " <+> Quote (QName f.text)
-unimplementedDoc (DenCommitThroughLoad k u) =
-  "den kind " <+> Quote (QName k.text) <+> "'s commit through the load " <+> Quote (QName u.text)
 unimplementedDoc (DenCommitStrata k u) =
   "den kind " <+> Quote (QName k.text) <+> "'s commit through " <+> Quote (QName u.text) <+> ", a program of strata or lets"
 unimplementedDoc (DenCommitChangeReadsNoParameter k u r q) =
