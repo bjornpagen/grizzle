@@ -391,6 +391,7 @@ sourceWords (DeclaredBody PlPgSqlLanguage t p) = (KPlpgsql, esc (EscText (MkPgTe
 sourceWords (DeclaredBody SqlLanguage t p)     = (KSqlLanguage, esc (EscText (MkPgText t p)))
 sourceWords (CursorSource b _)                 = (KPlpgsql, esc (EscSql (cursorSql (natToInteger b))))
 sourceWords (MaintainSource stmts)              = (KPlpgsql, esc (EscSql (maintainSql stmts)))
+sourceWords (JudgeSource v a ks)                = (KPlpgsql, esc (EscSql (judgeSql v a ks)))
 
 securityWords : FnSecurity -> Sql
 securityWords (DefinerOwnedBy _ advice) = definerConfig advice

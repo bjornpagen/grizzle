@@ -138,12 +138,12 @@ GRANT INSERT ("live") ON TABLE "Documents"."DocumentTotal" TO "w__Documents__lib
 CREATE POLICY "librarian__insert__policy" ON "Documents"."DocumentTotal" AS PERMISSIVE FOR INSERT TO "w__Documents__librarian" WITH CHECK (true);
 GRANT SELECT ("kind") ON TABLE "Documents"."DocumentTotal" TO "w__Documents__librarian";
 GRANT SELECT ("live") ON TABLE "Documents"."DocumentTotal" TO "w__Documents__librarian";
-GRANT UPDATE ("live") ON TABLE "Documents"."DocumentTotal" TO "w__Documents__librarian";
 GRANT SELECT ("identifier") ON TABLE "Documents"."CurrentDocument" TO "w__Documents__librarian";
 GRANT SELECT ("kind") ON TABLE "Documents"."CurrentDocument" TO "w__Documents__librarian";
+GRANT UPDATE ("live") ON TABLE "Documents"."DocumentTotal" TO "w__Documents__librarian";
 CREATE POLICY "librarian__append_select__policy" ON "Documents"."DocumentTotal" AS PERMISSIVE FOR SELECT TO "w__Documents__librarian" USING (true);
-CREATE POLICY "librarian__append__policy" ON "Documents"."DocumentTotal" AS PERMISSIVE FOR UPDATE TO "w__Documents__librarian" USING (true) WITH CHECK (true);
 CREATE POLICY "librarian__append_select__policy" ON "Documents"."CurrentDocument" AS PERMISSIVE FOR SELECT TO "w__Documents__librarian" USING (true);
+CREATE POLICY "librarian__append__policy" ON "Documents"."DocumentTotal" AS PERMISSIVE FOR UPDATE TO "w__Documents__librarian" USING (true) WITH CHECK (true);
 GRANT USAGE ON SCHEMA "Documents" TO "r__Documents__librarian";
 GRANT USAGE ON SCHEMA "Documents" TO "w__Documents__librarian";
 GRANT USAGE ON SCHEMA "__grizzle__Documents" TO "r__Documents__librarian";

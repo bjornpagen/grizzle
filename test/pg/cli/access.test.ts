@@ -19,7 +19,12 @@
  *   relation no policy, scope or opened layer of its principal covers, joined directly or read through a derived
  *   relation's body, is refused at compile, GZ0702 NoReadPolicy, and nothing is installed; and in every installed case
  *   no principal role holds a privilege on a table without row security on and a policy to that role, so "row security
- *   on, no policy, zero rows" cannot be installed.
+ *   on, no policy, zero rows" cannot be installed;
+ * - "relation read" (relation-read.schema.ts): a principal naming a relation among its reads (no program) under a
+ *   policy of every tuple is served that read: its policy is live (no GZ0718) and its read role selects the relation's
+ *   every column, at every tuple, and nothing else;
+ * - "two families of one owner" (families.schema.ts): a writer inserting the members of two families one Bag owns
+ *   installs, each of its append policies stated once on each table (two of one name on one table fail 42710).
  *
  * Oracle: the specification (Access.Privileges: a principal's roles hold exactly its served programs' touches; a policy
  * states rows alone), and PostgreSQL's privilege checks.
@@ -260,7 +265,9 @@ const cases = [
 	"dead policy",
 	"opens beside scope",
 	"no policy",
-	"no policy through a derived relation"
+	"no policy through a derived relation",
+	"relation read",
+	"two families of one owner"
 ] as const
 type Case = (typeof cases)[number]
 
@@ -303,6 +310,51 @@ const run = (which: Case, checkoutRoot: string, member: PgMember, database: stri
 					"GZ0702",
 					"reads `BareDerived.Tag`, which no policy of the role lets it read"
 				)
+			case "relation read": {
+				yield* installed(checkoutRoot, member, database, "relation-read.schema.ts")
+				const admin = yield* client(member, database)
+				const held = yield* query(admin, roster("Catalog"))
+				const bare = yield* query(admin, unpoliced("Catalog"))
+				assert.deepEqual(bare, [], "no role holds a grant on a table without a policy to it")
+				assert.deepEqual(
+					held,
+					["r__reader|Thing|id|SELECT", "r__reader|Thing|label|SELECT"],
+					"the reader's read role selects every column of the relation it reads by name, and nothing else"
+				)
+				yield* query(admin, `INSERT INTO "Catalog"."Thing" (id, label) VALUES (1, 'one'), (2, 'two')`)
+				const things = yield* asRole(
+					admin,
+					roleOf("Catalog", "r", "reader"),
+					"{}",
+					`SELECT id, label FROM "Catalog"."Thing" ORDER BY id`
+				)
+				assert.deepEqual(
+					things,
+					{ state: "ok", rows: ["1|one", "2|two"] },
+					"the reader reads Thing at every tuple"
+				)
+				return
+			}
+			case "two families of one owner": {
+				yield* installed(checkoutRoot, member, database, "families.schema.ts")
+				const admin = yield* client(member, database)
+				const policies = yield* query(
+					admin,
+					`SELECT c.relname || '|' || p.polname FROM pg_catalog.pg_policy p JOIN pg_catalog.pg_class c ON c.oid = p.polrelid
+					 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'Catalog' AND p.polname LIKE 'packer__append%' ORDER BY 1`
+				)
+				assert.deepEqual(
+					policies,
+					[
+						"Bag|packer__append__policy",
+						"Bag|packer__append_select__policy",
+						"Line|packer__append_select__policy",
+						"Tag|packer__append_select__policy"
+					],
+					"each append policy once on each table"
+				)
+				return
+			}
 			case "derived grants": {
 				yield* installed(checkoutRoot, member, database, "access.schema.ts")
 				const admin = yield* client(member, database)
@@ -434,7 +486,7 @@ export const aPrincipalHoldsExactlyWhatItsProgramsTouch = property.exhaust(
 			kind: "specification",
 			name: "Access.Privileges (a principal's roles hold exactly its served programs' touches) and PostgreSQL's privilege checks"
 		},
-		box: "a content layer and a learner layer over it; a reader, an inserter and a scoped reader opening the content layer; a dead policy; an open beside a scope",
+		box: "a content layer and a learner layer over it; a reader, an inserter and a scoped reader opening the content layer; a dead policy; an open beside a scope; a relation read by name; two families of one owner",
 		kept: [],
 		kills: [
 			{
@@ -459,6 +511,18 @@ export const aPrincipalHoldsExactlyWhatItsProgramsTouch = property.exhaust(
 					"      FromPolicy => if touched bp.principal bp.policyRelation || elem bp.principal psql then []",
 				replacement: "      FromPolicy => if True then []",
 				why: "A policy over a relation no served program touches is installed, granting nothing, instead of refused."
+			},
+			{
+				file: "compiler/analysis/src/Grizzle/Access/Endpoint.idr",
+				original: "              ReadGranted _ => Done touch",
+				replacement: "              ReadGranted _ => Done (MkServedTouches p AsReader [] [])",
+				why: "qti-pie's author_app at v40: a principal's read of a relation by name touches nothing, so its policy is refused GZ0718 DeadPolicy and its read role selects nothing."
+			},
+			{
+				file: "compiler/ddl/src/Grizzle/Ddl/Access.idr",
+				original: "          readTables = nub (concatMap (\\(o, m, _, _, _) => [o, m]) fams)",
+				replacement: "          readTables = concatMap (\\(o, m, _, _, _) => [o, m]) fams",
+				why: "R4-ICE's current-counts: an owner of two families gets its append policy once per family, two of one name on one table, and the installation fails 42710."
 			},
 			{
 				file: "compiler/ir/src/Grizzle/Check/Access.idr",

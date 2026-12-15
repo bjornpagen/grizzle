@@ -4,6 +4,7 @@
 ||| program uses.
 module Grizzle.Ddl.Access
 
+import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
@@ -120,34 +121,41 @@ authorityObjects cat roles views privileges =
   where
     -- a family's members a principal inserts: its writer's functions advance their owners, each owner's key and
     -- accumulators read and its accumulators updated, and read the members' keys (the new members), under policies of
-    -- their own (`<principal>__append_select__policy`, `<principal>__append__policy`): the accumulators no caller writes
+    -- their own (`<principal>__append_select__policy`, `<principal>__append__policy`): the accumulators no caller writes.
+    -- A policy is the principal's purpose on one table, so each is stated once per table however many families reach
+    -- it (a table owning several families, or an owner that is another family's member): its name is its identity.
     changesMembers : Privileges -> Bool
     changesMembers pv = pv.deletes || not (null pv.inserts)
-    appendObjects : DeclPath -> (RoleRef ReadRole, RoleRef WriterRole) -> (QualName, Privileges) -> Outcome (List (DbObject ev))
-    appendObjects p (_, w) (rel, pv) = case changesMembers pv of
+    -- one family a principal's inserts reach: its owner's and member's tables and the columns each is read or updated at
+    familyOf : (QualName, Privileges) -> Outcome (List ((QualName, QualIdent), (QualName, QualIdent), List SqlIdent, List SqlIdent, List SqlIdent))
+    familyOf (rel, pv) = case changesMembers pv of
+     False => Done []
      True => case relationNamed sch rel of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
       Found r => case sequenceOf sch r of
         Missing => Done []
         Found sq =>
-          let ot = catTable cat (declName (envOf sch) sq.owner)
-              mt = catTable cat rel
+          let oq = declName (envOf sch) sq.owner
               accs = catAttribute cat (Authored $ columnName sch sq.count) :: map (\f => catAttribute cat (Authored $ columnName sch f.end)) (foldsOver sch sq)
               okey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch sq.owner))
-              mkey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch r))
-              yes = ELit (LitBool True) in
-          andThen (user p.declName.name) $ \pu =>
-          andThen (user (declName (envOf sch) sq.owner).name) $ \ou =>
-          andThen (user rel.name) $ \mu =>
-          andThen (user "append_select") $ \sel =>
-          andThen (user "append") $ \app =>
-          Done (map (\c => DbGrant WriterRole (GrantSelect ot c w)) (okey ++ accs)
-                ++ map (\c => DbGrant WriterRole (GrantUpdate WriterWrites ot c w)) accs
-                ++ map (\c => DbGrant WriterRole (GrantSelect mt c w)) mkey
-                ++ [ DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint ou (PolicyOf pu sel))) ot ForSelect WriterRole WriterCommand w (SelectUsing yes))
-                   , DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint ou (PolicyOf pu app))) ot ForUpdate WriterRole WriterCommand w (UpdateUsingCheck yes yes))
-                   , DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint mu (PolicyOf pu sel))) mt ForSelect WriterRole WriterCommand w (SelectUsing yes)) ])
-     False => Done []
+              mkey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch r)) in
+          Done [((oq, catTable cat oq), (rel, catTable cat rel), okey ++ accs, accs, mkey)]
+    appendObjects : DeclPath -> RoleRef WriterRole -> List (QualName, Privileges) -> Outcome (List (DbObject ev))
+    appendObjects p w pvs =
+      andThen (mapOutcome concat (gatherAll familyOf pvs)) $ \fams =>
+      let selects = nub (concatMap (\(o, m, oc, _, mc) => map (\c => (snd o, c)) oc ++ map (\c => (snd m, c)) mc) fams)
+          updates = nub (concatMap (\(o, _, _, ac, _) => map (\c => (snd o, c)) ac) fams)
+          readTables = nub (concatMap (\(o, m, _, _, _) => [o, m]) fams)
+          ownerTables = nub (map (\(o, _, _, _, _) => o) fams)
+          yes = ELit (LitBool True) in
+      andThen (user p.declName.name) $ \pu =>
+      andThen (user "append_select") $ \sel =>
+      andThen (user "append") $ \app =>
+      andThen (gatherAll (\(q, t) => mapOutcome (\tu => DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint tu (PolicyOf pu sel))) t ForSelect WriterRole WriterCommand w (SelectUsing yes))) (user q.name)) readTables) $ \selPolicies =>
+      andThen (gatherAll (\(q, t) => mapOutcome (\tu => DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint tu (PolicyOf pu app))) t ForUpdate WriterRole WriterCommand w (UpdateUsingCheck yes yes))) (user q.name)) ownerTables) $ \updPolicies =>
+      Done (map (\(t, c) => DbGrant WriterRole (GrantSelect t c w)) selects
+            ++ map (\(t, c) => DbGrant WriterRole (GrantUpdate WriterWrites t c w)) updates
+            ++ selPolicies ++ updPolicies)
     -- one relation's objects: its view's rows (a relation a proof admitted is one the principal reaches; one it reaches
     -- through a body, a release or an import holds no privilege, Access.Privileges standing its base relations for it)
     oneRelation : DeclPath -> (RoleRef ReadRole, RoleRef WriterRole) -> List (QualName, RelationPolicy (rosterOf (envOf sch)))
@@ -166,7 +174,7 @@ authorityObjects cat roles views privileges =
         andThen (gatherAll (\sc => mapOutcome (\u => let i = spell (UserSchema u) in
                                      [DbGrant ReadRole (GrantUsage i readRole), DbGrant WriterRole (GrantUsage i writerRole)])
                                    (user (schemaText sc))) (usageOf privileges p)) (\typeUsage =>
-          mapOutcome (\appends => concat objs ++ concat appends ++ concat typeUsage) (gatherAll (appendObjects p (readRole, writerRole)) pvs)))
+          mapOutcome (\appends => concat objs ++ appends ++ concat typeUsage) (appendObjects p writerRole pvs)))
     tableOf : DbObject ev -> List QualIdent
     tableOf (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = [t]
     tableOf _ = []

@@ -481,6 +481,17 @@ if required "$g/shop.ddl.sql"; then
 	grep -q 'tagColour' <<<"$direct" || { printf 'pg19-qti: the CHECK did not refuse a direct write:\n%s\n' "$direct" >&2; exit 1; }
 	echo "pg19-qti: an inclusion into a VALUES list is the child's CHECK: valid tags accepted, others refused, no probe"
 fi
+# One owner of several families (fixture current-counts.desc, R4-ICE): the loader inserts members of the families Subject
+# and Pull own, so its writer reads and advances each owner through every family it appends to. Each of its append
+# policies is one per table (two of one name on one table fail 42710): the DDL installs whole.
+g="$here/golden/current-counts"
+if required "$g/checks.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install current_counts "$g/checks.ddl.sql"
+	dup=$(run "$d" -c "SELECT c.relname || ' ' || p.polname FROM pg_catalog.pg_policy p JOIN pg_catalog.pg_class c ON c.oid = p.polrelid GROUP BY 1 HAVING count(*) > 1")
+	[ -z "$dup" ] || { printf 'pg19-qti: current-counts states a policy twice on one table:\n%s\n' "$dup" >&2; exit 1; }
+	echo "pg19-qti: current-counts installs whole, each append policy once on each table its families reach"
+fi
 # QTI's gapless-sequence laws (lane QTI-E1; fixture gapless.desc): Version[doc, pred(number)] ⊆ Version[doc, number],
 # so every version above 0 holds its predecessor and a document's versions have no gap. Version is insert-only, so the
 # law is one probe at commit: each arriving version above 0 seeks its predecessor in Version's key, one seek per row

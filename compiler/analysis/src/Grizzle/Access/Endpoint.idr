@@ -318,12 +318,36 @@ proveAccess : ConstraintPlans -> StoragePlan -> (ls : LogicalSet) -> Outcome (Ac
 proveAccess _ _ ls =
   andThen (buildViews ls (impliedByBase ls)) $ \views =>
   andThen (gatherAll (proveProgram (schemaOf ls) (scopeRules (policyCheckOf ls)) views) (servedPrograms ls)) $ \all =>
-  andThen (derivePrivileges ls (concatMap touchesOf all)) $ \privileges =>
+  andThen (gatherAll (relationReads views) (declarations (envOf (schemaOf ls)) KPrincipal)) $ \direct =>
+  andThen (derivePrivileges ls (concatMap touchesOf all ++ concat direct)) $ \privileges =>
   andThen (deadPolicies ls privileges) $ \() =>
   let proved = mapFromList (map provedEntry all) in
   mapOutcome (\es => MkAccessProofs views proved (readsOf all) (writesOf all) (concat es) privileges)
     (gatherAll (proveEndpoint proved) (endpoints (Logical.Build.bindingsOf ls)))
   where
+    -- A principal's read of a relation by name (its reads list naming a relation, no program) is served as a read of
+    -- its every attribute under its view, so the derived grants and the dead-policy check see it as one touch: no
+    -- view is a refusal at the principal (never a grant without its policy), a released or imported relation is read
+    -- through its own entry and touches nothing here, and a derived one stands for its body (derivePrivileges).
+    relationReads : (views : PolicyViews (SetRoster ls)) -> Decl (envOf (schemaOf ls)) KPrincipal -> Outcome (List ServedTouches)
+    relationReads views d = gatherAll one (principalReads (schemaOf ls) d)
+      where
+        p : DeclPath
+        p = declPath (envOf (schemaOf ls)) d
+        one : ReadTarget (schemaOf ls) -> Outcome ServedTouches
+        one (ReadsRelation r) =
+          let q = declName (envOf (schemaOf ls)) r
+              site = MkSite p (MkDeclPath DeclRelation q) (declAt (envOf (schemaOf ls)) d)
+              touch = MkServedTouches p AsReader [TouchRead q (map (attrNameText . attributeName) (attributes (heading (envOf (schemaOf ls)) r)))] [] in
+          case viewsOf views p of
+            NoViews => refuse site (NoReadPolicy q)
+            ViewsFound v => case readGrant v q of
+              NoRead => refuse site (NoReadPolicy q)
+              ReadGranted _ => Done touch
+              ReadThroughBody => Done touch
+              ReadReleased _ => Done (MkServedTouches p AsReader [] [])
+              ReadThroughImport => Done (MkServedTouches p AsReader [] [])
+        one _ = Done (MkServedTouches p AsReader [] [])
     -- each proof's touches, by the role its program runs as
     touchesOf : {0 v : PolicyViews (SetRoster ls)} -> Proved v -> List ServedTouches
     spell : RosterSpell (rosterOf (envOf (schemaOf ls)))

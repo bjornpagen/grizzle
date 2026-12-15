@@ -258,7 +258,7 @@ nameTags =
   [ ("w", "WriteFn"), ("a", "ApplyFn"), ("t", "CompositeType"), ("st", "StagingTable"), ("d", "StoredTable")
   , ("s", "Statement"), ("v", "VerifyPrepared"), ("cr", "ClaimReader"), ("cw", "ClaimWriter"), ("cd", "ClaimDomain")
   , ("ch", "ChangeTable"), ("pd", "ParameterDomain"), ("pc", "ParameterCheck"), ("kh", "ClockHead")
-  , ("ks", "ClockStamp"), ("fd", "Founding"), ("i", "IndexContent") ]
+  , ("ks", "ClockStamp"), ("fd", "Founding"), ("i", "IndexContent"), ("j", "JudgeFn") ]
 
 public export
 tagListed : String -> String -> List (String, String) -> Bool
@@ -295,6 +295,7 @@ public export
 data ContentKind = WriteFn | ApplyFn | CompositeType | StagingTable | StoredTable | Statement | VerifyPrepared
                  | ParameterDomain | ParameterCheck
                  | IndexContent
+                 | JudgeFn
 
 ||| A content kind's leading tag.
 export
@@ -309,6 +310,7 @@ contentNameTag VerifyPrepared = MkNameTag "v" "VerifyPrepared" Refl
 contentNameTag ParameterDomain = MkNameTag "pd" "ParameterDomain" Refl
 contentNameTag ParameterCheck = MkNameTag "pc" "ParameterCheck" Refl
 contentNameTag IndexContent = MkNameTag "i" "IndexContent" Refl
+contentNameTag JudgeFn = MkNameTag "j" "JudgeFn" Refl
 
 export
 contentPrefix : ContentKind -> String
@@ -316,7 +318,7 @@ contentPrefix k = (contentNameTag k).word
 
 ||| Every content kind, each once.
 allContentKinds : List ContentKind
-allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent]
+allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, JudgeFn]
 
 ||| The leading tags of the classes of author-named internals objects.
 claimReaderTag, claimWriterTag, claimDomainTag, changeTableTag : NameTag
@@ -345,6 +347,7 @@ contentTag VerifyPrepared = 6
 contentTag ParameterDomain = 7
 contentTag ParameterCheck = 8
 contentTag IndexContent = 9
+contentTag JudgeFn = 10
 
 -- Equality by constructor, independent of the spelling, so the round-trip and collision checks test the speller.
 export
@@ -1322,6 +1325,7 @@ contentSpace VerifyPrepared = PreparedSpace
 contentSpace ParameterDomain = InternalRelationSpace
 contentSpace ParameterCheck = ConstraintSpace
 contentSpace IndexContent = RelationSpace
+contentSpace JudgeFn = InternalFunctionSpace
 
 derivedSpace : DerivedKind -> Space
 derivedSpace PrimaryKeyName = RelationSpace
@@ -1514,6 +1518,7 @@ contentLead VerifyPrepared = ByTag (contentNameTag VerifyPrepared) Refl
 contentLead ParameterDomain = ByTag (contentNameTag ParameterDomain) Refl
 contentLead ParameterCheck = ByTag (contentNameTag ParameterCheck) Refl
 contentLead IndexContent = ByTag (contentNameTag IndexContent) Refl
+contentLead JudgeFn = ByTag (contentNameTag JudgeFn) Refl
 
 fixedLead : (f : FixedObj) -> Lead (fixedSpace f)
 fixedLead FenceFn = ByFixed FenceFn Refl
@@ -1784,6 +1789,7 @@ contentOf k bs = contentNameOf (sha256Domain (kindDomain k) bs)
     kindDomain ParameterDomain = digestDomain "grizzle.name.pd" Refl
     kindDomain ParameterCheck = digestDomain "grizzle.name.pc" Refl
     kindDomain IndexContent = digestDomain "grizzle.name.i" Refl
+    kindDomain JudgeFn = digestDomain "grizzle.name.j" Refl
 
 ||| A planned index's name, with the proof it fits: minted by `plannedIndexName` alone, so no index is named past
 ||| NAMEDATALEN (where PostgreSQL would keep another name than the one plan advice states).

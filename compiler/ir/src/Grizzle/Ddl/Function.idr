@@ -60,6 +60,9 @@ data FnSource : (arity : Nat) -> Type where
   ||| A stored relation's maintenance (Sql.Print.maintainSql): PL/pgSQL running each statement for its effect under its
   ||| plan's advice, binding the function's own parameters, an error of any raised again with its SQLSTATE alone.
   MaintainSource : List1 (SqlBody arity, Advice) -> FnSource arity
+  ||| A write's commit-time law judge (Sql.Print.judgeSql): PL/pgSQL running the law's violation query under its plan's
+  ||| advice, binding its own parameters, answering the violating keys' texts.
+  JudgeSource : SelectStmt arity -> Advice -> List1 SqlIdent -> FnSource arity
 
 ||| The plan-advice mode an installation's plans were made under: pg_plan_advice off (plans as PostgreSQL makes
 ||| them, the verifier checking each; the server loads no pg_plan_advice, as PlanetScale's does not yet) or on (each
@@ -274,3 +277,14 @@ mintMaintenance : (name : QualIdent) -> (ps : List FnParam) -> (0 _ : (length ps
                -> AdviceMode -> FunctionObj
 mintMaintenance n ps fits owner stmts ws advice =
   MkFunctionObj n ps ResultVoid fits Volatile (DefinerOwnedBy (roleIdent owner) advice) (MaintainSource stmts) (map roleIdent ws)
+
+||| A write's commit-time law judge: VOLATILE PL/pgSQL of the write body's parameters, SECURITY DEFINER owned by the internals
+||| role (a law is a fact of the installation, so its probe reads every row it reads, whatever views the writer holds),
+||| answering the violating keys' texts (text[]), callable by exactly `writers`, the writer roles of the write calling it.
+||| It answers keys alone, which the write refuses with the law's SQLSTATE, so it reveals no more than the refusal does.
+export
+mintJudge : (name : QualIdent) -> (ps : List FnParam) -> (0 _ : (length ps + 0 <= 100) = True)
+         -> RoleRef InternalsRole -> SelectStmt (length ps) -> Advice -> List1 SqlIdent -> (writers : List (RoleRef WriterRole))
+         -> AdviceMode -> FunctionObj
+mintJudge n ps fits owner v a ks ws advice =
+  MkFunctionObj n ps (ResultType (TyArray (TyBuiltin TText))) fits Volatile (DefinerOwnedBy (roleIdent owner) advice) (JudgeSource v a ks) (map roleIdent ws)

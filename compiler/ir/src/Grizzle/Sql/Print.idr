@@ -1660,6 +1660,13 @@ refuseAny keys state c =
 checkLines : (pr : Fin ar -> (Sql, SqlPrec)) -> CheckSpec ev ar -> List Line
 checkLines pr (MkCheckSpec st c ks v a) = keysInto pr ks v (adviceOf a) ++ refuseAny LocalKeys (checkSqlstate st) c
 
+-- A function's closing check: one it runs itself, or its law's judge called over the body's parameters, its keys
+-- refused alike.
+fnCheckLines : (pr : Fin ar -> (Sql, SqlPrec)) -> FnCheck ev ar -> List Line
+fnCheckLines pr (RunCheck k) = checkLines pr k
+fnCheckLines pr (JudgeCheck st c call) =
+  line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ refuseAny LocalKeys (checkSqlstate st) c
+
 -- A body parameter's name, `p_k` for `$k`: a split read's local is named so (and a function parameter is too).
 paramVar : Fin ar -> Sql
 paramVar k = ident (spell (ParamName (cast (S (finToNat k)))))
@@ -1920,7 +1927,7 @@ fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
       ++ concatMap (fillLines pr) rs
       ++ lockLines lk
       ++ stmtsLines pr ss
-      ++ concatMap (checkLines pr) cs
+      ++ concatMap (fnCheckLines pr) cs
       ++ resultLines pr res)
     <+> kw KEnd
   where
@@ -1969,6 +1976,18 @@ maintainSql stmts =
     <+> block (concatMap (\(b, a) => adviceLine a ++ runLines bare b NoCapture) (forget stmts))
     <+> kws [KException, KWhen, KOthers, KThen] <+> nl
     <+> block (line (raise [ assign (kw KErrcode) (kw KSqlstateVar), assign (kw KMessage) (plain (PlainMessage MaintenanceFailed)) ]))
+    <+> kw KEnd
+
+||| A law's judge's body (Ddl.Function's JudgeSource), `DECLARE … BEGIN … END`: its violation query under its plan's
+||| advice, binding the judge's own parameters (`$1` …), its violating keys' texts gathered as a write's check gathers them
+||| and answered (none: `{}`). No subtransaction: a law's terms are total, so its query raises nothing of a row.
+export
+judgeSql : SelectStmt p -> Advice -> List1 SqlIdent -> Sql
+judgeSql v a ks =
+  kw KDeclare <+> nl
+    <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <+> semi))
+    <+> kw KBegin <+> nl
+    <+> block (keysInto bare ks v a ++ line (kw KReturn <~> local LocalKeys <+> semi))
     <+> kw KEnd
 
 ||| An MCP endpoint's SQL tool's body (Ddl.Function's CursorSource), `DECLARE … BEGIN … END`, its one variable its answer's

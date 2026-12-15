@@ -297,6 +297,15 @@ record PatternGuard where
   mode : MatchMode
   constraint : PgText
 
+||| A check a function's body ends with: run in the function itself, over what its owner reads (an input's key replayed, a
+||| computed attribute's given value), or a law's commit-time probe its internals judge runs (Ddl.Function.mintJudge):
+||| the judge reads every row whatever the caller's view, so a law never decides by a subset of its rows, and answers
+||| only the violating keys' texts, which the call refuses with the law's SQLSTATE and name.
+public export
+data FnCheck : (0 ev : Evidence) -> (ar : Nat) -> Type where
+  RunCheck : CheckSpec ev ar -> FnCheck ev ar
+  JudgeCheck : (state : CheckState) -> (constraint : SqlIdent) -> (call : SqlExpr ar NotNull) -> FnCheck ev ar
+
 ||| A body, in the order it runs: its variables, its gates (an array variable starts as its type's empty array; any other is
 ||| assigned before use, by INTO STRICT, a row count or an assignment), the split reads' fills the lock keys may read (as many as
 ||| the plan's lock point: all its split reads, or none, when they run as the first statements after the lock, PlFill),
@@ -314,7 +323,7 @@ record FnBody (0 ev : Evidence) (path : DeclPath) (ar : Nat) where
   before : List (SplitFill ev ar)
   lock : LockStatement ev path
   statements : List (PlStmt ev ar)
-  checks : List (CheckSpec ev ar)
+  checks : List (FnCheck ev ar)
   result : PlResult ev ar
 
 ||| What kind of generated function: a write's (`w_…`) or a load's apply (`a_…`).
@@ -402,6 +411,10 @@ carryAdvised _ (Internal only) = Internal only
 carryCheck : (0 c : Carry a b) -> CheckSpec a ar -> CheckSpec b ar
 carryCheck c (MkCheckSpec st k key v adv) = MkCheckSpec st k key v (carryAdvised c adv)
 
+carryFnCheck : (0 c : Carry a b) -> FnCheck a ar -> FnCheck b ar
+carryFnCheck c (RunCheck k) = RunCheck (carryCheck c k)
+carryFnCheck _ (JudgeCheck st k call) = JudgeCheck st k call
+
 carryNative : (0 c : Carry a b) -> NativeRefusal a ar -> NativeRefusal b ar
 carryNative c (MkNativeRefusal cond k key probe adv) = MkNativeRefusal cond k key probe (carryAdvised c adv)
 
@@ -435,7 +448,7 @@ export
 carrySpec : (0 c : Carry a b) -> FnSpec a -> FnSpec b
 carrySpec c (MkFnSpec k p n ps fit binds (MkFnBody d g gs pg be (MkLockStatement ks res adv o) ss cs r)) =
   MkFnSpec k p n ps fit binds
-    (MkFnBody d g gs pg (map (carryFill c) be) (MkLockStatement ks res adv (c.locks o)) (carryStmts c ss) (map (carryCheck c) cs)
+    (MkFnBody d g gs pg (map (carryFill c) be) (MkLockStatement ks res adv (c.locks o)) (carryStmts c ss) (map (carryFnCheck c) cs)
        (carryResult c r))
 
 -- Installation functions ------------------------------------------------------------------------------------------
