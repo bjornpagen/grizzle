@@ -1928,11 +1928,13 @@ rowLimitOf _ Unlimited = AllRows
 rowLimitOf cat (LimitTo e) = FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender cat st) e))
 
 planRel inp (FacetUnion a b rest _) = planUnion inp (a ::: b :: rest) [] AllRows
--- an ordered union: each arm ordered and limited as the union is (the union's first rows are among its arms' first rows),
+planRel inp (OrderLimit (FacetUnion a b rest _) (ExactOrder ob Unlimited) _) =
+  planUnion inp (a ::: b :: rest) (ob.firstKey :: ob.laterKeys) AllRows
+-- a limited union: each arm ordered and limited as the union is (the union's first rows are among its arms' first rows),
 -- so an arm reads only its own first rows, by one ordered walk where an index delivers its order, and the union merges
 -- them under its own order and limit
-planRel inp (OrderLimit (FacetUnion a b rest _) spec@(ExactOrder ob lim) _) =
-  planUnion inp (map (\x => mkOrderLimit x spec) (a ::: b :: rest)) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue lim)
+planRel inp (OrderLimit (FacetUnion a b rest _) spec@(ExactOrder ob (LimitTo e)) _) =
+  planUnion inp (map (\x => mkOrderLimit x spec) (a ::: b :: rest)) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e))
 planRel inp (Join hd AtomsNil sel proj _ _) = oneRow inp hd sel proj AllRows
 planRel inp (OrderLimit (Join hd AtomsNil sel proj _ _) (ExactOrder _ lim) _) = oneRow inp hd sel proj (rowLimitOf inp.catalogue lim)
 planRel inp q@(GroupBy hd input g _) = do

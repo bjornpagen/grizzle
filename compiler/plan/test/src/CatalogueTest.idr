@@ -1151,6 +1151,29 @@ letTestedChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "tagged
             , ("WHERE EXISTS (SELECT 1 FROM q__4 AS q__4 WHERE q__4.c__0 = g__2.\"tag\")", "does not test the fence by its column") ]
   _ => ["taggedItems is not planned once: " ++ show (map (.name) rs)]
 
+-- The den-standing case (den's commit-through fixture expanded, its reads alone): den's standing Roots reads are an
+-- unlimited result-key order over a union of arms (antijoins and joins over declared whole reads), its Due reads a
+-- limited union, its Expired reads one ordered, limited range. Every read plans; an unlimited order sorts the union
+-- alone (one ORDER BY, no arm ordered), a limited one orders and limits each arm under the union's own order and limit.
+denStandingChecks : Planned -> List String
+denStandingChecks (MkPlannedReads rs _ _) =
+  (if sort (map (.name) rs) == sort ["SweepsDueScan", "SweepsDueSweepFinish", "SweepsExpiredScan", "SweepsExpiredSweepFinish", "SweepsRootsSweep", "SweepsStandingSweep"]
+     then [] else ["den-standing plans " ++ show (map (.name) rs)])
+  ++ concatMap check rs
+  where
+    occurrences : List Char -> List Char -> Nat
+    occurrences _ [] = 0
+    occurrences n hay@(_ :: rest) = (if isPrefixOf n hay then 1 else 0) + occurrences n rest
+    check : Read -> List String
+    check rg =
+      if isPrefixOf "SweepsRoots" rg.name || isPrefixOf "SweepsStanding" rg.name
+        then (if isInfixOf " UNION " rg.sql then [] else [rg.name ++ " is no union: " ++ rg.sql])
+             ++ (if isInfixOf "LIMIT" rg.sql then [rg.name ++ ": an unlimited union is limited: " ++ rg.sql] else [])
+             ++ (if occurrences (unpack "ORDER BY") (unpack rg.sql) <= 1 then [] else [rg.name ++ ": an arm is ordered: " ++ rg.sql])
+        else if isPrefixOf "SweepsDue" rg.name
+          then (if isInfixOf "LIMIT $1 OFFSET 0" rg.sql then [] else [rg.name ++ ": its arms are not limited: " ++ rg.sql])
+          else (if isSuffixOf "ORDER BY g__0.\"until\" LIMIT $1" rg.sql then [] else [rg.name ++ ": is no ordered, limited range: " ++ rg.sql])
+
 -- One fixture's failures under its checks.
 covering
 fixtureFailures : (0 pg : Pg19Assumed) -> String -> (Planned -> List String) -> IO (List String)
@@ -1574,6 +1597,8 @@ catalogueFailures = do
   -- an atom no inclusion reaches are refused, each naming the half that fails
   -- an existence test over a let (a bound query's stated rows): the let's statement fence, read by the test once
   lt <- (fixtureFailures pg) "fixtures/let-tested.desc" letTestedChecks
+  -- den's standing, due and expired reads: an unlimited ordered union sorts itself alone, a limited one orders each arm
+  ds <- (fixtureFailures pg) "fixtures/den-standing.desc" denStandingChecks
   cd <- (refusedExactly pg) "fixtures/cardinality.desc"
           [ "`Cardinality.callerClaim` claims exactly one row but its parameters are the caller's"
           , "`Cardinality.rootOnly` claims exactly one row but its parameters do not bind the key of `Cardinality.CardInput`"
@@ -1595,4 +1620,4 @@ catalogueFailures = do
           (\p => ownedKindChecks "firstOwnedOfKind" p ++ ownedKindChecks "firstVisible" p ++ sameStatementChecks p
                   ++ flaggedChecks p ++ readBackChecks "claimThenFirstVisible" True p
                   ++ readBackChecks "noteThenFirstVisible" False p)
-  pure (sw ++ lt ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)
+  pure (sw ++ lt ++ ds ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)

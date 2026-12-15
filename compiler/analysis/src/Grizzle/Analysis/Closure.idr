@@ -1286,6 +1286,8 @@ mutual
   regionsUnder q (Join hd atoms sel proj sb m) at w =
     mapOutcome (\c => [MkRegionEntry _ at c (regionWant c (atomWant (atomsCount atoms) proj w))]) (closureAt hd atoms sel proj sb m at)
   regionsUnder q (GroupBy hd rh g m) at w = regionsUnder q rh (AtGroupInput at) (groupWant g w)
+  -- an unlimited order over a union is the union's own sort: its arms want no order (a limited one orders each arm)
+  regionsUnder q (OrderLimit rh@(FacetUnion _ _ _ _) (ExactOrder ob Unlimited) m) at _ = regionsUnder q rh (AtOrderInput at) (Wants [])
   regionsUnder q (OrderLimit rh (ExactOrder ob lim) m) at _ = regionsUnder q rh (AtOrderInput at) (orderWant ob)
   regionsUnder q (OrderLimit rh (NearestFirst ob n) m) at _ = regionsUnder q rh (AtOrderInput at) (Wants [])
   -- each arm wants the union's order: an ordered union reads each arm in it (Plan.Rel orders and limits each arm as it)
