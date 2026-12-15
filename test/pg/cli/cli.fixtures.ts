@@ -91,14 +91,15 @@ export const rowsAdvised = (member: PgMember, database: string, advice: string, 
 
 /**
  * The roles an installation of `root` creates, dropped where they stand (a role is the cluster's): what each owns or is
- * granted in the case's database dropped first, the one database they hold anything in.
+ * granted in the case's database dropped first, skipping any role that still holds objects in another database on the
+ * same cluster member (such as another suite's cached Template.database, e.g. psql-reader's Web__reader_owner).
  */
 export const dropRoles = (member: PgMember, database: string, root: string) =>
 	Effect.flatMap(
 		rows(
 			member,
 			database,
-			`SELECT rolname FROM pg_catalog.pg_roles WHERE rolname LIKE '%${root}%'`
+			`SELECT r.rolname FROM pg_catalog.pg_roles AS r WHERE r.rolname LIKE '%${root}%' AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_shdepend AS sd WHERE sd.refobjid = r.oid AND sd.dbid <> 0 AND sd.dbid <> (SELECT oid FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database()))`
 		),
 		(roles) =>
 			Effect.forEach(

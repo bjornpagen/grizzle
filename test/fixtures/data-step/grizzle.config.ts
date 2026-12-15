@@ -3,7 +3,7 @@ import type * as gConfig from "@bjornpagen/grizzle"
 
 export default {
 	modules: ["steps.schema.ts"],
-	planAdvice: "off",
+	planAdvice: "on",
 	installer: "bootstrapSuperuser",
 	retirements: []
 } satisfies gConfig.Config

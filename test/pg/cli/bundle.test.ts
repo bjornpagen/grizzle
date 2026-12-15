@@ -568,13 +568,16 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 									),
 									""
 								)
+							const sourcePrefix = `CREATE VIEW "__grizzle__Qti__published".`
+							const [, afterSource = ""] = Str.split(sourcePrefix)(texts("Qti"))
+							const [sourceView] = Str.split(" ")(afterSource)
 							assert.ok(
-								Str.includes(`CREATE VIEW "__grizzle__Qti__published"."items"`)(texts("Qti")),
+								Str.startsWith("ps__")(sourceView),
 								"the publisher's folder creates its source view"
 							)
 							assert.ok(
 								Str.includes(
-									`GRANT SELECT ("id") ON TABLE "__grizzle__Qti__published"."items" TO "Web__importer"`
+									`GRANT SELECT ("id") ON TABLE "__grizzle__Qti__published".${sourceView} TO "Web__importer"`
 								)(texts("Web")) &&
 									Str.includes(`CREATE VIEW "__grizzle__Web__imports".pb__`)(texts("Web")),
 								"the consumer's folder takes its offer and creates its barrier view"
