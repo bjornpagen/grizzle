@@ -266,34 +266,31 @@ keyedInclusionFacts c child parent =
              (KeyedInclusion 0 1))
 
 ||| A cycle of inclusions whose both sides are mutable (lane MUTABLE-CYCLE; metis's Person ⊆ PersonAccommodations ⊆
-||| Person), as Analysis.Catalogue states its writes: `addBoth` inserts a row of each side, then its probes lock each
-||| side's parent rows FOR KEY SHARE in key order (Plan.Catalogue's locking probe); `dropBoth` deletes both, then each
-||| leavers' probe reads the children of the values it removed and locks the parent rows left at them; `addChild` inserts
-||| an insert-only child of `a` and locks its parent. Every access of a check's cross terms binds the check's key at the
-||| values it touches, and each access of `a` or `b` their lock group `sku` there. The row locks hold every check
-||| (RowLockEPQ, FOR KEY SHARE), the plan takes keyed locks alone, never a relation's, and every one is needed.
+||| Person), as Analysis.Catalogue states its writes: `addBoth` inserts a row of each side (each bound to its lock group
+||| `sku`), then its probes lock each side's parent rows FOR KEY SHARE in key order (Plan.Catalogue's locking probe);
+||| `dropBoth` deletes both, then each leavers' probe reads the children of the values it removed and locks the parent
+||| rows left at them; `addChild` inserts an insert-only child of `a` and locks its parent; each probe is bound to `sku` at
+||| the values it locks, as Analysis.Catalogue binds a probe to its relation's declared group. The row locks hold every
+||| check (RowLockEPQ, FOR KEY SHARE), and no check takes an advisory lock of its own: its leavers' read is out of the
+||| summary graph, serialized by the row lock it reads under.
 mutableCycle : Catalogue
 mutableCycle = MkCatalogue
-  [ writer "addBoth" (stmt (atKeyOf "aInB" "k" (inGroup "sku" "k" (acc "a" (Ins KeyOrder KeySlotOnly)))) [])
-      [ stmt (atKeyOf "bInA" "k" (inGroup "sku" "k" (acc "b" (Ins KeyOrder KeySlotOnly)))) []
-      , stmt (atKeyOf "aInB" "k" (inGroup "sku" "k" (checkRead "aInB" ParentProbe (acc "b" (KeyLock KeyOrder ForKeyShare key))))) []
-      , stmt (atKeyOf "bInA" "k" (inGroup "sku" "k" (checkRead "bInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key))))) [] ]
-  , writer "dropBoth" (stmt (atKeyOf "aInB" "k" (inGroup "sku" "k" (acc "b" (KeyDel KeyOrder)))) [])
-      [ stmt (atKeyOf "bInA" "k" (atKeyOf "cInA" "k" (inGroup "sku" "k" (acc "a" (KeyDel KeyOrder))))) []
-      , stmt (leaver "aInB" (checkRead "aInB" ViolationRead (acc "a" (PredSel key noAttrs))))
-          [leaver "aInB" (checkRead "aInB" ParentProbe (acc "b" (KeyLock KeyOrder ForKeyShare key)))]
-      , stmt (leaver "bInA" (checkRead "bInA" ViolationRead (acc "b" (PredSel key noAttrs))))
-          [leaver "bInA" (checkRead "bInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key)))]
-      , stmt (leaver "cInA" (checkRead "cInA" ViolationRead (acc "c" (PredSel key noAttrs))))
-          [leaver "cInA" (checkRead "cInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key)))] ]
-  , writer "addChild" (stmt (atKeyOf "cInA" "k" (acc "c" (Ins KeyOrder KeySlotOnly))) [])
-      [stmt (atKeyOf "cInA" "k" (inGroup "sku" "k" (checkRead "cInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key))))) []]
+  [ writer "addBoth" (stmt (inGroup "sku" "k" (acc "a" (Ins KeyOrder KeySlotOnly))) [])
+      [ stmt (inGroup "sku" "k" (acc "b" (Ins KeyOrder KeySlotOnly))) []
+      , stmt (inGroup "sku" "k" (checkRead "aInB" ParentProbe (acc "b" (KeyLock KeyOrder ForKeyShare key)))) []
+      , stmt (inGroup "sku" "k" (checkRead "bInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key)))) [] ]
+  , writer "dropBoth" (stmt (inGroup "sku" "k" (acc "b" (KeyDel KeyOrder))) [])
+      [ stmt (inGroup "sku" "k" (acc "a" (KeyDel KeyOrder))) []
+      , stmt (inGroup "sku" "k" (checkRead "aInB" ViolationRead (acc "a" (PredSel key noAttrs))))
+          [inGroup "sku" "k" (checkRead "aInB" ParentProbe (acc "b" (KeyLock KeyOrder ForKeyShare key)))]
+      , stmt (inGroup "sku" "k" (checkRead "bInA" ViolationRead (acc "b" (PredSel key noAttrs))))
+          [inGroup "sku" "k" (checkRead "bInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key)))]
+      , stmt (inGroup "sku" "k" (checkRead "cInA" ViolationRead (acc "c" (PredSel key noAttrs))))
+          [inGroup "sku" "k" (checkRead "cInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key)))] ]
+  , writer "addChild" (stmt (acc "c" (Ins KeyOrder KeySlotOnly)) [])
+      [stmt (inGroup "sku" "k" (checkRead "cInA" ParentProbe (acc "a" (KeyLock KeyOrder ForKeyShare key)))) []]
   ]
   [keyedInclusionFacts "aInB" "a" "b", keyedInclusionFacts "bInA" "b" "a", keyedInclusionFacts "cInA" "c" "a"]
-  where
-    -- a leavers' probe's access: the check's key at the removed values, and the group `sku` there
-    leaver : String -> Access -> Access
-    leaver c a = atKeyOf c "k" (inGroup "sku" "k" a)
 
 ||| An invariant-confluent constraint's check read still orders schedules: P1 inserts a parent then sets a flag;
 ||| P2 reads the flag, then inserts a child whose check reads the parent. P2 -rw(flag)-> P1 -wr(parent)-> P2 is not
@@ -661,7 +658,7 @@ cases =
   ++ expectEnforcement "mutable cycle" mutableCycle "cInA" "row lock"
   ++ expectProbe "mutable cycle" mutableCycle "cInA" "for key share"
   ++ expectPlan "mutable cycle" mutableCycle
-       [(0, "group sku[1]"), (1, "group cInA[1]"), (1, "group sku[1]"), (2, "group cInA[1]"), (2, "group sku[1]")]
+       [(0, "group sku[1]"), (1, "group sku[1]"), (2, "group sku[1]")]
   ++ expectUnlockedRefused "mutable cycle" mutableCycle
   ++ expectEnforcement "confluent read orders" confluentReadOrders "fk" "confluent"
   ++ expectUnlockedRefused "confluent read orders" confluentReadOrders
