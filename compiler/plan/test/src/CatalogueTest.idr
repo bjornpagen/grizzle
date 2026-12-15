@@ -1635,8 +1635,16 @@ maintainedChecks ws =
         && isPrefixOf "INSERT INTO \"Shop\".\"Listed\"" i && all sought [d, u, i]
     function _ = False
 
+-- LiveFacetSubject, stored over LiveEntry's table, is kept by LiveEntry's maintenance: it calls LiveFacetSubject's over
+-- the keys of the rows its kernels captured, so a change of LiveEntry's inputs reaches it.
+cascadeChecks : List (String, List String) -> List String
+cascadeChecks ws =
+  if any (\(n, sts) => n == "function LiveEntry" && any (isPrefixOf "cascade LiveFacetSubject: ") sts) ws then []
+  else ["live-entry: LiveEntry's maintenance calls no maintenance of LiveFacetSubject over the rows it captured"]
+
 -- A fixture planned as the pipeline plans it, its storage decided once (Check.Installation): each write's statements as
--- text, and each stored relation's maintenance function's statements with their advice.
+-- text, and each stored relation's maintenance function's statements with their advice, its cascades (a dependent's
+-- maintenance called over the keys its captured rows reach) after them, each `cascade <dependent>: `.
 maintainedOf : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List (String, List String))
 maintainedOf pg d =
   andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
@@ -1646,7 +1654,8 @@ maintainedOf pg d =
   andThen (renderOf (schemaOf ls)) $ \cat =>
   andThen (watchedOf ci cat.catTable) $ \watched =>
   mapOutcome (\pc => writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc)
-                     ++ map (\m => ("function " ++ m.relation.name, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements)) (plannedMaintenance pc))
+                     ++ map (\m => ("function " ++ m.relation.name, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements
+                                                                   ++ map (\(q, st) => "cascade " ++ q.name ++ ": " ++ printBody st.sql) m.cascades)) (plannedMaintenance pc))
     (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
 
 -- Each derived relation's storage decision as the pipeline decides it, by name: stored, computed (with its reason) or
@@ -1664,7 +1673,6 @@ decisionsOf pg d =
     said (Computed NoDeltaForm) = "computed: no delta form"
     said (Computed RowTooWideForMultiplicity) = "computed: row too wide for multiplicity"
     said (Computed (NotIncrementalIn p _)) = "computed: not incremental in " ++ p.declName.name
-    said (Computed ReadsStoredRelation) = "computed: reads a stored relation"
 
 covering
 decisionFailures : (0 pg : Pg19Assumed) -> String -> List (String, String) -> IO (List String)
@@ -2219,9 +2227,10 @@ catalogueFailures = do
   -- QTI's LiveOwner (OwnerClaim ▷ OwnerReleased, keyed by identifier), which firstOwnedOfKind takes in order: stored
   lo <- (decisionFailures pg) "../../lower/test/fixtures/owned-setwise.desc" [("LiveOwner", "stored")]
   -- a computed head (a digest of a column, QTI's valueDigest/ownerDigest) has a delta shape: VersionDigest, paged, is
-  -- stored, as LiveEntry beside it is; LiveFacetSubject, paged over LiveEntry's table, is computed, so no write leaves
-  -- its rows stale
-  ld <- (decisionFailures pg) "../../lower/test/fixtures/live-entry.desc" [("LiveEntry", "stored"), ("VersionDigest", "stored"), ("LiveFacetSubject", "computed: reads a stored relation")]
+  -- stored, as LiveEntry beside it is; LiveFacetSubject, paged over LiveEntry's table, is stored, kept by LiveEntry's
+  -- maintenance's cascade
+  ld <- (decisionFailures pg) "../../lower/test/fixtures/live-entry.desc" [("LiveEntry", "stored"), ("VersionDigest", "stored"), ("LiveFacetSubject", "stored")]
+  lc <- (maintainedFailures pg) "../../lower/test/fixtures/live-entry.desc" cascadeChecks
   lp <- (fixtureFailures pg) "../../lower/test/fixtures/owned-setwise.desc" (\_ => [])
   -- a stored relation over a seller-scoped base: its table holds every seller's rows, so a reader scoped to one seller
   -- (its read stating the claim) is refused the read, never served the whole table (Access.Views: storedRowsOf)
@@ -2239,4 +2248,4 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
-  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
