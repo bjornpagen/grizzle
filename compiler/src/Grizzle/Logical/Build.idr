@@ -300,8 +300,9 @@ buildSideRows cat c rel h (Filtered sel _) =
     faults : TermFaults RowScope
     faults = MkTermFaults (\a => UnknownAttribute (OfDecl rel) a NoNearest) (TupleNotRowLocal c.declName)
 
--- Every set-wise inclusion's typed sides, by its constraint's path and which of its laws it is: both sides typed, every
--- refusal of either kept.
+||| Every set-wise inclusion's typed sides, by its constraint's path and which of its laws it is: both sides typed, every
+||| refusal of either kept.
+export
 buildInclusionSides : (s : CheckedSchema) -> List (SetWiseOf s) -> Outcome (TotalMap (DeclPath, SetWiseLaw) (InclusionSidesIR (rosterOf (envOf s))))
 buildInclusionSides s incs = mapOutcome mapFromList (gatherAll one incs)
   where

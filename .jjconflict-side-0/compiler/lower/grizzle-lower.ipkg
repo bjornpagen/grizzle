@@ -12,6 +12,7 @@ depends = grizzle-core
 opts = "--total"
 sourcedir = "src"
 modules = Grizzle.Emit.Codecs
+        , Grizzle.Lower.LawCheck
         , Grizzle.Emit.Dts
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< a08920ef0bad929cc10bf5a30cebfdd0ba26929c
