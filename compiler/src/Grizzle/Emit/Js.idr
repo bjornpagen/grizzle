@@ -31,8 +31,6 @@ import Grizzle.Sql.Print
 -- ---------------------------------------------------------------------------------------------------------------
 -- Pieces
 
-str : String -> TsExpr
-str = EString
 
 strs : List String -> TsExpr
 strs ss = EArray (map EString ss)
@@ -53,10 +51,10 @@ prepared : {root : InputRoot} -> Bits64 -> (ms : List InputMember) -> PreparedSp
 prepared maxBytes ms ps =
   EObject [("statement", jsonExpr (statementJson (statement ps))), ("encode", preparedEncoder maxBytes ms (params ps))]
 
-cardinalityText : Cardinality -> String
-cardinalityText One  = "One"
-cardinalityText Many = "Many"
-cardinalityText AtLeastOne = "AtLeastOne"
+cardinalityExpr : Cardinality -> TsExpr
+cardinalityExpr One  = EString "One"
+cardinalityExpr Many = EString "Many"
+cardinalityExpr AtLeastOne = EString "AtLeastOne"
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Programs
@@ -89,9 +87,6 @@ export
 programValue : (ProgramSpec ev) -> List1 String -> Outcome TsExpr
 programValue p logins = valueOf (shape p) (roles p)
   where
-    prog : String
-    prog = programName p
-
     m : Bits64
     m = maxInputBytes p
 
@@ -101,9 +96,9 @@ programValue p logins = valueOf (shape p) (roles p)
     out : List (PropKey, Wire)
     out = output p
 
-    common : String -> List (PropKey, TsExpr)
-    common tag = [("tag", str tag), ("name", str prog), ("logins", strs (forget logins)), ("roles", strs (roleNames p))
-                 , ("patterns", EArray (map (\(c, path) => EObject [("constraint", str c), ("path", strs (forget path))]) (inputPatterns (input p))))]
+    common : TsExpr -> List (PropKey, TsExpr)
+    common tag = [("tag", tag), ("name", EString (programName p)), ("logins", strs (forget logins)), ("roles", strs (roleNames p))
+                 , ("patterns", EArray (map (\(c, path) => EObject [("constraint", EString c), ("path", strs (forget path))]) (inputPatterns (input p))))]
 
     ||| Each role's call of its own function, keyed by role (`RoleCalls<I, R>`).
     ms : List InputMember
@@ -116,24 +111,24 @@ programValue p logins = valueOf (shape p) (roles p)
     ||| `{ tag: "Positioned", at }` (its cursor the position after its last row, which the runtime counts).
     pageForm : PageSpec ev (length (input p)) -> TsExpr
     pageForm (KeysetSpec first after key) =
-      EObject [("tag", str "Keyset"), ("first", prepared m ms first), ("after", prepared m ms after), ("cursorOf", keyEncoder key)]
+      EObject [("tag", EString "Keyset"), ("first", prepared m ms first), ("after", prepared m ms after), ("cursorOf", keyEncoder key)]
     pageForm (BidirectionalSpec first after last before key) =
-      EObject [ ("tag", str "Bidirectional"), ("first", prepared m ms first), ("after", prepared m ms after)
+      EObject [ ("tag", EString "Bidirectional"), ("first", prepared m ms first), ("after", prepared m ms after)
               , ("last", prepared m ms last), ("before", prepared m ms before), ("cursorOf", keyEncoder key) ]
-    pageForm (PositionedSpec at) = EObject [("tag", str "Positioned"), ("at", prepared m ms at)]
+    pageForm (PositionedSpec at) = EObject [("tag", EString "Positioned"), ("at", prepared m ms at)]
 
     ||| A refusal: `{ sqlstate, constraint, id, violating, keyJson }`, its violating keys, typed by its key's columns, from
     ||| DETAIL or by a read after the rollback under the same principal, and its key's JSON (each column by its wire).
     refusal : RefusalSpec ev (length (input p)) -> TsExpr
     refusal r =
-      EObject [ ("sqlstate", str (pack (sqlstateChars (sqlstate r)))), ("constraint", str (constraintName r))
-              , ("id", str (constraintId r)), ("violating", violatingExpr (violating r))
+      EObject [ ("sqlstate", EString (pack (sqlstateChars (sqlstate r)))), ("constraint", EString (constraintName r))
+              , ("id", EString (constraintId r)), ("violating", violatingExpr (violating r))
               , ("keyJson", jsonRecordEncoder (forget r.key)) ]
       where
         violatingExpr : ViolatingSpec ev (length (input p)) -> TsExpr
-        violatingExpr ViolatingFromDetail = EObject [("tag", str "Detail"), ("decode", violatingDetail r.key)]
+        violatingExpr ViolatingFromDetail = EObject [("tag", EString "Detail"), ("decode", violatingDetail r.key)]
         violatingExpr (ViolatingFromRead ps) =
-          EObject [("tag", str "Read"), ("prepared", prepared m ms ps), ("decode", violatingRow r.key)]
+          EObject [("tag", EString "Read"), ("prepared", prepared m ms ps), ("decode", violatingRow r.key)]
 
     ||| The cells a COPY streams per row of its relation input, read off the stage's columns in their order past its
     ||| `__o int8, __document int4, __settled bool` (Lower.LoadStage's layout): a scalar field its own column, named as
@@ -194,7 +189,7 @@ programValue p logins = valueOf (shape p) (roles p)
     copyTable : CopySpec (length (input p)) -> Outcome TsExpr
     copyTable c =
       andThen (copyFields c.table (index' ms c.from)) (\(n, fs) =>
-        mapOutcome (\e => EObject [("copy", str (copyText c.table)), ("columns", jsonExpr (stagingTableColumnsJson c.table)), ("encode", e)])
+        mapOutcome (\e => EObject [("copy", EString (copyText c.table)), ("columns", jsonExpr (stagingTableColumnsJson c.table)), ("encode", e)])
           (copyEncoder m n fs))
 
     ||| A nested read's children: each `{ name, prepared, children }`, its statement over the call's input and its
@@ -205,7 +200,7 @@ programValue p logins = valueOf (shape p) (roles p)
         go : List (ChildSpec ev (length (input p))) -> List TsExpr
         go [] = []
         go (MkChildSpec key _ ps _ grand :: rest) =
-          EObject [("name", str (keyText key)), ("prepared", prepared m ms ps), ("children", EArray (go grand))] :: go rest
+          EObject [("name", EString (keyText key)), ("prepared", prepared m ms ps), ("children", EArray (go grand))] :: go rest
 
     ||| A write's outcome, `(rows) => ({ <name>: R.kit.back(rows, at, width).map(decode), ... })`: each read-back's rows,
     ||| which the call's one row answers as `width` arrays from column `at` on (the commit mark is column 0, then each
@@ -236,8 +231,8 @@ programValue p logins = valueOf (shape p) (roles p)
     ||| A read's or page's gate: `{ tag: "Ungated" }`, or `{ tag: "Gated", statement }`, the statement its call runs
     ||| after the prologue, before its own.
     gateValue : CallGate ev -> TsExpr
-    gateValue Ungated = EObject [("tag", str "Ungated")]
-    gateValue (GatedBy s) = EObject [("tag", str "Gated"), ("statement", jsonExpr (statementJson s))]
+    gateValue Ungated = EObject [("tag", EString "Ungated")]
+    gateValue (GatedBy s) = EObject [("tag", EString "Gated"), ("statement", jsonExpr (statementJson s))]
 
     ||| A write's or load's lock footprint, `{ fixed, perRow: [{ input, entries }] }`: the entries one call takes whatever its
     ||| relation inputs' sizes, and per row of each relation input, by its name, the entries the row adds (packages/run packs
@@ -245,27 +240,34 @@ programValue p logins = valueOf (shape p) (roles p)
     footprint : CallFootprint (length (input p)) -> TsExpr
     footprint fp =
       EObject [ ("fixed", EInteger (natToInteger fp.fixed))
-              , ("perRow", EArray (map (\(i, n) => EObject [("input", str (keyText (memberName (index' (input p) i)))), ("entries", EInteger (natToInteger n))]) fp.perRow)) ]
+              , ("perRow", EArray (map (\(i, n) => EObject [("input", EString (keyText (memberName (index' (input p) i)))), ("entries", EInteger (natToInteger n))]) fp.perRow)) ]
 
     ||| The value of a program of each case, its roles' map typed by the case (a write's or load's role holds its call).
     valueOf : (sh : CaseSpec ev (length (input p))) -> TotalMap String (CallOf sh) -> Outcome TsExpr
     valueOf (ReadCase card ps kids) _ =
-      Done (EObject (common "Read" ++
-        [ ("prepared", prepared m ms ps), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("children", children kids)
+      Done (EObject (common (EString "Read") ++
+        [ ("prepared", prepared m ms ps), ("gate", gateValue p.gate), ("cardinality", cardinalityExpr card), ("children", children kids)
         , ("decode", readDecoder card out kids) ]))
     valueOf (RoleReadCase card) calls =
-      Done (EObject (common "RoleRead" ++
-        [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))]))
+      Done (EObject (common (EString "RoleRead") ++
+        [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", cardinalityExpr card), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))]))
     valueOf (PageCase form) _ =
+<<<<<<< 8dfae6da002deed7ddee9f3dcd08ec2a22febceb:compiler/src/Grizzle/Emit/Js.idr
       Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out)]))
     valueOf (WriteCase refusals backs fp arms) calls =
       Done (EObject (common "Write" ++
           [ ("calls", byRole calls), ("outcome", writeOutcome arms backs)
           , ("expected", EArray (map expectedArm arms))
+=======
+      Done (EObject (common (EString "Page") ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out)]))
+    valueOf (WriteCase refusals backs fp) calls =
+      Done (EObject (common (EString "Write") ++
+          [ ("calls", byRole calls), ("outcome", writeOutcome backs)
+>>>>>>> feb016ac8199f681edb5fd4ce415c43ef61a088e:compiler/lower/src/Grizzle/Emit/Js.idr
           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
     valueOf (LoadCase copies refusals fp) calls =
       mapOutcome
-        (\tables => EObject (common "Load" ++
+        (\tables => EObject (common (EString "Load") ++
            [ ("stagingTables", EArray tables), ("calls", EObject (map applyCall (mapToList calls)))
            , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
         (gatherAll copyTable (forget copies))
@@ -274,18 +276,18 @@ programValue p logins = valueOf (shape p) (roles p)
         applyCall : (String, ApplyCall ev) -> (PropKey, TsExpr)
         applyCall (r, a) = (propKey r, EObject [("statement", jsonExpr (statementJson a.statement))])
     valueOf (SnapshotCase bodies) _ =
-      Done (EObject (common "Snapshot" ++
+      Done (EObject (common (EString "Snapshot") ++
         [ ("bodies", EArray (map body (forget bodies)))
         , ("decode", EArrow [param PLevels] (EObject (map decodeBody (forget bodies)))) ]))
       where
         ||| A body: `{ name, prepared, cardinality, children }`, its statement over the snapshot's whole input and its
         ||| children, as a read's.
         body : BodySpec ev (length (input p)) -> TsExpr
-        body b = EObject [ ("name", str (keyText b.bodyKey)), ("prepared", prepared m ms b.prepared)
-                         , ("cardinality", str (cardinalityText b.cardinality)), ("children", children b.children) ]
+        body b = EObject [ ("name", EString (keyText b.bodyKey)), ("prepared", prepared m ms b.prepared)
+                         , ("cardinality", cardinalityExpr b.cardinality), ("children", children b.children) ]
         ||| A body's field of the result: its level decoded as a read's (`R.kit.body(levels, name, decode)`).
         decodeBody : BodySpec ev (length (input p)) -> (PropKey, TsExpr)
-        decodeBody b = (b.bodyKey, ERun KitBody [local PLevels, str (keyText b.bodyKey), readDecoder b.cardinality b.output b.children])
+        decodeBody b = (b.bodyKey, ERun KitBody [local PLevels, EString (keyText b.bodyKey), readDecoder b.cardinality b.output b.children])
 
 export
 programDecl : Served ev -> Outcome TsDecl
@@ -301,25 +303,25 @@ programDecl s =
 roleValue : LoginSpec -> (String, RoleSpec) -> (PropKey, TsExpr)
 roleValue l (name, r) =
   ( propKey name
-  , EObject [ ("login", str (loginName l)), ("name", str name), ("dbRole", str (identText (dbRole r)))
+  , EObject [ ("login", EString (loginName l)), ("name", EString name), ("dbRole", EString (identText (dbRole r)))
             , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r))
             , ("admission", admissionValue (admission r)) ] )
   where
     names : List DeclPath -> TsExpr
-    names ns = EArray (map (\p => str p.declName.name) ns)
+    names ns = EArray (map (\p => EString p.declName.name) ns)
     admissionValue : RoleAdmission -> TsExpr
-    admissionValue (AllOpen os) = EObject [("tag", str "AllOpen"), ("open", names os)]
+    admissionValue (AllOpen os) = EObject [("tag", EString "AllOpen"), ("open", names os)]
     admissionValue (Batched os st gated) =
-      EObject [ ("tag", str "Batched"), ("open", names os), ("statement", jsonExpr st)
+      EObject [ ("tag", EString "Batched"), ("open", names os), ("statement", jsonExpr st)
               , ("gated", names (forget gated)) ]
 
 ||| One verifier case: `{ statement, prepare, explain, deallocate, verdictOf }`, its verdict the runtime's judgement of an EXPLAIN
 ||| document against the plan the compiler chose (`R.kit.verdictOf(expected)`).
 verifyCaseValue : VerifyCase -> TsExpr
 verifyCaseValue v =
-  EObject [ ("statement", str (identText v.statement)), ("prepare", str v.prepare)
-          , ("explain", EObject [("Off", str v.explainOff), ("On", str v.explainOn)])
-          , ("deallocate", str (printSql (StmtDeallocate v.prepared)))
+  EObject [ ("statement", EString (identText v.statement)), ("prepare", EString v.prepare)
+          , ("explain", EObject [("Off", EString v.explainOff), ("On", EString v.explainOn)])
+          , ("deallocate", EString (printSql (StmtDeallocate v.prepared)))
           , ("verdictOf", ERun KitVerdictOf [jsonValue v.expected]) ]
 
 ||| A login's value: its name, its data members (Emit.Contract's JSON, in the contract's order), the verifier with its
@@ -327,8 +329,8 @@ verifyCaseValue v =
 export
 loginValue : LoginSpec -> TsExpr
 loginValue l =
-  EObject (("name", str (loginName l)) :: map (\(k, j) => (propKey k, jsonExpr j)) (loginDataMembers l)
-    ++ [ ("verifier", EObject [ ("lockKey", str (lockKeyText l)), ("record", jsonExpr (verifierRecordJson l))
+  EObject (("name", EString (loginName l)) :: map (\(k, j) => (propKey k, jsonExpr j)) (loginDataMembers l)
+    ++ [ ("verifier", EObject [ ("lockKey", EString (show l.login.verifierLockKey)), ("record", jsonExpr (verifierRecordJson l))
                               , ("cases", EArray (map verifyCaseValue l.login.cases)) ])
        , ("roles", EObject (map (roleValue l) (mapToList (loginRoles l)))) ])
 

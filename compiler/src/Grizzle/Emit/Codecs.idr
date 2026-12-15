@@ -423,11 +423,11 @@ scalarCall (DomainOf _ w)  = scalarCall w
 
 public export
 byteCall : Method k 4 -> Bits64 -> ByteContent -> TsExpr -> MemberPath -> TsExpr
-byteCall method bytes content v p = EKit method [v, bits64Expr bytes, EString (kind content), pathExpr p]
+byteCall method bytes content v p = EKit method [v, bits64Expr bytes, kind content, pathExpr p]
   where
-    kind : ByteContent -> String
-    kind ContentUtf8 = "utf8"
-    kind ContentOpaque = "opaque"
+    kind : ByteContent -> TsExpr
+    kind ContentUtf8 = EString "utf8"
+    kind ContentOpaque = EString "opaque"
 
 ||| A scalar's check and value on an encoder's or a JSON reader's kit, which check every fixed scalar
 ||| (`c.<tag>(value, path)`). Every byte counts toward the input's budget, which `R.kit.encode` and `R.json.decode` hold.
@@ -1319,11 +1319,6 @@ loginName l = identText l.login.name
 export
 loginDataMembers : LoginSpec -> List (String, Json)
 loginDataMembers l = loginMembers l.login
-
-||| The verifier's advisory lock key, as its decimal text.
-export
-lockKeyText : LoginSpec -> String
-lockKeyText l = show l.login.verifierLockKey
 
 ||| The verifier's record statement.
 export
