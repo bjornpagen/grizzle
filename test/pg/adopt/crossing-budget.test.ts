@@ -1,0 +1,615 @@
+import { assert } from "@bjornpagen/testing/assert"
+import { Checkout } from "@bjornpagen/testing/checkout"
+import { element, finite } from "@bjornpagen/testing/gen"
+import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
+import { property } from "@bjornpagen/testing/property"
+import { Database, type PgMember } from "@bjornpagen/testing/resources"
+/**
+ * The crossing's cost held to its bound, phase by phase (budgets live in tests: a regression fails). qti-pie's checks
+ * installation at C4 holds a synthetic state of `n` subjects (subjectsPerPull a pull), next-checks is installed beside
+ * it, `grizzle migrate cross` drafts its folder, and this test runs the folder's own statements, unchanged, in one
+ * transaction as the cluster's superuser, phase by phase, reading the backend's CPU, user and system
+ * (/proc/<pid>/schedstat of the session's pg_backend_pid()), around each, never the wall clock, so the machine's load
+ * moves no verdict; then rolls the transaction back, so the same state is crossed again.
+ *
+ * The bound from first principles, over the rows each phase reads (every row of this state is of one narrow width, so
+ * a per-byte term is folded into the per-row one, held by each budget's @revalidate):
+ * - copy: each carried row one heap insert, its primary key's one descent and its WAL, and each accumulator column of an
+ *   owner row one key seek of its member: linear in carried rows plus owner seeks;
+ * - foreign key: each added again one validating join, its child's rows each probing the parent's key: linear in the
+ *   child's rows;
+ * - key join (verify): each carried relation's FULL JOIN on its key reads both sides once, and v1's side recomputes
+ *   each accumulator by one seek of its member a row: linear in its rows;
+ * - law (verify): each law no foreign key checks one anti-join, the child's rows each probing the parent: linear in the
+ *   child's rows.
+ * next-checks drops and rebuilds no secondary index (its relations hold their keys alone), so its crossing has no index
+ * phase (one sort of an index's keys, n log n); a crossing that gains one, or any phase over the rows this test holds to
+ * no budget, fails until that phase's constant is measured.
+ *
+ * Each phase is held two ways: within its units of work times its budget (nanoseconds a unit, measured, with room for a
+ * loaded machine's cache contention), and the crossing of twice the state within ratioBound of twice the smaller's
+ * cost a unit of work, both sizes crossed in the same run, so a phase gone superlinear (a seek turned scan, a probe
+ * turned walk, a plan whose random reads fall out of the buffer pool as the state grows) fails whatever the machine's
+ * constants.
+ *
+ * Parallel maintenance and query workers are off in the measured session (SET LOCAL): a worker's CPU is its own
+ * process's, which the backend's account does not hold, so with them on the reading would undercount the work.
+ * Workers divide a phase's wall time, never its CPU.
+ *
+ * Oracle: the specification, the bounds above.
+ */
+import { Array as Arr, Config, Effect, FileSystem, Option, Redacted, String as Str } from "effect"
+import * as Pg from "pg"
+import {
+	codeOf,
+	dropNext,
+	dropRolesSince,
+	inBracket,
+	installerOf,
+	makeInstaller
+} from "#test/pg/adopt/adopt.fixtures.ts"
+import {
+	bundleDir,
+	crossArgv,
+	empty,
+	inTransaction,
+	installNext,
+	installV1,
+	type NextRun,
+	nextHeld,
+	root,
+	stored,
+	type V1
+} from "#test/pg/adopt/checks.fixtures.ts"
+import { dropRoles, rows } from "#test/pg/cli/cli.fixtures.ts"
+
+/** How many subjects one synthetic pull reads: each pull's PullTest rows, and its PullDone's stated tests. */
+const subjectsPerPull = 10
+
+/**
+ * The subjects of the smaller state: 4.7 rows a subject across the six relations (a subject, two runs, half a gate, a
+ * PullTest, a tenth of a pull and of its close), so 940,000 rows on each side.
+ */
+const smaller = 200_000
+
+/** The rows each Next relation holds after crossing a state of `n` subjects. */
+const rowsOf = (n: number): ReadonlyMap<string, number> =>
+	new Map([
+		["Pull", n / subjectsPerPull],
+		["PullTest", n],
+		["PullDone", n / subjectsPerPull],
+		["Subject", n],
+		["Ran", 2 * n],
+		["SubjectGate", n / 2]
+	])
+
+/**
+ * v1's rows for subjects `from` + 1 to `to` and the pulls reading them, each table written inside v1's own data-step
+ * bracket (inBracket), all in one transaction, so v1's commit-time judge sees no capture: the state is lawful by
+ * construction (each subject's ran and gated its Ran and SubjectGate rows, each close's tests its PullTest rows), which
+ * the crossing's verification holds.
+ */
+const seedSql = (codes: Parameters<typeof codeOf>[0], from: number, to: number): string => {
+	const registry = "pg_catalog.sha256('registry'::bytea)"
+	const digest = "pg_catalog.sha256(pg_catalog.int8send(i::int8))"
+	const subjects = `pg_catalog.generate_series(${String(from + 1)}, ${String(to)}) AS i`
+	const pulls = `pg_catalog.generate_series(${String(from / subjectsPerPull)}, ${String(to / subjectsPerPull - 1)}) AS j`
+	const check = (h: string): string => codeOf(codes, "Check", h)
+	return Arr.join(
+		[
+			inBracket(
+				"checks_checks.pull",
+				`INSERT INTO checks_checks.pull (kind, registry, source, store) SELECT ${codeOf(codes, "PullKind", "plan")}, ${registry}, j, 'alpha' FROM ${pulls}`
+			),
+			inBracket(
+				"checks_checks.subject",
+				`INSERT INTO checks_checks.subject (digest, gated, ran, refusals, registry, test) SELECT ${digest}, i % 2, 2, 0, ${registry}, 't' || i FROM ${subjects}`
+			),
+			inBracket(
+				"checks_checks.pull_test",
+				`INSERT INTO checks_checks.pull_test (digest, registry, source, store, test) SELECT ${digest}, ${registry}, (i - 1) / ${String(subjectsPerPull)}, 'alpha', 't' || i FROM ${subjects}`
+			),
+			inBracket(
+				"checks_checks.pull_done",
+				`INSERT INTO checks_checks.pull_done (refused, source, store, tests) SELECT 0, j, 'alpha', ${String(subjectsPerPull)} FROM ${pulls}`
+			),
+			inBracket(
+				"checks_checks.ran",
+				`INSERT INTO checks_checks.ran ("check", digest) SELECT c, ${digest} FROM ${subjects} CROSS JOIN (VALUES (${check("record-readable")}), (${check("gate-part-modes")})) AS r(c)`
+			),
+			inBracket(
+				"checks_checks.subject_gate",
+				`INSERT INTO checks_checks.subject_gate (digest, grade) SELECT ${digest}, ${codeOf(codes, "GateGrade", "K")} FROM ${subjects} WHERE i % 2 = 1`
+			)
+		],
+		";\n"
+	)
+}
+
+/** v1's checks tables, analyzed after each seed as a running installation's autovacuum keeps them. */
+const v1Tables = Arr.map(
+	["pull", "pull_test", "pull_done", "subject", "ran", "subject_gate"],
+	(t) => `checks_checks.${t}`
+)
+
+/** Next's six relations, rewritten empty after each rolled-back crossing (VACUUM FULL), so each crossing fills fresh tables. */
+const nextTables = Arr.map(
+	["Pull", "PullTest", "PullDone", "Subject", "Ran", "SubjectGate"],
+	(t) => `"${stored}"."${t}"`
+)
+
+/** The phases the folder's statements fall in, in the order 01-cross.sql and 02-verify.sql run them. */
+type Phase =
+	| "guard"
+	| "drop"
+	| "copy"
+	| "index"
+	| "foreignKey"
+	| "seed"
+	| "keyJoin"
+	| "law"
+	| "verifyRest"
+	| "access"
+
+/** A phase's statements and the units of work its bound counts. */
+interface Step {
+	readonly phase: Phase
+	readonly sql: string
+	readonly units: number
+}
+
+/** The first `"Checks"."X"` a statement names: the Next relation it reads or writes. */
+const nextRelationOf = (sql: string): string => {
+	const at = sql.indexOf(`"${stored}"."`)
+	const rest = sql.slice(at + stored.length + 4)
+	return at < 0 ? assert.fail(`no Next relation in: ${sql}`) : rest.slice(0, rest.indexOf('"'))
+}
+
+/** The rows of the Next relation `sql` names first, in a state of `n` subjects. */
+const rowsNamed = (n: number, sql: string): number => {
+	const r = nextRelationOf(sql)
+	return rowsOf(n).get(r) ?? assert.fail(`no rows known of ${r}`)
+}
+
+/** The statements of a file: a DO block (to its `END $grizzle$;`) or one line ending its statement; comments skipped. */
+const statementsOf = (text: string): ReadonlyArray<ReadonlyArray<string>> => {
+	const out: Array<ReadonlyArray<string>> = []
+	let block: Array<string> = []
+	for (const line of Str.split(text, "\n")) {
+		if (block.length > 0) {
+			block.push(line)
+			if (line === "END $grizzle$;") {
+				out.push(block)
+				block = []
+			}
+		} else if (Str.startsWith("DO $grizzle$")(line)) {
+			block = [line]
+		} else if (Str.isNonEmpty(Str.trim(line)) && !Str.startsWith("--")(line)) {
+			out.push([line])
+		}
+	}
+	assert.equal(block.length, 0, "every DO block of the folder ends")
+	return out
+}
+
+/** n log2 n: the comparisons of one sort of n keys. */
+const sortUnits = (rowCount: number): number => rowCount * Math.log2(rowCount)
+
+/**
+ * The accumulator columns a statement folds from v1's members (the copy filling them, the key join recomputing them on
+ * v1's side): each one key seek of its member a carried owner row.
+ */
+const accumulatorsOf = (sql: string): number => Str.split(sql, "coalesce((SELECT ").length - 1
+
+/** 01-cross.sql's statements by phase, each with its units of work in a state of `n` subjects. */
+const crossSteps = (text: string, n: number): ReadonlyArray<Step> => {
+	let rebuilt = false
+	return Arr.map(statementsOf(text), (lines): Step => {
+		const sql = Arr.join(lines, "\n")
+		const first = lines[0] ?? ""
+		if (lines.length > 1) {
+			return { phase: "guard", sql, units: 0 }
+		}
+		if (
+			Str.startsWith("DROP INDEX ")(first) ||
+			(Str.startsWith("ALTER TABLE ")(first) && Str.includes(" DROP CONSTRAINT ")(first))
+		) {
+			return { phase: "drop", sql, units: 0 }
+		}
+		if (Str.startsWith("CREATE INDEX ")(first) || Str.startsWith("CREATE UNIQUE INDEX ")(first)) {
+			rebuilt = true
+			return {
+				phase: "index",
+				sql,
+				units: sortUnits(rowsNamed(n, first.slice(first.indexOf(" ON "))))
+			}
+		}
+		if (Str.startsWith("ALTER TABLE ")(first) && Str.includes(" FOREIGN KEY ")(first)) {
+			rebuilt = true
+			return { phase: "foreignKey", sql, units: rowsNamed(n, first) }
+		}
+		if (Str.startsWith("INSERT INTO ")(first)) {
+			return rebuilt
+				? { phase: "seed", sql, units: 0 }
+				: { phase: "copy", sql, units: rowsNamed(n, first) * (1 + accumulatorsOf(first)) }
+		}
+		return assert.fail(`a statement of 01-cross.sql of no known phase: ${first}`)
+	})
+}
+
+/** The law a law check names: its child relation, from its refusal's `(child in parent)`. */
+const lawChildRows = (n: number, line: string): number => {
+	const at = line.indexOf("the carried rows break the law ")
+	const rest = line.slice(at)
+	const child = rest.slice(rest.indexOf("(") + 1, rest.indexOf(" in "))
+	return rowsNamed(n, child)
+}
+
+/** 02-verify.sql's statements by phase: its one DO block split by check, each group run as a DO block of its own. */
+const verifySteps = (text: string, n: number): ReadonlyArray<Step> => {
+	const [checks, ...after] = statementsOf(text)
+	const lines = checks ?? assert.fail("02-verify.sql holds its checks' block")
+	const body = lines.slice(1, -1)
+	const wrap = (ls: ReadonlyArray<string>): string =>
+		Arr.join([lines[0] ?? "", ...ls, "END $grizzle$;"], "\n")
+	const joins = Arr.filter(body, Str.startsWith("  IF EXISTS (SELECT FROM (SELECT "))
+	const laws = Arr.filter(body, Str.startsWith("  IF ("))
+	const rest = Arr.filter(body, (l) => !joins.includes(l) && !laws.includes(l))
+	return [
+		...Arr.map(joins, (l): Step => ({
+			phase: "keyJoin",
+			sql: wrap([l]),
+			units: rowsNamed(n, l) * (2 + accumulatorsOf(l))
+		})),
+		...Arr.map(laws, (l): Step => ({ phase: "law", sql: wrap([l]), units: lawChildRows(n, l) })),
+		{ phase: "verifyRest", sql: wrap(rest), units: 0 },
+		...Arr.map(after, (ls): Step => ({ phase: "access", sql: Arr.join(ls, "\n"), units: 0 }))
+	]
+}
+
+/** A phase's reading: the backend's CPU (user and system, and the user part alone), and its units of work. */
+interface Spent {
+	readonly cpu: number
+	readonly user: number
+	readonly units: number
+}
+
+/**
+ * Milliseconds of CPU one clock tick of /proc/<pid>/stat counts.
+ *
+ * @formatConstant /proc/<pid>/stat states utime in clock ticks of USER_HZ (proc(5)), which Linux fixes at 100 a second
+ */
+const millisPerTick = 10
+
+/** Nanoseconds in a millisecond, /proc/<pid>/schedstat's unit against this test's. */
+const nanosPerMilli = 1_000_000
+
+/**
+ * The backend's CPU so far, in milliseconds: all it ran on a CPU, user and system (/proc/<pid>/schedstat's first field,
+ * in nanoseconds), and its user part (/proc/<pid>/stat utime, in ticks), read in that order.
+ */
+const backendCpu = (pid: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const sched = yield* Effect.orDie(fs.readFileString(`/proc/${pid}/schedstat`))
+		const stat = yield* Effect.orDie(fs.readFileString(`/proc/${pid}/stat`))
+		const fields = Str.split(" ")(Arr.lastNonEmpty(Str.split(") ")(stat)))
+		return {
+			cpu: Number(Arr.headNonEmpty(Str.split(" ")(sched))) / nanosPerMilli,
+			user: Number(fields[11] ?? "0") * millisPerTick
+		}
+	})
+
+/**
+ * The folder's statements run in one transaction as the superuser, phase by phase, the backend's CPU read around each,
+ * the transaction rolled back, and Next's tables rewritten empty: each phase's spending.
+ */
+const crossOnce = (member: PgMember, database: string, steps: ReadonlyArray<Step>) =>
+	Effect.gen(function* () {
+		const client = yield* Effect.acquireRelease(
+			Effect.promise(() => {
+				const c = new Pg.Client({
+					host: member.socket,
+					port: member.port,
+					user: bootstrapSuperuser(),
+					password: Redacted.value(member.password),
+					database
+				})
+				return c.connect().then(() => c)
+			}),
+			(c) => Effect.promise(() => c.end())
+		)
+		const run = (sql: string) =>
+			Effect.promise(() =>
+				client
+					.query(sql)
+					.catch((e: unknown) => assert.fail(`${String(e)}\nin: ${sql.slice(0, 400)}`))
+			)
+		const backend = yield* Effect.promise(() =>
+			client.query<{ pid: string }>("SELECT pg_backend_pid()::text AS pid")
+		)
+		const pid = backend.rows[0]?.pid ?? assert.fail("the session names its backend")
+		yield* run(
+			"BEGIN; SET LOCAL max_parallel_maintenance_workers = 0; SET LOCAL max_parallel_workers_per_gather = 0"
+		)
+		const spent = new Map<Phase, Spent>()
+		const groups = Arr.isReadonlyArrayNonEmpty(steps)
+			? Arr.groupWith(steps, (x, y) => x.phase === y.phase)
+			: []
+		for (const group of groups) {
+			const phase = Arr.headNonEmpty(group).phase
+			const before = yield* backendCpu(pid)
+			for (const step of group) {
+				yield* run(step.sql)
+			}
+			const after = yield* backendCpu(pid)
+			const had = spent.get(phase) ?? { cpu: 0, user: 0, units: 0 }
+			spent.set(phase, {
+				cpu: had.cpu + after.cpu - before.cpu,
+				user: had.user + after.user - before.user,
+				units: had.units + Arr.reduce(group, 0, (s, x) => s + x.units)
+			})
+		}
+		yield* run("ROLLBACK")
+		for (const t of nextTables) {
+			yield* rows(member, database, `VACUUM FULL ${t}`)
+		}
+		return spent
+	}).pipe(Effect.scoped)
+
+/** Of several crossings, each phase's least spending: the run least disturbed by the machine's other work. */
+const leastOf = (all: ReadonlyArray<ReadonlyMap<Phase, Spent>>): ReadonlyMap<Phase, Spent> => {
+	const least = new Map<Phase, Spent>()
+	for (const one of all) {
+		for (const [phase, s] of one) {
+			const had = least.get(phase)
+			least.set(phase, had === undefined || s.cpu < had.cpu ? s : had)
+		}
+	}
+	return least
+}
+
+/**
+ * How many times each size is crossed, each phase's least reading kept: one crossing's CPU is the machine's cache
+ * contention as much as the work's, and the least of a few is the work's own.
+ */
+const trials = 3
+
+/** The phases whose work grows with the state, each held to its bound; every other phase of the folder costs no work. */
+const bounded = ["copy", "foreignKey", "keyJoin", "law"] as const
+type Bounded = (typeof bounded)[number]
+
+/** The phases that run no work over the state's rows: the guards, the drops and the verification's other checks. */
+const unbounded: ReadonlyArray<Phase> = ["guard", "drop", "verifyRest"]
+
+/** Where the bounds below were measured: the run reports, the law probes and this test's command. */
+const evidence =
+	"this test, `toolchain-test run test/pg/adopt/crossing-budget.test.ts` with GRIZZLE_QTI_C4_BUNDLE set; its reports ~/.cache/grizzle/N-CROSS/budget-evidence/run6.log and final.log (three crossings a size, each phase's least) , and the law checks at engine aa25cebd (Lower.LawCheck: a law of a relation into itself on its key, one scan) in read.log there"
+
+/**
+ * The backend CPU one unit of the copy's work may cost: a carried row inserted, or an accumulator's seek of its member.
+ *
+ * @limitKind measured
+ * @owner the crossing's budget (test/pg/adopt/crossing-budget.test.ts)
+ * @unit nanoseconds of backend CPU, user and system, a unit of work
+ * @scope the copy phase of one crossing of next-checks, all its INSERT ... SELECT statements in one transaction
+ * @evidence {@link evidence}
+ * @observed 2026-12-15 00:50 to 01:40 CST
+ * @environment metis-box (AWS, 64 arm64 CPUs, 494 GiB), load 13 to 22, PostgreSQL 19.0 test member (fsync off,
+ *   shared_buffers 37 MB), Node 26, grizzle next at 2f1a7a99 (N-CROSS ws-budget)
+ * @workload 200,000 and 400,000 subjects (940,000 and 1,880,000 rows each side); the copy's units 1,360,000 and
+ *   2,720,000 (each carried row, plus each of Pull's and Subject's three accumulator columns a seek)
+ * @result 1,755 and 1,775 ns a unit at 200,000 subjects, 2,150 at 400,000 (least of three crossings, run6; one, run8),
+ *   1.22 times the smaller's a unit
+ * @decision the larger size's 2,150 ns, times four: user CPU under a loaded machine's cache contention runs to 3.6
+ *   times its own (the testing library's cpu.ts), and the ratio check holds the growth tightly whatever the constant
+ * @revalidate another machine, another PostgreSQL, a member's shared_buffers changed, wider rows (a per-byte term), or
+ *   the copy's statement shape changed
+ */
+const copyBudgetNanos = 8600
+
+/**
+ * The backend CPU one child row of a validating foreign key may cost.
+ *
+ * @limitKind measured
+ * @owner the crossing's budget (test/pg/adopt/crossing-budget.test.ts)
+ * @unit nanoseconds of backend CPU, user and system, a child row
+ * @scope the foreign-key phase of one crossing of next-checks, every ADD CONSTRAINT ... FOREIGN KEY in one transaction
+ * @evidence {@link evidence}
+ * @observed 2026-12-15 00:50 to 01:40 CST
+ * @environment as {@link copyBudgetNanos}'s
+ * @workload as {@link copyBudgetNanos}'s; the phase's units 720,000 and 1,440,000 child rows
+ * @result 197 ns a child row at 200,000 subjects, 198 at 400,000: linear
+ * @decision 198 ns times four, as {@link copyBudgetNanos}'s
+ * @revalidate as {@link copyBudgetNanos}'s
+ */
+const foreignKeyBudgetNanos = 800
+
+/**
+ * The backend CPU one unit of a key join may cost: a row read on either side, or v1's side's seek recomputing an
+ * accumulator.
+ *
+ * @limitKind measured
+ * @owner the crossing's budget (test/pg/adopt/crossing-budget.test.ts)
+ * @unit nanoseconds of backend CPU, user and system, a unit of work
+ * @scope the key joins of one verification of a crossing of next-checks, each relation's FULL JOIN in one transaction
+ * @evidence {@link evidence}
+ * @observed 2026-12-15 00:50 to 01:40 CST
+ * @environment as {@link copyBudgetNanos}'s
+ * @workload as {@link copyBudgetNanos}'s; the phase's units 3,140,000 and 6,280,000
+ * @result 407 ns a unit at 200,000 subjects, 520 at 400,000, 1.28 times: Subject's join merges along both primary keys,
+ *   so it reads each heap in digest order, at random, and at 400,000 subjects Next's Subject (134 MB) no longer fits
+ *   the member's 37 MB of shared buffers
+ * @decision 520 ns times four, as {@link copyBudgetNanos}'s
+ * @revalidate as {@link copyBudgetNanos}'s, or the key join's plan shape changed
+ */
+const keyJoinBudgetNanos = 2100
+
+/**
+ * The backend CPU one child row of a law's anti-join may cost.
+ *
+ * @limitKind measured
+ * @owner the crossing's budget (test/pg/adopt/crossing-budget.test.ts)
+ * @unit nanoseconds of backend CPU, user and system, a child row
+ * @scope the law checks of one verification of a crossing of next-checks (PullDone_tests_held, Subject_ran_held,
+ *   Subject_gated_held), in one transaction
+ * @evidence {@link evidence}
+ * @observed 2026-12-15 01:15 to 01:25 CST, at engine aa25cebd
+ * @environment as {@link copyBudgetNanos}'s
+ * @workload as {@link copyBudgetNanos}'s; the phase's units 420,000 and 840,000 child rows
+ * @result 79 ns a child row at 200,000 subjects (33 ms), 81 at 400,000 (68 ms), 1.03 times: PullDone_tests_held one
+ *   merge of PullDone and Pull along their keys, Subject_ran_held and Subject_gated_held each one scan of Subject testing
+ *   its row alone
+ * @decision 81 ns times four, as {@link copyBudgetNanos}'s
+ * @revalidate as {@link copyBudgetNanos}'s, or the law check's plan shape changed
+ */
+const lawBudgetNanos = 330
+
+/** Each bounded phase's budget, nanoseconds a unit of its work. */
+const budgets: Readonly<Record<Bounded, number>> = {
+	copy: copyBudgetNanos,
+	foreignKey: foreignKeyBudgetNanos,
+	keyJoin: keyJoinBudgetNanos,
+	law: lawBudgetNanos
+}
+
+/**
+ * How much more a unit of work may cost in the crossing of twice the state than in the smaller's: linear work costs the
+ * same a unit (1), work quadratic in the state twice as much (2).
+ *
+ * @limitKind measured
+ * @owner the crossing's budget (test/pg/adopt/crossing-budget.test.ts)
+ * @unit the ratio of nanoseconds a unit, 400,000 subjects over 200,000
+ * @scope each bounded phase of the two sizes' crossings in one run
+ * @evidence {@link evidence}
+ * @observed 2026-12-15 00:50 to 01:40 CST, the law at engine aa25cebd 01:15 to 01:25 CST
+ * @environment as {@link copyBudgetNanos}'s
+ * @workload as {@link copyBudgetNanos}'s
+ * @result copy 1.22 to 1.25, foreign key 1.00 to 1.04, key join 1.28 to 1.31, law 1.03; before aa25cebd the law checks
+ *   merged Subject with itself along its key and grew 2.43 to 2.47 once Subject passed the buffer pool, which this
+ *   bound refused
+ * @decision midway between linear (1) and quadratic (2): room for the cache effects the linear phases show (to 1.31),
+ *   and none for a phase that grows like the square of the state
+ * @revalidate the two sizes, or the member's shared_buffers, changed
+ */
+const ratioBound = 1.5
+
+const nanosPerUnit = (s: Spent): string =>
+	s.units > 0 ? ((s.cpu * nanosPerMilli) / s.units).toFixed(0) : "-"
+
+const report = (n: number, spent: ReadonlyMap<Phase, Spent>): string =>
+	Arr.join(
+		Arr.map(
+			Array.from(spent),
+			([p, s]) =>
+				`n=${String(n)} ${p}: cpu ${s.cpu.toFixed(1)} ms (user ${String(s.user)} ms), units ${s.units.toFixed(0)}, ${nanosPerUnit(s)} ns/unit`
+		),
+		"\n"
+	)
+
+/**
+ * qti-pie's checks installation crossed into next-checks at `smaller` subjects and twice as many: each phase's backend
+ * CPU within its bound, and the larger crossing's within the model's ratio of the smaller's.
+ */
+export const theCrossingCostsItsBound = property.exhaust(
+	finite((s) =>
+		s.draw(element([`${String(smaller)} and ${String(2 * smaller)} subjects`] as const))
+	),
+	{
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		situations: [],
+		check:
+			({ db, checkout }) =>
+			() =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const checkoutRoot = yield* checkout
+						const a = yield* db
+						const fs = yield* FileSystem.FileSystem
+						const home = yield* Config.String("HOME").pipe(Effect.orDie)
+						const bundle = yield* bundleDir
+						const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
+						yield* Effect.addFinalizer(() => dropRolesSince(a.member, [a.name], new Set(roles)))
+						const scratch = yield* Effect.orDie(
+							fs.makeTempDirectoryScoped({ prefix: "grizzle-budget-checks-v1-" })
+						)
+						const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
+						const codes = yield* installV1(v1)
+						const grown = (from: number, to: number) =>
+							Effect.andThen(
+								inTransaction(a.member, a.name, "superuser", seedSql(codes, from, to)),
+								rows(a.member, a.name, `VACUUM ANALYZE ${Arr.join(v1Tables, ", ")}`)
+							)
+						yield* grown(0, smaller)
+						yield* dropRoles(a.member, a.name, root)
+						const installer = installerOf(a.name)
+						yield* makeInstaller(a.member, a.name, installer)
+						const run: NextRun = {
+							checkout: checkoutRoot,
+							project: yield* Effect.orDie(
+								fs.makeTempDirectoryScoped({ prefix: "grizzle-budget-checks-next-" })
+							),
+							member: a.member,
+							database: a.name,
+							installer
+						}
+						yield* installNext(run)
+						yield* nextHeld(run, crossArgv(v1))
+						const at = `${run.project}/migrations/${root}`
+						const folder = Option.getOrElse(
+							Arr.findFirst(yield* Effect.orDie(fs.readDirectory(at)), Str.endsWith("_crossing")),
+							() => assert.fail(`${at} holds no crossing`)
+						)
+						const cross = yield* Effect.orDie(fs.readFileString(`${at}/${folder}/01-cross.sql`))
+						const verify = yield* Effect.orDie(fs.readFileString(`${at}/${folder}/02-verify.sql`))
+						const measured = (n: number) =>
+							Effect.map(
+								Effect.forEach(Arr.range(1, trials), () =>
+									crossOnce(a.member, a.name, [...crossSteps(cross, n), ...verifySteps(verify, n)])
+								),
+								leastOf
+							)
+						const small = yield* measured(smaller)
+						yield* grown(smaller, 2 * smaller)
+						const large = yield* measured(2 * smaller)
+						const size = yield* rows(
+							a.member,
+							a.name,
+							"SELECT pg_database_size(current_database())"
+						)
+						yield* dropNext(a.member, a.name, root, installer)
+						const buffers = yield* rows(a.member, a.name, "SHOW shared_buffers")
+						const readings = `shared_buffers ${Arr.join(buffers, "")}\n${report(smaller, small)}\n${report(2 * smaller, large)}\ndatabase ${Arr.join(size, "")} bytes`
+						for (const phase of large.keys()) {
+							assert.ok(
+								unbounded.includes(phase) || Arr.some(bounded, (b) => b === phase),
+								`the crossing runs a ${phase} phase, which no measured budget bounds: measure its constant\n${readings}`
+							)
+						}
+						for (const phase of bounded) {
+							const s =
+								small.get(phase) ?? assert.fail(`no ${phase} phase in the crossing\n${readings}`)
+							const l =
+								large.get(phase) ?? assert.fail(`no ${phase} phase in the crossing\n${readings}`)
+							const bound = (l.units * budgets[phase]) / nanosPerMilli
+							assert.ok(
+								l.cpu <= bound,
+								`${phase}: ${l.cpu.toFixed(1)} ms of CPU past its bound, ${bound.toFixed(1)} ms\n${readings}`
+							)
+							const ratio = l.cpu / s.cpu / (l.units / s.units)
+							assert.ok(
+								ratio <= ratioBound,
+								`${phase}: twice the state cost ${ratio.toFixed(2)} times its work's growth, past ${String(ratioBound)}\n${readings}`
+							)
+						}
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "each phase's first-principles bound: linear in the rows it reads (copy, foreign keys, key joins, laws)"
+		},
+		box: `qti-pie's checks installation at C4 on a fresh PostgreSQL 19 database holding ${String(smaller)} and then ${String(2 * smaller)} synthetic subjects, crossed into next-checks`,
+		kept: [],
+		kills: []
+	}
+)

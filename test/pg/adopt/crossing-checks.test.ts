@@ -14,7 +14,7 @@ import {
 	subset
 } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { Database, type PgMember } from "@bjornpagen/testing/resources"
 /**
  * The crossing's fuzz property over accumulators (AGENTS.md, "Format crossings carry the data": "an installation at the
  * old format holding data, crossed, has the catalog and rows a fresh install at the new format holding the same data
@@ -34,12 +34,7 @@ import { Database, type PgMember, Template } from "@bjornpagen/testing/resources
  */
 import { Array as Arr, Config, Effect, FileSystem, Option, String as Str } from "effect"
 import {
-	buildPin,
 	bytea,
-	c4,
-	c4Driver,
-	c4Input,
-	c4Pin,
 	type Codes,
 	codeOf,
 	dropNext,
@@ -51,29 +46,27 @@ import {
 	jsonFile,
 	linesText,
 	makeInstaller,
-	managedProjectAt,
-	nextCli,
 	nextCodes,
-	pinDir,
-	ranText,
 	shaOfText,
 	snake,
-	sqlText,
-	transact,
-	unsummed,
-	v1Codes
+	sqlText
 } from "#test/pg/adopt/adopt.fixtures.ts"
+import {
+	bundleDir,
+	crossArgv,
+	empty,
+	inTransaction,
+	installNext,
+	installV1,
+	migrate,
+	type NextRun,
+	nextHeld,
+	nextOf,
+	root,
+	stored,
+	type V1
+} from "#test/pg/adopt/checks.fixtures.ts"
 import { dropRoles, rows } from "#test/pg/cli/cli.fixtures.ts"
-import { repoRoot } from "#test/support/files.ts"
-
-/** The installation's root, as test/fixtures/next-checks declares it: layer CheckPulls over Checks, as v1's are. */
-const root = "CheckPulls"
-
-/** The schema of next-checks' six relations (layer Checks). */
-const stored = "Checks"
-
-/** v1's installation key in its migrations directory (packages/checks/migrations/checks). */
-const v1Key = "checks"
 
 const checks = [
 	"gate-allow-review",
@@ -274,131 +267,6 @@ const nextRelations = ["Pull", "PullTest", "PullDone", "Subject", "Ran", "Subjec
 const image = (member: PgMember, database: string) =>
 	imageOf(member, database, nextSchemas, stored, nextRelations)
 
-/** Runs `sql` in one transaction as `user`, failing the case with its error. */
-const inTransaction = (
-	member: PgMember,
-	database: string,
-	user: "owner" | "superuser",
-	sql: string
-): Effect.Effect<void> =>
-	Effect.map(transact(member, database, user, sql), (error) =>
-		assert.ok(Option.isNone(error), `${user}: ${Option.getOrElse(error, () => "")}`)
-	)
-
-/** What a case's v1 installation reads: its database, the case's scratch directory and the extracted C4 bundle. */
-interface V1 {
-	readonly member: PgMember
-	readonly database: string
-	readonly scratch: string
-	readonly home: string
-	readonly bundle: string
-}
-
-/** v1's checks migrations directory, copied into the case's scratch directory. */
-const v1Migrations = (v: V1): string => `${v.scratch}/c4`
-
-/**
- * qti-pie's checks installation at C4 in the case's database, holding `facts` as v1 stores them, written by v1's owner
- * in one transaction, so v1's laws judge them at its commit.
- */
-const installV1 = (v: V1, facts: Facts) =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const list = yield* fs.readFileString(`${repoRoot}test/pg/adopt/c4.sha256`).pipe(Effect.orDie)
-		const wrong = yield* unsummed(v.bundle, list)
-		assert.equal(Arr.join(wrong, "\n"), "", "the C4 bundle holds the released bytes")
-		const pin = pinDir(v.home, c4Pin)
-		const built = yield* buildPin(c4Pin, pin)
-		assert.equal(built.exit, 0, `building grizzle ${c4Pin}: ${built.stderr}`)
-		yield* fs
-			.copy(`${v.bundle}/packages/checks/migrations/${v1Key}`, `${v1Migrations(v)}/${v1Key}`)
-			.pipe(Effect.orDie)
-		yield* fs.writeFileString(`${v.scratch}/c4.mjs`, c4Driver).pipe(Effect.orDie)
-		yield* rows(v.member, v.database, `GRANT pg_signal_backend TO "${v.member.owner}"`)
-		const migrated = yield* c4(
-			{
-				scratch: v.scratch,
-				pin,
-				migrations: v1Migrations(v),
-				key: v1Key,
-				member: v.member,
-				database: v.database,
-				former: { kind: "unstated" }
-			},
-			"migrate"
-		)
-		assert.equal(migrated.exit, 0, `C4 migrate: ${ranText(migrated)}`)
-		const snapshot = yield* jsonFile(`${v1Migrations(v)}/${v1Key}/snapshot.json`)
-		yield* inTransaction(
-			v.member,
-			v.database,
-			"owner",
-			insertsOf(facts, v1Spelling(v1Codes(snapshot)))
-		)
-	})
-
-/** What a case's Next side runs: the checkout, the project, the database and its installer. */
-interface NextRun {
-	readonly checkout: string
-	readonly project: string
-	readonly member: PgMember
-	readonly database: string
-	readonly installer: string
-}
-
-const nextOf = (n: NextRun, argv: ReadonlyArray<string>) =>
-	nextCli(n.checkout, n.project, n.member, n.database, n.installer, argv)
-
-/** Next's command line run on the case's project; the case fails unless it exits 0. */
-const nextHeld = (n: NextRun, argv: ReadonlyArray<string>) =>
-	Effect.map(nextOf(n, argv), (ran) => {
-		assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${linesText(ran)}`)
-	})
-
-const migrate = ["migrate", "grizzle.config.ts", "--lock-wait", "30"] as const
-
-/** next-checks installed fresh in the run's database: its first folder drafted, generated and applied. */
-const installNext = (n: NextRun) =>
-	Effect.gen(function* () {
-		yield* managedProjectAt(n.checkout, "next-checks", n.project)
-		yield* nextHeld(n, ["migrate", "new", "grizzle.config.ts", "init"])
-		yield* nextHeld(n, ["generate", "grizzle.config.ts"])
-		yield* nextHeld(n, migrate)
-	})
-
-/**
- * `grizzle migrate cross` of v1's checks installation into the run's, with no rename (v1's layers Checks and CheckPulls
- * are Next's).
- */
-const crossArgv = (v: V1): ReadonlyArray<string> => [
-	"migrate",
-	"cross",
-	"grizzle.config.ts",
-	root,
-	"--from",
-	`${v1Migrations(v)}/${v1Key}`
-]
-
-/**
- * The CPU a worker may spend opening the empty template a case's databases clone.
- *
- * @limitKind provisional
- * @owner the crossing's fuzz property over accumulators (test/pg/adopt)
- * @unit milliseconds of CPU
- * @scope one template build of an empty database on one member
- * @guards a build that hangs holds a worker without bound
- */
-const templateBudgetMillis = 30_000
-
-const empty = Template.database({
-	declaredIn: import.meta,
-	name: "crossing-checks",
-	content: "an empty database",
-	from: Template.cluster,
-	budget: templateBudgetMillis,
-	build: () => Effect.void
-})
-
 type Situation =
 	| "a closed pull"
 	| "a closed pull holding no test"
@@ -414,15 +282,14 @@ const situations: ReadonlyArray<Reached<Situation>> = [
 	"no fact at all"
 ]
 
-/** The C4 bundle's directory, which GRIZZLE_QTI_C4_BUNDLE names. */
-const bundleDir = Effect.gen(function* () {
-	const bundle = yield* Config.option(Config.String(c4Input)).pipe(Effect.orDie)
-	assert.ok(
-		Option.isSome(bundle),
-		`${c4Input} is unset: it names the extracted C4 bundle (v1r-c4.tar)`
+/**
+ * qti-pie's checks installation at C4 in the case's database, holding `facts` as v1 stores them, written by v1's owner
+ * in one transaction, so v1's laws judge them at its commit.
+ */
+const installV1Holding = (v: V1, facts: Facts) =>
+	Effect.flatMap(installV1(v), (codes) =>
+		inTransaction(v.member, v.database, "owner", insertsOf(facts, v1Spelling(codes)))
 	)
-	return bundle.value
-})
 
 /** A v1 checks installation holding the facts, crossed, holds Next's catalogue and rows of a fresh install holding them. */
 export const checksCrossedEqualsFresh = property.explore(factsGen, {
@@ -462,7 +329,7 @@ export const checksCrossedEqualsFresh = property.explore(factsGen, {
 						fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-checks-v1-" })
 					)
 					const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
-					yield* installV1(v1, facts)
+					yield* installV1Holding(v1, facts)
 					yield* dropRoles(a.member, a.name, root)
 					const installer = installerOf(a.name)
 					yield* makeInstaller(a.member, a.name, installer)
@@ -562,7 +429,7 @@ export const checksMiscountRefused = property.exhaust(
 							fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-checks-v1-" })
 						)
 						const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
-						yield* installV1(v1, miscounted)
+						yield* installV1Holding(v1, miscounted)
 						yield* rows(
 							a.member,
 							a.name,
