@@ -631,12 +631,14 @@ tableOf s deps q = case (relationNamed s q, lookupMap q deps.relations) of
 ||| byte bound, when that probe binds a column. The index of its equality columns is planned with those columns
 ||| after them, so the atom's scan delivers the region's order (one descent, its rows read in order) and the nested
 ||| loops above it keep it, no sort above them. The ordered probe reads exactly the rows the unordered one would (one
-||| equality prefix), so it dominates it; the other atoms keep their probes. A walk binding no column asks none: it would
+||| equality prefix), so it dominates it; the other atoms keep their probes. A walk binding no column asks one only where
+||| the read reaches its first rows alone (`ReadsFirst`, a take of an order): the walk reads its limit's rows, the order's
+||| index serving it; any other walk binding no column asks none: it would
 ||| add an index beside its keys' for a read of every row.
 export
-demandsOfRegion : {0 r : Roster} -> {0 q, sub : SomeRel r} -> {0 at : RegionAt q sub} -> (s : CheckedSchema) -> Dependencies -> DeclPath -> JsonPath -> (region : Nat) -> Want WantedKey -> Facts {r} q at
+demandsOfRegion : {0 r : Roster} -> {0 q, sub : SomeRel r} -> {0 at : RegionAt q sub} -> (s : CheckedSchema) -> Dependencies -> DeclPath -> JsonPath -> (region : Nat) -> Want WantedKey -> Reach -> Facts {r} q at
                -> Outcome (List (SeekDemand s))
-demandsOfRegion s deps origin node region want f = mapOutcome concat (gatherAll atomDemands (atomsOf f))
+demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gatherAll atomDemands (atomsOf f))
   where
     -- the atom's columns in the wanted order, when its scan alone delivers it
     orderOf : (Bits32 -> Bool) -> AtomAt {r} q at -> List (Bits32, Bool)
@@ -700,7 +702,9 @@ demandsOfRegion s deps origin node region want f = mapOutcome concat (gatherAll 
                   -- the wanted order, asked of the atom's own probe alone: a probe bound by another atom's row is a nested
                   -- loop's inner side, whose order no plan delivers
                   orderFor : ProbeOuter -> List (Bits32, Bool)
-                  orderFor BoundAlone = if isNil aloneSeek then [] else orderOf isText a
+                  orderFor BoundAlone = case (aloneSeek, reach) of
+                    ([], ReadsAll) => []
+                    _ => orderOf isText a
                   orderFor (BoundByAtom _) = []
                   rangeAt : RangeAt -> Outcome (SeekRange s rg)
                   rangeAt Unranged = Done NoRange
@@ -796,11 +800,18 @@ demandsOfRel s deps scans origin at rg =
       Declared _ => False
       Undeclared => True
 
+    -- a region whose read reaches its first rows alone, walked by an index its demands ask in its wanted order, reads
+    -- its limit's rows, never its relation whole; one whose order no index serves (no ordered demand) still does
+    walksInOrder : Reach -> List (SeekDemand s) -> Bool
+    walksInOrder ReadsFirst ds = any (\d => not (isNil d.orderCols)) ds
+    walksInOrder ReadsAll _ = False
+
     entryDemands : (Nat, RegionEntry (whole rg)) -> Outcome (List (SeekDemand s))
     entryDemands (k, e) = case e.closure of
-      Consistent f => andThen (demandsOfRegion s deps origin at k e.want f) $ \ds => case nub (filter undeclared (map snd (wholeReads deps f))) of
-        [] => Done ds
-        (w :: ws) => Refused (neMap (\rel => MkRefusal (InDescription at) (UndeclaredScan origin.declName rel)) (MkNonEmpty w ws))
+      Consistent f => andThen (demandsOfRegion s deps origin at k e.want e.reach f) $ \ds =>
+        case nub (filter undeclared (map snd (if walksInOrder e.reach ds then [] else wholeReads deps f))) of
+          [] => Done ds
+          (w :: ws) => Refused (neMap (\rel => MkRefusal (InDescription at) (UndeclaredScan origin.declName rel)) (MkNonEmpty w ws))
       EmptyRegion e => walks s deps origin at k (emptyAtoms e)
 
 ||| A region's probes of one atom and their planned seeks, in the demands' order: each demand whose probe is the

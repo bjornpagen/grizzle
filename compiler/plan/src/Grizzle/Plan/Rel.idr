@@ -411,15 +411,22 @@ regionAtWidth : List (DraftRel {r} ip fv) -> List (DraftEdge {r}) -> List ((Pred
 regionAtWidth [] _ _ _ = Left (FormNotPlanned RuleReadingNoRelation)
 regionAtWidth (d :: ds) es ls ks = map (\a => (length ds ** a)) (atWidth (d :: ds) es ls ks)
 
--- What restricts a seek's rows: a column it binds, or the program's declared scan of the relation; a seek binding no
--- column of an undeclared relation is no access (Analysis.Index refused every region needing one: an atom such a seek
--- would read is reached by a probe binding a column).
+-- A walk in its demand's order: restricted where the demand states one (a read reaching its first rows alone).
+walkedInOrder : (d : SeekDemand cs) -> List (Restricted d)
+walkedInOrder d with (isNil d.orderCols) proof ordered
+  _ | False = [WalksInOrder ordered]
+  _ | True = []
+
+-- What restricts a seek's rows: a column it binds, the program's declared scan of the relation, or its walk in its
+-- demand's order under a read reaching its first rows alone; a seek binding no column of an undeclared relation in no
+-- order is no access (Analysis.Index refused every region needing one: an atom such a seek would read is reached by a
+-- probe binding a column).
 restrictionsOf : (cs : CheckedSchema) -> DeclaredScans -> (d : SeekDemand cs) -> List (Restricted d)
 restrictionsOf cs scans d with (isNil d.eqCols) proof binds
   _ | False = [BindsColumn binds]
   _ | True = case scanDecision scans (declName (envOf cs) d.demandRel) of
     Declared declared => [DeclaredWhole declared]
-    Undeclared => []
+    Undeclared => walkedInOrder d
 
 ||| The accesses of a table atom (atom `atom` of region `region`, relation `i` of the planned region, relation `rel`,
 ||| occurrence `occ`): one per probe Analysis.Index made of the atom (Analysis.Index.probesOf), each read
@@ -489,7 +496,10 @@ tableAccesses {r} {fv} inp region atom visitsOf outerRels atomRel i rel occ filt
               -- nothing, an order no index serves) falls to the scan, the earlier access (PlanKey's tie-break)
               True => Right (case scanDecision inp.scans rel of
                 Declared declared => MkDraftAccess (WholeScan declared) needs (visitsOf (map columnAt d.eqCols)) [] :: walks
-                Undeclared => [])
+                -- undeclared, a walk is planned only in its demand's order: a read reaching its first rows alone
+                -- (Analysis.Closure's ReadsFirst, the one walk Analysis.Index asks an order of with no seek column),
+                -- which reads its limit's rows of the index, never the relation whole
+                Undeclared => if isNil d.orderCols then [] else walks)
               False => Right walks
 
 ||| A column a statement names that the catalogue may not hold (a relation parameter's, an output's): spelled by

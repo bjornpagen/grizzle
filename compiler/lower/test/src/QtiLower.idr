@@ -89,6 +89,7 @@ cases =
   , MkCase "fixtures/den-due.desc" "golden/den-due/" "jobs"
   , MkCase "fixtures/parent-derived.desc" "golden/parent-derived/" "shop"
   , MkCase "fixtures/derived-probes.desc" "golden/derived-probes/" "shop"
+  , MkCase "fixtures/derived-shaped.desc" "golden/derived-shaped/" "shop"
   , MkCase "fixtures/founded-law.desc" "golden/founded-law/" "shop"
   , MkCase "fixtures/pull-tally.desc" "golden/pull-tally/" "checks"
   , MkCase "fixtures/derived-union.desc" "golden/derived-union/" "shop"
@@ -193,11 +194,19 @@ survey pg f = do
 ||| 1,664 columns (MaxTupleAttributeNumber) is refused at generate, never left to fail at PREPARE; and a write removing
 ||| a derived parent's rows (derived-leaver: dropItems deletes the Items Live, Tag[item]'s parent, reads) is refused, the
 ||| premise of parent-derived's lock-free writers (pg19-qti.sh): when it compiles, its writers take the check's key lock.
+||| A derived relation whose body no key reaches is bound whole, a read of every row, so it is refused GZ0307 unless its
+||| program declares that scan, never materialized silently: derived-shaped-whole's ReviewsBySku (an order of Review's
+||| rows, no take) and derived-shaped-unserved's TopSold (a take of an order over Review ⋈ Product: a read reaches its
+||| first rows alone only over one relation, Analysis.Closure's Reach). derived-shaped's goldens hold the bodies a key or
+||| a limit reaches, with no scans declared: reviewersOf reads Reviewer (a rules body) by sku, Review sought by its key,
+||| and topReview reads TopReview (take 1 of Review ordered by sku desc), its index walked for its limit's rows.
 refusedCases : List (String, String)
 refusedCases =
   [ ("fixtures/wide.desc", "GZ0091 $.schemas[0].queries[0] a statement of this program takes 1802 columns of a result row")
   , ("fixtures/load-readback.desc", "updatePrograms[0]")
-  , ("fixtures/derived-leaver.desc", "GZ0090 $.schemas[0].updatePrograms[1] this engine does not implement planning a probe of the rows a write removes from a derived parent") ]
+  , ("fixtures/derived-leaver.desc", "GZ0090 $.schemas[0].updatePrograms[1] this engine does not implement planning a probe of the rows a write removes from a derived parent")
+  , ("fixtures/derived-shaped-whole.desc", "GZ0307 $.schemas[0].queries[3] `Shop.reviewsBySku` reads `Shop.Review` whole")
+  , ("fixtures/derived-shaped-unserved.desc", "GZ0307 $.schemas[0].queries[3] `Shop.topSold` reads `Shop.Review` whole") ]
 
 covering
 runRefused : (0 pg : Pg19Assumed) -> (String, String) -> IO Nat

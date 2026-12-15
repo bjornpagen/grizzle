@@ -42,12 +42,17 @@ import Grizzle.Schema.Env
 ||| What bounds the rows a table seek reads (keyed restriction, the dual of "a keyed read without a covering index is
 ||| an internal error"): a column its demand binds, a key or an index prefix, so the seek reads O(log n + rows returned);
 ||| or its program's declaration that it reads the relation whole (Logical.Scan), all n rows, the cost the program
-||| states. A seek binding no column of an undeclared relation has no Restricted, so no plan reads a table whole by
+||| states; or a walk of an index in its demand's order under a read reaching its first rows alone. A seek binding no
+||| column of an undeclared relation in no order has no Restricted, so no plan reads a table whole by
 ||| default.
 public export
 data Restricted : {0 s : CheckedSchema} -> (0 d : SeekDemand s) -> Type where
   BindsColumn : (0 binds : isNil d.eqCols = False) -> Restricted d
   DeclaredWhole : (0 declared : ScanDeclared (declName (envOf s) d.demandRel)) -> Restricted d
+  ||| A walk of an index in its demand's order, binding no column: a read reaching its first rows alone (Analysis.Closure's
+  ||| ReadsFirst, a take of an order under a constant limit, the one read Analysis.Index asks an order of with no seek
+  ||| column), which reads its limit's rows of the index, O(limit · log n).
+  WalksInOrder : (0 ordered : isNil d.orderCols = False) -> Restricted d
 
 ||| Analysis.Index's proof that a keyed seek runs on index `ix`, covering its bound columns: one planned seek of the
 ||| installation's index plan `ip` (the plan every scan of the statement is indexed by, so no scan proves its seek
