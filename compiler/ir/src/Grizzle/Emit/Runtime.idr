@@ -170,6 +170,9 @@ data RMember : Nat -> Type where
   DenKindTyped    : RMember 1
   ||| `R.den.bind(program, input)`: one end program's call with its input, bound where the module states its types.
   DenBind         : RMember 2
+  ||| `R.den.bindLoad(program, input, ended)`: one end program that is a load, bound with its input, its end read after
+  ||| it by the flow's Ended query.
+  DenBindLoad     : RMember 3
 
 ||| A function of `R` passed as a value, never called by the module (its arity is the runtime's call of it).
 public export
@@ -217,6 +220,7 @@ memberRef DenFlow         = (Runtime, ["den", "flow"])
 memberRef DenKind         = (Runtime, ["den", "kind"])
 memberRef DenKindTyped    = (Runtime, ["den", "kindTyped"])
 memberRef DenBind         = (Runtime, ["den", "bind"])
+memberRef DenBindLoad     = (Runtime, ["den", "bindLoad"])
 
 export
 valueRef : RValue -> (Import, List String, Nat)
@@ -489,7 +493,7 @@ allMembers =
   , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonCanonicalArm, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys
-  , member DenFlow, member DenKind, member DenKindTyped, member DenBind ]
+  , member DenFlow, member DenKind, member DenKindTyped, member DenBind, member DenBindLoad ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
   ++ [method EncodeKit MHandle, method JsonKit MHandle, method CopyKit MHandle, method CopyKit MArmField]
   ++ bounded EncodeKit ++ map (\t => method EncodeKit (MScalar t (EveryScalar EncodeNotCopy))) allFixed

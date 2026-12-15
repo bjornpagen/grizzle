@@ -3,7 +3,8 @@
  * program of two strata, stratum 1 asking for the release's load in the app's `LoadRequested`, stratum 2 requesting the
  * load flow's `Release` root in the same transaction through the root's own request relation (`Release.requests`). A
  * release asked again with the same rows is an identical replay, writing nothing. Its `Load` task ends by its output's
- * `loaded` arm, Loaded or Refused (one commit program each), the release's rows committed through `rowsOf`.
+ * `loaded` arm, Loaded or Refused (one commit program each), the release's rows committed through `rowsOf`, a load: each
+ * commit is a load of one document, its rows staged by COPY.
  */
 import * as g from "@bjornpagen/grizzle/schema"
 import * as den from "@bjornpagen/grizzle/schema/flow"
@@ -27,10 +28,11 @@ const settled = {
 	uses: []
 } as const
 
+/** The release's rows, loaded by COPY (as metis's commitRelease is): each Load commits through it. */
 export const rowsOf = g.updateProgram(
 	"rowsOf",
 	Standards,
-	g.call,
+	g.load,
 	g
 		.transition(Standards)
 		.params({ rows: g.tuplesOf(ReleaseRows) })
