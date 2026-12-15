@@ -3981,6 +3981,7 @@ planInsert names sp sz w params ir ss =
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     DmlProjected stmt advice adv =>
       Done (appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks returned)
+<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c:compiler/src/Grizzle/Plan/Catalogue.idr
                          (MkStmt stmt advice adv occs ir.fact.binds) checks] ++ grows, afterGrowth)
   where
     -- the columns of the target the write binds AddedColumn parameters of, in their order
@@ -3994,6 +3995,18 @@ planInsert names sp sz w params ir ss =
     -- put's identical replay, are no row it adds, and no row RETURNING answers)
     returned : List SqlIdent
     returned = map (\a => catAttribute sp.catalogue a.attributeName) (addedOf params)
+=======
+                         (MkStmt stmt advice adv occs ir.fact.binds) checks], rest)
+  where
+    -- the rows it adds, returned where a read-back reads them (`added R`: the write binds AddedColumn parameters of
+    -- its relation): every column of the relation's heading, in its order, as the function captures them (a skipped
+    -- conflict's row, and a put's identical replay, are no row it adds, and no row RETURNING answers)
+    returned : List SqlIdent
+    returned =
+      if any (\p => case p of { AddedColumn q _ => q == ir.target; _ => False }) params
+        then map (\a => catAttribute sp.catalogue a.attributeName) ir.head.attributes
+        else []
+>>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c:compiler/plan/src/Grizzle/Plan/Catalogue.idr
     keyIdents : (Heading (rosterOf (envOf cs))) -> List Nat -> Outcome (List1 SqlIdent)
     keyIdents h ks = case everyFound (\k => mapLookup (\a => catAttribute sp.catalogue a.attributeName) (indexList k h.attributes)) ks of
       Found (k :: more) => Done (k ::: more)
@@ -4341,7 +4354,11 @@ planCallStmts names sp sz site params fns (c :: more) ss =
   andThen (rowsPlanned names sp sz site c.reached.demands mine (planTerm c.reached)) $ \(pr, occs) =>
   andThen (case (lookupAssoc c.relation fns, map typed (attributes c.keys)) of
              (Found fn, k :: ks) =>
+<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c:compiler/src/Grizzle/Plan/Catalogue.idr
                dmlStmt site.path sp.watched (paramSpelling sp WriterClaims params) occs pr
+=======
+               dmlStmt w.path sp.watched (paramSpelling sp WriterClaims params) occs pr
+>>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c:compiler/plan/src/Grizzle/Plan/Catalogue.idr
                  (DmlMaintainCall (Internals sp.catalogue.sqlNames.root fn) (MkOccId pr.nextFree) (k ::: ks))
              (Missing, _) => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation c.relation))))
              (_, []) => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation c.relation)))) $ \st =>

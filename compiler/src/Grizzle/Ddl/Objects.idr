@@ -59,9 +59,12 @@ import Grizzle.Logical.Write
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Check.Watch
 import Grizzle.Watch.Tables
+<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c:compiler/src/Grizzle/Ddl/Objects.idr
 import Grizzle.Watch.Hub
 import Grizzle.Migrate.AdminFunctions
 import Grizzle.PgAxiom
+=======
+>>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c:compiler/ddl/src/Grizzle/Ddl/Objects.idr
 
 %default total
 
@@ -1009,6 +1012,7 @@ changeObjects cs names render owner authority ws =
                   ++ [DbGrant InternalsRole (GrantDelete InternalsWrites t.table owner)] in
       mapOutcome (\shape => DbTable (MkTableObj t.table Logged cols (t.key, shape) [] Written FullPages) :: appends ++ reads)
         (keyShape (MkNonEmpty t.xidColumn (map (.name) t.route)))
+<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c:compiler/src/Grizzle/Ddl/Objects.idr
 
 ||| The installation's watch hub, where its watches scan any relation (none: no object): its floor, one row in the
 ||| internals schema, the window watch_gc last raised it to, keyed by itself and filled by the installing transaction;
@@ -1070,3 +1074,5 @@ hubObjects cs names render owner ws advice =
     minted f h with (length h.params + outColumns h.result <= 100) proof fits
       _ | True = Done (mintInternal (spellIn (InternalsSchema root) (Fixed f)) h.params h.result fits owner (bodyOf h.body) [hub] advice)
       _ | False = ice (Unadmitted (AdmittedWidth MParameter WholeInstallation))
+=======
+>>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c:compiler/ddl/src/Grizzle/Ddl/Objects.idr

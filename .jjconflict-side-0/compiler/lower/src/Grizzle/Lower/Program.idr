@@ -75,6 +75,8 @@ import Grizzle.Lower.LoadStage
 import Grizzle.Lower.LoadApply
 import Grizzle.Check.Access
 import Grizzle.Check.Installation
+import Grizzle.Check.Watch
+import Grizzle.Watch.Tables
 import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
@@ -349,13 +351,18 @@ statementSpelling root side =
 
 ||| The lowering's spellings the planner reads (Plan.Catalogue.Spelling): the catalogue's names (Logical.Build's
 ||| baseRender), each read's statement half, each index's name (Ddl.Objects.indexName, the name CREATE INDEX gives)
-||| and each declared constraint's (Ddl.ConstraintName.constraintIdent, the name a refusal carries).
+||| and each declared constraint's (Ddl.ConstraintName.constraintIdent, the name a refusal carries), and where each
+||| watched table's changes append (Watch.Tables.watchedOf over the installation's watches, by the catalogue's tables).
 export
-spellingOf : (cs : CheckedSchema) -> Codebook -> Outcome (Spelling (rosterOf (envOf cs)))
-spellingOf cs cb =
-  let root = schemaRoot (envOf cs) in
-  mapOutcome (\render => MkSpelling render (statementSpelling root) (constraintRefIdent cs) computedCheckIdent)
-    (baseRender cs (sqlNamesOf root cb))
+spellingOf : (i : CheckedInstallation) -> Outcome (Spelling (rosterOf (envOf (schemaOf (installationLogical i)))))
+spellingOf i = spellingIn (schemaOf (installationLogical i)) (installationCodebook i) (watchedOf i)
+  where
+    spellingIn : (cs : CheckedSchema) -> Codebook -> ((QualName -> QualIdent) -> Outcome Watched) -> Outcome (Spelling (rosterOf (envOf cs)))
+    spellingIn cs cb watchedBy =
+      let root = schemaRoot (envOf cs) in
+      andThen (baseRender cs (sqlNamesOf root cb)) (\render =>
+      mapOutcome (\watched => MkSpelling render (statementSpelling root) (constraintRefIdent cs) computedCheckIdent watched)
+        (watchedBy render.catTable))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A planned read's program
@@ -778,16 +785,16 @@ fkRefusal c =
 -- A first-writer-wins insert reads the stored row back, which no write lowers yet; an update or a
 -- delete reaching the lowering is an internal error (writeReady refuses them before any statement exists).
 plannedChange : JsonPath -> WriteAccess {r} p ar -> Outcome ()
-plannedChange _ (InsertRows _ _ IdenticalByKey _) = Done ()
-plannedChange _ (InsertRows _ _ (ReplayIdentical _) _) = Done ()
-plannedChange _ (InsertRows _ _ (ReplaceByKey _ _) _) = Done ()
-plannedChange at (InsertRows _ _ FirstWriterWins _) = notYet at FirstWriterWinsReadBack
+plannedChange _ (InsertRows _ _ IdenticalByKey _ _) = Done ()
+plannedChange _ (InsertRows _ _ (ReplayIdentical _) _ _) = Done ()
+plannedChange _ (InsertRows _ _ (ReplaceByKey _ _) _ _) = Done ()
+plannedChange at (InsertRows _ _ FirstWriterWins _ _) = notYet at FirstWriterWinsReadBack
 plannedChange _ (UpdateByKey _ _ _) = Done ()
 plannedChange _ (DeleteByKey _ _) = Done ()
 
 -- An insert's input checks: 23514 under the check's name, the submitted keys in DETAIL.
 inputChecksOf : WriteAccess {r} p ar -> Outcome (List (PlStmt (installationEvidence rp) ar))
-inputChecksOf (InsertRows _ _ conflict ccs) =
+inputChecksOf (InsertRows _ _ conflict ccs _) =
   andThen (traverseO (\cc => mapOutcome (\pk => PlCheck (MkCheckSpec CheckViolation cc.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)))
                                 (probeKeys "an input check" cc.probe)) ccs) $ \checks =>
   case conflict of
@@ -858,7 +865,7 @@ checksOf : {0 ar : Nat} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> Lis
 checksOf sts = mapOutcome concat (traverseO one sts)
   where
     one : PlannedStmt {r} p ar -> Outcome (List (CheckSpec (installationEvidence rp) ar))
-    one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr) _) _ _) =
+    one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr) _ _) _ _) =
       mapOutcome (\pk => [MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)]) (probeKeys "a replayed insert's probe" pr.probe)
     one _ = Done []
 
@@ -985,15 +992,15 @@ refusalsOf cs env sts probes founded =
           Done [ (checkSqlstate (KeyRefused KeyUnheld), identText rs.missing.name, "missing " ++ violatedId rs.missing.ref, c ::: cs')
                , (checkSqlstate (KeyRefused KeyTwice), identText rs.twice.name, "twice " ++ violatedId rs.twice.ref, c ::: cs') ]))
     replay : WriteAccess {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
-    replay (InsertRows _ _ (ReplayIdentical pr) _) =
+    replay (InsertRows _ _ (ReplayIdentical pr) _ _) =
       mapOutcome (\e => [e]) (entry "a replayed insert's probe" (checkSqlstate KeyConflict) pr.violation pr.probe)
-    replay (InsertRows _ _ (ReplaceByKey _ pr) _) =
+    replay (InsertRows _ _ (ReplaceByKey _ pr) _ _) =
       mapOutcome (\e => [e]) (entry "a put's input keys" (checkSqlstate KeyConflict) pr.violation pr.probe)
     replay (UpdateByKey _ _ rs) = keyed rs
     replay (DeleteByKey _ rs) = keyed rs
     replay _ = Done []
     input : WriteAccess {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
-    input (InsertRows _ _ _ ccs) =
+    input (InsertRows _ _ _ ccs _) =
       traverseO (\cc => entry "an input check" (checkSqlstate CheckViolation) cc.violation cc.probe) ccs
     input _ = Done []
     probe : PlannedProbe {r = rosterOf (envOf cs)} p ar -> Outcome Entry
@@ -1362,11 +1369,11 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           after = filter (\(j, _) => j > k') fills in
       map (PlFill . snd) now ++ ps ++ placed k' after rest
 
-    -- The capture of a planned statement: a change whose statement returns rows (an insert a read-back reads the added
-    -- tuples of, Plan.Catalogue's planInsert) appends each returned column to its relation's AddedColumn local, in the
-    -- heading's order, the RETURNING list's; every other statement keeps nothing.
+    -- The capture of a planned statement: a change whose statement answers its added rows (an insert a read-back reads
+    -- the added tuples of, Plan.Catalogue's planInsert, its InsertRows' `added` labels) appends each answered column to
+    -- its relation's AddedColumn local, in the heading's order; every other statement keeps nothing.
     captureFor : PlannedStmt {r = rosterOf (envOf cs)} p (length (writeParams w)) -> Outcome Capture
-    captureFor (ChangeStmt n _ st _) = case (returnedLabels st.sql, indexList n (writeChanges (writeIR w))) of
+    captureFor (ChangeStmt n access _ _) = case (addedOf access, indexList n (writeChanges (writeIR w))) of
       ([], _) => Done NoCapture
       (l :: ls, Found c) =>
         let q = relRefName c.target
@@ -1378,10 +1385,10 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           [] => ice (LengthsDiffer PairStatementParameters (SubjectDecl (writeRef w).path))
       (_ :: _, Missing) => ice (LengthsDiffer PairChanges (SubjectDecl (writeRef w).path))
       where
-        returnedLabels : {0 ar' : Nat} -> SqlBody ar' -> List SqlIdent
-        returnedLabels (BodyInsert (MkInsertStmt _ _ _ _ _ _ (ReturningRows is))) =
-          concatMap (\i => case i of { SelectExpr _ (Labelled x) => [x]; _ => [] }) (forget is)
-        returnedLabels _ = []
+        addedOf : WriteAccess {r = rosterOf (envOf cs)} p ar' -> List SqlIdent
+        addedOf (InsertRows _ _ _ _ added) = added
+        addedOf (UpdateByKey _ _ _) = []
+        addedOf (DeleteByKey _ _) = []
     captureFor _ = Done NoCapture
 
     -- The labels of a SELECT's select list (its first arm's, a union's arms all one heading).
@@ -1776,6 +1783,9 @@ record InstallationObjects (0 ev : Evidence) where
   ||| Every clock's head table, its privileges and its stamp function (Ddl.Objects.clockObjects), then every write-once
   ||| lock group's founding table and its privileges (Ddl.Objects.foundingObjects).
   clocks : List (DbObject ev)
+  ||| Every watched relation's change table and its privileges (Ddl.Objects.changeObjects), after the authority's grants
+  ||| that name its writers are decided and before the write functions that append to it.
+  changes : List (DbObject ev)
   ||| Every claim a principal holds: its NOT NULL domain and its reader and writer accessors (Ddl.Claims.claimAccessors),
   ||| after the types they cast to and before the policies and write functions that call them.
   claims : List (DbObject ev)
@@ -1795,7 +1805,7 @@ inCreationOrder : InstallationObjects ev -> List (DbObject ev)
 inCreationOrder o =
   o.roles ++ o.internals ++ o.helpers ++ map DbSchema o.schema.schemas ++ map DbDomain o.schema.domains
     ++ map sumDbObject o.schema.sums ++ map DbTable o.schema.tables ++ map DbForeignKey o.schema.foreignKeys ++ map DbIndex o.schema.indexes
-    ++ o.clocks ++ o.claims ++ o.authority ++ o.maintenance ++ o.reader ++ o.functions
+    ++ o.clocks ++ o.changes ++ o.claims ++ o.authority ++ o.maintenance ++ o.reader ++ o.functions
 
 -- Whether any read of the installation states a gate (its call runs the gate function).
 readGatesOf : LogicalSet -> ReadGates
@@ -1805,20 +1815,25 @@ readGatesOf ls = if any gated (logicalPrograms ls) then SomeReadGated else NoRea
     gated (ReadLogical r) = not (null r.readGates)
     gated (WriteLogical _) = False
 
-objectsOf : (ls : LogicalSet) -> PolicyViews (SetRoster ls) -> DerivedPrivileges -> SchemaObjects -> CatalogRender (SetRoster ls)
+objectsOf : (ls : LogicalSet) -> List (WatchProgram (schemaOf ls)) -> PolicyViews (SetRoster ls) -> DerivedPrivileges -> SchemaObjects -> CatalogRender (SetRoster ls)
          -> InstallerPrivilege -> AdviceMode -> List (ReleasedRead (SetRoster ls)) -> (ps : Parts)
          -> Outcome (InstallationObjects (installationEvidence ps.robust))
-objectsOf ls views privileges schema render installer advice released ps =
+objectsOf ls watches views privileges schema render installer advice released ps =
   andThen (authorityObjects render ps.roles views privileges) (\authority =>
   andThen (clockObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority advice) (\heads =>
   andThen (foundingObjects (schemaOf ls) render.sqlNames render authority) (\foundings =>
   let clocks = heads ++ foundings in
+  andThen (changeObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority watches) (\changes =>
   andThen (claimAccessors (schemaOf ls) render.sqlNames ps.roles (readGatesOf ls)) (\claims =>
   andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released) (\surface =>
   andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
   andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained ps.judged) (\maintenance =>
   Done (MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface (maintenance ++ ps.functions))
+<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c:.jjconflict-side-0/compiler/lower/src/Grizzle/Lower/Program.idr
           schema clocks claims authority maintenance (surface ++ tools) ps.functions))))))))
+=======
+          schema clocks changes claims authority maintenance (surface ++ tools) ps.functions))))))))))
+>>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c:compiler/lower/src/Grizzle/Lower/Program.idr
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation
@@ -1975,6 +1990,7 @@ mutual
                     derivedPlan k pi (map (\c => userNameText (columnName ps c)) (neToList (primaryKey ps rel)))
                   _ => case findFirst (\key => andB (all (\n => elem n bound) (named key)) (length (named key) == length bound)) (neToList (publicationKeys ps p)) of
                     Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
+<<<<<<< 537d4cc755565a5df2e40be62878332ab78a4c3c:.jjconflict-side-0/compiler/lower/src/Grizzle/Lower/Program.idr
                     Found key => case findFirst (\ix => ix.indexRel == rel && map columnPos (neToList ix.indexCols) == map columnPos (neToList key)) (keyIndexesOf ps) of
                       Found ix => case (importColumns k, named key) of
                         (Found cols, names) => case traverse (\n => lookup n cols) names of
@@ -1988,6 +2004,31 @@ mutual
         Right vs =>
           mapOutcome (\plan => (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k)
                     (mapFromList (map (\(u ** v) => (userNameText u, barrierViewName v)) vs)) plan)) (planOf k)
+=======
+    one : ImportContract -> Outcome (QualName, ImportBarriers)
+    one k = let vs = barrierViews k in
+        mapOutcome (\plan => (contractRelation k, MkImportBarriers (userNameText (contractPublisher k)) (contractPublication k)
+                  (mapFromList (map (\(u ** v) => (userNameText u, barrierViewName v)) vs)) plan)) (planOf k)
+
+||| The front half of an installation's lowering, each part derived once: its imports' views, its constraint plans,
+||| storage, access proofs, spelling and planned catalogue, handed to `k`.
+planWith : (i : CheckedInstallation) -> BundleImports
+        -> ((plans : ConstraintPlans) -> (sp : StoragePlan) -> (proofs : AccessProofs (SetRoster (installationLogical i)))
+            -> (spelling : Spelling (SetRoster (installationLogical i)))
+            -> (pc : PlannedCatalogue {r = SetRoster (installationLogical i)} (schemaOf (installationLogical i)) proofs)
+            -> List (LoadSeeks (schemaOf (installationLogical i)) (catalogueIndexes pc)) -> Outcome a)
+        -> Outcome a
+planWith i imports k =
+  andThen (importViewsOf (schemaOf (installationLogical i)) imports) (\iv =>
+  andThen (entailConstraints (schemaOf (installationLogical i)) (installationLogical i)) (\plans =>
+  let sp = storagePlanOf (installationLogical i) in
+  andThen (proveAccess plans sp (installationLogical i)) (\proofs =>
+  andThen (spellingOf i) (\spelling =>
+  -- a load's law probes are demands of the index plan: its laws are built first
+  andThen (loadPlansOf (installationLogical i) (installationCodebook i) spelling) (\loads =>
+  andThen (planCatalogue (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads)) (\(pc ** seeks) =>
+  k plans sp proofs spelling pc (loadSeeksOf loads seeks)))))))
+>>>>>>> 58730ba2ab61ee1553d9feacaf814429e94ea39c:compiler/lower/src/Grizzle/Lower/Program.idr
 
   ||| The front half of an installation's lowering, each part derived once: its imports' views, its constraint plans,
   ||| storage, access proofs, spelling and planned catalogue, handed to `k`.
@@ -2022,7 +2063,7 @@ lower installer advice i imports =
   -- the installation's schema objects, once: its tables and domains, which a load's stages read, and its DDL
   andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp (plannedFills pc)) (\schema =>
   andThen (lowerParts (installationLogical i) cb spelling schema advice pc loads) (\ps =>
-  andThen (objectsOf (installationLogical i) (proofViews proofs) (proofPrivileges proofs) schema spelling.catalogue installer advice (releasedReadsOf pc) ps) (\os =>
+  andThen (objectsOf (installationLogical i) (installationWatches i) (proofViews proofs) (proofPrivileges proofs) schema spelling.catalogue installer advice (releasedReadsOf pc) ps) (\os =>
   andThen (loginSpecsOf (schemaOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) os.schema.domains ps.programs) (\logins =>
   andThen (derivedSourcesOf pc) (\derived =>
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived)

@@ -44,6 +44,12 @@ failing "MkWatchProgram is private"
   forged : Decl (envOf s) KWatch -> ReadIR (rosterOf (envOf s)) -> Footprint s -> WatchProgram s
   forged w r f = MkWatchProgram w r f
 
+-- A planner told no table is watched, so its writes print without their appends: the watched set is only
+-- Watch.Tables.watchedOf's, from an installation's checked watches.
+failing "MkWatched is private"
+  unwatched : Watched
+  unwatched = MkWatched []
+
 replaceFirst : String -> String -> String -> String
 replaceFirst old new s = pack (go (unpack s))
   where
@@ -136,6 +142,10 @@ importedScans pg text = case decodeInputBytes (bytesFromUtf8 text) of
       [] => [("watch inputs include relations", "none", "nonempty")]
       rs => map (\r => ("a watch cannot follow imported " ++ r.name.text, probe layer r.name, "refused at watch")) rs
   where
+    importRefusal : Refusal -> Bool
+    importRefusal (MkRefusal (InDescription _) (NotImplemented ReadOfImported)) = True
+    importRefusal _ = False
+
     imported : Name -> RelationDesc -> RelationDesc
     imported n r@(MkRelation name (DefinitionBase key _ attrs)) =
       let publisher = MkName "Qti" Refl
@@ -152,7 +162,9 @@ importedScans pg text = case decodeInputBytes (bytesFromUtf8 text) of
           i = unspanned schema (MkEmitMap []) in
       case (checkInstallation pg) Fresh authorsOnly i of
         Internal err => renderDoc (iceDoc err)
-        Refused rs => joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))
+        -- the installation checks its watches: each of the layer's watches (all of itemsByTag) refused, nothing else
+        Refused rs => if length (neToList rs) == length layer.watches && all importRefusal (neToList rs)
+                        then "refused at watch" else joinBy "; " (map (renderDoc . refusalMessage) (neToList rs))
         Done c => case readNamed "itemsByTag" (logicalPrograms (installationLogical c)) of
           Missing => "missing ordinary read"
           Found read => case watchNamed (schemaOf (installationLogical c)) "itemsByTag" of
@@ -260,7 +272,7 @@ bothWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
 ||| The change tables of the two watches, in the root `Web`: each named in the internals schema, its route columns
-||| and its index.
+||| and its key.
 tablesWatched : (0 pg : Pg19Assumed) -> String -> String
 tablesWatched pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "Web") of
   (Decoded i, IsUserName root) => case (checkInstallation pg) Fresh authorsOnly i of
@@ -270,7 +282,7 @@ tablesWatched pg text = case (decodeInputBytes (bytesFromUtf8 text), userName "W
                                     checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "copies" b) of
           (Done wa, Done wb) => case changeTablesOf (schemaOf (installationLogical c)) root (watchedRelations [wa, wb]) of
             Done ts => joinBy "; " (map (\t => printQual t.table ++ "(" ++ joinBy ", " (printIdent t.xidColumn :: map (\c => printIdent c.name) t.route)
-                                              ++ ") index " ++ printIdent t.xidIndex) ts)
+                                              ++ ") key " ++ printIdent t.key) ts)
             _ => "a change table unnamed"
           _ => "a watch refused"
         _ => "a read missing"
@@ -336,7 +348,7 @@ main = do
         , ("a watch of a read calling a stable function (built here) is refused GZ0224", (callWatched pg) "stable" text, "refused GZ0224")
         , ("a watch of a read projecting the transaction time is refused GZ0223 (built here: no description builds one yet)", (clockWatched pg) text, "refused GZ0223")
         , ("each watched relation's change table is named in the internals schema, its route columns its own, its index on the transaction",
-            (tablesWatched pg) (withCopies text), "\"__grizzle__Web\".\"ch__Web__Tag\"(__xact, \"tag\") index \"ch__Web__Tag__xid\"; \"__grizzle__Web\".\"ch__Web__Item\"(__xact) index \"ch__Web__Item__xid\"") ] ++ appendCases
+            (tablesWatched pg) (withCopies text), "\"__grizzle__Web\".\"ch__Web__Tag\"(__xact, \"tag\") key \"ch__Web__Tag__pkey\"; \"__grizzle__Web\".\"ch__Web__Item\"(__xact) key \"ch__Web__Item__pkey\"") ] ++ appendCases
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))
