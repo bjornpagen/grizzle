@@ -4,6 +4,7 @@
 export type * from "#run/program.ts"
 export * from "#run/errors.ts"
 export * as wire from "#run/wire.ts"
+export type { VectorInput } from "#run/wire.ts"
 export { Deadline } from "#run/deadline.ts"
 export { CopyDb, HubDb, type HubLogin, QueryDb } from "#run/session.ts"
 export {

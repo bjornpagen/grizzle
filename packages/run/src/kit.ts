@@ -397,7 +397,8 @@ export const keyPart = Object.freeze({
 	cidr: (value: string): string => value,
 	money: (value: string): string => value,
 	bytea: (value: Uint8Array): string => `\\x${value.toHex()}`,
-	sha256: (value: Uint8Array): string => `\\x${value.toHex()}`
+	sha256: (value: Uint8Array): string => `\\x${value.toHex()}`,
+	vector: (value: wire.VectorInput): string => wire.vectorLiteral(value)
 })
 
 export type ByteContent = "opaque" | "utf8"
@@ -450,6 +451,17 @@ export interface Checked {
 		path: ReadonlyArray<string>
 	) => Uint8Array
 	readonly sha256: (value: Uint8Array, path: ReadonlyArray<string>) => Sha256
+	readonly vector: (
+		value: wire.VectorInput,
+		dimensions: number,
+		path: ReadonlyArray<string>
+	) => ReadonlyArray<number>
+	/** A vector satisfying Grizzle's `NonZeroVectors` invariant (at least one non-zero binary32 component). */
+	readonly vectorNonZero: (
+		value: wire.VectorInput,
+		dimensions: number,
+		path: ReadonlyArray<string>
+	) => ReadonlyArray<number>
 	/** Charges `bytes` against the budget at `path`. */
 	readonly charge: (bytes: number, path: ReadonlyArray<string>) => void
 }
@@ -516,6 +528,40 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 	}
 	const sized = <A extends string>(value: A, path: ReadonlyArray<string>): A =>
 		spend(value, utf8Length(value), path)
+	const checkVector = (
+		value: wire.VectorInput,
+		dimensions: number,
+		nonZero: boolean,
+		path: ReadonlyArray<string>
+	): ReadonlyArray<number> => {
+		if (!Number.isInteger(dimensions) || dimensions < 1 || dimensions > wire.maxVectorDimensions) {
+			return refuse(path, `vector dimensions between 1 and ${wire.maxVectorDimensions}`)
+		}
+		if (value.length !== dimensions) {
+			return refuse(path, `a vector of ${dimensions} dimensions`)
+		}
+		const out: Array<number> = []
+		let hasNonZero = false
+		for (let i = 0; i < dimensions; i++) {
+			const raw = value[i]
+			if (raw === undefined || !Number.isFinite(raw)) {
+				return refuse(Arr.append(path, String(i)), "a finite float4")
+			}
+			const rounded = Math.fround(raw)
+			if (!Number.isFinite(rounded) || (raw !== 0 && rounded === 0)) {
+				return refuse(Arr.append(path, String(i)), "a float4 in IEEE-754 binary32 range")
+			}
+			const canonical = rounded === 0 ? 0 : rounded
+			if (canonical !== 0) {
+				hasNonZero = true
+			}
+			out.push(canonical)
+		}
+		if (nonZero && !hasNonZero) {
+			return refuse(path, "a non-zero vector")
+		}
+		return spend(out, 4 + dimensions * 4, path)
+	}
 	const checked: Checked = {
 		charge: (bytes, path) => {
 			spend(undefined, bytes, path)
@@ -571,7 +617,9 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 			return read.tag === "Read"
 				? spend(read.value, 32, path)
 				: refuse(path, "a 32-byte SHA-256 digest")
-		}
+		},
+		vector: (value, dimensions, path) => checkVector(value, dimensions, false, path),
+		vectorNonZero: (value, dimensions, path) => checkVector(value, dimensions, true, path)
 	}
 	return checked
 }
@@ -604,6 +652,18 @@ export interface Check {
 	/** Bytes, at most `maxBytes`, bound in binary. */
 	readonly bytea: Checked["bytea"]
 	readonly sha256: (value: Uint8Array, path: ReadonlyArray<string>) => Uint8Array
+	/** A pgvector `vector(dimensions)` as its `[x1,x2,...]` parameter text. */
+	readonly vector: (
+		value: wire.VectorInput,
+		dimensions: number,
+		path: ReadonlyArray<string>
+	) => string
+	/** A non-zero pgvector `vector(dimensions)` (`NonZeroVectors`) as its `[x1,x2,...]` parameter text. */
+	readonly vectorNonZero: (
+		value: wire.VectorInput,
+		dimensions: number,
+		path: ReadonlyArray<string>
+	) => string
 	/**
 	 * An enumeration's handle as its enumeration code's text (`codes` its live handles' codes), refused unless it is one of
 	 * them.
@@ -788,6 +848,9 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 		money: v.money,
 		bytea: v.bytea,
 		sha256: v.sha256,
+		vector: (value, dimensions, path) => wire.vectorLiteral(v.vector(value, dimensions, path)),
+		vectorNonZero: (value, dimensions, path) =>
+			wire.vectorLiteral(v.vectorNonZero(value, dimensions, path)),
 		handle: (value, codes, path) => {
 			const text = Option.match(Rec.get(codes, value), {
 				onNone: () => refuse(path, "one of its enumeration's handles"),
@@ -907,6 +970,18 @@ export interface CopyCheck {
 	readonly uuid: (value: string, path: ReadonlyArray<string>) => Uint8Array
 	readonly bytea: Checked["bytea"]
 	readonly sha256: (value: Uint8Array, path: ReadonlyArray<string>) => Uint8Array
+	/** A pgvector `vector(dimensions)` in pgvector binary COPY format (`vector_recv`). */
+	readonly vector: (
+		value: wire.VectorInput,
+		dimensions: number,
+		path: ReadonlyArray<string>
+	) => Uint8Array
+	/** A non-zero pgvector `vector(dimensions)` (`NonZeroVectors`) in pgvector binary COPY format. */
+	readonly vectorNonZero: (
+		value: wire.VectorInput,
+		dimensions: number,
+		path: ReadonlyArray<string>
+	) => Uint8Array
 	/** An enumeration's handle as its code's int2, refused unless one of `codes`' keys (a sum's tag is its tags' handle). */
 	readonly handle: (
 		value: string,
@@ -953,6 +1028,9 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 		uuid: (value, path) => wire.writeUuid(v.uuid(value, path)),
 		bytea: v.bytea,
 		sha256: v.sha256,
+		vector: (value, dimensions, path) => wire.writeVector(v.vector(value, dimensions, path)),
+		vectorNonZero: (value, dimensions, path) =>
+			wire.writeVector(v.vectorNonZero(value, dimensions, path)),
 		handle: (value, codes, path) =>
 			Option.match(Rec.get(codes, value), {
 				onNone: () => refuse(path, "one of its enumeration's handles"),

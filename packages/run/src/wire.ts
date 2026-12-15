@@ -90,6 +90,120 @@ export const natural = (cell: string): bigint => {
 /** An integral `numeric` (scale 0), exact at any size. */
 export const numericIntegral = (cell: string): bigint => BigInt(integerText(cell, "numeric"))
 
+/**
+ * Maximum number of dimensions pgvector's `vector` type accepts.
+ *
+ * @limitKind published
+ * @owner pgvector 0.8.7, src/vector.h VECTOR_MAX_DIM
+ * @unit dimensions
+ * @scope one `vector(dimensions)` value encoded or decoded over the wire
+ * @constraint hard quota
+ * @source https://github.com/pgvector/pgvector/blob/v0.8.7/src/vector.h
+ * @quote #define VECTOR_MAX_DIM 16000
+ * @verified 2026-12-15
+ */
+export const maxVectorDimensions = 16_000
+
+/** A pgvector vector handed to a writer or encoder: either a `Float32Array` or a readonly array of numbers. */
+export type VectorInput = Float32Array | ReadonlyArray<number>
+
+const finiteFloatPattern = regex("^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
+
+/** A finite IEEE-754 binary32 component, canonicalizing `-0` to `0`, else WireUnreadable. */
+const binary32Component = (value: number, context: string): number => {
+	if (!Number.isFinite(value)) {
+		throw unreadable(`${context} is non-finite: ${String(value)}`)
+	}
+	const rounded = Math.fround(value)
+	if (!Number.isFinite(rounded) || (value !== 0 && rounded === 0)) {
+		throw unreadable(`${context} out of binary32 range: ${String(value)}`)
+	}
+	return rounded === 0 ? 0 : rounded
+}
+
+/** Validates a vector's dimensions and components into canonical finite binary32 numbers (`-0` -> `0`). */
+export const vectorValues = (values: VectorInput): ReadonlyArray<number> => {
+	if (!Num.between({ minimum: 1, maximum: maxVectorDimensions })(values.length)) {
+		throw unreadable(`vector dimensions out of range 1..${maxVectorDimensions}: ${values.length}`)
+	}
+	const out: Array<number> = []
+	for (let i = 0; i < values.length; i++) {
+		const raw = values[i]
+		if (raw === undefined) {
+			throw unreadable(`vector element ${i} is absent`)
+		}
+		out.push(binary32Component(raw, `vector[${i}]`))
+	}
+	return out
+}
+
+/** A pgvector `vector` from its text output (`[x1,x2,...]`, no spaces, finite binary32 components). */
+export const vector = (cell: string): ReadonlyArray<number> => {
+	if (!Str.startsWith("[")(cell) || !Str.endsWith("]")(cell)) {
+		throw unreadable(`vector is in […] : ${cell}`)
+	}
+	const inner = Str.slice(1, -1)(cell)
+	if (inner === "") {
+		throw unreadable("vector cannot be empty")
+	}
+	const parts = Str.split(inner, ",")
+	if (parts.length > maxVectorDimensions) {
+		throw unreadable(`vector dimensions exceed ${maxVectorDimensions}: ${parts.length}`)
+	}
+	return Arr.map(parts, (part, i) => {
+		if (!finiteFloatPattern.test(part)) {
+			throw unreadable(`vector[${i}] is no finite number: ${part}`)
+		}
+		const parsed = Num.parse(part)
+		return binary32Component(
+			Option.getOrThrowWith(parsed, () => unreadable(`vector[${i}] is no number: ${part}`)),
+			`vector[${i}]`
+		)
+	})
+}
+
+/** A pgvector `vector` text literal (`[x1,x2,...]`, no spaces, `-0` canonicalized to `0`). */
+export const vectorLiteral = (values: VectorInput): string =>
+	`[${Arr.join(Arr.map(vectorValues(values), String), ",")}]`
+
+/**
+ * A pgvector `vector`'s binary form (`vector_recv` / `vector_send`): 2-byte big-endian `dim`, 2-byte big-endian
+ * `unused` (`0`), then `dim` big-endian IEEE-754 binary32 floats (`4 + dim * 4` bytes).
+ */
+export const writeVector = (values: VectorInput): Uint8Array => {
+	const checked = vectorValues(values)
+	return fixed(4 + checked.length * 4, (v) => {
+		v.setUint16(0, checked.length)
+		v.setUint16(2, 0)
+		Arr.forEach(checked, (x, i) => v.setFloat32(4 + i * 4, x))
+	})
+}
+
+/** Reads a pgvector `vector`'s binary form (`vector_send` / `vector_recv`) into finite binary32 numbers. */
+export const readVectorBinary = (bytes: Uint8Array): ReadonlyArray<number> => {
+	if (bytes.byteLength < 4) {
+		throw unreadable(`binary vector shorter than 4-byte header: ${bytes.byteLength}`)
+	}
+	const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+	const dim = v.getUint16(0)
+	const unused = v.getUint16(2)
+	if (!Num.between({ minimum: 1, maximum: maxVectorDimensions })(dim)) {
+		throw unreadable(`binary vector dimensions out of range 1..${maxVectorDimensions}: ${dim}`)
+	}
+	if (unused !== 0) {
+		throw unreadable(`binary vector unused header field must be 0, not ${unused}`)
+	}
+	const expectedBytes = 4 + dim * 4
+	if (bytes.byteLength !== expectedBytes) {
+		throw unreadable(`binary vector length ${bytes.byteLength} does not match ${expectedBytes}`)
+	}
+	const out: Array<number> = []
+	for (let i = 0; i < dim; i++) {
+		out.push(binary32Component(v.getFloat32(4 + i * 4), `binary vector[${i}]`))
+	}
+	return out
+}
+
 /** A `float8` (`NaN`, `Infinity` and `-Infinity` among them). */
 export const float8 = (cell: string): number =>
 	cell === "NaN"

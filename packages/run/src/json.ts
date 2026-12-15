@@ -57,6 +57,8 @@ export interface JsonCheck {
 	readonly money: (json: Json, path: Path) => string
 	readonly bytea: (json: Json, maxBytes: number, content: ByteContent, path: Path) => Uint8Array
 	readonly sha256: (json: Json, path: Path) => Sha256
+	readonly vector: (json: Json, dimensions: number, path: Path) => ReadonlyArray<number>
+	readonly vectorNonZero: (json: Json, dimensions: number, path: Path) => ReadonlyArray<number>
 	/** An enumeration's handle, refused unless one of `codes`' keys. */
 	readonly handle: <H extends string>(
 		json: Json,
@@ -127,6 +129,19 @@ const base64Of = (json: Json, path: Path): Uint8Array => {
 	return bytes.toBase64() === text ? bytes : refuse(path, "base64 in its one spelling")
 }
 
+const vectorNumbersOf = (json: Json, dimensions: number, path: Path): ReadonlyArray<number> => {
+	if (!Number.isInteger(dimensions) || dimensions < 1 || dimensions > wire.maxVectorDimensions) {
+		return refuse(path, `vector dimensions between 1 and ${wire.maxVectorDimensions}`)
+	}
+	if (!isArray(json)) {
+		return refuse(path, "an array")
+	}
+	if (json.items.length !== dimensions) {
+		return refuse(path, `a vector of ${dimensions} dimensions`)
+	}
+	return Arr.map(json.items, (item, i) => Number(numberText(item, Arr.append(path, String(i)))))
+}
+
 /** Whether a text is one of an enumeration's handles (a key of its codes). */
 const isHandleOf = <H extends string>(
 	codes: Readonly<Record<H, number>>,
@@ -174,6 +189,10 @@ const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck =>
 		bytea: (json, maxBytes, content, path) =>
 			v.bytea(base64Of(json, path), maxBytes, content, path),
 		sha256: (json, path) => v.sha256(base64Of(json, path), path),
+		vector: (json, dimensions, path) =>
+			v.vector(vectorNumbersOf(json, dimensions, path), dimensions, path),
+		vectorNonZero: (json, dimensions, path) =>
+			v.vectorNonZero(vectorNumbersOf(json, dimensions, path), dimensions, path),
 		handle: <H extends string>(json: Json, codes: Readonly<Record<H, number>>, path: Path): H => {
 			const text = stringOf(json, path)
 			return isHandleOf(codes, text) ? text : refuse(path, "one of its enumeration's handles")
@@ -277,7 +296,9 @@ export const of = Object.freeze({
 	cidr: (value: string): Json => value,
 	money: (value: string): Json => value,
 	bytea: (value: Uint8Array): Json => value.toBase64(),
-	sha256: (value: Uint8Array): Json => value.toBase64()
+	sha256: (value: Uint8Array): Json => value.toBase64(),
+	vector: (value: wire.VectorInput): Json =>
+		jsonArray(Arr.map(wire.vectorValues(value), (x) => jsonNumber(String(x))))
 })
 
 /**

@@ -53,8 +53,9 @@ const configText = (roots: ReadonlyArray<string>): string => `export default {
 
 /**
  * An entry prepared for a v2 candidate from the reference's preparation of it: the candidate's checkout copied into the
- * run, its engine built (compiler/test/engine.sh) and packed for this
- * machine's target, and each reference configuration imported (import/run.ts importedConfig) into a project of its own under
+ * run, its engine built (compiler/test/engine.sh) and packed as a standalone native artifact
+ * (compiler/test/pack-standalone.sh) for this machine's target, and each reference configuration imported
+ * (import/run.ts importedConfig) into a project of its own under
  * `oracle-imported/`, an installation per root: its configuration, its compile inputs and the candidate's command line
  * over them (driverText), so
  * both sides compile, migrate and serve the same entry; each keeps the reference configuration's label, which pairs it.
@@ -78,7 +79,7 @@ export const prepareImported = Effect.fn("prepareImported")(function* (
 cp -a --reflink=auto ${quoted(side.checkout)} ${quoted(work)}
 cd ${quoted(work)}
 compiler/test/engine.sh >&2
-node scripts/dev/pack-engine.ts ${target.target} compiler/build/exec grizzle-compile >&2`,
+compiler/test/pack-standalone.sh >&2`,
 		{ cwd: run, env: {} }
 	)
 	return yield* Effect.forEach(references, (reference, index) =>
