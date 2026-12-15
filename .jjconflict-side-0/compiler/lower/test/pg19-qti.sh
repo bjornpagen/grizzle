@@ -1360,7 +1360,18 @@ if required "$g/jobs.ddl.sql"; then
 			exit 1
 		fi
 	done
+<<<<<<< 7cb701c3faa8e79cca27cd4e9700e1a15cb5646e:.jjconflict-side-0/compiler/lower/test/pg19-qti.sh
 	echo "pg19-qti: den's Due seeks Requeue, Claim, Result, Root and Resumption by their keys, scanning no table and sorting nothing whole"
+=======
+	echo "pg19-qti: den's writes keep the stored ReadyFirst and ReadyAgain equal to their definitions, every maintenance statement a seek"
+	# every root paused (the flow's one pause target, Paused its row): the same bound holds only once ReadyFirst and
+	# ReadyAgain exclude a paused root's tasks by their definitions (R6c4: maintenance removes them on a pause); until
+	# then each arm walks every ready row of the kind, each rejected by its pause probe, O(n) a poll
+	run "$d" -c "INSERT INTO \"Jobs\".\"SweepsPausing\" VALUES (now(), 0, 50001)" -c "INSERT INTO \"Jobs\".\"SweepsPaused\" VALUES (0, 50001)" -c "ANALYZE"
+	due_bound "over paused roots" " (open: R6c4, ReadyFirst and ReadyAgain still hold a paused root's tasks)"
+	[ -z "$(run "$d" -c "LOAD 'pg_plan_advice'" -c "$prepare" -c "EXECUTE $name($limit)")" ] || { echo "pg19-qti: Due answered a task of a paused root" >&2; exit 1; }
+	echo "pg19-qti: den's Due over paused roots walks no more than its limit's rows"
+>>>>>>> cae1cb6d72ad1ed95a62fb9be2845f093e6e0295:compiler/lower/test/pg19-qti.sh
 fi
 
 # A stored derived relation and its fill (fixture stored-fill.desc, B1 Half A): Listed, the products not named 'hidden',

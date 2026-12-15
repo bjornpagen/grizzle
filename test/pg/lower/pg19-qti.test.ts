@@ -104,6 +104,7 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: a hierarchy: a tree in one call out of order, an append onto a stored leaf and 64 children at once are accepted with their counts",
 	"pg19-qti: den's Due walks each stored Ready relation for its limit's rows, two key probes a row, scanning no table and sorting nothing whole",
 	"pg19-qti: den's writes keep the stored ReadyFirst and ReadyAgain equal to their definitions, every maintenance statement a seek",
+	"pg19-qti: den's Due over paused roots walks no more than its limit's rows",
 	"pg19-qti: stated-equals-stored counts: a close at its pull's count and a subject with its stated runs are accepted",
 	"pg19-qti: nextVersion adds one version above the greatest, read through a bound ordered take",
 	"pg19-qti: locking probes over a mutable parent: a review and its product's delete serialize on the product's row in either order",
