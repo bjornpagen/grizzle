@@ -56,25 +56,15 @@ faultsOf relation heading column = MkTermFaults unknown (ComputedNotRowLocal rel
                   then ComputedNotRowLocal relation column (ReadsComputed a)
                   else UnknownAttribute relation a NoNearest
 
--- Proved total, or every unproved precondition refused at the term's node.
-proving : {stored : Heading r} -> {t : ScalarTy r} -> RosterSpell r -> JsonPath
-       -> (e : Expr [stored] t) -> (0 local : RowLocal e) -> Outcome (RowTerm stored t)
-proving sp at e local with (unprovedOf e) proof allProved
-  _ | [] = Done (CheckedTerm e local allProved)
-  _ | (u :: us) = Refused (MkNonEmpty (unprovedRefusal sp at u) (map (unprovedRefusal sp at) us))
-
-||| The decision on an already-typed, row-local term (`at` its node): every installed helper its SQL calls defined
-||| (else GZ0090 naming the helper), then every precondition proved (else each refused, PartialOperation where it
-||| names an operand's bound). checkComputed's second half, exported so it is executed on typed terms directly.
+||| The decision on an already-typed, row-local term (`at` its node): every precondition proved (else each refused,
+||| PartialOperation where it names an operand's bound); every helper its SQL calls is installed (Scalar.Helpers'
+||| helperDefinition is total). checkComputed's second half, exported so it is executed on typed terms directly.
 export
 admitTyped : {stored : Heading r} -> {t : ScalarTy r} -> RosterSpell r -> (at : JsonPath) -> (e : Expr {r} [stored] t) -> (0 local : RowLocal e)
           -> Outcome (RowTerm stored t)
-admitTyped sp at e local = case undefinedHelpersOf e of
-    [] => proving sp at e local
-    (h :: hs) => Refused (MkNonEmpty (helperRefusal h) (map helperRefusal hs))
-  where
-    helperRefusal : Helper -> Refusal
-    helperRefusal h = refuseAt at (NotImplemented (ComputedCallingHelper (helperText h)))
+admitTyped sp at e local with (unprovedOf e) proof allProved
+  _ | [] = Done (CheckedTerm e local allProved)
+  _ | (u :: us) = Refused (MkNonEmpty (unprovedRefusal sp at u) (map (unprovedRefusal sp at) us))
 
 ||| The verdict of a computed column `column` of `relation` (whose full heading is `heading`, whose stored heading is
 ||| `stored`): its term (at its `writing.expr` node `at`) typed once at exactly the column's type `t` over the stored

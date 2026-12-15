@@ -784,7 +784,6 @@ data Unimplemented : Type where
   ChangingOrderedness : (enumeration : QualName) -> Unimplemented
   EnumerationPastCodes : (enumeration : QualName) -> Unimplemented
   ComputedUnprovedPrecondition : (function : String) -> Unimplemented
-  ComputedCallingHelper : (helper : String) -> Unimplemented
   ComputedTypeInDerived : (attribute : String) -> Unimplemented
   -- types and their storage
   SumTypedValue : Unimplemented

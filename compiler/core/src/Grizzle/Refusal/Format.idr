@@ -681,7 +681,6 @@ unimplementedDoc (ChangingOrderedness q) = "changing whether the enumeration " <
 unimplementedDoc (EnumerationPastCodes q) = "the enumeration " <+> Quote (QName q.name) <+> " past 32768 codes, retired ones included"
 unimplementedDoc (ComputedUnprovedPrecondition fn) =
   "a computed attribute applying " <+> Quote (QName fn) <+> " where its precondition is proved by no interval"
-unimplementedDoc (ComputedCallingHelper h) = "a computed attribute calling the installed helper " <+> Quote (QName h)
 unimplementedDoc (ComputedTypeInDerived a) = "the type of the computed attribute " <+> Quote (QName a) <+> " of a derived relation"
 unimplementedDoc SumTypedValue = "a sum-typed value"
 unimplementedDoc Utf8ByteaUnbounded = "a UTF-8 bytea without a byte bound"

@@ -148,13 +148,13 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/core/src/Grizzle/PgAxiom.idr", 29],
 	// Refusal: 76 -> 97 with Unimplemented (R7 UNIMPL): its arms name what the sites still hold only as String, boundary
 	// names awaiting SCHEMA-ENV's indices: an attribute (KeyOverFloat: KeySize; ComputedTypeInDerived: Edsl.Rule), a function
-	// (CallWhereConcurrencyProofReads: Analysis.Catalogue; CallRead: Plan.Rel; ComputedUnprovedPrecondition,
-	// ComputedCallingHelper: Logical.Computed, Check.Schema.Computed), a reader entry (ReaderEntryTooWide: Ddl.Reader), a
+	// (CallWhereConcurrencyProofReads: Analysis.Catalogue; CallRead: Plan.Rel; ComputedUnprovedPrecondition:
+	// Check.Schema.Computed), a reader entry (ReaderEntryTooWide: Ddl.Reader), a
 	// login (LoginRepeated: Compile.Pipeline), a wire kind (ClaimOfNonScalarType, PageOrderOfNonScalar: Lower.Program,
 	// Emit.Codecs) and a claim's record, a renamed column (ApplyingColumnRename: Migrate.Auth), an installed object's key
 	// parts (ChangingInstalled, ReplacingInstalled, DroppingRetainedDependency, UnsafeStatement: Migrate.Draft, Ddl.Key) and
 	// a generation conflict's relations (BesideConflict: Analysis.Robust).
-	["compiler/core/src/Grizzle/Refusal.idr", 95],
+	["compiler/core/src/Grizzle/Refusal.idr", 94],
 	["compiler/core/src/Grizzle/Refusal/Format.idr", 4],
 	["compiler/core/src/Grizzle/TypeSpelling.idr", 8],
 	["compiler/core/src/Grizzle/Types/Base.idr", 14],
@@ -221,7 +221,6 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/ir/src/Grizzle/Emit/TsAst.idr", 40],
 	["compiler/ir/src/Grizzle/Logical/Build.idr", 51],
 	["compiler/ir/src/Grizzle/Logical/Claim.idr", 5],
-	["compiler/ir/src/Grizzle/Logical/Computed.idr", 1],
 	["compiler/ir/src/Grizzle/Logical/Crud.idr", 13],
 	["compiler/ir/src/Grizzle/Logical/Expr.idr", 36],
 	["compiler/ir/src/Grizzle/Logical/Rel.idr", 8],
@@ -229,12 +228,15 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/ir/src/Grizzle/Logical/Sql.idr", 17],
 	["compiler/ir/src/Grizzle/Logical/Typing.idr", 29],
 	["compiler/ir/src/Grizzle/Logical/Write.idr", 4],
-	["compiler/ir/src/Grizzle/Name.idr", 67],
+	["compiler/ir/src/Grizzle/Name.idr", 68],
 	["compiler/ir/src/Grizzle/Program.idr", 16],
 	["compiler/ir/src/Grizzle/Regex/Are.idr", 2],
 	["compiler/ir/src/Grizzle/Regex/Automata.idr", 1],
 	["compiler/ir/src/Grizzle/Regex/Ir.idr", 1],
 	["compiler/ir/src/Grizzle/Scalar/Registry.idr", 16],
+	["compiler/ir/src/Grizzle/Scalar/Helpers.idr", 1],
+	["compiler/ir/src/Grizzle/Scalar/Helpers/Uri.idr", 1],
+	["compiler/ir/src/Grizzle/Scalar/Helpers/Xsd.idr", 3],
 	["compiler/ir/src/Grizzle/Scalar/Sql.idr", 4],
 	["compiler/ir/src/Grizzle/Schema/Env.idr", 7],
 	["compiler/ir/src/Grizzle/Sql/Advice.idr", 20],

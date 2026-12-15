@@ -16,6 +16,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Sql
 import Grizzle.Scalar.Helpers.Uri
+import Grizzle.Scalar.Helpers.Xsd
 
 %default total
 
@@ -31,12 +32,6 @@ record HelperDef where
   0 fits : (arity <= 100) = True
   result : SqlType
   body : SelectStmt arity
-
-||| A helper a rendering may call: defined here, or not yet (a term calling it is refused where it is admitted).
-public export
-data HelperDefinition : Type where
-  Defined : HelperDef -> HelperDefinition
-  Undefined : HelperDefinition
 
 -- The one-row SELECT of an expression, with no FROM.
 selectOf : {0 ar : Nat} -> SqlExpr ar NotNull -> SelectStmt ar
@@ -113,51 +108,53 @@ word from = ECast (cat FnSubstr [p2, int from, int 4]) (TyBuiltin TInt8)
 
 ||| Each helper's definition.
 export
-helperDefinition : Helper -> HelperDefinition
+helperDefinition : Helper -> HelperDef
 helperDefinition HelperUtf8Bytes =
-  Defined (MkHelperDef HelperUtf8Bytes [TyBuiltin TText] Refl (TyBuiltin TBytea) (selectOf (cat FnConvertTo [p1, utf8])))
+  MkHelperDef HelperUtf8Bytes [TyBuiltin TText] Refl (TyBuiltin TBytea) (selectOf (cat FnConvertTo [p1, utf8]))
 helperDefinition HelperUtf8Text =
-  Defined (MkHelperDef HelperUtf8Text [TyBuiltin TBytea] Refl (TyBuiltin TText) (selectOf (cat FnConvertFrom [p1, utf8])))
+  MkHelperDef HelperUtf8Text [TyBuiltin TBytea] Refl (TyBuiltin TText) (selectOf (cat FnConvertFrom [p1, utf8]))
 -- `t + ms * interval '1 millisecond'`: an interval of time alone (no days or months) moves an instant by the same
 -- microseconds in every TimeZone, so the helper is IMMUTABLE as its contract states.
 helperDefinition HelperPlusMillis =
-  Defined (MkHelperDef HelperPlusMillis [TyBuiltin TTimestamptz, TyBuiltin TInt8] Refl (TyBuiltin TTimestamptz)
-    (selectOf (EBinOp OpAdd p1 (EBinOp OpMul p2 (ELit (LitTyped (TyBuiltin TInterval) (pgText "1 millisecond")))))))
+  MkHelperDef HelperPlusMillis [TyBuiltin TTimestamptz, TyBuiltin TInt8] Refl (TyBuiltin TTimestamptz)
+    (selectOf (EBinOp OpAdd p1 (EBinOp OpMul p2 (ELit (LitTyped (TyBuiltin TInterval) (pgText "1 millisecond"))))))
 -- The hour of an instant in UTC: date_part over the instant read at UTC (both IMMUTABLE), an integral double, cast.
 helperDefinition HelperUtcHour =
-  Defined (MkHelperDef HelperUtcHour [TyBuiltin TTimestamptz] Refl (TyBuiltin TInt4)
-    (selectOf (ECast (cat FnDatePart [text "hour", cat FnTimezone [text "UTC", p1]]) (TyBuiltin TInt4))))
+  MkHelperDef HelperUtcHour [TyBuiltin TTimestamptz] Refl (TyBuiltin TInt4)
+    (selectOf (ECast (cat FnDatePart [text "hour", cat FnTimezone [text "UTC", p1]]) (TyBuiltin TInt4)))
 -- Text.cutBefore(t, chars): `t` before its first character among `chars`, all of it where it holds none.
 helperDefinition HelperCutBefore =
-  Defined (MkHelperDef HelperCutBefore [TyBuiltin TText, TyBuiltin TText] Refl (TyBuiltin TText)
-    (cutSelect (\at => cat FnSubstr [p1, int 1, EBinOp OpSub at (int 1)])))
+  MkHelperDef HelperCutBefore [TyBuiltin TText, TyBuiltin TText] Refl (TyBuiltin TText)
+    (cutSelect (\at => cat FnSubstr [p1, int 1, EBinOp OpSub at (int 1)]))
 -- Text.cutFrom(t, chars): `t` from that character on, the empty text where it holds none, so
 -- cutBefore(t, c) || cutFrom(t, c) = t.
 helperDefinition HelperCutFrom =
-  Defined (MkHelperDef HelperCutFrom [TyBuiltin TText, TyBuiltin TText] Refl (TyBuiltin TText)
-    (cutSelect (\at => cat FnSubstr [p1, at])))
+  MkHelperDef HelperCutFrom [TyBuiltin TText, TyBuiltin TText] Refl (TyBuiltin TText)
+    (cutSelect (\at => cat FnSubstr [p1, at]))
 -- A set is its enumeration's codes, each once, ascending; the operations answer that form over any arrays of codes.
 helperDefinition HelperSetUnion =
-  Defined (MkHelperDef HelperSetUnion [int2s, int2s] Refl int2s (setSelect (EBinOp OpConcat p1 p2) (const NoWhere)))
+  MkHelperDef HelperSetUnion [int2s, int2s] Refl int2s (setSelect (EBinOp OpConcat p1 p2) (const NoWhere))
 helperDefinition HelperSetIntersection =
-  Defined (MkHelperDef HelperSetIntersection [int2s, int2s] Refl int2s
-    (setSelect p1 (\x => WhereExpr (singleton (Holds (EEqAny x p2))))))
+  MkHelperDef HelperSetIntersection [int2s, int2s] Refl int2s
+    (setSelect p1 (\x => WhereExpr (singleton (Holds (EEqAny x p2)))))
 helperDefinition HelperSetDifference =
-  Defined (MkHelperDef HelperSetDifference [int2s, int2s] Refl int2s
-    (setSelect p1 (\x => WhereExpr (singleton (Holds (EUnOp OpNot (EEqAny x p2)))))))
+  MkHelperDef HelperSetDifference [int2s, int2s] Refl int2s
+    (setSelect p1 (\x => WhereExpr (singleton (Holds (EUnOp OpNot (EEqAny x p2))))))
 -- shard(count, digest): the digest's first eight bytes, big-endian and unsigned, modulo count, as two 32-bit words so
 -- every product stays within int8: (hi * 2^32 + lo) mod n = ((hi mod n) * (2^32 mod n) + lo) mod n, each factor
 -- below 2^31 (count is at most 2147483647).
 helperDefinition HelperShardOf =
   let n = ECast p1 (TyBuiltin TInt8) in
-  Defined (MkHelperDef HelperShardOf [TyBuiltin TInt4, TyBuiltin TBytea] Refl (TyBuiltin TInt4)
+  MkHelperDef HelperShardOf [TyBuiltin TInt4, TyBuiltin TBytea] Refl (TyBuiltin TInt4)
     (selectOf (ECast (EBinOp OpMod (EBinOp OpAdd (EBinOp OpMul (EBinOp OpMod (word 1) n) (EBinOp OpMod (int 4294967296) n))
                                                  (word 5)) n)
-                     (TyBuiltin TInt4))))
+                     (TyBuiltin TInt4)))
 -- RFC 3986 resolution of a reference against a base (Scalar.Helpers.Uri)
 helperDefinition HelperResolveReference =
-  Defined (MkHelperDef HelperResolveReference [TyBuiltin TText, TyBuiltin TText] Refl (TyBuiltin TText) resolveReferenceBody)
-helperDefinition HelperIsXsdPattern = Undefined
+  MkHelperDef HelperResolveReference [TyBuiltin TText, TyBuiltin TText] Refl (TyBuiltin TText) resolveReferenceBody
+-- whether a text is a string of XML Schema 1.0's regExp production (Scalar.Helpers.Xsd)
+helperDefinition HelperIsXsdPattern =
+  MkHelperDef HelperIsXsdPattern [TyBuiltin TText] Refl (TyBuiltin TBool) xsdPatternBody
 
 -- A placeholder argument: what a function's SQL calls does not depend on its arguments.
 placeholder : {0 ar : Nat} -> SqlExpr ar NotNull
@@ -167,11 +164,6 @@ placeholder = ELit (LitInt 0)
 export
 fnHelpers : (ScalarFn r) -> List Helper
 fnHelpers f = (scalarRendered {ar = 0} f (replicate (fnArity f) placeholder)).helpers
-
-||| The helpers a function's SQL calls that no definition here installs.
-export
-undefinedHelpers : (ScalarFn r) -> List Helper
-undefinedHelpers f = filter (\h => case helperDefinition h of { Defined _ => False; Undefined => True }) (fnHelpers f)
 
 -- Parameters named from the i-th on.
 namedFrom : Nat -> List SqlType -> List (SqlIdent, SqlType)
@@ -207,9 +199,9 @@ helperSelect d = d.body
 
 ||| The helpers an installation installs: each one the functions it applies call, defined here, once, in Name's order of
 ||| the helpers (`allHelpers`). A function calling a helper no definition installs was refused where its term was
-||| admitted (Check.Schema.Computed's admitTyped), so none is dropped here.
+||| every one defined (helperDefinition is total).
 export
 helpersOf : List (ScalarFn r) -> List HelperDef
 helpersOf fs =
   let called = concatMap fnHelpers fs in
-  concatMap (\h => if elem h called then (case helperDefinition h of { Defined d => [d]; Undefined => [] }) else []) allHelpers
+  concatMap (\h => if elem h called then [helperDefinition h] else []) allHelpers
