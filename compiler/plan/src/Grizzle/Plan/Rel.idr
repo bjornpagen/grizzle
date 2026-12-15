@@ -184,6 +184,14 @@ atomReads AtomsNil = []
 atomReads (AtomsSnoc rest a) = atomReads rest ++ [atomRead a]
 atomReads (AtomsBuiltin rest b hd) = atomReads rest ++ [BuiltinRead (atomsCount rest) b]
 
+||| A region's atoms' reads (atomReads), each with the closure's atom for it (Analysis.Closure's atomsAt), walked
+||| together, so every read has its atom.
+export
+atomReadsAt : (atoms : Atoms {r} renv cenv out) -> AtomsAt {r} q at atoms -> List (AtomRead r, AtomAt {r} q at)
+atomReadsAt AtomsNil NoAtomsAt = []
+atomReadsAt (AtomsSnoc rest a) (AtomsAtSnoc t x) = atomReadsAt rest t ++ [(atomRead a, x)]
+atomReadsAt (AtomsBuiltin rest b hd) (AtomsAtBuiltin t x) = atomReadsAt rest t ++ [(BuiltinRead (atomsCount rest) b, x)]
+
 
 ||| A binding region's correlated sets (Check.Program's dependent joins of its row so far over a correlated set), each
 ||| over the rows before it: its correlation row's heading and that row read there (the binding row so far), the
@@ -343,6 +351,12 @@ record DraftRel {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 fv 
   columns : List (OccId, SqlIdent)
   accesses : NonEmpty (DraftAccess {r} ip fv source)
 
+||| Where an edge joins: anywhere in its region, or only among the relations of one existence test (its own and its
+||| nested tests'), which PostgreSQL runs once for each row of the relations the test reads beside them. A key of an edge
+||| within a test whose class reaches a relation outside the test is that row's value on both sides, each side's filter, no
+||| join clause, so it is no key there (atWidth).
+data EdgeScope = WholeRegion | WithinTest (List Nat)
+
 record DraftEdge {0 r : Roster} where
   constructor MkDraftEdge
   kind : JoinType
@@ -352,11 +366,40 @@ record DraftEdge {0 r : Roster} where
   keys : List (DraftCol, DraftCol)
   ||| The predicate is exactly the equalities of `keys`.
   keysOnly : Bool
+  scope : EdgeScope
 
-||| A region at its width: its relations, edges, local predicates and wanted order over its `w` relations.
-record AtWidth {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 fv : Nat) (w : Nat) where
+||| How a region member's rows are counted (planRegionOf's rowsIn), one per member, so none is counted as no rows: one
+||| of the closure's atoms through the closure (Analysis.Bounds over the atoms together), a correlated set by its visits
+||| per row of the relations it reads, and a relation an existence test adds (which the closure does not hold) by its own
+||| accesses, each by the relations it needs and the rows it visits.
+public export
+data Counted : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
+  ByClosure : AtomAt {r} q at -> Counted {r} q at
+  ByVisits : CardBound -> Counted {r} q at
+  BySeeks : NonEmpty (List Nat, CardBound) -> Counted {r} q at
+
+||| What a region read is before its relation is drafted: one of the closure's atoms (counted through the closure), or a
+||| correlated set (counted by its relation's visits).
+data MemberRead : (0 q : (SomeRel r)) -> (0 at : RegionAt {r} q sub) -> Type where
+  AtomMember : AtomAt {r} q at -> MemberRead {r} q at
+  SetMember : MemberRead {r} q at
+
+||| A drafted read's count: an atom's through the closure; a correlated set's by the visits of its one access.
+countOf : MemberRead {r} q at -> DraftRel {r} ip fv -> Counted {r} q at
+countOf (AtomMember a) _ = ByClosure a
+countOf SetMember d = ByVisits d.accesses.neHead.visits
+
+||| An existence-tested relation's count: its accesses, each by the relations it needs and the rows it visits.
+seeksOf : NonEmpty (DraftAccess {r} ip fv source) -> NonEmpty (List Nat, CardBound)
+seeksOf (MkNonEmpty a as) = MkNonEmpty (a.needs, a.visits) (map (\x => (x.needs, x.visits)) as)
+
+||| A region at its width: its relations, edges, local predicates and wanted order over its `w` relations, and each
+||| relation's member data (`c`: how planRegionOf counts its rows), held beside it by position.
+public export
+record AtWidth {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 fv : Nat) (0 c : Type) (w : Nat) where
   constructor MkAtWidth
   rels : Vect w (RegionRel {r} ip fv w)
+  counted : Vect w c
   edges : List (Edge {r} w)
   locals : List (LocalPred {r} w)
   want : List (SortKey w)
@@ -368,10 +411,10 @@ finBelow (S _) Z = Found FZ
 finBelow (S k) (S i) = mapLookup FS (finBelow k i)
 
 ||| Every position of a draft region as its Fin, refused (an internal error) past the region's relations.
-atWidth : (ds : List (DraftRel {r} ip fv)) -> List (DraftEdge {r}) -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
-        -> Either PlanRefusal (AtWidth {r} ip fv (length ds))
-atWidth {r} {fv} ds es ls ks =
-  [| MkAtWidth (traverse rel (fromList ds)) allEdges
+atWidth : (ds : List (DraftRel {r} ip fv, c)) -> List (DraftEdge {r}) -> List DraftCol -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
+        -> Either PlanRefusal (AtWidth {r} ip fv c (length ds))
+atWidth {r} {fv} ds es fixed ls ks =
+  [| (\rs, es', lcs, wk => MkAtWidth rs (map snd (fromList ds)) es' lcs wk) (traverse (rel . fst) (fromList ds)) allEdges
               (traverseE (\pr => map (MkLocalPred (fst pr)) (at (snd pr))) ls) (traverseE wantKey ks) |]
   where
     at : Nat -> Either PlanRefusal (Fin (length ds))
@@ -396,10 +439,44 @@ atWidth {r} {fv} ds es ls ks =
     side : List1 Nat -> Either PlanRefusal (Side (length ds))
     side (x ::: xs) = [| MkSide (at x) (set xs) |]
 
+    -- a column by its relation and name
+    ident : DraftCol -> (Nat, SqlIdent)
+    ident c = (c.rel, c.col)
+
+    -- the region's key equalities, each a pair of columns
+    equalities : List ((Nat, SqlIdent), (Nat, SqlIdent))
+    equalities = map (\kv => (ident (fst kv), ident (snd kv))) (concatMap (.keys) es)
+
+    -- a key column's class: the columns the region's key equalities reach from it, transitively. Each round that does
+    -- not stop adds a column, and the equalities hold at most twice their number of columns, so that many rounds reach
+    -- every one.
+    classOf : DraftCol -> List (Nat, SqlIdent)
+    classOf x = grow (2 * length equalities) [ident x]
+      where
+        grow : Nat -> List (Nat, SqlIdent) -> List (Nat, SqlIdent)
+        grow Z cl = cl
+        grow (S k) cl =
+          let reached = nub (cl ++ concatMap (\(a, b) => if elem a cl then [b] else if elem b cl then [a] else []) equalities) in
+          if length reached == length cl then cl else grow k reached
+
+    -- whether a class lies where its edge joins: anywhere for an edge of the whole region, among the test's relations
+    -- for an edge within a test
+    inScope : EdgeScope -> List (Nat, SqlIdent) -> Bool
+    inScope WholeRegion _ = True
+    inScope (WithinTest rs) cl = all (\c => elem (fst c) rs) cl
+
+    -- a key pair as a key: none where its class holds a fixed column, or reaches past a test its edge joins within
+    -- (PostgreSQL holds the equality as each side's filter by that value, no join clause)
+    pairOf : EdgeScope -> (DraftCol, DraftCol) -> Either PlanRefusal (List (EquiPair (length ds)))
+    pairOf sc (x, y) =
+      let cl = classOf x in
+      if any (\f => elem (ident f) cl) fixed || not (inScope sc cl) then Right []
+        else [| (\a, b, rs => [MkEquiPair a b rs]) (col x) (col y) (set (nub (map fst cl))) |]
+
     equi : DraftEdge {r} -> Either PlanRefusal (EquiKeys (length ds))
-    equi e = case (e.keysOnly, e.keys) of
-      (True, k :: ks) => map HasEquiKeys (traverse (\kv => [| MkPair (col (fst kv)) (col (snd kv)) |]) (k ::: ks))
-      _ => Right NoEquiKeys
+    equi e = if e.keysOnly
+      then map (\ps => case concat ps of { [] => NoEquiKeys; (p :: more) => HasEquiKeys (p ::: more) }) (traverseE (pairOf e.scope) e.keys)
+      else Right NoEquiKeys
 
     edge e = [| (\l, rg, ks => case e.kind of
                               JoinInner => InnerEdge l rg e.pred ks
@@ -462,7 +539,7 @@ atWidth {r} {fv} ds es ls ks =
                                       (components (filter (\e => subsetOf (union e.left e.right) s) found)))
 
     allEdges : Either PlanRefusal (List (Edge {r} (length ds)))
-    allEdges = case (traverseE edge es, traverseE lateral (zip (natsBelow (length ds)) ds)) of
+    allEdges = case (traverseE edge es, traverseE lateral (zip (natsBelow (length ds)) (map fst ds))) of
       (Right xs, Right ls) => let found = xs ++ concat ls
                                   inner = sideCrosses found in Right (found ++ inner ++ crossEdges (components (found ++ inner)))
       (Left why, _) => Left why
@@ -470,9 +547,9 @@ atWidth {r} {fv} ds es ls ks =
 
 ||| A draft region of at least one relation (`d`, then `ds`) at its width (`S w`): a region of none is no join problem
 ||| (planRegionOf plans it as one row, Plan.Node's ConstRow).
-regionAtWidth : DraftRel {r} ip fv -> List (DraftRel {r} ip fv) -> List (DraftEdge {r}) -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
-              -> Either PlanRefusal (w : Nat ** AtWidth {r} ip fv (S w))
-regionAtWidth d ds es ls ks = map (\a => (length ds ** a)) (atWidth (d :: ds) es ls ks)
+regionAtWidth : (DraftRel {r} ip fv, c) -> List (DraftRel {r} ip fv, c) -> List (DraftEdge {r}) -> List DraftCol -> List ((PredRef r), Nat) -> List (DraftKey, SortDir)
+              -> Either PlanRefusal (w : Nat ** AtWidth {r} ip fv c (S w))
+regionAtWidth d ds es fixed ls ks = map (\a => (length ds ** a)) (atWidth (d :: ds) es fixed ls ks)
 
 -- A walk in its demand's order: restricted where the demand states one (a read reaching its first rows alone).
 walkedInOrder : (d : SeekDemand cs) -> List (Restricted d)
@@ -907,12 +984,15 @@ record TestsAdded {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 f
   edges : List (DraftEdge {r})
   constants : List (ConstPred r)
   probes : List (ConstProbe {r} ip fv)
+  ||| The columns of its relations an equality fixes to a constant, a parameter, a claim or an outer row's column: no
+  ||| join clause stands over their classes (EquiPair).
+  fixed : List DraftCol
 
 noTests : TestsAdded {r} ip fv
-noTests = MkTestsAdded [] [] [] []
+noTests = MkTestsAdded [] [] [] [] []
 
 joinAdded : TestsAdded {r} ip fv -> TestsAdded {r} ip fv -> TestsAdded {r} ip fv
-joinAdded a b = MkTestsAdded (a.rels ++ b.rels) (a.edges ++ b.edges) (a.constants ++ b.constants) (a.probes ++ b.probes)
+joinAdded a b = MkTestsAdded (a.rels ++ b.rels) (a.edges ++ b.edges) (a.constants ++ b.constants) (a.probes ++ b.probes) (a.fixed ++ b.fixed)
 
 ||| The numbers a test takes next: its first predicate ordinal, occurrence (from the statement's first free) and region
 ||| relation.
@@ -1108,6 +1188,33 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
     probedBy MustExist = ProbeHolds
     probedBy MustNotExist = ProbeAbsent
 
+    -- The columns of the test's own atoms (positions from `own0`) an equality fixes: equal to a constant, a parameter,
+    -- a claim or a column of the statement's outer rows (past the region's). Each own atom's columns are on the stack: one
+    -- missing there is an internal error.
+    fixedOwn : Stack -> Nat -> Expr {r} ctx TyBool -> Either PlanRefusal (List DraftCol)
+    fixedOwn st own0 c = case equalityRead c of
+        EqualityOf a b => [| (++) (fixedSide a b) (fixedSide b a) |]
+        NotAnEquality => Right []
+      where
+        ownCol : Expr {r} ctx t -> List (Nat, Nat)
+        ownCol (ECol rw cl) =
+          let rr = rowPos rw in
+          if rr < st.depth then (let p = minus st.depth (S rr) in if p >= own0 then [(p, colPos cl)] else []) else []
+        ownCol _ = []
+        fixedTerm : Expr {r} ctx t -> Bool
+        fixedTerm (ECol rw _) = rowPos rw >= st.depth
+        fixedTerm (ELit _ _) = True
+        fixedTerm (EParam _ _) = True
+        fixedTerm (EClaim _) = True
+        fixedTerm _ = False
+        fixedSide : Expr {r} ctx t -> Expr {r} ctx t -> Either PlanRefusal (List DraftCol)
+        fixedSide x y =
+          if fixedTerm y
+            then traverseE (\pc => case colRef st (fst pc) (snd pc) of
+                                     Found d => Right d
+                                     Missing => Left (TermBroken (MkIce InPlanRel (Missed (LookupMember MColumn WholeInstallation))))) (ownCol x)
+            else Right []
+
     -- An equality of a column of one of the test's atoms (positions from `own0`) and one of the positions `left`: its
     -- (left, own) key pair.
     keyOf : Stack -> Nat -> List Nat -> Expr {r} ctx TyBool -> List (DraftCol, DraftCol)
@@ -1141,7 +1248,7 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
                                  else []
                          Missing => []
          in [MkDraftEdge JoinInner (map st.relAt (a ::: init (b ::: rest))) (st.relAt lastAtom ::: [])
-               (MkPredRef k (Condition (termSpell inp.catalogue st.depth st.occAt st.cols c))) keyPairs (not (isNil keyPairs))]
+               (MkPredRef k (Condition (termSpell inp.catalogue st.depth st.occAt st.cols c))) keyPairs (not (isNil keyPairs)) WholeRegion]
       _ => []
 
     mutual
@@ -1277,8 +1384,15 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
               Right rels =>
                   let right = nx.rel ::: map (S nx.rel +) (natsBelow (minus nx2.rel (S nx.rel)))
                       edge = MkDraftEdge kind (map st.relAt outer) right
-                               (MkPredRef nx.pred (Condition (termSpell inp.catalogue st'.depth st'.occAt st'.cols (conjoin edgeConj)))) keys keysOnly in
-                  Right (MkTestsAdded (rels ++ inner.rels) (edge :: innerEdges ++ inner.edges) inner.constants inner.probes, nx2)
+                               (MkPredRef nx.pred (Condition (termSpell inp.catalogue st'.depth st'.occAt st'.cols (conjoin edgeConj)))) keys keysOnly WholeRegion in
+                  -- its inner edges and its nested tests' edges join within it: within the relations it adds
+                  let within : DraftEdge {r} -> DraftEdge {r}
+                      within e = case e.scope of
+                        WholeRegion => { scope := WithinTest (forget right) } e
+                        WithinTest _ => e in
+                  map (\fixed => (MkTestsAdded (rels ++ inner.rels) (edge :: map within (innerEdges ++ inner.edges)) inner.constants inner.probes
+                                                (concat fixed ++ inner.fixed), nx2))
+                      (traverseE (fixedOwn st' own0) t.conj)
 
 ||| A region before plan selection. Its next free name labels it when it participates in a union.
 public export
@@ -1370,7 +1484,11 @@ planRegionOf :
   PlanInputs {r} ip -> Nat -> Facts q at -> (hd : (Heading r)) -> Atoms renv cenv out0 -> Laterals renv cenv out0 out -> List (Expr out TyBool)
   -> MarkedProj out hd -> SetOrBag -> Want WantedKey -> (RowLimit r) -> List RegionSize -> List (RawTest out) -> Either PlanRefusal (Prepared ip hd)
 planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests =
-  let reads = atomReads atoms ++ latReads (length (atomReads atoms)) lats
+  let -- each read with how its relation's rows are counted: an atom through the closure, a correlated set by the
+      -- visits its relation's one access states
+      memberReads = map (\ra => (fst ra, AtomMember {q} {at} (snd ra))) (atomReadsAt atoms (atomsAt atoms))
+                    ++ map (\rd => (rd, SetMember)) (latReads (length (atomReads atoms)) lats)
+      reads = map fst memberReads
       n = length reads
    in     let occOf = \i => MkOccId (inp.firstFree + toB32 i)
               -- the tests' occurrences after the region's, then the marks'
@@ -1391,9 +1509,11 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                                  _ => []) (zip (natsBelow n) reads)
            in case letFences inp next occOf letReaders closedReaders >>= (\lf0 => lateralFences inp next occOf lf0 lateralReaders) of
              Left why => Left why
-             Right lf => case traverseE (relOf facts lf n reads locals crossing occOf) (zip (natsBelow n) reads) of
+             Right lf => case traverseE (\(i, (rd, count)) => map (\dr => (dr, countOf count dr)) (relOf facts lf n reads locals crossing occOf (i, rd)))
+                                         (zip (natsBelow n) memberReads) of
                 Left why => Left why
-                Right rels =>
+                Right counted =>
+                  let rels = map fst counted in
                   let columnsOf = zipWith (\i, rr => (i, map snd rr.columns)) (natsBelow (length rels)) rels
                       spellOf = termSpell inp.catalogue n occOf columnsOf
                       edges = concatMap (edgeOf n rels spellOf) classified
@@ -1408,36 +1528,52 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                          Left why => Left why
                          Right (select, marked) =>
                             let sqlParts = MkRegionSql select marked
-                                allRels = rels ++ added.rels
+                                allMembers = counted ++ map (\dr => (dr, BySeeks (seeksOf dr.accesses))) added.rels
                                 allEdges = edges ++ added.edges
                                 allConstants = constants ++ added.constants
                              in case map (predLocals ++) (anchorLocal took.pred occOf columnsOf) of
                               Left why => Left why
-                              Right ls => case allRels of
+                              Right ls => case allMembers of
                                -- a row has no fence: a test over a closed side of several relations (a sublink
                                -- fence) beside a rule of no relation is a form not planned yet
                                [] => map (\ps => MkPrepared (MkArmInput next (RowBody (MkConstRow sqlParts allConstants ps limit))))
                                          (traverseE (\p => case p of { BySeek sp => Right (BySeek sp); ByFence _ _ => Left (FormNotPlanned ExistenceOverOtherTerm) }) added.probes)
-                               (d :: ds) => case regionAtWidth d ds allEdges ls want of
+                               (d :: ds) => case boundCols allMembers >>= (\bound => regionAtWidth d ds allEdges (bound ++ added.fixed) ls want) of
                                 Left why => Left why
                                 Right (_ ** pl) => case sob of
                                   BagHead =>
-                                        finishRegion {q} (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
+                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit BagRows)
                                       sqlParts next RowsMayRepeat lf.fences
                                   SetHead =>
                                     -- the region's own head (the closure's) when no test reads it through a binding
                                     case headTermsOf mp of
                                      Missing =>
-                                        finishRegion {q} (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
+                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
                                           sqlParts next RowsDeduped lf.fences
                                      Found terms => case uniqueOutput facts terms of
                                       NotUnique _ =>
-                                        finishRegion {q} (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
+                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit DedupedRows)
                                           sqlParts next RowsDeduped lf.fences
                                       IsUnique u =>
-                                        finishRegion {q} (MkJoinRegion hd rowsIn pl.rels pl.edges pl.locals allConstants added.probes pl.want limit SetRows)
+                                        finishRegion {q} (MkJoinRegion hd (rowsIn pl.counted) pl.rels pl.edges pl.locals allConstants added.probes pl.want limit SetRows)
                                           sqlParts next (RowsAreDistinct (MkDistinctProof _ _ _ u)) lf.fences
   where
+    -- the columns of the region's atoms the closure fixes: a constant, a parameter, a claim or an outer row's column
+    -- holds their class (Analysis.Closure's bound classes). Each atom's relation states a column for each of the
+    -- atom's: one it lacks is an internal error.
+    boundCols : List (DraftRel {r} ip fv, Counted {r} q at) -> Either PlanRefusal (List DraftCol)
+    boundCols ms = map concat (traverseE memberFixed (zip (natsBelow (length ms)) ms))
+      where
+        memberFixed : (Nat, (DraftRel {r} ip fv, Counted {r} q at)) -> Either PlanRefusal (List DraftCol)
+        memberFixed (i, (rr, ByClosure a)) =
+          traverseE (\j => case indexList j rr.columns of
+                            Found (occ, ident) => Right (MkDraftCol i occ ident)
+                            Missing => Left (TermBroken (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))))
+                    (map fst (filter (\jc => elem (snd jc) (boundClassesOf facts))
+                                     (zip (natsBelow (length (columnClasses facts a))) (columnClasses facts a))))
+        memberFixed (_, (_, ByVisits _)) = Right []
+        memberFixed (_, (_, BySeeks _)) = Right []
+
     atomCount : Nat
     atomCount = length (atomReads atoms)
 
@@ -1493,15 +1629,48 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
             else Missing
           (_, Found ts) => if maskReadsBelow km (exprMask e) then Found ts else Missing
 
-    rowsIn : {w : Nat} -> RelSet w -> RelSet w -> CardBound
-    -- the atoms' bound, times each correlated set's rows per row of them
-    rowsIn s p =
-      let atomsBound = boundOf inp.sizes facts (filterMapLookup (atomAt facts) (map finToNat (members s)))
-                         (classesOf (classesOfAtoms facts (map finToNat (members p))))
-          sets = filter (\i => i >= atomCount) (map finToNat (members s)) in
-      case lateralVisits of
-        Right vs => foldl boundProduct atomsBound (filterMapLookup (\i => indexList (minus i atomCount) vs) sets)
-        Left _ => atomsBound
+    -- The rows of the region's relations `s` for one binding of `p`, each counted as its member says (Counted): the
+    -- closure's atoms through the closure, given the classes of `p`'s atoms; each correlated set by its visits; and
+    -- each relation an existence test adds by its own seeks given what `p`, the region's other relations of `s` and the
+    -- tests before it bind: the least visits of an access whose needs those hold, and the stored table's rows (N) where
+    -- none does. Every member of `s` has its count, so none is counted as no rows.
+    rowsIn : {w : Nat} -> Vect w (Counted {r} q at) -> RelSet w -> RelSet w -> CardBound
+    rowsIn counted s p =
+      let ms = map (\i => (finToNat i, index i counted)) (members s)
+          given = map (\i => (finToNat i, index i counted)) (members p)
+          atomsBound = boundOf inp.sizes facts (concatMap closureAtom ms)
+                         (classesOf (concatMap (columnClasses facts) (concatMap closureAtom given)))
+          setsBound = foldl boundProduct (atMost 1) (concatMap visitsOf ms)
+          known = map fst given ++ concatMap untested ms
+       in boundProduct (boundProduct atomsBound setsBound) (testsBound known (concatMap tested ms))
+      where
+        closureAtom : (Nat, Counted {r} q at) -> List (AtomAt {r} q at)
+        closureAtom (_, ByClosure a) = [a]
+        closureAtom (_, ByVisits _) = []
+        closureAtom (_, BySeeks _) = []
+        visitsOf : (Nat, Counted {r} q at) -> List CardBound
+        visitsOf (_, ByVisits v) = [v]
+        visitsOf (_, ByClosure _) = []
+        visitsOf (_, BySeeks _) = []
+        tested : (Nat, Counted {r} q at) -> List (Nat, NonEmpty (List Nat, CardBound))
+        tested (t, BySeeks accs) = [(t, accs)]
+        tested (_, ByClosure _) = []
+        tested (_, ByVisits _) = []
+        untested : (Nat, Counted {r} q at) -> List Nat
+        untested (_, BySeeks _) = []
+        untested (i, ByClosure _) = [i]
+        untested (i, ByVisits _) = [i]
+        wholeTable : CardBound
+        wholeTable = MkCardBound 1 [] exponentOne
+        least : List CardBound -> CardBound
+        least [] = wholeTable
+        least (b :: bs) = foldl (\x, y => if compareBound y x == LT then y else x) b bs
+        testsBound : List Nat -> List (Nat, NonEmpty (List Nat, CardBound)) -> CardBound
+        testsBound _ [] = atMost 1
+        testsBound known ((t, accs) :: ts) =
+          let usable = map snd (filter (\(needs, _) => all (\x => elem x known) needs) (neToList accs))
+           in boundProduct (least usable) (testsBound (t :: known) ts)
+
 
     -- A conjunct over one atom: its ordinal, the conjunct and the atom.
     localOf : Nat -> (Nat, Expr {r} out TyBool) -> List (Nat, Expr {r} out TyBool, Nat)
@@ -1706,7 +1875,7 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                                  else []
                          Missing => []
             keyed = not (isNil keyPairs)
-         in [MkDraftEdge JoinInner left right (MkPredRef k (Condition (sp c))) keyPairs keyed]
+         in [MkDraftEdge JoinInner left right (MkPredRef k (Condition (sp c))) keyPairs keyed WholeRegion]
       _ => []
 
     relOf : Facts {r} q at -> (lf : LetFences {r} ip) -> Nat -> List (AtomRead r) -> List (Nat, Expr {r} out TyBool, Nat) -> List (Expr {r} out TyBool, List Nat) -> (Nat -> OccId) ->

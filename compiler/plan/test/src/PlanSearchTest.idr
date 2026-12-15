@@ -178,7 +178,7 @@ parameters (fx : Fixture)
      in Condition $ MkSpell [(oa, [spell (FenceColumn 0)]), (ob, [spell (FenceColumn 0)])] (\_, cols => andThen (cols oa 0) (\l => mapOutcome (EBinOp OpEq l) (cols ob 0)))
 
   equi : Nat -> Fin n -> Fin n -> Edge {r = R0} n
-  equi k a b = InnerEdge (MkSide a noRels) (MkSide b noRels) (MkPredRef k (equiSpell (finToNat a) (finToNat b))) (HasEquiKeys ((colOf a, colOf b) ::: []))
+  equi k a b = InnerEdge (MkSide a noRels) (MkSide b noRels) (MkPredRef k (equiSpell (finToNat a) (finToNat b))) (HasEquiKeys (MkEquiPair (colOf a) (colOf b) (union (single a) (single b)) ::: []))
 
   theta : Nat -> List1 (Fin n) -> List1 (Fin n) -> Edge {r = R0} n
   theta k (l ::: ls) (rg ::: rs) = InnerEdge (MkSide l (fromMembers ls)) (MkSide rg (fromMembers rs)) (MkPredRef k (Condition (MkSpell [] (\_, _ => Done (ELit (LitBool True)))))) NoEquiKeys
@@ -286,7 +286,7 @@ parameters (fx : Fixture)
       ordered : Edge {r = R0} n -> Bool
       ordered e = case e.equi of
         NoEquiKeys => False
-        HasEquiKeys ks1 => let keys = forget ks1 in
+        HasEquiKeys ks1 => let keys = map (\kp => (kp.keyLeft, kp.keyRight)) (forget ks1) in
           if andB (subsetOf e.left so) (subsetOf e.right si)
                  then andB (startsWith (asc ((map fst keys))) (observedOrder rg o)) (startsWith (asc ((map snd keys))) (observedOrder rg i))
                  else if andB (subsetOf e.left si) (subsetOf e.right so)
@@ -380,7 +380,7 @@ parameters (fx : Fixture)
 
       keys : EquiKeys n -> EquiKeys n
       keys NoEquiKeys = NoEquiKeys
-      keys (HasEquiKeys ks) = HasEquiKeys (map (\kv => (colOf (at (fst kv).rel), colOf (at (snd kv).rel))) ks)
+      keys (HasEquiKeys ks) = HasEquiKeys (map (\kv => MkEquiPair (colOf (at kv.keyLeft.rel)) (colOf (at kv.keyRight.rel)) (mapSet at kv.classRels)) ks)
 
   permutations : List (Fin n) -> List (List (Fin n))
   permutations xs = go (length xs) xs
@@ -542,7 +542,7 @@ parameters (fx : Fixture)
   crossedEdges : List (Edge {r = R0} 9) -> List (Edge {r = R0} 9)
   crossedEdges more =
     [ equi 0 0 1, equi 1 1 2, equi 2 3 4, equi 3 4 5, equi 4 5 6, equi 5 7 8
-    , AntiEdge (MkSide 4 noRels) (MkSide 7 (single 8)) (MkPredRef 6 (equiSpell 4 7)) (HasEquiKeys ((colOf 4, colOf 7) ::: []))
+    , AntiEdge (MkSide 4 noRels) (MkSide 7 (single 8)) (MkPredRef 6 (equiSpell 4 7)) (HasEquiKeys (MkEquiPair (colOf 4) (colOf 7) (union (single 4) (single 7)) ::: []))
     , CrossEdge (MkSide 0 (fromMembers [1, 2])) (MkSide 3 (fromMembers [4, 5, 6, 7, 8])) ] ++ more
 
   ||| The crossed region partitioned, planned and printed: its fence count and SQL with advice, or why not.
@@ -585,7 +585,7 @@ parameters (fx : Fixture)
   importsRegion anti =
     let side = \i => MkSide i noRels
         p = MkPredRef 0 (equiSpell 0 1)
-        k = HasEquiKeys ((colOf 0, colOf 1) ::: [])
+        k = HasEquiKeys (MkEquiPair (colOf 0) (colOf 1) (union (single 0) (single 1)) ::: [])
         e = if anti then AntiEdge (side 0) (side 1) p k else InnerEdge (side 0) (side 1) p k
      in MkJoinRegion (headingOf 0) unbounded [importRel 0 "a", importRel 1 "b"] [e] [] [] [] [] AllRows BagRows
 
