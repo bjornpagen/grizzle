@@ -35,10 +35,13 @@ data ComputedReason : Type where
   ||| A distinct at its output would key each row's multiplicity by the whole row, too wide for an index entry.
   RowTooWideForMultiplicity : ComputedReason
   NotIncrementalIn : (program : DeclPath) -> NonEmpty Gap -> ComputedReason
+<<<<<<< d3278432a690083642d463489923da74387f5268:compiler/src/Grizzle/Analysis/Storage/Decide.idr
   ||| Its definition reads an imported relation (directly or through a derived relation it reads): another
   ||| installation's writes change those rows, and no program of this installation could maintain a stored copy of
   ||| them, so it is read through its definition, inlined into each reader at that reader's own barrier view.
   ReadsImport : (relation : QualName) -> ComputedReason
+=======
+>>>>>>> 699f8eeef1b016f7e9152333eeb8a0a16f6e768e:compiler/ir/src/Grizzle/Analysis/Storage/Decide.idr
 
 ||| A stored relation's maintenance in one program.
 public export

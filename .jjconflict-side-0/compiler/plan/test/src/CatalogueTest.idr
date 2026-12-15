@@ -1757,9 +1757,14 @@ maintainedOf pg d =
   andThen (renderOf (schemaOf ls)) $ \cat =>
   andThen (watchedOf ci cat.catTable) $ \watched =>
   mapOutcome (\pc => writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc)
+<<<<<<< d3278432a690083642d463489923da74387f5268:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
                      ++ map (\m => ("function " ++ m.relation.name, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements)) (plannedMaintenance pc))
 <<<<<<< d2d99c4ed53247b85b6828a1f28a0f25d34dd96f:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
+=======
+                     ++ map (\m => ("function " ++ m.relation.name, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements
+                                                                   ++ map (\(q, st) => "cascade " ++ q.name ++ ": " ++ printBody st.sql) m.cascades)) (plannedMaintenance pc))
+>>>>>>> 699f8eeef1b016f7e9152333eeb8a0a16f6e768e:compiler/plan/test/src/CatalogueTest.idr
     (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) []))
 =======
 =======
@@ -1783,7 +1788,10 @@ decisionsOf pg d =
     said (Computed NoDeltaForm) = "computed: no delta form"
     said (Computed RowTooWideForMultiplicity) = "computed: row too wide for multiplicity"
     said (Computed (NotIncrementalIn p _)) = "computed: not incremental in " ++ p.declName.name
+<<<<<<< d3278432a690083642d463489923da74387f5268:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
     said (Computed (ReadsImport q)) = "computed: reads the import " ++ q.name
+=======
+>>>>>>> 699f8eeef1b016f7e9152333eeb8a0a16f6e768e:compiler/plan/test/src/CatalogueTest.idr
 
 covering
 decisionFailures : (0 pg : Pg19Assumed) -> String -> List (String, String) -> IO (List String)
@@ -2374,8 +2382,12 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
+<<<<<<< d3278432a690083642d463489923da74387f5268:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
   pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
 =======
   pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
 >>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/plan/test/src/CatalogueTest.idr
+=======
+  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+>>>>>>> 699f8eeef1b016f7e9152333eeb8a0a16f6e768e:compiler/plan/test/src/CatalogueTest.idr

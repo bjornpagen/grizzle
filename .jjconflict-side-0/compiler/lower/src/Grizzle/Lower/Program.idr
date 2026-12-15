@@ -1645,6 +1645,7 @@ lowerMaintenance cs root cr rs advice writes m =
                                                                Found (_, writer) => [writer]
                                                                Missing => []) (neToList (writeProofs w))
                                       else []) writes)
+<<<<<<< d3278432a690083642d463489923da74387f5268:.jjconflict-side-0/compiler/lower/src/Grizzle/Lower/Program.idr
 <<<<<<< ff5d2f6e06288462876df37bfc4abb804bf602b8:.jjconflict-side-0/compiler/lower/src/Grizzle/Lower/Program.idr
       reads = nub (concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.statements) in
   let bodies = map (\(_, st) => (st.sql, st.advice)) m.statements in
@@ -1669,13 +1670,30 @@ lowerMaintenance cs root cr rs advice writes m =
                     ++ map (\(_, st) => (st.sql, st.advice, NoCapture)) m.cascades) in
   case decEq (length ps + 0 <= 100) True of
     No _ => notYet [] WriteOverParameterLimit
+=======
+      callers = writersWhere AnyCall
+      keyReaders = writersWhere ReadingStored
+      reads = nub (concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.statements
+                   ++ concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.cascades)
+      ps = keyParams 0 (keyTypes cr m.keys)
+      -- the reached keys' locks first (they name no relation: no advice), then the kernel's statements, then its
+      -- dependents' maintenance over the keys its captured rows reach, then the row hooks
+      bodies = (BodySelect m.lock, noAdvice, NoCapture)
+               ::: (map (\(k, st) => (st.sql, st.advice, captureOf k)) m.statements
+                    ++ map (\(_, st) => (st.sql, st.advice, NoCapture)) m.cascades) in
+  case decEq (length ps + 0 <= 100) True of
+    No _ => notYet [] WriteOverParameterLimit
+>>>>>>> 699f8eeef1b016f7e9152333eeb8a0a16f6e768e:compiler/lower/src/Grizzle/Lower/Program.idr
     Yes fits => case decEq (length m.params) (length ps + length hookArrays) of
       No _ => Internal (MkIce InLowerProgram (LengthsDiffer PairStatementParameters (SubjectRelation m.relation)))
       Yes same =>
         let stmts = replace {p = \n => List1 (SqlBody n, Advice, Capture)} same bodies in
         Done (MkMaintainedFn (mintMaintenance (spellIn (InternalsSchema root) m.name) ps fits owner (MkMaintainBody (length ps) hookArrays stmts hookCalls) Refl callers advice)
                 callers keyReaders reads m.relation)
+<<<<<<< d3278432a690083642d463489923da74387f5268:.jjconflict-side-0/compiler/lower/src/Grizzle/Lower/Program.idr
 >>>>>>> dc47d169992ea50adedd188862fb4920b353c240:compiler/lower/src/Grizzle/Lower/Program.idr
+=======
+>>>>>>> 699f8eeef1b016f7e9152333eeb8a0a16f6e768e:compiler/lower/src/Grizzle/Lower/Program.idr
   where
     ownRelation : Occurrence {r = rosterOf (envOf cs)} ip -> List QualName
     ownRelation o = case o.owner of
