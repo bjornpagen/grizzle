@@ -27,7 +27,8 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max
-	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need)
+	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
+	cross-bounds-fence fence-ungrounded-built)
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -179,7 +180,7 @@ mutate_walk-not-smallest() {
 # it (NoAccessInsideFence): qti-pie's currentRefusedCounts and currentPassCounts (plan-test's current-counts.desc) fail
 # as an internal error.
 mutate_tested-fence-materialized() {
-	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^        Found (j, outer, p) => TestedForm j outer p$/        Found (j, outer, p) => probed [e]/' 'Found (j, outer, p) => probed [e]'
+	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^        Found (j, outer, p) => TestedForm j outer p$/        Found (j, outer, p) => probed [b]/' 'Found (j, outer, p) => probed [b]'
 }
 
 # Fence past the need: clusters merges along every edge whatever the width, so a region the tested sides alone bring
@@ -187,6 +188,21 @@ mutate_tested-fence-materialized() {
 # currentRefusedCounts, plan-test's current-counts.desc) as a CTE of its own, one more pass over every row.
 mutate_clusters-past-need() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^    narrow touch cs = if length cs <= cap then cs else mergeTouching cap touch cs$/    narrow touch cs = mergeTouching cap touch cs/' 'narrow touch cs = mergeTouching cap touch cs'
+}
+
+# A crossing bounds a fence: a cross edge (Plan.Rel's crossing of components no predicate connects) applies something,
+# so it counts as a boundary edge, and an antijoin's whole inner side in a wide region of two components is materialized,
+# its seeks by the outer side dropped (qti-pie's bnd2, plan-search-test's crossed components, GZ0920). The
+# compile-fail test crossBounds elaborates once a cross edge has an Applies.
+mutate_cross-bounds-fence() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^  AppliesLateral : Applies (LateralEdge j l rg)$/  AppliesLateral : Applies (LateralEdge j l rg)\n  AppliesCross : Applies (CrossEdge l rg)/;s/^appliesOf (CrossEdge _ _) = Missing$/appliesOf (CrossEdge _ _) = Found AppliesCross/' 'appliesOf (CrossEdge _ _) = Found AppliesCross'
+}
+
+# Build an ungrounded fence: buildFence lays a fence some relation of which its own accesses do not reach, so its
+# region has no plan and DPhyp's frontier is empty (an internal error) where FenceUngrounded refuses it as a form not
+# planned yet (plan-search-test's ungrounded fence).
+mutate_fence-ungrounded-built() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^                IsTrue fits => case members (without (allRels k) (reached rels)) of$/                IsTrue fits => case the (List (Fin k)) [] of/' 'IsTrue fits => case the (List (Fin k)) [] of'
 }
 
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered

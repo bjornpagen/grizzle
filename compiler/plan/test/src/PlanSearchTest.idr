@@ -515,6 +515,63 @@ parameters (fx : Fixture)
             Projected stmt advice => Right (p.fenceCount, printSelect stmt ++ "\n" ++ printAdvice advice)
 
   -- ---------------------------------------------------------------------------------------------------------------
+  -- A wide region of two components, crossed: qti-pie's bnd2 (one insert rule reading two bound queries, nine
+  -- relations). Its components {0, 1, 2} and {3 .. 8} meet by no predicate, so Plan.Rel crosses them (a CrossEdge),
+  -- and the second holds an antijoin from 4 whose whole inner side is {7, 8}: 7 and 8 are each sought by 4's columns or
+  -- by the other's. The crossing applies nothing, so it bounds no fence: {7, 8} is the antijoin's tested fence, every
+  -- seek kept. Counted as a boundary, it made {7, 8} a materialized fence, its seeks by 4 dropped, 7 and 8 each needing
+  -- the other: no plan started anywhere (GZ0920, "the planner failed a read").
+
+  ||| Relation `f` sought by the relations `a` or by the relations `b`: one key-index access each.
+  soughtBy : Fin 9 -> RelSet 9 -> RelSet 9 -> Lookup (RegionRel {r = R0} TestPlan 0 9)
+  soughtBy f a b =
+    let i = finToNat f in
+    case probeOf i a ++ probeOf i b of
+      (x :: xs) => Found (MkRegionRel (TableRel (occOf i) (qn i) (tableOf i)) (headingOf i) [(occOf i, spell (FenceColumn 0))] (MkNonEmpty x xs))
+      [] => Missing
+
+  ||| The nine relations: 0 .. 6 each walked needing nothing, 7 and 8 the antijoin's inner side.
+  crossedRels : Lookup (Vect 9 (RegionRel {r = R0} TestPlan 0 9))
+  crossedRels = allFound (map rel (Data.Vect.allFins 9))
+    where
+      rel : Fin 9 -> Lookup (RegionRel {r = R0} TestPlan 0 9)
+      rel f = if finToNat f == 7 then soughtBy f (single 4) (single 8)
+              else if finToNat f == 8 then soughtBy f (single 4) (single 7)
+              else relNeeding f noRels
+
+  ||| The edges: {0, 1, 2} and {3, 4, 5, 6} chained, the antijoin from 4 of {7, 8} (7 and 8 equijoined), the crossing
+  ||| of the components, and `more` beside them.
+  crossedEdges : List (Edge {r = R0} 9) -> List (Edge {r = R0} 9)
+  crossedEdges more =
+    [ equi 0 0 1, equi 1 1 2, equi 2 3 4, equi 3 4 5, equi 4 5 6, equi 5 7 8
+    , AntiEdge (MkSide 4 noRels) (MkSide 7 (single 8)) (MkPredRef 6 (equiSpell 4 7)) (HasEquiKeys ((colOf 4, colOf 7) ::: []))
+    , CrossEdge (MkSide 0 (fromMembers [1, 2])) (MkSide 3 (fromMembers [4, 5, 6, 7, 8])) ] ++ more
+
+  ||| The crossed region partitioned, planned and printed: its fence count and SQL with advice, or why not.
+  printedCrossed : Either String (Nat, String)
+  printedCrossed =
+    case crossedRels of
+      Missing => Left "no fixture"
+      Found rels => case partitionFences (MkPlanName 100) (regionWith rels (crossedEdges [])) Lin of
+        FenceRefused _ => Left "refused by the partitioner"
+        Fenced p kind _ => case selectPlan p (chainSql 9) (replace {p = RowsDistinct chainQuery} (sym kind) RowsMayRepeat) of
+          Left _ => Left "no plan"
+          Right e => case projectPlan unspelled AsPlanned e of
+            ProjectionFailed _ => Left "not printed"
+            Projected stmt advice => Right (p.fenceCount, printSelect stmt ++ "\n" ++ printAdvice advice)
+
+  ||| The same region with an inner edge from 8 to 5 as well, so {7, 8} has two boundary edges and no probe from outside:
+  ||| a materialized fence, 7 and 8 each sought only by the other once the seeks by 4 are dropped. Refused as ungrounded
+  ||| (a form not planned yet), never planned into an empty frontier.
+  ungroundedRefused : Bool
+  ungroundedRefused =
+    case crossedRels of
+      Missing => False
+      Found rels => case partitionFences (MkPlanName 100) (regionWith rels (crossedEdges [equi 7 8 5])) Lin of
+        FenceRefused (FenceUngrounded [7, 8]) => True
+        _ => False
+
+  -- ---------------------------------------------------------------------------------------------------------------
   -- Imports: two barrier views joined, inner and anti, each read as itself under its own alias.
 
   ||| Barrier view `v` read as occurrence o: one column c_0, rows bounded by N.
@@ -561,6 +618,19 @@ parameters (fx : Fixture)
         if k == 0 then do putStrLn "FAIL: a 12-relation chain was not fenced"
                           exitWith (ExitFailure 1)
                   else pure ()
+    case printedCrossed of
+      Left why => do putStrLn ("crossed components, a tested side: FAIL " ++ why)
+                     exitWith (ExitFailure 1)
+      Right (k, text) => do
+        putStrLn ("crossed components, a tested side: " ++ show k ++ " fences")
+        putStrLn text
+        if not (andB (k == 1) (isInfixOf "WHERE NOT EXISTS (SELECT 1 FROM LATERAL (SELECT g__7.c__0" text))
+          then do putStrLn "FAIL: the antijoin's inner side is not its one tested fence"
+                  exitWith (ExitFailure 1)
+          else pure ()
+    if ungroundedRefused then putStrLn "an ungrounded fence: refused FenceUngrounded [7, 8]"
+      else do putStrLn "an ungrounded fence: FAIL, not refused FenceUngrounded [7, 8]"
+              exitWith (ExitFailure 1)
     (cx, c8) <- case (counterexample, chain8) of
       (Found cx, Found c8) => pure (cx, c8)
       _ => do putStrLn "FAIL: the fixtures built no region"
@@ -607,6 +677,16 @@ failing "integerLessThanNat 5 False 2"
 
 clusterInRegion : Cluster 2
 clusterInRegion = Alone 1
+
+-- bug B23 (control innerBounds): a cross edge counted as a fence's boundary edge, so an antijoin's whole inner side in a
+-- wide region of two components (qti-pie's bnd2) was materialized, its seeks dropped, and no plan of it started
+-- anywhere (GZ0920); a cross edge applies nothing, so no Applies of it exists and it bounds no cluster.
+failing "Can't find an implementation for Applies (CrossEdge"
+  crossBounds : Bounding {r = R0} 2
+  crossBounds = MkBounding (CrossEdge (MkSide 0 noRels) (MkSide 1 noRels)) %search
+
+innerBounds : Bounding {r = R0} 2
+innerBounds = MkBounding (InnerEdge (MkSide 0 noRels) (MkSide 1 noRels) (MkPredRef 0 (MkSpell [] (\_, _ => Done (ELit (LitBool True))))) NoEquiKeys) %search
 
 main : IO ()
 main = do
