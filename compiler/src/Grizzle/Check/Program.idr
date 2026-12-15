@@ -555,7 +555,7 @@ atomOf env renv cenv src = case envSite env of
     wider _ (SourceCall fn args) = case lookupName (envNames env) KFunction fn of
       Found d => case fnSig (envOf s) d of
         MkFunctionSig ps (ReturnsRows h) =>
-          mapOutcome (\as => MkSomeAtom h (AtomCall (fn.text) h as)) (namedArgs env.term cenv ps args)
+          mapOutcome (\as => MkSomeAtom h (AtomCall (fn.text) h as)) (namedArgs env.term cenv (OfDecl (declName (envOf s) d)) ps args)
         MkFunctionSig _ (ReturnsScalarTy _) => notYet env (ScalarFunctionAsRows fn)
       Missing => refuse env (UnknownDeclaration DeclFunction (fn.text) NoNearest)
     wider _ (SourceQuery n _ _) = notYet env (NamedQueryAsAtom n)
@@ -1017,7 +1017,11 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
       let aat = under at [AtKey "arg"] in
       andThen (argument site aat) (\x => andThen (argOf fn x) (\x' => case termAny env.term.resolver x' of
         MkAnyExpr t e => case aggTypingOf env.term.resolver.spell (aggOf fn) t (baseOf t) of
-          AggDefined r typing => andThen (declaredAt u r) (\_ => Done (AggItem u (aggOf fn) r e typing))
+          AggDefined r typing => case expectedAt target u of
+            Found f => case aggAt (aggOf fn) t r typing (attributeTy f) of
+              AggFits typing' => Done (AggItem u (aggOf fn) (attributeTy f) e typing')
+              AggDiffers => refuse at.term (TypeMismatch (spellTy (envOf s) (attributeTy f)) (spellTy (envOf s) r))
+            Missing => Done (AggItem u (aggOf fn) r e typing)
           AggUndefined => refuse aat.term (ComputeAtTypes (wireWord aggregateWords fn) [spellTy (envOf s) t])))
       where
         -- an aggregate's argument: a program's a slice operand (a predicate there is refused at the argument), any

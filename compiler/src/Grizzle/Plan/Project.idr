@@ -652,7 +652,8 @@ groupAggregate Grizzle.Logical.Rel.AggMax x = EAggOfGroup (AggUnary Grizzle.Sql.
 
 ||| The SQL aggregate of a grouped item's function over its argument's type with no group key, one row also over no input:
 ||| count(*), or a sum COALESCEd to zero at its result type (PostgreSQL's sum of int2 and int4 is int8, of int8, natural
-||| and numeric numeric, of float4, float8 and money itself); a mean, min or max has no value over no input.
+||| and integral numeric numeric with scale 0, of other numeric numeric, of float4, float8 and money itself); a mean, min
+||| or max has no value over no input.
 scalarAggregate : AggFn -> (ScalarTy r) -> SqlExpr ar NotNull -> Out (SqlExpr ar NotNull)
 scalarAggregate Grizzle.Logical.Rel.AggCount _ _ = Right EAggCountStar
 scalarAggregate {r} Grizzle.Logical.Rel.AggSum rg x = map (\t => ECoalesce (EAggNullable (AggUnary Grizzle.Sql.Ast.AggSum AggAll x [])) (ECast (ELit (LitInt 0)) (TyBuiltin t))) (zeroType rg)

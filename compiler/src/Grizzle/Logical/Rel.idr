@@ -402,18 +402,32 @@ hasExtremes sp (TyEnum d) = case sp.enumOrder d of
   Unordered => False
 hasExtremes _ _ = False
 
+||| A numeric sum's precision: summing values that fit `NumericIntegral` (`NumericIntegral`, or `numeric(p, s)` with
+||| `s <= 0`, whose values are exact integers with display scale 0 in PostgreSQL, AxNumericResultScale) yields
+||| `NumericIntegral`; summing any other numeric yields `NumericAny`.
+public export
+sumNumericPrecision : NumericPrecision -> NumericPrecision
+sumNumericPrecision p = if numericFits p NumericIntegral then NumericIntegral else NumericAny
+
+0 sumNumericPrecisionFits : (p : NumericPrecision) -> numericFits (sumNumericPrecision p) (sumNumericPrecision p) = True
+sumNumericPrecisionFits p with (numericFits p NumericIntegral)
+  _ | True = Refl
+  _ | False = Refl
+
 ||| The aggregates grizzle writes, at an argument type, with their result type, as PostgreSQL 19 defines them
 ||| (pg_aggregate's sum, avg, min and max over one argument, and count(*), int8 whatever it counts). A min or a max is one
 ||| of its inputs, so it keeps its argument's type (a typmod, a natural, a refinement); a sum and a mean are new values at
-||| PostgreSQL's result type. No other pair is a typing, so an aggregate PostgreSQL does not define is unwritable.
+||| PostgreSQL's result type, a sum of `int8`, `natural` or an integral numeric preserving integrality (`NumericIntegral`,
+||| scale 0, arbitrary precision) and fitting any wider numeric (`numericFits`, i.e. `NumericIntegral` or `NumericAny`).
+||| No other pair is a typing, so an aggregate PostgreSQL does not define is unwritable.
 public export
-data AggTyping : AggFn -> (ScalarTy r) -> (ScalarTy r) -> Type where
+data AggTyping : {0 r : Roster} -> AggFn -> (ScalarTy r) -> (ScalarTy r) -> Type where
   CountRows : AggTyping AggCount t TyInt8
   SumInt2 : AggTyping AggSum TyInt2 TyInt8
   SumInt4 : AggTyping AggSum TyInt4 TyInt8
-  SumInt8 : AggTyping AggSum TyInt8 (TyNumeric NumericAny)
-  SumNatural : AggTyping AggSum TyNatural (TyNumeric NumericAny)
-  SumNumeric : AggTyping AggSum (TyNumeric p) (TyNumeric NumericAny)
+  SumInt8 : (0 fits : numericFits NumericIntegral q = True) -> AggTyping AggSum TyInt8 (TyNumeric q)
+  SumNatural : (0 fits : numericFits NumericIntegral q = True) -> AggTyping AggSum TyNatural (TyNumeric q)
+  SumNumeric : (0 fits : numericFits (sumNumericPrecision p) q = True) -> AggTyping AggSum (TyNumeric p) (TyNumeric q)
   SumFloat4 : AggTyping AggSum TyFloat4 TyFloat4
   SumFloat8 : AggTyping AggSum TyFloat8 TyFloat8
   SumMoney : AggTyping AggSum TyMoney TyMoney
@@ -448,9 +462,9 @@ aggTypingOf : (sp : RosterSpell r) -> (fn : AggFn) -> (t : ScalarTy r) -> (base 
 aggTypingOf sp AggCount t _ = AggDefined TyInt8 CountRows
 aggTypingOf sp AggSum TyInt2 _ = AggDefined TyInt8 SumInt2
 aggTypingOf sp AggSum TyInt4 _ = AggDefined TyInt8 SumInt4
-aggTypingOf sp AggSum TyInt8 _ = AggDefined (TyNumeric NumericAny) SumInt8
-aggTypingOf sp AggSum TyNatural _ = AggDefined (TyNumeric NumericAny) SumNatural
-aggTypingOf sp AggSum (TyNumeric _) _ = AggDefined (TyNumeric NumericAny) SumNumeric
+aggTypingOf sp AggSum TyInt8 _ = AggDefined (TyNumeric NumericIntegral) (SumInt8 Refl)
+aggTypingOf sp AggSum TyNatural _ = AggDefined (TyNumeric NumericIntegral) (SumNatural Refl)
+aggTypingOf sp AggSum (TyNumeric p) _ = AggDefined (TyNumeric (sumNumericPrecision p)) (SumNumeric (sumNumericPrecisionFits p))
 aggTypingOf sp AggSum TyFloat4 _ = AggDefined TyFloat4 SumFloat4
 aggTypingOf sp AggSum TyFloat8 _ = AggDefined TyFloat8 SumFloat8
 aggTypingOf sp AggSum TyMoney _ = AggDefined TyMoney SumMoney
@@ -471,13 +485,41 @@ aggTypingOf sp fn t _ with (hasExtremes sp t) proof ok
   _ | True = extremeOf fn t ok
   _ | False = AggUndefined
 
+||| Whether an aggregate typing of `fn` on `a` (whose canonical result is `res`) also types at a demanded heading type
+||| `target`: exact match, or a numeric sum whose result precision fits `target` unrounded (PostgreSQL's `sum` over
+||| `int8`, `natural` or `numeric` answers `numeric` of no typmod, so a sum proved `NumericIntegral` is already a valid
+||| `NumericAny` too).
+public export
+data AggAt : AggFn -> (ScalarTy r) -> (ScalarTy r) -> Type where
+  AggFits : (0 typing : AggTyping {r} fn a target) -> AggAt fn a target
+  AggDiffers : AggAt fn a target
+
+widenSum : (fn : AggFn) -> (a, target : ScalarTy r) -> AggAt {r} fn a target
+widenSum AggSum TyInt8 (TyNumeric q) = case decEq (numericFits NumericIntegral q) True of
+  Yes fits => AggFits (SumInt8 fits)
+  No _ => AggDiffers
+widenSum AggSum TyNatural (TyNumeric q) = case decEq (numericFits NumericIntegral q) True of
+  Yes fits => AggFits (SumNatural fits)
+  No _ => AggDiffers
+widenSum AggSum (TyNumeric p) (TyNumeric q) = case decEq (numericFits (sumNumericPrecision p) q) True of
+  Yes fits => AggFits (SumNumeric fits)
+  No _ => AggDiffers
+widenSum _ _ _ = AggDiffers
+
+export
+aggAt : (fn : AggFn) -> (a : ScalarTy r) -> (res : ScalarTy r) -> (0 typing : AggTyping {r} fn a res)
+     -> (target : ScalarTy r) -> AggAt {r} fn a target
+aggAt fn a res typing target = case decEq res target of
+  Yes Refl => AggFits typing
+  No _ => widenSum fn a target
+
 ||| The output of an aggregation (γ), one column per attribute of its heading: a grouping term, or an aggregate of a
 ||| term over the group's rows at a typing PostgreSQL defines, its result its attribute's type.
 public export
 data Grouping : List (Heading r) -> List (Attribute r) -> Type where
   GroupNil : Grouping ctx []
   GroupKey : Expr ctx (attributeTy f) -> Grouping ctx fs -> Grouping ctx (f :: fs)
-  GroupAgg : (fn : AggFn) -> {a : (ScalarTy r)} -> Expr {r} ctx a -> (0 typing : AggTyping fn a (attributeTy f))
+  GroupAgg : (fn : AggFn) -> {a : (ScalarTy r)} -> Expr {r} ctx a -> (0 typing : AggTyping {r} fn a (attributeTy f))
           -> Grouping ctx fs -> Grouping ctx (f :: fs)
 
 export

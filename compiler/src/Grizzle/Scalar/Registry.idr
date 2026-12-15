@@ -333,7 +333,7 @@ data Widens : (ScalarTy r) -> (ScalarTy r) -> Type where
   Int2Int8 : Widens TyInt2 TyInt8
   Int4Int8 : Widens TyInt4 TyInt8
   NaturalInt8 : Widens TyNatural TyInt8
-  IntegerNumeric : (0 isInt : IntegerTy a) -> Widens a (TyNumeric NumericAny)
+  IntegerNumeric : (0 isInt : IntegerTy a) -> (0 fits : numericFits NumericIntegral p = True) -> Widens a (TyNumeric p)
   IntegerFloat8 : (0 isInt : IntegerTy a) -> Widens a TyFloat8
   Float4Float8 : Widens TyFloat4 TyFloat8
   NumericFits : (0 fits : numericFits p q = True) -> Widens (TyNumeric p) (TyNumeric q)
@@ -351,7 +351,9 @@ widens (TyNumeric p) (TyNumeric q) = fitting (numericFits p q) Refl
     fitting : (b : Bool) -> (0 _ : numericFits p q = b) -> Lookup (Widens (TyNumeric p) (TyNumeric q))
     fitting True fits = Found (NumericFits fits)
     fitting False _ = Missing
-widens a (TyNumeric NumericAny) = mapLookup (\i => IntegerNumeric i) (integerTy a)
+widens a (TyNumeric p) = case decEq (numericFits NumericIntegral p) True of
+  Yes fits => mapLookup (\i => IntegerNumeric i fits) (integerTy a)
+  No _ => Missing
 widens a TyFloat8 = mapLookup (\i => IntegerFloat8 i) (integerTy a)
 widens _ _ = Missing
 
@@ -375,10 +377,11 @@ promoteTo a t = case decEq a t of
   Yes Refl => Found AtOwn
   No _ => mapLookup (\w => Widened w) (widens a t)
 
-||| The join of two types, the first of `b`, `a`, int8, numeric and float8 that both reach (in that order the least).
+||| The join of two types, the first of `b`, `a`, int8, integral numeric, numeric and float8 that both reach (in that
+||| order the least).
 export
 joinOf : (a, b : (ScalarTy r)) -> Lookup (Join a b)
-joinOf a b = firstJoin [b, a, TyInt8, TyNumeric NumericAny, TyFloat8]
+joinOf a b = firstJoin [b, a, TyInt8, TyNumeric NumericIntegral, TyNumeric NumericAny, TyFloat8]
   where
     firstJoin : List (ScalarTy r) -> Lookup (Join a b)
     firstJoin [] = Missing
@@ -538,9 +541,28 @@ fixedResult op p s =
     Sign => fixedOf 1 0
     _ => NumericAny
 
+||| The numeric an operation answers on integral numeric operands (scale 0, finite): ring operations, remainder, gcd,
+||| lcm, ceil, floor and sign all keep display scale 0 and answer an exact integer (`NumericIntegral`,
+||| AxNumericResultScale); division, power, sqrt, round and trunc (whose scale operand is dynamic) may produce
+||| fractional digits (`NumericAny`).
+public export
+integralResult : ArithOp -> NumericPrecision
+integralResult Add = NumericIntegral
+integralResult Sub = NumericIntegral
+integralResult Mul = NumericIntegral
+integralResult Neg = NumericIntegral
+integralResult Abs = NumericIntegral
+integralResult Mod = NumericIntegral
+integralResult Gcd = NumericIntegral
+integralResult Lcm = NumericIntegral
+integralResult Ceil = NumericIntegral
+integralResult Floor = NumericIntegral
+integralResult Sign = NumericIntegral
+integralResult _ = NumericAny
+
 ||| The type PostgreSQL answers: numeric arithmetic answers numeric of no typmod, whose values on numeric(p, s)
-||| operands are exactly those of the numeric(p', s') `fixedResult` states; a natural's difference and negation are
-||| int8, money divided by money is float8.
+||| operands are exactly those of the numeric(p', s') `fixedResult` states and on integral numeric operands those of
+||| `integralResult`; a natural's difference and negation are int8, money divided by money is float8.
 public export
 arithResult : ArithOp -> (ScalarTy r) -> (ScalarTy r)
 -- truncating division prints `(...)::int8` on every type (Scalar.Sql)
@@ -548,7 +570,8 @@ arithResult Quot _ = TyInt8
 arithResult WidthBucket _ = TyInt4
 arithResult MinScale _ = TyInt4
 arithResult op (TyNumeric (NumericFixed p s _)) = TyNumeric (fixedResult op p s)
-arithResult _ (TyNumeric _) = TyNumeric NumericAny
+arithResult op (TyNumeric NumericIntegral) = TyNumeric (integralResult op)
+arithResult _ (TyNumeric NumericAny) = TyNumeric NumericAny
 arithResult Sub TyNatural = TyInt8
 arithResult Neg TyNatural = TyInt8
 arithResult Div TyMoney = TyFloat8

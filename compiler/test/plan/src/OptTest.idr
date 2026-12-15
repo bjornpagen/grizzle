@@ -63,6 +63,20 @@ public export
 HeadM : Heading EmptyRoster
 HeadM = MkHeading [MkAttribute (Authored (identLit (userNameLit "k"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "m"))) (TyNumeric NumericAny)] Refl
 
+||| The heading of t grouped by k with its sum m (a sum of int8 is an integral numeric).
+public export
+HeadS : Heading EmptyRoster
+HeadS = MkHeading [MkAttribute (Authored (identLit (userNameLit "k"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "m"))) (TyNumeric NumericIntegral)] Refl
+
+||| A heading keyed by k with an integral numeric value v (for testing 1-row sum of NumericIntegral).
+public export
+HeadN : Heading EmptyRoster
+HeadN = MkHeading [MkAttribute (Authored (identLit (userNameLit "k"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "v"))) (TyNumeric NumericIntegral)] Refl
+
+public export
+RefN : RelRef {r = EmptyRoster} HeadN
+RefN = MkRelRef (qn "n") HeadN (MkNonEmpty (MkNonEmpty 0 []) []) []
+
 public export
 RefT : RelRef {r = EmptyRoster} HeadT
 RefT = MkRelRef (qn "t") HeadT (MkNonEmpty (MkNonEmpty 1 []) []) []
@@ -229,6 +243,8 @@ simplifyChecks =
   ++ fires "EmptyDependentJoin inner" Simplify EmptyDependentJoin innerEmpty isEmpty
   ++ fires "KeyedAggregation max" Keys KeyedAggregation groupedMax (\x => atomsOf x == 1)
   ++ leaves "KeyedAggregation mean" KeyedAggregation groupedMean
+  ++ leaves "KeyedAggregation sum(int8)" KeyedAggregation groupedSumInt8
+  ++ fires "KeyedAggregation sum(numeric(integral))" Keys KeyedAggregation groupedSumIntegral (\x => atomsOf x == 1)
   ++ fires "SelfJoinCollapse" Keys SelfJoinCollapse (selfJoin True) (\x => atomsOf x == 2)
   ++ leaves "SelfJoinCollapse unkeyed" SelfJoinCollapse (selfJoin False)
   ++ fires "OrderOfOneRow" Simplify OrderOfOneRow (byKey (regionT [eqInt8 key0 one] BagHead) Unlimited) (not . isOrder)
@@ -251,6 +267,17 @@ simplifyChecks =
     ||| t grouped by k, with the mean of k as m.
     groupedMean : Rel {r = EmptyRoster} [] [] HeadM
     groupedMean = mkGroupBy HeadM (regionT [] BagHead) (GroupKey key0 (GroupAgg AggMean key0 MeanInt8 GroupNil))
+    ||| t grouped by k, with the sum of k (int8 -> NumericIntegral) as m: needs a cast, so stays an aggregate.
+    groupedSumInt8 : Rel {r = EmptyRoster} [] [] HeadS
+    groupedSumInt8 = mkGroupBy HeadS (regionT [] BagHead) (GroupKey key0 (GroupAgg AggSum key0 (SumInt8 Refl) GroupNil))
+    ||| n grouped by k, with the sum of v (NumericIntegral -> NumericIntegral) as m: one row per group folds to v.
+    groupedSumIntegral : Rel {r = EmptyRoster} [] [] HeadS
+    groupedSumIntegral =
+      let kN : Expr {r = EmptyRoster} (HeadN :: []) TyInt8 = ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)
+          vN : Expr {r = EmptyRoster} (HeadN :: []) (TyNumeric NumericIntegral) = ECol (MkRowIx 0 Refl) (MkColIx 1 (TyNumeric NumericIntegral) Refl)
+          idN : Proj {r = EmptyRoster} (HeadN :: []) (attributes HeadN) = ProjCons kN (ProjCons vN ProjNil)
+          regN : Rel {r = EmptyRoster} [] [] HeadN = mkJoin HeadN (AtomsSnoc AtomsNil (AtomRel RefN)) [] idN BagHead in
+      mkGroupBy HeadS regN (GroupKey kN (GroupAgg AggSum vN (SumNumeric Refl) GroupNil))
     bagAndEmpty : Rel {r = EmptyRoster} [] [] HeadT
     bagAndEmpty = mkFacetUnion (regionT [] BagHead) (emptyOf HeadT) []
     productAndEmpty : Rel {r = EmptyRoster} [] [] HeadT

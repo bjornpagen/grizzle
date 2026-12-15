@@ -1401,7 +1401,8 @@ export type Real = Prim<"numeric" | "float8">
  * The aggregates a rule's head takes (rule.ts `r.sum`, `r.mean`, `r.min`, `r.max`; `r.count` is int8 whatever it
  * counts), at the argument types PostgreSQL 19 defines them for (pg_aggregate's sum, avg, min and max of one argument)
  * and at its result types, as the engine's Logical.Rel AggTyping states them: a sum is over Additive (int2 and int4 sum
- * to int8; int8, natural and numeric to numeric; float4, float8 and money to themselves), a mean over Multiplicative
+ * to int8; int8, natural and integral numeric sum to an integral numeric (`bigint` on the wire), and fractional numeric
+ * sums to numeric (`Decimal`); float4, float8 and money to themselves), a mean over Multiplicative
  * (a float to float8, any other to numeric). A sum or a mean of a refinement's values is of its base's (the engine's
  * atBase); a min or a max is one of its values, so it keeps its argument's type, a refinement's included.
  */

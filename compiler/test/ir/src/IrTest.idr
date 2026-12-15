@@ -35,6 +35,8 @@ import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Send
 import Grizzle.Scalar.Sql
 import Grizzle.Schema.Names
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Computed
 
 %default covering
 
@@ -472,10 +474,48 @@ fixedResultChecks =
   , ("numeric of no typmod fits no typmod", not (numericFits NumericAny (NumericFixed 1000 0 Refl)))
   , ("numeric(5, -2) fits an integral numeric", numericFits (NumericFixed 5 (-2) Refl) NumericIntegral)
   , ("numeric(5, 1) does not fit an integral numeric", not (numericFits (NumericFixed 5 1 Refl) NumericIntegral))
-  , ("everything fits numeric of no typmod", numericFits NumericIntegral NumericAny) ]
+  , ("everything fits numeric of no typmod", numericFits NumericIntegral NumericAny)
+  , ("integral numeric + keeps NumericIntegral", at Add NumericIntegral == TyNumeric NumericIntegral)
+  , ("integral numeric - keeps NumericIntegral", at Sub NumericIntegral == TyNumeric NumericIntegral)
+  , ("integral numeric * keeps NumericIntegral", at Mul NumericIntegral == TyNumeric NumericIntegral)
+  , ("integral numeric neg keeps NumericIntegral", at Neg NumericIntegral == TyNumeric NumericIntegral)
+  , ("integral numeric abs keeps NumericIntegral", at Abs NumericIntegral == TyNumeric NumericIntegral)
+  , ("integral numeric % keeps NumericIntegral", at Mod NumericIntegral == TyNumeric NumericIntegral)
+  , ("integral numeric gcd keeps NumericIntegral", at Gcd NumericIntegral == TyNumeric NumericIntegral)
+  , ("integral numeric lcm keeps NumericIntegral", at Lcm NumericIntegral == TyNumeric NumericIntegral)
+  , ("integral numeric ceil keeps NumericIntegral", at Ceil NumericIntegral == TyNumeric NumericIntegral)
+  , ("integral numeric floor keeps NumericIntegral", at Floor NumericIntegral == TyNumeric NumericIntegral)
+  , ("integral numeric sign keeps NumericIntegral", at Sign NumericIntegral == TyNumeric NumericIntegral)
+  , ("integral numeric / widens to NumericAny", at Div NumericIntegral == TyNumeric NumericAny)
+  , ("integral numeric power widens to NumericAny", at Power NumericIntegral == TyNumeric NumericAny)
+  , ("integral numeric sqrt widens to NumericAny", at Sqrt NumericIntegral == TyNumeric NumericAny)
+  , ("integral numeric round widens to NumericAny", at Round NumericIntegral == TyNumeric NumericAny)
+  , ("integral numeric trunc widens to NumericAny", at Trunc NumericIntegral == TyNumeric NumericAny)
+  , ("integral numeric quot is int8", at Quot NumericIntegral == TyInt8)
+  , ("int8 widens to NumericIntegral", isFound (widens {r = EmptyRoster} TyInt8 (TyNumeric NumericIntegral)))
+  , ("natural widens to NumericIntegral", isFound (widens {r = EmptyRoster} TyNatural (TyNumeric NumericIntegral)))
+  , ("int4 widens to NumericIntegral", isFound (widens {r = EmptyRoster} TyInt4 (TyNumeric NumericIntegral)))
+  , ("int2 widens to NumericIntegral", isFound (widens {r = EmptyRoster} TyInt2 (TyNumeric NumericIntegral)))
+  , ("int8 does not widen to numeric(10, 0)", not (isFound (widens {r = EmptyRoster} TyInt8 (TyNumeric (NumericFixed 10 0 Refl)))))
+  , ("NumericAny does not widen to NumericIntegral", not (isFound (widens {r = EmptyRoster} (TyNumeric NumericAny) (TyNumeric NumericIntegral))))
+  , ("join(int8, NumericIntegral) is NumericIntegral", joinedTy TyInt8 (TyNumeric NumericIntegral) == Found (TyNumeric NumericIntegral))
+  , ("join(NumericIntegral, int8) is NumericIntegral", joinedTy (TyNumeric NumericIntegral) TyInt8 == Found (TyNumeric NumericIntegral))
+  , ("join(natural, NumericIntegral) is NumericIntegral", joinedTy TyNatural (TyNumeric NumericIntegral) == Found (TyNumeric NumericIntegral))
+  , ("join(int8, numeric(20, 0)) is NumericIntegral", joinedTy TyInt8 (TyNumeric (NumericFixed 20 0 Refl)) == Found (TyNumeric NumericIntegral))
+  , ("join(NumericIntegral, NumericAny) is NumericAny", joinedTy (TyNumeric NumericIntegral) (TyNumeric NumericAny) == Found (TyNumeric NumericAny))
+  , ("join(NumericIntegral, numeric(5, 2)) is NumericAny", joinedTy (TyNumeric NumericIntegral) (TyNumeric (NumericFixed 5 2 Refl)) == Found (TyNumeric NumericAny))
+  , ("cast int8 -> NumericIntegral is total", castTotal TyInt8 (TyNumeric NumericIntegral))
+  , ("cast natural -> NumericIntegral is total", castTotal TyNatural (TyNumeric NumericIntegral))
+  , ("cast NumericIntegral -> NumericAny is total", castTotal (TyNumeric NumericIntegral) (TyNumeric NumericAny))
+  , ("cast numeric(20, 0) -> NumericIntegral is total", castTotal (TyNumeric (NumericFixed 20 0 Refl)) (TyNumeric NumericIntegral))
+  , ("cast NumericAny -> NumericIntegral is not total", not (castTotal (TyNumeric NumericAny) (TyNumeric NumericIntegral))) ]
   where
     at : ArithOp -> NumericPrecision -> ScalarTy EmptyRoster
     at op p = arithResult op (TyNumeric p)
+    joinedTy : ScalarTy EmptyRoster -> ScalarTy EmptyRoster -> Lookup (ScalarTy EmptyRoster)
+    joinedTy a b = mapLookup (\(JoinAt t _ _) => t) (joinOf a b)
+    castTotal : (from, to : ScalarTy EmptyRoster) -> Bool
+    castTotal from to = isNil (unprovedOf (EApply (FnCast from to) (ArgCons (EParam {ctx = []} "x" from) ArgNil)))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The web fixture

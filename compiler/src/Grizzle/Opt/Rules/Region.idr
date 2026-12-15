@@ -283,7 +283,8 @@ data OneRowAgg : List (Heading r) -> (ScalarTy r) -> Type where
 
 ||| An aggregate's value over a group of exactly one row, at its attribute's type: count is 1 (an int8), min and max
 ||| their argument (their typing keeps its type), and sum its argument where its type is the attribute's (sum of int4
-||| is int8 and of int8 numeric, so those, needing a cast, are not read this way). Mean is never read this way: PG19's
+||| is int8 and of int8 numeric(integral), so those, needing a cast, are not read this way; sum of numeric(integral) is
+||| its argument). Mean is never read this way: PG19's
 ||| numeric avg sets its result's scale (select_div_scale), so the argument's text differs from the mean's. Count's
 ||| argument is dropped: KeyedAggregation reads a grouping this way only where its count arguments are total
 ||| (`CountArgsTotal`).

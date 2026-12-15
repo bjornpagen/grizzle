@@ -472,10 +472,113 @@ constantCases =
   , ("constantHas of a relation that is no constant is refused GZ0235",
       inProgram ratesQ (ExprConstantHas (nameOf "Other") (MkNonEmpty (lit "EUR") [])) == "GZ0235") ]
 
+-- Aggregate typing and named-argument typing (`ExprSumMake`, `ExprCall`, `ExprIn`) for `NumericIntegral`:
+-- SUM(int8), SUM(natural), SUM(numeric(integral)), and SUM(numeric(p, s <= 0)) yield `TyNumeric NumericIntegral`
+-- (exact arbitrary-precision integer); valid numeric widenings succeed via `numericInto`; invalid mismatches and
+-- fractional literals emit `GZ0205` `TypeMismatch` at the exact argument path, never `GZ0920` ICE.
+sumReprCases : List (String, Bool)
+sumReprCases =
+  [ ("aggTypingOf SUM(int2) is int8", aggResult AggSum TyInt2 == Found TyInt8)
+  , ("aggTypingOf SUM(int4) is int8", aggResult AggSum TyInt4 == Found TyInt8)
+  , ("aggTypingOf SUM(int8) is NumericIntegral", aggResult AggSum TyInt8 == Found (TyNumeric NumericIntegral))
+  , ("aggTypingOf SUM(natural) is NumericIntegral", aggResult AggSum TyNatural == Found (TyNumeric NumericIntegral))
+  , ("aggTypingOf SUM(NumericIntegral) is NumericIntegral", aggResult AggSum (TyNumeric NumericIntegral) == Found (TyNumeric NumericIntegral))
+  , ("aggTypingOf SUM(numeric(20, 0)) is NumericIntegral", aggResult AggSum (TyNumeric (NumericFixed 20 0 Refl)) == Found (TyNumeric NumericIntegral))
+  , ("aggTypingOf SUM(numeric(5, -2)) is NumericIntegral", aggResult AggSum (TyNumeric (NumericFixed 5 (-2) Refl)) == Found (TyNumeric NumericIntegral))
+  , ("aggTypingOf SUM(numeric(5, 2)) is NumericAny", aggResult AggSum (TyNumeric (NumericFixed 5 2 Refl)) == Found (TyNumeric NumericAny))
+  , ("aggTypingOf SUM(NumericAny) is NumericAny", aggResult AggSum (TyNumeric NumericAny) == Found (TyNumeric NumericAny))
+  , ("aggAt widens SUM(int8) to NumericAny", sumFits TyInt8 (TyNumeric NumericAny))
+  , ("aggAt holds SUM(int8) at NumericIntegral", sumFits TyInt8 (TyNumeric NumericIntegral))
+  , ("aggAt refuses SUM(int8) narrowed to int8", not (sumFits TyInt8 TyInt8))
+  , ("aggAt refuses SUM(int8) narrowed to numeric(20, 0)", not (sumFits TyInt8 (TyNumeric (NumericFixed 20 0 Refl))))
+  , ("aggAt refuses SUM(NumericAny) narrowed to NumericIntegral", not (sumFits (TyNumeric NumericAny) (TyNumeric NumericIntegral)))
+  , ("ExprSumMake exact NumericIntegral matches worked.seconds",
+      typeCheck (ExprSumMake (nameOf "S") (nameOf "worked") [MkArgument (nameOf "seconds") (ExprParam (nameOf "ni"))]) == "ok")
+  , ("ExprSumMake widens NumericIntegral -> NumericAny cleanly",
+      typeCheck (ExprSumMake (nameOf "S") (nameOf "approx") [MkArgument (nameOf "amount") (ExprParam (nameOf "ni"))]) == "ok")
+  , ("ExprSumMake widens numeric(20, 0) -> NumericIntegral cleanly",
+      typeCheck (ExprSumMake (nameOf "S") (nameOf "worked") [MkArgument (nameOf "seconds") (ExprParam (nameOf "n20"))]) == "ok")
+  , ("ExprSumMake admits integer literal into NumericIntegral",
+      checkIntLit "42" (\v => ExprSumMake (nameOf "S") (nameOf "worked") [MkArgument (nameOf "seconds") (ExprLiteral v)]) == "ok")
+  , ("ExprSumMake refuses NumericAny -> NumericIntegral with GZ0205 at exact path (never GZ0920)",
+      typeCheck (ExprSumMake (nameOf "S") (nameOf "worked") [MkArgument (nameOf "seconds") (ExprParam (nameOf "na"))]) == "refused:GZ0205@attributes.0.value")
+  , ("ExprSumMake refuses int8 -> NumericIntegral with GZ0205 at exact path (never GZ0920)",
+      typeCheck (ExprSumMake (nameOf "S") (nameOf "worked") [MkArgument (nameOf "seconds") (ExprParam (nameOf "i8"))]) == "refused:GZ0205@attributes.0.value")
+  , ("ExprSumMake refuses decimal literal 1.5 into NumericIntegral with GZ0205",
+      checkDecLit "1.5" (\v => ExprSumMake (nameOf "S") (nameOf "worked") [MkArgument (nameOf "seconds") (ExprLiteral v)]) == "refused:GZ0205@attributes.0.value")
+  , ("ExprSumMake refuses unknown attribute with GZ0103 at argument path",
+      typeCheck (ExprSumMake (nameOf "S") (nameOf "worked") [MkArgument (nameOf "bogus") (ExprParam (nameOf "ni"))]) == "refused:GZ0103@attributes.0")
+  , ("ExprCall widens NumericIntegral -> NumericAny cleanly",
+      typeCheck (ExprCall (nameOf "fn") [MkArgument (nameOf "x") (ExprParam (nameOf "ni")), MkArgument (nameOf "y") (ExprParam (nameOf "ni"))]) == "ok")
+  , ("ExprCall refuses NumericAny -> NumericIntegral with GZ0205 at exact arg path (never GZ0920)",
+      typeCheck (ExprCall (nameOf "fn") [MkArgument (nameOf "x") (ExprParam (nameOf "na")), MkArgument (nameOf "y") (ExprParam (nameOf "na"))]) == "refused:GZ0205@args.0.value")
+  , ("ExprIn admits NumericIntegral literal in NumericAny list",
+      typeCheck (ExprIn (ExprParam (nameOf "na")) (MkNonEmpty (ValueTyped (TypeNumeric PrecisionIntegral) "5") [])) == "ok")
+  , ("ExprIn refuses NumericAny typed literal in NumericIntegral list with GZ0205 (never GZ0920)",
+      typeCheck (ExprIn (ExprParam (nameOf "ni")) (MkNonEmpty (ValueTyped (TypeNumeric PrecisionAny) "1.5") [])) == "refused:GZ0205@values.0")
+  , ("ExprIn refuses decimal literal 1.5 in NumericIntegral list with GZ0205",
+      checkDecLit "1.5" (\v => ExprIn (ExprParam (nameOf "ni")) (MkNonEmpty v [])) == "refused:GZ0205@values.0") ]
+  where
+    aggResult : AggFn -> ScalarTy R -> Lookup (ScalarTy R)
+    aggResult fn t = case aggTypingOf spellR fn t t of
+      AggDefined res _ => Found res
+      AggUndefined => Missing
+    sumFits : ScalarTy R -> ScalarTy R -> Bool
+    sumFits arg target = case aggTypingOf spellR AggSum arg arg of
+      AggDefined res typing => case aggAt AggSum arg res typing target of
+        AggFits _ => True
+        AggDiffers => False
+      AggUndefined => False
+    segText : JsonSegment -> String
+    segText (AtKey k) = k
+    segText (AtIndex i) = show i
+    pathText : RefusalAt -> String
+    pathText (InDescription ps) = joinBy "." (map segText ps)
+    pathText _ = "other"
+    sumResolver : TypeResolver R
+    sumResolver = MkTypeResolver scalar entry fn (\_ => Undeclared) (\_, _ => Missing) spellR layoutR (\_ => Missing)
+      where
+        scalar : TypeDesc -> Outcome (ScalarTy R)
+        scalar (TypeScalar ScalarInt8) = Done TyInt8
+        scalar (TypeNumeric PrecisionAny) = Done (TyNumeric NumericAny)
+        scalar (TypeNumeric PrecisionIntegral) = Done (TyNumeric NumericIntegral)
+        scalar _ = Internal (MkIce InTestDriver (Mistyping (LiteralKind (spellIn spellR TyInt8))))
+        entry : UserName -> Lookup (TypeEntry R)
+        entry u = if u.userNameText == "S"
+          then Found (SumType sumSlot (TyEnum tagSlot)
+                 [ ("worked", [("seconds", TyNumeric NumericIntegral)])
+                 , ("approx", [("amount", TyNumeric NumericAny)]) ])
+          else Missing
+        fn : String -> Lookup (FunctionSig R)
+        fn "fn" = Found (MkFunctionSig [("x", TyNumeric NumericIntegral), ("y", TyNumeric NumericAny)] (ReturnsScalarTy (TyNumeric NumericIntegral)))
+        fn _ = Missing
+    sumParams : TotalMap Name (ScalarTy R)
+    sumParams = mapFromList
+      [ (nameOf "ni", TyNumeric NumericIntegral)
+      , (nameOf "na", TyNumeric NumericAny)
+      , (nameOf "n20", TyNumeric (NumericFixed 20 0 Refl))
+      , (nameOf "i8", TyInt8) ]
+    typeCheck : ExprDesc -> String
+    typeCheck x =
+      let env = MkTermEnv (InProgram ReadsNoClaim) sumResolver "Test" NoAtoms Missing Missing Missing sumParams emptyMap [] [] [] in
+      case inferRaw env [] x of
+        Done _ => "ok"
+        Refused (MkNonEmpty r _) => "refused:" ++ refusalCode r ++ "@" ++ pathText r.at
+        Internal e => "internal:" ++ renderDoc (iceDoc e)
+    checkIntLit : String -> (ValueDesc -> ExprDesc) -> String
+    checkIntLit s mk = case decEq (isIntegerText s) True of
+      Yes p => typeCheck (mk (ValueInteger (MkIntegerText s p)))
+      No _ => "invalid-int-lit"
+    checkDecLit : String -> (ValueDesc -> ExprDesc) -> String
+    checkDecLit s mk = case decEq (isDecimalText s) True of
+      Yes p => typeCheck (mk (ValueDecimal (MkDecimalText s p)))
+      No _ => "invalid-dec-lit"
+
 computeFailures : List Failure
 computeFailures = concatMap (\(label, ok) => failIf (not ok) "resolveCompute" label) (computeCases ++ domainCases ++ rangeCases)
                    ++ concatMap (\(label, ok) => failIf (not ok) "cases" label) caseCases
                    ++ concatMap (\(label, ok) => failIf (not ok) "constants" label) constantCases
+                   ++ concatMap (\(label, ok) => failIf (not ok) "sumRepr" label) sumReprCases
 
 -- Control: a write's gate stands in the empty context: a literal (and a claim, by its spec) is a term of it.
 gateOfLiteral : List (Expr {r = R} [] TyBool)

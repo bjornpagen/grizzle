@@ -56,6 +56,7 @@ mutual
   jsonSchema (Scalar WNatural)   = intSchema 0 9223372036854775807
   jsonSchema (Scalar WFloat4)    = JObject [("type", JString "number")]
   jsonSchema (Scalar WFloat8)    = JObject [("type", JString "number")]
+  jsonSchema (Scalar (WNumeric NumericIntegral)) = JObject [("type", JString "integer")]
   jsonSchema (Scalar (WNumeric _)) = JObject [("type", JString "number")]
   jsonSchema (Scalar WTimestamp) = JObject [("type", JString "string"), ("description", JString "YYYY-MM-DD HH:MM:SS.ffffff, UTC")]
   jsonSchema (Scalar WDate)      = JObject [("type", JString "string"), ("format", JString "date")]

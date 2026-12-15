@@ -510,23 +510,29 @@ isIntegerTy TyInt8 = True
 isIntegerTy TyNatural = True
 isIntegerTy _ = False
 
+isNumericVal : (ScalarTy r) -> Bool
+isNumericVal (TyNumeric _) = True
+isNumericVal _ = False
+
 isFractional : (ScalarTy r) -> Bool
+isFractional (TyNumeric NumericIntegral) = False
 isFractional (TyNumeric _) = True
 isFractional TyFloat4 = True
 isFractional TyFloat8 = True
 isFractional TyMoney = True
 isFractional _ = False
 
--- Whether a literal written without a type can stand at a type: an integer at a numeric type, a decimal at a
--- fractional one, a boolean at bool, a text at anything PostgreSQL reads from text (not bool, not a number). A
--- refinement type's base is its declaration's, so any literal may stand there (the domain's CHECK holds it).
+-- Whether a literal written without a type can stand at a type: an integer at any numeric or integer type, a decimal
+-- only at a fractional one (an integral numeric refuses fractions), a boolean at bool, a text at anything PostgreSQL
+-- reads from text (not bool, not a number). A refinement type's base is its declaration's, so any literal may stand
+-- there (the domain's CHECK holds it).
 litFits : UntypedLit -> (ScalarTy r) -> Bool
 litFits _ (TyRefinement _) = True
 litFits (UBool _) TyBool = True
 litFits (UBool _) _ = False
-litFits (UInteger _) t = isIntegerTy t || isFractional t
+litFits (UInteger _) t = isIntegerTy t || isFractional t || isNumericVal t
 litFits (UDecimal _) t = isFractional t
-litFits (UText _) t = not (t == TyBool || isIntegerTy t || isFractional t)
+litFits (UText _) t = not (t == TyBool || isIntegerTy t || isFractional t || isNumericVal t)
 
 -- The type the terms meet at: the first typed term's a literal fits; with no typed term, the widest literal's default
 -- (a decimal beside integers is numeric); numerics of two typmods meet at numeric of no typmod. Order-independent for
@@ -693,18 +699,26 @@ compared env op l rt = case (l, rt) of
     fits t (Untyped v) = if litFits v t then Done () else refuse env (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell (defaultTy (env.resolver) v)))
     fits _ (Typed _) = Done ()
 
-fitting : (ScalarTy r) -> UntypedLit -> Outcome Literal
-fitting t v = if litFits v t then Done (untypedLiteral v) else ice (Mistyping (LiteralKind (icedTy t)))
+fitting : (TermEnv r) -> (ScalarTy r) -> UntypedLit -> Outcome Literal
+fitting env t v =
+  if litFits v t then Done (untypedLiteral v)
+  else refuse env (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell (defaultTy env.resolver v)))
 
--- A list element of `in` at the tested term's type: an untyped literal that fits it, or a typed one of that type.
+-- A list element of `in` at the tested term's type: an untyped literal that fits it, or a typed one of that type (or a
+-- numeric whose values fit unrounded, `numericFits`); any other is refused `TypeMismatch` at the element's node.
 export
-valueAt : (TypeResolver r) -> (ScalarTy r) -> ValueDesc -> Outcome Literal
-valueAt res t (ValueTyped ty s) = andThen (res.scalarOf ty) (\u =>
-  if u == t then Done (LitTyped s) else ice (Mistyping (TermType (icedTy t) (icedTy u))))
-valueAt _ t (ValueText x) = fitting t (UText x.raw)
-valueAt _ t (ValueInteger (MkIntegerText x _)) = fitting t (UInteger (cast x))
-valueAt _ t (ValueDecimal (MkDecimalText x _)) = fitting t (UDecimal x)
-valueAt _ t (ValueBoolean b) = fitting t (UBool b)
+valueAt : (TermEnv r) -> (ScalarTy r) -> ValueDesc -> Outcome Literal
+valueAt env t (ValueTyped ty s) = andThen (env.resolver.scalarOf ty) (\u =>
+  if u == t || fitsNumeric u t then Done (LitTyped s)
+  else refuse env (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell u)))
+  where
+    fitsNumeric : ScalarTy r -> ScalarTy r -> Bool
+    fitsNumeric (TyNumeric p) (TyNumeric q) = numericFits p q
+    fitsNumeric _ _ = False
+valueAt env t (ValueText x) = fitting env t (UText x.raw)
+valueAt env t (ValueInteger (MkIntegerText x _)) = fitting env t (UInteger (cast x))
+valueAt env t (ValueDecimal (MkDecimalText x _)) = fitting env t (UDecimal x)
+valueAt env t (ValueBoolean b) = fitting env t (UBool b)
 
 -- The attribute of a row of the context, by name.
 export
@@ -763,11 +777,6 @@ sumArmAttrs env (TySum q) tag = case env.resolver.typeEntry (env.resolver.spell.
   _ => ice (Missed (LookupDecl (MkDeclPath DeclSum (env.resolver.spell.slotName q))))
 sumArmAttrs env t _ = refuse env (NotASum (spellIn env.resolver.spell t))
 
-attrTyIn : (TypeResolver r) -> List (String, (ScalarTy r)) -> String -> Outcome (ScalarTy r)
-attrTyIn _ as a = case lookupAssoc a as of
-  Found t => Done t
-  Missing => ice (Missed (LookupMember MField WholeInstallation))
-
 export
 fnOf : TypeResolver r -> String -> Outcome (FunctionSig r)
 fnOf res n = case res.functionOf n of
@@ -817,11 +826,17 @@ armsFor : (TermEnv r) -> (t : (ScalarTy r)) -> List (CaseArmDesc, Term {r} ctx) 
 armsFor _ _ [] = Done []
 armsFor env t ((MkCaseArm tag _, v) :: rest) = andThen (termFor env t v) (\e => mapOutcome (MkCaseArm tag e ::) (armsFor env t rest))
 
-||| Named arguments at their declared parameters' types.
-typedNamed : (TypeResolver r) -> List (String, (ScalarTy r)) -> List (String, Term {r} ctx) -> Outcome (NamedArgs ctx)
-typedNamed _ _ [] = Done NamedNil
-typedNamed cat ps ((n, v) :: rest) = andThen (attrTyIn cat ps n) (\t =>
-  andThen (termAt t v) (\e => mapOutcome (NamedCons n t e) (typedNamed cat ps rest)))
+||| Named arguments at their declared parameters' or arm fields' types: each argument is checked at its own node
+||| (`under argsEnv [AtIndex i, AtKey "value"]`) via `termFor`, so fitting numerics widen cleanly (`numericInto`) and
+||| incompatible terms emit `TypeMismatch` rather than an internal compiler error.
+typedNamed : (argsEnv : TermEnv r) -> RuleSubject -> Nat -> List (String, (ScalarTy r)) -> List (String, Term {r} ctx) -> Outcome (NamedArgs ctx)
+typedNamed _ _ _ _ [] = Done NamedNil
+typedNamed argsEnv subject i ps ((n, v) :: rest) =
+  let one : Outcome (AnyExpr {r} ctx)
+      one = case lookupAssoc n ps of
+        Found t => mapOutcome (MkAnyExpr t) (termFor (under argsEnv [AtIndex i, AtKey "value"]) t v)
+        Missing => refuse (under argsEnv [AtIndex i]) (UnknownAttribute subject n NoNearest) in
+  mapOutcome (\(MkAnyExpr t e, more) => NamedCons n t e more) (both one (typedNamed argsEnv subject (S i) ps rest))
 
 ||| A key term of a constant lookup over a heading of attributes fs: the slot its key attribute stands at, and the term at
 ||| that attribute's type.
@@ -1110,9 +1125,15 @@ mutual
                   (both (inferRaw (under env [AtKey "low"]) ctx lo) (inferRaw (under env [AtKey "high"]) ctx hi))) (\(x', lo', hi') =>
       mapOutcome (\(a, b) => Typed (MkAnyExpr TyBool (EAnd a b []))) (both (compared (under env [AtKey "low"]) CmpGe x' lo') (compared (under env [AtKey "high"]) CmpLe x' hi')))
   inferRaw env ctx (ExprIn x (MkNonEmpty v vs)) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
-    let t = termTy (env.resolver) x' in
-    andThen (termAt t x') (\e => andThen (valueAt (env.resolver) t v) (\l =>
-      mapOutcome (\ls => Typed (MkAnyExpr TyBool (EIn e l ls))) (outcomeList (valueAt (env.resolver) t) vs))))
+    let t = termTy (env.resolver) x'
+        valsEnv = under env [AtKey "values"] in
+    andThen (termAt t x') (\e =>
+      andThen (both (valueAt (under valsEnv [AtIndex 0]) t v) (valuesAt valsEnv 1 t vs)) (\(l, ls) =>
+        Done (Typed (MkAnyExpr TyBool (EIn e l ls))))))
+    where
+      valuesAt : (TermEnv r) -> Nat -> (ScalarTy r) -> List ValueDesc -> Outcome (List Literal)
+      valuesAt _ _ _ [] = Done []
+      valuesAt venv i t (y :: ys) = mapOutcome (\(z, zs) => z :: zs) (both (valueAt (under venv [AtIndex i]) t y) (valuesAt venv (S i) t ys))
   inferRaw env ctx (ExprCast to x) = andThen (both (inferRaw (under env [AtKey "arg"]) ctx x) (env.resolver.scalarOf to)) (\(x', target) =>
     let from = termTy (env.resolver) x'
         f = FnCast from target in
@@ -1133,11 +1154,16 @@ mutual
       _ => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAt (paramList (scalarSig f)) [x']))
   inferRaw env ctx (ExprCall fn args) = case env.context of
    OnRow _ _ _ => foreignNamed env DeclFunction fn (\q => CallsFunction q)
-   InProgram _ => andThen (both (fnOf (env.resolver) (nameText fn)) (inferNamed (under env [AtKey "args"]) 0 ctx args)) (\(fd, raw) =>
-    case fd of
-      MkFunctionSig params (ReturnsScalarTy t) =>
-        mapOutcome (\as => Typed (MkAnyExpr t (ECall (nameText fn) t as))) (typedNamed (env.resolver) params raw)
-      _ => ice (Mistyping (ReturnKindDiffers (SubjectNode env.at))))
+   InProgram _ =>
+    let argsEnv = under env [AtKey "args"]
+        subject = case env.resolver.declaredName DeclFunction fn of
+          Found q => OfDecl q
+          Missing => OfLocal (MkSchemaName env.layer) (nameText fn) in
+    andThen (both (fnOf (env.resolver) (nameText fn)) (inferNamed argsEnv 0 ctx args)) (\(fd, raw) =>
+     case fd of
+       MkFunctionSig params (ReturnsScalarTy t) =>
+         mapOutcome (\as => Typed (MkAnyExpr t (ECall (nameText fn) t as))) (typedNamed argsEnv subject 0 params raw)
+       _ => ice (Mistyping (ReturnKindDiffers (SubjectNode env.at))))
   inferRaw env ctx (ExprSumTag x) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' => case termTy (env.resolver) x' of
     TySum q => case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
       Found (SumType _ tagTy _) => mapOutcome (\e => Typed (MkAnyExpr tagTy (ESumTag tagTy e))) (termAt (TySum q) x')
@@ -1145,11 +1171,19 @@ mutual
     t => refuse (under env [AtKey "arg"]) (NotASum (spellIn env.resolver.spell t)))
   inferRaw env ctx (ExprSumAttribute x tag a) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
     let st = termTy (env.resolver) x' in
-    andThen (sumArmAttrs env st (nameText tag)) (\as => andThen (attrTyIn (env.resolver) as (nameText a)) (\t =>
-      mapOutcome (\e => Typed (MkAnyExpr t (ESumField e tag a t))) (termAt st x'))))
-  inferRaw env ctx (ExprSumMake s tag args) = andThen (both (sumQual env.resolver s) (inferNamed (under env [AtKey "attributes"]) 0 ctx args)) (\(q, raw) =>
-    andThen (sumArmAttrs env (TySum q) (nameText tag)) (\as =>
-      mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) tag na))) (typedNamed (env.resolver) as raw)))
+    andThen (sumArmAttrs env st (nameText tag)) (\as =>
+      let subject = case st of
+            TySum q => OfDecl (env.resolver.spell.slotName q)
+            _ => OfLocal (MkSchemaName env.layer) (nameText tag) in
+      case lookupAssoc (nameText a) as of
+        Found t => mapOutcome (\e => Typed (MkAnyExpr t (ESumField e tag a t))) (termAt st x')
+        Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute subject (nameText a) NoNearest)))
+  inferRaw env ctx (ExprSumMake s tag args) =
+    let argsEnv = under env [AtKey "attributes"] in
+    andThen (both (sumQual env.resolver s) (inferNamed argsEnv 0 ctx args)) (\(q, raw) =>
+      andThen (sumArmAttrs env (TySum q) (nameText tag)) (\as =>
+        mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) tag na)))
+          (typedNamed argsEnv (OfDecl (env.resolver.spell.slotName q)) 0 as raw)))
   -- A case over a sum names each of the sum's arms exactly once (an unknown, a repeated or a missing arm is refused
   -- GZ0234), and its arms are held in the sum's own order, so lowering's last arm (its ELSE) is the sum's last arm and
   -- never stands for one the case left out.
@@ -1321,10 +1355,12 @@ mutual
   armTerms _ _ _ [] = Done []
   armTerms env i ctx (a :: rest) = mapOutcome (\(a', rest') => a' :: rest') (both (armTerm env i ctx a) (armTerms env (S i) ctx rest))
 
--- `namedArgs` for atoms' arguments (a call's): inferred, then typed at the parameters.
+-- `namedArgs` for atoms' arguments (a call's): inferred, then typed at the parameters via `termFor`.
 export
-namedArgs : (TermEnv r) -> (ctx : List (Heading r)) -> List (String, (ScalarTy r)) -> List ArgumentDesc -> Outcome (NamedArgs {r} ctx)
-namedArgs env ctx ps args = andThen (inferNamed (under env [AtKey "args"]) 0 ctx args) (typedNamed (env.resolver) ps)
+namedArgs : (TermEnv r) -> (ctx : List (Heading r)) -> RuleSubject -> List (String, (ScalarTy r)) -> List ArgumentDesc -> Outcome (NamedArgs {r} ctx)
+namedArgs env ctx subject ps args =
+  let argsEnv = under env [AtKey "args"] in
+  andThen (inferNamed argsEnv 0 ctx args) (typedNamed argsEnv subject 0 ps)
 
 ||| A Desc term at a demanded type, refused at its node when it has another.
 export
