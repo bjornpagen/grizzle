@@ -54,7 +54,7 @@ termAt rel cols at (j, t) = case t of
     column : String -> (() -> Bool) -> Verdict (SideColumn, Bool)
     column a overlap = case lookupAssoc a cols of
       Found (k, ty) => Accepted (MkSideColumn a k ty, overlap ())
-      Missing => declinedAt (at ++ [AtIndex j]) (UnknownAttribute rel a NoNearest)
+      Missing => declinedAt (at ++ [AtIndex j]) (UnknownAttribute (OfDecl rel) a NoNearest)
 
 ||| A side holding an overlap term: each term's column in the side's order, and the indices of its overlap terms (each
 ||| over a range attribute; any other term an attribute). Refused at each term that names no attribute, reads for

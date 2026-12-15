@@ -25,7 +25,7 @@ module Grizzle.Lower.Locks
 -- ConstraintRef, RelRef, GroupKey and its slot-typed KeyTerm (`KeyParam | KeyBatchField | KeyClaim | KeyConst PgText | KeyFromRead Nat
 -- String`). Analysis.SummaryGraph: LockMode. Sql.PlPgSql (C-DATA): LockKey, LockStatement ev dp { keys, 0
 -- ordered, advice }. Sql.Ast: the catalog functions the lock ids call. Name: Alias, UserColumn, Fixed
--- XactColumn, userName.
+-- XactColumn, identName.
 
 import Data.List
 import Data.List1
@@ -104,10 +104,10 @@ framedBytes b = concatBytes (be32 (cast (byteLen b))) b
 
 -- The frame a lock group's tag hashes: its kind, then its name's parts.
 groupFrame : LockGroupRef -> (String, List String)
-groupFrame (KeyedGroup (Declared (MkQualName (MkSchemaName s) n))) = ("group", [s, n])
+groupFrame (KeyedGroup (Declared (MkQualName (MkSchemaName s) n))) = ("group", [s, n.userNameText])
 groupFrame (KeyedGroup (ConstraintKey c)) = ("constraint", [constraintId c])
-groupFrame (KeyedGroup (GrainOf (MkQualName (MkSchemaName s) n) _)) = ("grain", [s, n])
-groupFrame (WholeRelation (MkRelRef (MkQualName (MkSchemaName s) n))) = ("relation", [s, n])
+groupFrame (KeyedGroup (GrainOf (MkQualName (MkSchemaName s) n) _)) = ("grain", [s, n.userNameText])
+groupFrame (WholeRelation (MkRelRef (MkQualName (MkSchemaName s) n))) = ("relation", [s, n.userNameText])
 
 ||| The 32-byte tag of a lock group: SHA-256 of a domain-separated frame of what it locks (a declared lock group's
 ||| qualified name, a constraint's key by the constraint's id, a bulk group's grain by the group's name, or a whole

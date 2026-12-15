@@ -29,7 +29,7 @@ import Grizzle.Plan.Node
 
 public export
 TableA : QualName
-TableA = MkQualName (MkSchemaName "t") "a"
+TableA = MkQualName (MkSchemaName "t") (userNameLit "a")
 
 public export
 SpelledA : QualIdent

@@ -26,6 +26,12 @@ import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
 import System
 
+-- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
+testName : String -> UserName
+testName s = case textUserName s of
+  Found u => u
+  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
+
 %default total
 
 --------------------------------------------------------------------------------------------------------------------
@@ -33,15 +39,15 @@ import System
 
 public export
 qn : String -> QualName
-qn n = MkQualName (MkSchemaName "t") n
+qn n = MkQualName (MkSchemaName "t") (testName n)
 
 public export
 keyF : Attribute EmptyRoster
-keyF = MkAttribute (Authored (userNameLit "k")) TyInt8
+keyF = MkAttribute (Authored (identNameLit "k")) TyInt8
 
 public export
 flagF : Attribute EmptyRoster
-flagF = MkAttribute (Authored (userNameLit "flag")) TyBool
+flagF = MkAttribute (Authored (identNameLit "flag")) TyBool
 
 public export
 HeadT : Heading EmptyRoster
@@ -50,12 +56,12 @@ HeadT = MkHeading [flagF, keyF] Refl
 ||| The heading of t grouped by k with one aggregate m.
 public export
 HeadG : Heading EmptyRoster
-HeadG = MkHeading [MkAttribute (Authored (userNameLit "k")) TyInt8, MkAttribute (Authored (userNameLit "m")) TyInt8] Refl
+HeadG = MkHeading [MkAttribute (Authored (identNameLit "k")) TyInt8, MkAttribute (Authored (identNameLit "m")) TyInt8] Refl
 
 ||| The heading of t grouped by k with its mean m (a mean of int8 is a numeric).
 public export
 HeadM : Heading EmptyRoster
-HeadM = MkHeading [MkAttribute (Authored (userNameLit "k")) TyInt8, MkAttribute (Authored (userNameLit "m")) (TyNumeric NumericAny)] Refl
+HeadM = MkHeading [MkAttribute (Authored (identNameLit "k")) TyInt8, MkAttribute (Authored (identNameLit "m")) (TyNumeric NumericAny)] Refl
 
 public export
 RefT : RelRef {r = EmptyRoster} HeadT
@@ -619,7 +625,7 @@ failing "Mismatch between: True and False"
 ||| as declaring none.
 public export
 HeadD : Heading EmptyRoster
-HeadD = MkHeading [MkAttribute (Authored (userNameLit "h")) TySha256, MkAttribute (Authored (userNameLit "s")) TyText] Refl
+HeadD = MkHeading [MkAttribute (Authored (identNameLit "h")) TySha256, MkAttribute (Authored (identNameLit "s")) TyText] Refl
 
 public export
 RefD : RelRef {r = EmptyRoster} HeadD

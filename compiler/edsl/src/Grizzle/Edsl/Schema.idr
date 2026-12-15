@@ -25,6 +25,7 @@ import Grizzle.Edsl.Expr
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
+%hide Language.Reflection.TT.UserName
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -69,7 +70,7 @@ public export
 refinement : {q : QualName} -> FieldType b -> Refinement q b
 refinement base =
   let at = pathOf DeclRefinement q
-      s = name q in
+      s = (name q).userNameText in
   MkRefinementDecl base
     (MkTypeDecl q DeclRefinement
       (lift2 (\n, t => NodeRefinement (MkRefinement n t CheckNone)) (nameOf at BearsRefinementType s) (typeDesc at base))
@@ -81,7 +82,7 @@ checkedRefinement :
   {q : QualName} -> FieldType b -> Expr (InValue b) EBool -> Refinement q b
 checkedRefinement base check =
   let at = pathOf DeclRefinement q
-      s = name q in
+      s = (name q).userNameText in
   MkRefinementDecl base
     (MkTypeDecl q DeclRefinement
       (lift3 (\n, t, c => NodeRefinement (MkRefinement n t (CheckPredicate c)))
@@ -97,7 +98,7 @@ enumerationOf :
   {q : QualName} -> (st : OrderState) -> (vs : List String) -> Enumeration q st vs
 enumerationOf st vs =
   let at = pathOf DeclEnumeration q
-      s = name q
+      s = (name q).userNameText
       values = case vs of
                  [] => refuseAt at (NothingGiven (EnumeratedValues q))
                  (v :: rest) => gatherNE (nameOf at BearsEnumeratedValue) (MkNonEmpty v rest)
@@ -157,13 +158,13 @@ public export
 sum : {q : QualName} -> {tq : QualName} -> Enumeration tq st vs -> List SumArm -> SumType q
 sum tags arms =
   let at = pathOf DeclSum q
-      s = name q
+      s = (name q).userNameText
       built = case arms of
                 [] => refuseAt at (NothingGiven (SumArms q))
                 (a :: rest) => gatherNE (armDesc at) (MkNonEmpty a rest) in
   MkSumTypeDecl
     (MkTypeDecl q DeclSum
-      (lift3 (\(n, t), as, _ => NodeSum (MkSumType n t as)) (lift2 (\n, t => (n, t)) (nameOf at BearsSumType s) (nameOf at BearsEnumeratedType (name tq))) built
+      (lift3 (\(n, t), as, _ => NodeSum (MkSumType n t as)) (lift2 (\n, t => (n, t)) (nameOf at BearsSumType s) (nameOf at BearsEnumeratedType (name tq).userNameText)) built
         (distinctAttributes at (map (\(MkSumArmOf t _) => t) arms)))
       (enumerationDecl tags :: concatMap armTypes arms))
 
@@ -251,7 +252,7 @@ relationQual r = declName (declAt (relationDecl r))
 ||| The relation's name, as the description names it.
 export
 relationName : Relation m h -> Outcome Name
-relationName r = nameOf (declAt (relationDecl r)) BearsRelation (name (relationQual r))
+relationName r = nameOf (declAt (relationDecl r)) BearsRelation (name (relationQual r)).userNameText
 
 ||| A key's columns: at least one, distinct.
 public export
@@ -287,7 +288,7 @@ baseRelation h wm specs key extra =
   MkRelationDecl (Done (typedOfAttrs specs)) (baseAttributes at specs) (colsNames (key TupleRow))
     (MkDecl at
       (lift3 (\n, w, as => NodeRelation (MkRelation n (DefinitionBase (colsNamesNE (key TupleRow)) w as)))
-        (nameOf at BearsRelation (name q)) wm
+        (nameOf at BearsRelation (name q).userNameText) wm
         (attributesNE at (baseAttributes at specs)))
       (typesUsed (attrSpecsTypes specs ++ extra)))
 
@@ -369,7 +370,7 @@ public export
 lockGroup : {q : QualName} -> (keyH : RelHeading) -> TypeSpecs (headingAttributes keyH) -> FirstInsert -> Locking -> RetentionDesc -> LockGroup q
 lockGroup _ key fi lk rt =
   let at = pathOf DeclLockGroup q
-      n = nameOf at BearsLockGroup (name q) in
+      n = nameOf at BearsLockGroup (name q).userNameText in
   MkLockGroupDecl n
     (MkDecl at
       (lift2 (\nm, k => NodeLockGroup (MkLockGroup nm k fi lk rt)) n
@@ -445,7 +446,7 @@ constant h types key tuples =
   MkRelationDecl (Done types) [] (colsNames (key TupleRow))
     (MkDecl at
       (lift2 (\n, (hd, body) => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd body [])))
-        (nameOf at BearsRelation (name (headingRelation h))) (valuesOf at types tuples))
+        (nameOf at BearsRelation (name (headingRelation h)).userNameText) (valuesOf at types tuples))
       (typesUsed (specsTypes types ++ concatMap tupleTypes tuples)))
 
 ||| What a function returns, as its type states it: a scalar of one type, or tuples of a heading.
@@ -474,7 +475,7 @@ fnOf :
   (DeclPath -> Outcome FnReturnsDesc) -> List TypeDecl -> Language -> Volatility -> String -> Fn q argsH r
 fnOf argTypes typedR returns retTypes lang vol body =
   let at = pathOf DeclFunction q
-      n = nameOf at BearsFunction (name q)
+      n = nameOf at BearsFunction (name q).userNameText
       params = attributeDescs at argTypes in
   MkFnDecl n (mapOutcome (map (\(Grizzle.Desc.Ast.MkAttribute pn _) => pn)) params) typedR
     (MkDecl at
@@ -576,7 +577,7 @@ claims : {sn : SchemaName} -> (ch : RelHeading) -> TypeSpecs (headingAttributes 
 claims ch types source =
   let s = name (headingRelation ch)
       at = pathOf DeclClaims (MkQualName sn s)
-      n = nameOf at BearsClaimsDeclaration s in
+      n = nameOf at BearsClaimsDeclaration s.userNameText in
   MkClaimsDecl n
     (MkDecl at
       (lift3 (\nm, as, src => NodeClaims (MkClaims nm as ClaimsProduct src)) n (headingDescs at ClaimsAttributes types)
@@ -647,7 +648,7 @@ mutual
   ||| it.
   public export
   data Layer : (0 sn : SchemaName) -> Type where
-    MkLayerDecl : (sn : SchemaName) -> (bases : List AnyLayer) -> (members : List Declared) -> Layer sn
+    MkLayerDecl : (sn : SchemaName) -> (named : UserName) -> (bases : List AnyLayer) -> (members : List Declared) -> Layer sn
 
   ||| A layer of any name: a base.
   public export
@@ -656,21 +657,26 @@ mutual
 
 export
 layerSchema : Layer sn -> SchemaName
-layerSchema (MkLayerDecl sn _ _) = sn
+layerSchema (MkLayerDecl sn _ _ _) = sn
+
+||| A layer's name as an author's name (its schema's text, held to the naming rule where the layer is written).
+export
+layerName : Layer sn -> UserName
+layerName (MkLayerDecl _ n _ _) = n
 
 export
 layerBases : Layer sn -> List AnyLayer
-layerBases (MkLayerDecl _ bs _) = bs
+layerBases (MkLayerDecl _ _ bs _) = bs
 
 export
 layerMembers : Layer sn -> List Declared
-layerMembers (MkLayerDecl _ _ ms) = ms
+layerMembers (MkLayerDecl _ _ _ ms) = ms
 
 ||| `Qti = schema [Item, Alignment] [alignedItem, Session]` (`g.schema("Qti", ...)`): a root layer, named by its type
 ||| (`Layer (MkSchemaName "Qti")`), its relations and statements.
 public export
-schema : {sn : SchemaName} -> Relations sn -> Statements sn -> Layer sn
-schema rs ss = MkLayerDecl sn [] (relationDecls rs ++ statementDecls ss)
+schema : {sn : SchemaName} -> {auto 0 named : followsNameRule (nameRule (schemaText sn)) = True} -> Relations sn -> Statements sn -> Layer sn
+schema rs ss = MkLayerDecl sn (MkUserName (schemaText sn) named) [] (relationDecls rs ++ statementDecls ss)
 
 namespace Bases
   ||| A layer's bases: at least one layer, of any names (`[Content]`).
@@ -692,5 +698,6 @@ data NonEmptyBases : Bases -> Type where
 ||| relations and every base's (`g.layer`).
 public export
 layer :
-  {sn : SchemaName} -> (bases : Bases) -> {auto 0 _ : NonEmptyBases bases} -> Relations sn -> Statements sn -> Layer sn
-layer bs rs ss = MkLayerDecl sn (basesList bs) (relationDecls rs ++ statementDecls ss)
+  {sn : SchemaName} -> {auto 0 named : followsNameRule (nameRule (schemaText sn)) = True} -> (bases : Bases) -> {auto 0 _ : NonEmptyBases bases}
+  -> Relations sn -> Statements sn -> Layer sn
+layer bs rs ss = MkLayerDecl sn (MkUserName (schemaText sn) named) (basesList bs) (relationDecls rs ++ statementDecls ss)

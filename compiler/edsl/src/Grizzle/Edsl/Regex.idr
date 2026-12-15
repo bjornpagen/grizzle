@@ -26,6 +26,7 @@ import public Grizzle.Encoding.UnicodeTables
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
+%hide Language.Reflection.TT.UserName
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------

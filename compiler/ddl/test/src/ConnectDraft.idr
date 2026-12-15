@@ -79,8 +79,8 @@ roundTrips o = case readStored [] (storedJson o) of
 main : IO ()
 main = do
   pg <- assumePg19
-  let (IsUserName q, IsUserName a, IsUserName who) =
-         (userName "Qti", userName "App", userName "Reader") | _ => exitFailure
+  let (IsIdentName q, IsIdentName a, IsIdentName who) =
+         (identName "Qti", identName "App", identName "Reader") | _ => exitFailure
   let reader = roleRef (MkRoleObj (spell (Name.ReadRole q who)) Role.ReadRole ())
       login = roleRef (MkRoleObj (spell (Name.LoginRole q a)) Role.LoginRole (MkConnLimit 4 Refl Refl))
       schema = DbSchema (spell (InternalsSchema q))

@@ -324,7 +324,7 @@ AllAuthored = Each AuthoredAttr
 
 ||| An authored attribute's name: an author's, by the proof (no place is one).
 public export
-authoredName : (a : Attribute r) -> (0 _ : AuthoredAttr a) -> UserName
+authoredName : (a : Attribute r) -> (0 _ : AuthoredAttr a) -> IdentName
 authoredName (MkAttribute (Authored u) _) _ = u
 authoredName (MkAttribute (Positional _ _) _) IsAuthoredAttr impossible
 

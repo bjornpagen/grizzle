@@ -89,10 +89,10 @@ repeatedNames xs = map fst (filter (\(j, x) => elem x (take j xs)) (indexed xs))
 
 ||| A heading of attributes in any order (sorted by name; a name twice is an internal error: the checker refused it).
 export
-headingNamed : QualName -> List (Attribute r) -> Outcome (Heading r)
+headingNamed : RuleSubject -> List (Attribute r) -> Outcome (Heading r)
 headingNamed q as = case mkHeading as of
   HeadingOk h _ => Done h
-  AttributeTwice _ => ice (TwoWhereOne TwiceAttribute (SubjectRelation q))
+  AttributeTwice _ => ice (TwoWhereOne TwiceAttribute (SubjectRule q))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The catalogue: the checked schema itself (Check.Catalogue), read through its slots
@@ -404,16 +404,16 @@ record SomeAtom {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r
 
 -- What an atom reads, as a refusal names it: a catalogue relation by its name; a rows parameter, a function, the
 -- recursion's own rows and a constant relation by their names in the rule's layer.
-atomSubject : String -> Atom {r} renv cenv h -> QualName
-atomSubject _ (AtomRel r) = relRefName r
-atomSubject _ (AtomDerived r) = derivedRefName r
-atomSubject layer (AtomRows (RowsOfParam p) _) = MkQualName (MkSchemaName layer) p
-atomSubject layer (AtomRows RowsOfParent _) = MkQualName (MkSchemaName layer) "parent"
+atomSubject : String -> Atom {r} renv cenv h -> RuleSubject
+atomSubject _ (AtomRel r) = OfDecl (relRefName r)
+atomSubject _ (AtomDerived r) = OfDecl (derivedRefName r)
+atomSubject layer (AtomRows (RowsOfParam p) _) = OfLocal (MkSchemaName layer) p
+atomSubject layer (AtomRows RowsOfParent _) = OfLocal (MkSchemaName layer) "parent"
 -- the tuples a write added to a relation, named as the relation they are tuples of
-atomSubject _ (AtomRows (RowsAdded q) _) = q
-atomSubject layer (AtomCall fn _ _) = MkQualName (MkSchemaName layer) fn
-atomSubject layer (AtomLet _ _) = MkQualName (MkSchemaName layer) "self"
-atomSubject layer (AtomValues _ _) = MkQualName (MkSchemaName layer) "values"
+atomSubject _ (AtomRows (RowsAdded q) _) = OfDecl q
+atomSubject layer (AtomCall fn _ _) = OfLocal (MkSchemaName layer) fn
+atomSubject layer (AtomLet _ _) = OfLocal (MkSchemaName layer) "self"
+atomSubject layer (AtomValues _ _) = OfLocal (MkSchemaName layer) "values"
 
 ||| A relation with its heading.
 public export
@@ -438,18 +438,18 @@ asRelOut (MkSetOut h s) = MkRelOut h s.setRel
 ||| insert's input, typed at the relation it inserts into).
 public export
 data Target : (0 r : Roster) -> Type where
-  Declared : QualName -> (Heading r) -> (Target r)
-  Inferred : QualName -> (Target r)
-  Into : QualName -> (into : (Heading r)) -> (Target r)
+  Declared : RuleSubject -> (Heading r) -> (Target r)
+  Inferred : RuleSubject -> (Target r)
+  Into : RuleSubject -> (into : (Heading r)) -> (Target r)
 
 -- The type a target demands of a head of a name: its declared or written-into heading's attribute's, where it has one.
-expectedAt : (Target r) -> UserName -> Lookup (Attribute r)
+expectedAt : (Target r) -> IdentName -> Lookup (Attribute r)
 expectedAt (Declared _ hd) n = findFirst (\f => isAuthored n (attributeName f)) (attributes hd)
 expectedAt (Into _ hd) n = findFirst (\f => isAuthored n (attributeName f)) (attributes hd)
 expectedAt (Inferred _) _ = Missing
 
 ||| The relation a rule's head is the heading of, as a refusal names it.
-targetName : (Target r) -> QualName
+targetName : (Target r) -> RuleSubject
 targetName (Declared q _) = q
 targetName (Inferred q) = q
 targetName (Into q _) = q
@@ -575,9 +575,9 @@ sumArmOf env ctx c tag =
       _ => inferRaw a.term ctx c
     -- The arm's fields as a heading (the checker admitted each field's name as a user name, and none twice).
     armHeading : List (String, ScalarTy (rosterOf (envOf s))) -> Outcome (Heading (rosterOf (envOf s)))
-    armHeading fs = andThen (gatherAll (\(n, t) => case userName n of
-        IsUserName u => Done (MkAttribute (Authored u) t)
-        NotUserName _ _ => Internal (MkIce InCheckProgram (Unadmitted (AdmittedName (SubjectNode env.term.at))))) fs) (\as =>
+    armHeading fs = andThen (gatherAll (\(n, t) => case identName n of
+        IsIdentName u => Done (MkAttribute (Authored u) t)
+        NotIdentName _ => Internal (MkIce InCheckProgram (Unadmitted (AdmittedName (SubjectNode env.term.at))))) fs) (\as =>
       case mkHeading as of
         HeadingOk h _ => Done h
         AttributeTwice _ => Internal (MkIce InCheckProgram (Unadmitted (AdmittedName (SubjectNode env.term.at)))))
@@ -878,7 +878,7 @@ projFrom fs named = projFromTable fs (foldl (\m, (n, a) => insertWithMap (\_, ol
 
 ||| The binding row `b` of a region of `atoms` atoms with `k` marks beside it: mark j its boolean column
 ||| `Positional (atoms + j) 0`, after every column of `b`.
-markedRow : QualName -> Heading r -> (atoms : Nat) -> (k : Nat) -> Outcome (Heading r)
+markedRow : RuleSubject -> Heading r -> (atoms : Nat) -> (k : Nat) -> Outcome (Heading r)
 markedRow q b atoms k = headingNamed q (attributes b ++ marks Z k)
   where
     marks : Nat -> Nat -> List (Attribute r)
@@ -906,17 +906,17 @@ isAggregating (_ :: _) = True
 
 -- A head attribute and its term, before a heading is fixed.
 data HeadItem : List (Heading r) -> Type where
-  KeyItem : UserName -> AnyExpr {r} ctx -> HeadItem ctx
-  CountItem : UserName -> HeadItem {r} ctx
+  KeyItem : IdentName -> AnyExpr {r} ctx -> HeadItem ctx
+  CountItem : IdentName -> HeadItem {r} ctx
   ||| An aggregate at the typing PostgreSQL defines for its argument's type (`Logical.Rel.aggTypingOf`), its result type
   ||| its attribute's.
-  AggItem : UserName -> (fn : AggFn) -> (result : (ScalarTy r)) -> {a : (ScalarTy r)} -> Expr {r} ctx a
+  AggItem : IdentName -> (fn : AggFn) -> (result : (ScalarTy r)) -> {a : (ScalarTy r)} -> Expr {r} ctx a
          -> (0 typing : AggTyping fn a result) -> HeadItem ctx
 
 -- A head term at its attribute's type: a declared or written-into heading's attribute types the term (a literal takes
 -- it, so a text literal into an enumeration's attribute is that enumeration's handle, never a text), a term of another
 -- type refused at the head; with no such attribute the term keeps its own type.
-headTerm : {s : CheckedSchema} -> {0 ctx : List (Heading (rosterOf (envOf s)))} -> Env s -> Target (rosterOf (envOf s)) -> UserName -> Term ctx -> Outcome (AnyExpr ctx)
+headTerm : {s : CheckedSchema} -> {0 ctx : List (Heading (rosterOf (envOf s)))} -> Env s -> Target (rosterOf (envOf s)) -> IdentName -> Term ctx -> Outcome (AnyExpr ctx)
 headTerm env target n x = andThen (case expectedAt target n of
     Found f => mapOutcome (MkAnyExpr (attributeTy f)) (termFor env.term (attributeTy f) x)
     Missing => Done (termAny env.term.resolver x))
@@ -935,7 +935,7 @@ headTerm env target n x = andThen (case expectedAt target n of
 declaredHead : {s : CheckedSchema} -> (Env s) -> (Target (rosterOf (envOf s))) -> List ProjectedDesc -> Outcome a -> Outcome a
 declaredHead env (Declared _ hd) ps o =
   let given = sort (map (\(MkProjected n _) => n.text) ps)
-      wanted = sort (concatMap (\f => case attributeName f of { Authored u => [userNameText u]; Positional _ _ => [] }) (attributes hd)) in
+      wanted = sort (concatMap (\f => case attributeName f of { Authored u => [identNameText u]; Positional _ _ => [] }) (attributes hd)) in
   if given == wanted then o else notYet (under env [AtKey "projection"]) RulesOfDifferentHeadings
 declaredHead _ _ _ o = o
 
@@ -957,11 +957,11 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
       _ => t
     baseOf t = t
     -- a declared heading's attribute takes the aggregate at its own type, refused at the head where it differs
-    declaredAt : UserName -> (ScalarTy (rosterOf (envOf s))) -> Outcome ()
+    declaredAt : IdentName -> (ScalarTy (rosterOf (envOf s))) -> Outcome ()
     declaredAt u r = case expectedAt target u of
       Found f => if attributeTy f == r then Done () else refuse at.term (TypeMismatch (spellTy (envOf s) (attributeTy f)) (spellTy (envOf s) r))
       Missing => Done ()
-    item : UserName -> RuleSite -> HeadDesc -> Outcome (HeadItem {r = rosterOf (envOf s)} out)
+    item : IdentName -> RuleSite -> HeadDesc -> Outcome (HeadItem {r = rosterOf (envOf s)} out)
     -- every operand is a head (an attribute, a parameter, a literal its own type types, a computed term); a predicate
     -- is not a term
     item u (ProgramRule _) (HeadTerm v) = andThen (sliceTerm (under at [AtKey "value"]).term out v) (\t => case t of
@@ -1056,7 +1056,7 @@ buildHead env renv cenv out atoms sel target items =
   if aggregatesItems items
     then
       let named = innerNamed items in
-      andThen (headingNamed (MkQualName (MkSchemaName (envLayer env)) "grouped")
+      andThen (headingNamed (OfLocal (MkSchemaName (envLayer env)) "grouped")
                  (map (\(n, a) => MkAttribute n (anyTy a)) named)) (\inner =>
       andThen (projFrom (attributes inner) named) (\p =>
         mapOutcome (\g => MkSetOut hd (MkSetRel (mkGroupBy hd (mkJoin inner atoms sel p BagHead) g) Refl))
@@ -1066,14 +1066,14 @@ buildHead env renv cenv out atoms sel target items =
 ||| A test's bindings over its one atom (heading `sh`, the row at 0) under the current row (`b`, `at` reading terms over
 ||| it): each names an attribute of the atom, refused at the binding (`bindings[k]`) when the atom lacks it, equal to a
 ||| term over the current row, as an atom's binding is.
-testBindings : {s : CheckedSchema} -> (Env s) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (b : (Heading (rosterOf (envOf s)))) -> QualName
+testBindings : {s : CheckedSchema} -> (Env s) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (b : (Heading (rosterOf (envOf s)))) -> RuleSubject
             -> (sh : (Heading (rosterOf (envOf s)))) -> List BindingDesc -> Outcome (List (Expr {r = rosterOf (envOf s)} (sh :: b :: cenv) TyBool))
 testBindings at cenv b q sh bindings = binds (under (shiftRows 1 at) [AtKey "bindings"]) Z bindings
   where
     one : (Env s) -> String -> ExprDesc -> Outcome (Expr {r = rosterOf (envOf s)} (sh :: b :: cenv) TyBool)
-    one at' n v = case userName n of
-      NotUserName _ _ => refuse at' (UnknownAttribute q n NoNearest)
-      IsUserName u => case lookupColNamed sh (Authored u) of
+    one at' n v = case identName n of
+      NotIdentName _ => refuse at' (UnknownAttribute q n NoNearest)
+      IsIdentName u => case lookupColNamed sh (Authored u) of
         ColFound t col => andThen (bindingValue at' (sh :: b :: cenv) v)
                             (bindingEquality at' (MkAnyExpr t (ECol (MkRowIx Z Refl) col)))
         ColMissing => refuse at' (UnknownAttribute q n NoNearest)
@@ -1115,7 +1115,7 @@ atHeading h (MkRelOut h' r) = case decEq h' h of
 -- one of its columns or collide with one.
 bindingOf : {s : CheckedSchema} -> (Env s) -> List (Nat, (Heading (rosterOf (envOf s)))) -> Outcome (Heading (rosterOf (envOf s)))
 bindingOf env atoms =
-  headingNamed (MkQualName (MkSchemaName (envLayer env)) "binding")
+  headingNamed (OfLocal (MkSchemaName (envLayer env)) "binding")
     (concatMap (\(i, h) => map (\(j, f) => MkAttribute (Positional i j) (attributeTy f)) (indexed (attributes h))) atoms)
 
 -- Atom i's attributes, read from row `r` of a row context, each at its place in the binding row (`Positional i j`).
@@ -1226,7 +1226,7 @@ mutual
   ||| declared type over the atoms before the slot (`mid`); the reader's rows for its relation parameters; and the node,
   ||| the name and the subject (as a leaf's refusal names it) of the callee.
   data Slot : List (Heading r) -> List (Heading r) -> Heading r -> Type where
-    MkSlot : NonEmpty (Arm {r} renv hq) -> List (Name, AnyExpr {r} mid) -> List (RowsArg renv) -> JsonPath -> Name -> QualName
+    MkSlot : NonEmpty (Arm {r} renv hq) -> List (Name, AnyExpr {r} mid) -> List (RowsArg renv) -> JsonPath -> Name -> RuleSubject
           -> Slot renv mid hq
 
 ||| A rule typed over its region, its head's heading not yet fixed: its atoms (`slots` of them a callee's place), each
@@ -1278,12 +1278,12 @@ builtinName (BSumArm _ _ g _) = g
 
 -- What each atom of a region reads, in the rule's order, as a refusal names it: a set read as its let (`self`), a slot
 -- as its callee.
-regionSubjects : String -> RegionAtoms {r} renv cenv start out n -> List QualName
+regionSubjects : String -> RegionAtoms {r} renv cenv start out n -> List RuleSubject
 regionSubjects _ RNil = []
 regionSubjects layer (RAtom rest _ a) = regionSubjects layer rest ++ [atomSubject layer a]
-regionSubjects layer (RBuiltin rest _ b _) = regionSubjects layer rest ++ [MkQualName (MkSchemaName layer) (builtinName b)]
-regionSubjects layer (RSet rest _ _) = regionSubjects layer rest ++ [MkQualName (MkSchemaName layer) "self"]
-regionSubjects layer (RLateral rest _ _) = regionSubjects layer rest ++ [MkQualName (MkSchemaName layer) "self"]
+regionSubjects layer (RBuiltin rest _ b _) = regionSubjects layer rest ++ [OfLocal (MkSchemaName layer) (builtinName b)]
+regionSubjects layer (RSet rest _ _) = regionSubjects layer rest ++ [OfLocal (MkSchemaName layer) "self"]
+regionSubjects layer (RLateral rest _ _) = regionSubjects layer rest ++ [OfLocal (MkSchemaName layer) "self"]
 regionSubjects layer (RSlot rest _ (MkSlot _ _ _ _ _ q)) = regionSubjects layer rest ++ [q]
 
 ||| A region's last slot: the atoms before it, its callee, and the atoms after it (none of them a slot).
@@ -1466,7 +1466,7 @@ mergedHead env cenv outM atomsM sR thA psM rows headR headA =
       let sB = SubstRow (substProj up (substProj sR pbR)) (SubstThin (Drop ThinId))
           atomsM' = regionCount atomsM
           k = length (forget ms) in
-      andThen (markedRow (MkQualName (MkSchemaName (envLayer env)) "binding") b atomsM' k) (\bM' =>
+      andThen (markedRow (OfLocal (MkSchemaName (envLayer env)) "binding") b atomsM' k) (\bM' =>
       andThen (rowByName b bM') (\toM =>
       andThen (projFrom (attributes bR') (projNamed (attributes bR) (substProj toM (substProj up (substProj sR pbR))) ++ markCols bM' atomsR atomsM' Z k)) (\pM =>
         let sM = SubstRow pM (SubstThin (Drop ThinId)) in
@@ -1608,8 +1608,8 @@ markChain : {s : CheckedSchema} -> {0 renv, cenv : List (Heading (rosterOf (envO
 markChain _ _ cur NoMarks = Done cur
 markChain env b cur (SomeMarks atoms (m ::: ms) b') = go Z b cur (m :: ms)
   where
-    q : QualName
-    q = MkQualName (MkSchemaName (envLayer env)) "binding"
+    q : RuleSubject
+    q = OfLocal (MkSchemaName (envLayer env)) "binding"
     -- the marked row so far's columns from row 1 and mark j's from row 0, the mark's own
     markedCols : (bj : Heading (rosterOf (envOf s))) -> Nat -> List (AttrName, AnyExpr {r = rosterOf (envOf s)} (Rel.markRow :: bj :: cenv))
     markedCols bj j =
@@ -1662,7 +1662,7 @@ stepChain _ _ _ _ _ left NoSteps = Done left
 stepChain env cenv pre pa t left (Step ss l q) =
   andThen (stepChain env cenv pre pa t left ss) (\(MkRowSoFar bj cur) =>
   let i = regionCount pa + stepCount ss in
-  andThen (headingNamed (MkQualName (MkSchemaName (envLayer env)) "binding")
+  andThen (headingNamed (OfLocal (MkSchemaName (envLayer env)) "binding")
              (attributes bj ++ map (\(j, f) => MkAttribute (Positional i j) (attributeTy f)) (indexed (attributes l)))) (\bj1 =>
   andThen (rowsOfSteps bj pre pa ss) (\sub =>
   andThen (projFrom (attributes bj1) (sofar bj ++ placedColumns (l :: bj :: cenv) 0 i)) (\p =>
@@ -1886,7 +1886,7 @@ calleeParamsOf c nt q = mapOutcome (\ps => (concatMap fst ps, concatMap snd ps))
       let hp = q.at ++ [AtKey "params", AtIndex j, AtKey "type", AtKey "heading"] in
       andThen (outcomeList (\(k, a) => andThen (attrName (a.name.text)) (\u => mapOutcome (MkAttribute (Authored u)) (typeIn c nt (hp ++ [AtIndex k, AtKey "type"]) a.type)))
                            (indexed (neToList h)))
-        (\fs => mapOutcome (\hd => ([], [(n, hd)])) (headingNamed (MkQualName q.layer (n.text)) fs))
+        (\fs => mapOutcome (\hd => ([], [(n, hd)])) (headingNamed (OfLocal q.layer (n.text)) fs))
 
 -- A program's named query by its name: the queries its site reads (none outside a program, where atomOf refuses one).
 queryIn : {s : CheckedSchema} -> (Env s) -> Name -> Lookup CalledQuery
@@ -2199,7 +2199,7 @@ calleeChecked at visited qn scalars rowsArgs readsItsAtom reads = let q = qn.tex
           (p :: _, _, _, _) => no (LacksParam p)
           (_, p :: _, _, _) => no (StrayParam p)
           (_, _, p :: _, _) => no (ArgumentReadsItsAtom p)
-          (_, _, _, a :: _) => refuse at (UnknownAttribute (MkQualName callee.layer q) a.text NoNearest)
+          (_, _, _, a :: _) => refuse at (UnknownAttribute (OfLocal callee.layer q) a.text NoNearest)
           ([], [], [], []) =>
             andThen (calleeParamsOf s at.envNames callee) (\(scalarTys, rowTys) =>
               let calleeEnv = mkEnv s at.envNames at.envSite callee.layer emptyMap (mapFromList rowTys)
@@ -2221,7 +2221,7 @@ calleeChecked at visited qn scalars rowsArgs readsItsAtom reads = let q = qn.tex
       ([], []) => statesNone armsAt rest
     attributeTexts : Heading (rosterOf (envOf s)) -> List String
     attributeTexts h = concatMap (\g => case attributeName g of
-                                          Authored u => [userNameText u]
+                                          Authored u => [identNameText u]
                                           Positional _ _ => []) (attributes h)
     -- the rows a relation argument binds its parameter to: a relation parameter's or a let's own, or a stated value's
     -- let (statedLets and liftedStated bind each, by its text and this scope's binding), whose heading is the
@@ -2283,7 +2283,7 @@ record CalleeArms {0 r : Roster} (renv : List (Heading r)) where
   calleeParams : List (Name, ScalarTy r, Nat, ExprDesc)
   calleeRows : List (RowsArg {r} renv)
   calleeName : Name
-  calleeSubject : QualName
+  calleeSubject : RuleSubject
 
 ||| A callee typed at its own node: its heading, its arms' regions (each its own callees placed in it), its scalar
 ||| parameters (each the parameter, its declared type, its argument's index and term), the reader's rows for its relation
@@ -2295,7 +2295,7 @@ record CalleeRegions {0 r : Roster} (renv : List (Heading r)) where
   regionsParams : List (Name, ScalarTy r, Nat, ExprDesc)
   regionsRows : List (RowsArg {r} renv)
   regionsName : Name
-  regionsSubject : QualName
+  regionsSubject : RuleSubject
 
 ||| A callee's regions as the arms a slot places.
 calleeArmsOf : CalleeRegions {r} renv -> Outcome (CalleeArms renv)
@@ -2385,7 +2385,7 @@ placedSet cenv args rows (MkSetOut h set) =
 
 ||| A bound query's rows as a set under the orders and takes its body states over its rules' union, innermost first,
 ||| built in the query's own environment (defined with buildRelExpr's order and take, below).
-shapedSet : {s : CheckedSchema} -> {renv, cenv : List (Heading (rosterOf (envOf s)))} -> (Env s) -> QualName -> List Shaping
+shapedSet : {s : CheckedSchema} -> {renv, cenv : List (Heading (rosterOf (envOf s)))} -> (Env s) -> RuleSubject -> List Shaping
          -> (h : Heading (rosterOf (envOf s))) -> SetRel renv cenv h -> ResultOrder h -> Outcome (SetOut renv cenv)
 
 mutual
@@ -2425,7 +2425,7 @@ mutual
       andThen (both (gatherAll (argAt src (b :: cenv)) ps) (testBindings at cenv b subject hq bindings)) (\(args, conj) =>
         let slot = MkSlot arms args rows src.term.at n subject in
         andThen (expandAll src (b :: cenv) 1 (MkTypedRegion (hq :: b :: cenv) (RSlot RNil hq slot) [conj] [] (OverRegion (slotItems hq)))) (\regions =>
-          andThen (neGather (finishRegion src renv (b :: cenv) (Declared (MkQualName (MkSchemaName (envLayer at)) ((testedName t).text)) hq)) regions)
+          andThen (neGather (finishRegion src renv (b :: cenv) (Declared (OfLocal (MkSchemaName (envLayer at)) ((testedName t).text)) hq)) regions)
             (\(MkNonEmpty (MkSetOut h first) rest) =>
               mapOutcome (\more => MkRelOut h (case more of
                                                  [] => first.setRel
@@ -2538,9 +2538,9 @@ mutual
     let name = declName (envOf s) d
         hq = heading (envOf s) d
         denv = derivedEnv at d in
-    andThen (neGather (\(j, x) => typeRegion f BindsAll [] (under denv [AtIndex j]) renv [] (Declared name hq) x) (numberedArms arms)) (\regionss =>
+    andThen (neGather (\(j, x) => typeRegion f BindsAll [] (under denv [AtIndex j]) renv [] (Declared (OfDecl name) hq) x) (numberedArms arms)) (\regionss =>
       andThen (neGather (\t => andThen (pinned t) (\t' =>
-                                 andThen (finishRegion at renv [] (Declared name hq) t') (placedSet cenv [] [])))
+                                 andThen (finishRegion at renv [] (Declared (OfDecl name) hq) t') (placedSet cenv [] [])))
                         (neConcat regionss))
         (unionOfSets at))
     where
@@ -2550,9 +2550,9 @@ mutual
         mapOutcome (\ps => MkTypedRegion out atoms bs (cs ++ concat ps) th) (gatherAll pin pins)
         where
           namedAs : Name -> AttrName -> Bool
-          namedAs a n = case userName a.text of
-            IsUserName u => isAuthored u n
-            NotUserName _ _ => False
+          namedAs a n = case identName a.text of
+            IsIdentName u => isAuthored u n
+            NotIdentName _ => False
           termOfItem : Name -> List (AttrName, AnyExpr {r = rosterOf (envOf s)} out) -> Lookup (AnyExpr out)
           termOfItem a named = case findFirst (\(n, _) => namedAs a n) named of
             Found (_, e) => Found e
@@ -2651,7 +2651,7 @@ mutual
               mapOutcome (\(_, ((bs, cs), (djs, items))) => MkTypedRegion out atoms bs cs (OverRow b pb djs NoMarks items))
                 (both names (both region (both (correlations fuel envB renv cenv b corr) (declaredHead (shiftLet envB) target ps (headItems (shiftLet envB) target (b :: cenv) Z ps))))))
         (_, m :: ms) => andThen (bindingRowOver env cenv out atoms) (\(MkBindingRowOf b pb _) =>
-              andThen (markedRow (MkQualName (MkSchemaName (envLayer env)) "binding") b n (length (m :: ms))) (\b' =>
+              andThen (markedRow (OfLocal (MkSchemaName (envLayer env)) "binding") b n (length (m :: ms))) (\b' =>
               -- the head's terms read its marks from the marked row: mark j at the node of the j-th
               let envF = shiftLet ({ term.atoms := BindingRow 0 hs (map (\x => env.term.at ++ x.siteAt) (m :: ms)) (shiftRows 1 env).term.atoms } (shiftRows 1 env))
                   markOf : MarkSite -> Outcome (Mark {r = rosterOf (envOf s)} renv cenv b)
@@ -2746,9 +2746,9 @@ mutual
         hq = heading (envOf s) d in
     if elem n visited then refuse at (BoundQueryRefused n ReadsItself)
     else case filter (\a => not (elem a projected)) reads of
-      (a :: _) => refuse at (UnknownAttribute (MkQualName (MkSchemaName (envLayer at)) q) a.text NoNearest)
-      [] => mapOutcome (\regions => MkCalleeRegions hq (neConcat regions) [] [] n name)
-              (neGather (\(j, x) => typeRegion fuel Unfolds (n :: visited) (under (derivedEnv at d) [AtIndex j]) renv [] (Declared name hq) x)
+      (a :: _) => refuse at (UnknownAttribute (OfLocal (MkSchemaName (envLayer at)) q) a.text NoNearest)
+      [] => mapOutcome (\regions => MkCalleeRegions hq (neConcat regions) [] [] n (OfDecl name))
+              (neGather (\(j, x) => typeRegion fuel Unfolds (n :: visited) (under (derivedEnv at d) [AtIndex j]) renv [] (Declared (OfDecl name) hq) x)
                         (numberedArms arms))
 
   ||| A bound query at its source's node: checked against its binding (calleeChecked), its arms typed at their own
@@ -2767,7 +2767,7 @@ mutual
                -> Name -> List ArgumentDesc -> Checked s -> NonEmpty RuleDesc -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
   checkedCallee fuel visited at renv qn scalars c arms0@(MkNonEmpty a as) =
       let q = qn.text
-          subject = MkQualName c.checkedQuery.layer q
+          subject = OfLocal c.checkedQuery.layer q
           qenv = queryEnv at c
           -- the first arm typed at its own heads, unless it states a bare literal and another arm does not, whose
           -- heading it is then typed at (headingFirst)
@@ -2815,19 +2815,19 @@ dirOf Ascending = Asc
 dirOf Descending = Desc
 
 -- The columns an ordering names, each resolved at its node under `at` (an attribute its heading lacks refused there).
-orderCols : {s : CheckedSchema} -> (Env s) -> QualName -> (h : (Heading (rosterOf (envOf s)))) -> Nat -> List OrderingDesc -> Outcome (List (ColOrder {r = rosterOf (envOf s)} h))
+orderCols : {s : CheckedSchema} -> (Env s) -> RuleSubject -> (h : (Heading (rosterOf (envOf s)))) -> Nat -> List OrderingDesc -> Outcome (List (ColOrder {r = rosterOf (envOf s)} h))
 orderCols _ _ _ _ [] = Done []
-orderCols at q h j (MkOrdering a d :: rest) = case userName (a.text) of
-  IsUserName u => case lookupColNamed h (Authored u) of
+orderCols at q h j (MkOrdering a d :: rest) = case identName (a.text) of
+  IsIdentName u => case lookupColNamed h (Authored u) of
     ColFound _ c => mapOutcome (MkColOrder c (dirOf d) ::) (orderCols at q h (S j) rest)
     ColMissing => unknown
-  NotUserName _ _ => unknown
+  NotIdentName _ => unknown
   where
     unknown : Outcome (List (ColOrder {r = rosterOf (envOf s)} h))
     unknown = refuse (under at [AtIndex j, AtKey "attribute"]).term (UnknownAttribute q (a.text) NoNearest)
 
 -- An ordering's columns, at least one (the description's own).
-orderColsOf : {s : CheckedSchema} -> (Env s) -> QualName -> (h : (Heading (rosterOf (envOf s)))) -> NonEmpty OrderingDesc -> Outcome (NonEmpty (ColOrder {r = rosterOf (envOf s)} h))
+orderColsOf : {s : CheckedSchema} -> (Env s) -> RuleSubject -> (h : (Heading (rosterOf (envOf s)))) -> NonEmpty OrderingDesc -> Outcome (NonEmpty (ColOrder {r = rosterOf (envOf s)} h))
 orderColsOf at q h (MkNonEmpty o os) = andThen (orderCols at q h 0 [o]) (\first => case first of
   [c] => mapOutcome (MkNonEmpty c) (orderCols at q h 1 os)
   _ => ice (WasEmpty (EmptyOf MAttribute) WholeInstallation))
@@ -2958,7 +2958,7 @@ letBound env renv cenv (MkStatedRows name valueNode q p v :: rest) body =
   let at = { term.atoms := NoAtoms, term.at := valueNode } env in
   case v of
     RelRules arms =>
-      andThen (unionOf (under at [AtKey "arms"]) renv cenv (Inferred (MkQualName (MkSchemaName (envLayer env)) (p.text))) (numberedArms arms))
+      andThen (unionOf (under at [AtKey "arms"]) renv cenv (Inferred (OfLocal (MkSchemaName (envLayer env)) (p.text))) (numberedArms arms))
         (\(MkRelOut h bound) =>
           mapOutcome (\(MkRelOut h' inner) => MkRelOut h' (mkLet bound inner))
             (letBound ({ envLets $= ((name, 0, h) ::) } (shiftLet env)) (h :: renv) cenv rest body))
@@ -2979,7 +2979,7 @@ letLifted env renv cenv (MkLiftedRows (MkStatedRows name valueNode q p v) layer 
                 (mkEnv s env.envNames env.envSite layer emptyMap (mapFromList rowTys) valueNode) in
   case v of
     RelRules arms =>
-      andThen (both (unionOf (under scope [AtKey "arms"]) renv [] (Inferred (MkQualName layer (p.text))) (numberedArms arms))
+      andThen (both (unionOf (under scope [AtKey "arms"]) renv [] (Inferred (OfLocal layer (p.text))) (numberedArms arms))
                     (rowsArgsOf env renv abs))
         (\(MkRelOut h bound, rows) =>
           let inst = instRel ThinId (SubstThin (thinNilOf cenv)) NoParams (rowsSubOf rows) bound in
@@ -3004,7 +3004,7 @@ buildArms env renv cenv target arms = case envSite env of
               (\env'', renv'' => unionOf env'' renv'' cenv target numbered)))
 
 -- A heading from attribute descriptions, in the order of their names' bytes.
-headingOf : (cat : CheckedSchema) -> QualName -> List AttributeDesc -> Outcome (Heading (rosterOf (envOf cat)))
+headingOf : (cat : CheckedSchema) -> RuleSubject -> List AttributeDesc -> Outcome (Heading (rosterOf (envOf cat)))
 headingOf cat q as = andThen (outcomeList field as) (headingNamed q)
   where
     field : AttributeDesc -> Outcome (Attribute (rosterOf (envOf cat)))
@@ -3035,7 +3035,7 @@ mutual
   buildRelExpr env renv cenv target (RelNest input nm card child) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
       let envC = { term.outer := Found 0, term.atoms := NoAtoms, term.row := shiftPos 1 (envRow env) } (under env [AtKey "child"])
-          q = MkQualName (MkSchemaName (envLayer env)) (nm.text) in
+          q = OfLocal (MkSchemaName (envLayer env)) (nm.text) in
       mapOutcome (\c => { shChildren := shChildren sh ++ [(nm.text, card, toPlan c)] } sh)
         (buildRelExpr envC renv (shHeading sh :: cenv) (Inferred q) child))
   buildRelExpr env renv cenv target (RelOrder input by) =
@@ -3204,7 +3204,7 @@ paramOf c nt layer at (MkParam n t) = case t of
               Found (_, w) => Done w
               Missing => ice (Missed (LookupMember MAttribute (SubjectNode hp))) in
         closeWith (gathered attrs <+> refusing twice)
-          (andThen attrs (\ws => andThen (headingNamed (MkQualName layer (n.text)) (map fst ws)) (\h =>
+          (andThen attrs (\ws => andThen (headingNamed (OfLocal layer (n.text)) (map fst ws)) (\h =>
              mapOutcome (\fs => (RowsParam (n.text) h ** fs)) (factsAlong (attributes h) (factOf ws)))))
 
 -- Every parameter of a program, each at its node, and each name repeated refused there; every refusal gathered.
@@ -3280,7 +3280,7 @@ joinFact _ _ = Computed
 -- A read's result facts, by attribute name, read off its whole relation expression: an order, a take, a nearest, a
 -- page and a nest answer their input's columns; a union of rules one per attribute, the arms' joined; a values or
 -- recursive body its declared heading's.
-resultWires : (cs : CheckedSchema) -> NameTable (envOf cs) -> List (ParamWire (rosterOf (envOf cs))) -> RelationExprDesc -> Outcome (List (UserName, WireFacts))
+resultWires : (cs : CheckedSchema) -> NameTable (envOf cs) -> List (ParamWire (rosterOf (envOf cs))) -> RelationExprDesc -> Outcome (List (IdentName, WireFacts))
 resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (bodyFacts body)
   where
     factWire : (ResultFact (rosterOf (envOf cs))) -> WireFacts
@@ -3300,10 +3300,10 @@ resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (b
       SourceRelationParam n => concatMap (rowsFacts n.text) params
       _ => []
 
-    named : Name -> (ResultFact (rosterOf (envOf cs))) -> Outcome (UserName, (ResultFact (rosterOf (envOf cs))))
+    named : Name -> (ResultFact (rosterOf (envOf cs))) -> Outcome (IdentName, (ResultFact (rosterOf (envOf cs))))
     named n f = mapOutcome (\u => (u, f)) (attrName (n.text))
 
-    column : RuleDesc -> ProjectedDesc -> Outcome (UserName, (ResultFact (rosterOf (envOf cs))))
+    column : RuleDesc -> ProjectedDesc -> Outcome (IdentName, (ResultFact (rosterOf (envOf cs))))
     column r pr = case pr.head of
       HeadTerm (ExprAttribute i a) => case indexList i.value r.atoms of
         Found atom => named pr.name (case findFirst (\(u, _) => attrNameText u == a.text) (atomFacts atom) of
@@ -3312,20 +3312,20 @@ resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (b
         Missing => named pr.name Computed
       _ => named pr.name Computed
 
-    arm : RuleDesc -> Outcome (List (UserName, (ResultFact (rosterOf (envOf cs)))))
+    arm : RuleDesc -> Outcome (List (IdentName, (ResultFact (rosterOf (envOf cs)))))
     arm r = gatherAll (column r) (neToList r.projection)
 
-    joined : List (UserName, (ResultFact (rosterOf (envOf cs)))) -> List (UserName, (ResultFact (rosterOf (envOf cs)))) -> List (UserName, (ResultFact (rosterOf (envOf cs))))
+    joined : List (IdentName, (ResultFact (rosterOf (envOf cs)))) -> List (IdentName, (ResultFact (rosterOf (envOf cs)))) -> List (IdentName, (ResultFact (rosterOf (envOf cs))))
     joined first fs = map (\(n, f) => (n, case lookupAssoc n fs of { Found g => joinFact f g; Missing => Computed })) first
 
-    stated : NonEmpty AttributeDesc -> Outcome (List (UserName, (ResultFact (rosterOf (envOf cs)))))
+    stated : NonEmpty AttributeDesc -> Outcome (List (IdentName, (ResultFact (rosterOf (envOf cs)))))
     stated h = gatherAll (\(MkAttribute an t) => andThen (attrName an.text) (\u =>
       mapOutcome (\ty => (u, Stated ty (declaredWire cs t))) (typeIn cs nt [] t))) (neToList h)
 
-    bodyFacts : RelationExprDesc -> Outcome (List (UserName, (ResultFact (rosterOf (envOf cs)))))
+    bodyFacts : RelationExprDesc -> Outcome (List (IdentName, (ResultFact (rosterOf (envOf cs)))))
     bodyFacts (RelRules (MkNonEmpty r0 rs)) = andThen (arm r0) (\first => foldlOutcome first rs)
       where
-        foldlOutcome : List (UserName, ResultFact (rosterOf (envOf cs))) -> List RuleDesc -> Outcome (List (UserName, ResultFact (rosterOf (envOf cs))))
+        foldlOutcome : List (IdentName, ResultFact (rosterOf (envOf cs))) -> List RuleDesc -> Outcome (List (IdentName, ResultFact (rosterOf (envOf cs))))
         foldlOutcome acc [] = Done acc
         foldlOutcome acc (x :: xs) = andThen (arm x) (\fs => foldlOutcome (joined acc fs) xs)
     bodyFacts (RelValues h _ _) = stated h
@@ -3512,7 +3512,7 @@ readBuilt c nt qs p at params' readAt bodyAt n card body gates scans' premise =
   let layer = layerOf p
       penv = paramsEnv c nt qs layer at params'
       env = under penv bodyAt in
-  andThen (both (buildRelExpr env [] [] (Inferred (MkQualName layer (n.text))) body `andThen` orderedShape)
+  andThen (both (buildRelExpr env [] [] (Inferred (OfLocal layer (n.text))) body `andThen` orderedShape)
                 (gatesOf c nt penv at gates)) (\(sh, gs) =>
     andThen (resultWires c nt (paramWires params'.specs params'.facts) body) (\ws => case toPlan sh of
       MkSomePlan (OutNode h kids) plan =>
@@ -3558,13 +3558,13 @@ queryProgram c nt qs p at (MkQuery n card params body gates scans premise) =
 ||| the bodies together. A snapshot states no gate; each body declares the relations it reads whole (its scans,
 ||| resolved at the body's node as a query's are).
 snapshotProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> DeclPath -> JsonPath -> SnapshotDesc
-               -> Outcome (NonEmpty (UserName, BuiltRead (rosterOf (envOf c))))
+               -> Outcome (NonEmpty (IdentName, BuiltRead (rosterOf (envOf c))))
 snapshotProgram c nt qs p at (MkSnapshot _ params bodies@(MkNonEmpty b0 bs)) =
   let bodyAt = \j => at ++ [AtKey "bodies", AtIndex j]
       twice = map (\j => refuseAt (bodyAt j ++ [AtKey "name"]) (NotImplemented SnapshotBodiesOfOneName)) (repeatedNames (map (.name) (neToList bodies)))
       ps = programParams c nt (layerOf p) at params in
   closeWith (gathered ps <+> refusing twice) (andThen ps (\params' =>
-    let built : (Nat, SnapshotBodyDesc) -> Outcome (UserName, BuiltRead (rosterOf (envOf c)))
+    let built : (Nat, SnapshotBodyDesc) -> Outcome (IdentName, BuiltRead (rosterOf (envOf c)))
         built = \(j, b) => both (attrName (b.name.text))
                                 (andThen (andThen (scansAt c nt (bodyAt j) b.scans) (\sc => readBuilt c nt qs p at params' (bodyAt j) [AtKey "bodies", AtIndex j, AtKey "body"] b.name b.cardinality b.body [] sc NoPremise))
                                          (unpaged (bodyAt j ++ [AtKey "body"]))) in
@@ -3615,7 +3615,7 @@ assignmentAt sp at rel kind key modes input fs =
     extra a = if any (\f => attributeName f == attributeName a) fs then []
               else [refuseAt at (case kind of
                       InsertingChange => AttributeNotCallerWritten rel (attrNameText (attributeName a))
-                      _ => UnknownAttribute rel (attrNameText (attributeName a)) NoNearest)]
+                      _ => UnknownAttribute (OfDecl rel) (attrNameText (attributeName a)) NoNearest)]
 
     isKey : AttrName -> Bool
     isKey n = elem n key
@@ -3639,11 +3639,11 @@ assignmentAt sp at rel kind key modes input fs =
 
     absent : (f : (Attribute r)) -> WriteFill -> Outcome (Assignment {r} [input] gs -> Assignment [input] (f :: gs))
     absent f md = case (kind, md) of
-      (InsertingChange, GivenByCaller) => refusedAt (UnknownAttribute rel (attrNameText (attributeName f)) NoNearest)
-      (_, GivenByCaller) => if isKey (attributeName f) then refusedAt (UnknownAttribute rel (attrNameText (attributeName f)) NoNearest)
+      (InsertingChange, GivenByCaller) => refusedAt (UnknownAttribute (OfDecl rel) (attrNameText (attributeName f)) NoNearest)
+      (_, GivenByCaller) => if isKey (attributeName f) then refusedAt (UnknownAttribute (OfDecl rel) (attrNameText (attributeName f)) NoNearest)
                      else Done AssignKept
       (InsertingChange, _) => filled
-      (_, _) => if isKey (attributeName f) then refusedAt (UnknownAttribute rel (attrNameText (attributeName f)) NoNearest) else filled
+      (_, _) => if isKey (attributeName f) then refusedAt (UnknownAttribute (OfDecl rel) (attrNameText (attributeName f)) NoNearest) else filled
       where
         filled : Outcome (Assignment {r} [input] gs -> Assignment [input] (f :: gs))
         filled = case md of
@@ -3745,10 +3745,10 @@ inputOf env renv at _ _ (TuplesLet l) = case lookupAssoc (AuthoredLet l) env.env
   Missing => Refused (MkNonEmpty (notYetAt at LetRead) [])
 inputOf env renv at into InsertingChange (TuplesExpr e) =
   andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) renv []
-            (Into (MkQualName (MkSchemaName (envLayer env)) "input") into) e) flatRel
+            (Into (OfLocal (MkSchemaName (envLayer env)) "input") into) e) flatRel
 inputOf env renv at into DeletingChange (TuplesExpr e) =
   andThen (buildRelExpr ({ term.at := at ++ [AtKey "body"] } env) renv []
-            (Into (MkQualName (MkSchemaName (envLayer env)) "input") into) e) flatRel
+            (Into (OfLocal (MkSchemaName (envLayer env)) "input") into) e) flatRel
 inputOf _ _ at _ _ (TuplesExpr _) = Refused (MkNonEmpty (notYetAt at UpdateOfExpression) [])
 
 -- A change's guards, at `guards`: none, or one semijoin of a stored relation on fields of the submitted row, built as
@@ -4058,7 +4058,7 @@ record WriteFacts {0 r : Roster} (w : WriteIR r) where
 
 ||| An arm's name, as its program's writer names arms: an author's own name, never `committed` (refused at the arm's
 ||| node `at` as `committed` says), or one of den's (a den program naming another is den's fault, an internal error).
-armNameIn : (w : Writer) -> JsonPath -> (committed : UserName -> RefusalKind) -> String -> Outcome (ArmTag w)
+armNameIn : (w : Writer) -> JsonPath -> (committed : IdentName -> RefusalKind) -> String -> Outcome (ArmTag w)
 armNameIn ByAuthor at committed n = andThen (attrName n) (\u => case decEq (u == committedTag) False of
   Yes ok => Done (ArmAuthored u ok)
   No _ => Refused (neSingleton (refuseAt at (committed u))))
@@ -4088,11 +4088,11 @@ outcomeArmsOf c nt wr pws env at layer expected backNames (a0 :: as0) =
         -- an arm named as an expected conflict or an earlier arm is, refused at the later arm
         twice = concatMap (\(k, (j, x, _)) =>
                   let n = armTagName x.arm in
-                  if any (== userNameText n) (map (.text) expected ++ map (\(_, y, _) => userNameText (armTagName y.arm)) (take k built))
+                  if any (== identNameText n) (map (.text) expected ++ map (\(_, y, _) => identNameText (armTagName y.arm)) (take k built))
                     then [refuseAt (armAt j) (OutcomeArmRefused n OutcomeArmTwice)] else []) (indexed built)
         -- a field named as a read-back is, refused at its arm
         asBack = concatMap (\(j, x, _) => concatMap (\f => case f.attributeName of
-                   Authored u => if any (== userNameText u) (map (.text) backNames)
+                   Authored u => if any (== identNameText u) (map (.text) backNames)
                                    then [refuseAt (armAt j) (OutcomeArmRefused (armTagName x.arm) (ArmFieldIsReadBack u))] else []
                    _ => []) (attributes x.armHead)) built in
     closeWith (refusing (twice ++ asBack)) (case yieldsOne l.armRel of
@@ -4106,7 +4106,7 @@ outcomeArmsOf c nt wr pws env at layer expected backNames (a0 :: as0) =
     arm (j, MkOutcomeArm n body) =
       let benv = under env [AtKey "outcome", AtIndex j, AtKey "body"] in
       andThen (armNameIn wr (armAt j) (\u => OutcomeArmRefused u ArmNamedCommitted) (n.text)) (\an =>
-      andThen (buildRelExpr benv [] [] (Inferred (MkQualName layer (n.text))) body) (\sh =>
+      andThen (buildRelExpr benv [] [] (Inferred (OfLocal layer (n.text))) body) (\sh =>
       andThen (resultWires c nt pws body) (\ws =>
         case (shPage sh, shChildren sh) of
           (Unpaged, []) =>
@@ -4130,7 +4130,7 @@ letsOf : {s : CheckedSchema} -> Env s -> (k : Nat) -> (lat : JsonPath) -> (ls : 
 letsOf env _ _ ls acc [] = Done (MkBuiltLets env ls acc ThinId)
 letsOf env k lat ls acc ((j, MkLetDesc n body) :: rest) =
   let here = { term.at := lat ++ [AtIndex j] } env in
-  andThen (andThen (buildRelExpr (under here [AtKey "body"]) ls [] (Inferred (MkQualName (MkSchemaName (envLayer env)) (n.text))) body) flatRel)
+  andThen (andThen (buildRelExpr (under here [AtKey "body"]) ls [] (Inferred (OfLocal (MkSchemaName (envLayer env)) (n.text))) body) flatRel)
     (\(MkRelOut h rel) =>
       mapOutcome (\(MkBuiltLets e hs ch t) => MkBuiltLets e hs ch (thinTrans (Drop ThinId) t))
         (letsOf ({ envLets $= ((AuthoredLet n, 0, h) ::) } (shiftLet env)) k lat (h :: ls) (LetThen acc k here.term.at h rel) rest))
@@ -4268,7 +4268,7 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
     readBack : List (ParamWire (rosterOf (envOf c))) -> Env c -> (ls : List (Heading (rosterOf (envOf c)))) -> ReadBackDesc -> Outcome (ReadBack (rosterOf (envOf c)) ls, List (Attribute (rosterOf (envOf c)), WireFacts))
     readBack pws env ls (Desc.Ast.MkReadBack n body) =
       let benv = under env [AtKey "body"] in
-      andThen (buildRelExpr benv ls [] (Inferred (MkQualName (layerOf p) (n.text))) body `andThen` orderedShape) (\sh =>
+      andThen (buildRelExpr benv ls [] (Inferred (OfLocal (layerOf p) (n.text))) body `andThen` orderedShape) (\sh =>
       andThen (resultWires c nt pws body) (\ws =>
         case (shPage sh, toPlan sh) of
           (Unpaged, MkSomePlan ty plan) =>
@@ -4282,7 +4282,7 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
     -- name collides with it and is refused by name), or none
     erasing : Lookup (Decl (envOf c) KLockGroup)
     erasing = findFirst (\g => case eraserOf c g of
-                                  Found _ => "erase" ++ (declName (envOf c) g).name == name.text
+                                  Found _ => "erase" ++ (declName (envOf c) g).name.userNameText == name.text
                                   Missing => False) (declarations (envOf c) KLockGroup)
 
     -- two changes of one relation in stratum k: refused at the first
@@ -4355,7 +4355,7 @@ export
 record AdmittedSnapshot (s : CheckedSchema) where
   constructor MkAdmittedSnapshot
   decl : Decl (envOf s) KSnapshot
-  bodies : NonEmpty (UserName, BuiltRead (rosterOf (envOf s)))
+  bodies : NonEmpty (IdentName, BuiltRead (rosterOf (envOf s)))
 
 export
 snapshotDecl : AdmittedSnapshot s -> Decl (envOf s) KSnapshot
@@ -4364,7 +4364,7 @@ snapshotDecl = (.decl)
 ||| An admitted snapshot's bodies, each by its name with its read program, its parameters' and its result's wires, in
 ||| the snapshot's order.
 export
-snapshotBodies : AdmittedSnapshot s -> NonEmpty (UserName, ReadIR (rosterOf (envOf s)), List (ParamWire (rosterOf (envOf s))), List (Attribute (rosterOf (envOf s)), WireFacts))
+snapshotBodies : AdmittedSnapshot s -> NonEmpty (IdentName, ReadIR (rosterOf (envOf s)), List (ParamWire (rosterOf (envOf s))), List (Attribute (rosterOf (envOf s)), WireFacts))
 snapshotBodies a = neMap (\(n, b) => (n, b.program, paramWires b.program.readParams b.params,
                                       factsList (attributes (rootHeading b.program.readTy)) b.result)) a.bodies
 

@@ -298,7 +298,7 @@ readsUnused rs = if all isUnused rs then Found (map relOf rs) else Missing
     isUnused : Refusal -> Bool
     isUnused r = case r.kind of { PolicyRefused _ _ _ => True; _ => False }
     relOf : Refusal -> String
-    relOf r = case r.kind of { PolicyRefused _ q _ => q.name; _ => "" }
+    relOf r = case r.kind of { PolicyRefused _ q _ => q.name.userNameText; _ => "" }
 covering
 readsAttempt : (0 pg : Pg19Assumed) -> String -> Expanded -> EmitMap -> Nat -> NonEmpty SchemaDesc -> IO ()
 readsAttempt pg dir e em fuel ls = case stackLayers ls of

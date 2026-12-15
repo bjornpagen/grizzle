@@ -55,15 +55,10 @@ traverseO : (a -> Outcome b) -> List a -> Outcome (List b)
 traverseO _ [] = Done []
 traverseO f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (traverseO f xs))
 
-author : JsonPath -> QualName -> Outcome UserName
-author p q = case userName q.name of
-  IsUserName u => Done u
-  NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectNode p)))
-
 ||| The installation's verifier lock key: the first eight bytes of its root's SHA-256, big-endian, as a signed int8.
 verifierLockKeyOf : RootName -> Int64
 verifierLockKeyOf root =
-  let bytes = take 8 (bytesToList (digestBytes (sha256Domain (digestDomain "grizzle.verifier.v1" Refl) (bytesFromUtf8 (userNameText root)))))
+  let bytes = take 8 (bytesToList (digestBytes (sha256Domain (digestDomain "grizzle.verifier.v1" Refl) (bytesFromUtf8 (identNameText root)))))
       unsigned = foldl (\acc, b => acc * 256 + cast {to = Integer} b) 0 bytes in
   cast (if unsigned >= 9223372036854775808 then unsigned - 18446744073709551616 else unsigned)
 
@@ -82,7 +77,7 @@ contractIdOf decls l =
   sha256Domain (digestDomain "grizzle.contract.v1" Refl) (bytesFromUtf8 text)
 
 ||| The programs a login serves: each whose roles include one of its principals.
-programsOfPrincipals : List String -> List (ProgramSpec ev) -> List (ProgramSpec ev)
+programsOfPrincipals : List UserName -> List (ProgramSpec ev) -> List (ProgramSpec ev)
 programsOfPrincipals principals = filter (\p => any (\r => elem r principals) (mapKeys p.roles))
 
 -- Whether a program is a load (its staging tables stream on the login's load connections).
@@ -120,12 +115,12 @@ principalClaimsOf s wireOfClaim p = case principalSlice s p of
     distinctClaims : List (Decl (envOf s) KClaims) -> List (Decl (envOf s) KClaims)
     distinctClaims = foldl (\acc, d => if elem d acc then acc else acc ++ [d]) []
     -- a claims declaration's arms, each with its name, when it is a sum
-    sumArms : Decl (envOf s) KClaims -> List (List1 (QualName, UserName))
+    sumArms : Decl (envOf s) KClaims -> List (List1 (QualName, IdentName))
     sumArms d = case (claimsSig (envOf s) d).arms of
       ProductClaims => []
       SumClaims as => [map (\a => (declName (envOf s) d, a.name)) as]
     -- every combination of one arm of each sum, in order
-    combos : List1 (QualName, UserName) -> List (List1 (QualName, UserName)) -> List1 (List1 (QualName, UserName))
+    combos : List1 (QualName, IdentName) -> List (List1 (QualName, IdentName)) -> List1 (List1 (QualName, IdentName))
     combos a [] = map singleton a
     combos a (b :: bs) = do
       x <- a
@@ -133,20 +128,20 @@ principalClaimsOf s wireOfClaim p = case principalSlice s p of
       pure (x ::: forget rest)
     -- a combination's arm: its name, the claims its arms carry alone, and each of its sums' `arm` member (ArmName)
     -- with that sum's arm name
-    armOf : List (ClaimSpec (rosterOf (envOf s)), (PropKey, Claim)) -> List1 (QualName, UserName) -> ClaimsArm
+    armOf : List (ClaimSpec (rosterOf (envOf s)), (PropKey, Claim)) -> List1 (QualName, IdentName) -> ClaimsArm
     armOf pairs combo =
-      MkClaimsArm (joinBy "/" (map (\(_, n) => userNameText n) (forget combo)))
+      MkClaimsArm (joinBy "/" (map (\(_, n) => identNameText n) (forget combo)))
         (mapFromList (map snd (filter (\(k, _) => inCombo k (forget combo)) pairs)))
         (concatMap armNameOf pairs)
       where
-        inCombo : ClaimSpec (rosterOf (envOf s)) -> List (QualName, UserName) -> Bool
+        inCombo : ClaimSpec (rosterOf (envOf s)) -> List (QualName, IdentName) -> Bool
         inCombo k cs = case claimPresence k of
           InEveryArm => False
           ArmName => False
           InArms ns => any (\(q, n) => q == claimDeclaration k && elem n (forget ns)) cs
         armNameOf : (ClaimSpec (rosterOf (envOf s)), (PropKey, Claim)) -> List (PropKey, String)
         armNameOf (k, (m, _)) = case claimPresence k of
-          ArmName => map (\(_, n) => (m, userNameText n)) (filter (\(q, _) => q == claimDeclaration k) (forget combo))
+          ArmName => map (\(_, n) => (m, identNameText n)) (filter (\(q, _) => q == claimDeclaration k) (forget combo))
           _ => []
 
 -- The seconds of a list of pairs, as long as its firsts.
@@ -164,20 +159,20 @@ seconds ((_, y) :: xs) = y :: seconds xs
 ||| carried beside each role likewise.
 export
 loginSpecsOf : (cs : CheckedSchema) -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ScalarWire) -> List DomainObj -> List (ProgramSpec ev)
-            -> (UserName -> Outcome RoleAdmission) -> Outcome (List LoginSpec)
+            -> (IdentName -> Outcome RoleAdmission) -> Outcome (List LoginSpec)
 loginSpecsOf cs wireOfClaim domains programs admissionOf = traverseO login (declarations (envOf cs) KLogin)
   where
     root : RootName
     root = schemaRoot (envOf cs)
 
     -- A principal's role (named for it) and its claims.
-    held : JsonPath -> Decl (envOf cs) KPrincipal -> Outcome (UserName, RoleClaimSet)
-    held at p = andThen (author at (declName (envOf cs) p)) (\r => mapOutcome (\c => (r, c)) (principalClaimsOf cs wireOfClaim p))
+    held : JsonPath -> Decl (envOf cs) KPrincipal -> Outcome (IdentName, RoleClaimSet)
+    held at p = let r = declIdent (envOf cs) p in mapOutcome (\c => (r, c)) (principalClaimsOf cs wireOfClaim p)
 
     -- A login's declaration, its roles last: its `roles` is the list given, by reduction. A load's COPY session is one of
     -- the login's own connections, so a login serving a load draws its load connections from its declared connections,
     -- the pool its calls share; one serving none has none.
-    declOf : Decl (envOf cs) KLogin -> List (ProgramSpec ev) -> UserName -> Digest -> List UserName -> LoginDecl
+    declOf : Decl (envOf cs) KLogin -> List (ProgramSpec ev) -> IdentName -> Digest -> List IdentName -> LoginDecl
     declOf l served u cid rs =
       let conns : ConnLimit
           conns = loginConnections cs l in
@@ -190,7 +185,7 @@ loginSpecsOf cs wireOfClaim domains programs admissionOf = traverseO login (decl
           principals = neToList (loginPrincipals cs l)
           names = map (\p => (declName (envOf cs) p).name) principals
           programs' = programsOfPrincipals names programs in
-        andThen (author at (declName (envOf cs) l)) (\u =>
+        let u = declIdent (envOf cs) l in
         andThen (traverseO (held at) principals) (\hs =>
         let draft = mkLogin root (declOf l programs' u (sha256 emptyBytes) (map fst hs)) in
         -- A login's contract states its programs as it serves them (its own name their logins), so another login
@@ -200,10 +195,10 @@ loginSpecsOf cs wireOfClaim domains programs admissionOf = traverseO login (decl
           andThen (admissionsAlong hs) (\as =>
           Done (MkLoginSpec (mkLogin root (declOf l programs' u cid (map fst hs)))
                   (alongRoles root (declOf l programs' u cid (map fst hs)) (seconds hs))
-                  (alongRoles root (declOf l programs' u cid (map fst hs)) as))))))
+                  (alongRoles root (declOf l programs' u cid (map fst hs)) as)))))
       where
         -- Each role's admission, in the roles' order.
-        admissionsAlong : (xs : List (UserName, RoleClaimSet)) -> Outcome (Vect (length (map Builtin.fst xs)) RoleAdmission)
+        admissionsAlong : (xs : List (IdentName, RoleClaimSet)) -> Outcome (Vect (length (map Builtin.fst xs)) RoleAdmission)
         admissionsAlong [] = Done []
         admissionsAlong ((r, _) :: xs) = andThen (admissionOf r) (\a => mapOutcome (a ::) (admissionsAlong xs))
 

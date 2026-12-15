@@ -34,35 +34,35 @@ denArms = [AlreadyClaimed, AlreadyEnded, AlreadyResulted, SeatTaken, ResourceBus
 
 ||| A den arm's name: the tag its outcome carries on the wire.
 public export
-denArmName : DenArm -> UserName
-denArmName AlreadyClaimed = userNameLit "alreadyClaimed"
-denArmName AlreadyEnded = userNameLit "alreadyEnded"
-denArmName AlreadyResulted = userNameLit "alreadyResulted"
-denArmName SeatTaken = userNameLit "seatTaken"
-denArmName ResourceBusy = userNameLit "resourceBusy"
+denArmName : DenArm -> IdentName
+denArmName AlreadyClaimed = identNameLit "alreadyClaimed"
+denArmName AlreadyEnded = identNameLit "alreadyEnded"
+denArmName AlreadyResulted = identNameLit "alreadyResulted"
+denArmName SeatTaken = identNameLit "seatTaken"
+denArmName ResourceBusy = identNameLit "resourceBusy"
 
 ||| Den's arm of a name, if den names one so.
 export
-denArmNamed : UserName -> Lookup DenArm
+denArmNamed : IdentName -> Lookup DenArm
 denArmNamed n = findFirst (\d => denArmName d == n) denArms
 
 ||| The tag a call answers when it committed and states no outcome arm (`{tag: "committed", ...readBacks}`): no arm
 ||| takes it.
 public export
-committedTag : UserName
-committedTag = userNameLit "committed"
+committedTag : IdentName
+committedTag = identNameLit "committed"
 
 ||| An arm's name, indexed by who wrote its program: an author names arms with its own names, den with its vocabulary
 ||| alone, so a den arm in an author's program, or an author's name in den's, is no term; and no author's arm is named
 ||| `committed` (its erased proof), the tag of a call that states no arm.
 public export
 data ArmTag : Writer -> Type where
-  ArmAuthored : (u : UserName) -> (0 notCommitted : (u == Arm.committedTag) = False) -> ArmTag ByAuthor
+  ArmAuthored : (u : IdentName) -> (0 notCommitted : (u == Arm.committedTag) = False) -> ArmTag ByAuthor
   ArmInternal : DenArm -> ArmTag ByDen
 
 ||| An arm's name as its outcome's tag spells it.
 export
-armTagName : ArmTag w -> UserName
+armTagName : ArmTag w -> IdentName
 armTagName (ArmAuthored u _) = u
 armTagName (ArmInternal d) = denArmName d
 

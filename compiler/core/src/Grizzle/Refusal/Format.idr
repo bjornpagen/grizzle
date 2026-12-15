@@ -612,11 +612,11 @@ emptySubjectDoc LoginPrincipals = "the principals of a login"
 emptySubjectDoc McpEndpointTools = "the tools of an MCP endpoint"
 emptySubjectDoc HttpEndpointRoutes = "the routes of an HTTP endpoint"
 emptySubjectDoc RelationParameterAttributes = "the attributes of a relation parameter"
-emptySubjectDoc (UpdateProgramChanges q) = "the changes of the update program " <+> Quote (QName q.name)
+emptySubjectDoc (UpdateProgramChanges q) = "the changes of the update program " <+> Quote (QName q.name.userNameText)
 emptySubjectDoc (AtomBindingVariable v) = "an atom binding the variable " <+> Quote (QName v.text)
 emptySubjectDoc RuleProjection = "the projection of a rule"
-emptySubjectDoc (EnumeratedValues q) = "the values of the enumerated type " <+> Quote (QName q.name)
-emptySubjectDoc (SumArms q) = "the arms of the sum type " <+> Quote (QName q.name)
+emptySubjectDoc (EnumeratedValues q) = "the values of the enumerated type " <+> Quote (QName q.name.userNameText)
+emptySubjectDoc (SumArms q) = "the arms of the sum type " <+> Quote (QName q.name.userNameText)
 emptySubjectDoc RelationAttributes = "the attributes of a relation"
 emptySubjectDoc ConstantHeading = "the heading of a constant relation"
 emptySubjectDoc LockGroupKey = "the key of a lock group"
@@ -703,10 +703,10 @@ unimplementedDoc KeyOverSet = "a key over a set"
 unimplementedDoc KeyOverUnfixedRange = "a key over a range of no fixed-width endpoint"
 unimplementedDoc InferredHeadOverBody = "a head attribute whose type is inferred over a body other than rules (a recursive rule, values, a nested relation), or over an atom of a let's, a call's, a sum arm's or an added relation's rows: state its type"
 unimplementedDoc InferredTypeOutsideHead = "a type stated as inferred outside a derived relation's head"
-unimplementedDoc (ReorderingKeptHandles q) = "reordering the kept handles of the ordered enumeration " <+> Quote (QName q.name)
-unimplementedDoc (HandleBeforeKept q) = "a handle of the ordered enumeration " <+> Quote (QName q.name) <+> " declared before a kept one"
-unimplementedDoc (ChangingOrderedness q) = "changing whether the enumeration " <+> Quote (QName q.name) <+> " is ordered"
-unimplementedDoc (EnumerationPastCodes q) = "the enumeration " <+> Quote (QName q.name) <+> " past 32768 codes, retired ones included"
+unimplementedDoc (ReorderingKeptHandles q) = "reordering the kept handles of the ordered enumeration " <+> Quote (QName q.name.userNameText)
+unimplementedDoc (HandleBeforeKept q) = "a handle of the ordered enumeration " <+> Quote (QName q.name.userNameText) <+> " declared before a kept one"
+unimplementedDoc (ChangingOrderedness q) = "changing whether the enumeration " <+> Quote (QName q.name.userNameText) <+> " is ordered"
+unimplementedDoc (EnumerationPastCodes q) = "the enumeration " <+> Quote (QName q.name.userNameText) <+> " past 32768 codes, retired ones included"
 unimplementedDoc (ComputedUnprovedPrecondition fn) =
   "a computed attribute applying " <+> Quote (QName fn) <+> " where its precondition is proved by no interval"
 unimplementedDoc (ComputedTypeInDerived a) = "the type of the computed attribute " <+> Quote (QName a) <+> " of a derived relation"
@@ -843,7 +843,7 @@ unimplementedDoc AggregationOverNoRelation = "an aggregation over a rule reading
 unimplementedDoc UnionOrderKeyPastOutput = "a union order key past its output columns"
 unimplementedDoc UnionOrderKeyNotOutput = "a union order key other than an output column"
 unimplementedDoc TypeWireUnlowered = "this type's wire"
-unimplementedDoc (LoginPrincipalServesNothing l p) = "the login " <+> Quote (QName l.name) <+> "'s principal " <+> Quote (QName p.name) <+> ", which serves no program"
+unimplementedDoc (LoginPrincipalServesNothing l p) = "the login " <+> Quote (QName l.name.userNameText) <+> "'s principal " <+> Quote (QName p.name.userNameText) <+> ", which serves no program"
 unimplementedDoc (ClaimOfNonScalarType k cs f) = "a claim of " <+> nonScalarDoc k <+> " type (" <+> Quote (QName (cs ++ "." ++ f)) <+> ")"
 unimplementedDoc (CopiedNonScalar k c) = "a COPY of the " <+> nonScalarDoc k <+> " column " <+> Quote (QName c)
 unimplementedDoc FirstWriterWinsReadBack = "a first-writer-wins insert's read-back"
@@ -857,7 +857,7 @@ unimplementedDoc McpDoorTwoPrincipals = "an MCP door serving two principals on o
 unimplementedDoc LoadAuditingSqlTool = "a load auditing an SQL tool"
 unimplementedDoc PageServedByGet = "a page served by a GET route"
 unimplementedDoc WriteServedByGet = "a write served by a GET route"
-unimplementedDoc (LoweringExport d) = "lowering the " <+> KindWord d.declKind <+> " " <+> Quote (QName d.declName.name)
+unimplementedDoc (LoweringExport d) = "lowering the " <+> KindWord d.declKind <+> " " <+> Quote (QName d.declName.name.userNameText)
 unimplementedDoc MigrationWithoutLoginContract = "migration without a login contract"
 unimplementedDoc (LoginRepeated n) = "repeated login " <+> Quote (QName n)
 unimplementedDoc BundleReadsUnresolved = "a coordinated migration whose installations' reads do not resolve against their publishers' next publications"
@@ -991,6 +991,8 @@ refusalDoc (NameTooLong n) =
 refusalDoc (ReservedName (SystemColumn c)) = quoted (systemColumnName c) <+> " is a PostgreSQL system column's name, which no attribute may take; rename the attribute"
 refusalDoc (DeclaredTwice k n first) =
   KindWord k <+> " " <+> qual n <+> " is declared twice: first in schema layer " <+> Quote (QSchema first) <+> "; rename one"
+refusalDoc (PolicyTwice p c n first) =
+  KindWord DeclPolicy <+> " " <+> Quote (QPolicy p c n) <+> " is declared twice: first in schema layer " <+> Quote (QSchema first) <+> "; rename one"
 refusalDoc (PositionOwnership r PositionUnowned) =
   "a position attribute of " <+> qual r <+> " that no dense sequence, sequence or hierarchy written as its position owns; declare its owner"
 refusalDoc (PositionOwnership r PositionOwnedTwice) =
@@ -1043,7 +1045,7 @@ refusalDoc (UnreachableLayer l) =
   "the installation lists the schema layer " <+> quoted l <+> ", which its root does not reach through its bases; drop it, or make a base of it"
 refusalDoc (LayerCycle cyc) =
   "schema layers extend each other in a cycle: " <+> joinDocs " -> " (map (\l => Quote (QSchema l)) (neToList cyc)) <+> "; drop one base of the cycle"
-refusalDoc (UnknownAttribute r a near) = qual r <+> " has no attribute " <+> quoted a <+> nearest near
+refusalDoc (UnknownAttribute r a near) = Quote (QSubject r) <+> " has no attribute " <+> quoted a <+> nearest near
 refusalDoc (DuplicateAttribute r a) = qual r <+> " names the attribute " <+> quoted a <+> " twice; drop the second"
 refusalDoc (AttributeNotCallerWritten r a) =
   "the attribute " <+> quoted a <+> " of " <+> qual r <+> " is not the caller's to give: the engine fills it; drop it from the write"
@@ -1204,17 +1206,17 @@ refusalDoc (ExpectedConflictRefused c (ArmOverlaps arm other j)) =
     <+> ", which change " <+> Shown (show j) <+> " can meet alike; give each its own arm"
 refusalDoc (ExpectedConflictRefused c ExpectedArmCommitted) =
   "the expected conflict " <+> qual c <+> "'s arm takes the tag of a call that commits stating no arm; name it otherwise"
-refusalDoc (OutcomeArmRefused a OutcomeArmTwice) = "the outcome arm " <+> quoted (userNameText a) <+> " is named twice, as an outcome arm or an expected conflict; name each outcome once"
+refusalDoc (OutcomeArmRefused a OutcomeArmTwice) = "the outcome arm " <+> quoted (identNameText a) <+> " is named twice, as an outcome arm or an expected conflict; name each outcome once"
 refusalDoc (OutcomeArmRefused a (ArmRowsOf rel)) =
-  "the outcome arm " <+> quoted (userNameText a) <+> " may yield two rows: its parameters and literals do not fix its row of " <+> qual rel <+> " by a key; bind that key"
+  "the outcome arm " <+> quoted (identNameText a) <+> " may yield two rows: its parameters and literals do not fix its row of " <+> qual rel <+> " by a key; bind that key"
 refusalDoc (OutcomeArmRefused a ArmRowsUnfixed) =
-  "the outcome arm " <+> quoted (userNameText a) <+> " may yield two rows: no key fixes its rows; read one rule whose parameters bind a key of every relation it reads"
+  "the outcome arm " <+> quoted (identNameText a) <+> " may yield two rows: no key fixes its rows; read one rule whose parameters bind a key of every relation it reads"
 refusalDoc (OutcomeArmRefused a LastArmPartial) =
-  "the last outcome arm " <+> quoted (userNameText a) <+> " may yield no row; the last arm is total: a constant row, or an aggregate of no grouping"
-refusalDoc (OutcomeArmRefused a ArmNotFlat) = "the outcome arm " <+> quoted (userNameText a) <+> " is nested or paged; an arm's fields are one flat row"
-refusalDoc (OutcomeArmRefused a ArmNamedCommitted) = "the outcome arm " <+> quoted (userNameText a) <+> " takes the tag of a call that states no arm; name it otherwise"
+  "the last outcome arm " <+> quoted (identNameText a) <+> " may yield no row; the last arm is total: a constant row, or an aggregate of no grouping"
+refusalDoc (OutcomeArmRefused a ArmNotFlat) = "the outcome arm " <+> quoted (identNameText a) <+> " is nested or paged; an arm's fields are one flat row"
+refusalDoc (OutcomeArmRefused a ArmNamedCommitted) = "the outcome arm " <+> quoted (identNameText a) <+> " takes the tag of a call that states no arm; name it otherwise"
 refusalDoc (OutcomeArmRefused a (ArmFieldIsReadBack f)) =
-  "the outcome arm " <+> quoted (userNameText a) <+> " has a field " <+> quoted (userNameText f) <+> ", which a read-back of this program is named; a call answers both side by side, so name one otherwise"
+  "the outcome arm " <+> quoted (identNameText a) <+> " has a field " <+> quoted (identNameText f) <+> ", which a read-back of this program is named; a call answers both side by side, so name one otherwise"
 refusalDoc (AddedNotInserted r) =
   "this reads the tuples the call added to " <+> qual r <+> ", but no change before the read inserts into it; read " <+> qual r <+> " itself, or insert into it in an earlier stratum"
 refusalDoc (NotRobust ws) =
@@ -1261,7 +1263,7 @@ refusalDoc (ErasureRefused f) = erasureDoc f
 refusalDoc (BoundQueryRefused q f) = "the bound query " <+> named q <+> " " <+> boundQueryDoc f
 refusalDoc (PositionedUnbounded f) = "this positioned page " <+> positionedDoc f <+> ": a position is read in O(log n + k) only from a rank index of one stored relation's rows within its equalities"
 refusalDoc (PsqlReadClaimBound p r c field) =
-  declDoc p <+> " reads " <+> qual r <+> " bound to the claim " <+> quoted (c.name ++ "." ++ userNameText field)
+  declDoc p <+> " reads " <+> qual r <+> " bound to the claim " <+> quoted (c.name.userNameText ++ "." ++ identNameText field)
     <+> ", and a psql login holds no verified claim, so no psql entry reads it; give the psql login a principal that reads whole relations"
 refusalDoc (PolicyRefused p r DeadPolicy) =
   declDoc p <+> " holds a policy over " <+> qual r <+> ", which no program its logins serve touches and no psql login of it reads, so it would grant nothing; delete the policy"
@@ -1316,7 +1318,7 @@ refusalDoc (RetireUnused d GenerationsRunTogether) =
   "this installation's retirements entry names generation " <+> numNat d
     <+> ", but this generation's write functions serve beside the committed ones, so both stay accepted; remove the entry"
 refusalDoc (StepUnserved p u) =
-  "the step calls " <+> quoted p.text <+> " as " <+> quoted u.userNameText <+> ", but no write program of this installation by that name is called by that principal; name a write program the principal calls"
+  "the step calls " <+> quoted p.text <+> " as " <+> quoted u.identNameText <+> ", but no write program of this installation by that name is called by that principal; name a write program the principal calls"
 refusalDoc (StepArity p n k) =
   "the step gives " <+> quoted p.text <+> " " <+> numNat k <+> " arguments, but it takes " <+> numNat n <+> "; encode the step's input by the program's own codec"
 refusalDoc (StepEmpty p) =

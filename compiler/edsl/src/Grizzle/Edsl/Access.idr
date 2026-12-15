@@ -103,7 +103,7 @@ export
 principal : {q : QualName} -> Layer (schema q) -> Names -> Names -> Names -> List Release -> Names -> Principal q
 principal _ cl reads updates releases hidden =
   let at = pathOf DeclPrincipal q
-      n = nameOf at BearsPrincipal (name q) in
+      n = nameOf at BearsPrincipal (name q).userNameText in
   MkPrincipalDecl n
     (MkDecl at
       (Done (\nm, c, rs, us, rel, hid => NodePrincipal (MkPrincipal nm c rs us rel hid [] [] []))
@@ -144,7 +144,7 @@ record Policy (0 sn : SchemaName) where
 export
 policy : {q : QualName} -> Principal q -> Relation m h -> PolicyTuples h -> Policy (schema q)
 policy p r rows =
-  let at = pathOf DeclPolicy (MkQualName (schema q) "") in
+  let at = pathOf DeclPolicy q in
   MkPolicyDecl
     (MkDecl at (lift3 (\pn, rn, ru => NodePolicy (MkPolicy pn rn ru)) (principalName p) (relationName r) (policyTuplesDesc at rows))
       (MkUses [] [] [relationQual r] <+> policyTuplesUses rows))
@@ -172,7 +172,7 @@ loginRole :
   {auto 0 pool : isPositiveSafe connections = True} -> {auto 0 latency : isPositiveSafe slaMillis = True} -> LoginRole q
 loginRole _ ps connections slaMillis {pool} {latency} =
   let at = pathOf DeclLoginRole q
-      n = nameOf at BearsLoginRole (name q) in
+      n = nameOf at BearsLoginRole (name q).userNameText in
   MkLoginRoleDecl n
     (MkDecl at
       (lift2 (\nm, pns => NodeLoginRole (MkLoginRole nm pns (MkPositiveInt connections pool) (MkPositiveInt slaMillis latency)))
@@ -192,7 +192,7 @@ psqlLogin : {q : QualName} -> Layer (schema q) -> Names -> (connections : Intege
          -> PsqlLogin q
 psqlLogin _ ps connections {pool} =
   let at = pathOf DeclPsqlLogin q
-      n = nameOf at BearsPsqlLogin (name q) in
+      n = nameOf at BearsPsqlLogin (name q).userNameText in
   MkPsqlLoginDecl n
     (MkDecl at (lift2 (\nm, pns => NodePsqlLogin (MkPsqlLogin nm pns (MkPositiveInt connections pool))) n (principalNames at ps))
       neutral)
@@ -211,7 +211,7 @@ watch qry freshnessMillis =
   let at = pathOf DeclWatch q in
   MkWatchDecl
     (MkDecl at
-      (lift3 (\nm, qn, f => NodeWatch (MkWatch nm qn f)) (nameOf at BearsWatch (name q)) (queryName qry)
+      (lift3 (\nm, qn, f => NodeWatch (MkWatch nm qn f)) (nameOf at BearsWatch (name q).userNameText) (queryName qry)
         (safeOf at LiteralWatchFreshness freshnessMillis))
       neutral)
 
@@ -332,7 +332,7 @@ mcp _ title description apps tools sqlTools resources =
   MkEndpointDecl
     (MkDecl at
       (Done (\nm, ts, qs => NodeEndpoint (EndpointMcp nm title description apps ts qs resources))
-        <**> nameOf at BearsEndpoint (name q) <**> built
+        <**> nameOf at BearsEndpoint (name q).userNameText <**> built
         <**> gatherAll sqlToolDesc sqlTools)
       neutral)
 
@@ -366,7 +366,7 @@ http _ lr p routes =
   MkEndpointDecl
     (MkDecl at
       (Done (\nm, l, pr, rs => NodeEndpoint (EndpointHttp nm l pr rs))
-        <**> nameOf at BearsEndpoint (name q) <**> loginRoleName lr <**> principalName p <**> built)
+        <**> nameOf at BearsEndpoint (name q).userNameText <**> loginRoleName lr <**> principalName p <**> built)
       neutral)
 
 -- ---------------------------------------------------------------------------------------------------------------

@@ -22,6 +22,35 @@ public export
 data SlotKind = KLayer | KRefinement | KEnum | KSum | KRelation | KConstraint | KLockGroup | KFunction | KClaims
               | KQuery | KUpdate | KPrincipal | KLogin | KEndpoint | KFlow | KPsqlLogin | KWatch | KPublication | KSnapshot
 
+||| Whether PostgreSQL holds a kind's declarations by their names, as identifiers (each within its 63 bytes): a layer
+||| (its schema), a refinement and an enumeration (their domains), a sum (its composite type), a relation (its table),
+||| a constraint (its UNIQUE or CHECK), a lock group (its founding table), a function (its SQL function), a claims
+||| declaration (its accessors and domains), a principal (its read and writer roles), a login and a psql login (their
+||| roles) and a publication (its PostgreSQL publication). A query's or an update program's name is no identifier (each
+||| is spelled content-addressed), nor is an endpoint's, a flow's, a watch's or a snapshot's (each is named outside
+||| PostgreSQL): their names are author's names of no byte bound.
+public export
+identKind : SlotKind -> Bool
+identKind KQuery = False
+identKind KUpdate = False
+identKind KEndpoint = False
+identKind KFlow = False
+identKind KWatch = False
+identKind KSnapshot = False
+identKind KLayer = True
+identKind KRefinement = True
+identKind KEnum = True
+identKind KSum = True
+identKind KRelation = True
+identKind KConstraint = True
+identKind KLockGroup = True
+identKind KFunction = True
+identKind KClaims = True
+identKind KPrincipal = True
+identKind KLogin = True
+identKind KPsqlLogin = True
+identKind KPublication = True
+
 ||| A slotted kind's declaration kind.
 public export
 slotDeclKind : SlotKind -> DeclKind

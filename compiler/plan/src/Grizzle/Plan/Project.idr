@@ -224,7 +224,7 @@ builtinText : {0 ar : Nat} -> PgText -> SqlExpr ar NotNull
 builtinText t = ELit (LitText t)
 
 -- A builtin column's name, its heading attribute's.
-builtinCol : UserName -> SqlIdent
+builtinCol : IdentName -> SqlIdent
 builtinCol u = spell (attrColumn (Authored u))
 
 -- A one-element text array where `c` holds, the empty one where it does not.
@@ -237,7 +237,7 @@ separatorLit s = ELit (LitText (MkPgText s.text (separatorNoNul s)))
 
 -- An array's elements, each beside its place from 0: `generate_series(0, cardinality(A) - 1)` as `at`, `unnest(A)` as
 -- `name`, read side by side.
-placed : {0 ar : Nat} -> UserName -> SqlExpr ar NotNull -> SqlIdent -> FromItem ar
+placed : {0 ar : Nat} -> IdentName -> SqlExpr ar NotNull -> SqlIdent -> FromItem ar
 placed name arr a =
   FromRowsFrom ((SrfSeries, builtinCol atName) ::: [(SrfUnnest, builtinCol name)])
     [ECast (builtinInt 0) (TyBuiltin TInt8), EBinOp OpSub (ECast (builtinFn FnCardinality [arr]) (TyBuiltin TInt8)) (builtinInt 1), arr] a
@@ -297,9 +297,9 @@ builtinItem arg a (CallSumArm c arm) = andThen (fromOutcome arm) (\u => map (ite
     andThen (Left e) _ = Left e
     andThen (Right v) f = f v
     field : Grizzle.Desc.Ast.Name -> SqlIdent
-    field n = case userName n.text of
-      IsUserName u => spell (UserColumn u)
-      NotUserName _ _ => spell (FenceColumn 0)
+    field n = case identName n.text of
+      IsIdentName u => spell (UserColumn u)
+      NotIdentName _ => spell (FenceColumn 0)
     item : ArmUnnest -> SqlExpr ar NotNull -> FromItem ar
     item (ArmArray slot fs) x = FromUnnest (EFieldAccess x slot ::: []) a (FnCols (map field (neToList fs)))
     item (ArmTagOnly code tags) x =

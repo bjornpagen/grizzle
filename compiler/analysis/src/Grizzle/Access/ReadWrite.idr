@@ -129,9 +129,9 @@ readsColumns s v rel = case readGrant v rel of
 -- A set-wise check's attribute of relation `q`, which Check.Schema.SetWise holds by its author's text: the attribute it
 -- names (admission resolved each against the relation, so a text no author's name spells is an internal error).
 authoredOf : QualName -> String -> Outcome AttrName
-authoredOf q t = case userName t of
-  IsUserName u => Done (Authored u)
-  NotUserName _ _ => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclRelation q)))))
+authoredOf q t = case identName t of
+  IsIdentName u => Done (Authored u)
+  NotIdentName _ => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclRelation q)))))
 
 ||| The touch a set-wise check's locking probe makes of its parent (Plan.Catalogue's locking probe, where the parent may
 ||| lose rows or an append moves its paired accumulator): PostgreSQL locks a row FOR KEY SHARE or FOR SHARE only for a

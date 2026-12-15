@@ -24,6 +24,7 @@ import Grizzle.Edsl.Install
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
+%hide Language.Reflection.TT.UserName
 %default total
 
 public export
@@ -31,8 +32,8 @@ QtiName : SchemaName
 QtiName = MkSchemaName "Qti"
 
 public export
-qti : String -> QualName
-qti = MkQualName QtiName
+qti : (s : String) -> {auto 0 named : followsNameRule (nameRule s) = True} -> QualName
+qti s = MkQualName QtiName (MkUserName s named)
 
 -- Refinement types
 
@@ -101,7 +102,7 @@ Prompt = relation PromptH [refined ItemId, Str.bytes 2000, integral] (\r => [col
 
 public export
 TrigramsArgsH : RelHeading
-TrigramsArgsH = MkRelHeading (qti "trigrams.args") [MkAttr "text" EText] Refl
+TrigramsArgsH = MkRelHeading (qti "trigramsArgs") [MkAttr "text" EText] Refl
 
 public export
 TrigramH : RelHeading
@@ -157,7 +158,7 @@ Qti = schema [Featured, Item, Alignment, Prompt, TrigramPosting] [alignedItem, t
 
 public export
 ByStandardH : RelHeading
-ByStandardH = MkRelHeading (qti "itemsByStandard.params") [MkAttr "standard" (ERefinement (qti "StandardId"))] Refl
+ByStandardH = MkRelHeading (qti "itemsByStandardParams") [MkAttr "standard" (ERefinement (qti "StandardId"))] Refl
 
 public export
 ItemsH : RelHeading

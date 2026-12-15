@@ -140,11 +140,11 @@ ice f = Internal (MkIce InLogicalSetWise f)
 -- A relation's column the checker named: a name the checker resolved in the relation's heading, so a miss is an
 -- internal error.
 columnNamed : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> String -> Outcome (Column s r)
-columnNamed s r n = case userName n of
-  IsUserName u => case column s r u of
+columnNamed s r n = case identName n of
+  IsIdentName u => case column s r u of
     Found c => Done c
     Missing => ice (Missed (LookupMember MAttribute (SubjectRelation (declName (envOf s) r))))
-  NotUserName _ _ => ice (Unadmitted (AdmittedName (SubjectRelation (declName (envOf s) r))))
+  NotIdentName _ => ice (Unadmitted (AdmittedName (SubjectRelation (declName (envOf s) r))))
 
 neOutcome : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
 neOutcome f (MkNonEmpty x xs) = andThen (f x) (\y => mapOutcome (MkNonEmpty y) (gatherAll f xs))

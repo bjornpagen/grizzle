@@ -59,7 +59,7 @@ nameText (MkName t _) = t
 
 export
 qualText : QualName -> String
-qualText (MkQualName _ n) = n
+qualText q = q.name.userNameText
 
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InLogicalBuild f)
@@ -245,7 +245,7 @@ positioningOf s r = case concatMap one (neToList (columns s r)) of
     specOf _ = []
     one : Column s r -> List (Column s r, PositionSpec s r)
     one c = map (\spec => (c, spec)) (specOf (columnRole s c))
-    orderNames : PositionOrder s r -> List UserName
+    orderNames : PositionOrder s r -> List IdentName
     orderNames Unordered = []
     orderNames (OrderedBy c) = [columnName s c]
 
@@ -256,7 +256,7 @@ buildRelation : (s : CheckedSchema) -> NameTable (envOf s) -> ProgramQueries -> 
 buildRelation s nt qs r = case definition s r of
   DerivedBody d =>
     let env = declEnv s nt (DerivedRule NotRecursive qs) (declName (envOf s) r).schema (declAt (envOf s) r) in
-    andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared (declName (envOf s) r) (heading (envOf s) r)) d.body) (\sh =>
+    andThen (buildRelExpr (under env [AtKey "definition", AtKey "body"]) [] [] (Declared (OfDecl (declName (envOf s) r)) (heading (envOf s) r)) d.body) (\sh =>
       andThen (flatRel sh) (\o => case atHeading (heading (envOf s) r) o of
         Found rel => Done [MkRelationIR r (Intensional rel) []]
         Missing => ice (Mistyping (TwoHeadings (SubjectRelation (declName (envOf s) r))))))
@@ -298,7 +298,7 @@ buildSideRows cat c rel h (Filtered sel _) =
     (typeRowPredicate (typeResolver cat) faults rel h c (ConjunctArray sel.at (neMap rowTerm sel.conjuncts)))
   where
     faults : TermFaults RowScope
-    faults = MkTermFaults (\a => UnknownAttribute rel a NoNearest) (TupleNotRowLocal c.declName)
+    faults = MkTermFaults (\a => UnknownAttribute (OfDecl rel) a NoNearest) (TupleNotRowLocal c.declName)
 
 -- Every set-wise inclusion's typed sides, by its constraint's path: both sides typed, every refusal of either kept.
 buildInclusionSides : (s : CheckedSchema) -> List (SetWiseOf s) -> Outcome (TotalMap DeclPath (InclusionSidesIR (rosterOf (envOf s))))
@@ -505,21 +505,11 @@ buildLogical s adm rels sp pol progs cb =
 -- The installation's spelling of catalogue names
 ------------------------------------------------------------------------------------------------------------------------
 
--- An author's name as a UserName (the checker refused every other spelling).
-authorName : String -> Outcome UserName
-authorName s = case userName s of
-  IsUserName u => Done u
-  NotUserName _ _ => ice (Unadmitted (AdmittedName WholeInstallation))
-
--- A map from every author name of the catalogue to its spelling, built (and every name validated) once.
-nameMap : (UserName -> Obj) -> List String -> Outcome (TotalMap String SqlIdent)
-nameMap obj ns = mapOutcome mapFromList (outcomeList (\n => mapOutcome (\u => (n, spell (obj u))) (authorName n)) ns)
-
 -- The spelling of a name the catalogue lacks: unreachable for catalogue-derived terms (every name a term holds came
 -- from the catalogue). If it were reached, PostgreSQL refuses the statement: `x_4294967295` is a PL/pgSQL variable
 -- name no statement declares and no column has (author names hold no `_`), never another column read instead.
-missingName : String -> SqlIdent
-missingName _ = spell (Variable 4294967295)
+unspelt : SqlIdent
+unspelt = spell (Variable 4294967295)
 
 ||| The installation's one spelling of catalogue names, shared by every statement lowering and the DDL plan so the SQL
 ||| and the DDL cannot disagree on a name: tables in their author's schema, attributes, declared functions (arguments
@@ -528,30 +518,29 @@ missingName _ = spell (Variable 4294967295)
 export
 baseRender : (cat : CheckedSchema) -> SqlNames -> Outcome (CatalogRender (rosterOf (envOf cat)))
 baseRender cat names =
-  let rels = declarations (envOf cat) KRelation
-      relNames = map (\r => (declName (envOf cat) r).name) rels
-      fns = declarations (envOf cat) KFunction
+  let fns = declarations (envOf cat) KFunction
+      -- each declared relation, layer and function by its name, spelled once from its declaration's identifier
+      tables = mapFromList (map (\r => ((declName (envOf cat) r).name, spell (UserRelation (declIdent (envOf cat) r)))) (declarations (envOf cat) KRelation))
+      schemas = mapFromList (map (\l => ((declName (envOf cat) l).schema, spell (UserSchema (declIdent (envOf cat) l)))) (declarations (envOf cat) KLayer))
+      fnIdents = mapFromList (map (\f => ((declName (envOf cat) f).name.userNameText, spell (UserFunction (declIdent (envOf cat) f)))) fns)
       -- each declared function by its name: its layer and its arguments' declared order
-      fnDecls = mapFromList (map (\f => ((declName (envOf cat) f).name, (schemaText (declName (envOf cat) f).schema, map fst (fnSig (envOf cat) f).args))) fns)
-      layers = nub (map (\r => schemaText (declName (envOf cat) r).schema) rels ++ map (\f => schemaText (declName (envOf cat) f).schema) fns) in
-  andThen (nameMap UserRelation relNames) (\tables =>
-    andThen (nameMap UserSchema layers) (\schemas =>
-      andThen (nameMap UserFunction (map (\f => (declName (envOf cat) f).name) fns)) (\fnIdents =>
-        Done (MkCatalogRender names (spellerOf (rosterNames (envOf cat))) (table schemas tables) (\a => spell (attrColumn a))
-          (call fnDecls schemas fnIdents) (sumSpelling names cat) (\n => spell (Alias (cast n)))))))
+      fnDecls = mapFromList (map (\f => ((declName (envOf cat) f).name.userNameText, ((declName (envOf cat) f).schema, map fst (fnSig (envOf cat) f).args))) fns) in
+  Done (MkCatalogRender names (spellerOf (rosterNames (envOf cat))) (table schemas tables) (\a => spell (attrColumn a))
+          (call fnDecls schemas fnIdents) (sumSpelling names cat) (\n => spell (Alias (cast n))))
   where
-    ident : TotalMap String SqlIdent -> String -> SqlIdent
-    ident m n = lookupMapOr (missingName n) n m
-    table : TotalMap String SqlIdent -> TotalMap String SqlIdent -> QualName -> QualIdent
-    table schemas tables (MkQualName (MkSchemaName l) n) = MkQualIdent (ident schemas l) (ident tables n)
+    -- a name the catalogue lacks: unreachable for catalogue-derived terms
+    ident : Ord k => TotalMap k SqlIdent -> k -> SqlIdent
+    ident m n = lookupMapOr unspelt n m
+    table : TotalMap SchemaName SqlIdent -> TotalMap UserName SqlIdent -> QualName -> QualIdent
+    table schemas tables (MkQualName l n) = MkQualIdent (ident schemas l) (ident tables n)
     argNamed : List (String, SqlExpr ar NotNull) -> String -> List (SqlExpr ar NotNull)
     argNamed named a = map Builtin.snd (filter (\p => Builtin.fst p == a) named)
-    call : TotalMap String (String, List String) -> TotalMap String SqlIdent -> TotalMap String SqlIdent -> String -> ScalarTy (rosterOf (envOf cat))
-        -> List (String, SqlExpr ar NotNull) -> SqlExpr ar NotNull
-    call fnDecls schemas fnIdents f _ named =
-      let (layer, order) = lookupMapOr ("", []) f fnDecls
-          ordered = concatMap (argNamed named) order in
-      EFnCall (Installed (Named (MkQualIdent (ident schemas layer) (ident fnIdents f)))) ordered
+    call : TotalMap String (SchemaName, List String) -> TotalMap SchemaName SqlIdent -> TotalMap String SqlIdent -> String
+        -> ScalarTy (rosterOf (envOf cat)) -> List (String, SqlExpr ar NotNull) -> SqlExpr ar NotNull
+    call fnDecls schemas fnIdents f _ named = case lookupMap f fnDecls of
+      Found (layer, order) =>
+        EFnCall (Installed (Named (MkQualIdent (ident schemas layer) (ident fnIdents f)))) (concatMap (argNamed named) order)
+      Missing => EFnCall (Installed (Named (MkQualIdent unspelt unspelt))) []
 
 ------------------------------------------------------------------------------------------------------------------------
 -- A program's digest
@@ -665,8 +654,8 @@ pageKey (Paged f) = ["p", tk (wireWord pageFormWords f)]
 
 -- A stamp's source as key tokens: its clock (a lock group's, or a relation's own child clock) and its clock key.
 stampFillKey : StampFill -> List String
-stampFillKey (MkStampFill (GroupClockName g) k) = ["g", tk g.schema.schemaText, tk g.name] ++ map tk (neToList k)
-stampFillKey (MkStampFill (ChildClockName r c) k) = ["c", tk r.schema.schemaText, tk r.name, tk c] ++ map tk (neToList k)
+stampFillKey (MkStampFill (GroupClockName g) k) = ["g", tk g.schema.schemaText, tk g.name.userNameText] ++ map tk (neToList k)
+stampFillKey (MkStampFill (ChildClockName r c) k) = ["c", tk r.schema.schemaText, tk r.name.userNameText, tk c] ++ map tk (neToList k)
 
 assignmentKey : RosterSpell r -> Assignment {r} ctx fs -> List String
 assignmentKey sp AssignNil = ["."]
@@ -712,18 +701,18 @@ programKey sp (WriteLogical (MkWriteIR p _ md ps le lts strata rbs gs _ es ans))
          [] => []
          ls@(_ :: _) => "l" :: nk (length ls) :: concatMap (\l => nk l.letStratum :: tk (headingKey sp l.letHeading) :: relKey sp l.letBody) ls)
    ++ strataKey strata
-   ++ nk (length rbs) :: concatMap (\(MkReadBack n _ plan) => tk (userNameText n) :: planKey sp plan) rbs
+   ++ nk (length rbs) :: concatMap (\(MkReadBack n _ plan) => tk (identNameText n) :: planKey sp plan) rbs
    -- an ungated program's key is its key before gates existed, so its digest (and every contract id over it) stands
    ++ (case gs of { [] => []; (_ :: _) => "g" :: nk (length gs) :: map (tk . exprSpelling sp) gs })
    -- a program expecting no conflict keys as before expected conflicts existed
    ++ (case es of
          [] => []
-         (_ :: _) => "e" :: nk (length es) :: concatMap (\e => [tk (userNameText (armTagName e.arm)), nk (finToNat e.constraint.slotIx), nk (length (neToList e.sites))]
+         (_ :: _) => "e" :: nk (length es) :: concatMap (\e => [tk (identNameText (armTagName e.arm)), nk (finToNat e.constraint.slotIx), nk (length (neToList e.sites))]
                                                           ++ map nk (neToList e.sites)) es)
    -- a program answering its commit keys as before outcome arms existed (its writer only types its arms' names)
    ++ (case ans of
          AnswersCommit => []
-         AnswersArms as l _ => "o" :: nk (length as) :: concatMap (\a => tk (userNameText (armTagName a.arm)) :: tk (headingKey sp a.armHead) :: relKey sp a.armRel) (as ++ [l])))
+         AnswersArms as l _ => "o" :: nk (length as) :: concatMap (\a => tk (identNameText (armTagName a.arm)) :: tk (headingKey sp a.armHead) :: relKey sp a.armRel) (as ++ [l])))
   where
     -- each change marked as one statement
     changesKey : List (Change r le) -> List String

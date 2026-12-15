@@ -41,6 +41,12 @@ import Grizzle.Refusal
 import System
 import System.Clock
 
+-- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
+testName : String -> UserName
+testName s = case textUserName s of
+  Found u => u
+  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
+
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -48,10 +54,10 @@ import System.Clock
 -- index walk of its key's index.
 
 qn : Nat -> QualName
-qn i = MkQualName (MkSchemaName "S") ("T" ++ show i)
+qn i = MkQualName (MkSchemaName "S") (testName ("T" ++ show i))
 
 headingOf : Nat -> (Heading r)
-headingOf i = MkHeading [MkAttribute (Authored (userNameLit "a_column_named_by_a_very_long_attribute_of_sixty_two_bytes_xyz")) TyInt8] Refl
+headingOf i = MkHeading [MkAttribute (Authored (identNameLit "a_column_named_by_a_very_long_attribute_of_sixty_two_bytes_xyz")) TyInt8] Refl
 
 ||| Table i's occurrence.
 occOf : Nat -> OccId
@@ -576,7 +582,7 @@ parameters (fx : Fixture)
   importRel : Nat -> String -> RegionRel {r = R0} TestPlan 0 n
   importRel o v =
     let occ = occOf o
-     in (MkRegionRel (ImportView occ (MkQualName (MkSchemaName "s") v) (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) (KeyedImport (MkQualIdent (spell (SubplanName 0)) (spell (Alias 300)))))
+     in (MkRegionRel (ImportView occ (MkQualName (MkSchemaName "s") (testName v)) (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) (KeyedImport (MkQualIdent (spell (SubplanName 0)) (spell (Alias 300)))))
                  (headingOf o) [(occ, spell (FenceColumn 0))]
                  (MkNonEmpty (MkAccess ViewScan noRels (MkCardBound 1 [] exponentOne) []) []))
 

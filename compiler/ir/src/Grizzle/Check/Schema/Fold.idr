@@ -160,7 +160,7 @@ record FoldAt (0 r : Roster) where
 relationNamed : List (Nat, SchemaDesc) -> String -> Lookup (QualName, RelationDesc)
 relationNamed layers n =
   firstFound (\(_, s) => case findFirst (\r => r.name.text == n) s.relations of
-                           Found r => Found (MkQualName (MkSchemaName s.name.text) n, r)
+                           Found r => mapLookup (\u => (MkQualName (MkSchemaName s.name.text) u, r)) (textUserName n)
                            Missing => Missing) layers
 
 baseAttributes : RelationDesc -> Lookup (NonEmpty Name, List BaseAttributeDesc)
@@ -245,8 +245,8 @@ checkSequence sameType layers c rp m slots w = case (relationNamed layers m.rela
           Found pairs =>
             if not (all (typed mas oas) (neToList pairs)) then refused SequenceGroupNotOwnerKey
             else case (attributeNamed mas pos.text, attributeNamed oas slots.count.text) of
-              (Missing, _) => declinedAt (rp ++ [AtKey "member", AtKey "terms"]) (UnknownAttribute mq pos.text NoNearest)
-              (_, Missing) => declinedAt (rp ++ [AtKey "slots", AtKey "count"]) (UnknownAttribute oq slots.count.text NoNearest)
+              (Missing, _) => declinedAt (rp ++ [AtKey "member", AtKey "terms"]) (UnknownAttribute (OfDecl mq) pos.text NoNearest)
+              (_, Missing) => declinedAt (rp ++ [AtKey "slots", AtKey "count"]) (UnknownAttribute (OfDecl oq) slots.count.text NoNearest)
               (Found p, Found n) => case (positionWritten w p.writing, p.type, n.type, startOf n.writing) of
                 (True, TypeScalar ScalarNatural, TypeScalar ScalarNatural, Found 0) => Accepted (MkSequenceAt mq oq pairs (PositionAt pos.text) slots.count.text)
                 _ => refused SequenceSlotsMiswritten
@@ -310,8 +310,8 @@ checkFold layers sequences f rp family m step end = case lookupAssoc family.text
   Missing => declinedAt (rp ++ [AtKey "family"]) (FamilyRefused f (FoldFamilyNotSequence family))
   Found Missing => declinedAt (rp ++ [AtKey "family"]) (FamilyRefused f (FoldFamilyRefused family))
   Found (Found sq) =>
-    if step.relation.text /= sq.member.name then refused FoldStepNotMember
-    else if end.relation.text /= sq.owner.name then refused FoldEndNotOwner
+    if step.relation.text /= sq.member.name.userNameText then refused FoldStepNotMember
+    else if end.relation.text /= sq.owner.name.userNameText then refused FoldEndNotOwner
     else case (relationNamed layers step.relation.text, relationNamed layers end.relation.text) of
       (Found (_, md), Found (_, od)) => case (baseAttributes md, baseAttributes od, plainTerms step, plainTerms end) of
         (Found (_, mas), Found (_, oas), Found sts, Found ets) =>
@@ -389,7 +389,7 @@ checkCounted sameType layers c rp m slots = case (relationNamed layers m.relatio
           (g :: gs', k :: ks) =>
             if length gs' /= length ks || not (all (typed mas oas) (zip (g :: gs') (k :: ks))) then refused SequenceGroupNotOwnerKey
             else case attributeNamed oas slots.count.text of
-              Missing => declinedAt (rp ++ [AtKey "slots", AtKey "count"]) (UnknownAttribute oq slots.count.text NoNearest)
+              Missing => declinedAt (rp ++ [AtKey "slots", AtKey "count"]) (UnknownAttribute (OfDecl oq) slots.count.text NoNearest)
               Found n => case (n.type, startOf n.writing) of
                 (TypeScalar ScalarNatural, Found 0) =>
                   Accepted (MkSequenceAt mq oq (MkNonEmpty (g, k) (zip gs' ks)) CountedAt slots.count.text)

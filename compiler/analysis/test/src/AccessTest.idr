@@ -33,6 +33,12 @@ import Grizzle.Analysis.Catalogue
 import Grizzle.Check.Catalogue
 import Grizzle.TypeSpelling
 
+-- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
+testName : String -> UserName
+testName s = case textUserName s of
+  Found u => u
+  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
+
 %default total
 
 -- Access.ErrorChannel.relationConstraints classifies every declared constraint by an exhaustive case over
@@ -63,22 +69,22 @@ failing "forgetsOverlap is not covering"
 ------------------------------------------------------------------------------------------------------------------------
 
 qual : String -> QualName
-qual n = MkQualName (MkSchemaName "T") n
+qual n = MkQualName (MkSchemaName "T") (testName n)
 
 hDoc : (Heading EmptyRoster)
-hDoc = MkHeading [MkAttribute (Authored (userNameLit "id")) TyInt8, MkAttribute (Authored (userNameLit "org")) TyInt8, MkAttribute (Authored (userNameLit "v")) TyInt8] Refl
+hDoc = MkHeading [MkAttribute (Authored (identNameLit "id")) TyInt8, MkAttribute (Authored (identNameLit "org")) TyInt8, MkAttribute (Authored (identNameLit "v")) TyInt8] Refl
 
 hOne : (Heading EmptyRoster)
-hOne = MkHeading [MkAttribute (Authored (userNameLit "x")) TyInt8] Refl
+hOne = MkHeading [MkAttribute (Authored (identNameLit "x")) TyInt8] Refl
 
 hTwo : (Heading EmptyRoster)
-hTwo = MkHeading [MkAttribute (Authored (userNameLit "x")) TyInt8, MkAttribute (Authored (userNameLit "y")) TyInt8] Refl
+hTwo = MkHeading [MkAttribute (Authored (identNameLit "x")) TyInt8, MkAttribute (Authored (identNameLit "y")) TyInt8] Refl
 
 doc : RelRef {r = EmptyRoster} AccessTest.hDoc
 doc = MkRelRef (qual "Doc") hDoc (MkNonEmpty (MkNonEmpty 1 [0]) []) []
 
 -- A column of a context row by name, as int8 (every attribute here is int8).
-col : (ctx : List (Heading EmptyRoster)) -> Nat -> UserName -> Expr {r = EmptyRoster} ctx TyInt8
+col : (ctx : List (Heading EmptyRoster)) -> Nat -> IdentName -> Expr {r = EmptyRoster} ctx TyInt8
 col ctx r n = case lookupRow ctx r of
   RowFound h ix => case lookupColNamed h (Authored n) of
     ColFound t c => case decEq t TyInt8 of
@@ -102,8 +108,8 @@ divide a b = applied (FnArith Div TyInt8) TyInt8 [MkAnyExpr TyInt8 a, MkAnyExpr 
 
 -- The claim C.org, an int8 field of a token's payload (a fixture spec: the checker mints real ones from HeldClaims).
 claimOf : String -> String -> Lookup (ClaimSpec EmptyRoster)
-claimOf c f = case (userName c, userName f) of
-  (IsUserName cu, IsUserName fu) => Found (mintClaimSpec (MkQualName (MkSchemaName "S") c) cu fu (FromToken AtPayload) TyInt8 TyInt8 InEveryArm)
+claimOf c f = case (identName c, identName f) of
+  (IsIdentName cu, IsIdentName fu) => Found (mintClaimSpec (MkQualName (MkSchemaName "S") (testName c)) cu fu (FromToken AtPayload) TyInt8 TyInt8 InEveryArm)
   _ => Missing
 
 orgClaim : Lookup (ClaimSpec EmptyRoster)
@@ -126,11 +132,11 @@ oneDoc : Atoms {r = EmptyRoster} [] cenv (AccessTest.hDoc :: cenv)
 oneDoc = AtomsSnoc AtomsNil (AtomRel doc)
 
 -- σ_sel Doc projected to one column.
-docOne : (cenv : List (Heading EmptyRoster)) -> List (Expr {r = EmptyRoster} (AccessTest.hDoc :: cenv) TyBool) -> UserName -> Rel {r = EmptyRoster} [] cenv AccessTest.hOne
+docOne : (cenv : List (Heading EmptyRoster)) -> List (Expr {r = EmptyRoster} (AccessTest.hDoc :: cenv) TyBool) -> IdentName -> Rel {r = EmptyRoster} [] cenv AccessTest.hOne
 docOne cenv sel c = mkJoin hOne oneDoc sel (ProjCons (col (hDoc :: cenv) 0 c) ProjNil) BagHead
 
 -- σ_sel Doc projected to two columns.
-docTwo : (cenv : List (Heading EmptyRoster)) -> List (Expr {r = EmptyRoster} (AccessTest.hDoc :: cenv) TyBool) -> UserName -> UserName -> Rel {r = EmptyRoster} [] cenv AccessTest.hTwo
+docTwo : (cenv : List (Heading EmptyRoster)) -> List (Expr {r = EmptyRoster} (AccessTest.hDoc :: cenv) TyBool) -> IdentName -> IdentName -> Rel {r = EmptyRoster} [] cenv AccessTest.hTwo
 docTwo cenv sel a b = mkJoin hTwo oneDoc sel (ProjCons (col (hDoc :: cenv) 0 a) (ProjCons (col (hDoc :: cenv) 0 b) ProjNil)) BagHead
 
 bound : (cenv : List (Heading EmptyRoster)) -> Expr {r = EmptyRoster} (AccessTest.hDoc :: cenv) TyBool

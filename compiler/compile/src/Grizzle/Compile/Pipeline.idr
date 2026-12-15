@@ -141,7 +141,7 @@ modulesOf es den lw =
   let byKey = foldl withFlow (modulesByProgram es) den
       empty : TotalMap ProjectPath (List (ProgramSpec ev), List LoginSpec)
       empty = foldl (\m, e => insertWithMap (\_, old => old) e.modulePath ([], []) m) emptyMap es
-      withPrograms = foldl (\m, p => case lookupMap (programKey p.programPath.declKind p.programPath.declName.name) byKey of
+      withPrograms = foldl (\m, p => case lookupMap (programKey p.programPath.declKind p.programPath.declName.name.userNameText) byKey of
                                         Found mo => insertWithMap (\_, (ps, ls) => (ps ++ [p], ls)) mo ([p], []) m
                                         Missing  => m) empty lw.programs
       grouped = foldl (\m, l => case lookupMap (programKey DeclLoginRole (loginExport l)) byKey of
@@ -219,7 +219,7 @@ exportsComputed c lw = mapOutcome (const ()) (gatherAll (computed (installationS
     programs = foldl (\m, p => insertMap p.programPath () m) emptyMap lw.programs
     lowered : DeclPath -> Bool
     lowered path =
-      if path.declKind == DeclLoginRole then any (\l => userNameText l.login.declared == path.declName.name) lw.logins
+      if path.declKind == DeclLoginRole then any (\l => identUser l.login.declared == path.declName.name) lw.logins
       else not (isProgram path.declKind) || memberMap path programs
     computed : (s : CheckedSchema) -> CheckedExport s -> Outcome ()
     computed s x = let (_ ** d) = x.decl
@@ -321,7 +321,7 @@ fenceOf b root =
 -- name's characters follow '.'): its definition digest, its name and its relation's.
 pinEntry : (s : CheckedSchema) -> Decl (envOf s) KPublication -> (QualName, Json)
 pinEntry s p =
-  let dotted = \q : QualName => q.schema.schemaText ++ "." ++ q.name
+  let dotted = \q : QualName => q.schema.schemaText ++ "." ++ q.name.userNameText
       name = declName (envOf s) p in
   (name, JObject [ ("definition", JString (digestHex (publicationDefinition s p)))
                  , ("publication", JString (dotted name))
@@ -341,7 +341,7 @@ pinsOf c =
     _ :: _ =>
       PinsText (printJson (JObject [ ("format", JString "grizzle.publications")
                                    , ("publications", JArray (map snd entries))
-                                   , ("root", JString (userNameText (schemaRoot e)))
+                                   , ("root", JString (identNameText (schemaRoot e)))
                                    , ("version", JInt 1) ]) ++ "\n")
 
 -- One installation's generated outputs, from its one check: the lowering, then the emitted modules, the admin module
@@ -518,7 +518,7 @@ bundleLocated ks (MkNonEmpty r rs) = do
   Right (MkNonEmpty l (ls ++ concatMap neToList more))
   where
     at : BundleRefusal -> Either Ice (NonEmpty Located)
-    at x = case filter (\k => (installationRoot k.installation).text == userNameText x.installation) (neToList ks) of
+    at x = case filter (\k => (installationRoot k.installation).text == identNameText x.installation) (neToList ks) of
       k :: _ => locatedIn k.installation (MkNonEmpty x.refusal [])
       [] => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
 
@@ -768,7 +768,7 @@ crossed : (0 pg : Pg19Assumed) -> CrossRequest -> Answer
 crossed pg x = case readSnapshot x.snapshot of
   SnapshotUnreadable p why => AnswerRefused (MkNonEmpty (crossLocated x.root (MkRefusal (InSnapshot p) (SnapshotUnreadable why))) [])
   SnapshotIs s =>
-    if userNameText (snapshotRoot s) /= x.root.text
+    if identNameText (snapshotRoot s) /= x.root.text
       then AnswerRefused (MkNonEmpty (crossLocated x.root (MkRefusal (InSnapshot [AtKey "root"]) (SnapshotUnreadable "the requested installation root"))) [])
       else case seedsAndCrossing s of
         Internal ice => AnswerIce ice

@@ -38,6 +38,12 @@ import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 
+-- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
+testName : String -> UserName
+testName s = case textUserName s of
+  Found u => u
+  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
+
 %default total
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -47,7 +53,7 @@ ir : Digest
 ir = sha256 emptyBytes
 
 path : DeclKind -> String -> DeclPath
-path k n = MkDeclPath k (MkQualName (MkSchemaName "qti") n)
+path k n = MkDeclPath k (MkQualName (MkSchemaName "qti") (testName n))
 
 text : Bits64 -> Wire
 text n = Text (MkTextFacts n CheckNfc PlainText)
@@ -57,21 +63,21 @@ column n t = JObject [("name", JString n), ("type", JString t)]
 
 ||| A type of the fixtures' schema `qti` (every name here is an author's name; the goldens pin the spelling).
 qtiType : String -> SqlType
-qtiType n = case (userName "qti", userName n) of
-  (IsUserName s, IsUserName t) => TyNamed (spellIn (UserSchema s) (UserRelation t))
+qtiType n = case (identName "qti", identName n) of
+  (IsIdentName s, IsIdentName t) => TyNamed (spellIn (UserSchema s) (UserRelation t))
   _ => TyBuiltin TText
 
 ||| A staging table of the fixtures' installation `qti`: content-named in its internals schema, as a load's are.
 stagingTable : String -> QualIdent
-stagingTable n = case userName "qti" of
-  IsUserName r => spellIn (InternalsSchema r) (Content StagingTable (contentOf StagingTable (bytesFromUtf8 n)))
+stagingTable n = case identName "qti" of
+  IsIdentName r => spellIn (InternalsSchema r) (Content StagingTable (contentOf StagingTable (bytesFromUtf8 n)))
   _ => spellIn (Fixed CacheProbeTable) (Fixed CacheProbeTable)
 
 ||| A column name (an author's name; the goldens pin its spelling).
 
 ident : String -> SqlIdent
-ident n = case userName n of
-  IsUserName u => spell (UserColumn u)
+ident n = case identName n of
+  IsIdentName u => spell (UserColumn u)
   _ => spell (Fixed CacheProbeCount)
 
 tText : SqlType
@@ -99,7 +105,7 @@ prepared : {root : InputRoot} -> List SqlType -> List Column -> (ms : List Input
 prepared ps cs = preparedOf (mkStmt selectOne (Planned noAdvice ()) (fromList ps) cs)
 
 itemId : DomainRef
-itemId = MkDomainRef (MkQualName (MkSchemaName "qti") "ItemId") (Pattern "^i_[0-9a-z]{1,32}$")
+itemId = MkDomainRef (MkQualName (MkSchemaName "qti") (userNameLit "ItemId")) (Pattern "^i_[0-9a-z]{1,32}$")
 
 itemIdWire : Wire
 itemIdWire = Domain itemId (text 34)
@@ -111,8 +117,8 @@ part : Wire
 part = Record [("n", Scalar WInt4), ("body", Bytea 64 ContentOpaque)]
 
 ||| Roles that run a program of a case with no call each (a read, a page).
-readers : List String -> TotalMap String ()
-readers = foldl (\m, r => insertMap r () m) emptyMap
+readers : List String -> TotalMap UserName ()
+readers = foldl (\m, r => insertMap (testName r) () m) emptyMap
 
 shape : Wire
 shape = Sum ((0, "Circle") ::: [(1, "Square"), (2, "Dot")]) (("Circle", [("radius", Scalar WFloat8)]) ::: [("Square", [("side", Scalar WInt4)]), ("Dot", [])])
@@ -156,7 +162,7 @@ tagItem =
       [("tagged", Array (Record taggedRow))]
       Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
                             [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []))
-      (singletonMap "author" call) Ungated Open)
+      (singletonMap (userNameLit "author") call) Ungated Open)
     (prepared [(qtiType "ItemId"), (TyArray tText)]
        [col "o_0" (TyBuiltin TXid8), col "o_1" (TyArray (qtiType "ItemId")), col "o_2" (TyArray tText)] input (everyMember input))
 
@@ -201,7 +207,7 @@ loadItems =
       refused = [col "document" (TyBuiltin TInt4), col "pass" (TyBuiltin TInt4), col "sqlstate" tText, col "constraint" tText, col "detail" tText]
   in mapOutcome (\apply => MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
     [("document", Scalar WInt4), ("pass", Scalar WInt4), ("sqlstate", text 5), ("constraint", text 63), ("detail", text 4096)]
-    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap "author" apply) Ungated Open)
+    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)])) (singletonMap (userNameLit "author") apply) Ungated Open)
        (applyCallOf (mkStmt selectOne (Planned noAdvice ()) [] refused))
 
 programs : Outcome (List (ProgramSpec NoBodies))
@@ -211,10 +217,10 @@ programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]
 -- The login: two roles, each its own claims
 
 ||| A name of the fixtures' installation (an author's name; the goldens pin its spelling).
-author : String -> Outcome UserName
-author n = case userName n of
-  IsUserName u => Done u
-  NotUserName _ _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName WholeInstallation)))
+author : String -> Outcome IdentName
+author n = case identName n of
+  IsIdentName u => Done u
+  NotIdentName _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName WholeInstallation)))
 
 ||| The fixtures' login: Program's mkLogin over its declaration, so every member the module prints is the contract's
 ||| (Emit.Contract.loginMembers), and two roles, each with its own claims.

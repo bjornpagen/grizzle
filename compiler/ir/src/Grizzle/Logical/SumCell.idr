@@ -114,8 +114,8 @@ fieldLines sp fs = map (\(f, t) => bytesFromUtf8 (f.text ++ "\t" ++ spellingText
 export
 sumCellOf : {0 r : Roster} -> SqlNames -> RosterSpell r -> Slot r KSum -> QualName -> QualName -> NonEmpty (Name, List (Name, Typed r)) -> Outcome (SumCell r)
 sumCellOf ns sp sl q tags (MkNonEmpty a0 as) =
-  let head = bytesFromUtf8 (schemaText q.schema ++ "\n" ++ q.name ++ "\n")
-      body = bytesFromUtf8 "sum\n" :: head :: bytesFromUtf8 ("tags\t" ++ schemaText tags.schema ++ "\t" ++ tags.name ++ "\n")
+  let head = bytesFromUtf8 (schemaText q.schema ++ "\n" ++ q.name.userNameText ++ "\n")
+      body = bytesFromUtf8 "sum\n" :: head :: bytesFromUtf8 ("tags\t" ++ schemaText tags.schema ++ "\t" ++ tags.name.userNameText ++ "\n")
              :: concatMap (\(h, fs) => bytesFromUtf8 ("arm\t" ++ h.text ++ "\n") :: fieldLines sp fs) (a0 :: as) in
   andThen (arm head 1 a0) (\(c0, k) =>
     mapOutcome (\cs => MkSumCell sl q (namedType ns q) (composite ns.root body) (namedType ns tags) (MkNonEmpty c0 cs))

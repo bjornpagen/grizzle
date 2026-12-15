@@ -73,11 +73,11 @@ data ClockName : Type where
 ||| stamp's by its relation's layer and name and its column. Every name here is an author's the catalogue admitted.
 export
 clockKeyOf : ClockName -> Lookup ClockKey
-clockKeyOf (GroupClockName g) = case (userName (schemaText g.schema), userName g.name) of
-  (IsUserName l, IsUserName n) => Found (GroupClockKey l n)
+clockKeyOf (GroupClockName g) = case (identName (schemaText g.schema), identName g.name.userNameText) of
+  (IsIdentName l, IsIdentName n) => Found (GroupClockKey l n)
   _ => Missing
-clockKeyOf (ChildClockName r c) = case (userName (schemaText r.schema), userName r.name, userName c) of
-  (IsUserName l, IsUserName n, IsUserName cn) => Found (ColumnClockKey l n cn)
+clockKeyOf (ChildClockName r c) = case (identName (schemaText r.schema), identName r.name.userNameText, identName c) of
+  (IsIdentName l, IsIdentName n, IsIdentName cn) => Found (ColumnClockKey l n cn)
   _ => Missing
 
 ||| Where a stamp takes its value (Check.Schema.Stamp.stampFillOf): its clock's one head, at the value the row's `key`
@@ -155,7 +155,7 @@ stratumChanges (MkStratum c cs) = c :: cs
 public export
 record ReadBack (0 r : Roster) (0 ls : List (Heading r)) where
   constructor MkReadBack
-  readName : UserName
+  readName : IdentName
   readTy : (OutTy r)
   readPlan : NestedPlan {r} ls [] readTy
 

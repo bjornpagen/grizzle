@@ -92,7 +92,7 @@ failing "Can't find an implementation for FromString PgSystemColumn"
 
 -- A relation and one of its attributes, as a migration's authorization names them.
 authRelation : QualName
-authRelation = MkQualName (MkSchemaName "app") "item"
+authRelation = MkQualName (MkSchemaName "app") (userNameLit "item")
 
 -- Control: a fill the plan never used, of an attribute.
 fillOfAttribute : RefusalKind
@@ -140,30 +140,30 @@ failing "Can't find an implementation for FromString ScheduleField"
 -- Control: a computed attribute reading another computed attribute, a tuple constraint reading a parameter, a
 -- refinement reading a row's attribute, each at its own scope.
 computedReadsComputed : RefusalKind
-computedReadsComputed = ComputedNotRowLocal (MkQualName (MkSchemaName "s") "r") "a" (ReadsComputed "b")
+computedReadsComputed = ComputedNotRowLocal (MkQualName (MkSchemaName "s") (userNameLit "r")) "a" (ReadsComputed "b")
 
 tupleReadsParameter : RefusalKind
-tupleReadsParameter = TupleNotRowLocal (MkQualName (MkSchemaName "s") "c") ReadsParameter
+tupleReadsParameter = TupleNotRowLocal (MkQualName (MkSchemaName "s") (userNameLit "c")) ReadsParameter
 
 refinementReadsAttribute : RefusalKind
-refinementReadsAttribute = RefinementNotValueLocal (MkQualName (MkSchemaName "s") "t") (ReadsRowAttribute "a")
+refinementReadsAttribute = RefinementNotValueLocal (MkQualName (MkSchemaName "s") (userNameLit "t")) (ReadsRowAttribute "a")
 
 -- bug B31 (control computedReadsComputed): a computed attribute's refusal citing a row attribute read, which a row's
 -- own term may read: only a value scope reads a row's attribute foreign.
 failing "Mismatch between: ValueScope and StoredRowScope"
   computedReadsAttribute : RefusalKind
-  computedReadsAttribute = ComputedNotRowLocal (MkQualName (MkSchemaName "s") "r") "a" (ReadsRowAttribute "b")
+  computedReadsAttribute = ComputedNotRowLocal (MkQualName (MkSchemaName "s") (userNameLit "r")) "a" (ReadsRowAttribute "b")
 
 -- bug B31 (control tupleReadsParameter): a tuple constraint's refusal citing a computed attribute read, which only a
 -- generated column refuses (42P17).
 failing "Mismatch between: StoredRowScope and RowScope"
   tupleReadsComputed : RefusalKind
-  tupleReadsComputed = TupleNotRowLocal (MkQualName (MkSchemaName "s") "c") (ReadsComputed "a")
+  tupleReadsComputed = TupleNotRowLocal (MkQualName (MkSchemaName "s") (userNameLit "c")) (ReadsComputed "a")
 
 -- bug B31 (control refinementReadsAttribute): a refinement's refusal citing a refinement value read, its own value.
 failing "Can't find an implementation for isValueScope ValueScope = False"
   refinementReadsValue : RefusalKind
-  refinementReadsValue = RefinementNotValueLocal (MkQualName (MkSchemaName "t") "t") ReadsRefinementValue
+  refinementReadsValue = RefinementNotValueLocal (MkQualName (MkSchemaName "t") (userNameLit "t")) ReadsRefinementValue
 
 -- Control: an unimplemented construct named by its arm.
 typedUnimplemented : RefusalKind

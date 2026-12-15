@@ -29,19 +29,19 @@ subsets (x :: xs) = let rest = subsets xs in rest ++ map (x ::) rest
 
 record Project where
   constructor MkProject
-  principal : UserName
+  principal : IdentName
   policy, first, next : Digest
 
 document : QualName
-document = MkQualName (MkSchemaName "Public") "Document"
+document = MkQualName (MkSchemaName "Public") (userNameLit "Document")
 
 -- A published column: its name, its type as spelled, and its type definition's pin.
-col : (n : String) -> {auto 0 named : isUserName n = True} -> TypeSpelling -> String -> PublishedColumn
-col n t pin = MkPublishedColumn (Authored (userNameLit n)) t (sha256Utf8 pin)
+col : (n : String) -> {auto 0 named : isIdentName n = True} -> TypeSpelling -> String -> PublishedColumn
+col n t pin = MkPublishedColumn (Authored (identNameLit n)) t (sha256Utf8 pin)
 
 -- A refinement named by schema `s`, spelled alike under any definition.
 domain : String -> TypeSpelling
-domain s = SpellRefinement (MkQualName (MkSchemaName s) "Score")
+domain s = SpellRefinement (MkQualName (MkSchemaName s) (userNameLit "Score"))
 
 -- The demanded columns have a composite primary key in a different order from the canonical heading.
 plain : Project -> RootName -> PublishedRelation
@@ -253,8 +253,8 @@ sealedPair p b owner reader absent advanced =
     (Right source, Right target, Left _) => case (bundleContracts b, source.published, admit [source, target]) of
       ([bound], [offer], Right c) =>
         let h = take 1 (publishedAttributes offer)
-            name = MkQualName (MkSchemaName (userNameText owner)) "items"
-            requested = Publish reader (userNameLit "visitor") (contractDefinition bound)
+            name = MkQualName (MkSchemaName (identNameText owner)) (userNameLit "items")
+            requested = Publish reader (identNameLit "visitor") (contractDefinition bound)
                           (MkPublishedRef name h (neSingleton (neSingleton 0))) in
         versionOf source == expected owner && versionOf target == expected reader &&
         map (\c => (attrNameText c.columnName, c.columnType)) (publishedAttributes offer) == [("id", SpellInt4), ("title", SpellInt4)] &&
@@ -279,8 +279,8 @@ assert label False = do
 
 export
 checkInstallations : IO ()
-checkInstallations = case (userName "QTI", userName "Metis", userName "Analytics", userName "Analyst") of
-  (IsUserName q, IsUserName m, IsUserName a, IsUserName role) => do
+checkInstallations = case (identName "QTI", identName "Metis", identName "Analytics", identName "Analyst") of
+  (IsIdentName q, IsIdentName m, IsIdentName a, IsIdentName role) => do
     pg <- assumePg19
     Right b <- pure ((checkedPair pg) (MkName "QTI" Refl) (MkName "Analytics" Refl))
       | Left reason => assert reason False

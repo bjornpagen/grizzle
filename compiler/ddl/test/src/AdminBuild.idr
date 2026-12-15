@@ -69,7 +69,7 @@ lockLine r = "lock\t\t" ++ utilityText (historyLock r)
 -- The test installation's one login: its role and its CONNECT on the database (Ddl.Object.GrantConnect), as an
 -- installation creates them.
 webLogin : RootName -> RoleObj
-webLogin r = MkRoleObj (spell (LoginRole r (case userName "web" of { IsUserName u => u; _ => assert_total (idris_crash "web") }))) LoginRole (MkConnLimit 4 Refl Refl)
+webLogin r = MkRoleObj (spell (LoginRole r (case identName "web" of { IsIdentName u => u; _ => assert_total (idris_crash "web") }))) LoginRole (MkConnLimit 4 Refl Refl)
 
 connectGrant : RootName -> DbObject Ev
 connectGrant r = DbGrant LoginRole (GrantConnect (roleRef (webLogin r)))
@@ -245,12 +245,12 @@ failing "Mismatch between: Ready and Migrating"
 
 covering
 main : IO ()
-main = case userName "Shop" of
-  IsUserName r => do
+main = case identName "Shop" of
+  IsIdentName r => do
     args <- getArgs
     case drop 1 args of
-      ["sql", root] => case userName root of
-        IsUserName q => traverse_ putStrLn (printed q)
+      ["sql", root] => case identName root of
+        IsIdentName q => traverse_ putStrLn (printed q)
         _ => exitFailure
       [] => do
         Right golden <- readFile goldenPath

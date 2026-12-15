@@ -87,13 +87,13 @@ bundle pg texts = case traverse (installation pg) texts of
 
 -- A qualified name's text.
 qualText : QualName -> String
-qualText q = q.schema.schemaText ++ "." ++ q.name
+qualText q = q.schema.schemaText ++ "." ++ q.name.userNameText
 
 -- The bundle's one contract, as text.
 contractText : Either String BundleCheck -> String
 contractText (Right (Bundled b)) = case bundleContracts b of
-  [k] => userNameText (contractConsumer k) ++ " " ++ qualText (contractRelation k) ++ " <- " ++ userNameText (contractPublisher k) ++ " " ++ qualText (contractPublication k)
-         ++ " to " ++ joinBy "," (map userNameText (neToList (contractOfferedTo k))) ++ " by " ++ joinBy "," (map (attrNameText . (.columnName)) (neToList (contractBinding k)))
+  [k] => identNameText (contractConsumer k) ++ " " ++ qualText (contractRelation k) ++ " <- " ++ identNameText (contractPublisher k) ++ " " ++ qualText (contractPublication k)
+         ++ " to " ++ joinBy "," (map identNameText (neToList (contractOfferedTo k))) ++ " by " ++ joinBy "," (map (attrNameText . (.columnName)) (neToList (contractBinding k)))
   _ => "not one contract"
 contractText (Right (BundleRefused rs)) = "refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs))
 contractText (Right (BundleIce ice)) = renderDoc (iceDoc ice)
@@ -133,17 +133,17 @@ pinnedRead pg owner reader = case installation pg owner of
     _ => Left "expected one offer"
 
 failing "Mismatch between"
-  anotherPrincipal : (k : ImportContract) -> (u, other : UserName) -> (0 v : BarrierViewRef u k) -> ReadDependency
+  anotherPrincipal : (k : ImportContract) -> (u, other : IdentName) -> (0 v : BarrierViewRef u k) -> ReadDependency
   anotherPrincipal k u other v = barrierRead k other v
 
 failing "Mismatch between"
-  anotherContract : (k, other : ImportContract) -> (u : UserName) -> (0 v : BarrierViewRef u k) -> ReadDependency
+  anotherContract : (k, other : ImportContract) -> (u : IdentName) -> (0 v : BarrierViewRef u k) -> ReadDependency
   anotherContract k other u v = barrierRead other u v
 
 -- bug B24 (control offeredViews): a principal's barrier view over an import built outside the checker, so a view
 -- names a principal the publication is not offered to
 failing "MkBarrierViewRef is private"
-  forgedView : (imp : ImportContract) -> (u : UserName) -> QualIdent -> (0 p : Elem u (neToList (contractOfferedTo imp))) -> BarrierViewRef u imp
+  forgedView : (imp : ImportContract) -> (u : IdentName) -> QualIdent -> (0 p : Elem u (neToList (contractOfferedTo imp))) -> BarrierViewRef u imp
   forgedView _ _ q p = MkBarrierViewRef q p
 
 -- bug B24 (control offeredViews): an import's contract built outside checkBundle, so its offered principals and key
@@ -156,7 +156,7 @@ failing "MkImportContract is private"
 -- The bundle refused once, at `p` of `root`'s description, with `code`.
 refusedOnce : Either String BundleCheck -> String -> JsonPath -> String -> Bool
 refusedOnce (Right (BundleRefused (MkNonEmpty r []))) root p code =
-  andB (userNameText r.installation == root) (andB (refusalCode r.refusal == code) (case r.refusal of
+  andB (identNameText r.installation == root) (andB (refusalCode r.refusal == code) (case r.refusal of
     MkRefusal (InDescription q) _ => q == p
     _ => False))
 refusedOnce _ _ _ _ = False

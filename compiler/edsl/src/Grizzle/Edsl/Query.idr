@@ -16,6 +16,7 @@ import Grizzle.Edsl.Rule
 
 %language ElabReflection
 %hide Language.Reflection.TT.Name
+%hide Language.Reflection.TT.UserName
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -138,7 +139,7 @@ params _ = MkParams
 ||| No parameters: a derived relation's body, a denial's violations.
 public export
 NoParams : RelHeading
-NoParams = MkRelHeading (MkQualName (MkSchemaName "") "") [] Refl
+NoParams = MkRelHeading (MkQualName (MkSchemaName "") (userNameLit "noParams")) [] Refl
 
 public export
 noParams : Params' NoParams
@@ -152,7 +153,7 @@ paramDescs at (MkParams types rels) =
     (lift2 (++)
       (mapOutcome (map (\(MkAttribute n t) => MkParam n (ParamScalar t))) (attributeDescs at types))
       (gatherAll (\(MkAnyRelationParam p) => lift2 (\n, h => MkParam n (ParamRelation h))
-                    (nameOf at BearsRelationParameter (name (paramQual p))) (paramHeading p at)) rels))
+                    (nameOf at BearsRelationParameter (name (paramQual p)).userNameText) (paramHeading p at)) rels))
     (\ds => mapOutcome (const ds) (distinctAttributes at (map (\(MkParam n _) => text n) ds)))
 
 export
@@ -172,7 +173,7 @@ record Query (0 q : QualName) (0 ps : RelHeading) (0 outH : RelHeading) where
 queryOf : {q : QualName} -> Cardinality -> Layer (schema q) -> {ps : RelHeading} -> Params' ps -> RelExpr ps outH -> Query q ps outH
 queryOf c _ ps body =
   let at = pathOf DeclQuery q
-      n = nameOf at BearsQuery (name q) in
+      n = nameOf at BearsQuery (name q).userNameText in
   MkQueryDecl n
     (MkDecl at (lift3 (\nm, pd, b => NodeQuery (MkQuery nm c pd b [] [] PremiseNone)) n (paramDescs at ps) (relExprDesc body at))
       (paramsUses ps <+> relExprUses body))
@@ -204,5 +205,5 @@ derivedRelationKeyed h body key =
   MkRelationDecl typed [] (colsNames (key TupleRow))
     (MkDecl at
       (lift3 (\n, hd, r => NodeRelation (MkRelation n (DefinitionDerived (DerivedKeyDeclared (colsNamesNE (key TupleRow))) hd (RelRules (MkNonEmpty r [])) [])))
-        (nameOf at BearsRelation (name (headingRelation h))) heading (ruleDesc body at))
+        (nameOf at BearsRelation (name (headingRelation h)).userNameText) heading (ruleDesc body at))
       (ruleUses body))
