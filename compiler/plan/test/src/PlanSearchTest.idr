@@ -171,17 +171,17 @@ parameters (fx : Fixture)
   regionOf n es = mapLookup (\rels => regionWith rels es) (fixtureRels n)
 
   ||| Equijoin `k` of relations a and b, spelled once its occurrences are bound (occurrence i is relation i's).
-  equiSpell : Nat -> Nat -> (Spell R0)
+  equiSpell : Nat -> Nat -> PredSpell R0
   equiSpell a b =
     let oa = occOf a
         ob = occOf b
-     in MkSpell [(oa, [spell (FenceColumn 0)]), (ob, [spell (FenceColumn 0)])] (\_, cols => andThen (cols oa 0) (\l => mapOutcome (EBinOp OpEq l) (cols ob 0)))
+     in Condition $ MkSpell [(oa, [spell (FenceColumn 0)]), (ob, [spell (FenceColumn 0)])] (\_, cols => andThen (cols oa 0) (\l => mapOutcome (EBinOp OpEq l) (cols ob 0)))
 
   equi : Nat -> Fin n -> Fin n -> Edge {r = R0} n
   equi k a b = InnerEdge (MkSide a noRels) (MkSide b noRels) (MkPredRef k (equiSpell (finToNat a) (finToNat b))) (HasEquiKeys ((colOf a, colOf b) ::: []))
 
   theta : Nat -> List1 (Fin n) -> List1 (Fin n) -> Edge {r = R0} n
-  theta k (l ::: ls) (rg ::: rs) = InnerEdge (MkSide l (fromMembers ls)) (MkSide rg (fromMembers rs)) (MkPredRef k (MkSpell [] (\_, _ => Done (ELit (LitBool True))))) NoEquiKeys
+  theta k (l ::: ls) (rg ::: rs) = InnerEdge (MkSide l (fromMembers ls)) (MkSide rg (fromMembers rs)) (MkPredRef k (Condition (MkSpell [] (\_, _ => Done (ELit (LitBool True)))))) NoEquiKeys
 
   ||| Each relation of a region of width n beside the next, in order.
   consecutive : (n : Nat) -> List (Fin n, Fin n)
