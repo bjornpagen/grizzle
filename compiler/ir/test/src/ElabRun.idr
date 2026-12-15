@@ -309,7 +309,13 @@ rowsCases =
       "rows/stated-value-refused.desc",
       Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 0, AtKey "body", AtKey "arms", AtIndex 0,
               AtKey "atoms", AtIndex 1, AtKey "source", AtKey "rows", AtIndex 0, AtKey "value", AtKey "arms", AtIndex 0,
-              AtKey "projection", AtIndex 0, AtKey "head", AtKey "value"], "nope")) ]
+              AtKey "projection", AtIndex 0, AtKey "head", AtKey "value"], "nope"))
+    -- a union whose later arm projects other attributes than its first was an internal error ("no term of the
+    -- installation", projFrom); its head is refused at its projection (declaredHead)
+  , ("a union's arm projecting other attributes than its first arm is refused at its projection, never an internal error",
+      "rows/arms-of-two-headings.desc",
+      Found ([AtKey "schemas", AtIndex 0, AtKey "queries", AtIndex 1, AtKey "body", AtKey "arms", AtIndex 1,
+              AtKey "projection"], "rules with different result headings")) ]
 
 ||| Each case's answer checked against its expectation; True when every one holds.
 export covering

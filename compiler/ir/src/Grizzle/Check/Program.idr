@@ -795,6 +795,16 @@ headTerm env target n x = andThen (case expectedAt target n of
 
 -- Every head of a rule, each at its `projection` node: a program's an operand or an aggregate of one (a predicate
 -- refused at the head), any other rule's every head the language has.
+-- A head at a declared heading (a later arm of a union, at its first arm's; a callee's arm, at its query's) names exactly
+-- that heading's attributes: one naming others is refused at its projection, so no pass after it reads a term the
+-- heading names and the head lacks (projFrom).
+declaredHead : {s : CheckedSchema} -> (Env s) -> (Target (rosterOf (envOf s))) -> List ProjectedDesc -> Outcome a -> Outcome a
+declaredHead env (Declared _ hd) ps o =
+  let given = sort (map (\(MkProjected n _) => nameText n) ps)
+      wanted = sort (concatMap (\f => case attributeName f of { Authored u => [userNameText u]; Positional _ _ => [] }) (attributes hd)) in
+  if given == wanted then o else notYet (under env [AtKey "projection"]) RulesOfDifferentHeadings
+declaredHead _ _ _ o = o
+
 headItems : {s : CheckedSchema} -> (Env s) -> (Target (rosterOf (envOf s))) -> (out : List (Heading (rosterOf (envOf s)))) -> Nat -> List ProjectedDesc -> Outcome (List (HeadItem {r = rosterOf (envOf s)} out))
 headItems _ _ _ _ [] = Done []
 headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i :: is) (both (andThen (attrName (nameText n)) (\u => item u (envSite env) h)) (headItems env target out (S j) rest))
@@ -2129,12 +2139,12 @@ mutual
           region = both (bindingConjuncts envR out ads) (plains envR out plain) in
       andThen (case corr of
         [] => mapOutcome (\(_, ((bs, cs), items)) => MkTypedRegion out atoms bs cs (OverRegion items))
-                (both names (both region (headItems envR target out Z ps)))
+                (both names (both region (declaredHead envR target ps (headItems envR target out Z ps))))
         _ => andThen (bindingRowOver env cenv out atoms) (\(MkBindingRowOf b pb _) =>
               let envB = { term.atoms := BindingRow 0 hs (shiftRows 1 env).term.atoms } (shiftRows 1 env)
                   envF = shiftLet envB in
               mapOutcome (\(_, ((bs, cs), (djs, items))) => MkTypedRegion out atoms bs cs (OverRow b pb djs items))
-                (both names (both region (both (correlations fuel envB renv cenv b corr) (headItems envF target (b :: cenv) Z ps))))))
+                (both names (both region (both (correlations fuel envB renv cenv b corr) (declaredHead envF target ps (headItems envF target (b :: cenv) Z ps)))))))
         (expandAll env cenv slots))
 
   ||| Every atom of a rule, each refused at its own `source` node, every refusal of an atom built on its own gathered; then
