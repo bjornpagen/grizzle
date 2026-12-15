@@ -3852,6 +3852,9 @@ record WriteFacts {0 r : Roster} (w : WriteIR r) where
   params : ParamFacts w.params
   backs : List (List (Attribute r, WireFacts))
   arms : List (List (Attribute r, WireFacts))
+  ||| Each expected key conflict's arm with its key's attributes and their wire facts (the fields a call meeting it
+  ||| answers), in the program's order; an inclusion's or an overlap's arm answers none.
+  expected : List (UserName, List (Attribute r, WireFacts))
 
 ||| An arm's name, as its program's writer names arms: an author's own name, never `committed` (refused at the arm's
 ||| node `at` as `committed` says), or one of den's (a den program naming another is den's fault, an internal error).
@@ -3887,10 +3890,12 @@ outcomeArmsOf c nt wr pws env at layer expected backNames (a0 :: as0) =
                   let n = armTagName x.arm in
                   if any (== userNameText n) (map nameText expected ++ map (\(_, y, _) => userNameText (armTagName y.arm)) (take k built))
                     then [refuseAt (armAt j) (OutcomeArmRefused n OutcomeArmTwice)] else []) (indexed built)
-        -- a field named as a read-back is, refused at its arm
+        -- a field named as a read-back is, or named `tag` (the member an answer names its arm by), refused at its arm
         asBack = concatMap (\(j, x, _) => concatMap (\f => case f.attributeName of
-                   Authored u => if any (== userNameText u) (map nameText backNames)
-                                   then [refuseAt (armAt j) (OutcomeArmRefused (armTagName x.arm) (ArmFieldIsReadBack u))] else []
+                   Authored u => if userNameText u == "tag"
+                                   then [refuseAt (armAt j) (OutcomeArmRefused (armTagName x.arm) ArmFieldIsTag)]
+                                   else if any (== userNameText u) (map nameText backNames)
+                                     then [refuseAt (armAt j) (OutcomeArmRefused (armTagName x.arm) (ArmFieldIsReadBack u))] else []
                    _ => []) (attributes x.armHead)) built in
     closeWith (refusing (twice ++ asBack)) (case yieldsOne l.armRel of
       YieldsOneRow p => Done (AnswersArms (map (\(_, x, _) => x) front) l p, map (\(_, _, w) => w) built)
@@ -3982,10 +3987,10 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
       let strata' = map (\(MkNonEmpty x xs) => orderStratum order (MkNonEmpty (snd x) (map snd xs))) built
           ordered = concatMap stratumChanges strata'
           w0 = MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) gs scans' wr [] ans in
-      andThen (both (inheritedGatesOf c nt env (namedRelations qs (S qs.remaining) (concatMap (\l => exprSources l.body) lets ++ concatMap changeSources changes ++ concatMap (\r => exprSources r.body) reads ++ concatMap (\a => exprSources a.body) arms)) (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
+      andThen (both (inheritedGatesOf c nt env (namedRelations qs (S qs.remaining) (concatMap (\l => exprSources l.body) lets ++ concatMap changeSources changes ++ concatMap (\r => exprSources r.body) reads ++ concatMap (\a => exprSources a.body) arms)) (WriteLogical w0)) (expectedOf ordered)) (\(igs, (es, ews)) =>
       closeWith (refusing (concatMap (\(k, b) => twice k (indexed (neToList b))) (indexed built)))
         (Done (MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) (gs ++ igs) scans' wr es ans
-                 ** MkWriteFacts params'.facts (map snd backs) armWires)))))))
+                 ** MkWriteFacts params'.facts (map snd backs) armWires ews)))))))
   where
     strataAt : Nat -> JsonPath
     strataAt k = at ++ [AtKey "strata", AtIndex k]
@@ -4018,24 +4023,32 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
     movesRows _ = False
 
     -- The changes, by their place in the program's order, that can meet constraint `d`, or why it is no conflict.
-    sitesOf : {0 ls : List (Heading (rosterOf (envOf c)))} -> List (Change (rosterOf (envOf c)) ls) -> Decl (envOf c) KConstraint -> Either ExpectedFault (List Nat)
+    sitesOf : {0 ls : List (Heading (rosterOf (envOf c)))} -> List (Change (rosterOf (envOf c)) ls) -> Decl (envOf c) KConstraint -> Either ExpectedFault (ConflictOn, List Nat)
     sitesOf cs d =
       let at' = \rel, ok => map fst (filter (\(_, x) => relRefName x.target == declName (envOf c) rel && ok x.op) (indexed cs)) in
       case constraintRole c d of
-        KeyOf r _ => Right (at' r writesRows)
-        OverlapKeyOf r _ => Right (at' r writesRows)
-        InclusionOf child (NativeInclusion i) => Right (at' child writesRows ++ at' (nativeParent i) movesRows)
-        InclusionOf child (SetWise {parent} _) => Right (at' child writesRows ++ at' parent movesRows)
+        KeyOf r k => Right (OnKey (neMap columnPos (keyColumns k)), at' r writesRows)
+        OverlapKeyOf r _ => Right (OnOverlap, at' r writesRows)
+        InclusionOf child (NativeInclusion i) => Right (OnInclusion, at' child writesRows ++ at' (nativeParent i) movesRows)
+        InclusionOf child (SetWise {parent} _) => Right (OnInclusion, at' child writesRows ++ at' parent movesRows)
         _ => Left NoConflict
 
     -- The program's expected conflicts, each at its node `expected[j]`: its constraint resolved (a key or an
     -- inclusion), the changes that can meet it (at least one), its arm; a constraint named twice, and an arm answering
     -- two constraints one change can meet alike, refused there. A conflict no entry names is no arm: it stays the
     -- refusal of its own constraint.
-    expectedOf : {0 ls : List (Heading (rosterOf (envOf c)))} -> List (Change (rosterOf (envOf c)) ls) -> Outcome (List (ExpectedConflict (rosterOf (envOf c)) wr))
+    expectedOf : {0 ls : List (Heading (rosterOf (envOf c)))} -> List (Change (rosterOf (envOf c)) ls) -> Outcome (List (ExpectedConflict (rosterOf (envOf c)) wr), List (UserName, List (Attribute (rosterOf (envOf c)), WireFacts)))
     expectedOf cs = andThen (gatherAll one (indexed expecteds)) (\es =>
-        closeWith (refusing (concatMap (clash es) (indexed es))) (Done (map (\(_, _, e) => e) es)))
+        closeWith (refusing (concatMap (clash es) (indexed es)))
+          (Done (map (\(_, _, e) => e) es, map (\(_, _, e) => (armTagName e.arm, keyWires e.constraint)) es)))
       where
+        -- an expected key conflict's key attributes and their wire facts, the fields a call meeting it answers
+        keyWires : Slot (rosterOf (envOf c)) KConstraint -> List (Attribute (rosterOf (envOf c)), WireFacts)
+        keyWires sl = case findFirst (\d => d.declSlot.slotIx == sl.slotIx) (declarations (envOf c) KConstraint) of
+          Found d => case constraintRole c d of
+            KeyOf _ k => map (\col => (MkAttribute (Authored (columnName c col)) (columnType c col), columnWire c col)) (neToList (keyColumns k))
+            _ => []
+          Missing => []
         refuseExpected : Nat -> QualName -> ExpectedFault -> Refusal
         refuseExpected j q f = refuseAt (at ++ [AtKey "expected", AtIndex j]) (ExpectedConflictRefused q f)
         one : (Nat, ExpectedDesc) -> Outcome (Name, QualName, ExpectedConflict (rosterOf (envOf c)) wr)
@@ -4045,8 +4058,8 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
             Missing => Refused (MkNonEmpty (refuseAt (ea ++ [AtKey "constraint"]) (UnknownDeclaration DeclConstraint cn.text NoNearest)) [])
             Found d => let q = declName (envOf c) d in case sitesOf cs d of
               Left f => Refused (MkNonEmpty (refuseExpected j q f) [])
-              Right [] => Refused (MkNonEmpty (refuseExpected j q NoChangeMeets) [])
-              Right (x :: xs) => mapOutcome (\u => (arm, q, MkExpectedConflict u d.declSlot (MkNonEmpty x xs))) (armNameIn wr ea (\_ => ExpectedConflictRefused q ExpectedArmCommitted) (nameText arm))
+              Right (_, []) => Refused (MkNonEmpty (refuseExpected j q NoChangeMeets) [])
+              Right (met, x :: xs) => mapOutcome (\u => (arm, q, MkExpectedConflict u d.declSlot met (MkNonEmpty x xs))) (armNameIn wr ea (\_ => ExpectedConflictRefused q ExpectedArmCommitted) (nameText arm))
         -- a constraint named again, or an arm whose constraints one change meets alike, refused at the later entry
         clash : List (Name, QualName, ExpectedConflict (rosterOf (envOf c)) wr) -> (Nat, (Name, QualName, ExpectedConflict (rosterOf (envOf c)) wr))
              -> List Refusal
@@ -4199,6 +4212,11 @@ writeReadBackWires w = w.facts.backs
 export
 writeArmWires : AdmittedWrite s -> List (List ((Attribute (rosterOf (envOf s))), WireFacts))
 writeArmWires w = w.facts.arms
+
+||| An admitted update program's expected key conflicts' fields with their wire facts, each by its arm.
+export
+writeExpectedWires : AdmittedWrite s -> List (UserName, List ((Attribute (rosterOf (envOf s))), WireFacts))
+writeExpectedWires w = w.facts.expected
 
 ||| An admitted update program's parameters as their wires read them, in its IR's order.
 export

@@ -206,12 +206,17 @@ writeBodyRefs (MkFnSpec _ _ _ _ _ _ b) acc =
       stmtRefs (PlCheck c) a = checkRefs' (RunCheck c) a
       stmtRefs (PlKeyed body _ _ _ _) a = sqlBodyRefs body a
       stmtRefs (PlFill f) a = selectRefs f.query a
+      stmtRefs (PlDecide _ arm) a = selectRefs arm.query a
       stmtRefs (PlLoop (h ::: hs) e t) a = stmtRefs h (stmtsRefs hs (exprRefs e.test (stmtsRefs t a)))
       stmtsRefs : List (PlStmt ev' ar) -> Acc
       stmtsRefs [] a = a
       stmtsRefs (x :: xs) a = stmtRefs x (stmtsRefs xs a)
+    -- a tagged answer's arms' queries (its expected conflicts' probes are its statements', PlDecide)
+    answerRefs : FnAnswer ev' ar -> Acc
+    answerRefs Untagged a = a
+    answerRefs (Tagged _ _ as) a = foldr (\x => selectRefs x.query) a as
     resultRefs' : PlResult ev' ar -> Acc
-    resultRefs' (ReturnsOut bs) a = foldr (\b => selectRefs b.query) a bs
+    resultRefs' (ReturnsOut bs ans) a = foldr (\b => selectRefs b.query) (answerRefs ans a) bs
     resultRefs' (ReturnsTable _ q _) a = selectRefs q a
 
 ||| The installed functions a generated function's body calls: for a SQL function its source's references (Ddl.Graph's

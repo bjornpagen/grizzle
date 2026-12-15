@@ -19,6 +19,7 @@ import Grizzle.Json
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
+import Grizzle.Logical.Arm
 import Grizzle.Emit.Runtime
 import Data.Vect
 import Grizzle.Program
@@ -211,18 +212,37 @@ programValue p logins = valueOf (shape p) (roles p)
         go (MkChildSpec key _ ps _ grand :: rest) =
           EObject [("name", str (keyText key)), ("prepared", prepared m ms ps), ("children", EArray (go grand))] :: go rest
 
+    ||| A write's read-backs' fields, each its rows from its arrays, the first from column `at` on.
+    backFields : Integer -> List ReadBackSpec -> List (PropKey, TsExpr)
+    backFields _ [] = []
+    backFields at (b :: rest) =
+      let width = natToInteger (length b.output) in
+      (b.readKey, EMap (ERun KitBack [local PRows, EInteger at, EInteger width]) (rowDecoder Columns b.output)) :: backFields (at + width) rest
+
     ||| A write's outcome, `(rows) => ({ <name>: R.kit.back(rows, at, width).map(decode), ... })`: each read-back's rows,
     ||| which the call's one row answers as `width` arrays from column `at` on (the commit mark is column 0, then each
-    ||| read-back's columns in the program's order), each row its columns' values at one position.
-    writeOutcome : List ReadBackSpec -> TsExpr
-    writeOutcome [] = EArrow [unread PRows] (EObject [])
-    writeOutcome bs = EArrow [param PRows] (EObject (fields 1 bs))
+    ||| read-back's columns in the program's order), each row its columns' values at one position. A tagged write's is
+    ||| `(rows) => R.kit.tagged(rows, at, { <tag>: () => ({ tag: "<tag>", ...fields }), ... })`: its tag at column `at`
+    ||| picks its arm, an expected conflict's its key's fields (no read-back: the call wrote nothing), an outcome arm's
+    ||| its fields beside the read-backs, `committed` the read-backs alone; each arm's fields its one row's, from its
+    ||| arrays.
+    writeOutcome : WriteOutSpec -> TsExpr
+    writeOutcome (MkWriteOutSpec [] UntaggedSpec) = EArrow [unread PRows] (EObject [])
+    writeOutcome (MkWriteOutSpec bs UntaggedSpec) = EArrow [param PRows] (EObject (backFields 1 bs))
+    writeOutcome (MkWriteOutSpec bs (TaggedSpec t es as)) =
+      EArrow [param PRows] (ERun KitTagged [local PRows, EInteger (natToInteger t), EObject (map (arm []) es ++ outcomes as)])
       where
-        fields : Integer -> List ReadBackSpec -> List (PropKey, TsExpr)
-        fields _ [] = []
-        fields at (b :: rest) =
-          let width = natToInteger (length b.output) in
-          (b.readKey, EMap (ERun KitBack [local PRows, EInteger at, EInteger width]) (rowDecoder Columns b.output)) :: fields (at + width) rest
+        tagged : UserName -> List (PropKey, TsExpr) -> TsExpr
+        tagged tag fs = EObject (("tag", str (userNameText tag)) :: fs)
+        -- an arm's object: its tag and its one row's fields (read from its arrays), then `extra`
+        arm : List (PropKey, TsExpr) -> OutArmSpec -> (PropKey, TsExpr)
+        arm extra a = (propKey (userNameText a.tag), EArrow [] (case a.output of
+          [] => tagged a.tag extra
+          fs => ERun KitOne [ERun KitBack [local PRows, EInteger (natToInteger a.at), EInteger (natToInteger (length fs))],
+                             EArrow [param PRow] (tagged a.tag (readFields fs (local PRow) ++ extra))]))
+        outcomes : List OutArmSpec -> List (PropKey, TsExpr)
+        outcomes [] = [("committed", EArrow [] (tagged committedName (backFields 1 bs)))]
+        outcomes as' = map (arm (backFields 1 bs)) as'
 
     ||| A read's or page's gate: `{ tag: "Ungated" }`, or `{ tag: "Gated", statement }`, the statement its call runs
     ||| after the prologue, before its own.
@@ -249,9 +269,9 @@ programValue p logins = valueOf (shape p) (roles p)
         [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", str (cardinalityText card)), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))]))
     valueOf (PageCase form) _ =
       Done (EObject (common "Page" ++ [("form", pageForm form), ("gate", gateValue p.gate), ("decode", rowDecoder src out), ("cursorOf", pageCursor form)]))
-    valueOf (WriteCase refusals backs fp) calls =
+    valueOf (WriteCase refusals out fp) calls =
       Done (EObject (common "Write" ++
-          [ ("calls", byRole calls), ("outcome", writeOutcome backs)
+          [ ("calls", byRole calls), ("outcome", writeOutcome out)
           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
     valueOf (LoadCase copies refusals fp) calls =
       mapOutcome

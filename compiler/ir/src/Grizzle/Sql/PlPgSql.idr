@@ -194,6 +194,17 @@ record LoopExit (ar : Nat) where
   test : SqlExpr ar NotNull
   0 none : (wExpr test).relations = []
 
+||| One arm a write's call may answer: its tag (the text its tag OUT parameter takes) and its SELECT, whose first row is
+||| the arm's fields, each column its label in the query's select list, its OUT array and its element type. An arm's
+||| arrays hold one element where the call answered it, none elsewhere, so no OUT parameter is ever NULL.
+public export
+record ArmOut (0 ev : Evidence) (ar : Nat) where
+  constructor MkArmOut
+  tag : PgText
+  query : SelectStmt ar
+  advice : Advised ev (BodySelect query)
+  columns : List (SqlIdent, SqlIdent, SqlType)
+
 ||| A body statement after the lock statement (a write, a maintenance statement, a capture).
 public export
 data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
@@ -219,6 +230,10 @@ data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
   ||| then the exit's test, then the tail's, again until the test holds. What ends it is its statements' (a load's pass
   ||| decides at least one document while any is left, Lower.LoadLaws), so the loop holds no count of its own.
   PlLoop : (head : List1 (PlStmt ev ar)) -> (exit : LoopExit ar) -> (tail : List (PlStmt ev ar)) -> PlStmt ev ar
+  ||| An expected conflict decided before any effect of the call: where the arm's probe answers a row, the call answers
+  ||| the arm (its tag OUT parameter `tag`, its fields from that row, the commit mark) and returns, having written
+  ||| nothing. It stands after the lock statement and the first stratum's split reads, before the first write.
+  PlDecide : (tag : SqlIdent) -> ArmOut ev ar -> PlStmt ev ar
 
 ||| The lock statement every write and apply function has, with its erased proof. `ev.locks` is fixed by the pipeline
 ||| to the installation's lock order (Analysis.Robust's InstallationLocks), indexed by the function's own path, so a
@@ -260,12 +275,29 @@ record BackOut (0 ev : Evidence) (ar : Nat) where
   advice : Advised ev (BodySelect query)
   columns : List1 (SqlIdent, SqlIdent, SqlType)
 
+||| What a write's call answers beside its commit mark and read-backs: nothing more, or a tag OUT parameter naming its
+||| outcome. A tagged call decides its expected conflicts right after its lock statement, before any other statement,
+||| each by its probe (the first probe answering a row answers its arm, its fields that row's key, and the call returns
+||| having written nothing); then, after its read-backs, its outcome arms in order, the first answering a row answering
+||| the call (the last answers one in every state), or the tag `committed` where it states no arm. Every array OUT
+||| parameter starts empty, so a call that returns early answers no NULL.
+public export
+data FnAnswer : (0 ev : Evidence) -> (ar : Nat) -> Type where
+  Untagged : FnAnswer ev ar
+  Tagged : (tag : SqlIdent) -> (expected : List (ArmOut ev ar)) -> (arms : List (ArmOut ev ar)) -> FnAnswer ev ar
+
+||| The tag a tagged call answers when it committed and states no outcome arm.
+export
+committedTagText : PgText
+committedTagText = pgText "committed"
+
 ||| What a function answers. Its header is derived from this, so the two cannot disagree.
 public export
 data PlResult : (0 ev : Evidence) -> (ar : Nat) -> Type where
   ||| A write's: one row of OUT parameters, `o_0` the commit mark (`pg_current_xact_id()`), then each read-back's columns'
-  ||| arrays in the read-backs' order (fnReturns).
-  ReturnsOut : List (BackOut ev ar) -> PlResult ev ar
+  ||| arrays in the read-backs' order, then, where it is tagged, its tag and each expected conflict's and outcome arm's
+  ||| columns' arrays in order (fnReturns).
+  ReturnsOut : List (BackOut ev ar) -> FnAnswer ev ar -> PlResult ev ar
   ||| `RETURN QUERY q; RETURN;`: a function RETURNS TABLE of `columns`, the query's select list in their order. The columns are
   ||| the function's OUT parameters, so no body statement names a column or a variable by one of their names unqualified.
   ReturnsTable : (columns : List1 ResultColumn) -> (q : SelectStmt ar) -> Advised ev (BodySelect q) -> PlResult ev ar
@@ -355,10 +387,16 @@ export
 markOut : SqlIdent
 markOut = spell (OutColumn 0)
 
+||| A tagged answer's OUT parameters: its tag, then each expected conflict's and each arm's columns' arrays, in order.
+export
+answerOuts : FnAnswer ev ar -> List (SqlIdent, SqlType)
+answerOuts Untagged = []
+answerOuts (Tagged t es as) = (t, TyBuiltin TText) :: concatMap (\a => map (\(_, v, ty) => (v, TyArray ty)) a.columns) (es ++ as)
+
 export
 fnReturns : FnBody ev dp ar -> FnReturns
 fnReturns b = case result b of
-  ReturnsOut bs => ReturnsOuts ((markOut, TyBuiltin TXid8) ::: concatMap (\o => map (\(_, v, t) => (v, TyArray t)) (forget o.columns)) bs)
+  ReturnsOut bs ans => ReturnsOuts ((markOut, TyBuiltin TXid8) ::: concatMap (\o => map (\(_, v, t) => (v, TyArray t)) (forget o.columns)) bs ++ answerOuts ans)
   ReturnsTable cs _ _ => ReturnsTableOf cs
 
 ||| The columns a function's one call answers, each its name and type, in order: a write's OUT parameters, a load
@@ -429,6 +467,7 @@ mutual
   carryStmt c (PlCheck k) = PlCheck (carryCheck c k)
   carryStmt c (PlKeyed q adv r ks k) = PlKeyed q (carryAdvised c adv) r ks k
   carryStmt c (PlFill fill) = PlFill (carryFill c fill)
+  carryStmt c (PlDecide t (MkArmOut tag q adv cols)) = PlDecide t (MkArmOut tag q (carryAdvised c adv) cols)
   carryStmt c (PlLoop (h ::: hs) x t) = PlLoop (carryStmt c h ::: carryStmts c hs) x (carryStmts c t)
 
   carryStmts : (0 c : Carry a b) -> List (PlStmt a ar) -> List (PlStmt b ar)
@@ -439,7 +478,13 @@ carryBack : (0 c : Carry a b) -> BackOut a ar -> BackOut b ar
 carryBack c (MkBackOut q adv cols) = MkBackOut q (carryAdvised c adv) cols
 
 carryResult : (0 c : Carry a b) -> PlResult a ar -> PlResult b ar
-carryResult c (ReturnsOut bs) = ReturnsOut (map (carryBack c) bs)
+carryResult c (ReturnsOut bs ans) = ReturnsOut (map (carryBack c) bs) (carryAnswer ans)
+  where
+    carryArm : ArmOut a ar -> ArmOut b ar
+    carryArm (MkArmOut t q adv cols) = MkArmOut t q (carryAdvised c adv) cols
+    carryAnswer : FnAnswer a ar -> FnAnswer b ar
+    carryAnswer Untagged = Untagged
+    carryAnswer (Tagged t es as) = Tagged t (map carryArm es) (map carryArm as)
 carryResult c (ReturnsTable cs q adv) = ReturnsTable cs q (carryAdvised c adv)
 
 ||| A function spec carried to another evidence (Carry): every statement, check, fill, result and its lock statement

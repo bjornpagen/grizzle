@@ -1730,6 +1730,22 @@ nativeLines pr run (r ::: rs) =
     arm k (MkNativeRefusal cond c ks v a) =
       deeper (line (kw k <~> assign (local LocalConstraint) (esc (EscIdent c)) <~> kw KThen))
         ++ deeper (deeper (keysInto pr ks v (adviceOf a) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
+-- The commit mark's assignment.
+markLine : List Line
+markLine = line (ident markOut <~> pu PAssign <~> catalogFn FnPgCurrentXactId <+> parens neutral <+> semi)
+
+-- One arm answered where its query answers a row: `FOR __r IN <query> LOOP <tag> := '<arm>'; o_k := o_k || __r.<label>;
+-- … [o_0 := pg_current_xact_id();] RETURN; END LOOP;` (its arrays started empty, so each holds the one row's value).
+armLines : (pr : Fin ar -> (Sql, SqlPrec)) -> (marks : Bool) -> SqlIdent -> ArmOut ev ar -> List Line
+armLines pr marks t (MkArmOut tag q a cs) =
+  adviceLine (adviceOf a)
+    ++ line (kw KFor <~> local LocalR <~> kw KIn <~> selectWith pr q <~> kw KLoop)
+    ++ deeper (line (ident t <~> pu PAssign <~> esc (EscText tag) <+> semi)
+         ++ concatMap (\(c, v, _) => line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> local LocalR <+> pu PDot <+> ident c <+> semi)) cs
+         ++ (if marks then markLine else [])
+         ++ line (kw KReturn <+> semi))
+    ++ line (kws [KEnd, KLoop] <+> semi)
+
 mutual
   stmtLines : (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
   stmtLines pr (PlRun s a c) = adviceLine (adviceOf a) ++ runLines pr s c
@@ -1738,6 +1754,7 @@ mutual
   stmtLines pr (PlCheck c) = checkLines pr c
   stmtLines pr (PlKeyed b a r ks c) = adviceLine (adviceOf a) ++ keyedLines pr b r ks c
   stmtLines pr (PlFill f) = fillLines pr f
+  stmtLines pr (PlDecide t a) = armLines pr True t a
   stmtLines pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
     line (kw KLoop)
       ++ deeper (stmtLines pr h ++ stmtsLines pr hs ++ line (kws [KExit, KWhen] <~> exprSql pr x <+> semi) ++ stmtsLines pr t)
@@ -1802,19 +1819,36 @@ backLines pr (MkBackOut q a cs) =
     ++ deeper (concatMap (\(c, v, _) => line (ident v <~> pu PAssign <~> ident v <~> op OpConcat <~> local LocalR <+> pu PDot <+> ident c <+> semi)) (forget cs))
     ++ line (kws [KEnd, KLoop] <+> semi)
 
--- The answer: a write's every read-back's arrays, then the commit mark, then RETURN of the OUT parameters' one row; a
--- load apply's query, returned as its table.
+-- A tagged answer's array OUT parameters started empty, first thing in the body, so a call returning at an expected
+-- conflict answers its read-backs' and arms' arrays empty, never NULL.
+answerStart : PlResult ev ar -> List Line
+answerStart (ReturnsOut bs ans@(Tagged _ _ _)) =
+  concatMap (\(v, ty) => case ty of
+      TyArray _ => line (ident v <~> pu PAssign <~> plain PlainEmptyArray <+> semi)
+      _ => [])
+    (concatMap (\o => map (\(_, v, t) => (v, TyArray t)) (forget o.columns)) bs ++ answerOuts ans)
+answerStart _ = []
+
+-- The answer: a write's every read-back's arrays, then the commit mark, then its arms (the first answering a row
+-- answers the call) or, tagged with none, the tag `committed`, then RETURN of the OUT parameters' one row; a load
+-- apply's query, returned as its table.
 resultLines : (pr : Fin ar -> (Sql, SqlPrec)) -> PlResult ev ar -> List Line
-resultLines pr (ReturnsOut bs) =
+resultLines pr (ReturnsOut bs ans) =
   concatMap (backLines pr) bs
-    ++ line (ident markOut <~> pu PAssign <~> catalogFn FnPgCurrentXactId <+> parens neutral <+> semi)
+    ++ markLine
+    ++ (case ans of
+          Untagged => []
+          Tagged t _ [] => line (ident t <~> pu PAssign <~> esc (EscText committedTagText) <+> semi)
+          Tagged t _ as => concatMap (armLines pr False t) as)
     ++ line (kw KReturn <+> semi)
 resultLines pr (ReturnsTable _ q a) =
   adviceLine (adviceOf a) ++ line (kws [KReturn, KQuery] <~> selectWith pr q <+> semi) ++ line (kw KReturn <+> semi)
 
--- Whether a result reads a read-back's rows through the record variable `__r`.
+-- Whether a result reads rows through the record variable `__r`: a read-back's, an expected conflict's or an arm's.
 readsBacks : PlResult ev ar -> Bool
-readsBacks (ReturnsOut (_ :: _)) = True
+readsBacks (ReturnsOut (_ :: _) _) = True
+readsBacks (ReturnsOut _ (Tagged _ (_ :: _) _)) = True
+readsBacks (ReturnsOut _ (Tagged _ _ (_ :: _))) = True
 readsBacks _ = False
 
 -- One relation parameter's arrays checked: dimensions first (array_position refuses a multidimensional array with its
@@ -1921,6 +1955,7 @@ fnBodySql binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
       ++ deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlReadCommittedRequired))
                              , assign (kw KMessage) (plain (PlainMessage WritesReadCommitted)) ]))
       ++ endIf
+      ++ answerStart res
       ++ gateLines pr gates
       ++ concatMap guardLines gs
       ++ concatMap patternLines pgs

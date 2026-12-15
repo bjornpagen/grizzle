@@ -155,7 +155,7 @@ tagItem =
     MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" input
       [("tagged", Array (Record taggedRow))]
       Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
-                            [MkReadBackSpec "tagged" taggedRow] (MkCallFootprint 3 []))
+                            (MkWriteOutSpec [MkReadBackSpec "tagged" taggedRow] UntaggedSpec) (MkCallFootprint 3 []))
       (singletonMap "author" call) Ungated)
     (prepared [(qtiType "ItemId"), (TyArray tText)]
        [col "o_0" (TyBuiltin TXid8), col "o_1" (TyArray (qtiType "ItemId")), col "o_2" (TyArray tText)] input (everyMember input))

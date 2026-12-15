@@ -221,6 +221,8 @@ data OutcomeFault : Type where
   ArmNamedCommitted : OutcomeFault
   ||| A field of the arm is named as a read-back is: a call ending in the arm answers both, side by side.
   ArmFieldIsReadBack : (field : UserName) -> OutcomeFault
+  ||| A field of the arm is named `tag`, the member a call's answer names its arm by.
+  ArmFieldIsTag : OutcomeFault
 
 ||| Why a program's lookup in a constant relation is refused: the relation it names is no constant (a derived relation
 ||| of a values body), its key is stated by another count of terms than the constant's key has attributes, or (for
@@ -837,8 +839,9 @@ data Unimplemented : Type where
   LetRead : Unimplemented
   ||| A let of an update program reading no relation of the catalogue (its own split read would read nothing stored).
   LetReadingNoRelation : Unimplemented
-  ||| Lowering an update program's outcome arms (checked and planned; their in-function evaluation lands next).
-  WriteOutcome : Unimplemented
+  ||| An HTTP route or MCP tool serving a write whose call answers a tag (outcome arms or expected conflicts): its
+  ||| answer's JSON is not yet a tagged union.
+  TaggedWriteServed : Unimplemented
   ||| A bound query's relation parameter bound to rows other than a relation parameter's own where no let binds them: at
   ||| a bound query's own atoms, or inside rows a reader binds (a reader's rule let-binds the rows it states, and those
   ||| its bound queries' tests state).

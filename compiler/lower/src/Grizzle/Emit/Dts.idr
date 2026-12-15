@@ -18,6 +18,7 @@ import Grizzle.Refusal
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
+import Grizzle.Logical.Arm
 import Grizzle.Emit.Runtime
 import Data.Vect
 
@@ -51,7 +52,7 @@ namedRecord n fs = DInterface n fs
 programInterfaces : (ProgramSpec ev) -> List TsDecl
 programInterfaces p =
   [ namedRecord (inputTypeName p) (fieldTypes (inputFields (input p)))
-  , namedRecord (rowTypeName p) (rowFields (shape p)) ]
+  , rowDecl (shape p) ]
   where
     -- A read's children are fields of its row (a Many child an array of its rows, a One child its row); a snapshot's
     -- row is its bodies' results, each delivered as its read's.
@@ -59,6 +60,23 @@ programInterfaces p =
     rowFields (ReadCase _ _ kids) = fieldTypes (output p) ++ childFieldTypes kids
     rowFields (SnapshotCase bs) = map (\b => MkTsField b.bodyKey (deliveredType b.cardinality b.output b.children)) (forget bs)
     rowFields _ = fieldTypes (output p)
+    -- A tagged write's row is the union of its answers, each `{ tag, ...its fields }`: an expected conflict's its key's
+    -- fields, an outcome arm's its fields beside the read-backs, `committed` the read-backs alone, so a field is read
+    -- only once the tag is narrowed, and no member is maybe.
+    variant : UserName -> List (PropKey, Wire) -> List TsField -> TsType
+    variant tag fs extra = TRecord (MkTsField "tag" (TLitString (userNameText tag)) :: fieldTypes fs ++ extra)
+    outcomeVariants : List TsField -> List OutArmSpec -> List1 TsType
+    outcomeVariants backTypes [] = variant committedName [] backTypes ::: []
+    outcomeVariants backTypes (a :: rest) = variant a.tag a.output backTypes ::: map (\x => variant x.tag x.output backTypes) rest
+    taggedUnion : List ReadBackSpec -> List OutArmSpec -> List OutArmSpec -> TsType
+    taggedUnion bs es as =
+      let outcomes = outcomeVariants (fieldTypes (map (\b => (b.readKey, Array (Record b.output))) bs)) as in
+      TUnion (case es of
+        [] => outcomes
+        (e :: rest) => variant e.tag e.output [] ::: (map (\x => variant x.tag x.output []) rest ++ forget outcomes))
+    rowDecl : CaseSpec ev k -> TsDecl
+    rowDecl (WriteCase _ (MkWriteOutSpec bs (TaggedSpec _ es as)) _) = DTypeAlias (rowTypeName p) (taggedUnion bs es as)
+    rowDecl c = namedRecord (rowTypeName p) (rowFields c)
 
 claimsInterfaces : LoginSpec -> List TsDecl
 claimsInterfaces l = map claimsInterface (mapToList (loginRoles l))

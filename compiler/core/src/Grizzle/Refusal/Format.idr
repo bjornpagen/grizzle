@@ -734,7 +734,7 @@ unimplementedDoc LoadWrite = "a load"
 unimplementedDoc ChangeBranches = "a change of several branches one of which is not rules or states guards"
 unimplementedDoc LetRead = "a read of an update program's let"
 unimplementedDoc LetReadingNoRelation = "an update program's let reading no stored relation"
-unimplementedDoc WriteOutcome = "lowering an update program's outcome arms"
+unimplementedDoc TaggedWriteServed = "an HTTP route or MCP tool serving a write whose call answers an outcome arm or an expected conflict"
 unimplementedDoc RowsNotLetBound = "rows other than a relation parameter's own bound at a bound query's own atoms or inside rows a reader binds"
 unimplementedDoc RowsBeyondRules = "rows a reader binds stated by a relation expression other than a union of rules"
 unimplementedDoc RowsReadingParameter = "rows a bound query's rules state reading one of its scalar parameters"
@@ -1200,6 +1200,7 @@ refusalDoc (OutcomeArmRefused a ArmRowsUnfixed) =
 refusalDoc (OutcomeArmRefused a LastArmPartial) =
   "the last outcome arm " <+> quoted (userNameText a) <+> " may yield no row; the last arm is total: a constant row, or an aggregate of no grouping"
 refusalDoc (OutcomeArmRefused a ArmNotFlat) = "the outcome arm " <+> quoted (userNameText a) <+> " is nested or paged; an arm's fields are one flat row"
+refusalDoc (OutcomeArmRefused a ArmFieldIsTag) = "the outcome arm " <+> quoted (userNameText a) <+> " has a field named " <+> quoted "tag" <+> ", the member its answer names its arm by; name it otherwise"
 refusalDoc (OutcomeArmRefused a ArmNamedCommitted) = "the outcome arm " <+> quoted (userNameText a) <+> " takes the tag of a call that states no arm; name it otherwise"
 refusalDoc (OutcomeArmRefused a (ArmFieldIsReadBack f)) =
   "the outcome arm " <+> quoted (userNameText a) <+> " has a field " <+> quoted (userNameText f) <+> ", which a read-back of this program is named; a call answers both side by side, so name one otherwise"

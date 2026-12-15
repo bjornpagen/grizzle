@@ -103,6 +103,9 @@ data RMember : Nat -> Type where
   KitOne          : RMember 2
   ||| `R.kit.back(rows, at, width)`: the rows of a write's read-back, its `width` arrays from column `at` of the call's row.
   KitBack         : RMember 3
+  ||| `R.kit.tagged(rows, at, arms)`: a tagged write's outcome, the arm its call's tag at column `at` names, decoded by
+  ||| that arm's thunk (a tag no arm names is a defect).
+  KitTagged       : RMember 3
   ||| `R.kit.body(levels, name, decode)`: the level of a snapshot's body `name`, answered in the snapshot's pipeline,
   ||| decoded (a body it did not answer is a defect).
   KitBody         : RMember 3
@@ -179,6 +182,7 @@ memberRef KitAt           = (Runtime, ["kit", "at"])
 memberRef KitNarrow       = (Runtime, ["kit", "narrow"])
 memberRef KitOne          = (Runtime, ["kit", "one"])
 memberRef KitBack         = (Runtime, ["kit", "back"])
+memberRef KitTagged       = (Runtime, ["kit", "tagged"])
 memberRef KitBody         = (Runtime, ["kit", "body"])
 memberRef KitMany         = (Runtime, ["kit", "many"])
 memberRef KitSingle       = (Runtime, ["kit", "single"])
@@ -469,7 +473,7 @@ copyScalars = go allFixed
 export
 allMembers : List SurfaceEntry
 allMembers =
-  [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBack, member KitBody, member KitMany, member KitSingle, member KitNonEmpty, member KitSome, member KitSum, member KitComposite
+  [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBack, member KitTagged, member KitBody, member KitMany, member KitSingle, member KitNonEmpty, member KitSome, member KitSum, member KitComposite
   , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitNextPosition, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCanonical, member JsonCanonicalArm, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys ]

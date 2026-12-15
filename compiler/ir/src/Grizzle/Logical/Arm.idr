@@ -52,6 +52,11 @@ public export
 committedTag : String
 committedTag = "committed"
 
+||| The committed tag as an arm's name spells it (the generated module's union member).
+public export
+committedName : UserName
+committedName = userNameLit "committed"
+
 ||| An arm's name, indexed by who wrote its program: an author names arms with its own names, den with its vocabulary
 ||| alone, so a den arm in an author's program, or an author's name in den's, is no term; and no author's arm is named
 ||| `committed` (its erased proof), the tag of a call that states no arm.

@@ -1039,6 +1039,31 @@ record ReadBackSpec where
   readKey : PropKey
   output : List (PropKey, Wire)
 
+||| One arm a tagged write's call may answer, as its module states it: its tag, and its fields' wires, read from the call's
+||| row as their arrays from column `at` on, one element where the call answered the arm (none where it did not).
+public export
+record OutArmSpec where
+  constructor MkOutArmSpec
+  tag : UserName
+  at : Nat
+  output : List (PropKey, Wire)
+
+||| What a write's call answers, as its module decodes it: its read-backs, and nothing more, or a tag at column `tagAt`
+||| naming its outcome (Lower.Program, PlPgSql's FnAnswer): an expected conflict's arm (its key's fields, no read-back: the
+||| call wrote nothing), an outcome arm (its fields beside the read-backs), or `committed` where the program states no
+||| outcome arm (the read-backs alone).
+public export
+data WriteAnswerSpec : Type where
+  UntaggedSpec : WriteAnswerSpec
+  TaggedSpec : (tagAt : Nat) -> (expected : List OutArmSpec) -> (arms : List OutArmSpec) -> WriteAnswerSpec
+
+||| A write's answer as its module decodes it: its read-backs, in the program's order, and its tag.
+public export
+record WriteOutSpec where
+  constructor MkWriteOutSpec
+  backs : List ReadBackSpec
+  answer : WriteAnswerSpec
+
 ||| A nested read's child as its module states it: its field of its parent's row, its cardinality (a Many child an array
 ||| of its rows, a One child its one row itself, never absent), its prepared statement (over the call's input and its
 ||| parent level's rows, each answered row led by its parent row's ordinal), its rows' wires and its own children.
@@ -1078,9 +1103,9 @@ data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
   ||| which each principal reads through its own barrier view.
   RoleReadCase : Cardinality -> CaseSpec ev k
   PageCase  : PageSpec ev k -> CaseSpec ev k
-  ||| A write: its refusals, its read-backs and its lock footprint (each role's call of its own write function is the
-  ||| program's `roles`, `CallOf`).
-  WriteCase : List (RefusalSpec ev k) -> List ReadBackSpec -> CallFootprint k -> CaseSpec ev k
+  ||| A write: its refusals, its answer (its read-backs and its tag) and its lock footprint (each role's call of its own
+  ||| write function is the program's `roles`, `CallOf`).
+  WriteCase : List (RefusalSpec ev k) -> WriteOutSpec -> CallFootprint k -> CaseSpec ev k
   ||| A load: its COPYs, its refusals and its lock footprint (each role's call of its own apply function is the program's
   ||| `roles`).
   LoadCase  : List1 (CopySpec k) -> List (RefusalSpec ev k) -> CallFootprint k -> CaseSpec ev k

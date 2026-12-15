@@ -242,6 +242,26 @@ export const back = (rows: ReadonlyArray<Cells>, at: number, width: number): Rea
 }
 
 /**
+ * A tagged write's outcome: the arm its call's one row names by its tag at column `at` (an expected conflict's arm, an
+ * outcome arm, or `committed`), decoded by that arm's thunk, which reads its fields from the row's arrays. The compiler
+ * proved some arm answers every call (its last outcome arm is total), so a call answering no row, no tag or a tag no arm
+ * names is a defect of the module.
+ */
+export const tagged = <O>(
+	rows: ReadonlyArray<Cells>,
+	at: number,
+	arms: Readonly<Record<string, () => NoInfer<O>>>
+): O => {
+	const row = Arr.get(rows, 0).pipe(Option.getOrThrowWith(() => wire.unreadable("a write answered no row")))
+	const tag = Arr.get(row, at).pipe(
+		Option.getOrThrowWith(() => wire.unreadable(`a write answered ${row.length} columns, no tag at ${at}`))
+	)
+	return Option.getOrThrowWith(Rec.get(arms, tag), () =>
+		wire.unreadable(`a write answered the tag ${tag}, which no arm names`)
+	)()
+}
+
+/**
  * The rows of a snapshot's body `name` (a read's own, by its empty name), answered in its call's pipeline, decoded by
  * `decode`; a body the pipeline did not answer is a defect.
  */

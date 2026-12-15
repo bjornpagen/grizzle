@@ -68,6 +68,12 @@ data Routable : CaseSpec ev k -> Type where
   IsLoad : Routable c
   IsSnapshot : Routable c
 
+-- Whether a program is a write whose call answers a tag (Emit.Codecs' TaggedSpec): no route or tool serves one until its
+-- answer's JSON is a tagged union.
+tagged : CaseSpec ev k -> Bool
+tagged (WriteCase _ (MkWriteOutSpec _ (TaggedSpec _ _ _)) _) = True
+tagged _ = False
+
 routable : (c : CaseSpec ev k) -> Routable c
 routable (ReadCase _ _ _) = IsRoute RouteRead
 routable (RoleReadCase _) = IsRoute RouteRoleRead
@@ -118,7 +124,7 @@ routeOf s specs r =
     (IsSnapshot, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented SnapshotServedByEndpoint)))
     (IsRoute _, MethodGet, PageCase _) => Refused (neSingleton (MkRefusal at (NotImplemented PageServedByGet)))
     (IsRoute _, MethodGet, WriteCase _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
-    (IsRoute ok, m, _) =>
+    (IsRoute ok, m, c) => if tagged c then Refused (neSingleton (MkRefusal at (NotImplemented TaggedWriteServed))) else
       mapOutcome (\segs => MkRoute spec ok (Declared m segs))
         (gatherNE (segmentOf (routeParams r) (input spec) prog) (segmentsOf (routeCheckedPath r)))
 
@@ -219,7 +225,7 @@ toolOf s specs ep at vs (j, ((b, _), t)) =
   andThen (specOf specs (boundPath s (bindingProgram b))) $ \spec => case routable (shape spec) of
     IsLoad => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented LoadServedByTool)))
     IsSnapshot => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented SnapshotServedByEndpoint)))
-    IsRoute ok =>
+    IsRoute ok => if tagged (shape spec) then Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented TaggedWriteServed))) else
       andThen (uiOf ep tat t.program vs t.ui) $ \u =>
         mapOutcome (\c => Grizzle.Emit.Mcp.MkTool (MkToolCall spec ok) t.title u c)
           (confirmOf ep tat t.program (input spec) (shape spec) t.confirm)

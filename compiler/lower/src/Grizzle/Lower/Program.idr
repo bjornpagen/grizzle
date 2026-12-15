@@ -1261,9 +1261,6 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       sts = writeStatements w
       probes = writeProbes w
       sent = sentOf (writeParams w) in
-  -- outcome arms are checked and planned; their in-function evaluation is not lowered yet, so a program stating them is
-  -- refused, never served without its outcome
-  andThen (case writeArms w of { [] => Done (); (_ :: _) => notYet (ir.at ++ [AtKey "outcome", AtIndex 0]) WriteOutcome }) $ \_ =>
   case (findFirst (\u => declAt (envOf cs) (writeDecl u) == ir.at) (admittedWrites admitted), sts) of
     (Missing, _) => ice (Missed (LookupDecl path))
     (_, []) => ice (WasEmpty (EmptyOf MStatement) (SubjectDecl path))
@@ -1285,6 +1282,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           andThen (backsOf 1 (zip (writeReadBacks w) (writeReadBackWires u))) (\answered =>
           let backs = map snd answered
               outs = map fst answered in
+          andThen (answerOf u (1 + cast (outCount backs))) (\(fnAnswer, answerSpec) =>
           andThen (refusalsOf {k = length members} cs env sts probes (concatMap (\(_, _, es) => es) parts)) (\refusals =>
           andThen (bindsOf env.speller ns (writeParams w) sent) (\binds =>
           andThen (fillsOf {rp} (writeParams w) (writeSplitReads w)) (\(fills, filled) =>
@@ -1295,11 +1293,13 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
               later = map (\(k, (f, _)) => (k, f)) (filter (\(k, _) => k > 0) tagged)
               body = placed 0 later (map (\(c, ps, _) => (c, ps)) parts) in
           -- The leading fills run before the lock statement where the plan locks right after them (a lock key may
-          -- read their rows), else first after it.
+          -- read their rows), else first after it; the expected conflicts are decided right after both, before the
+          -- first write, so a call meeting one writes nothing.
+          let decides = case fnAnswer of { Untagged => []; Tagged t es _ => map (PlDecide t) es } in
           andThen (case lockPlacementOf rp (writeProgramIx w) of
-                     AfterSplitReads n => if n == length leading then Done (map fst leading, map snd leading, body)
+                     AfterSplitReads n => if n == length leading then Done (map fst leading, map snd leading, decides ++ body)
                                           else ice (LengthsDiffer PairSplitReads (SubjectDecl path))
-                     BeforeFirstStatement => Done ([], [], map (PlFill . fst) leading ++ body)) (\(before, reads, stmts) =>
+                     BeforeFirstStatement => Done ([], [], map (PlFill . fst) leading ++ decides ++ body)) (\(before, reads, stmts) =>
           andThen (rootParamsOf members wholeRoot sent) (\rps =>
           andThen (signatureOf cs ns sent reads) (\sig =>
           andThen (case lockStatement rp (writeProgramIx w) sig of { Right l => Done l; Left e => Internal e }) (\lock =>
@@ -1308,15 +1308,15 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                      Left _ => ice (Rejected KeyFromMixedSources (SubjectDecl path))) (\footprint =>
           andThen (judgesOf root advice ir.at writers binds (fnParamsOf env.speller ns sent) probes) (\judged =>
           let checks = map RunCheck runChecks ++ map fst judged in
-          andThen (traverseO (perRole members rps (fnParamsOf env.speller ns sent) binds gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
+          andThen (traverseO (perRole members rps (fnParamsOf env.speller ns sent) binds gates before stmts checks outs fnAnswer lock) (neToList (writeProofs w))) (\calls =>
             case ir.mode of
               CallMode =>
                 mapOutcome (\roles =>
                   (MkProgramSpec path (writeRef w).digest path.declName.name members
-                     (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
-                     (WriteCase refusals backs footprint) roles Ungated, map (.object) calls, concatMap snd judged))
+                     (map (\b => (b.readKey, Array (Record b.output))) backs ++ answerFields answerSpec) Columns varlenaMax
+                     (WriteCase refusals (MkWriteOutSpec backs answerSpec) footprint) roles Ungated, map (.object) calls, concatMap snd judged))
                   (rolesMap (map (\c => (c.principal, c.call)) calls))
-              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls)))))))))))))))))))
+              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls))))))))))))))))))))
   where
     -- the writer roles of the principals the write serves: the callers of its judges
     writers : List (RoleRef WriterRole)
@@ -1421,15 +1421,83 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                  (backsOf (k + cast (length tys)) rest)
         [] => ice (WasEmpty (EmptyOf MColumn) (SubjectDecl (writeRef w).path)))))
 
+    -- How many OUT columns the read-backs answer: one array per column of each.
+    outCount : List ReadBackSpec -> Nat
+    outCount bs = List.length (concatMap (\b => b.output) bs)
+
+    -- A tagged answer's arms' fields, each as its arm states it (the program's output types every one, so each type an
+    -- arm's field names is declared beside the module's other types).
+    answerFields : WriteAnswerSpec -> List (PropKey, Wire)
+    answerFields UntaggedSpec = []
+    answerFields (TaggedSpec _ es as) = concatMap (.output) (es ++ as)
+
+    -- A tagged answer's tag text (an arm's name: a UserName, never U+0000).
+    tagText : UserName -> Outcome PgText
+    tagText u = case textLit (userNameText u) of
+      IsTextLit (LitText t) => Done t
+      _ => ice (Unadmitted (AdmittedNul (SubjectDecl (writeRef w).path)))
+
+    -- Columns of an arm, each its label, its OUT array (numbered from `k`) and its element type, from its heading.
+    armColumns : Bits32 -> List SqlIdent -> List (Attribute (rosterOf (envOf cs)))
+              -> Outcome (List (SqlIdent, SqlIdent, SqlType), Bits32)
+    armColumns k labels attrs =
+      let ns = sqlNamesOf root env.codebook in
+      andThen (traverseO (\a => case sqlTypeOf env.speller ns a.attributeTy of
+                                  TyArray _ => notYet (writeIR w).at ArrayColumnReadBack
+                                  t => Done t) attrs) (\tys =>
+        if length labels /= length tys then ice (LengthsDiffer PairStatementParameters (SubjectDecl (writeRef w).path))
+        else Done (zip3 labels (map (\j => spell (OutColumn (k + cast j))) [0 .. length tys]) tys, k + cast (length tys)))
+
+    -- Each expected key conflict the function decides before any statement: its probe's SELECT, the arrivals a stored
+    -- row of its key holds and differs from, its first row the arm's fields (its key's columns), from OUT column `k` on;
+    -- and its fields' wires, from the key's wire facts recorded at admission.
+    expectedOuts : AdmittedWrite cs -> Bits32 -> List (PlannedExpected {r = rosterOf (envOf cs)} p (length (writeParams w)))
+                -> Outcome (List (ArmOut (installationEvidence rp) (length (writeParams w))), List OutArmSpec, Bits32)
+    expectedOuts _ k [] = Done ([], [], k)
+    expectedOuts u k (pe :: rest) =
+      andThen (probeKeys "an expected conflict's probe" pe.probe) (\pk =>
+      andThen (tagText pe.arm) (\tag =>
+      andThen (armColumns k (forget pk.keys) pe.head.attributes) (\(cols, k') =>
+      andThen (case findFirst (\(a, _) => a == pe.arm) (writeExpectedWires u) of
+                 Found (_, facts) => headingWires env (writeIR w).at facts
+                 Missing => ice (Missed (LookupMember MArm (SubjectDecl (writeRef w).path)))) (\fields =>
+      mapOutcome (\(os, specs, k'') => (MkArmOut tag pk.query (byPlan pk.planned pk.byPlan) cols :: os, MkOutArmSpec pe.arm (cast k) fields :: specs, k''))
+        (expectedOuts u k' rest)))))
+
+    -- Each outcome arm the function answers after its read-backs, in order: its planned SELECT, its first row the arm's
+    -- fields, from OUT column `k` on; and its fields' wires, from its body's wire facts recorded at admission.
+    armOuts : Bits32 -> List (PlannedReadBack {r = rosterOf (envOf cs)} p (length (writeParams w)), List (Attribute (rosterOf (envOf cs)), WireFacts))
+           -> Outcome (List (ArmOut (installationEvidence rp) (length (writeParams w))), List OutArmSpec)
+    armOuts _ [] = Done ([], [])
+    armOuts k ((rb, facts) :: rest) =
+      andThen (headingWires env (writeIR w).at facts) (\fields =>
+      andThen (selectLabels rb.statement) (\labels =>
+      andThen (tagText rb.name) (\tag =>
+      andThen (armColumns k labels rb.head.attributes) (\(cols, k') =>
+      mapOutcome (\(os, specs) => (MkArmOut tag rb.statement (byPlan rb.advice rb.advised) cols :: os, MkOutArmSpec rb.name (cast k) fields :: specs))
+        (armOuts k' rest)))))
+
+    -- What the call answers beside its read-backs, its OUT parameters numbered from `k` on: nothing, where the write
+    -- decides no expected conflict and states no arm; else its tag (`o_k`), then each expected conflict's fields, then
+    -- each arm's.
+    answerOf : AdmittedWrite cs -> Bits32 -> Outcome (FnAnswer (installationEvidence rp) (length (writeParams w)), WriteAnswerSpec)
+    answerOf u k = case (writeExpected w, writeArms w) of
+      ([], []) => Done (Untagged, UntaggedSpec)
+      (es, as) =>
+        andThen (expectedOuts u (k + 1) es) (\(eOuts, eSpecs, k') =>
+        mapOutcome (\(aOuts, aSpecs) => (Tagged (spell (OutColumn k)) eOuts aOuts, TaggedSpec (cast k) eSpecs aSpecs))
+          (armOuts k' (zip as (writeArmWires u))))
+
     perRole : {args : Nat} -> (members : List InputMember) -> List (RootParam (length members) WholeInput)
            -> Vect args FnParam -> Vect (length (writeParams w)) (BodyParam args)
            -> List (SqlExpr (length (writeParams w)) NotNull) -> List (SplitFill (installationEvidence rp) (length (writeParams w)))
            -> List (PlStmt (installationEvidence rp) (length (writeParams w)))
            -> List (FnCheck (installationEvidence rp) (length (writeParams w)))
            -> List (BackOut (installationEvidence rp) (length (writeParams w)))
+           -> FnAnswer (installationEvidence rp) (length (writeParams w))
            -> LockStatement (installationEvidence rp) (writeRef w).path
            -> WriteProof v (writeRef w) -> Outcome (RoleWrite (installationEvidence rp) (length members))
-    perRole members rps fps binds gates before body checks outs lock wp =
+    perRole members rps fps binds gates before body checks outs ans lock wp =
       let principal = writePrincipal wp in
       case rolesOf rs principal of
         Missing => ice (Missed (LookupMember MPrincipal (SubjectDecl principal)))
@@ -1437,7 +1505,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           case decEq (args <= 100) True of
             No _ => notYet (writeIR w).at WriteOverParameterLimit
             Yes fits =>
-              let fbody = MkFnBody [] gates (guardsOf (sentOf (writeParams w))) (patternsOf (sentOf (writeParams w))) before lock body checks (ReturnsOut outs)
+              let fbody = MkFnBody [] gates (guardsOf (sentOf (writeParams w))) (patternsOf (sentOf (writeParams w))) before lock body checks (ReturnsOut outs ans)
                   content = contentOf WriteFn (bytesFromUtf8 (declPathKey (writeRef w).path ++ "\n" ++ digestHex (writeRef w).digest ++ "\n"
                               ++ identText (roleIdent writerRole) ++ "\n"
                               ++ joinBy "," (toList (map (\p => printType p.type) fps)) ++ "\n"

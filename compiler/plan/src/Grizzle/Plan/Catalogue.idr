@@ -304,6 +304,15 @@ record PlannedReadBack {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s)
   ||| Each relation occurrence of the chosen plan.
   occurrences : List ((Occurrence {r}) plan)
 
+||| An expected key conflict planned: its arm's tag, its probe's heading (the conflict's key) and its SELECT over the call's
+||| parameters, run right after the lock statement and before any other, so a call meeting it writes nothing.
+public export
+record PlannedExpected {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) (ar : Nat) where
+  constructor MkPlannedExpected
+  arm : UserName
+  head : (Heading r)
+  probe : Grizzle.Plan.Statement.Stmt {r} plan ar
+
 ||| A write planned: the program (its reference, its IR), its position in the installation's catalogue (the index its lock
 ||| statement is proved for), the proofs of every principal serving it, the parameters every statement of it binds (one
 ||| list, in $n order), its body's statements in Analysis.Catalogue's order, each its part's typed facts
@@ -317,6 +326,8 @@ record PlannedWrite {0 r : Roster} {0 s : CheckedSchema} (0 views : (PolicyViews
   proved : NonEmpty (WriteProof views ref)
   params : List (StmtParam r)
   decision : Decision {r} plan rp ix (length params)
+  ||| Its expected key conflicts, in its inserts' order, each decided before any statement.
+  expected : List (PlannedExpected {r} plan (length params))
   ||| The stored rows each split change writes from, in change order.
   splitReads : List (SplitRead {r} plan (length params))
   statements : List (PlannedStmt {r} plan (length params))
@@ -364,6 +375,11 @@ writeProbes = (.probes)
 export
 writeReadBacks : (w : PlannedWrite {r} v p c rp) -> List (PlannedReadBack {r} p (length (writeParams w)))
 writeReadBacks = (.readBacks)
+
+||| The write's expected key conflicts, decided before any statement.
+export
+writeExpected : (w : PlannedWrite {r} v p c rp) -> List (PlannedExpected {r} p (length (writeParams w)))
+writeExpected w = w.expected
 
 ||| The write's outcome arms' reads, in the program's order.
 export
@@ -1482,6 +1498,25 @@ tupleFailures cs rg row = case decEq (heading (envOf cs) rg) th of
                         exprNot (substExpr sigma (rewrite sym eq in tupleCheckPred tc))) in
       Done (map failure (tupleConstraints cs rg))
 
+||| An expected key conflict an insert can meet, made ready: the arm it answers and its probe, the arrivals a stored row of
+||| the conflict's key holds and differs from, each named by that key (`let a = (arrivals ⋉ σ_(key ∧ differs) stored) in
+||| π_key a`), read before any statement of the call, so a call meeting it writes nothing.
+record ExpectedReady {0 r : Roster} (0 s : CheckedSchema) where
+  constructor MkExpectedReady
+  arm : UserName
+  probe : ProbeTerm {r} s
+
+-- The expected key conflicts change i of a write can meet, each its arm's tag and its key's positions in the relation's
+-- heading, when the change is of the first stratum, whose inputs read the state before the call alone, so its probe
+-- decides the conflict before any effect. One met on an inclusion or an overlap, or by a later stratum's change, is not
+-- decided before effects yet, and stays its constraint's refusal.
+expectedKeysAt : WriteIR r -> Nat -> List (UserName, NonEmpty Nat)
+expectedKeysAt w i =
+  let first = case w.strata of { [] => 0; (s :: _) => length (stratumChanges s) } in
+  if i >= first then [] else concatMap (\e => case e.met of
+    OnKey ps => if elem i (neToList e.sites) then [(armTagName e.arm, ps)] else []
+    _ => []) w.expected
+
 -- An insert's term: its input region with its head the columns the insert writes (the stored row: every attribute
 -- but a computed one, in the target's order), each read through the input region's head
 -- (Opt.Rules.Region.throughHead), so the planned query yields exactly the INSERT's columns and the database computes
@@ -1511,6 +1546,8 @@ record InsertReady {0 r : Roster} (0 s : CheckedSchema) where
   arity : (InsertArity r)
   ||| The family its member relation appends to, if any: its owners locked, checked and advanced before the insert.
   append : (AppendReady {r} s)
+  ||| The expected key conflicts it can meet (WriteIR.expected), each decided before any statement.
+  expected : List (ExpectedReady {r} s)
 
 ||| What a keyed change does to the stored rows of its submitted keys: sets some of their caller-written columns, or
 ||| deletes them.
@@ -1552,9 +1589,9 @@ replayedColumns th given key = map fst (filter (\(p, a) => not (elem p key) && e
 
 -- A change made ready to plan as an insert of its input's rows, or its refusal: this slice plans an insert that
 -- refuses a key conflict, of one match region (a relation parameter's rows, its parameters, or a join), unguarded.
-insertReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) [])
+insertReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> JsonPath -> DeclPath -> Nat -> List (UserName, NonEmpty Nat) -> ChangeFact -> (Change (rosterOf (envOf cs)) [])
            -> Outcome (InsertReady {r = rosterOf (envOf cs)} cs)
-insertReady deps sc cs at path i fact c = case (c.op, c.guards, c.input) of
+insertReady deps sc cs at path i expectedKeys fact c = case (c.op, c.guards, c.input) of
   (InsertOp FirstWriterWins, _, _) => refuseAt at (NotImplemented PlanFirstWriterWins)
   (UpdateOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Update) (SubjectDecl path)))
   (DeleteOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Delete) (SubjectDecl path)))
@@ -1579,11 +1616,24 @@ insertReady deps sc cs at path i fact c = case (c.op, c.guards, c.input) of
         let given = map (\(a, e) => (SuppliedComputed a, e)) row.differs in
         andThen (gatherAll (inputCheck atoms sel through row (neToList key)) (given ++ rules)) $ \ccs =>
         andThen (appendOf rg atoms sel through row arrivals) $ \ap =>
-        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact (filter (not . checkedBy ap) fks) cf ccs arity ap)
+        andThen (gatherAll (expectedProbe row.callerGiven arrivals) expectedKeys) $ \eps =>
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored term arrivals (neToList key) ds fact (filter (not . checkedBy ap) fks) cf ccs arity ap (concat eps))
           (conflictOf row.callerGiven arrivals (neToList key))
   (_, _ :: _, _) => refuseAt at (NotImplemented WriteUnplannedGuards)
   (_, [], _) => refuseAt at (NotImplemented WriteBeyondOneRegion)
   where
+    -- an expected key conflict's probe: the arrivals a stored row of the conflict's key holds and differs from on a
+    -- caller-given column, named by that key (an identical stored row is the arrival's replay, which adds nothing and
+    -- meets no conflict); none when the key holds every caller-given column, so no stored row of it differs
+    expectedProbe : List AttrName -> Rel {r = rosterOf (envOf cs)} [] [] c.targetHeading -> (UserName, NonEmpty Nat) -> Outcome (List (ExpectedReady {r = rosterOf (envOf cs)} cs))
+    expectedProbe given arrivals (arm, ps) =
+      case pairedWith CmpNe c.targetHeading c.targetHeading (map (\p => (p, p)) (replayedColumns c.targetHeading given (neToList ps))) of
+        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
+        Found [] => Done []
+        Found (d :: ds) =>
+          case probeTerm StoredRowDiffers c.targetHeading arrivals c.targetHeading c.target (map (\p => (p, p)) (neToList ps)) [disjoin (MkNonEmpty d ds)] (neToList ps) of
+            Found (kh ** t) => mapOutcome (\dm => [MkExpectedReady arm (MkProbeTerm kh t dm)]) (demandsOfRel cs deps sc path at t)
+            Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
     -- a sequence's own inclusion, when its new members' positions are checked: the check refuses a member of no owner
     -- (23514 under the sequence) before the insert, so its native foreign key never fires and no probe is planned
     checkedBy : (AppendReady {r = rosterOf (envOf cs)} cs) -> (ForeignKeyReady {r = rosterOf (envOf cs)} cs) -> Bool
@@ -1871,12 +1921,12 @@ keyedReady deps sc cs at path i fact c op = case (c.guards, c.input) of
         [] => refuseAt at (NotImplemented PlanUpdateSettingNothing)
 
 -- A change made ready by its operation.
-changeReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) []) -> Outcome (ChangeReady {r = rosterOf (envOf cs)} cs)
-changeReady deps sc cs at path i fact c = case c.op of
+changeReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> JsonPath -> DeclPath -> Nat -> List (UserName, NonEmpty Nat) -> ChangeFact -> (Change (rosterOf (envOf cs)) []) -> Outcome (ChangeReady {r = rosterOf (envOf cs)} cs)
+changeReady deps sc cs at path i ek fact c = case c.op of
   UpdateOp => mapOutcome KeyedChange (keyedReady deps sc cs at path i fact c UpdateOf)
   DeleteOp => mapOutcome KeyedChange (keyedReady deps sc cs at path i fact c DeleteOf)
   DeleteUnderOp => mapOutcome KeyedChange (keyedReady deps sc cs at path i fact c DeleteUnderOf)
-  _ => mapOutcome InsertChange (insertReady deps sc cs at path i fact c)
+  _ => mapOutcome InsertChange (insertReady deps sc cs at path i ek fact c)
 
 insertsOf : List (ChangeReady {r} cs) -> List (InsertReady {r} cs)
 insertsOf = concatMap (\cr => case cr of { InsertChange ir => [ir]; KeyedChange _ => [] })
@@ -3084,6 +3134,8 @@ record WriteReady {0 r : Roster} (0 s : CheckedSchema) (0 views : (PolicyViews r
   probes : List (ProbeReady {r} s)
   readBacks : List (ReadBackReady {r} s)
   arms : List (ReadBackReady {r} s)
+  ||| Its inserts' expected key conflicts, each decided before any statement.
+  expected : List (ExpectedReady {r} s)
 
 writeReady : Dependencies -> (ls : LogicalSet) -> {0 v : PolicyViews (rosterOf (envOf (schemaOf ls)))} ->  InstallationFacts (SetRoster ls) -> AC.Catalogue -> List (SetWiseCheck (schemaOf ls))
           -> ProvedWrite {r = rosterOf (envOf (schemaOf ls))} v
@@ -3101,12 +3153,12 @@ writeReady deps ls inst cat checks pw =
           andThen (gatherAll (letReady (letSplitsOf st)) (zip [0 .. length lets] lets)) $ \fills =>
           andThen (decided (changeSplitsOf st) (map (closeChange w.letEnv ns) (writeChanges w))) $ \(admission, splits, changes) =>
           andThen (inOrder st.splitFeeds fills splits) $ \ordered =>
-          andThen (gatherAll (\(i, (f, c)) => changeReady deps w.scans (schemaOf ls) w.at w.path i f c)
+          andThen (gatherAll (\(i, (f, c)) => changeReady deps w.scans (schemaOf ls) w.at w.path i (expectedKeysAt w i) f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
           andThen (callsReady deps ls (storagePlanOf ls) w irs) $ \calls =>
           andThen (mapOutcome concat (gatherAll (probeReady deps ls w (insertsOf irs) (map (closeChange w.letEnv ns) (writeChanges w))) (commitProbesOf (definitionsOf ls) checks (foundedBy (schemaOf ls) w) w))) $ \prs =>
           andThen (gatherAll (readBackReady deps (schemaOf ls) (atStatement inst (AfterCall (writtenBy w))) w ns) w.readBacks) $ \rbs =>
-          mapOutcome (MkWriteReady pw admission ordered irs calls prs rbs)
+          mapOutcome (\as => MkWriteReady pw admission ordered irs calls prs rbs as (concatMap (.expected) (insertsOf irs)))
             (gatherAll (armReady deps (schemaOf ls) (atStatement inst (AfterCall (writtenBy w))) w) (indexed (answerArms w.outcome)))
   where
     -- each let read once, by its own split read (Lower fills its columns' locals before any statement reading it), its
@@ -3174,11 +3226,15 @@ guardSources : (GuardReady {r} cs) -> List AC.RelRef
 guardSources Unguarded = []
 guardSources (MatchRequired src _ _) = [src]
 
+expectedDemands : List (ExpectedReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+expectedDemands [] ws = ws
+expectedDemands (e :: es) ws = e.probe.demands ++ expectedDemands es ws
+
 writesDemands : List ((WriteReady {r} cs) v) -> List (SeekDemand cs) -> List (SeekDemand cs)
 writesDemands [] ws = ws
 writesDemands (wr :: wrs) ws =
-  guardDemands wr.admission (splitDemands wr.splits (insertDemands wr.changes (callDemands wr.maintenance (probeDemands wr.probes
-    (readBackDemands wr.readBacks (readBackDemands wr.arms (writesDemands wrs ws)))))))
+  guardDemands wr.admission (expectedDemands wr.expected (splitDemands wr.splits (insertDemands wr.changes (callDemands wr.maintenance (probeDemands wr.probes
+    (readBackDemands wr.readBacks (readBackDemands wr.arms (writesDemands wrs ws))))))))
 
 -- The plan's own key index of a relation, with its position: a native foreign key's parent seek.
 keyIndexIn : (cs : CheckedSchema) -> QualName -> (xs : List (Index cs)) -> Lookup (y ** Elem y xs)
@@ -3531,6 +3587,16 @@ planProbe names sp sz w params (MkProbeReady inc child hd tm ds rd) seeks =
   mapOutcome (MkPlannedProbe (MkViolation (ViolatesConstraint inc) name child))
     (planLocked names sp sz w params (MkProbeReady inc child hd tm ds rd) mine rd locks)
 
+-- Each expected key conflict planned, in order: its probe one SELECT of the arrivals a stored row holds by the key.
+planExpected : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
+            -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (es : List (ExpectedReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
+            -> Seeks ixp (expectedDemands es ws) -> Outcome (List (PlannedExpected {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
+planExpected _ _ _ _ _ [] ss = Done ([], ss)
+planExpected names sp sz w params (e :: es) ss =
+  let (mine, rest) = splitSeeks {xs = e.probe.demands} ss in
+  andThen (planProbeStmt names sp sz w params AsPlanned e.probe mine) $ \st =>
+  mapOutcome (\(xs, left) => (MkPlannedExpected e.arm e.probe.head st :: xs, left)) (planExpected names sp sz w params es rest)
+
 planProbes : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (ps : List (ProbeReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
           -> Seeks ixp (probeDemands ps ws) -> Outcome (List (PlannedProbe {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
@@ -3725,13 +3791,14 @@ planWrites rp names sp sz fns (wr :: wrs) ss =
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (provedWriteRef wr.proved).path)))
     Found ix =>
       andThen (planGuard rp ix names sp sz w params wr.admission ss) $ \(decision, afterDecision) =>
-      andThen (planSplits names sp sz w params wr.splits afterDecision) $ \(splits, afterSplits) =>
+      andThen (planExpected names sp sz w params wr.expected afterDecision) $ \(exps, afterExpected) =>
+      andThen (planSplits names sp sz w params wr.splits afterExpected) $ \(splits, afterSplits) =>
       andThen (planInserts names sp sz w params wr.changes afterSplits) $ \(sts, afterInserts) =>
       andThen (planCalls names sp sz w params fns wr.maintenance afterInserts) $ \(maintained, afterMaintenance) =>
       andThen (planProbes names sp sz w params wr.probes afterMaintenance) $ \(probes, afterProbes) =>
       andThen (planReadBacks names sp w params wr.readBacks afterProbes) $ \(backs, afterBacks) =>
       andThen (planReadBacks names sp w params wr.arms afterBacks) $ \(arms, rest) =>
-      mapOutcome (\(ws, left) => (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits (sts ++ maintained) probes backs arms :: ws, left))
+      mapOutcome (\(ws, left) => (MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision exps splits (sts ++ maintained) probes backs arms :: ws, left))
         (planWrites rp names sp sz fns wrs rest)
 
 -- A release made ready: its derived relation's body as a read of every row (no parameter, its result key's order),

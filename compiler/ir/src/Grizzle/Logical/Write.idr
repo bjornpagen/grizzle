@@ -267,6 +267,14 @@ answerArms : WriteAnswer r w -> List (OutcomeArm r w)
 answerArms AnswersCommit = []
 answerArms (AnswersArms as l _) = as ++ [l]
 
+||| What an expected conflict is met on: a key of its relation (the key's attributes by their positions in the relation's
+||| heading), a key ending in an overlap, or an inclusion.
+public export
+data ConflictOn : Type where
+  OnKey : (positions : NonEmpty Nat) -> ConflictOn
+  OnOverlap : ConflictOn
+  OnInclusion : ConflictOn
+
 ||| A conflict an update program answers as one of its outcomes: its arm, the key or inclusion that is met, and the
 ||| changes (by their place in the program's change order) that can meet it, at least one. Built only by Check.Program,
 ||| which refuses a constraint named twice, one no change can meet, and an arm answering two constraints one change can
@@ -276,6 +284,8 @@ record ExpectedConflict (0 r : Roster) (0 w : Writer) where
   constructor MkExpectedConflict
   arm : ArmTag w
   constraint : Slot r KConstraint
+  ||| What it is met on.
+  met : ConflictOn
   sites : NonEmpty Nat
 
 ||| An update program's logical IR.
