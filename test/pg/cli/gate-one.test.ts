@@ -8,7 +8,7 @@
  * of its request, as the reader and as the writer, exactly its expected rows; each of its failures refused naming its constraint and key; and after them the
  * same reads unchanged and every input table holding the input's rows alone, no write partial.
  *
- * It runs the engine the Idris gate built in the checkout (compiler/compile/build/exec/grizzle-compile), a build output no
+ * It runs the engine the Idris gate built in the checkout (compiler/build/exec/grizzle-compile), a build output no
  * checkout copy a mutant runs in holds, so it states no kill: that copy has no engine to draft with.
  *
  * Oracle: the golden, qti-pie's generated v1 run over the same input.

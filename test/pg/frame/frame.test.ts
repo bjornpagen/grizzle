@@ -1,7 +1,7 @@
 /**
  * A digest grizzle's SQL computes and one TypeScript computes over the same values agree byte for byte: Scalar.Sql's
  * framedSha256 over Scalar.Send's binary forms (each argument's form, its length as an 8-byte big-endian word first),
- * as the gate's build of compiler/ir/test/grizzle-frame-probes prints it (compiler/test/tests.list: built), run on stock
+ * as the gate's build of grizzle-frame-probes prints it (compiler/test/tests.list: built), run on stock
  * PostgreSQL 19, against packages/text's `framed` and sha256 over the same values' forms written here from the forms'
  * definitions (PostgreSQL's send functions: big-endian two's complement integers, a date's days and a timestamp's
  * microseconds since 2000-01-01, numeric_send of the trimmed value, a uuid's 16 bytes, a text's UTF-8 bytes).

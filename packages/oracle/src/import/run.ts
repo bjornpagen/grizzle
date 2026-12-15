@@ -10,33 +10,23 @@ import type { PreparedConfig, Side } from "#oracle/prepare.ts"
 import { checked, hardened, quoted, run, shell } from "#oracle/process.ts"
 
 /**
- * The stock Idris 2 the audit is built with, until idris-llvm's toolchain is done: C-CORE's build of idris-llvm's
- * pinned source, on its pinned Chez.
- */
-const idris2 = (home: Home): string => `${home.user}/.cache/grizzle/research/C-CORE/idris2.sh`
-
-/**
- * The audit driver of a candidate checkout, built once per commit under the oracle's directory: grizzle-core built
- * whole, grizzle-ir's checkers checked (Check.Access reaches Check.Schema and Check.Program), and the checkout's
- * packages/oracle/idris/Audit.idr compiled against both. Its path.
+ * The candidate's audit driver, built once per commit against its own grizzle package with its pinned Idris.
+ * The oracle keeps the package interfaces and driver together so its checkout stays clean.
  */
 export const auditDriver = Effect.fn("auditDriver")(function* (home: Home, candidate: Side) {
 	const fs = yield* FileSystem.FileSystem
 	const build = `${home.root}/idris/${candidate.commit}`
-	const driver = `${build}/audit/exec/oracle-audit`
+	const driver = `${build}/audit/exec/grizzle-oracle-audit`
 	if (yield* fs.exists(driver)) {
 		return driver
 	}
-	const compiler = `${candidate.checkout}/compiler`
 	yield* shell(
 		`build the audit driver at ${candidate.commit}`,
 		`rm -rf ${quoted(build)} && mkdir -p ${quoted(build)}
-cd ${quoted(`${compiler}/core`)} && ${quoted(idris2(home))} --build-dir ${quoted(`${build}/core`)} --build grizzle-core.ipkg
-export IDRIS2_PATH=${quoted(`${build}/core/ttc`)}
-cd ${quoted(`${compiler}/ir`)} && ${quoted(idris2(home))} --total --source-dir src --build-dir ${quoted(`${build}/ir`)} --check src/Grizzle/Check/Access.idr
-export IDRIS2_PATH=${quoted(`${build}/core/ttc`)}:${quoted(`${build}/ir/ttc`)}
-cd ${quoted(`${candidate.checkout}/packages/oracle/idris`)} && ${quoted(idris2(home))} --build-dir ${quoted(`${build}/audit`)} --output-dir ${quoted(`${build}/audit/exec`)} Audit.idr -o oracle-audit`,
-		{ cwd: candidate.checkout, env: {} }
+test/idris2.sh --build-dir ${quoted(build)} --typecheck grizzle.ipkg
+export IDRIS2_PATH=${quoted(`${build}/ttc`)}
+test/idris2.sh --total --source-dir test/oracle/src --build-dir ${quoted(`${build}/audit`)} -o grizzle-oracle-audit test/oracle/src/Audit.idr`,
+		{ cwd: `${candidate.checkout}/compiler`, env: {} }
 	)
 	return driver
 })

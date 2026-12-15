@@ -1,6 +1,6 @@
 /**
  * The set-based load's oracle over commit-time laws on PostgreSQL 19 (lane LOAD-PROOF): addSets' per-call write
- * (compiler/lower/test/golden/load-sets/sets.ddl.sql), each document its own call in its own transaction in document
+ * (compiler/test/lower/golden/load-sets/sets.ddl.sql), each document its own call in its own transaction in document
  * order, answers what applying the documents one by one states (sets.fixtures.ts setsSequential): each document Applied
  * or Refused with the first law its call meets (a partial key at Part's insert, the key payload checks, then the
  * commit-time probes: the mutual cycle's two inclusions, a set-wise inclusion onto a selected side, a derived parent, a
@@ -64,25 +64,25 @@ export const thePerCallWriteAnswersSequentialApplicationOfCommitTimeLaws = prope
 		kept: [],
 		kills: [
 			{
-				file: "compiler/lower/test/golden/load-sets/sets.ddl.sql",
+				file: "compiler/test/lower/golden/load-sets/sets.ddl.sql",
 				original: 'WHERE g__1."id" = g__0."part" AND g__1."kind" = E\'\'x\'\'::text)) AS __v',
 				replacement: 'WHERE g__1."id" = g__0."part")) AS __v',
 				why: "A set-wise inclusion probe that drops its side's selection admits a tag of a y part."
 			},
 			{
-				file: "compiler/lower/test/golden/load-sets/sets.ddl.sql",
+				file: "compiler/test/lower/golden/load-sets/sets.ddl.sql",
 				original: 'WHERE g__1."kind" = E\'\'x\'\'::text AND g__1."id" = g__0."part"',
 				replacement: 'WHERE g__1."id" = g__0."part"',
 				why: "A derived parent probed as its table, not its definition, admits a badge of a y part."
 			},
 			{
-				file: "compiler/lower/test/golden/load-sets/sets.ddl.sql",
+				file: "compiler/test/lower/golden/load-sets/sets.ddl.sql",
 				original: 'AND NOT g__0."id" = g__1."id"',
 				replacement: "AND false",
 				why: "A derived key never probed admits two x parts of one name."
 			},
 			{
-				file: "compiler/lower/test/golden/load-sets/sets.ddl.sql",
+				file: "compiler/test/lower/golden/load-sets/sets.ddl.sql",
 				original:
 					'CREATE UNIQUE INDEX "Part__yName__key" ON "Sets"."Part" USING btree ("name") WHERE "kind" = E\'y\'::text;',
 				replacement:
@@ -90,7 +90,7 @@ export const thePerCallWriteAnswersSequentialApplicationOfCommitTimeLaws = prope
 				why: "A partial key installed as a plain index admits two y parts of one name."
 			},
 			{
-				file: "compiler/lower/test/golden/load-sets/sets.ddl.sql",
+				file: "compiler/test/lower/golden/load-sets/sets.ddl.sql",
 				original:
 					'WHERE NOT EXISTS (SELECT 1 FROM "Sets"."Card" AS g__1 WHERE g__1."person" = g__0."id")',
 				replacement: "WHERE false",

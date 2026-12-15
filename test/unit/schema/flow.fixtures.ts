@@ -1,6 +1,6 @@
 /**
  * What flow.test.ts reads: metis's two carved Blueprint flows in the TypeScript API, and den's fixtures of them
- * (compiler/den/test/fixtures/{release,pool}-carved.desc), whose request goldens den's test checks.
+ * (compiler/test/den/fixtures/{release,pool}-carved.desc), whose request goldens den's test checks.
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
@@ -32,12 +32,12 @@ export const carvedFlows: readonly [Carved, Carved] = [
 	{
 		module: "test/unit/schema/fixtures/release-carved.schema.ts",
 		exports: releaseCarved,
-		fixture: "compiler/den/test/fixtures/release-carved.desc"
+		fixture: "compiler/test/den/fixtures/release-carved.desc"
 	},
 	{
 		module: "test/unit/schema/fixtures/pool-carved.schema.ts",
 		exports: poolCarved,
-		fixture: "compiler/den/test/fixtures/pool-carved.desc"
+		fixture: "compiler/test/den/fixtures/pool-carved.desc"
 	}
 ]
 

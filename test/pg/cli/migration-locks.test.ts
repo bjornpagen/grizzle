@@ -8,7 +8,7 @@
  * (allow_system_table_mods), which the owner fence skips; its table and that table's TOAST are left out of each record.
  * The refusal of a first install past the server's whole lock table (GZ0930, before BEGIN) is apply.ts lockTableHolds.
  *
- * It runs the engine the Idris gate built in the checkout (compiler/compile/build/exec/grizzle-compile), a build output no
+ * It runs the engine the Idris gate built in the checkout (compiler/build/exec/grizzle-compile), a build output no
  * checkout copy a mutant runs in holds, so it states no kill.
  *
  * Oracle: PostgreSQL 19.0's own pg_locks.

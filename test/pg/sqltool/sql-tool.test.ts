@@ -1,7 +1,7 @@
 /**
- * An MCP endpoint's read-only SQL tool (compiler/ddl Grizzle.Ddl.SqlTool, packages/run sqlTool), against PostgreSQL
- * 19: the DDL the gate's build of compiler/ddl/test/grizzle-ddl-sqltool prints for
- * compiler/ddl/test/sqltool/review.desc (test/pg/sqltool/review.schema.ts: its tables, its psql surface, and the SQL
+ * An MCP endpoint's read-only SQL tool (Grizzle.Ddl.SqlTool, packages/run sqlTool), against PostgreSQL
+ * 19: the DDL the gate's build of grizzle-ddl-sqltool prints for
+ * compiler/test/ddl/sqltool/review.desc (test/pg/sqltool/review.schema.ts: its tables, its psql surface, and the SQL
  * tool's cursor function `"__grizzle__Review__read"."__sql__review"`), installed by the bootstrap superuser, rows seeded and row
  * security enabled; then each check's statements run through the tool as its psql login `p__Review__review`, a
  * non-superuser, by the runtime's own call (BEGIN READ ONLY, the cursor function, ROLLBACK, the session destroyed).
@@ -59,7 +59,7 @@ const templateBudgetMillis = 30_000
 /** The driver the Idris gate builds (compiler/test/tests.list: built), and the description it prints the DDL of. */
 const driver = new URL("../../../compiler/test/build/tools/grizzle-ddl-sqltool", import.meta.url)
 	.pathname
-const fixture = new URL("../../../compiler/ddl/test/sqltool/review.desc", import.meta.url).pathname
+const fixture = new URL("../../../compiler/test/ddl/sqltool/review.desc", import.meta.url).pathname
 
 /** The psql logins and reader owner are cluster-wide and may belong to another template too. */
 const surfaceRoles = [
@@ -129,7 +129,7 @@ const superuser = (member: PgMember, database: string): Pg.ClientConfig => ({
 const installed = Template.database({
 	declaredIn: import.meta,
 	name: "sql-tool",
-	content: "compiler/ddl/test/sqltool/review.desc, printed by grizzle-ddl-sqltool",
+	content: "compiler/test/ddl/sqltool/review.desc, printed by grizzle-ddl-sqltool",
 	from: Template.cluster,
 	budget: templateBudgetMillis,
 	build: (target: TemplateDatabase) =>

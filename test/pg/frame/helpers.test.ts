@@ -1,7 +1,7 @@
 /**
- * Each installed helper (compiler/ir Scalar.Helpers) and each function that states inline what a helper once did
+ * Each installed helper (Grizzle.Scalar.Helpers) and each function that states inline what a helper once did
  * (collapse, utf16Length, allen, wall) answers, on stock PostgreSQL 19, what TypeScript states the function is, as the
- * gate's build of compiler/ir/test/grizzle-helper-probes prints it (compiler/test/tests.list: built): its setup installs
+ * gate's build of grizzle-helper-probes prints it (compiler/test/tests.list: built): its setup installs
  * every helper from its one definition, then each case's SELECT runs over generated values.
  *
  * - Property: over generated values (texts of any Unicode scalar and of XML white space runs, astral characters, cut
@@ -529,19 +529,19 @@ export const eachHelperAnswersWhatTypeScriptStatesItsFunctionIs = property.explo
 	kept: [],
 	kills: [
 		{
-			file: "compiler/ir/src/Grizzle/Scalar/Sql.idr",
+			file: "compiler/src/Grizzle/Scalar/Sql.idr",
 			original: "               (int 4096) in",
 			replacement: "               (int 2048) in",
 			why: "finishedBy reads contains' bit, so a mask of contains alone holds a range finishing another."
 		},
 		{
-			file: "compiler/ir/src/Grizzle/Scalar/Helpers.idr",
+			file: "compiler/src/Grizzle/Scalar/Helpers.idr",
 			original: "(EBinOp OpMod (int 4294967296) n)",
 			replacement: "(EBinOp OpMod (int 4294967295) n)",
 			why: "The high word is weighted 2^32 - 1, so a shard is not the digest's first eight bytes modulo the count."
 		},
 		{
-			file: "compiler/ir/src/Grizzle/Scalar/Sql.idr",
+			file: "compiler/src/Grizzle/Scalar/Sql.idr",
 			original: 'text "[ \\t\\n\\r]+"',
 			replacement: 'text "[ \\t\\n]+"',
 			why: "A carriage return is no white space to collapse, so a text holding one keeps it."

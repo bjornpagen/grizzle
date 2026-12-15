@@ -1,6 +1,6 @@
 /**
- * The set-based load's proof (lane LOAD-PROOF), its batches and its oracle: root Load (compiler/lower/test/fixtures/
- * load.desc, its golden compiler/lower/test/golden/load/), whose one update program addGraph writes Node (keyed by id,
+ * The set-based load's proof (lane LOAD-PROOF), its batches and its oracle: root Load (compiler/test/lower/fixtures/
+ * load.desc, its golden compiler/test/lower/golden/load/), whose one update program addGraph writes Node (keyed by id,
  * holding a sum cell Validity: `valid`, no field, or `invalid` {change: natural, note: text}, change < 100) and Edge
  * (keyed by src and dst, each included in Node's id: edgeSrc, edgeDst).
  *
@@ -851,7 +851,7 @@ export const batchOf =
 
 /** The installation's golden: its DDL, which states addGraph's write function. */
 export const goldenDdl = new URL(
-	"../../../compiler/lower/test/golden/load/load.ddl.sql",
+	"../../../compiler/test/lower/golden/load/load.ddl.sql",
 	import.meta.url
 ).pathname
 
@@ -1314,7 +1314,7 @@ const templateBudgetMillis = 10_000
 export const installed = Template.database({
 	declaredIn: import.meta,
 	name: "load-graph",
-	content: "compiler/lower/test/golden/load/load.ddl.sql, root Load's installation, empty",
+	content: "compiler/test/lower/golden/load/load.ddl.sql, root Load's installation, empty",
 	from: Template.cluster,
 	budget: templateBudgetMillis,
 	build: (target: TemplateDatabase) =>

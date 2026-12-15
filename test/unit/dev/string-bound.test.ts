@@ -64,7 +64,7 @@ const stringPositions = holdsItsBound(
 const natIdAliases = holdsItsBound("raw-Nat id aliases", natIdAliasBounds, natIdAliasesIn)
 
 export const everyCompilerModuleHoldsExactlyItsStringBound = property.exhaust(boundedModules, {
-	box: "every Idris module of the compiler's packages, and every module a bound names, each read whole",
+	box: "every Idris module of the compiler, and every module a bound names, each read whole",
 	needs: { checkout: Checkout.dir },
 	situations: [],
 	check: (resources) => (file) =>
@@ -81,26 +81,26 @@ export const everyCompilerModuleHoldsExactlyItsStringBound = property.exhaust(bo
 	kept: [],
 	kills: [
 		{
-			file: "compiler/core/src/Grizzle/Types.idr",
+			file: "compiler/src/Grizzle/Types.idr",
 			original: "module Grizzle.Types\n",
 			replacement: "module Grizzle.Types\n\npublic export\nrelationName : Nat -> String\n",
 			why: "A new String-typed result in the core: a relation named by text, past its module's bound."
 		},
 		{
-			file: "compiler/ir/src/Grizzle/Sql/Print.idr",
+			file: "compiler/src/Grizzle/Sql/Print.idr",
 			original: "module Grizzle.Sql.Print\n",
 			replacement:
 				"module Grizzle.Sql.Print\n\npublic export\nrecord Named where\n  constructor MkNamed\n  column : Maybe String\n",
 			why: "A field typed by text in a spelling the shape census missed (`Maybe String`), past its module's bound."
 		},
 		{
-			file: "compiler/core/src/Grizzle/Types.idr",
+			file: "compiler/src/Grizzle/Types.idr",
 			original: "module Grizzle.Types\n",
 			replacement: "module Grizzle.Types\n\npublic export\nRelId : Type\nRelId = Nat\n",
 			why: "A raw-Nat id alias: an identity by a bare number no bound ties to what it numbers."
 		},
 		{
-			file: "compiler/core/src/Grizzle/Desc/History.idr",
+			file: "compiler/src/Grizzle/Desc/History.idr",
 			original: "data Slot = Live String | Retired\n",
 			replacement: "data Slot = Live (List Char) | Retired\n",
 			why: "A site cut with its module's bound left where it was: the cut lands unrecorded, and the bound stays loose enough to take a new site back."

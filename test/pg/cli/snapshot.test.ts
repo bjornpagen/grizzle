@@ -5,7 +5,7 @@
  * packages/run under the coaches login as coach, its answer a record of the three bodies' rows, each in its body's
  * result order and at its body's types (int4 days, int8 XP as bigints, a text name, a count and a sum per week).
  *
- * It runs the engine the Idris gate built in the checkout (compiler/compile/build/exec/grizzle-compile), a build output no
+ * It runs the engine the Idris gate built in the checkout (compiler/build/exec/grizzle-compile), a build output no
  * checkout copy a mutant runs in holds, so it states no kill.
  *
  * Oracle: a second implementation, the written rows read in JavaScript: each body's rows computed from them.

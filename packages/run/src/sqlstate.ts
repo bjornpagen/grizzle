@@ -10,7 +10,7 @@ import { Array as Arr, Record as Rec } from "effect"
 
 /**
  * Every SQLSTATE grizzle names, by PostgreSQL 19's condition name (Appendix A) and grizzle's own (25Z01, GZ001, GZ002, GZ003, GZ004, GZ005),
- * a superset of the codes grizzle's SQL raises (compiler/ir/test/golden/sqlstates.tsv, held by test/unit/run/sqlstates.test.ts).
+ * a superset of the codes grizzle's SQL raises (compiler/test/ir/golden/sqlstates.tsv, held by test/unit/run/sqlstates.test.ts).
  */
 export const SqlStateCode = {
 	ProtocolViolation: "08P01",

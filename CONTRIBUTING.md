@@ -10,7 +10,7 @@ the edge and the oracle are TypeScript, under `packages/`.
 The repository is a pnpm workspace of grizzle's packages, every directory under `packages/`, with the Idris compiler,
 the dev tools and the testing library beside them and the tests and scripts at its root:
 
-- **`compiler/`** is the compiler, in Idris 2: one directory per Idris package (`compiler/README.md`). It reads a
+- **`compiler/`** is the compiler, in Idris 2: one package with one source tree (`compiler/README.md`). It reads a
   schema description (`SemanticDesc`) and writes an installation's migrations, snapshot, generated modules and
   documents.
 - **`packages/text`** (`@bjornpagen/grizzle-text`) is grizzle's text primitives and its one regex engine,

@@ -1,6 +1,6 @@
 /**
  * The set-based load's proof over commit-time laws (lane LOAD-PROOF, LOAD-LAWS's probes at 4da2c180): root Sets
- * (compiler/lower/test/fixtures/load-sets.desc, golden compiler/lower/test/golden/load-sets/), whose update program
+ * (compiler/test/lower/fixtures/load-sets.desc, golden compiler/test/lower/golden/load-sets/), whose update program
  * addSets writes five relations in one call:
  * - Part (id; kind, name), with a partial key yName (name, where kind = 'y'), a UNIQUE index Part__yName__key;
  * - Tag (part, name), included in Part's id where kind = 'x' (tagOfX, a set-wise inclusion onto a selected side);
@@ -325,7 +325,7 @@ export const setsPerCall = (client: Pg.Client, w: SetsWrite, docs: ReadonlyArray
 
 /** The golden's DDL of root Sets. */
 export const setsDdl = new URL(
-	"../../../compiler/lower/test/golden/load-sets/sets.ddl.sql",
+	"../../../compiler/test/lower/golden/load-sets/sets.ddl.sql",
 	import.meta.url
 ).pathname
 
@@ -343,7 +343,7 @@ const templateBudgetMillis = 10_000
 export const setsInstalled = Template.database({
 	declaredIn: import.meta,
 	name: "load-sets",
-	content: "compiler/lower/test/golden/load-sets/sets.ddl.sql, root Sets' installation, empty",
+	content: "compiler/test/lower/golden/load-sets/sets.ddl.sql, root Sets' installation, empty",
 	from: Template.cluster,
 	budget: templateBudgetMillis,
 	build: (target: TemplateDatabase) =>

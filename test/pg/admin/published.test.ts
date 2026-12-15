@@ -1,7 +1,7 @@
 /**
- * A two-installation install of the barrier on stock PostgreSQL 19: compiler/ddl's PublishedTest writes, for a checked
+ * A two-installation install of the barrier on stock PostgreSQL 19: PublishedTest writes, for a checked
  * bundle of QTI (publishing Qti.items, Item's id and title, to Wbr's visitor) and the e2e fixture (importing it as
- * Zone), every installation's barrier objects, the publisher's first (compiler/ddl/test/golden/published.Qti-Wbr.sql:
+ * Zone), every installation's barrier objects, the publisher's first (compiler/test/ddl/golden/published.Qti-Wbr.sql:
  * QTI's publisher role, published schema and source view; then Wbr's import role, imports schema, its offer on the
  * source view and its barrier view). Over QTI's relation and Wbr's read roles, which the installations' own objects
  * make, they install in one transaction, each barrier view created as its owner. Then the visitor reads its barrier
@@ -32,7 +32,7 @@ import * as Pg from "pg"
 const templateBudgetMillis = 10_000
 
 const goldenFile = new URL(
-	"../../../compiler/ddl/test/golden/published.Qti-Wbr.sql",
+	"../../../compiler/test/ddl/golden/published.Qti-Wbr.sql",
 	import.meta.url
 ).pathname
 
@@ -154,7 +154,7 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 		kept: [],
 		kills: [
 			{
-				file: "compiler/ddl/test/golden/published.Qti-Wbr.sql",
+				file: "compiler/test/ddl/golden/published.Qti-Wbr.sql",
 				original:
 					'GRANT SELECT ("id") ON TABLE "__grizzle__Wbr__imports"."visitor__Zone" TO "r__Wbr__visitor"',
 				replacement:

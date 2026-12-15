@@ -51,7 +51,7 @@ export const everyDescFixtureIsItsCanonicalText = property.exhaust(descFixtures,
 	kept: [],
 	kills: [
 		{
-			file: "compiler/plan/test/fixtures/scan.desc",
+			file: "compiler/test/plan/fixtures/scan.desc",
 			original: '{"description":',
 			replacement: '{ "description":',
 			why: "A fixture an editor reformatted: whitespace out of its one form, which every reader refuses."
@@ -92,7 +92,7 @@ export const everyEmbeddedDescStatesTheCurrentVersion = property.exhaust(embeddi
 	kept: [],
 	kills: [
 		{
-			file: "compiler/analysis/test/src/IndexTest.idr",
+			file: "compiler/test/analysis/src/IndexTest.idr",
 			original: '\\"spans\\":{\\"files\\":[],\\"spans\\":[]},\\"version\\":',
 			replacement: '\\"spans\\":{\\"files\\":[],\\"spans\\":[]},\\"version\\":1',
 			why: "An Idris test's escaped description a Desc bump left behind, at a version no reader takes."

@@ -1,6 +1,6 @@
 /**
  * metis's BlueprintPool flow (packages/blueprint/src/pool-flow.ts), carved as den's fixture
- * compiler/den/test/fixtures/pool-carved.desc, in the TypeScript API: the Pool root starts the group Round, which
+ * compiler/test/den/fixtures/pool-carved.desc, in the TypeScript API: the Pool root starts the group Round, which
  * starts Draw (reading drawGate, its output the tagged `drew` and the sequence `items` of (leaf, xml), committed
  * through cannotTestOf); EachDraft spawns Admit for each item (committed through pooledOf), and Round's finish
  * (`next`: Again | Settled) takes Again back to Round. The app's relations, programs and query are stand-ins of the

@@ -448,7 +448,7 @@ const nextDriver = (checkoutRoot: string): string =>
 			`import * as NodeServices from "@effect/platform-node/NodeServices"`,
 			`import { Effect } from "effect"`,
 			`import { runCli } from "${checkoutRoot}/packages/cli/src/main.ts"`,
-			`const executable = "${checkoutRoot}/compiler/compile/build/exec/grizzle-compile"`,
+			`const executable = "${checkoutRoot}/compiler/build/exec/grizzle-compile"`,
 			`process.exitCode = await Effect.runPromise(runCli(process.argv.slice(1), process.cwd(), Effect.succeed({ executable, args: [] })).pipe(Effect.provide(NodeServices.layer)))`
 		],
 		"\n"

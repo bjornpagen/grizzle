@@ -1,6 +1,6 @@
 /**
  * The schema description: the description of one installation, the one input of grizzle's engine (`grizzle-compile`)
- * and the contract between the two APIs that write it (this TypeScript API and the Idris API, `grizzle-edsl`) and the
+ * and the contract between the two APIs that write it (this TypeScript API and the Idris API, `grizzle`) and the
  * engine that reads it (`Grizzle.Desc.Decode.decodeDesc`; `Grizzle.Desc.Encode.encodeDesc` and `descDigest` write it
  * back and hash it). This file is its normative statement: these types, member for member, with shape.ts (which marks
  * every array a set or a sequence, and every NonEmpty one), and the rules below. Its names are the semantic vocabulary:
@@ -56,7 +56,7 @@
  * program, and every edge and spawn of a flow: the calls an author writes. An expression inside them is located by its
  * spanned ancestor and its path. The Idris writer spans declarations alone.
  *
- * Written from Grizzle.Desc.Spec by grizzle-core-desc-gen (compiler/core/test): edit the spec and run
+ * Written from Grizzle.Desc.Spec by grizzle-core-desc-gen (compiler/test/core): edit the spec and run
  * `grizzle-core-desc-gen write <this directory>`, never this file. The drift test fails when the two differ.
  */
 

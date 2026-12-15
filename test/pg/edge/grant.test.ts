@@ -10,7 +10,7 @@
  * before anything runs (the generated `authorize`'s claims decoder, authorize.ts callerOf), never admitted with no
  * tuple; the same claims with a `client_id` are admitted and read the item.
  *
- * It runs the engine built in the checkout (compiler/compile/build/exec/grizzle-compile).
+ * It runs the engine built in the checkout (compiler/build/exec/grizzle-compile).
  *
  * Oracle: the generated claims decoder's refusal, by the edge's status and refusal kind, and the seeded row. It has no
  * edge mutant to kill: the decision is the engine's emitted decoder (Grizzle.Emit.Codecs), which the edge only answers.

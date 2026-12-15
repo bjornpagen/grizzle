@@ -1,71 +1,80 @@
-#!/bin/bash
-# The Idris build every compiler script shares, sourced by build.sh (the gate) and engine.sh (the engine alone): the
-# pinned Idris 2 (compiler/test/idris2.sh) and its scratch prefix, each package built from a snapshot and stored
-# under ~/.cache/grizzle/idris-ttc/<key> (compiler/test/snapshot.sh states the snapshot, the keying and the store),
-# and build_engine, every package of compiler/ built and installed in dependency order and the engine
-# (grizzle-compile) answering an unreadable request.
+#!/usr/bin/env bash
+# One private build of the package, shared by the CLI, Idris clients and the compiler tests.
 set -euo pipefail
 shopt -s inherit_errexit
 compiler=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$compiler/test/snapshot.sh"
 idris2="$compiler/test/idris2.sh"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/grizzle/idris-ttc"
-mkdir -p "$cache"
-declare -A keys
-prefix=$(mktemp -d)
-# Snapshots live beside the packages (compiler/test/build, ignored), so a build moves in and out by rename.
-mkdir -p "$compiler/test/build"
+mkdir -p "$cache" "$compiler/test/build"
 snapshot_root=$(mktemp -d "$compiler/test/build/snapshots.XXXXXX")
-# A run that stops with a package snapshotted leaves its build in the checkout, its sources' record with it.
-trap 'give_back; rm -rf "$prefix" "$snapshot_root"' EXIT
-# The pinned build's own libraries (prelude, base), read before the prefix moves, stay found beside the scratch prefix.
+trap 'give_back; rm -rf "$snapshot_root"' EXIT
+
+# Only the pinned checker's libraries and data are visible. No package gets installed.
+unset IDRIS2_PATH IDRIS2_PREFIX
 export IDRIS2_PACKAGE_PATH
 IDRIS2_PACKAGE_PATH=$("$idris2" --libdir)
-# And its code generator's support files and libraries, which Idris looks for under the prefix.
 export IDRIS2_DATA="$IDRIS2_PACKAGE_PATH/support"
 export IDRIS2_LIBS="$IDRIS2_PACKAGE_PATH/lib"
-# The build's identity is the checker's own bytes, never its version string (a rebuild with new patches keeps the
-# version): every file of the pinned Idris 2's prefix (its binary, prelude and base) and of the Chez it runs on.
 toolchain=$(dirname "$(dirname "$IDRIS2_PACKAGE_PATH")")
-build_id=$(cd "$toolchain" && find idris2 chez -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64)
-version=$("$idris2" --version | sed -n 's/.*version \([0-9.]*\).*/\1/p')
-export IDRIS2_PREFIX="$prefix"
-# Packages in dependency order (compiler/README.md).
-packages=(core ir edsl analysis plan ddl lower den oracle compile)
-# build_engine: every package built (an executable package, grizzle-compile, built; any other installed) in
-# dependency order, each listed module required, then the engine answering an unreadable request line GZ0001.
+build_id=$(cd "$toolchain" && find -H idris2 chez -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64)
+
 build_engine() {
-	for package in "${packages[@]}"; do
-		dir="$compiler/$package"
-		ipkg=$(ls "$dir"/*.ipkg)
-		# An executable package (grizzle-compile) is built, not installed.
-		verb=--install
-		[ -z "$(executable_of "$ipkg")" ] || verb=--build
-		build_snapshot "$package" "$dir" "$ipkg" "$verb"
-		keys[grizzle-$package]=$snap_key
-		publish
-		give_back
-		IDRIS2_PACKAGE_PATH="$IDRIS2_PACKAGE_PATH:$prefix/idris2-$version"
-	done
-	# The engine answers: an unreadable request line is answered GZ0001 on one line, and the engine exits 0 at the end of
-	# its input.
-	engine="$compiler/compile/build/exec/grizzle-compile"
-	if [ ! -x "$engine" ]; then
-		echo "idris: the engine $engine was not built" >&2
-		exit 1
-	fi
-	answer=$(printf 'x\n' | "$engine") || { echo "idris: the engine failed (status $?) on an unreadable request" >&2; exit 1; }
-	if ! printf '%s' "$answer" | python3 -I -c '
-import json, sys
-text = sys.stdin.read()
-lines = text.split("\n")
-assert len(lines) == 1, "not one line"
-a = json.loads(lines[0])
-assert a["format"] == "grizzle.engine.answer" and a["version"] == 2, "not an answer"
-assert a["answer"]["kind"] == "unreadable" and a["answer"]["code"] == "GZ0001", "not GZ0001"
-	'; then
-		echo "idris: the engine answered an unreadable request with: $answer" >&2
-		exit 1
-	fi
+	build_snapshot grizzle "$compiler" "$compiler/grizzle.ipkg" --build
+	# A single malformed request must get exactly one refusal and the engine must exit cleanly at EOF.
+	printf 'x\n' | "$snap/build/exec/grizzle-compile" | node -e '
+		const text = require("node:fs").readFileSync(0, "utf8");
+		if (!/^[^\r\n]+\n$/.test(text)) throw Error("expected one engine answer line");
+		const {format, version, answer} = JSON.parse(text);
+		if (format !== "grizzle.engine.answer" || version !== 2 ||
+		    answer?.kind !== "unreadable" || answer.code !== "GZ0001") throw Error("expected GZ0001");
+	'
+	publish
+	give_back
+	export IDRIS2_PATH="$compiler/build/ttc"
 	echo "idris: the engine answers"
+}
+
+# The first module supplies main. Check every remaining module, including proofs
+# deliberately unreachable from the executable. A missing TTC is always a failure.
+compile_tests() (
+	cd "$snap"
+	while read -r phase mode exe main rest; do
+		if [ "$mode" != proved ]; then
+			"$idris2" --total --source-dir src -o "$exe" "src/${main//.//}.idr" </dev/null
+		fi
+	done < tests.list
+	for module in $(modules_of "$PWD/tests.list"); do
+		if ! compgen -G "build/ttc/*/${module//.//}.ttc" >/dev/null; then
+			"$idris2" --total --source-dir src --check "src/${module//.//}.idr" </dev/null
+		fi
+	done
+	complete build "$PWD/tests.list" || { echo "idris: incomplete test build in $snap_from" >&2; exit 1; }
+)
+
+# build_phase <phase> <run> <tools>: the phase's tests.list lines built under the phase's key (over the engine's,
+# build_id), each `run` line whose text matches the regex <run> run from compiler/test/<phase> (any FAIL line or a
+# nonzero exit fails the build), and every executable of the phase copied to <tools>. The phase is stored only once
+# its runs passed. compiler/test/build.sh runs every line (<run> empty); a build of what a lane touched names its own.
+build_phase() {
+	local phase=$1 run=$2 tools=$3 dir="$compiler/test/$1" group mode exe rest
+	awk -v p="$phase" '$1==p' "$compiler/test/tests.list" > "$snapshot_root/tests.list"
+	take_snapshot "$dir" "$snapshot_root/tests.list"
+	echo "idris: $phase tests ($snap_key)"
+	if [ "$snap_cached" = 0 ]; then compile_tests; fi
+	while read -r group mode exe rest; do
+		if [ "$mode" = proved ]; then continue; fi
+		if [ "$mode" = run ] && printf '%s\n' "$group $mode $exe $rest" | grep -qE "$run"; then
+			if ! (cd "$dir" && "$snap/build/exec/$exe" </dev/null >"$snap/log" 2>&1) || grep -q "^FAIL" "$snap/log"; then
+				cat "$snap/log" >&2
+				echo "idris: $exe failed" >&2
+				exit 1
+			fi
+			echo "idris: $exe ran: $(tail -1 "$snap/log")"
+		fi
+		rm -rf "$tools/$exe" "$tools/${exe}_app"
+		cp -a "$snap/build/exec/$exe" "$snap/build/exec/${exe}_app" "$tools/"
+	done < "$snap/tests.list"
+	publish
+	give_back
 }

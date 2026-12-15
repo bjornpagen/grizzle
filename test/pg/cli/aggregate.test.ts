@@ -483,7 +483,7 @@ export const aGroupedReadAnswersItsAggregatesOnPostgres = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "compiler/analysis/src/Grizzle/Analysis/Closure.idr",
+				file: "compiler/src/Grizzle/Analysis/Closure.idr",
 				original:
 					"  regionsUnder q (GroupBy hd rh g m) at w = regionsUnder q rh (AtGroupInput at) (groupWant g w)\n",
 				replacement:
@@ -491,37 +491,37 @@ export const aGroupedReadAnswersItsAggregatesOnPostgres = property.exhaust(
 				why: "A grouped read's input is wanted in no order: its index is the group's equality alone, and its groups are sorted after the seek (amountsIn plans a Sort)."
 			},
 			{
-				file: "compiler/plan/src/Grizzle/Plan/Project.idr",
+				file: "compiler/src/Grizzle/Plan/Project.idr",
 				original: "          nonEmpty = keyed || needsRows items\n",
 				replacement: "          nonEmpty = keyed\n",
 				why: "A key-less max over no row answers a NULL, which no grizzle value is, instead of no row."
 			},
 			{
-				file: "compiler/plan/src/Grizzle/Plan/Project.idr",
+				file: "compiler/src/Grizzle/Plan/Project.idr",
 				original: "                     (groupedBy over keys) having))",
 				replacement: "                     (groupedBy over []) having))",
 				why: "The keys are dropped from GROUP BY: PostgreSQL refuses the statement (42803), every grouped read fails."
 			},
 			{
-				file: "compiler/plan/src/Grizzle/Plan/Project.idr",
+				file: "compiler/src/Grizzle/Plan/Project.idr",
 				original: "      groupedBy (OverParents n) ks = n :: ks\n",
 				replacement: "      groupedBy (OverParents n) ks = ks\n",
 				why: "A grouped child's groups no longer group by the parent-row number: PostgreSQL refuses its statement (42803), the number being no grouped term."
 			},
 			{
-				file: "compiler/plan/src/Grizzle/Plan/Project.idr",
+				file: "compiler/src/Grizzle/Plan/Project.idr",
 				original: "      orderedBy (OverParents n) os = MkOrderItem n SortAsc :: os\n",
 				replacement: "      orderedBy (OverParents n) os = os\n",
 				why: "A grouped child's rows are ordered by value alone, the parents' groups interleaved, where the runtime reads each parent's rows in turn."
 			},
 			{
-				file: "compiler/plan/src/Grizzle/Plan/Catalogue.idr",
+				file: "compiler/src/Grizzle/Plan/Catalogue.idr",
 				original: "let joined = orderedRootBy (resultOrderBy ch order own) (mkDJoin",
 				replacement: "let joined = orderedRootBy (wholeHeadingKey ch) (mkDJoin",
 				why: "A grouped nested child is ordered by its whole heading in label order (count before value), not by its result key."
 			},
 			{
-				file: "compiler/ir/src/Grizzle/Check/Program.idr",
+				file: "compiler/src/Grizzle/Check/Program.idr",
 				original:
 					"    else mapOutcome (\\p => MkSetOut hd (MkSetRel (mkJoin hd atoms sel p SetHead) Refl)) (projFrom (attributes hd) (keyedItems items)))",
 				replacement:
@@ -529,13 +529,13 @@ export const aGroupedReadAnswersItsAggregatesOnPostgres = property.exhaust(
 				why: "The bound query's let is a bag: its proof `rowsOf rel = SetHead` no longer holds, so the compiler does not build; bound so, the count would count each row of a merged (group, amount)."
 			},
 			{
-				file: "compiler/plan/src/Grizzle/Plan/Project.idr",
+				file: "compiler/src/Grizzle/Plan/Project.idr",
 				original: "      distinctOf DedupedRows = SelectDistinctAll\n",
 				replacement: "      distinctOf DedupedRows = SelectAll\n",
 				why: "The set a count reads keeps its duplicates: rows of one group and amount are counted apart (amountsCounted answers each group's rows, not its amounts)."
 			},
 			{
-				file: "compiler/ir/src/Grizzle/Check/Program.idr",
+				file: "compiler/src/Grizzle/Check/Program.idr",
 				original:
 					"resultKeyOf h (GroupBy _ _ g _) = ascending (map fst (filter snd (zip (headingColumns h) (groupKeyFlags g))))\n",
 				replacement: "resultKeyOf h (GroupBy _ _ g _) = wholeHeadingKey h\n",

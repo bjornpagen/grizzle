@@ -22,16 +22,19 @@ case "\$*" in
 	*--exec*)
 		[ "\$mode" = exec ] && { echo "Error: stub could not build Counterpart.Main"; exit 1; }
 		[ "\$mode" = differs ] && { echo '{"root":"Other"}'; exit 0; }
-		tr -d '\n' < "$here/counterparts/qti.desc.json"; echo; exit 0 ;;
+		cat "$here/counterparts/qti.desc.json"; echo
+		[ "\$mode" = extra ] && echo "unexpected second answer"
+		exit 0 ;;
 	*--check*)
 		[ "\$mode" = check ] && { echo "Error: stub refused Diagnostics.Edsl"; exit 1; }
+		[ "\$mode" = missing ] && exit 0
 		build=\$(echo "\$*" | sed 's/.*--build-dir \([^ ]*\).*/\1/')
 		mkdir -p "\$build/ttc/v/Diagnostics" && : > "\$build/ttc/v/Diagnostics/Edsl.ttc"; exit 0 ;;
 esac
 STUB
 	chmod +x "$t/idris2"
 }
-for mode in exec differs check; do
+for mode in exec differs extra check missing; do
 	stub "$mode"
 	status=0
 	"$here/counterparts.sh" "$t/idris2" > "$t/$mode.out" 2> "$t/$mode.err" || status=$?
@@ -40,7 +43,9 @@ for mode in exec differs check; do
 done
 grep -q "stub could not build Counterpart.Main" "$t/exec.err" || fail "exec: Idris's output was not shown"
 grep -q "not the TypeScript writer's" "$t/differs.err" || fail "differs: the mismatch was not said"
+grep -q "not the TypeScript writer's" "$t/extra.err" || fail "extra: the extra line was not detected"
 grep -q "stub refused Diagnostics.Edsl" "$t/check.err" || fail "check: Idris's output was not shown"
+grep -q "Diagnostics.Edsl was not built" "$t/missing.err" || fail "missing: no compiled corpus was required"
 stub pass
 "$here/counterparts.sh" "$t/idris2" > "$t/pass.out" 2>&1 || fail "pass: the script failed against a passing stub: $(cat "$t/pass.out")"
 [ "$failed" = 0 ] && echo "counterparts-loud: every failing step of counterparts.sh says what failed"

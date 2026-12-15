@@ -1,6 +1,6 @@
 /**
- * den's runtime: the typed binding of a flow's task handlers to the programs den generates for it (compiler/den,
- * Den.Lower.Programs), the one ledger of its tasks. A flow's manifest (`Flow`) is what `grizzle generate` emits
+ * den's runtime: the typed binding of a flow's task handlers to the programs den generates for it
+ * (Den.Lower.Programs), the one ledger of its tasks. A flow's manifest (`Flow`) is what `grizzle generate` emits
  * for it into the generated module: per kind its due query, its done and failed ends (one program per output or failure
  * arm, chosen by the ending's tag), and its lease; and the flow's fixed programs. This module drives them:
  *

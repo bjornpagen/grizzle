@@ -1,5 +1,5 @@
 /**
- * The set-based load's oracle on PostgreSQL 19 (lane LOAD-PROOF): addGraph's per-call write (compiler/lower/test/
+ * The set-based load's oracle on PostgreSQL 19 (lane LOAD-PROOF): addGraph's per-call write (compiler/test/lower/
  * golden/load/load.ddl.sql), each document of a batch its own call in its own transaction in document order, answers
  * what applying the documents one by one states (load.fixtures.ts sequential): each document Applied or Refused with
  * the first law it violates (its SQLSTATE, CONSTRAINT and DETAIL), and Node's and Edge's final contents. The set-based
@@ -61,32 +61,32 @@ export const thePerCallWriteAnswersSequentialApplication = property.explore(batc
 	kept: [],
 	kills: [
 		{
-			file: "compiler/lower/test/golden/load/load.ddl.sql",
+			file: "compiler/test/lower/golden/load/load.ddl.sql",
 			original: "(((VALUE).c__1)[1]).c__0 < 100::int8",
 			replacement: "(((VALUE).c__1)[1]).c__0 < 1000::int8",
 			why: "An arm's check left out of its sum's domain admits a cell outside its arm."
 		},
 		{
-			file: "compiler/lower/test/golden/load/load.ddl.sql",
+			file: "compiler/test/lower/golden/load/load.ddl.sql",
 			original:
 				'ALTER TABLE "Load"."Edge" ADD CONSTRAINT "edgeSrc" FOREIGN KEY ("src") REFERENCES "Load"."Node" ("id");',
 			replacement: 'ALTER TABLE "Load"."Edge" VALIDATE CONSTRAINT "edgeDst";',
 			why: "An inclusion the installation does not enforce admits an edge whose source no Node holds."
 		},
 		{
-			file: "compiler/lower/test/golden/load/load.ddl.sql",
+			file: "compiler/test/lower/golden/load/load.ddl.sql",
 			original: "CHECK (pg_catalog.octet_length(VALUE) <= 8)",
 			replacement: "CHECK (pg_catalog.octet_length(VALUE) <= 80)",
 			why: "A refinement's byte bound left loose admits a label past it, and a row failing two checks is named by the wrong one."
 		},
 		{
-			file: "compiler/lower/test/golden/load/load.ddl.sql",
+			file: "compiler/test/lower/golden/load/load.ddl.sql",
 			original: ', CONSTRAINT "Node__nodeSlug__key" UNIQUE ("slug")',
 			replacement: ", CHECK (true)",
 			why: "A UNIQUE key the installation does not hold admits two Nodes of one slug."
 		},
 		{
-			file: "compiler/lower/test/golden/load/load.ddl.sql",
+			file: "compiler/test/lower/golden/load/load.ddl.sql",
 			original: `g__1."validity" <> g__0."validity")) AS __v;\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__x5cbfstcrxu5cg2euc2y3sn35gbw7xcrlffk4c5nnfgef43t6dfq(`,
 			replacement: `g__1."validity" = g__0."validity")) AS __v;\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\to__0 := pg_current_xact_id();\\n\\tRETURN;\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__x5cbfstcrxu5cg2euc2y3sn35gbw7xcrlffk4c5nnfgef43t6dfq(`,
 			why: "A key check of addGraph's own write function (the one the per-call oracle calls, beside the load's identical one) that compares the wrong way admits a differing row and refuses an equal replay."
