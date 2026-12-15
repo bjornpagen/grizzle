@@ -1003,24 +1003,43 @@ export const or: Connective = connective("or")
 export const not = <V extends string>(arg: Expr<Bool, V>): Expr<Bool, NoInfer<V>> =>
 	expr(boolTy, (l) => ({ kind: "not", arg: arg.expr(l) }), [arg], [], [])
 
-/** `whenTrue` where `pred` holds, `whenFalse` elsewhere: two terms of one type. */
-export const cond = <T extends Scalar, V extends string>(
+/**
+ * `whenTrue` where `pred` holds, `whenFalse` elsewhere: two branches of one type, at least one a term, the other a
+ * term or a host literal (`g.cond(p, last, 0n)`), which takes its sibling's type as a comparison's operand does.
+ */
+export interface Cond {
+	<
+		T extends Scalar,
+		V1 extends string = never,
+		V2 extends string = never,
+		V3 extends string = never
+	>(
+		pred: Expr<Bool, V1>,
+		whenTrue: Expr<T, V2>,
+		whenFalse: Operand<T, V3>
+	): Expr<T, NoInfer<V1 | V2 | V3>>
+	<T extends Scalar, V1 extends string = never, V3 extends string = never>(
+		pred: Expr<Bool, V1>,
+		whenTrue: HostOf<NoInfer<T>>,
+		whenFalse: Expr<T, V3>
+	): Expr<T, NoInfer<V1 | V3>>
+}
+
+export const cond: Cond = <V extends string>(
 	pred: Expr<Bool, V>,
-	whenTrue: Expr<T, V>,
-	whenFalse: Expr<NoInfer<T>, V>
-): Expr<T, NoInfer<V>> =>
-	expr(
-		whenTrue.ty,
-		(l) => ({
-			kind: "cond",
-			pred: pred.expr(l),
-			whenTrue: whenTrue.expr(l),
-			whenFalse: whenFalse.expr(l)
-		}),
-		[pred, whenTrue, whenFalse],
+	whenTrue: Expr<Ty, V> | Host,
+	whenFalse: Expr<Ty, V> | Host
+): Expr<Ty, V> => {
+	const t: Expr<Ty, V> = termOf(whenTrue, whenFalse)
+	const f: Expr<Ty, V> = termOf(whenFalse, whenTrue)
+	return expr(
+		t.ty,
+		(l) => ({ kind: "cond", pred: pred.expr(l), whenTrue: t.expr(l), whenFalse: f.expr(l) }),
+		[pred, t, f],
 		[],
 		[]
 	)
+}
 
 /** `low <= arg <= high`, at an ordered type. */
 export const between = <
