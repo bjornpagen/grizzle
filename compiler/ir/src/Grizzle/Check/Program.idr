@@ -2387,7 +2387,7 @@ countOf env (CountParam p) = case lookupMap (nameText p) (envParams env) of
 unionOf : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> NonEmpty (Nat, RuleDesc)
          -> Outcome (RelOut renv cenv)
 unionOf env renv cenv target ps =
-  mapOutcome asRelOut (rulesUnion (S (remainingIn env + length (declarations (envOf s) KRelation))) Unfolds env renv cenv target (neMap (\(j, r) => (under env [AtIndex j], r)) ps))
+  mapOutcome asRelOut (rulesUnion (S (remainingIn env + declarationCount (envOf s) KRelation)) Unfolds env renv cenv target (neMap (\(j, r) => (under env [AtIndex j], r)) ps))
 
 ||| The rows a reader's rules state, each a let around `body` (in order, each built once at the node of the arm stating
 ||| it, under the reader's parameters and the lets before it, reading none of the rule's atoms), read by its name
@@ -2762,7 +2762,7 @@ resultWires cs nt params body = mapOutcome (map (\(n, f) => (n, factWire f))) (b
 ||| The gated derived relations reachable from `decls` (each, and every relation a derived one's body reads,
 ||| transitively): each once, with its gates (Desc's) and its `definition` node.
 gatedFrom : (c : CheckedSchema) -> List (Decl (envOf c) KRelation) -> List (JsonPath, List ExprDesc)
-gatedFrom c decls = go (length (declarations (envOf c) KRelation)) [] decls
+gatedFrom c decls = go (declarationCount (envOf c) KRelation) [] decls
   where
     seen : List (Decl (envOf c) KRelation) -> Decl (envOf c) KRelation -> Bool
     seen vs d = any (\v => case decEqDecl v d of { Yes _ => True; No _ => False }) vs
@@ -2902,7 +2902,7 @@ releaseClaimRefusals c nt = concatMap principal (declarations (envOf c) KPrincip
 ||| A program's declared scans: each name of its `scans` set resolved to a relation of the schema at its node, an
 ||| unknown name refused there (an author's refusal at the text, never an internal error later).
 scansAt : (c : CheckedSchema) -> NameTable (envOf c) -> JsonPath -> List Name -> Outcome DeclaredScans
-scansAt c nt at ns = mapOutcome (declaredScans . map (declName (envOf c)) . concatMap (through (length (declarations (envOf c) KRelation)))) (gatherAll relationAt (indexed ns))
+scansAt c nt at ns = mapOutcome (declaredScans . map (declName (envOf c)) . concatMap (through (declarationCount (envOf c) KRelation))) (gatherAll relationAt (indexed ns))
   where
     -- a declared scan of a derived relation reads whole what its definition reads (calleeOf reads the definition, never
     -- the derived relation by its name), each derived relation it reads in turn; `fuel`, the relation count, bounds the
@@ -3608,7 +3608,7 @@ admittedWrite ap d = findFirst (\w => w.decl == d) ap.writes
 ||| (each its layer, node and description), all of them left to read, and the storage plan.
 export
 programQueries : (c : CheckedSchema) -> Admission c -> StoragePlan -> ProgramQueries
-programQueries c adm sp = MkProgramQueries called (length (declarations (envOf c) KQuery)) sp
+programQueries c adm sp = MkProgramQueries called (declarationCount (envOf c) KQuery) sp
   where
     called : Name -> Lookup CalledQuery
     called n = mapLookup (\d => let (p, q) = queryNode adm d in MkCalledQuery (layerOf (declPath (envOf c) d)) p q)

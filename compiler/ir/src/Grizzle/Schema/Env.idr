@@ -224,6 +224,11 @@ export
 decEqDecl : (a, b : Decl e k) -> Dec (a = b)
 decEqDecl = decEq
 
+||| How many declarations of a kind the env holds: its roster's count, O(1), never the length of a list of them.
+export
+declarationCount : (e : SchemaEnv) -> (k : SlotKind) -> Nat
+declarationCount e k = countOf (rosterOf e).counts k
+
 ||| Every declaration of a kind, in declaration order.
 export
 declarations : (e : SchemaEnv) -> (k : SlotKind) -> List (Decl e k)

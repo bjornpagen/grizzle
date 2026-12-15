@@ -33,4 +33,12 @@ if hits=$(grep -rnE "$unary" --include="*.idr" "$compiler"/*/src); then
 	failed=1
 fi
 
+# A declaration count is the roster's (Schema.Env declarationCount, O(1)), never the length of a list of every
+# declaration of the kind, built per call.
+if hits=$(grep -rnE 'length \(?\$? ?\(?declarations ' --include="*.idr" "$compiler"/*/src); then
+	echo "structure: a declaration count built as a list's length; read declarationCount (the roster's count) instead:" >&2
+	echo "$hits" >&2
+	failed=1
+fi
+
 exit $failed

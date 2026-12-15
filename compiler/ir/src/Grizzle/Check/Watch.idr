@@ -358,7 +358,7 @@ refusalsOf s vol w (Calls f) = case vol f of
 export
 checkWatch : (s : CheckedSchema) -> FunctionVolatility -> Decl (envOf s) KWatch -> (ReadIR (rosterOf (envOf s))) -> Outcome (WatchProgram s)
 checkWatch s vol w read = andThen (planReads read) (\nodes =>
-  let fuel = S (length (declarations (envOf s) KRelation)) in
+  let fuel = S (declarationCount (envOf s) KRelation) in
   andThen (all (scansOf fuel) (concatMap (\(MkNodeReads ss _) => ss) nodes)) (\parts =>
     let foreign = concatMap (\(MkNodeReads _ fs) => fs) nodes ++ concatMap snd parts in
     andThen (mapOutcome concat (all (refusalsOf s vol w) foreign)) (\refusals => case refusals of

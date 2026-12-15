@@ -602,6 +602,11 @@ record DomainPins (0 r : Roster) where
   enumerationPins : Vect r.counts.nEnumerations Digest
   sumPins : Vect r.counts.nSums Digest
 
+||| A relation's signature, read off its entry: its heading, stored sub-heading and equality keys (primary first).
+public export
+relSigOf : RelEntry h -> RelSig h.roster
+relSigOf e = MkRelSig e.heading e.stored (MkNonEmpty e.primary (map (\kd => (fst kd).columns) e.declared))
+
 ||| The checked schema: one catalogue of every declaration over its slots. Its constructor is private; only
 ||| checkSchema mints one.
 export
@@ -616,6 +621,10 @@ record CheckedSchema where
   ||| and patterns, a bytea's facts), which the cell's arm composites are typed by; the env holds their scalar types.
   sumFacts : Vect envBase.roster.counts.nSums (SumFact envBase.roster)
   relations : Vect envBase.roster.counts.nRelations (RelEntry envBase)
+  ||| Every relation's signature (relSigOf of its entry), computed once by the check: the env's relations, which envOf
+  ||| reads, never rebuilds per access.
+  relSigs : Vect envBase.roster.counts.nRelations (RelSig envBase.roster)
+  0 relSigsAre : relSigs = map (relSigOf {h = envBase}) relations
   uniques : PerRel envBase relations
   constraints : Vect envBase.roster.counts.nConstraints (ConstraintEntry envBase relations uniques)
   lockGroups : Vect envBase.roster.counts.nLockGroups (LockGroupEntry envBase.roster)
@@ -646,15 +655,13 @@ export
 schemaAxiom s a = axiomHolds s.assumed a
 
 
--- A relation's signature, read off its entry: its heading, stored sub-heading and equality keys (primary first).
-relSigOf : RelEntry h -> RelSig h.roster
-relSigOf e = MkRelSig e.heading e.stored (MkNonEmpty e.primary (map (\kd => (fst kd).columns) e.declared))
 
-||| The checked schema's env: its base and every relation's signature. Declarations of the catalogue are declarations of
-||| its env (`Decl (envOf s) k`), and every accessor below takes the catalogue explicitly.
+||| The checked schema's env: its base and every relation's signature, both stored by the check (a read, O(1), never a
+||| map over the relations per call). Declarations of the catalogue are declarations of its env (`Decl (envOf s) k`),
+||| and every accessor below takes the catalogue explicitly.
 export
 envOf : CheckedSchema -> SchemaEnv
-envOf s = MkSchemaEnv s.envBase (map relSigOf s.relations)
+envOf s = MkSchemaEnv s.envBase s.relSigs
 
 ||| The catalogue's types, functions and claims as Logical.Typing reads them: the resolver the check typed every term
 ||| with, so a later pass (Logical.Build) types against exactly the checker's view, never a second walk.
@@ -680,11 +687,11 @@ relEntry s d = index (slotIn d) s.relations
 
 -- The env's heading of a relation is its entry's.
 0 headingIs : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> heading (envOf s) r = (relEntry s r).heading
-headingIs s (MkDecl (MkSlot i)) = cong (.heading) (indexMapped i relSigOf s.relations)
+headingIs s (MkDecl (MkSlot i)) = rewrite s.relSigsAre in cong (.heading) (indexMapped i relSigOf s.relations)
 
 -- The env's stored heading of a relation is its entry's.
 0 storedIs : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> storedHeading (envOf s) r = (relEntry s r).stored
-storedIs s (MkDecl (MkSlot i)) = cong (.stored) (indexMapped i relSigOf s.relations)
+storedIs s (MkDecl (MkSlot i)) = rewrite s.relSigsAre in cong (.stored) (indexMapped i relSigOf s.relations)
 
 ||| The checked emit map: each export's module path and name with the declaration it exports.
 public export
@@ -3865,7 +3872,7 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
       andThen (vectOfLength h.roster.counts.nPsqlLogins psqls) (\qs =>
       andThen (vectOfLength h.roster.counts.nWatches watched) (\ws =>
       andThen (vectOfLength h.roster.counts.nPublications pubs) (\pv =>
-        Done (MkCheckedSchema h facts checks sumFacts rels us cs gs ps ls qs ws pv pins exported res refs pg))))))))
+        Done (MkCheckedSchema h facts checks sumFacts rels (map relSigOf rels) Refl us cs gs ps ls qs ws pv pins exported res refs pg))))))))
 
 -- The admission token's nodes.
 admissionOf : (s : CheckedSchema) -> NameTable (envOf s) -> List (Layered QueryDesc) -> List (Layered UpdateProgramDesc) -> List (Layered SnapshotDesc)

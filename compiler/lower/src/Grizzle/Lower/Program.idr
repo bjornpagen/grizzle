@@ -224,7 +224,7 @@ record WireEnv (0 r : Roster) where
 ||| The catalogue's wire facts by declaration: each refinement type with its base's wire type, each sum with its arms'.
 export
 wireEnvOf : Codebook -> (cs : CheckedSchema) -> WireEnv (rosterOf (envOf cs))
-wireEnvOf cb cs = MkWireEnv cb (spellerOf (rosterNames (envOf cs))) refinement sum (length (declarations (envOf cs) KSum))
+wireEnvOf cb cs = MkWireEnv cb (spellerOf (rosterNames (envOf cs))) refinement sum (declarationCount (envOf cs) KSum)
   where
     typedWire : Typed (rosterOf (envOf cs)) -> WireType (rosterOf (envOf cs))
     typedWire t = MkWireType t.ty t.bytes (contentOfFacts t.facts)

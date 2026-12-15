@@ -7,7 +7,8 @@
  * The bound from first principles: checking and lowering a query is linear in its size, and resolving a name is one
  * map lookup, O(log N) over the schema's N declarations, so a request's cost is O(L log N) over its L lookups:
  * milliseconds a query. Each case is held to a time per query, and the larger request to near-linear growth over the
- * smaller one, so a pass that refolds the schema per lookup (Check.Resolve's NameTable before 2026-12-15: 238 million
+ * smaller one (100 to 200, 400 to 800), so a pass that rebuilds the env per call (Check.Catalogue's envOf before
+ * 2026-12-15: 278 million relation signatures rebuilt at 800 queries), a pass that refolds the schema per lookup (Check.Resolve's NameTable before 2026-12-15: 238 million
  * map inserts on QTI's TimebackLists) or counts a byte budget in unary (Emit.Codecs maxBodyBytes' Nat division of a
  * 2^30-byte budget: 24 s for one query) fails.
  *
@@ -49,9 +50,10 @@ const perQueryMillis = 50
  *
  * @limitKind measured
  * @owner the engine's scale law (test/pg/cli/engine-scale.test.ts)
- * @unit the ratio of user CPU, 200 queries over 100
- * @scope two engine answers of one shape, 100 and 200 queries
- * @evidence 940 / 510 = 1.8 at next e9680236 with the fixes; a quadratic pass gives 4
+ * @unit the ratio of user CPU, 200 queries over 100 and 800 over 400
+ * @scope two pairs of engine answers of one shape, 100 and 200 queries, 400 and 800
+ * @evidence 780 / 460 = 1.7 and 3,440 / 1,730 = 2.0 with the env stored in CheckedSchema (10,680 / 2,300 = 4.6 before
+ *   it, envOf rebuilt per call); a quadratic pass gives 4
  * @observed 2026-12-15
  * @environment metis-box, 64 arm64 CPUs, load ~50
  * @decision between linear (2) and quadratic (4), with room for the request's fixed cost and the machine's noise
@@ -129,25 +131,30 @@ export const theEngineCostsLinearTimeAQuery = property.exhaust(
 			() =>
 				Effect.gen(function* () {
 					const checkoutRoot = yield* checkout
-					const small = yield* answered(checkoutRoot, 100)
-					const large = yield* answered(checkoutRoot, 200)
-					for (const [n, run] of [
-						[100, small],
-						[200, large]
+					for (const [smaller, larger] of [
+						[100, 200],
+						[400, 800]
 					] as const) {
-						assert.ok(run.generated, `the request of ${String(n)} queries is generated`)
+						const small = yield* answered(checkoutRoot, smaller)
+						const large = yield* answered(checkoutRoot, larger)
+						for (const [n, run] of [
+							[smaller, small],
+							[larger, large]
+						] as const) {
+							assert.ok(run.generated, `the request of ${String(n)} queries is generated`)
+							assert.ok(
+								run.spent <= n * perQueryMillis,
+								`${String(n)} queries cost ${String(run.spent)} ms of user CPU, past ${String(perQueryMillis)} ms a query`
+							)
+						}
 						assert.ok(
-							run.spent <= n * perQueryMillis,
-							`${String(n)} queries cost ${String(run.spent)} ms of user CPU, past ${String(perQueryMillis)} ms a query`
+							large.spent <= doublingRatio * Math.max(small.spent, 10),
+							`${String(larger)} queries cost ${String(large.spent)} ms against ${String(small.spent)} ms for ${String(smaller)}, past ${String(doublingRatio)} times`
 						)
 					}
-					assert.ok(
-						large.spent <= doublingRatio * Math.max(small.spent, 10),
-						`twice the queries cost ${String(large.spent)} ms against ${String(small.spent)} ms, past ${String(doublingRatio)} times`
-					)
 				}),
 		oracle: { kind: "specification", name: "the engine's bound: O(L log N) lookups, milliseconds a query" },
-		box: "one-layer installations of 100 and 200 queries, each over its relation parameter",
+		box: "one-layer installations of 100, 200, 400 and 800 queries, each over its relation parameter",
 		kept: [],
 		kills: []
 	}
