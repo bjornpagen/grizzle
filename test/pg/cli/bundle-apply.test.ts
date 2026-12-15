@@ -61,7 +61,7 @@ const pinned = "5a2df3e0d7ab5f4f5b42f35ea0b6b0b5fdd6bf028c6feecb1373a263dd5c1e6e
 const config = `import type * as gConfig from "@bjornpagen/grizzle"
 
 export default {
-	modules: ["consumer.schema.ts", "publisher.schema.ts"],
+	modules: ["consumer.schema.ts", "grants.schema.ts", "publisher.schema.ts"],
 	planAdvice: "off",
 	installer: "bootstrapSuperuser",
 	retirements: []
@@ -69,27 +69,34 @@ export default {
 `
 
 const publisher = `import * as g from "@bjornpagen/grizzle/schema"
-import { Cbx, visitor } from "./consumer.schema.ts"
 
 export const Item = g.relation("Item", { id: g.int4, title: g.int4 }, (i) => [i.id])
-export const items = g.publish("items", Item, (i) => [i.id, i.title]).to(() => [g.recipient(Cbx, visitor)])
+export const items = g.publish("items", Item, (i) => [i.id, i.title])
 export const Pbx = g.schema("Pbx", [Item], [items])
 export const editor = g.principal("editor", Pbx, [], [], [], [], [], [], [], [])
 export const editor_app = g.loginRole("editor_app", Pbx, [editor], 4, 10_000)
 `
 
 const consumer = (slaMillis: number) => `import * as g from "@bjornpagen/grizzle/schema"
-import { items, Pbx } from "./publisher.schema.ts"
+import { items } from "./publisher.schema.ts"
 
 export const Zone = g.import(
 	"Zone",
-	{ installation: Pbx, publication: items, definition: g.pinnedDigest("${pinned}") },
+	{ publication: items, definition: g.pinnedDigest("${pinned}") },
 	(p) => [p.id],
 	(z) => [z.id]
 )
 export const Cbx = g.schema("Cbx", [Zone], [])
 export const visitor = g.principal("visitor", Cbx, [], [], [], [], [], [], [], [])
 export const visitor_app = g.loginRole("visitor_app", Cbx, [visitor], 4, ${slaMillis})
+`
+
+/** Pbx's grant of items to Cbx's visitor, in a module importing both sides. */
+const grants = `import * as g from "@bjornpagen/grizzle/schema"
+import { visitor } from "./consumer.schema.ts"
+import { items } from "./publisher.schema.ts"
+
+export const itemsGrant = g.grant(items, [visitor])
 `
 
 /** The definition digests a publications file (`publications/<root>.json`) states for Pbx.items. */
@@ -147,6 +154,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-bundle-" })
 			yield* fs.writeFileString(`${dir}/grizzle.config.ts`, config)
 			yield* fs.writeFileString(`${dir}/publisher.schema.ts`, publisher)
+			yield* fs.writeFileString(`${dir}/grants.schema.ts`, grants)
 			const deadline = (millis: number) =>
 				fs.writeFileString(`${dir}/consumer.schema.ts`, consumer(millis))
 			yield* deadline(10_000)

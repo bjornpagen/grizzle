@@ -54,7 +54,7 @@ const pinnedEditions = "debc3cc1247c3065f8307d9acbd4607469709dce673b022cbd5bb4b6
 const config = `import type * as gConfig from "@bjornpagen/grizzle"
 
 export default {
-	modules: ["consumer.schema.ts", "publisher.schema.ts"],
+	modules: ["consumer.schema.ts", "grants.schema.ts", "publisher.schema.ts"],
 	planAdvice: "off",
 	installer: "bootstrapSuperuser",
 	retirements: []
@@ -62,7 +62,6 @@ export default {
 `
 
 const publisher = `import * as g from "@bjornpagen/grizzle/schema"
-import { Cdb, reader } from "./consumer.schema.ts"
 
 export const Author = g.relation("Author", { id: g.int4, name: g.int4 }, (a) => [a.id])
 export const Book = g.relation("Book", { id: g.int4, author: g.int4 }, (b) => [b.id])
@@ -89,25 +88,34 @@ export const BookEdition = g.derivedRelationKeyed(
 	},
 	(t) => [t.book, t.year]
 )
-export const bookAuthors = g.publish("bookAuthors", BookAuthor, (t) => [t.book, t.name]).to(() => [g.recipient(Cdb, reader)])
-export const bookEditions = g.publish("bookEditions", BookEdition, (t) => [t.book, t.year, t.author]).to(() => [g.recipient(Cdb, reader)])
+export const bookAuthors = g.publish("bookAuthors", BookAuthor, (t) => [t.book, t.name])
+export const bookEditions = g.publish("bookEditions", BookEdition, (t) => [t.book, t.year, t.author])
 export const Pdb = g.schema("Pdb", [Author, Book, BookAuthor, Edition, BookEdition], [bookAuthors, bookEditions])
 export const editor = g.principal("editor", Pdb, [], [], [], [], [], [], [], [])
 export const editor_app = g.loginRole("editor_app", Pdb, [editor], 4, 10_000)
 `
 
+/** Pdb's grants of both publications to Cdb's reader, in a module importing both sides. */
+const grants = `import * as g from "@bjornpagen/grizzle/schema"
+import { reader } from "./consumer.schema.ts"
+import { bookAuthors, bookEditions } from "./publisher.schema.ts"
+
+export const bookAuthorsGrant = g.grant(bookAuthors, [reader])
+export const bookEditionsGrant = g.grant(bookEditions, [reader])
+`
+
 const consumer = (stranger: boolean) => `import * as g from "@bjornpagen/grizzle/schema"
-import { bookAuthors, bookEditions, Pdb } from "./publisher.schema.ts"
+import { bookAuthors, bookEditions } from "./publisher.schema.ts"
 
 export const Shelf = g.import(
 	"Shelf",
-	{ installation: Pdb, publication: bookAuthors, definition: g.pinnedDigest("${pinned}") },
+	{ publication: bookAuthors, definition: g.pinnedDigest("${pinned}") },
 	(p) => [p.book, p.name],
 	(s) => [s.book]
 )
 export const Printing = g.import(
 	"Printing",
-	{ installation: Pdb, publication: bookEditions, definition: g.pinnedDigest("${pinnedEditions}") },
+	{ publication: bookEditions, definition: g.pinnedDigest("${pinnedEditions}") },
 	(p) => [p.book, p.year, p.author],
 	(s) => [s.book, s.year]
 )
@@ -243,6 +251,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-derived-" })
 			yield* fs.writeFileString(`${dir}/grizzle.config.ts`, config)
 			yield* fs.writeFileString(`${dir}/publisher.schema.ts`, publisher)
+			yield* fs.writeFileString(`${dir}/grants.schema.ts`, grants)
 			yield* fs.writeFileString(`${dir}/consumer.schema.ts`, consumer(false))
 			yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 			const run = (argv: ReadonlyArray<string>) =>

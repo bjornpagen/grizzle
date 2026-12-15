@@ -29,13 +29,11 @@ export const zoneText = (definition: string): string =>
 /** The two installations' exports, by name. */
 export const bundleExports = () => {
 	const Item = g.relation("Item", { id: g.int4, title: g.int4 }, (i) => [i.id])
-	const items = g
-		.publish("items", Item, (i) => [i.id, i.title])
-		.to(() => [g.recipient(Web, visitor)])
+	const items = g.publish("items", Item, (i) => [i.id, i.title])
 	const Qti = g.schema("Qti", [Item], [items])
 	const Zone = g.import(
 		"Zone",
-		{ installation: Qti, publication: items, definition: g.pinnedDigest(pinned) },
+		{ publication: items, definition: g.pinnedDigest(pinned) },
 		(p) => [p.id],
 		(z) => [z.id]
 	)
@@ -53,7 +51,8 @@ export const bundleExports = () => {
 		.rule((r, p) => r.atom(Zone, { id: p.id }).project({ id: p.id }))
 	const visitor = g.principal("visitor", Web, [], [zones, zone], [], [], [], [], [], [])
 	const web = g.loginRole("web", Web, [visitor], 4, 1000)
-	return { Qti, Web, zones, zone, visitor, web }
+	const itemsGrant = g.grant(items, [visitor])
+	return { Qti, Web, zones, zone, visitor, web, itemsGrant }
 }
 
 /**
@@ -75,13 +74,11 @@ export const derivedBundleExports = (definition: string) => {
 		},
 		(t) => [t.book]
 	)
-	const bookAuthors = g
-		.publish("bookAuthors", BookAuthor, (t) => [t.book, t.name])
-		.to(() => [g.recipient(Cdb, reader)])
+	const bookAuthors = g.publish("bookAuthors", BookAuthor, (t) => [t.book, t.name])
 	const Pdb = g.schema("Pdb", [Author, Book, BookAuthor], [bookAuthors])
 	const Shelf = g.import(
 		"Shelf",
-		{ installation: Pdb, publication: bookAuthors, definition: g.pinnedDigest(definition) },
+		{ publication: bookAuthors, definition: g.pinnedDigest(definition) },
 		(p) => [p.book, p.name],
 		(s) => [s.book]
 	)
@@ -95,5 +92,6 @@ export const derivedBundleExports = (definition: string) => {
 		})
 	const reader = g.principal("reader", Cdb, [], [shelves], [], [], [], [], [], [])
 	const cdb = g.loginRole("cdb", Cdb, [reader], 4, 1000)
-	return { Pdb, Cdb, shelves, reader, cdb }
+	const bookAuthorsGrant = g.grant(bookAuthors, [reader])
+	return { Pdb, Cdb, shelves, reader, cdb, bookAuthorsGrant }
 }

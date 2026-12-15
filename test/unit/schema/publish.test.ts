@@ -1,10 +1,9 @@
 /**
- * Reads across installations, written by the TypeScript API (g.publish, g.recipient, g.import): Qti's publication of
- * Item's id and title to Web's visitor writes exactly the compile input the engine's bundle cases answer
+ * Reads across installations, written by the TypeScript API (g.publish, g.grant, g.import): Qti's publication of
+ * Item's id and title, granted to Web's visitor, writes exactly the compile input the engine's bundle cases answer
  * (test/pg/cli/bundle.test.ts), and Web's import of it writes exactly their Zone relation, pinned to the publication's
- * definition. Describing refuses a recipient named by a layer that is no installation's root (GZ0105), an import from
- * an installation that does not reach the publication (GZ0105), and a pin that is not 64 lowercase hexadecimal digits
- * (GZ0102).
+ * definition. Describing refuses a publication no grant names (GZ0105), a granted principal whose layer two
+ * installations' roots reach (GZ0105), and a pin that is not 64 lowercase hexadecimal digits (GZ0102).
  *
  * Oracle: the specification, the description's Publication and ImportSource nodes and the engine's bundle fixtures.
  */
@@ -42,18 +41,18 @@ const written = (value: Parameters<typeof encodeInput>[0]): string => {
 /** Qti over a base layer listing the publication, and Web importing it from Qti. */
 const belowExports = (): Readonly<Record<string, unknown>> => {
 	const Item = g.relation("Item", { id: g.int4 }, (i) => [i.id])
-	const items = g.publish("items", Item, (i) => [i.id]).to(() => [g.recipient(Web, visitor)])
+	const items = g.publish("items", Item, (i) => [i.id])
 	const QtiBase = g.schema("QtiBase", [Item], [items])
 	const Qti = g.layer("Qti", [QtiBase], [], [])
 	const Zone = g.import(
 		"Zone",
-		{ installation: Qti, publication: items, definition: g.pinnedDigest(pinned) },
+		{ publication: items, definition: g.pinnedDigest(pinned) },
 		(p) => [p.id],
 		(z) => [z.id]
 	)
 	const Web = g.schema("Web", [Zone], [])
 	const visitor = g.principal("visitor", Web, [], [], [], [], [], [], [], [])
-	return { QtiBase, Qti, Web, visitor }
+	return { QtiBase, Qti, Web, visitor, itemsGrant: g.grant(items, [visitor]) }
 }
 
 const writerCases = ["publisher", "consumer", "publication below its root"] as const
@@ -146,7 +145,11 @@ export const publicationsAndImportsWriteTheBundleText = property.exhaust(
 	}
 )
 
-const refusalCases = ["recipient below a root", "publisher not reaching", "malformed pin"] as const
+const refusalCases = [
+	"ungranted publication",
+	"principal of a shared layer",
+	"malformed pin"
+] as const
 type RefusalCase = (typeof refusalCases)[number]
 
 /** The exports of each refused case, and the code and message it is refused with. */
@@ -158,55 +161,46 @@ const refusedCase = (
 	readonly says: string
 } => {
 	const Item = g.relation("Item", { id: g.int4 }, (i) => [i.id])
-	const Base = g.schema("Base", [], [])
-	const visitor = g.principal("visitor", Base, [], [], [], [], [], [], [], [])
+	const items = g.publish("items", Item, (i) => [i.id])
+	const Qti = g.schema("Qti", [Item], [items])
+	const Zone = (definition: string) =>
+		g.import(
+			"Zone",
+			{ publication: items, definition: g.pinnedDigest(definition) },
+			(p) => [p.id],
+			(z) => [z.id]
+		)
 	switch (c) {
-		case "recipient below a root": {
-			const items = g.publish("items", Item, (i) => [i.id]).to(() => [g.recipient(Base, visitor)])
+		case "ungranted publication": {
+			const Web = g.schema("Web", [Zone(pinned)], [])
+			const visitor = g.principal("visitor", Web, [], [], [], [], [], [], [], [])
 			return {
-				exports: {
-					Qti: g.schema("Qti", [Item], [items]),
-					Base,
-					Web: g.layer("Web", [Base], [], []),
-					visitor
-				},
+				exports: { Qti, Web, visitor },
 				code: "GZ0105",
-				says: "schema Base is no installation's root"
+				says: "publication items is granted to no principal"
 			}
 		}
-		case "publisher not reaching": {
-			const items = g.publish("items", Item, (i) => [i.id]).to(() => [g.recipient(Web, visitor)])
-			const Qti = g.schema("Qti", [Item], [items])
-			const Other = g.schema("Other", [], [])
-			const Zone = g.import(
-				"Zone",
-				{ installation: Other, publication: items, definition: g.pinnedDigest(pinned) },
-				(p) => [p.id],
-				(z) => [z.id]
-			)
-			const Web = g.layer("Web", [Base], [Zone], [])
+		case "principal of a shared layer": {
+			const Base = g.schema("Base", [Zone(pinned)], [])
+			const visitor = g.principal("visitor", Base, [], [], [], [], [], [], [], [])
 			return {
-				exports: { Qti, Other, Base, Web, visitor },
+				exports: {
+					Qti,
+					Base,
+					WebA: g.layer("WebA", [Base], [], []),
+					WebB: g.layer("WebB", [Base], [], []),
+					visitor,
+					itemsGrant: g.grant(items, [visitor])
+				},
 				code: "GZ0105",
-				says: "publication items belongs to schema Qti, no layer of installation Other"
+				says: "which the roots WebA and WebB each reach"
 			}
 		}
 		case "malformed pin": {
-			const items = g.publish("items", Item, (i) => [i.id]).to(() => [g.recipient(Web, visitor)])
-			const Qti = g.schema("Qti", [Item], [items])
-			const Zone = g.import(
-				"Zone",
-				{
-					installation: Qti,
-					publication: items,
-					definition: g.pinnedDigest(Str.toUpperCase(pinned))
-				},
-				(p) => [p.id],
-				(z) => [z.id]
-			)
-			const Web = g.layer("Web", [Base], [Zone], [])
+			const Web = g.schema("Web", [Zone(Str.toUpperCase(pinned))], [])
+			const visitor = g.principal("visitor", Web, [], [], [], [], [], [], [], [])
 			return {
-				exports: { Qti, Base, Web, visitor },
+				exports: { Qti, Web, visitor, itemsGrant: g.grant(items, [visitor]) },
 				code: "GZ0102",
 				says: "import Zone's pinned digest is 64 lowercase hexadecimal digits"
 			}
@@ -233,20 +227,20 @@ export const aCrossInstallationReadNamesWhatItReaches = property.exhaust(
 				)
 			}),
 		oracle: { kind: "specification", name: "g.publish's and g.import's JSDoc" },
-		box: "a recipient below its installation's root, an import from a root not reaching, a malformed pin",
+		box: "a publication no grant names, a granted principal two roots reach, a malformed pin",
 		kept: [],
 		kills: [
 			{
 				file: "packages/schema/src/desc-of.ts",
-				original: "if (found.roots.get(other.name) !== other) {",
-				replacement: "if (false) {",
-				why: "A recipient named by a base layer names an installation no request holds."
+				original: "\t\t\tif (first === undefined) {\n",
+				replacement: "\t\t\tif (false) {\n",
+				why: "A publication no grant names describes, its recipients unread."
 			},
 			{
 				file: "packages/schema/src/desc-of.ts",
-				original: "} else if (!closureOf(other, new Set()).has(layer.name)) {",
-				replacement: "} else if (false) {",
-				why: "An import names a publisher that holds no such publication, met only by the engine."
+				original: "\t\tif (more.length > 0) {\n",
+				replacement: "\t\tif (false) {\n",
+				why: "A principal of a layer two roots reach is described as the first root's, an installation chosen silently."
 			},
 			{
 				file: "packages/schema/src/publish.ts",

@@ -11,11 +11,14 @@
  */
 
 import * as D from "#schema/desc.ts"
+import { type Grant, isGrant } from "#schema/publish.ts"
 import { descShape } from "#schema/shape.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	appendAll,
+	type Decl,
 	type DeclInfo,
+	type Foreign,
 	isDecl,
 	type Lower,
 	type Lowered,
@@ -131,11 +134,14 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 	const refusals: Array<Refusal> = []
 	// Every exported declaration, by name or in an exported array, each once, at the first module exporting it.
 	const exported = new Map<DeclInfo, Exported>()
+	const grants = new Set<Grant>()
 	for (const e of exports) {
 		const values: ReadonlyArray<unknown> = Array.isArray(e.value) ? e.value : [e.value]
 		for (const v of values) {
 			if (isDecl(v) && !exported.has(v.decl)) {
 				exported.set(v.decl, { info: v.decl, module: e.module })
+			} else if (isGrant(v)) {
+				grants.add(v)
 			}
 		}
 	}
@@ -209,7 +215,9 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 	const roots = new Map([...layers].filter(([name]) => !bases.has(name)))
 	const inputs = [...roots.values()]
 		.toSorted((a, b) => compareCodePoints(a.name, b.name))
-		.flatMap((top) => inputOf(root, top, { listing, readers, layerModules, roots }, refusals))
+		.flatMap((top) =>
+			inputOf(root, top, { listing, readers, layerModules, roots, grants: [...grants] }, refusals)
+		)
 	return refusals.length > 0
 		? { kind: "refused", refusals: refusals.map((r) => located(root, r)) }
 		: { kind: "described", inputs }
@@ -266,6 +274,8 @@ interface Found {
 	readonly layerModules: ReadonlyMap<SchemaInfo, string>
 	/** The installations' roots, by name: the layers no layer reached extends. */
 	readonly roots: ReadonlyMap<string, SchemaInfo>
+	/** Every grant the schema modules export. */
+	readonly grants: ReadonlyArray<Grant>
 }
 
 /** What a declaration is lowered in: a layer, or (for a named type) the type, whose layer is decided after. */
@@ -311,6 +321,46 @@ const inputOf = (
 	}
 	const refuse = (code: string, span: SourceSpan, message: string): void => {
 		refusals.push({ code, span, message })
+	}
+	/** The installation holding `info` (the one root reaching its layer) and that layer, or refused (GZ0105). */
+	const foreignOf = (info: DeclInfo): Foreign => {
+		const at = (holders.at(-1) ?? { kind: "type", info }).info.span
+		const p = info.locus
+		const listed = found.listing.get(info)
+		const [layer] =
+			p.kind === "member"
+				? listed === undefined
+					? []
+					: [listed]
+				: p.kind === "reads" && found.readers.some((r) => r.info === info)
+					? [p.layer]
+					: []
+		if (layer === undefined) {
+			refuse(
+				"GZ0105",
+				at,
+				`${info.kind} ${info.name} of another installation is listed by no schema and exported by no module`
+			)
+			return { root: "", layer: "" }
+		}
+		const owners = [...found.roots.values()].filter((r) => closureOf(r, new Set()).has(layer.name))
+		const [owner, ...more] = owners
+		if (owner === undefined) {
+			refuse(
+				"GZ0105",
+				at,
+				`${info.kind} ${info.name} belongs to schema ${layer.name}, which no installation's root reaches`
+			)
+			return { root: "", layer: layer.name }
+		}
+		if (more.length > 0) {
+			refuse(
+				"GZ0105",
+				at,
+				`${info.kind} ${info.name} belongs to schema ${layer.name}, which the roots ${owners.map((o) => o.name).join(" and ")} each reach`
+			)
+		}
+		return { root: owner.name, layer: layer.name }
 	}
 	let letCount = 0
 	const lower: Lower = {
@@ -367,35 +417,28 @@ const inputOf = (
 			}
 			return info.name
 		},
-		foreign: (other, target) => {
-			const info = target.decl
-			const at = (holders.at(-1) ?? { kind: "type", info }).info.span
-			const p = info.locus
-			const listed = found.listing.get(info)
-			const [layer] =
-				p.kind === "member"
-					? listed === undefined
-						? []
-						: [listed]
-					: p.kind === "reads" && found.readers.some((r) => r.info === info)
-						? [p.layer]
-						: []
-			if (found.roots.get(other.name) !== other) {
-				refuse("GZ0105", at, `schema ${other.name} is no installation's root`)
-			} else if (layer === undefined) {
+		foreign: (target) => foreignOf(target.decl),
+		recipients: (publication) => {
+			const at = publication.decl.span
+			const principals = [
+				...new Set(
+					found.grants.flatMap((g) => (g.publication.decl === publication.decl ? g.principals : []))
+				)
+			]
+			const recipientOf = (p: Decl): D.Recipient => ({
+				installation: foreignOf(p.decl).root,
+				principal: p.decl.name
+			})
+			const [first, ...rest] = principals
+			if (first === undefined) {
 				refuse(
 					"GZ0105",
 					at,
-					`${info.kind} ${info.name} of installation ${other.name} is listed by no schema and exported by no module`
+					`publication ${publication.decl.name} is granted to no principal: export g.grant(${publication.decl.name}, [...]) from a module importing it and its readers`
 				)
-			} else if (!closureOf(other, new Set()).has(layer.name)) {
-				refuse(
-					"GZ0105",
-					at,
-					`${info.kind} ${info.name} belongs to schema ${layer.name}, no layer of installation ${other.name}`
-				)
+				return [{ installation: top.name, principal: publication.decl.name }]
 			}
-			return { root: other.name, layer: layer?.name ?? "" }
+			return [recipientOf(first), ...rest.map(recipientOf)]
 		},
 		spanned: (node, span) => {
 			if (spans.has(node)) {

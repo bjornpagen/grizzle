@@ -125,7 +125,7 @@ const armsExports = (): Readonly<Record<string, unknown>> => {
 /** Web importing Qti's publication of `{ id }` naming `start` in its attributes or its key alone. */
 const importExports = (c: Case): Readonly<Record<string, unknown>> => {
 	const Item = g.relation("Item", { id: g.int4, start: g.int4 }, (i) => [i.id])
-	const items = g.publish("items", Item, (i) => [i.id]).to(() => [g.recipient(Web, visitor)])
+	const items = g.publish("items", Item, (i) => [i.id])
 	const Qti = g.schema("Qti", [Item], [items])
 	const attributes = (p: object): ReadonlyArray<unknown> =>
 		c === "import of an omitted attribute"
@@ -134,7 +134,7 @@ const importExports = (c: Case): Readonly<Record<string, unknown>> => {
 	const key = (z: object): ReadonlyArray<unknown> => [Reflect.get(z, "start")]
 	const Zone = untypedImport(g.import)(
 		"Zone",
-		{ installation: Qti, publication: items, definition: g.pinnedDigest(Str.repeat(64)("0")) },
+		{ publication: items, definition: g.pinnedDigest(Str.repeat(64)("0")) },
 		attributes,
 		c === "import of an omitted attribute"
 			? (z: object): ReadonlyArray<unknown> => [Reflect.get(z, "id")]
@@ -142,7 +142,7 @@ const importExports = (c: Case): Readonly<Record<string, unknown>> => {
 	)
 	const Web = g.schema("Web", [Zone], [])
 	const visitor = g.principal("visitor", Web, [], [], [], [], [], [], [], [])
-	return { Qti, Web, visitor }
+	return { Qti, Web, visitor, itemsGrant: g.grant(items, [visitor]) }
 }
 
 /** A query reading `above` bound with a JavaScript bigint where its parameter's term goes. */

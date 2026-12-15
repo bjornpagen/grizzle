@@ -54,11 +54,17 @@ export interface Lower {
 	/** The name of a declaration this node refers to; a declaration no module exports is refused (GZ0105). */
 	readonly ref: (decl: Decl) => string
 	/**
-	 * A declaration of another installation, the one whose root layer is `root`: the root's name and the name of the
-	 * layer holding `decl` there. A root that is no installation's root, or that does not reach `decl`'s layer, or a
-	 * `decl` no layer lists or no module exports, is refused (GZ0105).
+	 * A declaration of another installation: the name of the one installation's root that reaches the layer holding
+	 * `decl`, and that layer's name. A `decl` no layer lists or no module exports, or whose layer no root or two roots
+	 * reach, is refused (GZ0105).
 	 */
-	readonly foreign: (root: SchemaInfo, decl: Decl) => Foreign
+	readonly foreign: (decl: Decl) => Foreign
+	/**
+	 * The recipients of `publication`: each principal every `g.grant` of it the schema modules export names, once, with
+	 * its installation's root (a grant is the publisher's authorization, declared apart from the publication's
+	 * identity). A publication no grant names, or a principal whose installation `foreign` refuses, is refused (GZ0105).
+	 */
+	readonly recipients: (publication: Decl) => D.NonEmpty<D.Recipient>
 	/**
 	 * Notes where `node` was built, returning the node to put in the description; a node already noted keeps its own
 	 * span (a semijoin a selection holds is located at its own call, not at the selection's).

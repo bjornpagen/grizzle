@@ -1,23 +1,28 @@
 /**
- * Reads across installations: a publication offers a projection of one of its installation's relations to principals of
- * other installations (`g.publish`), and an installation imports a publication as a relation of its own (`g.import`).
+ * Reads across installations: a publication offers a projection of one of its installation's relations (`g.publish`),
+ * a grant authorizes principals of other installations to read it (`g.grant`), and an installation imports a
+ * publication as a relation of its own (`g.import`).
  *
- * Every reference is a value, never a name: a publication's attributes are handles of its relation's row, its
- * recipients principals with the installation (its root layer) they belong to, and an import names the publication
- * value itself, so its attributes and key are handles of the publication's own heading and a wrong attribute is a type
- * error. A publisher names its recipients through a thunk, so the consumer's module may import the publisher's (a
- * consumer's principal and the publisher's publication reach each other). An import binds its publication's definition
- * in one of two named states: `g.sameBundle`, the definition the publisher's publication resolves to in this very build
- * (the publisher is an installation of the same request, so both bootstrap from empty in one generate, which writes the
- * resolved digest to the publisher's publications file), or `g.pinnedDigest("62bf...")`, a released definition the
- * author pins (a later build importing it; `grizzle generate` refuses a stale pin, GZ1110, naming the current one).
+ * Identity and authorization are declared apart. A publication's identity is its relation and attributes alone, so its
+ * definition digest never depends on who reads it, and the publisher's module imports none of its readers'. A grant
+ * names the publication and the principals it is offered to, in a module that imports both sides (the publisher's
+ * authorization, beside its schema module), so no module graph between a publisher and its readers is a cycle.
+ *
+ * Every reference is a value, never a name: a publication's attributes are handles of its relation's row, a grant's
+ * principals are the principals themselves (each installation found from the layer that declares it), and an import
+ * names the publication value itself (its installation found from the layer that lists it), so its attributes and key
+ * are handles of the publication's own heading and a wrong attribute is a type error. An import binds its
+ * publication's definition in one of two named states: `g.sameBundle`, the definition the publisher's publication
+ * resolves to in this very build (the publisher is an installation of the same request, so both bootstrap from empty
+ * in one generate, which writes the resolved digest to the publisher's publications file), or
+ * `g.pinnedDigest("62bf...")`, a released definition the author pins (a later build importing it; `grizzle generate`
+ * refuses a stale pin, GZ1110, naming the current one).
  */
 
 import { regex } from "arkregex"
 import { recordAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
 import type { Principal } from "#schema/program.ts"
-import type { ReadLayer } from "#schema/query.ts"
 import {
 	attributesNamed,
 	rowProbe,
@@ -31,6 +36,7 @@ import {
 import type { SourceSpan } from "#schema/span.ts"
 import {
 	attributesOf,
+	type Decl,
 	declInfo,
 	type Field,
 	type Heading,
@@ -47,18 +53,6 @@ import {
 	type Row,
 	type Ty
 } from "#schema/value.ts"
-
-/** A principal of another installation a publication is offered to, with that installation's root layer. */
-export interface Recipient {
-	readonly installation: ReadLayer<string>
-	readonly principal: Principal
-}
-
-/** `g.recipient(Web, visitor)`: principal `visitor` of the installation whose root layer is `Web`. */
-export const recipient = (installation: ReadLayer<string>, principal: Principal): Recipient => ({
-	installation,
-	principal
-})
 
 /** A publication: a member of its layer, typed by the heading it offers (its attributes of its relation's heading). */
 export interface Publication<N extends string, H extends Heading> extends Member {
@@ -85,19 +79,10 @@ const pick = <H extends Heading, K extends keyof H & string>(
 		)
 	)
 
-/** A projection to publish, offered to its recipients by `to`. */
-export interface Publishing<N extends string, H extends Heading> {
-	/**
-	 * The publication offered to each recipient (a set, at least one), named through a thunk: the recipients'
-	 * installation imports the publication, so its layer and principals are declared after it. Its type is the
-	 * projection's alone, so tsc never reads a recipient's layer to type the publication it imports.
-	 */
-	readonly to: (recipients: () => readonly [Recipient, ...Array<Recipient>]) => Publication<N, H>
-}
-
 /**
- * `g.publish("items", Item, (i) => [i.id, i.title]).to(() => [g.recipient(Web, visitor)])`: `Item`'s projection on its
- * attributes (holding one of its keys, which the engine checks), offered to each recipient.
+ * `g.publish("items", Item, (i) => [i.id, i.title])`: `Item`'s projection on its attributes (holding one of its keys,
+ * which the engine checks), offered to the principals every `g.grant` of it names (at least one; a publication no
+ * grant names is refused GZ0105).
  */
 export const publish = <
 	const N extends string,
@@ -107,7 +92,7 @@ export const publish = <
 	name: N,
 	relation: Relation<string, H, Mode>,
 	attributes: FieldsOf<H, K>
-): Publishing<N, Pick<H, K>> => {
+): Publication<N, Pick<H, K>> => {
 	const span = here()
 	const named = attributesNamed(
 		relation.row,
@@ -117,45 +102,59 @@ export const publish = <
 	)
 	const heading = pick<H, K>(relation.heading, named.attributes)
 	const listed = nonEmptyOf(named.attributes)
-	return {
-		to: (recipients) => ({
-			member: true,
-			publication: true,
+	const self: Publication<N, Pick<H, K>> = {
+		member: true,
+		publication: true,
+		name,
+		heading,
+		row: fieldRow(heading),
+		decl: declInfo(
+			"publication",
+			memberLocus,
 			name,
-			heading,
-			row: fieldRow(heading),
-			decl: declInfo(
-				"publication",
-				memberLocus,
-				name,
-				span,
-				named.refusals,
-				listed.kind === "nonEmpty"
-					? ((items: D.NonEmpty<string>) =>
-							lowers((l) => {
-								const [first, ...rest] = recipients()
-								const to = (r: Recipient): D.Publication["recipients"][number] => ({
-									installation: l.foreign(r.installation.info, r.principal).root,
-									principal: r.principal.name
-								})
-								return {
-									kind: "publication",
-									node: l.spanned(
-										{
-											name,
-											relation: l.ref(relation),
-											attributes: items,
-											recipients: [to(first), ...rest.map(to)]
-										},
-										span
-									)
-								}
-							}))(listed.items)
-					: { kind: "refused" }
-			)
-		})
+			span,
+			named.refusals,
+			listed.kind === "nonEmpty"
+				? ((items: D.NonEmpty<string>) =>
+						lowers((l) => ({
+							kind: "publication",
+							node: l.spanned(
+								{
+									name,
+									relation: l.ref(relation),
+									attributes: items,
+									recipients: l.recipients(self)
+								},
+								span
+							)
+						})))(listed.items)
+				: { kind: "refused" }
+		)
 	}
+	return self
 }
+
+/** A grant: the publication and the principals of other installations it is offered to. */
+export interface Grant {
+	readonly grant: true
+	readonly publication: Decl
+	readonly principals: ReadonlyArray<Principal>
+	readonly span: SourceSpan
+}
+
+/**
+ * `g.grant(items, [visitor, auditor])`: the publication `items` offered to each principal (a set; each principal's
+ * installation is the one whose root reaches the layer declaring it). Exported from a schema module that imports the
+ * publisher's and the readers' modules; the publisher's own module imports neither.
+ */
+export const grant = <PN extends string, PH extends Heading>(
+	publication: Publication<PN, PH>,
+	principals: readonly [Principal, ...Array<Principal>]
+): Grant => ({ grant: true, publication, principals, span: here() })
+
+/** Whether an exported value is a grant (desc-of.ts collects every one the schema modules export). */
+export const isGrant = (v: unknown): v is Grant =>
+	typeof v === "object" && v !== null && "grant" in v && v.grant === true
 
 /** `definition: g.sameBundle`: the definition the publisher's publication resolves to in this build. */
 export const sameBundle: D.ImportPin = { kind: "sameBundle" }
@@ -163,9 +162,8 @@ export const sameBundle: D.ImportPin = { kind: "sameBundle" }
 /** `definition: g.pinnedDigest("62bf...")`: a released definition, 64 lowercase hexadecimal digits. */
 export const pinnedDigest = (digest: string): D.ImportPin => ({ kind: "pinnedDigest", digest })
 
-/** The publication an import reads: the installation it is published by (its root layer), and the definition it binds. */
+/** The publication an import reads (its installation the one whose root reaches its layer), and the definition it binds. */
 export interface ImportSource<PN extends string, PH extends Heading> {
-	readonly installation: ReadLayer<string>
 	readonly publication: Publication<PN, PH>
 	readonly definition: D.ImportPin
 }
@@ -186,7 +184,7 @@ const pinRefusals = (name: string, pin: D.ImportPin, span: SourceSpan): Readonly
 		: []
 
 /**
- * `g.import("Zone", { installation: Qti, publication: items, definition: g.sameBundle }, (p) => [p.id], (z) => [z.id])`:
+ * `g.import("Zone", { publication: items, definition: g.sameBundle }, (p) => [p.id], (z) => [z.id])`:
  * a relation of this installation whose tuples are the publication's, on the attributes it reads (each at the
  * publication's type), keyed by `key` (a key of the publication, which the engine checks). No program writes it.
  */
@@ -219,7 +217,7 @@ export const importRelation = <
 					lower:
 						() =>
 						(l: Lower, k: Declared): D.Definition => {
-							const at = l.foreign(source.installation.info, p)
+							const at = l.foreign(p)
 							return {
 								kind: "imported",
 								key: k.attributes,
