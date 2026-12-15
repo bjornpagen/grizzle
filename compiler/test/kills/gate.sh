@@ -26,7 +26,7 @@ mkdir -p "$scratch"
 controls=(engine-absent engine-main-broken test-import-missing library-import-missing test-fails test-package-deleted
 	printed-failure-exit-0 edsl-counterpart-broken package-emptied package-emptied-untested keys-degenerate
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
-	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest degrees-collapsed work-inverted utf8-surrogate utf8-overlong utf8-beyond-max
+	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest degrees-collapsed work-inverted own-row-residual utf8-surrogate utf8-overlong utf8-beyond-max
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
 	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread)
 
@@ -216,6 +216,13 @@ mutate_degrees-collapsed() {
 # after the fan-out again, once a test, not once a pull.
 mutate_work-inverted() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^         SizeBelow => True$/         SizeBelow => False/; s/^         SizeAbove => False$/         SizeAbove => True/' '         SizeAbove => True'
+}
+
+# Admit a residual condition beside an own-row test's correlation: a conjunct that is no correlation is skipped, so a
+# test of a filtered Ran (own-row-residual.desc) collapses as though its row always existed, and pullRefusedCounts reads
+# Refusal alone where the filter could hold no row.
+mutate_own-row-residual() {
+	edit "$1/compiler/plan/src/Grizzle/Opt/Rules/Existence.idr" 's/^  (Found x, Found xs) => Found (x :: xs)$/  (Found x, Found xs) => Found (x :: xs)\n  (Missing, rest) => rest/' '  (Missing, rest) => rest'
 }
 
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered
