@@ -127,6 +127,11 @@ cases =
   , MkCase "fixtures/inferred-heads.desc" "golden/inferred-heads/" "shop"
   , MkCase "fixtures/counts.desc" "golden/counts/" "pulls"
   , MkCase "fixtures/mutable-cycle.desc" "golden/mutable-cycle/" "shop"
+  -- lane PU's leavers repro (qti-pie, 14 Dec): Unscored = Doc ▷ Score under the write-once ShelfUnit, Claim ⊆ Unscored;
+  -- foundShelf inserts Score at the shelves it founds, so it removes no Unscored row stood before the call (leaversNone)
+  -- and states no leavers' probe; leavers-positive, Score joined positively, its control
+  , MkCase "fixtures/leavers.desc" "golden/leavers/" "lv"
+  , MkCase "fixtures/leavers-positive.desc" "golden/leavers-positive/" "lv"
   , MkCase "fixtures/stored-derived.desc" "golden/stored-derived/" "shop"
   , MkCase "fixtures/stored-fill.desc" "golden/stored-fill/" "shop"
   , MkCase "fixtures/stored-positioned.desc" "golden/stored-positioned/" "shop"
@@ -262,6 +267,29 @@ runRefused pg (fixture, word) = do
                     else do putStrLn (fixture ++ ": refused, but not " ++ word); traverse_ putStrLn lines; pure 1
       Right _ => do putStrLn (fixture ++ ": lowered, but must be refused " ++ word); pure 1
 
+
+||| Cases the lowering must not refuse for one reason, by a word of that reason's line: qti-pie's content levels at its
+||| write-once PackageUnit binding (qti-pie 96e0fb28, held; installation-0 of R4-AGG's content-pu-held repro): its three
+||| uploader inserts (insertItemWrite, insertPackageWrite, insertTestWrite) insert DeclarationName and
+||| TypedDeclarationName rows at packages they found, which ItemTrait reads under its `unscored` arm's antijoin of
+||| ScoredItem, so no ItemTrait row stood there before the call and no leavers' probe is planned (leaversNone).
+notRefusedFor : List (String, String)
+notRefusedFor =
+  [ ("fixtures/qti-content-founded.desc", "removes from a derived parent") ]
+
+covering
+runNotRefused : (0 pg : Pg19Assumed) -> (String, String) -> IO Nat
+runNotRefused pg (fixture, word) = do
+  Right text <- readFile fixture
+    | Left e => do putStrLn (fixture ++ ": " ++ show e); pure 1
+  case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => do putStrLn (fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
+    Decoded i => case (filesOf pg) (MkCase fixture "" "m") i of
+      Left lines => if any (isInfixOf word) lines
+                      then do putStrLn (fixture ++ ": refused " ++ word); traverse_ putStrLn (filter (isInfixOf word) lines); pure 1
+                      else pure 0
+      Right _ => pure 0
+
 covering
 main : IO ()
 main = do
@@ -272,4 +300,5 @@ main = do
     rest => do
       bad <- traverse ((runCase pg) (rest == ["write"])) cases
       refused <- traverse (runRefused pg) refusedCases
-      if sum bad + sum refused == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad + sum refused) ++ " QTI lowering checks failed")
+      kept <- traverse (runNotRefused pg) notRefusedFor
+      if sum bad + sum refused + sum kept == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show (sum bad + sum refused + sum kept) ++ " QTI lowering checks failed")
