@@ -1272,9 +1272,9 @@ record LoginSpec where
   roleClaims : Vect (length login.roles) RoleClaimSet
   roleAdmissions : Vect (length login.roles) RoleAdmission
 
-||| Each of a login's roles' claims, by the role, in the roles' order.
+||| Each of a login's roles' facts (its claims, its admission), by the role, in the roles' order.
 export
-claimsPerRole : (rs : List RoleBinding) -> (RoleBinding -> RoleClaimSet) -> Vect (length rs) RoleClaimSet
+claimsPerRole : (rs : List RoleBinding) -> (RoleBinding -> a) -> Vect (length rs) a
 claimsPerRole [] _ = []
 claimsPerRole (r :: rs) f = f r :: claimsPerRole rs f
 
