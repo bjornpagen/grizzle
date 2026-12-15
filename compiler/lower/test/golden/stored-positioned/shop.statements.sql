@@ -1,5 +1,6 @@
 SET pg_plan_advice.advice = E'SEQ_SCAN(g__0) NO_GATHER(g__0)'; PREPARE s__ezlgrk6zqxsgpxlpjesq7mett3gve655wju4itrlkhdfje24vava AS SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 ORDER BY g__0."name", g__0."sku";
 SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Shop"."Review__pkey") NO_GATHER(g__0)'; PREPARE s__wz5yks4t7lmjt2ts2rv6kfv7inqligpdwjhrkudg7d2mxih7nssa("Shop"."Sku") AS SELECT g__0."author" AS "author", g__0."body" AS "body" FROM "Shop"."Review" AS g__0 WHERE g__0."sku" = $1::"Shop"."Sku" ORDER BY g__0."author";
+<<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 <<<<<<< 09355407071a28045a71bb39d308fdd8d1024fce
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27
 <<<<<<< 080817ee0e3bf3f1e1ca70d78158793a4d4a0ff3
@@ -10,10 +11,13 @@ SET pg_plan_advice.advice = E''; PREPARE s__i7xix7hvblfkiso4o5dyuoe6nzxkawmyivmy
 =======
 =======
 >>>>>>> 9497676b47d67895ac5e47e101c52a1ffc03faf3
+=======
+>>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00
 SET pg_plan_advice.advice = E''; PREPARE s__nrngmqff4susjqqtp5xpvesnxwgj5lpn2x7nbsh4gxo53eenwtrq("__grizzle__Shop"."t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka"[]) AS SELECT * FROM "__grizzle__Shop".w__g574s2vdb5rghmip2srg3ck6sofjzgqtzi56c63atep3ifyo4bna($1::"__grizzle__Shop".t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka[]) AS __c;
 SET pg_plan_advice.advice = E''; PREPARE s__qo4uqnv4e7xy7hmug3ife5claahr2cetythsdq2xtpmq2zwmqobq("__grizzle__Shop"."t__omsfkraofhtlwxwh4sbqurkh3tfjwtrzyu67ozw2xua45pmypjba"[]) AS SELECT * FROM "__grizzle__Shop".w__uifrobpuubxwk35245bepvqx5mvprqnupiwwzoq6lwxhi3kqitiq($1::"__grizzle__Shop".t__omsfkraofhtlwxwh4sbqurkh3tfjwtrzyu67ozw2xua45pmypjba[]) AS __c;
 SET pg_plan_advice.advice = E''; PREPARE s__7uwpwwmfk2k6rldnhts7vtymbffgo7cclceqbxw4oyo757kbnita("__grizzle__Shop"."t__ylhgg2x7h7rabkrrpwmvb5vf7vteo4rgjxghvu5tnpksrz5oxvca"[]) AS SELECT * FROM "__grizzle__Shop".w__fv7p2xfsud2n4qv2ls5ckgbitc4yjoty7462m6txft3dxlxymeaa($1::"__grizzle__Shop".t__ylhgg2x7h7rabkrrpwmvb5vf7vteo4rgjxghvu5tnpksrz5oxvca[]) AS __c;
 SET pg_plan_advice.advice = E''; PREPARE s__lwvshisyob746j7fslaqltaiapgsevemgna54pw2ez76jcgu5u3q("__grizzle__Shop"."t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka"[]) AS SELECT * FROM "__grizzle__Shop".w__daj22hmvnkx2ykr4qf6qyw64lia7hucbfjpnlcwx7bybcju357ta($1::"__grizzle__Shop".t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka[]) AS __c;
+<<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6
 <<<<<<< bb0bcb8524277672f36e1f8636d17585651abd27
 >>>>>>> 2704090b39281813e613957ec388bf65ccd99f35
 =======
@@ -24,3 +28,5 @@ SET pg_plan_advice.advice = E''; PREPARE s__fu27i6vnlhryjah65g72y5blzh3vr7v7w6cy
 SET pg_plan_advice.advice = E''; PREPARE s__4wnymizm3dm3wdgxjwcputxy5apjwx4mrelfqgbkbykqhyq2nfva("Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__445w6t2lbo2aoqmziv6ujf2al5hwptfo65ewwryhczu6nc2t2cwa($1::"Shop"."Sku"[]) AS __c;
 SET pg_plan_advice.advice = E''; PREPARE s__dctgq6qcuqwevbxg4jhxnmt5qu45ma2ztbjbc3hefalwoelmjxuq(text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__bqessqsaapwnyrrrhfpa6kp4q77by5cu6nbh7n77vvxsd5gncl4q($1::text[], $2::"Shop"."Sku"[]) AS __c;
 >>>>>>> 323d7c62b02ea3cfb8331af54debb66b2f0d2d32
+=======
+>>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00

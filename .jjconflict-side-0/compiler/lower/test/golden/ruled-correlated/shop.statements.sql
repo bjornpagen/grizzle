@@ -1,8 +1,12 @@
 SET pg_plan_advice.advice = E'SEQ_SCAN(g__0) NO_GATHER(g__0)'; PREPARE s__ezlgrk6zqxsgpxlpjesq7mett3gve655wju4itrlkhdfje24vava AS SELECT g__0."name" AS "name", g__0."sku" AS "sku" FROM "Shop"."Product" AS g__0 ORDER BY g__0."name", g__0."sku";
 SET pg_plan_advice.advice = E'INDEX_SCAN(g__0 "Shop"."Review__pkey") NO_GATHER(g__0)'; PREPARE s__wz5yks4t7lmjt2ts2rv6kfv7inqligpdwjhrkudg7d2mxih7nssa("Shop"."Sku") AS SELECT g__0."author" AS "author", g__0."body" AS "body" FROM "Shop"."Review" AS g__0 WHERE g__0."sku" = $1::"Shop"."Sku" ORDER BY g__0."author";
+<<<<<<< 63474151a5d491fc86114bf0b3b03f338fed91a6:.jjconflict-side-0/compiler/lower/test/golden/ruled-correlated/shop.statements.sql
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 SET pg_plan_advice.advice = E''; PREPARE s__4tcny5u5f53rz5evndvjne7zcd633hf3as2j62of4uqin6lmc5wq("__grizzle__Shop"."t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka"[]) AS SELECT * FROM "__grizzle__Shop".w__nd4c67nbq3x75cyfcviuiibshj3lbtzoqojsubh43ctgd6dnx7lq($1::"__grizzle__Shop".t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka[]) AS __c;
 =======
 SET pg_plan_advice.advice = E''; PREPARE s__oacbslzmc7ftcds6nwlsessu7rbn4jx3xmnplvbumua7pbe4dkxa(text[], "Shop"."Sku"[]) AS SELECT * FROM "__grizzle__Shop".w__waymt4igf4tc3dunujfm5vvg3kvhxiksztbkdegvyh4oymgb4mna($1::text[], $2::"Shop"."Sku"[]) AS __c;
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4
+=======
+SET pg_plan_advice.advice = E''; PREPARE s__4tcny5u5f53rz5evndvjne7zcd633hf3as2j62of4uqin6lmc5wq("__grizzle__Shop"."t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka"[]) AS SELECT * FROM "__grizzle__Shop".w__nd4c67nbq3x75cyfcviuiibshj3lbtzoqojsubh43ctgd6dnx7lq($1::"__grizzle__Shop".t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka[]) AS __c;
+>>>>>>> 0648abf12f0c3ef66a6a3a6e0b6a0cb31b671e00:compiler/lower/test/golden/ruled-correlated/shop.statements.sql
 SET pg_plan_advice.advice = E''; PREPARE s__6ylkuay4iiigqjx3qkpjni374heod2k3wvuqbysrvw5weoxwa3rq(text, text, "Shop"."Sku") AS SELECT * FROM "__grizzle__Shop".w__vtharbobps2nvqgk77sf4e4ep2p5yfdjr7jcuovk4mtcjgcuwv5a($1::text, $2::text, $3::"Shop"."Sku") AS __c;
