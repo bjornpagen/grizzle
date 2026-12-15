@@ -293,12 +293,10 @@ parameters (fx : Fixture)
                    then andB (startsWith (asc ((map snd keys))) (observedOrder rg o)) (startsWith (asc ((map fst keys))) (observedOrder rg i))
                    else False
 
+  -- the root's two steps (Plan.Node.leastPlan): those no other outranks by its work, then the least by compareCost
   best : {0 rg : JoinRegion {r = R0} TestPlan 0 n} -> List (Cand {r = R0} rg) -> Lookup (Cand {r = R0} rg)
-  best = foldl pick Missing
-    where
-      pick : Lookup (Cand {r = R0} rg) -> Cand {r = R0} rg -> Lookup (Cand {r = R0} rg)
-      pick Missing c = Found c
-      pick (Found b) c = if compareCost c.cost b.cost == LT then Found c else Found b
+  best [] = Missing
+  best (c :: cs) = Found (leastPlan (.cost) (c ::: cs))
 
   costLine : PlanCost -> String
   costLine c =
@@ -639,7 +637,11 @@ parameters (fx : Fixture)
     putStrLn ("legal cross-product-free plans: " ++ show (length all))
     case (chosen cx, best all) of
       (Found c, Found b) => do
-        let beating = filter (\x => compareCost x.cost c.cost == LT) all
+        -- beating it at the root's two steps (Plan.Node.leastPlan): outranking it, or, of the plans no plan outranks, less
+        -- by compareCost; dphyp's choice outranked by any legal plan is beaten outright
+        let standing = \x : Cand {r = R0} cx => not (any (\z => outranks z.cost x.cost) all)
+            beating = filter (\x => outranks x.cost c.cost) all
+                      ++ (if standing c then filter (\x => andB (standing x) (compareCost x.cost c.cost == LT)) all else [c])
         putStrLn ("dphyp: " ++ costLine c.cost)
         putStrLn ("exhaustive best: " ++ costLine b.cost)
         putStrLn ("legal plans beating dphyp's choice: " ++ show (length beating))

@@ -246,9 +246,10 @@ record Alternative {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} (rg
   0 isOf : chosen.region = rg
   choice : List (Nat, Nat)
 
-||| The least of a frontier by the root comparison (PlanCost ends in the plan's structural code).
+||| The least of a frontier in the root's two steps (Plan.Node.leastPlan: those no other outranks by its work, then the
+||| least by compareCost, which ends in the plan's structural code).
 leastOf : (a -> PlanCost) -> List1 a -> a
-leastOf costOf (x ::: xs) = foldl (\b, y => if compareCost (costOf y) (costOf b) == LT then y else b) x xs
+leastOf = leastPlan
 
 ||| Plan one region of at most eight relations, `fenceAlts` holding the frontier costs of each fence below it: the
 ||| frontier of its finished plans, each plan's rows, order and cost recomputed from the plan itself
@@ -287,7 +288,7 @@ planAlternatives {r} spot rg fits fenceAlts =
 ||| A rule reading no relation's cost: one row, of no work beyond its constant probes (each one key seek, run once).
 export
 rowCost : PlanCost
-rowCost = MkPlanCost OConst (atMost 1) 0 0 0 0 0 (ArmsKey [])
+rowCost = MkPlanCost OConst (atMost 1) noWork 0 0 0 0 0 (ArmsKey [])
 
 ||| A part's cost: its problem's top cost, or a row's.
 partCost : PlanPart {r} ip -> PlanCost
@@ -496,7 +497,7 @@ armPlans rk (a ::: as) = case (armPlan rk a, traverse (armPlan rk) as) of
 ||| prefix-free codes), so a combination of arms dominated by another is never the least union.
 addArm : PlanCost -> PlanCost -> PlanCost
 addArm a b =
-  MkPlanCost (maxGrowth a.growth b.growth) (largerBound a.worstRows b.worstRows)
+  MkPlanCost (maxGrowth a.growth b.growth) (largerBound a.worstRows b.worstRows) (addWork a.work b.work)
     (a.unboundedPasses + b.unboundedPasses) (a.cappedWork + b.cappedWork) (a.heapFetches + b.heapFetches)
     (a.materializations + b.materializations) (a.methodRank + b.methodRank) (armsKey a.tieBreak b.tieBreak)
 
@@ -513,7 +514,7 @@ unionSortOf UnionAll [] = AppendedUnion
 ||| wanted order above it (sortedGrowth over unbounded rows).
 unionCost : List PlanCost -> CardBound -> UnionSort -> PlanCost
 unionCost cs rows how =
-  let base = foldl addArm (MkPlanCost OConst rows 0 0 0 0 0 (ArmsKey [])) cs
+  let base = foldl addArm (MkPlanCost OConst rows noWork 0 0 0 0 0 (ArmsKey [])) cs
    in case (how, rowsClass rows) of
         (SortedUnion, UnboundedRows) =>
           { growth := sortedGrowth base.growth, unboundedPasses := S base.unboundedPasses
