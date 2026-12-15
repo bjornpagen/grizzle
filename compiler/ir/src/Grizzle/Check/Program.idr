@@ -1752,6 +1752,12 @@ shapedRules (RelOrder input by) = mapLookup (\(arms, ls) => (arms, ls ++ [ShapeO
 shapedRules (RelTake input n) = mapLookup (\(arms, ls) => (arms, ls ++ [ShapeTake n])) (shapedRules input)
 shapedRules _ = Missing
 
+||| Whether a layer keeps whether its input is empty: an order does, and a take of a literal count of at least one row.
+keepsEmptiness : Shaping -> Bool
+keepsEmptiness (ShapeOrder _) = True
+keepsEmptiness (ShapeTake (CountLiteral n)) = safeInteger n > 0
+keepsEmptiness (ShapeTake (CountParam _)) = False
+
 ||| Whether a rule of the arms states a test as a value in its head (a mark): a callee whose head does is bound as a set
 ||| before its reader's region (bindsOf), its marks dependent joins of its own binding row, never placed in another.
 markingArms : NonEmpty RuleDesc -> Bool
@@ -2244,7 +2250,7 @@ mutual
   testedThrough (S fuel) at renv cenv b t bindings =
     let src = under at [AtKey "source"]
         reads = map (\(MkBinding a _) => a.text) bindings in
-    if testedAggregates t
+    if testedAggregates t && not (emptinessOnly t)
       then andThen (testedSet src t reads) (\(MkSetOut l bound) =>
              mapOutcome (\(MkRelOut h inner) => MkRelOut h (mkSetLet bound inner))
                (innerOf (shiftLet at) (l :: renv) cenv b (MkSomeAtom l (AtomLet l (MkLetIx 0 Refl))) bindings))
@@ -2266,6 +2272,16 @@ mutual
       testedAggregates : Tested s -> Bool
       testedAggregates (TestsQuery q _ _) = setBoundQuery at q
       testedAggregates (TestsDerived _ _ arms) = aggregatingArms arms
+      -- whether the test reads only its callee's emptiness, which its orders and takes of at least one row keep: no
+      -- binding, and a query whose rules aggregate not, under orders and literal takes alone, so the test reads their
+      -- union (metis's nextPlace: `r.antijoin(greatest.bind({}), {})`, greatest an order and a take of one)
+      emptinessOnly : Tested s -> Bool
+      emptinessOnly (TestsQuery q _ _) = case (bindings, queryIn at q) of
+        ([], Found callee) => case shapedRules callee.desc.body of
+          Found (arms, layers@(_ :: _)) => not (aggregatingArms arms) && all keepsEmptiness layers
+          _ => False
+        _ => False
+      emptinessOnly _ = False
       -- the arms' rows as a set: a query's bound to its arguments, a derived relation's its rules' union
       testedSet : (Env s) -> Tested s -> List String -> Outcome (SetOut renv (b :: cenv))
       testedSet src (TestsQuery q bs rs) reads =
@@ -2274,7 +2290,10 @@ mutual
       -- the callee typed at its own nodes: a query checked against the test's binding, a derived relation projecting
       -- every attribute the bindings name
       testedCallee : (Env s) -> Tested s -> List String -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
-      testedCallee src (TestsQuery q bs rs) reads = queryCallee fuel [] src renv q bs rs (\v => not (null (outerReads v))) reads
+      testedCallee src t@(TestsQuery q bs rs) reads =
+        if emptinessOnly t
+          then andThen (calleeChecked src [] q bs rs (\v => not (null (outerReads v))) reads) (\c => checkedCallee fuel [] src renv q bs c c.checkedArms)
+          else queryCallee fuel [] src renv q bs rs (\v => not (null (outerReads v))) reads
       testedCallee src (TestsDerived n d arms) reads = derivedCallee fuel [] src renv n d arms reads
 
   -- A disjunct as an arm of its disjunction's union under the current row: the one row where its predicates hold,

@@ -46,12 +46,12 @@ required() { [ -f "$1" ] || { echo "pg19-qti: $1 is missing" >&2; exit 1; }; }
 expect() {
 	local c=$1 d=$2 prepare=$3 args=$4 want=$5 index=$6 name got plan
 	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$prepare")
-	got=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$prepare" -c "EXECUTE $name($args)")
+	got=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$prepare" -c "EXECUTE $name${args:+($args)}")
 	if [ "$got" != "$want" ]; then
 		printf 'pg19-qti: %s answered:\n%s\nexpected:\n%s\n' "$c" "$got" "$want" >&2
 		exit 1
 	fi
-	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$prepare" -c "EXPLAIN (COSTS OFF) EXECUTE $name($args)")
+	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$prepare" -c "EXPLAIN (COSTS OFF) EXECUTE $name${args:+($args)}")
 	if grep -q "Seq Scan" <<<"$plan" || ! grep -q "Index.*Scan\( Backward\)\{0,1\} using \"\{0,1\}$index\"\{0,1\} " <<<"$plan"; then
 		printf 'pg19-qti: %s does not seek %s:\n%s\n' "$c" "$index" "$plan" >&2
 		exit 1
@@ -1756,4 +1756,27 @@ if required "$g/branches.ddl.sql"; then
 	fi
 	rm -r "$race"
 	echo "pg19-qti: two sessions attempting 300 keys at once write each key once, in its one branch (303 rows, 101 in each branch)"
+fi
+
+# An existence test over one relation, no predicate and nothing bound (fixtures/exists-any.desc, metis's nextPlace arm
+# `r.antijoin(greatest.bind({}), {})`, greatest an order and a take of one, which the test reads as its rules'
+# emptiness): Analysis.Closure's ReadsAny, asked the key order and returning no column, so its probe is advised an
+# INDEX_ONLY_SCAN of the key index (PostgreSQL builds no plain index path for a scan of no condition and no order),
+# which stops at its first entry, O(log n), never a Seq Scan, no node disabled (the advice matched) and no declared
+# scan. nextPlace answers 0 while AssignmentNumber is empty, and no row once it holds one.
+g="$here/golden/exists-any"
+if required "$g/shop.ddl.sql"; then
+	install exists_any "$g/shop.ddl.sql"
+	probe=$(sed -n 1p "$g/shop.statements.sql")
+	expect "nextPlace (an empty series)" "$d" "$probe" "" "0" "AssignmentNumber__pkey"
+	run "$d" -c "INSERT INTO \"Shop\".\"AssignmentNumber\" (\"number\") SELECT generate_series(0, 4999)" -c "ANALYZE"
+	expect "nextPlace (a series of 5000)" "$d" "$probe" "" "" "AssignmentNumber__pkey"
+	pname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$probe")
+	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$probe" -c "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) EXECUTE $pname")
+	if ! grep -q 'Index Only Scan using "\{0,1\}AssignmentNumber__pkey' <<<"$plan" || ! grep -q 'Heap Fetches:' <<<"$plan" || grep -q 'Seq Scan\|Disabled: true' <<<"$plan"; then
+		printf 'pg19-qti: nextPlace'"'"'s probe is not one index-only probe of AssignmentNumber__pkey:\n%s\n' "$plan" >&2
+		exit 1
+	fi
+	echo "$plan"
+	echo "pg19-qti: nextPlace's existence probe of AssignmentNumber is an index-only probe of its key index, no sequential scan"
 fi
