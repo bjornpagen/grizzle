@@ -1336,7 +1336,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
             case ir.mode of
               CallMode =>
                 -- each expected conflict: its key's name as the DDL mints it, and its arm
-                andThen (traverseO (\e => mapOutcome (\n => MkExpectedArmSpec (identText n) (userNameText (armTagName e.arm)))
+                andThen (traverseO (\e => mapOutcome (\n => MkExpectedArmSpec n (armTagName e.arm))
                                      (constraintIdent cs (MkDecl e.constraint))) ir.expected) (\arms =>
                 mapOutcome (\roles =>
                   (MkProgramSpec path (writeRef w).digest path.declName.name members

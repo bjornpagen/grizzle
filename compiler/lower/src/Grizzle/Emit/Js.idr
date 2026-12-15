@@ -213,7 +213,7 @@ programValue p logins = valueOf (shape p) (roles p)
     ||| An expected conflict: the key's constraint name (the compiler's own), and the answer the call gives when a unique
     ||| violation of it rolled the call back.
     expectedArm : ExpectedArmSpec -> TsExpr
-    expectedArm a = EObject [("constraint", str a.constraintName), ("answer", EObject [("tag", str a.arm)])]
+    expectedArm a = EObject [("constraint", str (identText a.constraint)), ("answer", EObject [("tag", str (userNameText a.arm))])]
 
     ||| A program answering expected conflicts answers its committed call as `{ tag: "committed", row }`, `row` its
     ||| read-backs; one answering none, its read-backs alone.
