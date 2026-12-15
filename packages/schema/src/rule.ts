@@ -77,7 +77,7 @@ export interface Source<N extends string, H extends Heading, V extends string> e
 }
 
 /** A logical variable: an expression of its column's type, reading itself. */
-export interface Var<T extends Ty, Id extends string> extends Expr<T, Id> {
+export interface Var<in out T extends Ty, Id extends string> extends Expr<T, Id> {
 	readonly variable: VarRef<Id>
 	readonly type: FieldType<T>
 }
@@ -134,10 +134,10 @@ type SameBrand<A, B> = [B] extends [never]
 
 /** An atom's bindings: exactly the columns it names, each to a slot of its type; a name of no column is never. */
 export type BindingMap<H extends Heading, M> = {
-	readonly [K in keyof M]: K extends keyof H
-		? Slot<H[K]> & SameBrand<H[K]["ty"], GivenTag<M[K]>>
-		: never
-}
+	readonly [K in keyof M & keyof H]:
+		| Var<H[K]["ty"], string>
+		| (Slot<H[K]> & SameBrand<H[K]["ty"], GivenTag<M[K]>>)
+} & ([keyof M] extends [keyof H] ? unknown : { readonly [K in Exclude<keyof M, keyof H>]: never })
 
 type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never
 

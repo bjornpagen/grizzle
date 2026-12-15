@@ -47,11 +47,13 @@ lives. Even a layer with no tables reserves its physical schema. Choose fresh na
 - **(B) The lower level** (generated SQL and DDL, the runtime, deploy, the physical IR and `PlanNode`, compiler
   internals and their comments, runtime errors): PostgreSQL's vocabulary, as its documentation and source use it.
 
+A first cell of `—` retires nothing: the term Next names the concept by in code is its live name (the lead's ruling of 15 Dec: step, roster, scope, law, stage, place, level, fold, served, door, unit, tree and the like are Next's vocabulary, not retired).
+
 | Old grizzle term (retired) | (A) Semantic name | (B) PostgreSQL name | Source of the (A) name |
 |---|---|---|---|
-| relation (`g.relation`) | **base relation** (extensional) | table | AHV ch. 3, 12 (EDB) |
-| derived (`g.derived`, live or stored) | **derived relation** (intensional); its storage decision **`Elided \| Computed \| Stored`** | view (computed) / table maintained by the write function (stored) | AHV ch. 12 (IDB) |
-| upkeep; fold; accumulated; counted family; drawn | **delta rule** (incremental maintenance) of a derived relation; **aggregate** with its carrier (group or monoid) | maintenance statements inside the write function | Budiu et al., DBSP 2023; Gupta and Mumick 1995 |
+| — | **base relation** (extensional) | table | AHV ch. 3, 12 (EDB) |
+| — | **derived relation** (intensional); its storage decision **`Elided \| Computed \| Stored`** | view (computed) / table maintained by the write function (stored) | AHV ch. 12 (IDB) |
+| upkeep | **delta rule** (incremental maintenance) of a derived relation; **aggregate** with its carrier (group or monoid) | maintenance statements inside the write function | Budiu et al., DBSP 2023; Gupta and Mumick 1995 |
 | support count (`__cnt`) | **multiplicity** (a Z-set weight) | `__cnt` column | Green et al. 2007; DBSP |
 | closed relation | **insert-only relation** (write mode `InsertOnly`) | insert-only table | AHV ch. 15 (monotone updates) |
 | open relation (`mutable`) | **mutable relation** (write mode `Mutable`) | updatable table | — (plain) |
@@ -59,51 +61,51 @@ lives. Even a layer with no tables reserves its physical schema. Choose fresh na
 | key | **key** (a functional dependency onto the whole heading) | primary key / UNIQUE constraint | Codd 1970; AHV ch. 8 |
 | containment (`g.contained`) | **inclusion dependency** | foreign key, or a set-wise check in the write function | Casanova, Fagin, Papadimitriou 1984; AHV ch. 9 |
 | containment over ranges | **temporal inclusion dependency** | PERIOD foreign key | Snodgrass, temporal databases |
-| mirrors | **mutual inclusion dependency** | two foreign keys | AHV ch. 9 |
+| — | **mutual inclusion dependency** | two foreign keys | AHV ch. 9 |
 | check | **tuple constraint** | CHECK constraint | AHV ch. 8 |
 | empty (a rule over a query that must hold) | **denial constraint** (an emptiness constraint: its violation query is empty) | set-wise check statement in the write function | AHV ch. 12; Datalog integrity constraints |
-| law | **integrity constraint** | constraint | AHV ch. 8-10 |
-| judge | — (not a concept) | **constraint check** (the write function's set-wise statement; no trigger) | — |
+| — | **integrity constraint** | constraint | AHV ch. 8-10 |
+| — | — (not a concept) | **constraint check** (the write function's set-wise statement; no trigger) | — |
 | provable checks emit nothing | **implied constraint** (the implication problem) | no check emitted | AHV ch. 8-9 |
-| witness | **counterexample** (a violating tuple) | violating row | — (plain) |
-| transitions (`entered`, `exited`, `step`) | **transition constraint** over **deltas** (Δ⁺, Δ⁻) | `RETURNING OLD, NEW` captures | Widom and Ceri 1996 |
+| — | **counterexample** (a violating tuple) | violating row | — (plain) |
+| — | **transition constraint** over **deltas** (Δ⁺, Δ⁻) | `RETURNING OLD, NEW` captures | Widom and Ceri 1996 |
 | rule; match; where; find | **Datalog rule**; **atom**; **selection** (σ); **projection** (π) | SELECT; FROM item; WHERE; select list | AHV ch. 4, 12 |
 | join (by a shared variable); `not`; exists | **natural join** (⋈); **antijoin** (▷, stratified negation); **semijoin** (⋉) | Hash Join / Nested Loop / Merge Join; `NOT EXISTS`; `EXISTS` | AHV ch. 4-5, 15 |
 | `.recursive` | **recursive rule** (least fixpoint, μ) | `WITH RECURSIVE` | AHV ch. 12-13 |
 | keyed aggregate | **aggregation** (γ) | `GROUP BY` | AHV ch. 5 |
-| attachment; delivery (`array \| one`) | **nested relation**; **cardinality** `Many \| One` | LATERAL subquery aggregated into an array | Thomas and Fischer 1986 (NF²) |
-| records | **materialized nested result** | tables per nesting path | NF² literature |
+| — | **nested relation**; **cardinality** `Many \| One` | LATERAL subquery aggregated into an array | Thomas and Fischer 1986 (NF²) |
+| — | **materialized nested result** | tables per nesting path | NF² literature |
 | domain | **refinement type** `{ x : base \| φ }` | domain (`CREATE DOMAIN`) | Freeman and Pfenning 1991; Pierce 2002 |
-| variant | **sum type** | tag column with per-arm CHECKs | Pierce 2002 |
-| roster | **enumerated type** (ordered or unordered) | closed-id column over a constant table | Pierce 2002 |
+| — | **sum type** | tag column with per-arm CHECKs | Pierce 2002 |
+| — | **enumerated type** (ordered or unordered) | closed-id column over a constant table | Pierce 2002 |
 | generated field | **computed attribute** | generated column | AHV ch. 3 |
-| ordered family; tree | **sequence** (caller-given positions, dense); **hierarchy** | position column; parent column | — (plain) |
-| instant | **transaction-time timestamp** | commit timestamp | Snodgrass |
-| place | **position** | position column | — (plain) |
-| race | **first-writer-wins key** | `INSERT ... ON CONFLICT` | — (plain) |
-| series | **dense sequence** | gapless counter | — (plain) |
-| unit | **lock group** (the rows under one key prefix, taken as one) | lock group, its **lock key** an advisory lock id | Gray et al. 1976 (lock granularity) |
+| ordered family | **sequence** (caller-given positions, dense); **hierarchy** | position column; parent column | — (plain) |
+| — | **transaction-time timestamp** | commit timestamp | Snodgrass |
+| — | **position** | position column | — (plain) |
+| — | **first-writer-wins key** | `INSERT ... ON CONFLICT` | — (plain) |
+| — | **dense sequence** | gapless counter | — (plain) |
+| — | **lock group** (the rows under one key prefix, taken as one) | lock group, its **lock key** an advisory lock id | Gray et al. 1976 (lock granularity) |
 | borrow; borrows; `&mut`; `&` | — (the semantic guarantee is robustness, below) | **advisory lock** / **lock set** / exclusive / shared (`pg_advisory_xact_lock`, `..._shared`) | PostgreSQL docs §13.3.5 |
 | borrow checker | **robustness proof against READ COMMITTED** (`RobustRC`: no dangerous cycle in the summary graph) | **lock plan** and its **lock order** (`LockOrder`) | Vandevoort et al. PVLDB 2021; Fekete et al. 2005 |
-| role; scope; contexts; writable entries | **policy** (an authorization view per relation and operation) over **claims** | group role, login role, claim parameters | Rizvi et al. SIGMOD 2004 |
-| step (a den flow's) | **task** (a den flow's piece of work, its input and output typed) | its tuples in the flow's relations | — (plain; workflow systems' word) |
-| scope (a den flow's) | **task group** (it starts tasks and is finished when all its children are) | its tuples in the flow's relations | — (plain; workflow systems' word) |
+| role; contexts; writable entries | **policy** (an authorization view per relation and operation) over **claims** | group role, login role, claim parameters | Rizvi et al. SIGMOD 2004 |
+| — | **task** (a den flow's piece of work, its input and output typed) | its tuples in the flow's relations | — (plain; workflow systems' word) |
+| — | **task group** (it starts tasks and is finished when all its children are) | its tuples in the flow's relations | — (plain; workflow systems' word) |
 | `topLevel` (a claims source) | **payload** (a verified token's whole payload) | the JWT payload | RFC 7519 |
 | login | — | **login role** | PostgreSQL docs §21.1 |
 | ChangeSet; strata | **update program**; **strata** | write function; statement order | AHV ch. 15, 22 |
-| fragment; level | **schema module**; **schema layer** | schema library; a PostgreSQL schema | Pierce 2002 (modules) |
+| — | **schema module**; **schema layer** | schema library; a PostgreSQL schema | Pierce 2002 (modules) |
 | Desc | **schema description** (`SemanticDesc`) | the snapshot | — |
-| evidence | **proof term** | — (compiler-internal type) | Pierce 2002 |
-| flight | — | **transaction** (one pipelined transaction per call) | PostgreSQL docs; libpq pipeline mode |
-| served; served member | **program** | prepared statement; generated module | PostgreSQL `PREPARE` |
-| door | — | **endpoint** | — |
-| stage | — | **staging table** | ETL usage |
+| — | **proof term** | — (compiler-internal type) | Pierce 2002 |
+| — | — | **transaction** (one pipelined transaction per call) | PostgreSQL docs; libpq pipeline mode |
+| — | **program** | prepared statement; generated module | PostgreSQL `PREPARE` |
+| — | — | **endpoint** | — |
+| — | — | **staging table** | ETL usage |
 | twin | — | **reference** / **candidate** database | differential testing |
 | credit | — | **per-document row tally** | — (no canonical term) |
 | carrier (wire) | — | **wire type** | PostgreSQL `typsend`/`typreceive` |
-| crossing | — | **format migration** | — |
-| ledger | — | **migration history table** | Flyway |
-| seal (session) | — (deleted) | — | — |
+| — | — | **format migration** | — |
+| — | — | **migration history table** | Flyway |
+| — | — (deleted) | — | — |
 | plan law | — | **plan assertion** | — |
 | advice-absent; `planAdvice` | — | **plan advice `Off` / `On`** (detected) | pg_plan_advice |
 

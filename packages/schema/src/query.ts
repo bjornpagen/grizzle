@@ -29,11 +29,15 @@ import {
 	expr,
 	type Field,
 	type FieldType,
+	givenKind,
+	givenTerm,
 	type Heading,
 	headingOf,
 	type HeadingOf,
 	headingRefusals,
 	here,
+	isFieldType,
+	isTerm,
 	type Lower,
 	type Lowering,
 	type Refusal,
@@ -95,8 +99,40 @@ export type ParamsOf<P> = {
 			: never
 }
 
-const isRelationParam = (spec: ParamSpec): spec is RelationParamType<Heading> =>
-	"relationParam" in spec
+/**
+ * A parameter's declaration as a JavaScript caller gave it: a scalar's field type, a relation parameter's heading, or
+ * what is neither (a relation given where `g.tuplesOf` of it goes, a term, a type's constructor uncalled, undefined),
+ * refused GZ0102 at the declaring call, naming the parameter and what was given, never read as a declaration.
+ */
+type GivenParam =
+	| { readonly kind: "scalar"; readonly spec: FieldType<Ty> }
+	| { readonly kind: "relation"; readonly spec: RelationParamType<Heading> }
+	| { readonly kind: "stray"; readonly refusal: Refusal }
+
+const givenParam = (name: string, given: unknown, span: SourceSpan): GivenParam => {
+	if (isFieldType(given)) {
+		return { kind: "scalar", spec: given }
+	}
+	const heading: unknown =
+		typeof given === "object" && given !== null ? Reflect.get(given, "relationParam") : undefined
+	if (
+		typeof given === "object" &&
+		given !== null &&
+		typeof heading === "object" &&
+		heading !== null &&
+		Array.isArray(Reflect.get(given, "refusals"))
+	) {
+		return { kind: "relation", spec: recordAs<RelationParamType<Heading>>(given) }
+	}
+	return {
+		kind: "stray",
+		refusal: {
+			code: "GZ0102",
+			span,
+			message: `parameter ${name} is ${givenKind(given)}, no parameter's type: write a type (g.int8, a refinement) or g.tuplesOf(R) for a relation's tuples`
+		}
+	}
+}
 
 /**
  * What a read's rules may read beside their variables: the program's parameters, and the origins their terms may
@@ -120,12 +156,20 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 	span: SourceSpan
 ): Params<P> => {
 	const owner = {}
-	const entries = Object.entries(params)
+	const given: Readonly<Record<string, unknown>> = params
+	const entries = Object.entries(given).map(
+		([name, g]) => [name, givenParam(name, g, span)] as const
+	)
 	const refusals: Array<Refusal> = []
 	const terms = Object.fromEntries(
-		entries.map(([name, spec]) => {
-			appendAll(refusals, spec.refusals)
-			if (isRelationParam(spec)) {
+		entries.map(([name, decoded]) => {
+			if (decoded.kind === "stray") {
+				refusals.push(decoded.refusal)
+				return [name, { ...givenTerm(undefined, span, `parameter ${name}`), refusals: [] }]
+			}
+			appendAll(refusals, decoded.spec.refusals)
+			if (decoded.kind === "relation") {
+				const spec = decoded.spec
 				const h = headingOf(spec.relationParam, span, `the relation parameter ${name}`)
 				appendAll(refusals, h.refusals)
 				const source: RelationParam<Heading> = {
@@ -139,6 +183,7 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 				}
 				return [name, source]
 			}
+			const spec = decoded.spec
 			const term: Param<Ty> = {
 				...expr(spec.ty, () => ({ kind: "param", name }), [], [], []),
 				origins: [owner],
@@ -152,11 +197,14 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 		scope: { terms: recordAs(terms), allowed: [owner] },
 		refusals,
 		lower: (l) =>
-			entries.flatMap(([name, spec]): ReadonlyArray<D.Param> => {
-				if (!isRelationParam(spec)) {
-					return [{ name, type: { kind: "scalar", type: spec.type(l) } }]
+			entries.flatMap(([name, decoded]): ReadonlyArray<D.Param> => {
+				if (decoded.kind === "stray") {
+					return []
 				}
-				const h = headingOf(spec.relationParam, span, name)
+				if (decoded.kind === "scalar") {
+					return [{ name, type: { kind: "scalar", type: decoded.spec.type(l) } }]
+				}
+				const h = headingOf(decoded.spec.relationParam, span, name)
 				return h.entries.kind === "nonEmpty"
 					? [{ name, type: { kind: "relation", heading: attributesOf(h.entries.items, l) } }]
 					: []
@@ -250,18 +298,6 @@ export const desc = (attribute: Field<Ty, string>): OrderTerm => ({
 /** A take's count: a literal number of tuples, or a natural parameter. */
 export type TakeCount = number | Param<readonly ["prim", "natural"]>
 
-const countOf = (count: TakeCount): D.Count =>
-	typeof count === "number" ? { kind: "literal", count } : { kind: "param", name: count.param }
-
-/** A literal count keeps at least one tuple, and is a whole number. */
-const countRefusals = (count: TakeCount, span: SourceSpan, what: string): ReadonlyArray<Refusal> =>
-	refusedWhen(
-		typeof count === "number" && (!Number.isSafeInteger(count) || count < 1),
-		"GZ0102",
-		span,
-		`${what} keeps at least one tuple`
-	)
-
 /** How a page is read on: from a cursor forward (`g.keyset`), from a cursor either way, or at an offset. */
 export interface PageForm {
 	readonly pageForm: Extract<D.RelationExpr, { readonly kind: "page" }>["form"]
@@ -269,6 +305,108 @@ export interface PageForm {
 export const keyset: PageForm = { pageForm: "keyset" }
 export const bidirectional: PageForm = { pageForm: "bidirectional" }
 export const positioned: PageForm = { pageForm: "positioned" }
+
+/**
+ * A stage's argument as a JavaScript caller gave it, decoded once: its value as the description states it and the
+ * refusals of what is none (refused GZ0102 at the stage's call, naming it and what was given), so no stage reads a
+ * member a caller's value lacks. The refused value's stand-in is never lowered: a refusal refuses the expression.
+ */
+interface Given<A> {
+	readonly value: A
+	readonly refusals: ReadonlyArray<Refusal>
+}
+
+const strayGiven = <A>(standIn: A, span: SourceSpan, message: string): Given<A> => ({
+	value: standIn,
+	refusals: [{ code: "GZ0102", span, message }]
+})
+
+/** A take's or a search's count: a whole number of at least one tuple, or a parameter. */
+const givenCount = (count: unknown, span: SourceSpan, what: string): Given<D.Count> => {
+	if (typeof count === "number") {
+		return {
+			value: { kind: "literal", count },
+			refusals: refusedWhen(
+				!Number.isSafeInteger(count) || count < 1,
+				"GZ0102",
+				span,
+				`${what} keeps at least one tuple`
+			)
+		}
+	}
+	const param: unknown = isTerm(count) ? Reflect.get(count, "param") : undefined
+	return typeof param === "string"
+		? { value: { kind: "param", name: param }, refusals: [] }
+		: strayGiven(
+				{ kind: "literal", count: 1 },
+				span,
+				`${what}'s count is ${givenKind(count)}, no count: write a whole number or a natural parameter`
+			)
+}
+
+const pageForms: ReadonlyArray<PageForm["pageForm"]> = ["keyset", "bidirectional", "positioned"]
+
+/** A page's form: `g.keyset`, `g.bidirectional` or `g.positioned`. */
+const givenPageForm = (form: unknown, span: SourceSpan): Given<PageForm["pageForm"]> => {
+	const word: unknown =
+		typeof form === "object" && form !== null ? Reflect.get(form, "pageForm") : undefined
+	const found = pageForms.find((f) => f === word)
+	return found === undefined
+		? strayGiven(
+				"keyset",
+				span,
+				`a page's form is ${givenKind(form)}, no form: write g.keyset, g.bidirectional or g.positioned`
+			)
+		: { value: found, refusals: [] }
+}
+
+const cardinalities: ReadonlyArray<D.Cardinality> = ["many", "nonEmpty", "one"]
+
+/** A nested relation's cardinality: `g.many`, `g.nonEmpty` or `g.one`. */
+const givenCardinality = (cardinality: unknown, span: SourceSpan): Given<D.Cardinality> => {
+	const word: unknown =
+		typeof cardinality === "object" && cardinality !== null
+			? Reflect.get(cardinality, "cardinality")
+			: undefined
+	const found = cardinalities.find((c) => c === word)
+	return found === undefined
+		? strayGiven(
+				"many",
+				span,
+				`a nested relation's cardinality is ${givenKind(cardinality)}, no cardinality: write g.many, g.nonEmpty or g.one`
+			)
+		: { value: found, refusals: [] }
+}
+
+const isOrdering = (term: unknown): term is OrderTerm => {
+	const ordering: unknown =
+		typeof term === "object" && term !== null ? Reflect.get(term, "ordering") : undefined
+	return (
+		typeof ordering === "object" &&
+		ordering !== null &&
+		typeof Reflect.get(ordering, "attribute") === "string" &&
+		["asc", "desc"].includes(String(Reflect.get(ordering, "direction")))
+	)
+}
+
+/** An order's terms: at least one, each `g.asc(h.a)` or `g.desc(h.a)` of an attribute of the heading. */
+const givenOrderings = (
+	terms: unknown,
+	span: SourceSpan,
+	what: string
+): Given<D.NonEmpty<D.Ordering>> => {
+	const given: ReadonlyArray<unknown> = Array.isArray(terms) ? terms : [terms]
+	const strays = given.filter((t) => !isOrdering(t))
+	const orderings = given.flatMap((t) => (isOrdering(t) ? [t.ordering] : []))
+	const [first, ...rest] = orderings
+	return first === undefined || strays.length > 0
+		? strayGiven(
+				[{ attribute: "", direction: "asc" }],
+				span,
+				`${what}'s terms are ${strays.length > 0 ? strays.map(givenKind).join(", ") : "none"}, no order: write [g.asc(h.a), g.desc(h.b)] of the heading's attributes`
+			)
+		: { value: [first, ...rest], refusals: [] }
+}
 
 /** Starts a read: its first rule, or a recursive rule. */
 export interface Read<N extends string, P> {
@@ -281,15 +419,31 @@ export interface Read<N extends string, P> {
 }
 
 /** The stages of a read, each holding `X` beside it (a query's declaration): rules, nested relations, order, take. */
-export type Rules<N extends string, P, Tags extends object, X extends object> = Nested<
+export type Rules<N extends string, P, Tags extends object, X extends object> = RuleArms<
+	N,
+	P,
+	Tags,
+	X,
+	RuleBody<N, P, Tags>
+>
+
+/** A union's stages, each further arm written by a body `B` (a rule's, or one over served queries' rows). */
+export type RuleArms<N extends string, P, Tags extends object, X extends object, B> = Nested<
 	N,
 	P,
 	Tags,
 	X
 > & {
 	/** Another arm of the union: its projection's tags must be this one's. */
-	readonly rule: (body: RuleBody<N, P, Tags>) => Rules<N, P, Tags, X>
+	readonly rule: (body: B) => RuleArms<N, P, Tags, X, B>
 }
+
+/** A rule's body over served queries: given the rule, the parameters `p` it reads and each served query's rows. */
+export type OverBody<N extends string, Own, Rows, Tags> = (
+	r: Rule<N, never, never> & Joins<N>,
+	p: ParamsOf<Own>,
+	rows: Rows
+) => Projected<Tags>
 
 export type Nested<N extends string, P, Tags extends object, X extends object> = Ordered<
 	Tags,
@@ -353,13 +507,12 @@ const ordered = <Tags extends object, X extends object>(
 	...finished(e, finish),
 	take: (count) => {
 		const span = here()
+		const n = givenCount(count, span, "a take")
 		return finished(
 			relExprOf(
 				e.tags,
-				[...e.refusals, ...countRefusals(count, span, "a take")],
-				thenLower(e.body, (l, input) =>
-					l.spanned({ kind: "take", input, count: countOf(count) }, span)
-				)
+				[...e.refusals, ...n.refusals],
+				thenLower(e.body, (l, input) => l.spanned({ kind: "take", input, count: n.value }, span))
 			),
 			finish
 		)
@@ -383,8 +536,10 @@ const nested = <N extends string, P, Tags extends object, X extends object>(
 					child(readOf<N, P>({ terms: scope.terms, allowed: [...scope.allowed, owner] }), outer)
 				] as const
 		)
+		const card = givenCardinality(cardinality, span)
 		const refusals = [
 			...e.refusals,
+			...card.refusals,
 			...made.flatMap(([, c]) => c.refusals),
 			...made.flatMap(([name]) =>
 				refusedWhen(
@@ -403,10 +558,7 @@ const nested = <N extends string, P, Tags extends object, X extends object>(
 				made.reduce<Lowering<D.RelationExpr>>(
 					(input, [name, c]) =>
 						bothLower(input, c.body, (l, i, child) =>
-							l.spanned(
-								{ kind: "nest", input: i, name, cardinality: cardinality.cardinality, child },
-								span
-							)
+							l.spanned({ kind: "nest", input: i, name, cardinality: card.value, child }, span)
 						),
 					e.body
 				)
@@ -416,17 +568,12 @@ const nested = <N extends string, P, Tags extends object, X extends object>(
 	},
 	orderBy: (terms) => {
 		const span = here()
-		const [first, ...rest] = terms(outerOf(e.tags, {}))
+		const by = givenOrderings(terms(outerOf(e.tags, {})), span, "an order")
 		return ordered(
 			relExprOf(
 				e.tags,
-				e.refusals,
-				thenLower(e.body, (l, input) =>
-					l.spanned(
-						{ kind: "order", input, by: [first.ordering, ...rest.map((t) => t.ordering)] },
-						span
-					)
-				)
+				[...e.refusals, ...by.refusals],
+				thenLower(e.body, (l, input) => l.spanned({ kind: "order", input, by: by.value }, span))
 			),
 			finish
 		)
@@ -434,16 +581,13 @@ const nested = <N extends string, P, Tags extends object, X extends object>(
 	nearest: (by, count) => {
 		const span = here()
 		const attribute = by(outerOf(e.tags, {})).attribute
+		const n = givenCount(count, span, "a nearest search")
 		return finished(
 			relExprOf(
 				e.tags,
-				[
-					...e.refusals,
-					...countRefusals(count, span, "a nearest search"),
-					...notInHeading(e.tags, [attribute], span)
-				],
+				[...e.refusals, ...n.refusals, ...notInHeading(e.tags, [attribute], span)],
 				thenLower(e.body, (l, input) =>
-					l.spanned({ kind: "nearest", input, by: attribute, count: countOf(count) }, span)
+					l.spanned({ kind: "nearest", input, by: attribute, count: n.value }, span)
 				)
 			),
 			finish
@@ -451,21 +595,25 @@ const nested = <N extends string, P, Tags extends object, X extends object>(
 	},
 	page: (terms, form) => {
 		const span = here()
-		const [first, ...rest] = terms(outerOf(e.tags, {}))
-		const by: D.NonEmpty<D.Ordering> = [first.ordering, ...rest.map((t) => t.ordering)]
+		const by = givenOrderings(terms(outerOf(e.tags, {})), span, "a page")
+		const pageForm = givenPageForm(form, span)
 		return finished(
 			relExprOf(
 				e.tags,
 				[
 					...e.refusals,
-					...notInHeading(
-						e.tags,
-						by.map((o) => o.attribute),
-						span
-					)
+					...by.refusals,
+					...pageForm.refusals,
+					...(by.refusals.length > 0
+						? []
+						: notInHeading(
+								e.tags,
+								by.value.map((o) => o.attribute),
+								span
+							))
 				],
 				thenLower(e.body, (l, input) =>
-					l.spanned({ kind: "page", input, by, form: form.pageForm }, span)
+					l.spanned({ kind: "page", input, by: by.value, form: pageForm.value }, span)
 				)
 			),
 			finish
@@ -507,17 +655,18 @@ export const armsLowering = (arms: D.NonEmpty<Projected<object>>): Lowering<D.No
  * the first's heading, or is refused GZ0103 where its `.rule` was called, naming `site` and both headings (TypeScript
  * refuses it at `.rule`'s tags; a JavaScript caller, a codemod's output or a cast does not).
  */
-export const rulesOf = <N extends string, P, Tags extends object, X extends object>(
+export const rulesOf = <N extends string, P, Tags extends object, X extends object, B>(
 	scope: ReadScope<P>,
 	site: string,
 	first: Projected<Tags>,
-	finish: Finish<X>
-): Rules<N, P, Tags, X> => {
+	finish: Finish<X>,
+	arm: (body: B) => Projected<Tags>
+): RuleArms<N, P, Tags, X, B> => {
 	const names = attributeNames(first.tags)
 	const make = (
 		rest: ReadonlyArray<Projected<Tags>>,
 		strays: ReadonlyArray<Refusal>
-	): Rules<N, P, Tags, X> => ({
+	): RuleArms<N, P, Tags, X, B> => ({
 		...nested(
 			scope,
 			relExprOf(
@@ -529,16 +678,16 @@ export const rulesOf = <N extends string, P, Tags extends object, X extends obje
 		),
 		rule: (b) => {
 			const span = here()
-			const arm = runRule(scope, b)
+			const next = arm(b)
 			return make(
-				[...rest, arm],
+				[...rest, next],
 				[
 					...strays,
 					...refusedWhen(
-						attributeNames(arm.tags) !== names,
+						attributeNames(next.tags) !== names,
 						"GZ0103",
 						span,
-						`${site}'s arms project one heading: arm ${rest.length + 2} projects ${attributeNames(arm.tags)} beside its first arm's ${names}`
+						`${site}'s arms project one heading: arm ${rest.length + 2} projects ${attributeNames(next.tags)} beside its first arm's ${names}`
 					)
 				]
 			)
@@ -700,12 +849,8 @@ const servedAt = <Ts extends ReadonlyArray<object>>(
 /** A read's first rule over served queries: given the rule, its parameters and each served query's rows. */
 export interface ReadOver<N extends string, P, Ts extends ReadonlyArray<object>, X extends object> {
 	readonly rule: <Tags extends object>(
-		body: (
-			r: Rule<N, never, never> & Joins<N>,
-			p: ParamsOf<P>,
-			rows: ServedRows<Ts>
-		) => Projected<Tags>
-	) => Rules<N, P, Tags, X>
+		body: OverBody<N, P, ServedRows<Ts>, Tags>
+	) => RuleArms<N, P, Tags, X, OverBody<N, P, ServedRows<Ts>, Tags>>
 }
 
 /** A read's `.over`, binding served queries at its own parameters of the same names. */
@@ -734,12 +879,14 @@ export const overRead =
 		const o = servedAt<Ts>(served, terms, at, site)
 		return {
 			rule: (body) => {
-				const first = runRule(scope, (r, p) => body(r, p, o.rows))
+				const run = (b: typeof body) => runRule(scope, (r, p) => b(r, p, o.rows))
+				const first = run(body)
 				return rulesOf(
 					scope,
 					site,
 					{ ...first, refusals: [...first.refusals, ...o.refusals] },
-					finish
+					finish,
+					run
 				)
 			}
 		}
@@ -747,7 +894,14 @@ export const overRead =
 
 /** A read with no declaration of its own (a nested relation's child), in `scope`. */
 export const readOf = <N extends string, P>(scope: ReadScope<P>): Read<N, P> => ({
-	rule: (body) => rulesOf(scope, "a nested relation's read", runRule(scope, body), () => ({})),
+	rule: (body) =>
+		rulesOf(
+			scope,
+			"a nested relation's read",
+			runRule(scope, body),
+			() => ({}),
+			(b: typeof body) => runRule(scope, b)
+		),
 	over: overRead<N, P, object>(scope, "a nested relation's read", () => ({})),
 	recursiveRule: (arms) => recursiveOf(scope, arms, () => () => ({}))
 })

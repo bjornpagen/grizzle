@@ -10,11 +10,15 @@
  *   - a call whose transaction began after another's, stamping (i1, b) first, holds the key's head: the other's call
  *     waits on it (pg_blocking_pids) and, once the first commits, takes the first's stamp + 1, later than its own
  *     transaction time;
- *   - the read role reads Tag by its stamp (`when` >= a stamp), and the writer role reads no clock head (42501);
+ *   - the read role reads no stamp (no program of it reads `when`: its privileges are its programs' touches) and the
+ *     writer role reads no clock head (42501 each);
  * - "unit's clock": QTI's DocumentChange as the importer carries v1's (packages/oracle/src/import): keyed
  *   (identifier, kind, at), `at` a v1 instant, under the unit TimebackKey keyed (identifier, kind), so its stamp is
  *   on TimebackKey's clock, and its caller's rows state no `at`: two calls of one key stamp increasing, the second
- *   past the first.
+ *   past the first;
+ * - "the DSL's group clock": a schema of the TypeScript API, `g.stamp(g.int8)` on a relation under its child's lock
+ *   group (qti-pie's ResponseSnapshot.at): two serialized calls of one child stamp strictly increasing, each past its
+ *   own transaction's time, a third child's call apart.
  *
  * Oracle: the specification, Check.Schema.Stamp's header (a stamp is greatest(the call's time in microseconds, the
  * key's head + 1), one per key per call, in its calls' commit order) and v1's HostRowsOf (an insert's rows state no
@@ -23,7 +27,9 @@
 
 import { importRoots } from "@bjornpagen/grizzle-oracle/import"
 import { parseJson } from "@bjornpagen/grizzle-oracle/json"
+import * as g from "@bjornpagen/grizzle-schema"
 import type { CompileInput, Relation } from "@bjornpagen/grizzle-schema/desc"
+import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
@@ -69,7 +75,7 @@ const stampedTag = (r: Relation): Relation =>
 				}
 			}
 
-/** The e2e fixture's compile input with Tag stamped and its read policy showing the stamp, as its canonical text. */
+/** The e2e fixture's compile input with Tag stamped, as its canonical text. */
 const ownClockInput = (corpus: string): string => {
 	const decoded = decodeInput(Str.trim(corpus))
 	assert.ok(decoded.kind === "decoded", "the e2e fixture reads")
@@ -109,6 +115,54 @@ const unitClockInput = (): string => {
 		"DocumentChange imports whole"
 	)
 	const written = encodeInput(only.input)
+	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
+}
+
+/** qti-pie's response snapshots in the TypeScript API: each stamped per child, under the child's lock group. */
+const groupClockInput = (checkoutRoot: string): string => {
+	const Child = g.lockGroup("Child", { child: g.int8 }, g.anyFirstInsert, g.keyed, g.kept)
+	const Snapshot = g.relationUnder(
+		Child,
+		"Snapshot",
+		{ child: g.int8, at: g.stamp(g.int8) },
+		(r) => [r.child, r.at]
+	)
+	const Snaps = g.schema("Snaps", [Snapshot], [Child])
+	const snap = g.updateProgram(
+		"snap",
+		Snaps,
+		g.call,
+		g
+			.transition(Snaps)
+			.params({ rows: g.tuplesOf(Snapshot) })
+			.changes((u, p) => [u.insert(Snapshot, p.rows)]),
+		[],
+		[],
+		() => []
+	)
+	const user = g.principal(
+		"user",
+		Snaps,
+		[],
+		[Snapshot],
+		[snap],
+		[],
+		[],
+		[g.policy(Snapshot, g.allTuples)],
+		[],
+		[]
+	)
+	const app = g.loginRole("app", Snaps, [user], 4, 500)
+	const described = descOf(checkoutRoot, [
+		{ module: "Snaps.schema.ts", export: "Snaps", value: Snaps },
+		{ module: "Snaps.schema.ts", export: "Child", value: Child },
+		{ module: "Snaps.schema.ts", export: "snap", value: snap },
+		{ module: "Snaps.schema.ts", export: "user", value: user },
+		{ module: "Snaps.schema.ts", export: "app", value: app }
+	])
+	assert.ok(described.kind === "described", "the DSL's stamped schema is described")
+	const [input] = described.inputs
+	const written = encodeInput(defined(input, "one installation"))
 	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
 }
 
@@ -274,11 +328,11 @@ const ownClock = (checkoutRoot: string, member: PgMember, database: string) =>
 
 		const reader = yield* client(member, database)
 		yield* begin(reader, role)
-		const byStamp = yield* query(
+		const byStamp = yield* stateOf(
 			reader,
 			`SELECT tag FROM "Web"."Tag" WHERE item = 'i1' AND "when" >= ${first ?? "0"} ORDER BY tag`
 		)
-		assert.deepEqual(byStamp, ["b", "b"], "the read role reads Tag by its stamp")
+		assert.equal(byStamp, "42501", "the read role reads no stamp: no program of it reads `when`")
 		yield* query(reader, "ROLLBACK")
 		const writer = yield* client(member, database)
 		yield* query(writer, "BEGIN")
@@ -317,7 +371,47 @@ const unitClock = (checkoutRoot: string, member: PgMember, database: string) =>
 		)
 	})
 
-const cases = ["own clock", "unit's clock"] as const
+const groupClock = (checkoutRoot: string, member: PgMember, database: string) =>
+	Effect.gen(function* () {
+		const { dir, descs } = yield* projectOf(checkoutRoot, [
+			["Snaps", groupClockInput(checkoutRoot)]
+		])
+		yield* installed(checkoutRoot, dir, descs, member, database)
+		const admin = yield* client(member, database)
+		const write = yield* writeFunction(admin, "Snaps")
+		const role = yield* readRole(admin, "Snaps")
+		const call = (child: number) => `SELECT ${write}(ARRAY[${child}]::int8[])`
+		const nows: Array<bigint> = []
+		for (const child of [7, 7, 8]) {
+			const c = yield* client(member, database)
+			yield* begin(c, role)
+			const [now] = yield* query(c, "SELECT (extract(epoch FROM pg_catalog.now()) * 1000000)::int8")
+			nows.push(BigInt(now ?? "0"))
+			yield* query(c, call(child))
+			yield* query(c, "COMMIT")
+		}
+		const stamps = Arr.map(
+			yield* query(admin, `SELECT at FROM "Snaps"."Snapshot" WHERE child = 7 ORDER BY at`),
+			(x) => BigInt(x)
+		)
+		const [first, second] = stamps
+		assert.equal(stamps.length, 2, "two calls of one child write two rows")
+		assert.ok(
+			first !== undefined && second !== undefined && second > first,
+			"the second call of a child stamps strictly past the first"
+		)
+		assert.ok(
+			first !== undefined &&
+				second !== undefined &&
+				first >= (nows[0] ?? 0n) &&
+				second >= (nows[1] ?? 0n),
+			"each stamp is at or past its own call's transaction time"
+		)
+		const other = yield* query(admin, `SELECT count(*) FROM "Snaps"."Snapshot" WHERE child = 8`)
+		assert.deepEqual(other, ["1"], "another child's call stamps on its own clock")
+	})
+
+const cases = ["own clock", "unit's clock", "the DSL's group clock"] as const
 
 /** A clock stamp drafted, migrated and written on a fresh database of stock PostgreSQL 19, through the built engine. */
 export const aClockStampIsWrittenInItsCallsOrder = property.exhaust(
@@ -332,9 +426,10 @@ export const aClockStampIsWrittenInItsCallsOrder = property.exhaust(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						const root = which === "own clock" ? "Web" : "Docs"
+						const root = which === "own clock" ? "Web" : which === "unit's clock" ? "Docs" : "Snaps"
 						yield* dropRoles(clone.member, clone.name, root)
-						const run = which === "own clock" ? ownClock : unitClock
+						const run =
+							which === "own clock" ? ownClock : which === "unit's clock" ? unitClock : groupClock
 						yield* run(checkoutRoot, clone.member, clone.name).pipe(
 							Effect.ensuring(dropRoles(clone.member, clone.name, root))
 						)
@@ -344,7 +439,7 @@ export const aClockStampIsWrittenInItsCallsOrder = property.exhaust(
 			kind: "specification",
 			name: "Check.Schema.Stamp's header and v1's HostRowsOf"
 		},
-		box: "the e2e fixture with Tag stamped on its own clock, and QTI's DocumentChange imported under TimebackKey's clock",
+		box: "the e2e fixture with Tag stamped on its own clock, QTI's DocumentChange imported under TimebackKey's clock, and a DSL schema stamped under its child's lock group",
 		kept: [],
 		kills: []
 	}

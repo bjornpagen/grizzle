@@ -39,10 +39,12 @@ import {
 	type Decl,
 	declInfo,
 	type Field,
+	givenKind,
 	type Heading,
 	type HeadingOf,
 	headingOf,
 	here,
+	isDecl,
 	type Lower,
 	lowers,
 	type Member,
@@ -134,13 +136,24 @@ export const publish = <
 	return self
 }
 
-/** A grant: the publication and the principals of other installations it is offered to. */
+/**
+ * A grant as its call decoded it: the publication and the principals of other installations it is offered to, or the
+ * refusals of what its JavaScript caller gave that is none (refused GZ0102 at the grant, never read by describe).
+ */
 export interface Grant {
 	readonly grant: true
-	readonly publication: Decl
-	readonly principals: ReadonlyArray<Principal>
 	readonly span: SourceSpan
+	readonly given:
+		| {
+				readonly kind: "granted"
+				readonly publication: Decl
+				readonly principals: ReadonlyArray<Principal>
+		  }
+		| { readonly kind: "refused"; readonly refusals: ReadonlyArray<Refusal> }
 }
+
+/** Whether a caller's value is a declaration of `kind` this surface made. */
+const isDeclOf = (kind: string, v: unknown): v is Decl => isDecl(v) && v.decl.kind === kind
 
 /**
  * `g.grant(items, [visitor, auditor])`: the publication `items` offered to each principal (a set; each principal's
@@ -150,11 +163,48 @@ export interface Grant {
 export const grant = <PN extends string, PH extends Heading>(
 	publication: Publication<PN, PH>,
 	principals: readonly [Principal, ...Array<Principal>]
-): Grant => ({ grant: true, publication, principals, span: here() })
+): Grant => {
+	const span = here()
+	const given: unknown = publication
+	const offered: unknown = principals
+	const listed: ReadonlyArray<unknown> = Array.isArray(offered) ? offered : []
+	const strays = listed.filter((p) => !isDeclOf("principal", p))
+	const refusals = [
+		...refusedWhen(
+			!isDeclOf("publication", given),
+			"GZ0102",
+			span,
+			`g.grant takes a publication, and was given ${givenKind(given)}: write g.grant(items, [visitor])`
+		),
+		...refusedWhen(
+			!Array.isArray(offered) || listed.length === 0 || strays.length > 0,
+			"GZ0102",
+			span,
+			`g.grant takes a non-empty list of principals, and was given ${Array.isArray(offered) ? (strays.length > 0 ? strays.map(givenKind).join(", ") : "none") : givenKind(offered)}: write g.grant(items, [visitor])`
+		)
+	]
+	return {
+		grant: true,
+		span,
+		given:
+			refusals.length > 0
+				? { kind: "refused", refusals }
+				: { kind: "granted", publication, principals }
+	}
+}
 
 /** Whether an exported value is a grant (desc-of.ts collects every one the schema modules export). */
-export const isGrant = (v: unknown): v is Grant =>
-	typeof v === "object" && v !== null && "grant" in v && v.grant === true
+export const isGrant = (v: unknown): v is Grant => {
+	const given: unknown = typeof v === "object" && v !== null ? Reflect.get(v, "given") : undefined
+	return (
+		typeof v === "object" &&
+		v !== null &&
+		Reflect.get(v, "grant") === true &&
+		typeof given === "object" &&
+		given !== null &&
+		["granted", "refused"].includes(String(Reflect.get(given, "kind")))
+	)
+}
 
 /** `definition: g.sameBundle`: the definition the publisher's publication resolves to in this build. */
 export const sameBundle: D.ImportPin = { kind: "sameBundle" }
