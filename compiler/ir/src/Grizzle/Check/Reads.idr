@@ -1,6 +1,6 @@
 ||| What a rule's description reads, read off it without rewriting it: which attributes of an atom its terms read (each
 ||| leaf with its node's path, or without), which of a nested relation's parent, a relation argument's value that reads a
-||| relation parameter's or a let's own rows, and the let a stated value is bound by. A bound query's or a derived
+||| relation parameter's or a let's own rows, and the names a relation expression's rows hold. A bound query's or a derived
 ||| relation's arms are never rewritten into their reader's description: Check.Program types them at their own nodes and
 ||| places them into the reader's typed region.
 module Grizzle.Check.Reads
@@ -37,11 +37,6 @@ rowsOwn (RelRules (MkNonEmpty (MkRule [MkAtom s []] [] proj) [])) = case (ownSou
     selfProjected _ = Missing
 rowsOwn _ = Missing
 
-||| The let a stated value is bound by: named by the value's own text (one let for one value, however often a rule
-||| states it).
-export
-letName : RelationExprDesc -> String
-letName v = "rows " ++ printJson (encodeRelation v)
 
 ||| The names of the attributes a relation expression's rows hold, as it states them: its first rule's projection, its
 ||| declared heading, or its input's.

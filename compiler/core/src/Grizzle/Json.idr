@@ -148,6 +148,11 @@ export
 printJson : Json -> String
 printJson v = fastConcat (reverse (printOnto (canonicalOrder v) []))
 
+||| Two JSON values are one exactly when they print alike: members in any order (printJson writes them sorted).
+export
+Eq Json where
+  a == b = printJson a == printJson b
+
 ||| The canonical text's UTF-8 bytes.
 export
 printJsonUtf8 : Json -> Bytes
