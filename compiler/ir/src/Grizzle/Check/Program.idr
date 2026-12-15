@@ -1575,12 +1575,26 @@ remainingIn env = case siteQueries (envSite env) of
   Found qs => qs.remaining
   Missing => Z
 
-||| Whether a program's named query aggregates in any of its rules: a rule reading it binds it as a set, never unfolds it.
-aggregatingQuery : {s : CheckedSchema} -> (Env s) -> Name -> Bool
-aggregatingQuery env n = case queryIn env n of
-  Found callee => case callee.desc.body of
-    RelRules arms => any (\r => isAggregating (neToList r.projection)) (neToList arms)
-    _ => False
+||| A layer a query's body puts over its rules, innermost first: an order, or a take.
+data Shaping = ShapeOrder (NonEmpty OrderingDesc) | ShapeTake CountDesc
+
+||| A query's body as its rules and the layers over them, innermost first; Missing for any other body (a nesting, a
+||| recursion, a page, a nearest), which no reader reads as an atom.
+shapedRules : RelationExprDesc -> Lookup (NonEmpty RuleDesc, List Shaping)
+shapedRules (RelRules arms) = Found (arms, [])
+shapedRules (RelOrder input by) = mapLookup (\(arms, ls) => (arms, ls ++ [ShapeOrder by])) (shapedRules input)
+shapedRules (RelTake input n) = mapLookup (\(arms, ls) => (arms, ls ++ [ShapeTake n])) (shapedRules input)
+shapedRules _ = Missing
+
+||| Whether a rule reading a program's named query binds it as a set before its region (a let its atom reads), never
+||| places its arms: the query aggregates in any of its rules, or orders or takes its rules' union (its rows are no
+||| rule's).
+setBoundQuery : {s : CheckedSchema} -> (Env s) -> Name -> Bool
+setBoundQuery env n = case queryIn env n of
+  Found callee => case shapedRules callee.desc.body of
+    Found (arms, []) => any (\r => isAggregating (neToList r.projection)) (neToList arms)
+    Found (_, _ :: _) => True
+    Missing => False
   Missing => False
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1737,7 +1751,7 @@ liftedStated env fuel abs key arms = mapOutcome concat (gatherAll (\(_, r) => ru
 
       readLifted : Nat -> List (String, RowsRef) -> String -> (Name, List RowsArgumentDesc) -> Outcome (List (LiftedRows s))
       readLifted f abs' key' (q, rs) =
-        if aggregatingQuery env q then Done [] else case queryIn env q of
+        if setBoundQuery env q then Done [] else case queryIn env q of
           Found callee => case callee.desc.body of
             RelRules cs =>
               let absC = bindingOf abs' key' rs
@@ -1771,7 +1785,7 @@ bindsOf env mode (MkRule atoms _ proj) = case envSite env of
   RowRule => []
   where
     placeable : Unfolded s -> Bool
-    placeable (ByQuery b) = not (aggregatingQuery env b.query)
+    placeable (ByQuery b) = not (setBoundQuery env b.query)
     placeable (ByDerived d) = not (aggregatingArms d.arms)
     places : Unfolded s -> Bool
     places u = case mode of
@@ -1782,7 +1796,8 @@ bindsOf env mode (MkRule atoms _ proj) = case envSite env of
 
 
 ||| A bound query checked against its reader's binding: its query, its parameters typed at their nodes, the reader's rows
-||| for its relation parameters, and its arms as the query states them.
+||| for its relation parameters, and its arms as the query states them, under the orders and takes its body states over
+||| their union, innermost first.
 record Checked (s : CheckedSchema) where
   constructor MkChecked
   checkedQuery : CalledQuery
@@ -1790,6 +1805,24 @@ record Checked (s : CheckedSchema) where
   checkedRows : List (String, Heading (rosterOf (envOf s)))
   checkedSources : List (String, RowsRef)
   checkedArms : NonEmpty RuleDesc
+  checkedShaping : List Shaping
+
+||| A checked query's arms where its reader places them: its rules' union, no order or take over it (setBoundQuery
+||| routes every such query to boundSet before any reader places it).
+placedArms : {s : CheckedSchema} -> (Env s) -> Name -> Checked s -> Outcome (NonEmpty RuleDesc)
+placedArms at q c = case c.checkedShaping of
+  [] => Done c.checkedArms
+  _ :: _ => refuse at (BoundQueryRefused q NotRules)
+
+||| A checked query's own environment, at its arms' node: its layer, its scalar parameters at their declared types, its
+||| relation parameters their own rows, the reader's context and lets, and the rows its relation parameters read as the
+||| outermost reader's (each stated value's let keyed by them).
+queryEnv : {s : CheckedSchema} -> (Env s) -> Checked s -> Env s
+queryEnv at c =
+  let abs = map (\(p, ref) => (p, absoluteRef at.envRowsAbs ref)) c.checkedSources in
+  { term.context := at.term.context, envLets := at.envLets, envRowsAbs := abs, envRowsKey := rowsKeyOf abs }
+    (mkEnv s at.envNames at.envSite c.checkedQuery.layer (mapFromList c.checkedScalars) (mapFromList c.checkedRows)
+           (c.checkedQuery.at ++ [AtKey "body"] ++ map (const (AtKey "input")) c.checkedShaping ++ [AtKey "arms"]))
 
 ||| A bound query, at the node of its source: its arguments checked against its parameters (each scalar one bound to a
 ||| term reading no atom `readsItsAtom` names, each relation one to a relation parameter of the reader, or a let it
@@ -1801,8 +1834,8 @@ calleeChecked at visited qn scalars rowsArgs readsItsAtom reads = let q = nameTe
   if elem q visited then no ReadsItself
   else case queryIn at qn of
     Missing => refuse at (UnknownDeclaration DeclQuery q NoNearest)
-    Found callee => case callee.desc.body of
-      RelRules arms =>
+    Found callee => case shapedRules callee.desc.body of
+      Found (arms, layers) =>
         let ps = callee.desc.params
             scalarNames = paramNamesOf (not . isRelationParam) ps
             rowNames = paramNamesOf isRelationParam ps
@@ -1821,11 +1854,11 @@ calleeChecked at visited qn scalars rowsArgs readsItsAtom reads = let q = nameTe
           ([], [], [], []) =>
             andThen (calleeParamsOf s at.envNames callee) (\(scalarTys, rowTys) =>
               let calleeEnv = mkEnv s at.envNames at.envSite callee.layer emptyMap (mapFromList rowTys)
-                                (callee.at ++ [AtKey "body", AtKey "arms"]) in
+                                (callee.at ++ [AtKey "body"] ++ map (const (AtKey "input")) layers ++ [AtKey "arms"]) in
               andThen (statesNone calleeEnv (indexed (neToList arms))) (\_ =>
               andThen (outcomeList (rowsSource rowTys) (indexed rowsArgs)) (\sources =>
-                Done (MkChecked callee scalarTys rowTys sources arms))))
-      _ => no NotRules
+                Done (MkChecked callee scalarTys rowTys sources arms layers))))
+      Missing => no NotRules
   where
     no : BoundQueryFault -> Outcome a
     no f = refuse at (BoundQueryRefused qn f)
@@ -1990,6 +2023,11 @@ placedSet cenv args rows (MkSetOut h set) =
   mapOutcome (MkSetOut h) (asSet (instRel ThinId (SubstThin (thinNilOf cenv)) (paramSubOf args) (rowsSubOf rows) set.setRel))
 
 
+||| A bound query's rows as a set under the orders and takes its body states over its rules' union, innermost first,
+||| built in the query's own environment (defined with buildRelExpr's order and take, below).
+shapedSet : {s : CheckedSchema} -> {renv, cenv : List (Heading (rosterOf (envOf s)))} -> (Env s) -> QualName -> List Shaping
+         -> (h : Heading (rosterOf (envOf s))) -> SetRel renv cenv h -> ResultOrder h -> Outcome (SetOut renv cenv)
+
 mutual
   ||| A test's inner side under the current row (heading `b`): over a relation parameter, or a relation a table holds,
   ||| its one atom (innerAtom); over a bound query or a derived relation of rules, their arms (testedThrough), as an
@@ -2037,7 +2075,7 @@ mutual
                                     Missing => notYet src RulesOfDifferentHeadings) rest))))))
     where
       testedAggregates : Tested s -> Bool
-      testedAggregates (TestsQuery q _ _) = aggregatingQuery at q
+      testedAggregates (TestsQuery q _ _) = setBoundQuery at q
       testedAggregates (TestsDerived _ _ arms) = aggregatingArms arms
       -- the arms' rows as a set: a query's bound to its arguments, a derived relation's its rules' union
       testedSet : (Env s) -> Tested s -> List String -> Outcome (SetOut renv (b :: cenv))
@@ -2155,18 +2193,20 @@ mutual
             Found e => andThen (operandAt at out v) (\x => mapOutcome (\c => [c]) (bindingEquality at e x))
             Missing => Done []
 
-  ||| A bound query bound as a set, at its source's node: its arms, typed at their own nodes, each built, then placed
-  ||| over the reader's correlation rows (its parameters the reader's arguments, typed at the argument's nodes over those
-  ||| rows), their union. Its arguments read none of what `readsItsAtom` names.
+  ||| A bound query bound as a set, at its source's node: its arms, typed at their own nodes, each built, their union under
+  ||| the orders and takes its body states (shapedSet, in its own environment), then placed over the reader's correlation
+  ||| rows (its parameters the reader's arguments, typed at the argument's nodes over those rows). Its arguments read
+  ||| none of what `readsItsAtom` names, so its rows, ordered and taken once, are every reading row's.
   boundSet : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> Name
           -> List ArgumentDesc -> List RowsArgumentDesc -> (readsItsAtom : ExprDesc -> Bool) -> (reads : List String)
           -> Outcome (SetOut renv cenv)
   boundSet Z at _ _ q _ _ _ _ = refuse at (BoundQueryRefused q ReadsItself)
   boundSet (S fuel) at renv cenv q bs rs readsItsAtom reads =
-    andThen (queryCallee fuel [] at renv q bs rs readsItsAtom reads) (\(MkCalleeRegions hq regions ps rows _ subject) =>
+    andThen (calleeChecked at [] q bs rs readsItsAtom reads) (\c =>
+    andThen (checkedCallee fuel [] at renv q bs c c.checkedArms) (\(MkCalleeRegions hq regions ps rows _ subject) =>
       andThen (gatherAll (argAt at cenv) ps) (\args =>
-        andThen (neGather (\t => andThen (finishRegion at renv [] (Declared subject hq) t) (placedSet cenv args rows)) regions)
-          (unionOfSets at)))
+        andThen (andThen (neGather (\t => finishRegion at renv [] (Declared subject hq) t) regions) (unionOfSets at)) (\(MkSetOut h set) =>
+          andThen (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey) (placedSet cenv args rows)))))
 
   ||| A union of rules as a set, each rule at its own node, every later one at the first one's heading. A union of rules
   ||| is a set union: its rows are deduplicated by `=`, sound only where `=` is value identity.
@@ -2308,18 +2348,20 @@ mutual
              -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
   queryCallee fuel visited at renv qn scalars rowsArgs readsItsAtom reads =
     andThen (calleeChecked at visited qn scalars rowsArgs readsItsAtom reads) (\c =>
+      andThen (placedArms at qn c) (checkedCallee fuel visited at renv qn scalars c))
+
+  ||| A checked query's arms `arms` typed at their own nodes in its own environment (queryEnv), the first at its own
+  ||| heads' types, which fix the query's heading, every later one at that heading.
+  checkedCallee : {s : CheckedSchema} -> (fuel : Nat) -> (visited : List String) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s))))
+               -> Name -> List ArgumentDesc -> Checked s -> NonEmpty RuleDesc -> Outcome (CalleeRegions {r = rosterOf (envOf s)} renv)
+  checkedCallee fuel visited at renv qn scalars c (MkNonEmpty a as) =
       let q = nameText qn
-          callee = c.checkedQuery
-          subject = MkQualName callee.layer q
-          abs = map (\(p, ref) => (p, absoluteRef at.envRowsAbs ref)) c.checkedSources
-          qenv = { term.context := at.term.context, envLets := at.envLets, envRowsAbs := abs, envRowsKey := rowsKeyOf abs }
-                   (mkEnv s at.envNames at.envSite callee.layer (mapFromList c.checkedScalars) (mapFromList c.checkedRows)
-                          (callee.at ++ [AtKey "body", AtKey "arms"]))
-          MkNonEmpty a as = c.checkedArms in
+          subject = MkQualName c.checkedQuery.layer q
+          qenv = queryEnv at c in
       andThen (both (rowsArgsOf at renv c.checkedSources) (typeRegion fuel Unfolds (q :: visited) (under qenv [AtIndex Z]) renv [] (Inferred subject) a)) (\(rows, first) =>
         andThen (regionHeading (Inferred subject) first.neHead) (\hq =>
           mapOutcome (\rest => MkCalleeRegions hq (neConcat (MkNonEmpty first rest)) (scalarArgs c.checkedScalars scalars) rows qn subject)
-            (gatherAll (\(j, x) => typeRegion fuel Unfolds (q :: visited) (under qenv [AtIndex (S j)]) renv [] (Declared subject hq) x) (indexed as)))))
+            (gatherAll (\(j, x) => typeRegion fuel Unfolds (q :: visited) (under qenv [AtIndex (S j)]) renv [] (Declared subject hq) x) (indexed as))))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Relation expressions: nested-relational normal form
@@ -2452,6 +2494,30 @@ countOf env (CountParam p) = case lookupMap (nameText p) (envParams env) of
   Found t => ice (Mistyping (TermType SpellInt8 (icedTy t)))
   Missing => ice (Missed (LookupMember MParameter (SubjectNode env.term.at)))
 
+||| An order by `cols` over a relation of heading `h`, every row kept.
+orderSpecOf : (h : (Heading r)) -> NonEmpty (ColOrder {r} h) -> OrderSpec {r} cenv h
+orderSpecOf h cols = ExactOrder (orderByOf h cols) Unlimited
+
+||| A take of `n` rows of `rel`, in its result order (resultOrderBy); a result of at most one row keeps its row in any
+||| order: its whole heading's, as a set's.
+takeSpecOf : {h : (Heading r)} -> ResultOrder {r} h -> Rel {r} renv cenv h -> Expr cenv TyInt8 -> Outcome (OrderSpec {r} cenv h)
+takeSpecOf o rel n = case (resultOrderBy h o rel, wholeHeadingKey h) of
+  (KeyedBy cs, _) => Done (ExactOrder (orderByOf h cs) (LimitTo n))
+  (AtMostOneRow, KeyedBy cs) => Done (ExactOrder (orderByOf h cs) (LimitTo n))
+  (AtMostOneRow, AtMostOneRow) => ice (WasEmpty (EmptyOf MAttribute) WholeInstallation)
+
+-- A bound query's set under each order and take its body states, innermost first, at the query's own node (`at`, its
+-- parameters its own: placing the set substitutes the reader's arguments, a take's count among them). An order is
+-- the result order a later take keeps its rows in (one order and limit, never a sort under it; an order no take
+-- follows orders no set); a take is an order and limit over the set, a set (rowsOf reads through it), so it keeps the
+-- set's proof.
+shapedSet _ _ [] h set _ = Done (MkSetOut h set)
+shapedSet at q (ShapeOrder by :: layers) h set _ =
+  andThen (orderColsOf (under at [AtKey "by"]) q h by) (\cols => shapedSet at q layers h set (ByColumns cols))
+shapedSet at q (ShapeTake count :: layers) h (MkSetRel rel prf) o =
+  andThen (countOf at count) (\n =>
+    andThen (takeSpecOf o rel n) (\spec => shapedSet at q layers h (MkSetRel (mkOrderLimit rel spec) prf) o))
+
 
 -- The union of a rule set's arms, each paired with its index: every rule at the first rule's heading, each built at its
 -- arm's node, placing the callees it reads. Its fuel bounds a chain of callees placed or bound by the installation's
@@ -2555,18 +2621,14 @@ mutual
         (buildRelExpr envC renv (shHeading sh :: cenv) (Inferred q) child))
   buildRelExpr env renv cenv target (RelOrder input by) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
-      mapOutcome (\cols => { shRel := mkOrderLimit (shRel sh) (ExactOrder (orderByOf (shHeading sh) cols) Unlimited),
+      mapOutcome (\cols => { shRel := mkOrderLimit (shRel sh) (orderSpecOf (shHeading sh) cols),
                              shOrder := ByColumns cols } sh)
         (orderColsOf (under env [AtKey "by"]) (targetName target) (shHeading sh) by))
   buildRelExpr env renv cenv target (RelTake input count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
       andThen (countOf {cenv = cenv} env count) (\n =>
-        -- a take of a result of at most one row keeps its row in any order: its whole heading's, as a set's
-        case (resultOrderBy (shHeading sh) (shOrder sh) (shRel sh), wholeHeadingKey (shHeading sh)) of
-          -- a take of an ordered relation is that order with a limit: one order, never a second sort under it
-          (KeyedBy cs, _) => Done ({ shRel := mkOrderLimit (unordered (shRel sh)) (ExactOrder (orderByOf (shHeading sh) cs) (LimitTo n)) } sh)
-          (AtMostOneRow, KeyedBy cs) => Done ({ shRel := mkOrderLimit (unordered (shRel sh)) (ExactOrder (orderByOf (shHeading sh) cs) (LimitTo n)) } sh)
-          (AtMostOneRow, AtMostOneRow) => ice (WasEmpty (EmptyOf MAttribute) WholeInstallation)))
+        -- a take of an ordered relation is that order with a limit: one order, never a second sort under it
+        mapOutcome (\spec => { shRel := mkOrderLimit (unordered (shRel sh)) spec } sh) (takeSpecOf (shOrder sh) (shRel sh) n)))
   buildRelExpr env renv cenv target (RelNearest input by count) =
     andThen (buildRelExpr (under env [AtKey "input"]) renv cenv target input) (\sh =>
       case lookupNamed (shHeading sh) (nameText by) of

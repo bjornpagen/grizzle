@@ -117,7 +117,8 @@ cases =
   , MkCase "fixtures/inferred-heads.desc" "golden/inferred-heads/" "shop"
   , MkCase "fixtures/counts.desc" "golden/counts/" "pulls"
   , MkCase "fixtures/stored-derived.desc" "golden/stored-derived/" "shop"
-  , MkCase "fixtures/stored-fill.desc" "golden/stored-fill/" "shop" ]
+  , MkCase "fixtures/stored-fill.desc" "golden/stored-fill/" "shop"
+  , MkCase "fixtures/greatest.desc" "golden/greatest/" "shop" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
@@ -212,7 +213,10 @@ refusedCases =
   , ("fixtures/load-readback.desc", "updatePrograms[0]")
   , ("fixtures/derived-leaver.desc", "GZ0090 $.schemas[0].updatePrograms[1] this engine does not implement planning a probe of the rows a write removes from a derived parent")
   , ("fixtures/derived-shaped-whole.desc", "GZ0307 $.schemas[0].queries[3] `Shop.reviewsBySku` reads `Shop.Review` whole")
-  , ("fixtures/derived-shaped-unserved.desc", "GZ0307 $.schemas[0].queries[3] `Shop.topSold` reads `Shop.Review` whole") ]
+  , ("fixtures/derived-shaped-unserved.desc", "GZ0307 $.schemas[0].queries[3] `Shop.topSold` reads `Shop.Review` whole")
+  -- an ordered, taken query bound by an attribute of its reader's atom is no set its reader binds once before its
+  -- region: GZ0501, its argument reading its atom
+  , ("fixtures/greatest-correlated.desc", "GZ0501 $.schemas[0].queries[0].body.arms[0].atoms[1].source the bound query `greatest` has its parameter `identifier` bound to a term reading the atom") ]
 
 covering
 runRefused : (0 pg : Pg19Assumed) -> (String, String) -> IO Nat

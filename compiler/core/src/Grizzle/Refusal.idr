@@ -1028,7 +1028,8 @@ data BesideFault : Type where
 ||| of rules over what the reader can bind (unfolded into a reader of terms, bound as a set where either aggregates).
 public export
 data BoundQueryFault : Type where
-  ||| The bound query is a relation expression other than a union of rules (an order, a take, a nesting, a recursion).
+  ||| The bound query is a relation expression other than a union of rules or an order or take of one (a nesting, a
+  ||| recursion, a page, a nearest).
   NotRules : BoundQueryFault
   ||| It reads itself, through the queries it binds.
   ReadsItself : BoundQueryFault

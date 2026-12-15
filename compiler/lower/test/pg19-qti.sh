@@ -50,7 +50,7 @@ expect() {
 		exit 1
 	fi
 	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$prepare" -c "EXPLAIN (COSTS OFF) EXECUTE $name($args)")
-	if grep -q "Seq Scan" <<<"$plan" || ! grep -q "Index.*Scan using \"\{0,1\}$index\"\{0,1\} " <<<"$plan"; then
+	if grep -q "Seq Scan" <<<"$plan" || ! grep -q "Index.*Scan\( Backward\)\{0,1\} using \"\{0,1\}$index\"\{0,1\} " <<<"$plan"; then
 		printf 'pg19-qti: %s does not seek %s:\n%s\n' "$c" "$index" "$plan" >&2
 		exit 1
 	fi
@@ -1042,4 +1042,32 @@ if required "$g/shop.ddl.sql"; then
 	[ "$(run "$d" -c "$differs")" = "2" ] || { echo "pg19-qti: the control without the fill was not caught" >&2; exit 1; }
 	rm -rf "$split"
 	echo "pg19-qti: a stored derived relation created over populated relations holds its definition's rows (its fill); without the fill the check sees two rows missing"
+fi
+
+# A shaped query read as an atom (fixtures/greatest.desc, QTI's putGreatestVersion under putAdvanced): nextVersion
+# inserts, for its identifier, one version above the greatest, read through advanced, whose atom binds greatest (number
+# descending, take 1) by advanced's parameter alone, so greatest's rows are bound once, a set before advanced's region.
+# a's versions 0 and 5, b's 2: nextVersion(a) twice adds 6 and 7, never 1 (greatest unordered or untaken adds a version
+# above each stored one, which the key then refuses); nextVersion(b) adds 3; nextVersion(c), of no version, adds
+# nothing; advanced(a) reads a|8 and greatest(a) 7, each seeking Version__pkey (advanced through its fence).
+g="$here/golden/greatest"
+if required "$g/shop.ddl.sql"; then
+	install greatest "$g/shop.ddl.sql"
+	run "$d" -c "INSERT INTO \"Shop\".\"Version\" (\"identifier\", \"number\") VALUES ('a', 0), ('a', 5), ('b', 2)"
+	# its statements in program order: advanced, greatest, then nextVersion's call
+	read=$(sed -n 2p "$g/shop.statements.sql")
+	call=$(sed -n 3p "$g/shop.statements.sql")
+	cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$call")
+	as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' -c "SET plan_cache_mode = force_generic_plan"
+		-c "SET grizzle_r.claims = '{}'")
+	for k in a a b c; do run "$d" "${as[@]}" -c "$call" -c "EXECUTE $cname('$k')" >/dev/null; done
+	got=$(run "$d" -c "SELECT \"identifier\" || '|' || \"number\" FROM \"Shop\".\"Version\" ORDER BY 1")
+	want=$(printf '%s\n' "a|0" "a|5" "a|6" "a|7" "b|2" "b|3")
+	if [ "$got" != "$want" ]; then
+		printf 'pg19-qti: nextVersion left the versions:\n%s\nexpected:\n%s\n' "$got" "$want" >&2
+		exit 1
+	fi
+	echo "pg19-qti: nextVersion adds one version above the greatest, read through a bound ordered take"
+	expect "advanced" "$d" "$(sed -n 1p "$g/shop.statements.sql")" "'a'" "a|8" "Version__pkey"
+	expect "greatest" "$d" "$read" "'a'" "7" "Version__pkey"
 fi

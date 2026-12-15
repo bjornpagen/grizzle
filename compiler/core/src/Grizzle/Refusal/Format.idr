@@ -261,13 +261,13 @@ bindDoc (BindTwice t f) = " binds the input field " <+> named f <+> " of " <+> n
 ||| A bound query's refusal, after "the bound query `q`".
 public export
 boundQueryDoc : BoundQueryFault -> Doc
-boundQueryDoc NotRules = "is no union of rules (an order, a take, a nesting or a recursion): only rules are read as an atom"
+boundQueryDoc NotRules = "is neither a union of rules nor an order or take of one (a nesting, a recursion, a page or a nearest): only those are read as an atom"
 boundQueryDoc ReadsItself = "reads itself through the queries it binds"
 boundQueryDoc (LacksParam p) = "is bound without its parameter " <+> named p
 boundQueryDoc (StrayParam p) = "declares no parameter " <+> named p <+> " of that kind"
 boundQueryDoc (RowsOfAnotherHeading p) = "has its relation parameter " <+> named p <+> " bound to rows whose heading is not the one it declares"
 boundQueryDoc (ArgumentOfAnotherType p) = "has its parameter " <+> named p <+> " bound to a term of another type"
-boundQueryDoc (ArgumentReadsItsAtom p) = "has its parameter " <+> named p <+> " bound to a term reading the atom that binds it (any atom of a rule that aggregates over it), or a parent's attribute"
+boundQueryDoc (ArgumentReadsItsAtom p) = "has its parameter " <+> named p <+> " bound to a term reading the atom that binds it (any atom of its rule, where the query aggregates, orders or takes), or a parent's attribute"
 
 keyedUseDoc : KeyedUse -> Doc
 keyedUseDoc Awaited = " awaits "

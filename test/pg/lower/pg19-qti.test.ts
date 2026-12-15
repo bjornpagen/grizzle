@@ -56,7 +56,8 @@ const goldenCases = [
 	"partial-key/shop",
 	"gapless/docs",
 	"den-due/jobs",
-	"counts/pulls"
+	"counts/pulls",
+	"greatest/shop"
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
@@ -79,7 +80,8 @@ const finalLines = [
 	"pg19-qti: featuredName is a partial unique index: a second featured Tea is refused under its name, unfeatured Teas are stored",
 	"pg19-qti: gapless versions: a family in one call, an append onto its predecessor and 64 versions at once are accepted",
 	"pg19-qti: den's Due seeks Requeue, Claim, Result, Root and Resumption by their keys, scanning no table and sorting nothing whole",
-	"pg19-qti: stated-equals-stored counts: a close at its pull's count and a subject with its stated runs are accepted"
+	"pg19-qti: stated-equals-stored counts: a close at its pull's count and a subject with its stated runs are accepted",
+	"pg19-qti: nextVersion adds one version above the greatest, read through a bound ordered take"
 ]
 
 /** pg19-qti.sh passes on a member of the test cluster: every golden it reads holds on PostgreSQL 19. */
