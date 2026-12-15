@@ -22,6 +22,7 @@ module Grizzle.Lower.LoadApply
 import Data.List
 import Data.List1
 import Data.Vect
+
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
@@ -36,6 +37,7 @@ import Grizzle.Analysis.Index
 import Grizzle.Plan.Dml
 import Grizzle.Program
 import Grizzle.Lower.LoadLaws
+import Grizzle.Lower.LoadStage
 
 %default total
 
@@ -276,21 +278,30 @@ resultQuery ws =
         go _ [] = []
         go n (_ :: ys) = n :: go (S n) ys
 
+-- The parameter stage's fill, first of the body (LoadStage's ParamsFill): `INSERT INTO <params> (__xact, c__0, …)
+-- VALUES (pg_current_xact_id(), p_k, …)`, over the internals alone.
+filled : ParamsFill -> Outcome (List (PlStmt ev 0))
+filled NoParamsFill = Done []
+filled (FillParams _ ref cols vals) =
+  let ins = MkInsertStmt [] ref (v 91) cols (InsertValues (vals ::: [])) NoConflict NoRowsReturned in
+  mapOutcome (\adv => [PlRun (BodyInsert ins) adv NoCapture]) (noRelation (BodyInsert ins))
+
 ||| A load's apply function's body: its gates, the program's lock statement over the stages, the prepass and the passes
 ||| (`pass`, built over `applyVars`), the pass count, the one call of the program's write function `write` with the
 ||| stages' arguments (`args`, LoadStage's argsOf), and the refusals returned (resultColumns).
 export
-applyBody : (gates : List (SqlExpr 0 NotNull)) -> (lock : LockStatement ev dp) -> (pass : AdvisedPass ev) -> (write : FnRef)
+applyBody : (gates : List (SqlExpr 0 NotNull)) -> (lock : LockStatement ev dp) -> (fill : ParamsFill) -> (pass : AdvisedPass ev) -> (write : FnRef)
          -> (args : List (SqlExpr 0 NotNull)) -> Outcome (FnBody ev dp 0)
-applyBody gates lock p write args =
+applyBody gates lock fill p write args =
   let callW = plainSelect (SelectExpr (EFnCall write args) DerivedLabel ::: []) [] []
       passes = plainSelect (SelectExpr (ESetConfig LoadPasses AssignLoadPasses (ECast (var passV) (TyBuiltin TText))) DerivedLabel ::: []) [] [] in
   andThen (noRelation (BodySelect callW)) $ \callAdvice =>
   andThen (noRelation (BodySelect passes)) $ \passesAdvice =>
   andThen (resultQuery p.witnesses) $ \out =>
+  andThen (filled fill) $ \fills =>
   mapOutcome (\outAdvice =>
     MkFnBody decls gates [] [] [] lock
-      ([PlAssign passV (int 1), into p.prepass (rDocs ::: [rLaws, rDetails])]
+      (fills ++ [PlAssign passV (int 1), into p.prepass (rDocs ::: [rLaws, rDetails])]
        ++ recorded rDocs rLaws rDetails
        ++ drops p
        ++ [ PlLoop (passStmts p) noneLeft [PlAssign passV (EBinOp OpAdd (var passV) (int 1))]
@@ -300,23 +311,26 @@ applyBody gates lock p write args =
       (ReturnsTable resultColumns out outAdvice))
     (noRelation (BodySelect out))
 
-||| A load's apply function's object in the internals schema: named by its content, the write function it calls (by
-||| its name) and its body.
+||| A load's apply function's object in the internals schema: named by its content, the write function it calls (by its
+||| name), its body and its parameters' types.
 export
-applyObj : (write : SqlIdent) -> FnBody ev path 0 -> Obj
-applyObj write body = Content ApplyFn (contentOf ApplyFn (bytesFromUtf8 (identText write ++ "\n" ++ printFnBody {args = 0} [] body)))
+applyObj : (params : List FnParam) -> (write : SqlIdent) -> FnBody ev path 0 -> Obj
+applyObj params write body =
+  Content ApplyFn (contentOf ApplyFn (bytesFromUtf8 (identText write ++ "\n" ++ printFnBody {args = 0} [] body ++ concatMap (\p => "\n" ++ printType p.type) params)))
 
-||| A load's apply function (`fn`, applyObj's), in the internals schema of `root`, taking no parameter: its input is the
-||| stages' rows of this transaction.
+||| A load's apply function (`fn`, applyObj's), in the internals schema of `root`, its parameters the load's scalar
+||| parameters (`params`, the write function's of those names, each statement reading one by its name): its rows are the
+||| stages' of this transaction.
 export
-applySpec : (root : RootName) -> (path : DeclPath) -> (fn : Obj) -> FnBody ev path 0 -> FnSpec ev
-applySpec root path fn body = MkFnSpec ApplyFunction path (spellIn (InternalsSchema root) fn) [] Refl [] body
+applySpec : {n : Nat} -> (root : RootName) -> (path : DeclPath) -> (fn : Obj) -> (params : Vect n FnParam) -> (0 fits : (n <= 100) = True) -> FnBody ev path 0 -> FnSpec ev
+applySpec root path fn params fits body = MkFnSpec ApplyFunction path (spellIn (InternalsSchema root) fn) params fits [] body
 
-||| A load's call of its apply function, after its COPYs: `SELECT * FROM "<internals>".a__…() AS l(…)`, its five
-||| columns the refused documents' (resultColumns), binding nothing.
+||| A load's call of its apply function, after its COPYs: `SELECT * FROM "<internals>".a__…($1, …) AS l(…)`, its five
+||| columns the refused documents' (resultColumns), binding the load's scalar parameters (of `types`, in parameter order).
 export
-applyCall : RootName -> (fn : Obj) -> Outcome (Stmt ev)
-applyCall root fn =
+applyCall : {n : Nat} -> RootName -> (fn : Obj) -> Vect n SqlType -> Outcome (Stmt ev)
+applyCall root fn types =
   let cols = forget resultColumns
-      q = plainSelect (SelectStar ::: []) [FromInstalled (Internals root fn) [] aliasU (FnCols (map (.name) cols))] [] in
-  mapOutcome (\adv => mkStmt q adv [] (map (\c => MkColumn (identText c.name) c.type) cols)) (noRelation (BodySelect q))
+      q = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: [])
+            [FromInstalled (Internals root fn) (map EParam (toList (Data.Vect.allFins n))) aliasU (FnCols (map (.name) cols))] NoWhere [] NoHaving)) [] NoLimit NoOffset in
+  mapOutcome (\adv => mkStmt q adv types (map (\c => MkColumn (identText c.name) c.type) cols)) (noRelation (BodySelect q))

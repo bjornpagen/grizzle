@@ -752,6 +752,16 @@ unimplementedDoc PutBesideOtherConstraint = "a put of a relation another include
 unimplementedDoc PutOfFilledAttribute = "a put with a database-filled attribute"
 unimplementedDoc DeleteBeyondKey = "a delete given a column beyond its key"
 unimplementedDoc LoadWrite = "a load"
+unimplementedDoc (LoadRead f) = loadReadDoc f
+  where
+    loadReadDoc : LoadReadFault -> Doc
+    loadReadDoc ReadBeyondKeyedTests = "a load whose change reads beyond one relation input's rows and keyed reads and tests of other relations"
+    loadReadDoc (UnkeyedRead q) = "a load reading the relation " <+> Quote (QName q.name) <+> " other than by its whole primary key"
+    loadReadDoc ReadOfReads = "a load whose term reads two of the relations its change reads beside its relation input"
+    loadReadDoc (RowFromRead q) = "a load inserting a value it reads of the relation " <+> Quote (QName q.name)
+    loadReadDoc (ReadOfStagedWrite q) = "a load reading the relation " <+> Quote (QName q.name) <+> ", which a change over its relation inputs writes"
+    loadReadDoc ReadAfterFirstStratum = "a load whose change over a relation input reads another relation after its first stratum"
+    loadReadDoc (LawOverLoadWrite q) = "a load writing the relation " <+> Quote (QName q.name) <+> " once while its inserts over its relation inputs are judged against it"
 unimplementedDoc ChangeBranches = "a change of several branches one of which is not rules or states guards"
 unimplementedDoc LetRead = "a read of an update program's let"
 unimplementedDoc LetReadingNoRelation = "an update program's let reading no stored relation"

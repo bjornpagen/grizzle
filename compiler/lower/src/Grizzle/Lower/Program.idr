@@ -1193,8 +1193,8 @@ loadPlansOf ls cb sp =
     loadWrites (ReadLogical _ :: ps) = loadWrites ps
     one : TypeObjects -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls) -> Outcome (LoadPlan (schemaOf ls))
     one types checks w =
-      andThen (loadStagesOf (schemaOf ls) sp.catalogue types w) $ \stages =>
       andThen (programLaws ls sp.catalogue checks w) $ \prog =>
+      andThen (loadStagesOf (schemaOf ls) sp.catalogue types (guardsOverParams prog) w) $ \stages =>
       mapOutcome (MkLoadPlan w.path stages prog) (loadLawCores (schemaOf ls) stages.stages types.domains prog)
 
 ||| One principal's write function as its program uses it: the program's call of it, its object, its content and name
@@ -1489,25 +1489,38 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     copiesOf _ [] [] = Done []
     copiesOf _ _ _ = ice (LengthsDiffer PairCopyColumns (SubjectDecl (writeRef w).path))
 
+    -- A scalar parameter of the signature: a load's lock statement reads it as its apply function's own parameter of
+    -- that name (the write function's), beside its relation inputs' stages.
+    scalarInput : (String, InputAt (rosterOf (envOf cs))) -> Bool
+    scalarInput (_, Locks.ScalarParam _ _) = True
+    scalarInput _ = False
+
     -- One principal's apply function, calling its write function, and the program's call of it.
-    applyOf : (members : List InputMember) -> List (SqlExpr 0 NotNull) -> LockStatement (installationEvidence rp) (writeRef w).path
-           -> AdvisedPass (installationEvidence rp) -> List (SqlExpr 0 NotNull) -> RoleWrite (installationEvidence rp) (length members)
+    applyOf : (members : List InputMember) -> List (SqlExpr 0 NotNull) -> LockStatement (installationEvidence rp) (writeRef w).path -> ParamsFill
+           -> (params : List FnParam) -> AdvisedPass (installationEvidence rp) -> List (SqlExpr 0 NotNull) -> RoleWrite (installationEvidence rp) (length members)
            -> Outcome ((String, ApplyCall (installationEvidence rp)), DbObject (installationEvidence rp))
-    applyOf members gates lock advised args rw =
-      andThen (applyBody gates lock advised (Installed (Internals root (Content WriteFn rw.content))) args) $ \body =>
-      let fn = applyObj rw.name.name body in
-      andThen (applyCall root fn) $ \call =>
-      mapOutcome (\apply => ((rw.principal, apply), fnObject (applySpec root (writeRef w).path fn body) rw.writer rw.reader advice))
-        (applyCallOf call)
+    applyOf members gates lock fill params advised args rw = case decEq (length params <= 100) True of
+      No _ => notYet (writeIR w).at WriteOverParameterLimit
+      Yes fits =>
+        andThen (applyBody gates lock fill advised (Installed (Internals root (Content WriteFn rw.content))) args) $ \body =>
+        let fn = applyObj params rw.name.name body in
+        andThen (applyCall root fn (map (.type) (fromList params))) $ \call =>
+        mapOutcome (\apply => ((rw.principal, apply), fnObject (applySpec root (writeRef w).path fn (fromList params) fits body) rw.writer rw.reader advice))
+          (applyCallOf call)
 
     -- A load's stages and their privileges: each principal's read role COPYs into a stage (INSERT on its COPY's columns,
     -- its transaction by the default), and its writer role, which owns the apply function, reads every column, settles a
     -- row and drops a refused document's rows, reaching the stages through USAGE on the internals schema that holds them.
-    stageObjects : List TableObj -> List StagingTableCopy -> List (RoleWrite (installationEvidence rp) k) -> List (DbObject (installationEvidence rp))
-    stageObjects tables copies calls =
+    stageObjects : List TableObj -> List StagingTableCopy -> ParamsFill -> List (RoleWrite (installationEvidence rp) k) -> List (DbObject (installationEvidence rp))
+    stageObjects tables copies fill calls =
       map DbTable tables
-        ++ concatMap (\rw => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) rw.writer) :: concatMap (grantsOf rw) copies) calls
+        ++ concatMap (\rw => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) rw.writer) :: concatMap (grantsOf rw) copies ++ paramsGrants rw fill) calls
       where
+        -- the parameter stage: its writer role, which owns the apply function, inserts its one row and reads it
+        paramsGrants : RoleWrite (installationEvidence rp) k -> ParamsFill -> List (DbObject (installationEvidence rp))
+        paramsGrants _ NoParamsFill = []
+        paramsGrants rw (FillParams t _ cols _) =
+          concatMap (\c => [DbGrant WriterRole (GrantInsert WriterWrites t c rw.writer), DbGrant WriterRole (GrantSelect t c rw.writer)]) (forget cols)
         grantsOf : RoleWrite (installationEvidence rp) k -> StagingTableCopy -> List (DbObject (installationEvidence rp))
         grantsOf rw (MkStagingTableCopy t cols) =
           map (\(c, _) => DbGrant ReadRole (GrantStagingTableInsert t c rw.reader)) (forget cols)
@@ -1533,16 +1546,16 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       andThen (advisedPass (\s => byPlan s.advice s.advised) pass) $ \advised =>
       andThen (traverseO (gateSqlOf {ar = 0} root cr WriterClaims ir.at) ir.gates) $ \gates =>
       andThen (signatureOf cs (sqlNamesOf root env.codebook) (sentOf (writeParams w)) []) $ \sig =>
-      andThen (case lockStatement rp (writeProgramIx w) ({ inputs := lockInputs stages } sig) of { Right l => Done l; Left e => Internal e }) $ \lock =>
+      andThen (case lockStatement rp (writeProgramIx w) ({ inputs := lockInputs stages ++ filter scalarInput sig.inputs } sig) of { Right l => Done l; Left e => Internal e }) $ \lock =>
       andThen (copiesOf members (forget stages.inputs) (forget stages.copies)) $ \copies =>
-      andThen (traverseO (applyOf members gates lock advised stages.argsOf) calls) $ \applies =>
+      andThen (traverseO (applyOf members gates lock stages.paramsFill stages.params advised stages.argsOf) calls) $ \applies =>
       case copies of
         [] => ice (WasEmpty (EmptyOf MParameter) (SubjectDecl path))
         (c :: cc) =>
           mapOutcome (\roles =>
             (MkProgramSpec path (writeRef w).digest path.declName.name members [] Columns varlenaMax
                (LoadCase (c ::: cc) refusals footprint) roles Ungated adm,
-             map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) calls))
+             map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) stages.paramsFill calls))
             (rolesMap (map fst applies))
 
 

@@ -118,6 +118,7 @@ cases =
   , MkCase "fixtures/current-counts.desc" "golden/current-counts/" "checks"
   , MkCase "fixtures/fence-scope.desc" "golden/fence-scope/" "lam"
   , MkCase "fixtures/load-sets.desc" "golden/load-sets/" "sets"
+  , MkCase "fixtures/load-guarded.desc" "golden/load-guarded/" "guarded"
   , MkCase "fixtures/derived-query.desc" "golden/derived-query/" "shop"
   , MkCase "fixtures/owned-setwise.desc" "golden/owned-setwise/" "owned"
   , MkCase "fixtures/gapless.desc" "golden/gapless/" "docs"
