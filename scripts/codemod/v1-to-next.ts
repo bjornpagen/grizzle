@@ -29,6 +29,7 @@ import { basename, dirname, join, relative, resolve } from "node:path"
 import { regex } from "arkregex"
 import { grantsReport } from "#scripts/codemod/grants-report.ts"
 import { LAYER_NAMES, ROOTS, type Root } from "#scripts/codemod/layers.ts"
+import { tsString } from "#scripts/codemod/literal.ts"
 import { type Outputs, outputsUnder } from "#scripts/codemod/outputs.ts"
 import { noProject, projectOf } from "#scripts/codemod/project.ts"
 import {
@@ -328,7 +329,7 @@ const run = (
 			config,
 			`export default {\n\tmodules: [\n${split.modules
 				.filter((m) => m.startsWith("@") || existsSync(join(schema.configDir, m)))
-				.map((m) => `\t\t${JSON.stringify(m)}`)
+				.map((m) => `\t\t${tsString(m)}`)
 				.join(
 					",\n"
 				)}\n\t],\n\tplanAdvice: "off",\n\tinstaller: "bootstrapSuperuser",\n\tretirements: []\n}\n`

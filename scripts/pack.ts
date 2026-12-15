@@ -22,6 +22,14 @@ import {
 } from "node:fs"
 import { stripTypeScriptTypes } from "node:module"
 import { dirname, join, relative, resolve } from "node:path"
+import {
+	isJsonMembers,
+	type Json,
+	type JsonMembers,
+	jsonFileText,
+	jsonText,
+	jsonValue
+} from "@bjornpagen/grizzle-text/utf8"
 
 /** The packages a customer installs: the command line and the two modules a generated module imports, and theirs. */
 const published = ["text", "schema", "engine", "run", "edge", "cli"] as const
@@ -42,9 +50,6 @@ const sources = (dir: string): ReadonlyArray<string> =>
 		.filter((f) => f.endsWith(".ts") && !f.endsWith(".d.ts"))
 		.sort()
 
-/** A JSON text's value, of no type until a reader narrows it. */
-const parsed = (text: string): unknown => JSON.parse(text)
-
 /** `./src/x.ts` as its packed JavaScript and declarations. */
 const target = (spec: string): { readonly types: string; readonly default: string } => {
 	if (!spec.startsWith("./src/") || !spec.endsWith(".ts")) {
@@ -55,15 +60,15 @@ const target = (spec: string): { readonly types: string; readonly default: strin
 }
 
 /** A package manifest's members, read as JSON: an object, its own keys alone. */
-const objectOf = (value: unknown, what: string): Readonly<Record<string, unknown>> => {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
+const objectOf = (value: Json, what: string): JsonMembers => {
+	if (!isJsonMembers(value)) {
 		throw new Error(`pack: ${what} is no object`)
 	}
 	return Object.fromEntries(Object.entries(value))
 }
 
 /** A map of a manifest whose every value is a text (exports, imports, bin), or none when the manifest states none. */
-const textsOf = (value: unknown, what: string): ReadonlyArray<readonly [string, string]> =>
+const textsOf = (value: Json | undefined, what: string): ReadonlyArray<readonly [string, string]> =>
 	value === undefined
 		? []
 		: Object.entries(objectOf(value, what)).map(([key, spec]) => {
@@ -87,7 +92,7 @@ const packedImports = (
 	)
 
 /** A manifest's members, those that only build or test it gone. */
-const shipped = (manifest: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> =>
+const shipped = (manifest: JsonMembers): JsonMembers =>
 	Object.fromEntries(
 		Object.entries(manifest).filter(
 			([key]) =>
@@ -129,7 +134,7 @@ for (const name of published) {
 		],
 		{ stdio: "inherit" }
 	)
-	const manifest = objectOf(parsed(readFileSync(join(from, "package.json"), "utf8")), name)
+	const manifest = objectOf(jsonValue(readFileSync(join(from, "package.json"), "utf8")), name)
 	const exports = textsOf(manifest["exports"], "exports").map(([key, spec]) =>
 		key === "./package.json" ? ([key, spec] as const) : ([key, target(spec)] as const)
 	)
@@ -141,15 +146,15 @@ for (const name of published) {
 	for (const dir of files.slice(1)) {
 		cpSync(join(from, dir), join(to, dir), { recursive: true })
 	}
-	const packed: Readonly<Record<string, unknown>> = {
+	const packed: JsonMembers = {
 		...shipped(manifest),
 		version,
-		exports: Object.fromEntries(exports),
+		exports: Object.fromEntries<Json>(exports),
 		...(imports.length === 0 ? {} : { imports: Object.fromEntries(imports) }),
 		...(bin.length === 0 ? {} : { bin: Object.fromEntries(bin) }),
 		files
 	}
-	writeFileSync(join(to, "package.json"), `${JSON.stringify(packed, null, "\t")}\n`)
+	writeFileSync(join(to, "package.json"), jsonFileText(packed))
 	copyFileSync(join(root, "LICENSE"), join(to, "LICENSE"))
 }
 
@@ -172,7 +177,7 @@ writeFileSync(
 )
 writeFileSync(
 	join(scratch, "package.json"),
-	`${JSON.stringify({ name: "grizzle-pack", private: true })}\n`
+	`${jsonText({ name: "grizzle-pack", private: true })}\n`
 )
 for (const name of published) {
 	const printed = execFileSync("pnpm", ["pack", "--pack-destination", out], {

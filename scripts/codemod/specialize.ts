@@ -25,6 +25,7 @@ import {
 	stringValue
 } from "#scripts/codemod/ast.ts"
 import { editsOf } from "#scripts/codemod/edits.ts"
+import { tsString } from "#scripts/codemod/literal.ts"
 import { type AddedExports, specifierOf } from "#scripts/codemod/redirect.ts"
 import { resolveImport } from "#scripts/codemod/resolve.ts"
 import type { ModuleTree } from "#scripts/codemod/syntax.ts"
@@ -354,15 +355,15 @@ export const specializeLevels = (
 			if (i !== undefined) {
 				output.imports.add(
 					i.namespace
-						? `import * as ${id} from ${JSON.stringify(specifierFor(lib, i))}`
-						: `import { ${i.imported === id ? id : `${i.imported} as ${id}`} } from ${JSON.stringify(specifierFor(lib, i))}`
+						? `import * as ${id} from ${tsString(specifierFor(lib, i))}`
+						: `import { ${i.imported === id ? id : `${i.imported} as ${id}`} } from ${tsString(specifierFor(lib, i))}`
 				)
 				return id
 			}
 			if (lib.bindings.has(id) && functionAt(lib, id) === undefined) {
 				exportsNeeded.set(lib.file, (exportsNeeded.get(lib.file) ?? new Set()).add(id))
 				output.imports.add(
-					`import { ${id} } from ${JSON.stringify(`@qti-pie/ledger/${relative(root, lib.file)}`)}`
+					`import { ${id} } from ${tsString(`@qti-pie/ledger/${relative(root, lib.file)}`)}`
 				)
 				return id
 			}
@@ -500,7 +501,7 @@ export const specializeLevels = (
 						declarations: [],
 						imports: new Set([
 							`import * as g from "@bjornpagen/grizzle"`,
-							`import { ${levelImport.imported === level ? level : `${levelImport.imported} as ${level}`} } from ${JSON.stringify(levelImport.specifier)}`
+							`import { ${levelImport.imported === level ? level : `${levelImport.imported} as ${level}`} } from ${tsString(levelImport.specifier)}`
 						])
 					})
 				}
@@ -514,7 +515,7 @@ export const specializeLevels = (
 							.at(-1)
 						ms.appendLeft(
 							last?.end ?? 0,
-							`\nimport { ${spec.name} } from ${JSON.stringify(relativeSpecifier(addedExports, t.file, outFile))}`
+							`\nimport { ${spec.name} } from ${tsString(relativeSpecifier(addedExports, t.file, outFile))}`
 						)
 					}
 					return
@@ -671,7 +672,7 @@ export const inlineQueryStarts = (
 			const inner = editsOf(t.text)
 			const root = chainRoot(fct.body)
 			if (named !== undefined && root !== undefined) {
-				inner.appendLeft(root.end, `.named(${JSON.stringify(named)})`)
+				inner.appendLeft(root.end, `.named(${tsString(named)})`)
 			}
 			const at = new Map(fct.params.map((p, i) => [p, args[i]] as const))
 			const sub = (x: AstNode): void => {
@@ -843,7 +844,7 @@ export const importRelationsByName = (
 				const names = ps.map((p) =>
 					p.key === p.local ? (p.key ?? "") : `${p.key ?? ""} as ${p.local ?? ""}`
 				)
-				return `import { ${names.join(", ")} } from ${JSON.stringify(relativeSpecifier(addedExports, t.file, from))}`
+				return `import { ${names.join(", ")} } from ${tsString(relativeSpecifier(addedExports, t.file, from))}`
 			})
 			ms.overwrite(stmt.start, stmt.end, lines.join("\n"))
 		}
@@ -880,7 +881,7 @@ export const importRelationsByName = (
 				ms.overwrite(n.start, n.end, key)
 				added.set(
 					key,
-					`import { ${key} } from ${JSON.stringify(relativeSpecifier(addedExports, t.file, file))}`
+					`import { ${key} } from ${tsString(relativeSpecifier(addedExports, t.file, file))}`
 				)
 				return
 			}
@@ -1044,7 +1045,7 @@ export const specializeInModule = (
 			importedAs.set(key, local)
 			if (already === undefined) {
 				imports.add(
-					`import { ${name === local ? local : `${name} as ${local}`} } from ${JSON.stringify(relativeSpecifier(addedExports, t.file, file))}`
+					`import { ${name === local ? local : `${name} as ${local}`} } from ${tsString(relativeSpecifier(addedExports, t.file, file))}`
 				)
 			}
 			return local
@@ -1091,8 +1092,8 @@ export const specializeInModule = (
 			importedAs.set(key, local)
 			imports.add(
 				namespace
-					? `import * as ${local} from ${JSON.stringify(spec)}`
-					: `import { ${imported === local ? local : `${imported} as ${local}`} } from ${JSON.stringify(spec)}`
+					? `import * as ${local} from ${tsString(spec)}`
+					: `import { ${imported === local ? local : `${imported} as ${local}`} } from ${tsString(spec)}`
 			)
 			return local
 		}

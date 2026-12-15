@@ -8,6 +8,13 @@
 
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, relative, sep } from "node:path"
+import {
+	isJsonMembers,
+	type Json,
+	type JsonMembers,
+	jsonFileText,
+	jsonValue
+} from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
 import {
 	type AstNode,
@@ -18,6 +25,7 @@ import {
 	stringValue
 } from "#scripts/codemod/ast.ts"
 import { editsOf } from "#scripts/codemod/edits.ts"
+import { tsString } from "#scripts/codemod/literal.ts"
 import type { Outputs } from "#scripts/codemod/outputs.ts"
 import { localSpecifier, resolveImport } from "#scripts/codemod/resolve.ts"
 import type { Substitute } from "#scripts/codemod/schema-split.ts"
@@ -45,16 +53,19 @@ const packageRoot = (file: string): string | undefined => {
 	}
 }
 
-/** A JSON value's member, where it is an object. */
-const memberOf = (value: unknown, key: string): unknown =>
-	typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined
+/** A JSON value's members, none where it is no object. */
+const membersOf = (value: Json | undefined): JsonMembers =>
+	value !== undefined && isJsonMembers(value) ? value : {}
+
+/** A JSON value's member, where it is an object that holds one. */
+const memberOf = (value: Json | undefined, key: string): Json | undefined => membersOf(value)[key]
 
 /**
  * The manifests a run's specifiers added an `exports` entry to, by path, held until the run writes them through its
  * output door (writeAddedExports): specifierOf itself writes nothing. Each run makes its own and threads it to every
  * specifierOf it calls, so no run sees another's entries.
  */
-export type AddedExports = Map<string, object>
+export type AddedExports = Map<string, JsonMembers>
 
 /**
  * The specifier `importer` reads `target` by, by the repository's import rule: a `#` subpath import within one package
@@ -75,12 +86,10 @@ export const specifierOf = (
 		return local
 	}
 	const manifestPath = join(root, "package.json")
-	const manifest: unknown =
-		addedExports.get(manifestPath) ?? JSON.parse(readFileSync(manifestPath, "utf8"))
-	const name = memberOf(manifest, "name")
-	const exportsOf = memberOf(manifest, "exports")
-	const exported: Record<string, unknown> =
-		typeof exportsOf === "object" && exportsOf !== null ? { ...exportsOf } : {}
+	const manifest: JsonMembers =
+		addedExports.get(manifestPath) ?? membersOf(jsonValue(readFileSync(manifestPath, "utf8")))
+	const name = manifest["name"]
+	const exported = membersOf(manifest["exports"])
 	if (typeof name !== "string") {
 		return undefined
 	}
@@ -91,7 +100,7 @@ export const specifierOf = (
 	}
 	const key = `./${relative(join(root, "src"), target).replace(TS_SUFFIX, "")}`
 	addedExports.set(manifestPath, {
-		...(typeof manifest === "object" && manifest !== null ? manifest : {}),
+		...manifest,
 		exports: { ...exported, [key]: value }
 	})
 	return `${name}${key.slice(1)}`
@@ -100,7 +109,7 @@ export const specifierOf = (
 /** Writes every manifest specifierOf added an export to, through `outputs`, which refuses any outside the run's trees. */
 export const writeAddedExports = (addedExports: AddedExports, outputs: Outputs): void => {
 	for (const [path, manifest] of addedExports) {
-		outputs.write(path, `${JSON.stringify(manifest, null, "\t")}\n`)
+		outputs.write(path, jsonFileText(manifest))
 	}
 	addedExports.clear()
 }
@@ -142,8 +151,8 @@ const exportedNames = (file: string, seen: Set<string>): ReadonlySet<string> => 
 const schemaHomes = (file: string): ReadonlyArray<string> => {
 	const root = packageRoot(file)
 	const sibling = file.replace(TS_SUFFIX, ".schema.ts")
-	const manifest: unknown =
-		root === undefined ? undefined : JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+	const manifest: Json | undefined =
+		root === undefined ? undefined : jsonValue(readFileSync(join(root, "package.json"), "utf8"))
 	const schema = memberOf(memberOf(manifest, "exports"), "./schema")
 	return [
 		...(existsSync(sibling) ? [sibling] : []),
@@ -198,7 +207,7 @@ export const redirectImports = (
 						ms.overwrite(x.start, x.end + comma.length, "")
 					})
 					const moved = missing.map((x) => t.text.slice(x.start, x.end)).join(", ")
-					ms.appendLeft(decl.end, `\nimport { ${moved} } from ${JSON.stringify(homeSpec)}`)
+					ms.appendLeft(decl.end, `\nimport { ${moved} } from ${tsString(homeSpec)}`)
 					if (
 						missing.length === named.length &&
 						named.length === childList(decl, "specifiers").length
@@ -215,7 +224,7 @@ export const redirectImports = (
 			) {
 				continue
 			}
-			ms.overwrite(source.start, source.end, JSON.stringify(spec))
+			ms.overwrite(source.start, source.end, tsString(spec))
 			for (const s of childList(decl, "specifiers")) {
 				const imported = child(s, "imported")
 				const was = identName(imported) ?? stringValue(imported)
@@ -253,7 +262,7 @@ export const redirectImports = (
 			}
 			aliases.forEach(({ local, target, spec }) => {
 				renames.set(local, target.binding)
-				added.push(`import { ${target.binding} } from ${JSON.stringify(spec)}`)
+				added.push(`import { ${target.binding} } from ${tsString(spec)}`)
 			})
 		}
 		if (renames.size > 0) {

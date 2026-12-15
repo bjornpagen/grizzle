@@ -20,6 +20,7 @@ import {
 	stringValue,
 	objectFields
 } from "#scripts/codemod/ast.ts"
+import { tsString } from "#scripts/codemod/literal.ts"
 import { resolveImport } from "#scripts/codemod/resolve.ts"
 import type { ModuleTree } from "#scripts/codemod/syntax.ts"
 
@@ -750,7 +751,7 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 			return s0 === undefined
 				? []
 				: [
-						`import { ${s0.imported === id ? id : `${s0.imported} as ${id}`} } from ${JSON.stringify(s0.specifier)}`
+						`import { ${s0.imported === id ? id : `${s0.imported} as ${id}`} } from ${tsString(s0.specifier)}`
 					]
 		})
 		const movedStatements = [
@@ -1454,7 +1455,9 @@ export const projectOf = (trees: ReadonlyArray<ModuleTree>): Project => {
 			const m = at === undefined ? undefined : modules.get(at[0])
 			const init = at === undefined ? undefined : m?.bindings.get(at[1])
 			const arms = init?.type === "CallExpression" ? childList(init, "arguments")[2] : undefined
-			return arms !== undefined && m !== undefined && RANGE_TYPE.test(m.text.slice(arms.start, arms.end))
+			return (
+				arms !== undefined && m !== undefined && RANGE_TYPE.test(m.text.slice(arms.start, arms.end))
+			)
 		},
 		roleOf: (file, local) => {
 			const at = modules.has(file) ? declared(file, local, 0) : undefined

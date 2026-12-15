@@ -15,6 +15,7 @@
 
 import { createHash } from "node:crypto"
 import { join } from "node:path"
+import { canonicalJson, jsonNumber, jsonObject } from "@bjornpagen/grizzle-text/json"
 import { readCanonical } from "#engine/protocol.ts"
 
 /** Every target the package ships an engine for. */
@@ -75,15 +76,17 @@ const isDigest = (v: unknown): v is string => {
 export const isInsidePath = (path: string): boolean =>
 	!path.includes("\\") && path.split("/").every((s) => s !== "" && s !== "." && s !== "..")
 
-/** The canonical text of a manifest: its five members sorted, no whitespace. */
+/** The canonical text of a manifest, the one its reader accepts (readCanonical): its five members sorted, no whitespace. */
 export const manifestText = (m: Manifest): string =>
-	JSON.stringify({
-		digest: m.digest,
-		entry: m.entry,
-		format: m.format,
-		target: m.target,
-		version: m.version
-	})
+	canonicalJson(
+		jsonObject([
+			["digest", m.digest],
+			["entry", m.entry],
+			["format", m.format],
+			["target", m.target],
+			["version", jsonNumber(String(m.version))]
+		])
+	)
 
 /**
  * Reads the manifest of `target` from its text: exactly the canonical text of a manifest of this format and version,

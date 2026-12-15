@@ -12,6 +12,7 @@
 
 import { existsSync, readFileSync } from "node:fs"
 import { basename, dirname, join, relative, sep } from "node:path"
+import { isJsonMembers, type Json, jsonFileText, jsonValue } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
 import {
 	type AstNode,
@@ -24,6 +25,7 @@ import {
 } from "#scripts/codemod/ast.ts"
 import { editsOf } from "#scripts/codemod/edits.ts"
 import type { Root } from "#scripts/codemod/layers.ts"
+import { tsString } from "#scripts/codemod/literal.ts"
 import { localSpecifier, resolveImport } from "#scripts/codemod/resolve.ts"
 import type { ModuleTree } from "#scripts/codemod/syntax.ts"
 
@@ -377,11 +379,9 @@ const SOURCE_SUFFIX = regex("\\.tsx?$", "u")
 const SCHEMA_SUFFIX = regex("\\.schema\\.ts$", "u")
 const TS_SUFFIX = regex("\\.ts$", "u")
 
-/** A JSON object's members, or none where the value is no object. */
-const membersOf = (v: unknown): Record<string, unknown> =>
-	typeof v === "object" && v !== null && !Array.isArray(v)
-		? Object.fromEntries(Object.entries(v))
-		: {}
+/** A JSON object's members, a copy a manifest's edit may write, or none where the value is no object. */
+const membersOf = (v: Json | undefined): { [member: string]: Json } =>
+	v !== undefined && isJsonMembers(v) ? { ...v } : {}
 
 /**
  * Effect's array pipeline over plain arrays, as the same computation in plain JavaScript, so a schema module's value
@@ -873,7 +873,7 @@ export const splitSchema = (
 		}
 		const imports = tops.map((t) => {
 			const target = t.file.endsWith(".schema.ts") ? t.file : schemaFile(t.file)
-			return `import { ${t.name} } from ${JSON.stringify(specifierOfFile(file, target))}`
+			return `import { ${t.name} } from ${tsString(specifierOfFile(file, target))}`
 		})
 		return [
 			"/**",
@@ -883,13 +883,13 @@ export const splitSchema = (
 			`import * as g from "@bjornpagen/grizzle/schema"`,
 			...imports,
 			"",
-			`export const ${root} = g.layer(${JSON.stringify(root)}, [${tops.map((t) => t.name).join(", ")}], [], [])`,
+			`export const ${root} = g.layer(${tsString(root)}, [${tops.map((t) => t.name).join(", ")}], [], [])`,
 			""
 		].join("\n")
 	}
 
 	const texts = new Map<string, string>()
-	const manifests = new Map<string, Record<string, unknown>>()
+	const manifests = new Map<string, { [member: string]: Json }>()
 	/**
 	 * A `#` specifier of `target`'s package, with the package's `imports` entry that maps it to `target` added where no
 	 * entry (exact or a `*` pattern) maps it already: the specifier and its map from one source.
@@ -900,7 +900,7 @@ export const splitSchema = (
 			return specifier
 		}
 		const manifest =
-			manifests.get(pkg.manifest) ?? membersOf(JSON.parse(readFileSync(pkg.manifest, "utf8")))
+			manifests.get(pkg.manifest) ?? membersOf(jsonValue(readFileSync(pkg.manifest, "utf8")))
 		manifests.set(pkg.manifest, manifest)
 		const imports = membersOf(manifest["imports"])
 		const mapped = Object.keys(imports).some((k) => {
@@ -939,9 +939,12 @@ export const splitSchema = (
 			return s
 		}
 		const manifest =
-			manifests.get(pkg.manifest) ?? membersOf(JSON.parse(readFileSync(pkg.manifest, "utf8")))
+			manifests.get(pkg.manifest) ?? membersOf(jsonValue(readFileSync(pkg.manifest, "utf8")))
 		manifests.set(pkg.manifest, manifest)
-		const name = String(manifest["name"])
+		const name = manifest["name"]
+		if (typeof name !== "string") {
+			return s
+		}
 		const sub = s.slice(name.length)
 		const subpath =
 			sub === ""
@@ -976,9 +979,12 @@ export const splitSchema = (
 			return file
 		}
 		const manifest =
-			manifests.get(pkg.manifest) ?? membersOf(JSON.parse(readFileSync(pkg.manifest, "utf8")))
+			manifests.get(pkg.manifest) ?? membersOf(jsonValue(readFileSync(pkg.manifest, "utf8")))
 		manifests.set(pkg.manifest, manifest)
-		const name = String(manifest["name"])
+		const name = manifest["name"]
+		if (typeof name !== "string") {
+			return file
+		}
 		const target = `./${relative(pkg.root, file)}`
 		const exportsOf = manifest["exports"]
 		const exported = membersOf(exportsOf)
@@ -1120,9 +1126,9 @@ export const splitSchema = (
 			bySpecifier.set(specifier, entry)
 			const spec = importedName === local ? local : `${importedName} as ${local}`
 			if (i.kind === "namespace") {
-				lines.push(`import ${atRun ? "" : "type "}* as ${local} from ${JSON.stringify(specifier)}`)
+				lines.push(`import ${atRun ? "" : "type "}* as ${local} from ${tsString(specifier)}`)
 			} else if (i.kind === "default") {
-				lines.push(`import ${atRun ? "" : "type "}${local} from ${JSON.stringify(specifier)}`)
+				lines.push(`import ${atRun ? "" : "type "}${local} from ${tsString(specifier)}`)
 			} else if (atRun) {
 				entry.named.push(spec)
 			} else {
@@ -1131,10 +1137,10 @@ export const splitSchema = (
 		}
 		for (const [specifier, e] of bySpecifier) {
 			if (e.named.length > 0) {
-				lines.push(`import { ${e.named.join(", ")} } from ${JSON.stringify(specifier)}`)
+				lines.push(`import { ${e.named.join(", ")} } from ${tsString(specifier)}`)
 			}
 			if (e.types.length > 0) {
-				lines.push(`import type { ${e.types.join(", ")} } from ${JSON.stringify(specifier)}`)
+				lines.push(`import type { ${e.types.join(", ")} } from ${tsString(specifier)}`)
 			}
 		}
 		const stays = [...m.consts.keys(), ...m.fixed].filter(
@@ -1142,7 +1148,7 @@ export const splitSchema = (
 		)
 		if (stays.length > 0) {
 			lines.push(
-				`import type { ${stays.join(", ")} } from ${JSON.stringify(localSpecifier(schemaFile(file), file) ?? specifierOfFile(schemaFile(file), file))}`
+				`import type { ${stays.join(", ")} } from ${tsString(localSpecifier(schemaFile(file), file) ?? specifierOfFile(schemaFile(file), file))}`
 			)
 		}
 		texts.set(schemaFile(file), `${lines.join("\n")}\n\n${body}\n`)
@@ -1207,7 +1213,7 @@ export const splitSchema = (
 					: `import ${typeOnly ? "type " : ""}${head.join(", ")} from ${source}`
 			)
 		}
-		const split = JSON.stringify(
+		const split = tsString(
 			localSpecifier(file, schemaFile(file)) ?? specifierOfFile(file, schemaFile(file))
 		)
 		const lines0 = [
@@ -1237,7 +1243,7 @@ export const splitSchema = (
 		.filter((m, i, all) => all.indexOf(m) === i)
 		.toSorted()
 	for (const [path, manifest] of manifests) {
-		texts.set(path, `${JSON.stringify(manifest, null, "\t")}\n`)
+		texts.set(path, jsonFileText(manifest))
 	}
 	return { texts, gaps, modules: listed }
 }

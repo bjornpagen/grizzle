@@ -59,6 +59,7 @@ import {
 	type Side,
 	wordOf
 } from "#scripts/codemod/law-names.ts"
+import { tsString } from "#scripts/codemod/literal.ts"
 import { policyText } from "#scripts/codemod/policies.ts"
 import {
 	type Clock,
@@ -133,7 +134,7 @@ const camelOf = (name: string): string =>
 const LEADING_COMMA = regex("^\\s*,\\s*", "u")
 
 /** A record key as written: bare where it is an identifier, quoted otherwise. */
-const keyText = (k: string): string => (IDENTIFIER.test(k) ? k : JSON.stringify(k))
+const keyText = (k: string): string => (IDENTIFIER.test(k) ? k : tsString(k))
 
 /** A gap's identifier: the construct and the feature, as identifier characters. */
 const gapName = (construct: string, awaits: string): string =>
@@ -1040,7 +1041,7 @@ export const rewrite = (
 		ms.overwrite(
 			head.call.start,
 			head.call.end,
-			`${G}.snapshot(${JSON.stringify(name)}, ${slice(layer)})`
+			`${G}.snapshot(${tsString(name)}, ${slice(layer)})`
 		)
 		bodies.forEach((b) => rewriteChain(b ?? [], query, q))
 		for (const p of entries) {
@@ -1112,9 +1113,8 @@ export const rewrite = (
 	const rewriteBaseChain = (outer: AstNode, base: AstNode, links: ReadonlyArray<Link>): void => {
 		const baseName = identName(base) ?? ""
 		const info = baseReads.get(baseName)
-		const name =
-			factoryNames.get(outer) ??
-			(servedOrBound(outer) === undefined ? undefined : JSON.stringify(servedOrBound(outer)))
+		const served = servedOrBound(outer)
+		const name = factoryNames.get(outer) ?? (served === undefined ? undefined : tsString(served))
 		if (info === undefined || name === undefined) {
 			gap(outer, "query.name")
 			return
@@ -1204,7 +1204,7 @@ export const rewrite = (
 			layer.start,
 			name === undefined
 				? `${gapName("query.name", awaitsOf("query.name"))}(), `
-				: `${fromFactory ?? JSON.stringify(name)}, `
+				: `${fromFactory ?? tsString(name)}, `
 		)
 		if (name === undefined) {
 			gaps.push({
@@ -1251,7 +1251,7 @@ export const rewrite = (
 			return clock.keyed ? `${G}.cast(${typeText}, ${reading})` : reading
 		}
 		hoist(scope, name, typeText)
-		return `${scope.query.paramsName}${IDENTIFIER.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`}`
+		return `${scope.query.paramsName}${IDENTIFIER.test(name) ? `.${name}` : `[${tsString(name)}]`}`
 	}
 
 	/** Programs a clocked wrapper in this module serves, each with the parameters it binds to the clock. */
@@ -1812,7 +1812,7 @@ export const rewrite = (
 	/** A unit's lock group: its name, key, first insert (a sealed unit's is one transaction's), locking, kept. */
 	const lockGroupText = (u: Unit): string => {
 		visit(u.heading, undefined)
-		return `${G}.lockGroup(${JSON.stringify(u.name)}, ${slice(u.heading)}, ${G}.${u.sealed ? "writeOnce" : "anyFirstInsert"}, ${G}.${u.borrows}, ${G}.kept)`
+		return `${G}.lockGroup(${tsString(u.name)}, ${slice(u.heading)}, ${G}.${u.sealed ? "writeOnce" : "anyFirstInsert"}, ${G}.${u.borrows}, ${G}.kept)`
 	}
 
 	/** Declares each lock group a mutable relation is under before the first relation under it. */
@@ -1853,7 +1853,7 @@ export const rewrite = (
 		const path = relative(dirname(file), module)
 		const specifier =
 			specifierOf(addedExports, file, module) ?? (path.startsWith(".") ? path : `./${path}`)
-		const line = `${how} { ${fresh.join(", ")} } from ${JSON.stringify(specifier)}`
+		const line = `${how} { ${fresh.join(", ")} } from ${tsString(specifier)}`
 		ms.appendLeft(last?.end ?? 0, last === undefined ? `${line}\n` : `\n${line}`)
 	}
 	/** Imports a lock group module's group. */
@@ -2165,7 +2165,7 @@ export const rewrite = (
 			head.call.end,
 			composed
 				? `${G}.transition(${slice(layer)})`
-				: `${G}.updateProgram(${fromFactory ?? JSON.stringify(name)}, ${slice(layer)}, ${G}.call, ${G}.transition(${slice(layer)})`
+				: `${G}.updateProgram(${fromFactory ?? tsString(name)}, ${slice(layer)}, ${G}.call, ${G}.transition(${slice(layer)})`
 		)
 		let prev = head.call
 		links.slice(1).forEach((l, i) => {
@@ -2199,7 +2199,7 @@ export const rewrite = (
 							ctx.conflict = true
 						}
 						ctx.params.set(k, t)
-						return `${keyText(k)}: ${paramsName}${IDENTIFIER.test(k) ? `.${k}` : `[${JSON.stringify(k)}]`}`
+						return `${keyText(k)}: ${paramsName}${IDENTIFIER.test(k) ? `.${k}` : `[${tsString(k)}]`}`
 					})
 					const heading = info.head.map((h) => `${keyText(h)}: row.${h}`).join(", ")
 					ms.overwrite(prev.end, first.start, `${lead}${u}.readBack(`)
@@ -2239,7 +2239,7 @@ export const rewrite = (
 					ms.overwrite(
 						second.start,
 						second.end,
-						`${paramsName}${IDENTIFIER.test(param) ? `.${param}` : `[${JSON.stringify(param)}]`}`
+						`${paramsName}${IDENTIFIER.test(param) ? `.${param}` : `[${tsString(param)}]`}`
 					)
 				} else if (form === "read") {
 					const read = identName(second) ?? ""
@@ -2251,7 +2251,7 @@ export const rewrite = (
 							ctx.conflict = true
 						}
 						ctx.params.set(k, t)
-						return `${keyText(k)}: ${paramsName}${IDENTIFIER.test(k) ? `.${k}` : `[${JSON.stringify(k)}]`}`
+						return `${keyText(k)}: ${paramsName}${IDENTIFIER.test(k) ? `.${k}` : `[${tsString(k)}]`}`
 					})
 					const heading = (info?.head ?? []).map((h) => `${keyText(h)}: row.${h}`).join(", ")
 					ms.overwrite(
@@ -2557,7 +2557,7 @@ export const rewrite = (
 		args.forEach((a) => visit(a, scope))
 		ms.appendLeft(
 			source.indexOf("(", child(call, "callee")?.end ?? call.start) + 1,
-			`${JSON.stringify(site.name)}${args.length > 0 ? ", " : ""}`
+			`${tsString(site.name)}${args.length > 0 ? ", " : ""}`
 		)
 	}
 
@@ -2596,7 +2596,7 @@ export const rewrite = (
 					inlineForms.length === 1
 						? key0
 						: `${key0}${form.slice(0, 1).toUpperCase()}${form.slice(1)}`
-				return `${keyText(key)}: ${variantText(orderOf(value), inlineBase, inlineInfo, JSON.stringify(key), `${G}.${form}`)}`
+				return `${keyText(key)}: ${variantText(orderOf(value), inlineBase, inlineInfo, tsString(key), `${G}.${form}`)}`
 			})
 			ms.overwrite(p.start, p.end, entries.join(", "))
 			return true
@@ -2617,7 +2617,7 @@ export const rewrite = (
 					inlineForms.length === 1
 						? key0
 						: `${key0}${form.slice(0, 1).toUpperCase()}${form.slice(1)}`
-				return `${keyText(key)}: ${variantText(special.terms, special.base, specialInfo, JSON.stringify(key), `${G}.${form}`)}`
+				return `${keyText(key)}: ${variantText(special.terms, special.base, specialInfo, tsString(key), `${G}.${form}`)}`
 			})
 			ms.overwrite(p.start, p.end, entries.join(", "))
 			return true
@@ -2640,7 +2640,7 @@ export const rewrite = (
 				site.forms.length === 1
 					? site.name
 					: `${site.name}${form.slice(0, 1).toUpperCase()}${form.slice(1)}`
-			return `${keyText(key)}: ${original(callee)}(${JSON.stringify(key)}, ${G}.${form}${rest})`
+			return `${keyText(key)}: ${original(callee)}(${tsString(key)}, ${G}.${form}${rest})`
 		})
 		ms.overwrite(p.start, p.end, entries.join(", "))
 		return true
@@ -2676,7 +2676,7 @@ export const rewrite = (
 			}
 			const millis = project.freshnessOf(entry)
 			if (kind === "read" && millis !== undefined) {
-				const watched = `${G}.watch(${JSON.stringify(entry)}, ${local ?? slice(value)}, ${String(millis)})`
+				const watched = `${G}.watch(${tsString(entry)}, ${local ?? slice(value)}, ${String(millis)})`
 				ms.overwrite(p.start, p.end, `${keyText(entry)}: ${watched}`)
 			}
 		}
@@ -2927,7 +2927,7 @@ export const rewrite = (
 				unsupportedLink(links) === undefined
 			) {
 				const backing = `${relationName.replaceAll(NON_IDENTIFIER, "_")}Rules`
-				factoryNames.set(body, JSON.stringify(backing))
+				factoryNames.set(body, tsString(backing))
 				childBindings.set(body, backing)
 				visit(body, scope)
 				const backed = baseReads.get(backing)
@@ -3002,7 +3002,7 @@ export const rewrite = (
 			ms.overwrite(
 				call.start,
 				call.end,
-				`${scope.r}.vars({ ${keyText(a)}: ${sourceText} }).${IDENTIFIER.test(a) ? a : `[${JSON.stringify(a)}]`}`
+				`${scope.r}.vars({ ${keyText(a)}: ${sourceText} }).${IDENTIFIER.test(a) ? a : `[${tsString(a)}]`}`
 			)
 			return true
 		}
@@ -3065,7 +3065,7 @@ export const rewrite = (
 				x !== undefined &&
 				values !== undefined &&
 				listed.length > 0 &&
-				listed.every((v) => v !== undefined)
+				listed.every((v): v is string => v !== undefined)
 			) {
 				visit(x, scope)
 				const typed = scope === undefined ? undefined : typeOfTerm(x, scope)?.()
@@ -3076,10 +3076,10 @@ export const rewrite = (
 						: relations.get(column[1])?.types.get(column[2])
 				const enumeration =
 					declaredType === undefined ? undefined : CLOSED_ID.exec(declaredType)?.[1]
-				const value = (v: string | undefined): string =>
+				const value = (v: string): string =>
 					enumeration === undefined
-						? JSON.stringify(v)
-						: `${enumeration}.value${IDENTIFIER.test(v ?? "") ? `.${v ?? ""}` : `[${JSON.stringify(v)}]`}`
+						? tsString(v)
+						: `${enumeration}.value${IDENTIFIER.test(v) ? `.${v}` : `[${tsString(v)}]`}`
 				ms.overwrite(
 					call.start,
 					call.end,
@@ -3133,7 +3133,7 @@ export const rewrite = (
 			if (composed) {
 				return true
 			}
-			ms.appendLeft(call.start, `${G}.updateProgram(${JSON.stringify(name)}, ${layer}, ${G}.call, `)
+			ms.appendLeft(call.start, `${G}.updateProgram(${tsString(name)}, ${layer}, ${G}.call, `)
 			ms.appendLeft(call.end, ", [], [], () => [])")
 			return true
 		}
@@ -3207,7 +3207,7 @@ export const rewrite = (
 			ms.overwrite(
 				call.start,
 				call.end,
-				`${G}.hierarchy(${JSON.stringify(`${r}_tree`)}, ${G}.hidden, ${G}.on(${r}, (o) => [o.${parentAttr}, o.${atAttr}]), ${G}.slots(${r}, (o) => o.${childrenAttr}), (o) => [${treeRoot.map((k) => `o.${k}`).join(", ")}], () => ${G}.callerWritten)`
+				`${G}.hierarchy(${tsString(`${r}_tree`)}, ${G}.hidden, ${G}.on(${r}, (o) => [o.${parentAttr}, o.${atAttr}]), ${G}.slots(${r}, (o) => o.${childrenAttr}), (o) => [${treeRoot.map((k) => `o.${k}`).join(", ")}], () => ${G}.callerWritten)`
 			)
 			return true
 		}
@@ -3255,7 +3255,7 @@ export const rewrite = (
 			visit(fnName, scope)
 			visit(fnArgs, scope)
 			visit(returnsRows ?? fnReturns, scope)
-			const tail = `${G}.${language}, ${G}.${volatility}, ${JSON.stringify(cooked)}`
+			const tail = `${G}.${language}, ${G}.${volatility}, ${tsString(cooked)}`
 			ms.overwrite(
 				call.start,
 				call.end,
@@ -3316,7 +3316,7 @@ export const rewrite = (
 				ms.overwrite(
 					call.start,
 					call.end,
-					`${G}.sequence(${JSON.stringify(name)}, ${G}.hidden, ${slice(member)}, ${slice(fin)}, () => ${G}.callerWritten)`
+					`${G}.sequence(${tsString(name)}, ${G}.hidden, ${slice(member)}, ${slice(fin)}, () => ${G}.callerWritten)`
 				)
 				return true
 			}
@@ -3333,7 +3333,7 @@ export const rewrite = (
 				ms.overwrite(
 					call.start,
 					call.end,
-					`${G}.denseSequence(${JSON.stringify(`${target}_${k}_series`)}, ${G}.hidden, ${target}, (r) => r.${k}, () => ${G}.callerWritten)`
+					`${G}.denseSequence(${tsString(`${target}_${k}_series`)}, ${G}.hidden, ${target}, (r) => r.${k}, () => ${G}.callerWritten)`
 				)
 				return true
 			}
@@ -3465,7 +3465,7 @@ export const rewrite = (
 					typeof raw === "number" && INTEGER_TYPES.has(typePath) && Number.isInteger(raw)
 						? `${String(raw)}n`
 						: typeof raw === "number" && TEXT_TYPES.has(typePath)
-							? JSON.stringify(String(raw))
+							? tsString(String(raw))
 							: original(value)
 				ms.overwrite(call.start, call.end, `${slice(type)}.of(${text})`)
 				return true
@@ -3572,7 +3572,7 @@ export const rewrite = (
 			}
 			renameCallee("inclusion")
 			if (args[0] !== undefined) {
-				ms.appendLeft(args[0].start, `${JSON.stringify(name)}, ${G}.hidden, `)
+				ms.appendLeft(args[0].start, `${tsString(name)}, ${G}.hidden, `)
 			}
 			visitArgs()
 			return true
@@ -3602,7 +3602,7 @@ export const rewrite = (
 			ms.overwrite(
 				call.start,
 				call.end,
-				`${G}.inclusion(${JSON.stringify(ab)}, ${G}.hidden, ${sa}, ${sb}), ${G}.inclusion(${JSON.stringify(ba)}, ${G}.hidden, ${sb}, ${sa})`
+				`${G}.inclusion(${tsString(ab)}, ${G}.hidden, ${sa}, ${sb}), ${G}.inclusion(${tsString(ba)}, ${G}.hidden, ${sb}, ${sa})`
 			)
 			return true
 		}
@@ -3613,7 +3613,7 @@ export const rewrite = (
 				gap(call, "g.key")
 				return true
 			}
-			ms.appendLeft(args[0].start, `${JSON.stringify(name)}, ${G}.hidden, `)
+			ms.appendLeft(args[0].start, `${tsString(name)}, ${G}.hidden, `)
 			visitArgs()
 			return true
 		}
@@ -3626,7 +3626,7 @@ export const rewrite = (
 			}
 			renameCallee("tupleConstraint")
 			if (name !== undefined) {
-				ms.overwrite(args[0].start, args[0].end, JSON.stringify(name))
+				ms.overwrite(args[0].start, args[0].end, tsString(name))
 			}
 			ms.appendLeft(args[0].end, `, ${G}.hidden`)
 			visitArgs()
@@ -3806,14 +3806,14 @@ export const rewrite = (
 			key === "closedId" &&
 			args[0] !== undefined &&
 			only.length > 0 &&
-			only.every((v) => v !== undefined)
+			only.every((v): v is string => v !== undefined)
 		) {
 			const arg = args[0]
 			visit(arg, scope)
 			ms.overwrite(
 				call.start,
 				call.end,
-				`${slice(arg)}.${subsetKind}([${only.map((v) => JSON.stringify(v)).join(", ")}])`
+				`${slice(arg)}.${subsetKind}([${only.map(tsString).join(", ")}])`
 			)
 			return true
 		}
@@ -3879,7 +3879,7 @@ export const rewrite = (
 					? original(src)
 					: imported === undefined
 						? undefined
-						: JSON.stringify(imported.source)
+						: tsString(imported.source)
 			const n0 = bytes === undefined ? undefined : childList(bytes, "arguments")[0]
 			if (n0 !== undefined && source !== undefined && (flag === "u" || flag === "su")) {
 				visit(n0, scope)
@@ -4149,7 +4149,7 @@ export const rewrite = (
 					continue
 				}
 				for (const e of of.entries) {
-					const member = `${wl}${IDENTIFIER.test(e.key) ? `.${e.key}` : `[${JSON.stringify(e.key)}]`}`
+					const member = `${wl}${IDENTIFIER.test(e.key) ? `.${e.key}` : `[${tsString(e.key)}]`}`
 					const kind =
 						e.kind ??
 						(ANSWERED.test(e.text) ? "answeredRead" : CLOCKED.test(e.text) ? "write" : undefined)
@@ -4165,7 +4165,7 @@ export const rewrite = (
 			const policies = readable.length + updates.length === 0 ? [] : policiesOf(role, layer)
 			out.push({
 				role,
-				text: `${G}.principal(${JSON.stringify(role.name)}, ${slice(layer)}, [], [${readable.join(", ")}], [${updates.join(", ")}], [], [], [${policies.join(", ")}], [], [])`
+				text: `${G}.principal(${tsString(role.name)}, ${slice(layer)}, [], [${readable.join(", ")}], [${updates.join(", ")}], [], [], [${policies.join(", ")}], [], [])`
 			})
 		}
 		unknownEntries.forEach(() =>
@@ -4183,7 +4183,7 @@ export const rewrite = (
 		const v1 = stringValue(name)
 		const next = v1 === undefined ? undefined : layerNames.get(v1)
 		if (name !== undefined && next !== undefined) {
-			ms.overwrite(name.start, name.end, JSON.stringify(next))
+			ms.overwrite(name.start, name.end, tsString(next))
 		} else if (name !== undefined) {
 			gap(name, "layer.name")
 		}
@@ -4318,7 +4318,7 @@ export const rewrite = (
 			ms.overwrite(
 				call.start,
 				call.end,
-				`${scope.query.paramsName}${IDENTIFIER.test(n) ? `.${n}` : `[${JSON.stringify(n)}]`}`
+				`${scope.query.paramsName}${IDENTIFIER.test(n) ? `.${n}` : `[${tsString(n)}]`}`
 			)
 			return true
 		}
@@ -4447,7 +4447,7 @@ export const rewrite = (
 				childOuter.set(childFactory.chain, childFactory.param)
 				childBindings.set(childFactory.chain, declared)
 				childExtras.set(childFactory.chain, childFactory.extras)
-				factoryNames.set(childFactory.chain, JSON.stringify(declared))
+				factoryNames.set(childFactory.chain, tsString(declared))
 			}
 		}
 		if (n.type === "VariableDeclarator") {
@@ -4673,7 +4673,7 @@ export const rewrite = (
 			ms.overwrite(lead.start, fields.start, "")
 			ms.appendLeft(
 				memberCallee?.end ?? n.start,
-				IDENTIFIER.test(named) ? `.${named}` : `[${JSON.stringify(named)}]`
+				IDENTIFIER.test(named) ? `.${named}` : `[${tsString(named)}]`
 			)
 			return
 		}
@@ -4688,7 +4688,7 @@ export const rewrite = (
 			ms.overwrite(
 				owner.end,
 				n.end,
-				IDENTIFIER.test(named) ? `.value.${named}` : `.value[${JSON.stringify(named)}]`
+				IDENTIFIER.test(named) ? `.value.${named}` : `.value[${tsString(named)}]`
 			)
 			return
 		}
@@ -4896,7 +4896,7 @@ export const rewrite = (
 	if (relationImports.size > 0) {
 		const lines = [...relationImports].map(
 			([from, names]) =>
-				`import { ${[...names].map(([local, b]) => (local === b ? b : `${b} as ${local}`)).join(", ")} } from ${JSON.stringify(from)}`
+				`import { ${[...names].map(([local, b]) => (local === b ? b : `${b} as ${local}`)).join(", ")} } from ${tsString(from)}`
 		)
 		ms.appendLeft(lastImport?.end ?? 0, `\n${lines.join("\n")}`)
 	}
