@@ -2492,6 +2492,109 @@ fixtureFailuresWith pg t file checksOf = do
       Refused (MkNonEmpty rg rs) => map (renderDoc . refusalMessage) (rg :: rs)
       Internal ice => ["internal: " ++ renderDoc (iceDoc ice)])
 
+-- The index plan held to its statements (Plan.Catalogue.everyIndexSought): every planned index of the fixture's
+-- catalogue is one a planned statement seeks, no index named in `absent` is created, and, the check's kill, a planned
+-- index beside them that no statement seeks is the internal error IndexUnused.
+covering
+indexUseFailures : (0 pg : Pg19Assumed) -> String -> List String -> IO (List String)
+indexUseFailures pg file absent = do
+  Right text <- readFile file
+    | Left e => pure [file ++ " is unreadable: " ++ show e]
+  pure (case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case judged i.description of
+      Done fs => fs
+      Refused (MkNonEmpty rg rs) => map (renderDoc . refusalMessage) (rg :: rs)
+      Internal ice => ["internal: " ++ renderDoc (iceDoc ice)])
+  where
+    judged : SemanticDesc -> Outcome (List String)
+    judged d =
+      andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
+      let ls = installationLogical ci in
+      andThen (entailConstraints (schemaOf ls) ls) $ \cpl =>
+      andThen (proveAccess cpl (storagePlanOf ls) ls) $ \proofs =>
+      andThen (renderOf (schemaOf ls)) $ \cat =>
+      andThen (watchedOf ci cat.catTable) $ \watched =>
+      mapOutcome (\(pc ** _) =>
+        let plan = catalogueIndexes pc
+            used = catalogueSeekIndexes pc
+            created = map (\f => identText f.ident.name) (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc)))
+            sought = case everyIndexSought (schemaOf ls) plan used of
+                       Done () => []
+                       _ => [file ++ ": a planned index no statement seeks"]
+            kill = case plan.indexes of
+                     [] => [file ++ ": plans no index"]
+                     (ix :: _) => case everyIndexSought (schemaOf ls) (MkIndexPlan (MkIndex ix.indexRel ix.indexCols (PlannedIndex [] []) :: plan.indexes)) used of
+                       Internal (MkIce _ (Disagreed IndexUnused _)) => []
+                       _ => [file ++ ": an index no statement seeks is not the internal error IndexUnused"] in
+        sought ++ kill ++ concatMap (\n => if elem n created then [file ++ ": creates " ++ n ++ ", which no statement seeks"] else []) absent)
+        (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) [])
+
+-- PostgreSQL's own check of each native foreign key into an erasable relation, run as an erase deletes the parent's
+-- rows: the checker admits such an inclusion only from a relation of the group equating the group's key (erase-fk.desc
+-- is refused for one that is not), and every relation of the group leads its key by the group's, so the check binds the
+-- child's columns equated to the parent's group-key lead, which the child's primary key's index serves. A native foreign
+-- key into a parent no write deletes from asks no check (native inclusions join insert-only relations alone). Each check
+-- as a seek demand, to be found served by the installation's key indexes.
+erasureChecks : (cs : CheckedSchema) -> List (SeekDemand cs)
+erasureChecks cs = concatMap (\rg => concatMap one (inclusionsOut cs rg)) (declarations (envOf cs) KRelation)
+  where
+    one : CheckedInclusion cs -> List (SeekDemand cs)
+    one (NativeInclusion i) = case (erasableGroupOf cs (nativeParent i), definition cs (nativeParent i)) of
+      (Found _, BaseInsertOnly (ClockedUnder _ lead)) =>
+        [MkSeekDemand (nativeChild i) (map (.childColumn) (filter (\p => elem p.parentColumn (neToList lead)) (neToList (nativePairs i))))
+           NoRange [] TargetRow (declPath (envOf cs) (nativePath i)) (declAt (envOf cs) (nativePath i)) []]
+      _ => []
+    one (SetWise _) = []
+
+-- Every lowering fixture's descriptions (Lower's QTI lowering cases, compiler/lower/test/src/QtiLower.idr).
+loweringFixtures : List String
+loweringFixtures = ["../../lower/test/fixtures/pantry-packageOf.desc", "../../lower/test/fixtures/qti-modulePathsOf.desc", "../../lower/test/fixtures/shop.desc", "../../lower/test/fixtures/lock-pair.desc", "../../lower/test/fixtures/erase.desc", "../../lower/test/fixtures/founded.desc", "../../lower/test/fixtures/qti-media.desc", "../../lower/test/fixtures/qti-media-whole.desc", "../../lower/test/fixtures/qti-media-given.desc", "../../lower/test/fixtures/guard.desc", "../../lower/test/fixtures/put.desc", "../../lower/test/fixtures/helper.desc", "../../lower/test/fixtures/keyed.desc", "../../lower/test/fixtures/bags.desc", "../../lower/test/fixtures/documents.desc", "../../lower/test/fixtures/den-due.desc", "../../lower/test/fixtures/parent-derived.desc", "../../lower/test/fixtures/derived-probes.desc", "../../lower/test/fixtures/derived-keys.desc", "../../lower/test/fixtures/derived-shaped.desc", "../../lower/test/fixtures/founded-law.desc", "../../lower/test/fixtures/pull-tally.desc", "../../lower/test/fixtures/derived-union.desc", "../../lower/test/fixtures/child-derived.desc", "../../lower/test/fixtures/owner-page.desc", "../../lower/test/fixtures/owner-positioned.desc", "../../lower/test/fixtures/owner-positioned-range.desc", "../../lower/test/fixtures/owner-positioned-range-desc.desc", "../../lower/test/fixtures/constant-parent.desc", "../../lower/test/fixtures/gated.desc", "../../lower/test/fixtures/sums.desc", "../../lower/test/fixtures/ruled-correlated.desc", "../../lower/test/fixtures/scan.desc", "../../lower/test/fixtures/door.desc", "../../lower/test/fixtures/owner-whole.desc", "../../lower/test/fixtures/partial-key.desc", "../../lower/test/fixtures/values.desc", "../../lower/test/fixtures/claims-arms.desc", "../../lower/test/fixtures/strata.desc", "../../lower/test/fixtures/load.desc", "../../lower/test/fixtures/self-joined-test.desc", "../../lower/test/fixtures/nested-antijoin-grouped.desc", "../../lower/test/fixtures/current-counts.desc", "../../lower/test/fixtures/fence-scope.desc", "../../lower/test/fixtures/load-sets.desc", "../../lower/test/fixtures/derived-query.desc", "../../lower/test/fixtures/owned-setwise.desc", "../../lower/test/fixtures/gapless.desc", "../../lower/test/fixtures/dense-sequence.desc", "../../lower/test/fixtures/hierarchy.desc", "../../lower/test/fixtures/bool-conjuncts.desc", "../../lower/test/fixtures/inferred-heads.desc", "../../lower/test/fixtures/counts.desc", "../../lower/test/fixtures/mutable-cycle.desc", "../../lower/test/fixtures/stored-derived.desc", "../../lower/test/fixtures/stored-fill.desc", "../../lower/test/fixtures/stored-positioned.desc", "../../lower/test/fixtures/live-entry.desc", "../../lower/test/fixtures/greatest.desc", "../../lower/test/fixtures/greatest-correlated.desc", "../../lower/test/fixtures/derived-write.desc", "../../lower/test/fixtures/marks.desc", "../../lower/test/fixtures/lets.desc", "../../lower/test/fixtures/bulk.desc", "../../lower/test/fixtures/added.desc", "../../lower/test/fixtures/added-strata.desc", "../../lower/test/fixtures/branches.desc", "../../lower/test/fixtures/union-literal-first.desc", "../../lower/test/fixtures/added-param.desc", "../../lower/test/fixtures/unserved-reads.desc", "../../lower/test/fixtures/exists-any.desc"]
+
+-- The index budget of an installation, relation by relation: the indexes every write maintains are exactly its keys'
+-- (primary, UNIQUE and partial, each enforcing its key) and the planned ones its statements seek, each sought (the
+-- minimal cover: a planned index stands only for a seek no key's index serves, Analysis.Index.plannedFor). A fixture
+-- the plan-test pipeline refuses (an import it cannot resolve alone) is counted, never silently passed.
+covering
+budgetFailures : (0 pg : Pg19Assumed) -> List String -> IO (List String, Nat, Nat)
+budgetFailures pg [] = pure ([], 0, 0)
+budgetFailures pg (file :: files) = do
+  (rest, skipped, checked) <- budgetFailures pg files
+  Right text <- readFile file
+    | Left e => pure ((file ++ " is unreadable: " ++ show e) :: rest, skipped, checked)
+  pure (case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => ((file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message) :: rest, skipped, checked)
+    Decoded i => case judged i.description of
+      Done (fs, n) => (fs ++ rest, skipped, n + checked)
+      Refused _ => (rest, S skipped, checked)
+      Internal ice => (("internal: " ++ file ++ ": " ++ renderDoc (iceDoc ice)) :: rest, skipped, checked))
+  where
+    -- the budget's failures, and how many native foreign key checks (a deletable parent's RI seeks) it held covered
+    judged : SemanticDesc -> Outcome (List String, Nat)
+    judged d =
+      andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
+      let ls = installationLogical ci in
+      andThen (entailConstraints (schemaOf ls) ls) $ \cpl =>
+      andThen (proveAccess cpl (storagePlanOf ls) ls) $ \proofs =>
+      andThen (renderOf (schemaOf ls)) $ \cat =>
+      andThen (watchedOf ci cat.catTable) $ \watched =>
+      mapOutcome (\(pc ** _) =>
+        let plan = (catalogueIndexes pc).indexes
+            sought = catalogueSeekIndexes pc
+            rels = nub (map (\ix => declName (envOf (schemaOf ls)) ix.indexRel) plan)
+            on = \q, ixs => filter (\ix => declName (envOf (schemaOf ls)) ix.indexRel == q) ixs
+            natives = erasureChecks (schemaOf ls)
+            keyPlan = MkIndexPlan (keyIndexesOf (schemaOf ls))
+            uncovered = concatMap (\nd => if isNil nd.eqCols then [file ++ ": the foreign key " ++ nd.origin.declName.name ++ " into an erasable relation equates none of its group's key"]
+                                          else if coveredByPlan keyPlan nd then [] else [file ++ ": the erase's check of the foreign key " ++ nd.origin.declName.name ++ " is served by no key's index"]) natives
+         in (uncovered ++ concatMap (\q =>
+              let maintained = length (on q plan)
+                  keys = length (filter isKeyIndex (on q plan))
+                  planned = length (nub (filter (not . isKeyIndex) (on q sought))) in
+              if maintained == keys + planned then []
+                else [file ++ ": " ++ q.name ++ " maintains " ++ show maintained ++ " indexes, its cover is " ++ show keys ++ " keys' and " ++ show planned ++ " sought"]) rels, length natives))
+        (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (userNameText (schemaRoot (envOf (schemaOf ls))))) [])
+
 -- One fixture's description under checks of its own.
 covering
 descFailures : String -> (SemanticDesc -> List String) -> IO (List String)
@@ -2635,6 +2738,20 @@ catalogueFailures = do
   -- N7: one MCP door served on two logins, each tool on every login whose principal serves its program: the clerk's
   -- till serves products and addReviews, the auditor's desk products alone, each part proved under its own principal
   dr1 <- (doorFailures pg) "fixtures/door.desc" ["shopDoor on till as clerk: addReviews, products", "shopDoor on auditDesk as auditor: products"]
+  -- the index plan holds only indexes a planned statement seeks: SittingEvent's kind index, asked by the candidate probe
+  -- of its antijoins binding kind alone, which every plan probes from the outer row by its key instead, is not created
+  iu <- (indexUseFailures pg) "../../lower/test/fixtures/derived-keys.desc" ["SittingEvent__kind__idx"]
+  -- a hierarchy's gapless probe (Outline's slots, start > 0, stated in its text) seeks the slots' partial unique key,
+  -- which its selection implies: no planned index beside the keys
+  iu <- map (iu ++) ((indexUseFailures pg) "../../lower/test/fixtures/hierarchy.desc" ["Outline__at__framework__parent__release__start__idx"])
+  -- every lowering fixture's indexes are its keys' and the sought planned ones, relation by relation
+  -- an inclusion into an erasable group's relation from outside the group (off its key) is refused: every native
+  -- foreign key check an erase runs is then bounded by the group's key, which a key's index serves (budgetFailures)
+  nc <- (refusalFailures pg) "fixtures/erase-fk.desc" ["reaches a relation of the erasable lock group `Learning.Learners` from outside it or off its key"]
+  iu <- pure (iu ++ nc)
+  (bu, skipped, natives) <- budgetFailures pg loweringFixtures
+  iu <- pure (iu ++ bu ++ (if skipped * 2 > length loweringFixtures then ["the index budget planned fewer than half the lowering fixtures (" ++ show skipped ++ " refused)"] else [])
+                ++ (if natives == 0 then ["no lowering fixture holds a native foreign key into an erasable relation"] else []))
   -- a principal two of the door's logins hold (the caller's claims choose a principal, never a pool): refused
   dr2 <- (refusalFailures pg) "fixtures/door-two-logins.desc" ["under two logins"]
   -- a tool whose program no login's principal serves: refused at the tool
@@ -2765,6 +2882,7 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
+<<<<<<< 374ab2a0f95562e8e7f5fd3092811977074bc0b0:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 09355407071a28045a71bb39d308fdd8d1024fce:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
 <<<<<<< 1ec2f3b2f0d26eeaab7994f431a90588a74d0aea
 <<<<<<< d3278432a690083642d463489923da74387f5268:.jjconflict-side-0/compiler/plan/test/src/CatalogueTest.idr
@@ -2782,3 +2900,6 @@ catalogueFailures = do
 =======
   pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ rr ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
 >>>>>>> 323d7c62b02ea3cfb8331af54debb66b2f0d2d32:compiler/plan/test/src/CatalogueTest.idr
+=======
+  pure (iu ++ anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+>>>>>>> 3e21700f7768eff71b47e3d731606e2a1b75e2e8:compiler/plan/test/src/CatalogueTest.idr

@@ -156,9 +156,7 @@ CREATE INDEX "MediaGrantGroup__parent__root__idx" ON "Grants"."MediaGrantGroup" 
 CREATE INDEX "MediaGrantLease__kind__until__idx" ON "Grants"."MediaGrantLease" USING btree ("kind", "until");
 CREATE INDEX "MediaGrantMember__group__root__idx" ON "Grants"."MediaGrantMember" USING btree ("group", "root");
 CREATE INDEX "MediaGrantReadyAgain__kind__due__idx" ON "Grants"."MediaGrantReadyAgain" USING btree ("kind", "due");
-CREATE INDEX "MediaGrantReadyAgain__kind__root__task__idx" ON "Grants"."MediaGrantReadyAgain" USING btree ("kind", "root", "task");
 CREATE INDEX "MediaGrantReadyFirst__kind__due__idx" ON "Grants"."MediaGrantReadyFirst" USING btree ("kind", "due");
-CREATE INDEX "MediaGrantResult__outcome__root__idx" ON "Grants"."MediaGrantResult" USING btree ("outcome", "root");
 CREATE INDEX "MediaGrantUnadmitted__kind__idx" ON "Grants"."MediaGrantUnadmitted" USING btree ("kind");
 ALTER TABLE "Grants"."MediaGrantAdmission" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Grants"."MediaGrantAttemptEnd" ENABLE ROW LEVEL SECURITY;

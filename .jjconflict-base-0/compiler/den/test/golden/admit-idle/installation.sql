@@ -198,7 +198,6 @@ CREATE INDEX "OthersLease__kind__until__idx" ON "Jobs"."OthersLease" USING btree
 CREATE INDEX "OthersMember__group__root__idx" ON "Jobs"."OthersMember" USING btree ("group", "root");
 CREATE INDEX "OthersReadyAgain__kind__due__idx" ON "Jobs"."OthersReadyAgain" USING btree ("kind", "due");
 CREATE INDEX "OthersReadyFirst__kind__due__idx" ON "Jobs"."OthersReadyFirst" USING btree ("kind", "due");
-CREATE INDEX "OthersResult__outcome__root__idx" ON "Jobs"."OthersResult" USING btree ("outcome", "root");
 CREATE INDEX "OthersUnadmitted__kind__idx" ON "Jobs"."OthersUnadmitted" USING btree ("kind");
 CREATE INDEX "SweepsAdmission__outcome__idx" ON "Jobs"."SweepsAdmission" USING btree ("outcome");
 CREATE INDEX "SweepsAttemptEnd__how__root__task__idx" ON "Jobs"."SweepsAttemptEnd" USING btree ("how", "root", "task");
@@ -209,7 +208,6 @@ CREATE INDEX "SweepsLease__kind__until__idx" ON "Jobs"."SweepsLease" USING btree
 CREATE INDEX "SweepsMember__group__root__idx" ON "Jobs"."SweepsMember" USING btree ("group", "root");
 CREATE INDEX "SweepsReadyAgain__kind__due__idx" ON "Jobs"."SweepsReadyAgain" USING btree ("kind", "due");
 CREATE INDEX "SweepsReadyFirst__kind__due__idx" ON "Jobs"."SweepsReadyFirst" USING btree ("kind", "due");
-CREATE INDEX "SweepsResult__outcome__root__idx" ON "Jobs"."SweepsResult" USING btree ("outcome", "root");
 CREATE INDEX "SweepsUnadmitted__kind__idx" ON "Jobs"."SweepsUnadmitted" USING btree ("kind");
 ALTER TABLE "Jobs"."OthersAdmission" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Jobs"."OthersAttemptEnd" ENABLE ROW LEVEL SECURITY;

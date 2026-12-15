@@ -100,10 +100,12 @@ seekAt : {ds : List (SeekDemand s)} -> Seeks ip ds -> Nat -> Lookup (d : SeekDem
 seekAt {ds = []} [] _ = Missing
 seekAt {ds = d :: _} (sk :: _) Z = Found (d ** sk)
 seekAt {ds = _ :: _} (_ :: ss) (S k) = seekAt ss k
+seekAt {ds = _ :: _} (Lost _) Z = Missing
+seekAt {ds = _ :: _} (Lost ss) (S k) = seekAt ss k
 
 ||| Table i's probe of its key's index, binding its key (a seek binding no column is a declared scan's alone).
 demandOf : (s : CheckedSchema) -> (Nat, Decl (envOf s) KRelation) -> SeekDemand s
-demandOf s (i, rg) = MkSeekDemand rg [(columns s rg).neHead] NoRange [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0]) (MkDeclPath DeclSchema (qn i)) []
+demandOf s (i, rg) = MkSeekDemand rg [(columns s rg).neHead] NoRange [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0]) (MkDeclPath DeclSchema (qn i)) [] []
 
 ||| Each table's declaration, by its name.
 tablesOf : (s : CheckedSchema) -> List Nat -> Lookup (List (Nat, Decl (envOf s) KRelation))

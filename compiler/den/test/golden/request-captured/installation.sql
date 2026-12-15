@@ -146,10 +146,7 @@ CREATE INDEX "LoadStandardsGroup__parent__root__idx" ON "Standards"."LoadStandar
 CREATE INDEX "LoadStandardsLease__kind__until__idx" ON "Standards"."LoadStandardsLease" USING btree ("kind", "until");
 CREATE INDEX "LoadStandardsMember__group__root__idx" ON "Standards"."LoadStandardsMember" USING btree ("group", "root");
 CREATE INDEX "LoadStandardsReadyAgain__kind__due__idx" ON "Standards"."LoadStandardsReadyAgain" USING btree ("kind", "due");
-CREATE INDEX "LoadStandardsReadyAgain__kind__root__task__idx" ON "Standards"."LoadStandardsReadyAgain" USING btree ("kind", "root", "task");
 CREATE INDEX "LoadStandardsReadyFirst__kind__due__idx" ON "Standards"."LoadStandardsReadyFirst" USING btree ("kind", "due");
-CREATE INDEX "LoadStandardsResult__outcome__root__idx" ON "Standards"."LoadStandardsResult" USING btree ("outcome", "root");
-CREATE INDEX "LoadStandardsTask__kind__root__idx" ON "Standards"."LoadStandardsTask" USING btree ("kind", "root");
 CREATE INDEX "LoadStandardsUnadmitted__kind__idx" ON "Standards"."LoadStandardsUnadmitted" USING btree ("kind");
 ALTER TABLE "Standards"."LoadStandardsAdmission" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Standards"."LoadStandardsReleaseRequest" ENABLE ROW LEVEL SECURITY;

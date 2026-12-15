@@ -119,7 +119,6 @@ CREATE TABLE "Sittings"."UnlimitedMember" ("item" text CONSTRAINT "item__not_nul
 CREATE INDEX "Assignment__child__test__user__idx" ON "Sittings"."Assignment" USING btree ("child", "test", "user");
 CREATE INDEX "Attempt__item__idx" ON "Sittings"."Attempt" USING btree ("item");
 CREATE INDEX "CatOutcomeFeed__child__stage__target__idx" ON "Sittings"."CatOutcomeFeed" USING btree ("child", "stage", "target");
-CREATE INDEX "SittingEvent__kind__idx" ON "Sittings"."SittingEvent" USING btree ("kind");
 CREATE INDEX "TestMember__item__idx" ON "Sittings"."TestMember" USING btree ("item");
 CREATE INDEX "TestSession__package__path__child__idx" ON "Sittings"."TestSession" USING btree ("package", "path", "child");
 ALTER TABLE "Sittings"."Assignment" ENABLE ROW LEVEL SECURITY;

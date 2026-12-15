@@ -176,10 +176,7 @@ CREATE INDEX "BlueprintPoolGroup__parent__root__idx" ON "Jobs"."BlueprintPoolGro
 CREATE INDEX "BlueprintPoolLease__kind__until__idx" ON "Jobs"."BlueprintPoolLease" USING btree ("kind", "until");
 CREATE INDEX "BlueprintPoolMember__group__root__idx" ON "Jobs"."BlueprintPoolMember" USING btree ("group", "root");
 CREATE INDEX "BlueprintPoolReadyAgain__kind__due__idx" ON "Jobs"."BlueprintPoolReadyAgain" USING btree ("kind", "due");
-CREATE INDEX "BlueprintPoolReadyAgain__kind__root__task__idx" ON "Jobs"."BlueprintPoolReadyAgain" USING btree ("kind", "root", "task");
 CREATE INDEX "BlueprintPoolReadyFirst__kind__due__idx" ON "Jobs"."BlueprintPoolReadyFirst" USING btree ("kind", "due");
-CREATE INDEX "BlueprintPoolResult__outcome__root__idx" ON "Jobs"."BlueprintPoolResult" USING btree ("outcome", "root");
-CREATE INDEX "BlueprintPoolTask__kind__root__idx" ON "Jobs"."BlueprintPoolTask" USING btree ("kind", "root");
 CREATE INDEX "BlueprintPoolUnadmitted__kind__idx" ON "Jobs"."BlueprintPoolUnadmitted" USING btree ("kind");
 CREATE INDEX "CannotTest__blueprint__cell__idx" ON "Jobs"."CannotTest" USING btree ("blueprint", "cell");
 ALTER TABLE "Jobs"."BlueprintPoolAdmission" ENABLE ROW LEVEL SECURITY;

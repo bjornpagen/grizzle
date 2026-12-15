@@ -808,6 +808,14 @@ if required "$g/standards.ddl.sql"; then
 	out=$(tree_call "$h" "$(echo "0 0 0 98 $((k + 1))"; for i in $(seq 1 $k); do echo "$i 0 $((i - 1)) $((100 + i)) $((i + 1))"; done)")
 	tree_accepted "a root and its $k children in one call" "$out" $((k + 1))
 	[ "$(counts "$h" | cut -d' ' -f1)" = "0:$k" ] || { printf 'pg19-qti: the wide tree counted %s\n' "$(counts "$h" | cut -d' ' -f1)" >&2; exit 1; }
+	# the index budget (lane R4-IDX): Outline keeps exactly its two keys' indexes, its primary key and the slots' partial
+	# unique one, so an inserted member costs two btree inserts; the gapless probe seeks the partial key in its generic
+	# plan (PostgreSQL's predicate test proves its `start > 0` from the probe's own), no planned index beside it
+	ixs=$(run "$d" -c "SELECT count(*) FROM pg_index WHERE indrelid = '\"Standards\".\"Outline\"'::regclass")
+	[ "$ixs" = 2 ] || { printf 'pg19-qti: Outline keeps %s indexes, not its two keys\n' "$ixs" >&2; exit 1; }
+	grep -q 'Index[ A-Za-z]* Scan using "\{0,1\}Outline__Outline_tree__key' <<<"$out" || { printf 'pg19-qti: the gapless probe does not seek Outline__Outline_tree__key:\n%s\n' "$out" >&2; exit 1; }
+	inserts=$(run "$d" -c "SELECT sum(n_tup_ins) FROM pg_stat_user_tables WHERE relid = '\"Standards\".\"Outline\"'::regclass")
+	echo "pg19-qti: Outline keeps 2 indexes (its primary key and the slots' partial unique key: 2 btree inserts a member row, $inserts rows inserted); the gapless probe seeks Outline__Outline_tree__key"
 	echo "pg19-qti: a hierarchy: a tree in one call out of order, an append onto a stored leaf and $k children at once are accepted with their counts, each probe keyed ($(sed -n 's/^seeks //p' <<<"$out") seeks for $((k + 1)) rows, no scan); a cycle, a dangling parent, a gap and a slot twice are refused whole under Outline__Outline_tree__key"
 fi
 >>>>>>> e374a2eaecbb7dca8eba873a135a7a464ed65ad4

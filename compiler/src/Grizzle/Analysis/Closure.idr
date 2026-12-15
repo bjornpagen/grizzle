@@ -226,6 +226,9 @@ record Region (0 r : Roster) where
   equalities : List ((Term r), (Term r))
   mentioned : List (Term r)
   ranges : List ((Term r), (Term r))
+  ||| Each comparison its selection states of a term with a literal, the term first: a seek's literal bounds, which a
+  ||| partial index's selection is implied by (Analysis.Index).
+  literals : List ((Term r), CmpOp, (Constant r))
 
 ||| What binds a class for one evaluation of the region: a fixed term, or nothing. A class holding several fixed terms
 ||| takes the first of a constant, a parameter, a claim and an outer column (`fixedRank`); any of them fixes the class
@@ -710,6 +713,7 @@ cast32 : Nat -> Bits32
 cast32 = cast
 
 ||| A literal at its type as the closure's constant, by what its key identifies there.
+export
 constantOf : (ScalarTy r) -> Literal -> (Constant r)
 constantOf t v = case litIdentity t v of
   ValueClass   => Canonical t v
@@ -807,6 +811,13 @@ rangesOf _ [] = []
 rangesOf atoms (c :: cs) = case comparisonRead c of
   ComparisonOf a b => (termOfExpr atoms a, termOfExpr atoms b) :: rangesOf atoms cs
   NotAComparison => rangesOf atoms cs
+
+||| Each comparison of a term with a literal a region's conjuncts state, the term first, in order.
+literalsOf : Atoms {r} renv cenv out -> List (Expr out TyBool) -> List ((Term r), CmpOp, (Constant r))
+literalsOf _ [] = []
+literalsOf atoms (c :: cs) = case literalComparisonRead c of
+  AgainstLiteral a op t v => (termOfExpr atoms a, op, constantOf t v) :: literalsOf atoms cs
+  NotAgainstLiteral => literalsOf atoms cs
 
 ||| The terms a region's head states, in attribute order.
 headTermsOf : Atoms {r} renv cenv out -> Proj out fs -> List (Term r)
@@ -1157,7 +1168,7 @@ closedOf _ (KeyPastArity _ _) =
 regionOf : Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> (Region r)
 regionOf atoms sel p =
   MkRegion (map atomOfView (viewAtoms atoms)) (equalitiesOf atoms (concatMap conjuncts sel)) (headTermsOf atoms p)
-           (rangesOf atoms (concatMap conjuncts sel))
+           (rangesOf atoms (concatMap conjuncts sel)) (literalsOf atoms (concatMap conjuncts sel))
 
 ||| The closure of one match region of `q`, at its path: for a pass that walks `q` itself (a Join where a rule stands,
 ||| at `AtRoot` of the Join's own term, or a region a structural walk reaches). The same facts `decompose` gives there.
@@ -1429,6 +1440,20 @@ columnsIn fs s a = map fst (filter (\(_, c) => memberOf c s) (zip (range32 0 (at
 export
 fixedColumns : Facts {r} q at -> (given : List (ClassAt {r} q at)) -> AtomAt {r} q at -> List Bits32
 fixedColumns fs given a = columnsIn fs (availableFrom fs given) a
+
+||| The literal bounds of atom `a`'s columns, by position: each comparison the region states of one of its columns with a
+||| literal, then each column whose class a constant binds, as `= c`. What a seek of `a` knows of its rows before it
+||| reads them, from the statement's text alone (a partial index's selection is implied by these, Analysis.Index).
+export
+literalBounds : Facts {r} q at -> AtomAt {r} q at -> List (Bits32, CmpOp, (Constant r))
+literalBounds fs@(MkFacts f _ _) a =
+  let stated = concatMap (\(t, op, c) => case t of
+                 TSlot sl => if sl.slotAtom == atomPosition a then [(sl.slotCol, op, c)] else []
+                 _ => []) f.region.literals
+      bound = concatMap (\(col, k) => case boundOfClass fs k of
+                BoundBy (FConst c) => [(col, CmpEq, c)]
+                _ => []) (zip (range32 0 (atomOf a).arity) (columnClasses fs a)) in
+  stated ++ bound
 
 ||| The columns of atom `a` an order comparison bounds by a value available from `given` (and the bound classes)
 ||| before `a` is read: the columns an index seek on `a` can range over after its equality prefix.

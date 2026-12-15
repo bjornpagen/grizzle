@@ -123,7 +123,6 @@ ALTER TABLE "Checks"."SubjectGate" ADD CONSTRAINT "in_5" FOREIGN KEY ("digest") 
 ALTER TABLE "Checks"."PullTest" ADD CONSTRAINT "in_1" FOREIGN KEY ("store", "source", "registry") REFERENCES "Checks"."Pull" ("store", "source", "registry");
 ALTER TABLE "Checks"."PullTest" ADD CONSTRAINT "in_2" FOREIGN KEY ("digest", "test", "registry") REFERENCES "Checks"."Subject" ("digest", "test", "registry");
 ALTER TABLE "Checks"."PullDone" ADD CONSTRAINT "in_0" FOREIGN KEY ("store", "source") REFERENCES "Checks"."Pull" ("store", "source");
-CREATE INDEX "PullTest__digest__idx" ON "Checks"."PullTest" USING btree ("digest");
 ALTER TABLE "Checks"."Pull" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Checks"."PullDone" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Checks"."PullTest" ENABLE ROW LEVEL SECURITY;

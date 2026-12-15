@@ -148,10 +148,7 @@ CREATE INDEX "ChecksGroup__parent__root__idx" ON "ShelfChecks"."ChecksGroup" USI
 CREATE INDEX "ChecksLease__kind__until__idx" ON "ShelfChecks"."ChecksLease" USING btree ("kind", "until");
 CREATE INDEX "ChecksMember__group__root__idx" ON "ShelfChecks"."ChecksMember" USING btree ("group", "root");
 CREATE INDEX "ChecksReadyAgain__kind__due__idx" ON "ShelfChecks"."ChecksReadyAgain" USING btree ("kind", "due");
-CREATE INDEX "ChecksReadyAgain__kind__root__task__idx" ON "ShelfChecks"."ChecksReadyAgain" USING btree ("kind", "root", "task");
 CREATE INDEX "ChecksReadyFirst__kind__due__idx" ON "ShelfChecks"."ChecksReadyFirst" USING btree ("kind", "due");
-CREATE INDEX "ChecksResult__outcome__root__idx" ON "ShelfChecks"."ChecksResult" USING btree ("outcome", "root");
-CREATE INDEX "ChecksTask__kind__root__idx" ON "ShelfChecks"."ChecksTask" USING btree ("kind", "root");
 CREATE INDEX "ChecksUnadmitted__kind__idx" ON "ShelfChecks"."ChecksUnadmitted" USING btree ("kind");
 ALTER TABLE "ShelfChecks"."ChecksAdmission" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "ShelfChecks"."ChecksAttemptEnd" ENABLE ROW LEVEL SECURITY;
