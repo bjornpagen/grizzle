@@ -37,9 +37,11 @@ import {
 	rowOfHeading,
 	type TransactionClock,
 	type Ty,
+	type UpTo,
 	type WriteKind,
 	type Valued,
-	valued
+	valued,
+	type Within
 } from "#schema/value.ts"
 
 export {
@@ -255,7 +257,8 @@ export type {
 	Refusal,
 	Row,
 	TransactionClock,
-	Valued
+	Valued,
+	Within
 } from "#schema/value.ts"
 
 /** A primitive type's tag. */
@@ -471,6 +474,27 @@ const textType = <V extends string>(
 })
 
 /**
+ * A text type within `bytes`: its description's bound and its type's Within read the one value, so the bound a
+ * consumer's type requires is the bound the engine sizes keys by.
+ */
+const boundedText = <V extends string, const B extends TextBytes>(
+	patterns: ReadonlyArray<D.Pattern>,
+	bytes: B,
+	span: SourceSpan,
+	of: (value: V) => Valued<Text>
+): Typed<Text, V> & Within<B> => ({
+	...textType(patterns, textBound(bytes, span), of),
+	within: bytes
+})
+
+/**
+ * `g.TextWithin<803>`: a type whose stated byte bound is at most 803 bytes (`g.str.bytes(n)`,
+ * `g.str.matchingWithin(p, n)` or a refinement over one, n from 1 to 803), so a consumer requires a text that fits a key
+ * of its own: a bound the author did not state as a count (`g.keyTextBytes`, a number tsc does not know) is none.
+ */
+export type TextWithin<Max extends number> = Within<UpTo<Max>>
+
+/**
  * `g.keyTextBytes([ReleaseId, KgId])`: the most UTF-8 bytes a text holds as itself beside `fields` in one B-tree
  * entry, whatever their order (PostgreSQL's entry limit less the entry's header and each field at its widest), so a
  * key of the text beside them fits by construction. The engine sizes it from the fields' stored widths when it
@@ -567,25 +591,24 @@ export const bytea: {
  */
 export const str: {
 	readonly any: Typed<Text, string>
-	readonly bytes: (bytes: TextBytes) => Typed<Text, string>
+	readonly bytes: <const B extends TextBytes>(bytes: B) => Typed<Text, string> & Within<B>
 	readonly matching: <P extends string>(pattern: Pattern<P>) => Typed<Text, P>
-	readonly matchingWithin: <P extends string>(
+	readonly matchingWithin: <P extends string, const B extends TextBytes>(
 		pattern: Pattern<P>,
-		bytes: TextBytes
-	) => Typed<Text, P>
+		bytes: B
+	) => Typed<Text, P> & Within<B>
 	/** A text every one of `patterns` (two or more) matches, its literals of every pattern's type. */
 	readonly matchingAll: <const Ps extends Patterns>(patterns: Ps) => Typed<Text, LiteralOfAll<Ps>>
 	/** A text every one of `patterns` matches, within `bytes` bytes. */
-	readonly matchingAllWithin: <const Ps extends Patterns>(
+	readonly matchingAllWithin: <const Ps extends Patterns, const B extends TextBytes>(
 		patterns: Ps,
-		bytes: TextBytes
-	) => Typed<Text, LiteralOfAll<Ps>>
+		bytes: B
+	) => Typed<Text, LiteralOfAll<Ps>> & Within<B>
 } = {
 	any: textType([], unbounded, textLiteral),
-	bytes: (bytes) => textType([], textBound(bytes, here()), textLiteral),
+	bytes: (bytes) => boundedText([], bytes, here(), textLiteral),
 	matching: (pattern) => textType([pattern.pattern], unbounded, pattern.of),
-	matchingWithin: (pattern, bytes) =>
-		textType([pattern.pattern], textBound(bytes, here()), pattern.of),
+	matchingWithin: (pattern, bytes) => boundedText([pattern.pattern], bytes, here(), pattern.of),
 	matchingAll: (patterns) =>
 		textType(
 			patterns.map((p) => p.pattern),
@@ -593,9 +616,10 @@ export const str: {
 			textLiteral
 		),
 	matchingAllWithin: (patterns, bytes) =>
-		textType(
+		boundedText(
 			patterns.map((p) => p.pattern),
-			textBound(bytes, here()),
+			bytes,
+			here(),
 			textLiteral
 		)
 }
@@ -992,7 +1016,10 @@ export const ge: Comparison<Ordered> = compare("ge")
  * as its claim `arm`, which the edge writes per call, so this is `Session.arm = 'Verified'`, read wherever a claim is;
  * `arm` is one of the sum's arms by its type, and a product, of no arm, takes none.
  */
-export const holdsArm = <C extends Heading, A extends string>(claims: Claims<C, A>, arm: NoInfer<A>): Expr<Bool, never> =>
+export const holdsArm = <C extends Heading, A extends string>(
+	claims: Claims<C, A>,
+	arm: NoInfer<A>
+): Expr<Bool, never> =>
 	expr(
 		boolTy,
 		(l) => ({

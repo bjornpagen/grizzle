@@ -65,6 +65,8 @@ import {
 	typeLocus,
 	type Valued,
 	valued,
+	withinOf,
+	type WithinOf,
 	writingOf
 } from "#schema/value.ts"
 import { compareCodePoints } from "#schema/wire.ts"
@@ -215,14 +217,14 @@ export interface Sum<N extends string, G extends TagTy, A extends Readonly<Recor
 	) => Source<never, A[K], V>
 }
 
-const refinementOf = <const N extends string, B extends Ty, V>(
+const refinementOf = <const N extends string, B extends Ty, V, W extends object>(
 	span: SourceSpan,
 	name: N,
-	base: FieldType<B> & Literals<B, V>,
+	base: FieldType<B> & Literals<B, V> & W,
 	check:
 		| { readonly kind: "none" }
 		| { readonly kind: "check"; readonly predicate: Expr<Bool, never> }
-): Refinement<N, B, V> => {
+): Refinement<N, B, V> & WithinOf<W> => {
 	const decl = declInfo(
 		"refinement",
 		typeLocus,
@@ -246,7 +248,7 @@ const refinementOf = <const N extends string, B extends Ty, V>(
 	)
 	const ref: Decl = { decl }
 	const ty: readonly ["refinement", N, B] = ["refinement", name, base.ty]
-	return {
+	const refined: Refinement<N, B, V> = {
 		name,
 		decl,
 		refusals: [],
@@ -261,20 +263,34 @@ const refinementOf = <const N extends string, B extends Ty, V>(
 			)
 		}
 	}
+	return Object.assign(refined, withinOf(base))
 }
 
-/** `g.refinement("UserId", g.str.matching(...))`: a type of its base's values, named. */
-export const refinement = <const N extends string, B extends Exclude<Ty, PatternTy>, V>(
+/**
+ * `g.refinement("UserId", g.str.matching(...))`: a type of its base's values, named, stating the byte bound its base
+ * states (a refinement of `g.str.bytes(803)` is a Within<803>).
+ */
+export const refinement = <
+	const N extends string,
+	B extends Exclude<Ty, PatternTy>,
+	V,
+	W extends object
+>(
 	name: N,
-	base: FieldType<B> & Literals<B, V>
-): Refinement<N, B, V> => refinementOf(here(), name, base, { kind: "none" })
+	base: FieldType<B> & Literals<B, V> & W
+): Refinement<N, B, V> & WithinOf<W> => refinementOf(here(), name, base, { kind: "none" })
 
 /** A refinement whose values also meet `check`, a predicate over the value, a term of its base's type. */
-export const checkedRefinement = <const N extends string, B extends Exclude<Ty, PatternTy>, V>(
+export const checkedRefinement = <
+	const N extends string,
+	B extends Exclude<Ty, PatternTy>,
+	V,
+	W extends object
+>(
 	name: N,
-	base: FieldType<B> & Literals<B, V>,
+	base: FieldType<B> & Literals<B, V> & W,
 	check: (value: Expr<B, never>) => Expr<Bool, never>
-): Refinement<N, B, V> =>
+): Refinement<N, B, V> & WithinOf<W> =>
 	refinementOf(here(), name, base, {
 		kind: "check",
 		predicate: check(leaf(base.ty, { kind: "value" }))

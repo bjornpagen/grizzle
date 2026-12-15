@@ -332,6 +332,69 @@ export interface Literals<T extends Ty, V> {
 	readonly of: (value: V) => Valued<T>
 }
 
+/**
+ * A type stating its byte bound in its type: `g.str.bytes(803)` and `g.str.matchingWithin(p, 803)` are each a
+ * Within<803>, and a refinement over one is too. `within` is the one value the type's description lowers its bound
+ * from, so the bound a consumer's type requires (`g.TextWithin<803>`) is the bound the engine sizes keys by.
+ */
+export interface Within<B> {
+	readonly within: B
+}
+
+/** A refinement's byte bound: its base's, where its base states one; none otherwise. */
+export type WithinOf<W> = W extends Within<infer B> ? Within<B> : unknown
+
+/** `base`'s stated byte bound, carried to a type over it (a refinement), at the type WithinOf states. */
+export const withinOf = <W extends object>(base: W): WithinOf<W> =>
+	recordAs<WithinOf<W>>("within" in base ? { within: base.within } : {})
+
+type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
+type Leading = Exclude<Digit, "0">
+/** The digit strings of as many digits as `S` has characters, none led by a zero. */
+type DigitsOfLength<S extends string> = S extends `${string}${infer R}`
+	? R extends ""
+		? Leading
+		: `${Leading}${DigitTail<R>}`
+	: never
+type DigitTail<R extends string> = R extends `${string}${infer Q}` ? `${Digit}${DigitTail<Q>}` : ""
+type Prefixes<S extends string, Acc extends string = ""> = S extends `${infer C}${infer R}`
+	? `${Acc}${C}` | Prefixes<R, `${Acc}${C}`>
+	: never
+type Shorter<A extends string, B extends string> = B extends `${string}${infer R}`
+	? A extends `${string}${infer Q}`
+		? Shorter<Q, R>
+		: true
+	: false
+type SameLength<A extends string, B extends string> =
+	Shorter<A, B> extends true ? false : Shorter<B, A> extends true ? false : true
+type DigitAtMost<A extends string, B extends string> = A extends B
+	? true
+	: "0123456789" extends `${string}${A}${string}${B}${string}`
+		? true
+		: false
+type AtMostSameLength<A extends string, B extends string> = A extends `${infer X}${infer XR}`
+	? B extends `${infer Y}${infer YR}`
+		? X extends Y
+			? AtMostSameLength<XR, YR>
+			: DigitAtMost<X, Y>
+		: true
+	: true
+type AtMostText<C extends string, M extends string> = C extends string
+	? Shorter<C, M> extends true
+		? C
+		: SameLength<C, M> extends true
+			? AtMostSameLength<C, M> extends true
+				? C
+				: never
+			: never
+	: never
+type NumberOf<S> = S extends `${infer N extends number}` ? N : never
+
+/** The byte counts from 1 to `Max`: a bound of at most `Max` bytes is one of them. */
+export type UpTo<Max extends number> = NumberOf<
+	AtMostText<DigitsOfLength<Prefixes<`${Max}`>>, `${Max}`>
+>
+
 /** How a declaration lowers: to its node, or not at all, where it holds a refusal. */
 export type Lowering<N> =
 	| { readonly kind: "lowers"; readonly lower: (l: Lower) => N }
