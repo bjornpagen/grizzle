@@ -16,6 +16,8 @@ import System
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Roster
+import Data.Vect
 import Grizzle.Refusal
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
@@ -72,7 +74,7 @@ schema : SchemaName
 schema = MkSchemaName "t"
 
 ||| Every atom's heading: two int8 attributes a and b (a heading's attributes ascend by name).
-H : Heading
+H : Heading EmptyRoster
 H = MkHeading [MkAttribute (Authored (userNameLit "a")) TyInt8, MkAttribute (Authored (userNameLit "b")) TyInt8] Refl
 
 litRow : Integer -> Integer -> LitRow (attributes H)
@@ -402,7 +404,9 @@ derived =
    in case relOfQuery defQ of
         Missing => ["derived: definition not built"]
         Found def =>
-          let base = \n => BaseExtent (MkQualName schema n)
+          let base : String -> CatalogueExtent EmptyRoster
+              base n = BaseExtent (MkQualName schema n)
+              cat : List (CatalogueExtent EmptyRoster)
               cat = [base "r0", base "r1", DerivedExtent (MkQualName schema "d") def]
               byDefinition = relSize (catalogueSizes (\_ => NoRowBound) cat) NoBindings readD
               asTable = relSize noCalls NoBindings readD
@@ -425,7 +429,9 @@ falseDerivedKey =
       q = MkQuery [MkQAtom KeyBoth "d", MkQAtom Key0 "r2"] [0, 1, 0, 2] []
    in case (relOfQuery defQ, joinOf rows2 (AtomsSnoc (AtomsSnoc AtomsNil dAtom) (atomOfQ (MkQAtom Key0 "r2"))) q) of
         (Found def, Found region) =>
-          let base = \n => BaseExtent (MkQualName schema n)
+          let base : String -> CatalogueExtent EmptyRoster
+              base n = BaseExtent (MkQualName schema n)
+              cat : List (CatalogueExtent EmptyRoster)
               cat = [base "r0", base "r1", base "r2", DerivedExtent (MkQualName schema "d") def]
            in case relSize (catalogueSizes (\_ => NoRowBound) cat) NoBindings region of
                 Proved c =>
@@ -433,7 +439,7 @@ falseDerivedKey =
                       dbs = databases [MkQAtom Key0 "r0", MkQAtom Key0 "r1", MkQAtom Key0 "r2"]
                       actual = \db => let d = concatMap (\_ => relOf db "r0") (relOf db "r1")
                                        in length [ () | (x, _) <- d, (y, _) <- relOf db "r2", x == y ]
-                      rows = \db => foldl max 0 (map (\n => length (relOf db n)) ["r0", "r1", "r2"])
+                      rows = \db => foldl max 0 (map (\n => length (relOf db n)) (the (List String) ["r0", "r1", "r2"]))
                    in if all (\db => actual db <= evalBound b (rows db) (const 0)) dbs then []
                         else ["false derived key: under-bound"]
                 _ => ["false derived key: not proved"]
