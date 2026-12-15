@@ -58,6 +58,7 @@ import Grizzle.Opt.Passes
 import Grizzle.Opt.Inclusion
 import Grizzle.Plan.Node
 import Grizzle.Plan.Select
+import Grizzle.Plan.Enumerate
 import Grizzle.Plan.Project
 import Grizzle.Plan.Rel
 import Grizzle.Plan.Statement
@@ -603,9 +604,10 @@ plannedMaintenance pc = pc.maintenance
 refuseAt : JsonPath -> RefusalKind -> Outcome a
 refuseAt p k = Refused (MkNonEmpty (MkRefusal (InDescription p) k) [])
 
--- A planner's answer as the pipeline's: a form it does not plan yet is NotImplemented at the program's node, a term
--- the closure refuses keeps its refusals, and every other answer is the planner's own error (a malformed problem, a
--- missing seek, a plan that fails its validation, a projection fault): an internal compiler error naming it.
+-- A planner's answer as the pipeline's: a form it does not plan yet (a wide region's fence whose own accesses leave
+-- one of its relations unreached) is NotImplemented at the program's node, a term the closure refuses keeps its
+-- refusals, and every other answer is the planner's own error (a malformed problem, a missing seek, a plan that fails its
+-- validation, a projection fault): an internal compiler error naming it.
 planned : JsonPath -> Either PlanRefusal a -> Outcome a
 planned _ (Right x) = Done x
 planned at (Left (FormNotPlanned what)) = refuseAt at (NotImplemented what)
@@ -613,6 +615,7 @@ planned at (Left (PositionedNotBounded why)) = refuseAt at (PositionedUnbounded 
 planned _ (Left (TermRefused rs)) = Refused rs
 planned _ (Left (TermBroken ice)) = Internal ice
 planned at (Left RegionUnclosed) = refuseAt at (NotImplemented PlanUnclosedSelection)
+planned at (Left (FenceUnbuilt (FenceUngrounded _))) = refuseAt at (NotImplemented PlanUngroundedFence)
 planned at (Left _) = Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))
 
 -- A term Logical.Sql refuses to spell is the author's (its refusals), a nested child whose parent rows its top region

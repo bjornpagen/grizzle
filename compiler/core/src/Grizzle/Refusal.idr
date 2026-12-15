@@ -874,6 +874,9 @@ data Unimplemented : Type where
   RulesOfDifferentHeadings : Unimplemented
   -- planning
   PlanUnclosedSelection : Unimplemented
+  ||| A join of more than eight relations one of whose fences leaves a relation its own accesses do not reach: it is read
+  ||| only by seeks of relations the fence leaves outside it (Plan.Enumerate.buildFence).
+  PlanUngroundedFence : Unimplemented
   ||| A keyset page of a read with nested children.
   PlanPagedNestedRead : Unimplemented
   ||| A nested child whose statement reads its parent rows under a grouping, a union or a fence, which expose no

@@ -543,10 +543,13 @@ findFin p (x :: xs) = if p x then Found FZ else mapLookup FS (findFin p xs)
 ||| every access, buildFence); two exposed columns of one name (an occurrence exposing one column twice); a relation
 ||| no cluster holds, or a column read inside a fence of a relation
 ||| outside it (each an internal error: the clusters partition the region, and a fence's edges, accesses and
-||| predicates read its own relations); a round over a region past the cap that left it no narrower.
+||| predicates read its own relations); a round over a region past the cap that left it no narrower; a fence whose
+||| kept accesses leave one of its relations unreached (no plan of its region reaches it: `reached`).
 public export
 data FenceRefusal : Type where
   NoAccessInsideFence : Nat -> FenceRefusal
+  ||| The fence's relations (by their positions in the region) no access of the fence's reaches.
+  FenceUngrounded : List Nat -> FenceRefusal
   ExposedTwice : AttrName -> FenceRefusal
   PositionalNameRefused : Bits32 -> Nat -> FenceRefusal
   UnclusteredRelation : Nat -> FenceRefusal
@@ -665,6 +668,60 @@ record Probe {0 r : Roster} (n : Nat) where
   outside : RelSet n
   edge : Edge {r} n
 
+||| An edge that applies something across a cluster's boundary: a predicate (an inner join's, a semijoin's or an
+||| antijoin's test) or a lateral reference (a builtin reading the relations below it). A cross edge (Plan.Rel's
+||| crossing of components no predicate connects) applies nothing and reads no column, so it bounds no cluster: it has
+||| no `Applies`, and a fence's form is decided over the edges that have one alone.
+public export
+data Applies : Edge {r} n -> Type where
+  AppliesInner : Applies (InnerEdge l rg p k)
+  AppliesSemi : Applies (SemiEdge l rg p k)
+  AppliesAnti : Applies (AntiEdge l rg p k)
+  AppliesLateral : Applies (LateralEdge j l rg)
+
+||| What an edge applies across a boundary, where it applies anything.
+export
+appliesOf : (e : Edge {r} n) -> Lookup (Applies e)
+appliesOf (InnerEdge _ _ _ _) = Found AppliesInner
+appliesOf (SemiEdge _ _ _ _) = Found AppliesSemi
+appliesOf (AntiEdge _ _ _ _) = Found AppliesAnti
+appliesOf (LateralEdge _ _ _) = Found AppliesLateral
+appliesOf (CrossEdge _ _) = Missing
+
+||| A boundary edge of a cluster: an edge touching the cluster and leaving it, that applies something across it.
+public export
+record Bounding {0 r : Roster} (n : Nat) where
+  constructor MkBounding
+  edge : Edge {r} n
+  0 applies : Applies edge
+
+||| A cluster's boundary: each edge applying something (Applies) that touches the cluster `c` and leaves it.
+export
+boundaryOf : RelSet n -> List (Edge {r} n) -> List (Bounding {r} n)
+boundaryOf c es = concatMap bounding es
+  where
+    bounding : Edge {r} n -> List (Bounding {r} n)
+    bounding e = let es' = union e.left e.right in
+      if andB (not (disjoint es' c)) (not (subsetOf es' c))
+        then (case appliesOf e of
+                Found a => [MkBounding e a]
+                Missing => [])
+        else []
+
+||| The relations of a fence's region its own accesses reach: a relation is reached by an access whose needs inside
+||| the fence are all reached (its needs outside it were dropped, or are its providers', bound by its reference), so a
+||| region every relation of which is reached has a leaf DPhyp starts from and a plan of every relation. Each step
+||| reaches at least one more relation or none ever again, so `k` steps reach every one there is.
+export
+reached : {k : Nat} -> Vect k (RegionRel {r} ip lv k) -> RelSet k
+reached rels = go k noRels
+  where
+    step : RelSet k -> RelSet k
+    step s = fromMembers (filter (\i => any (\a => subsetOf a.needs s) (neToList (index i rels).accesses)) (everyRel k))
+    go : Nat -> RelSet k -> RelSet k
+    go Z s = s
+    go (S f) s = go f (step s)
+
 ||| How a cluster is fenced: tested, the cluster an existence test's whole inner side (its one boundary edge the test,
 ||| whose join, outer side and predicate it carries); lateral, every boundary edge a keyed probe from outside; or
 ||| materialized.
@@ -737,8 +794,11 @@ buildFence {r} rg cl cs land lift nm ms =
               exposes = concatMap exposedOf (shown rels)
            in case checkBool (k <= joinProblemCap) of
                 IsFalse _ => Left (FenceTooWide k)
-                IsTrue fits => Right (MkBuilt (MkFence kind nm (RegionBody region fits) exposes) (landSet cs providers)
-                                              (rg.rowsOf c providers) inlined reference)
+                IsTrue fits => case members (without (allRels k) (reached rels)) of
+                  -- no plan of the fence's region starts anywhere: refused here, never an empty frontier
+                  (u :: us) => Left (FenceUngrounded (map (\j => finToNat (index j ms)) (u :: us)))
+                  [] => Right (MkBuilt (MkFence kind nm (RegionBody region fits) exposes) (landSet cs providers)
+                                       (rg.rowsOf c providers) inlined reference)
   where
     c : RelSet n
     c = fromMembers (toList ms)
@@ -763,22 +823,22 @@ buildFence {r} rg cl cs land lift nm ms =
     shown rels = map snd (filter (\ir => not (any (\e => andB (not (e.kind == JoinInner)) (member (fst ir) e.right)) within))
                                  (zip (toList ms) (toList rels)))
 
-    boundary : List (Edge {r} n)
-    boundary = filter (\e => let es = union e.left e.right
-                              in andB (not (disjoint es c)) (not (subsetOf es c))) edgesNow
+    -- the edges applying something across the cluster: a cross edge, applying nothing, never one (boundaryOf)
+    boundary : List (Bounding {r} n)
+    boundary = boundaryOf c edgesNow
 
-    probed : List (Edge {r} n) -> FenceForm {r} n
+    probed : List (Bounding {r} n) -> FenceForm {r} n
     probed es = if isBounded (rg.rowsOf c noRels) then MaterializedForm
-                else case probesOf (map (probeOf rg cl c) es) of
+                else case probesOf (map (\b => probeOf rg cl c b.edge) es) of
                        Found (p :: ps) => LateralForm (p ::: ps)
                        _ => MaterializedForm
 
     form : FenceForm {r} n
     form = case boundary of
       [] => MaterializedForm
-      [e] => case testedBy c e of
+      [b] => case testedBy c b.edge of
         Found (j, outer, p) => TestedForm j outer p
-        Missing => probed [e]
+        Missing => probed [b]
       es => probed es
 
     kind : FenceKind
