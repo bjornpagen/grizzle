@@ -281,14 +281,21 @@ interface OverOf<P, Own extends ParamSpecs, Rows> {
 }
 
 /** A lowering of a parameter's type alone: its references by name, nothing else a type reads. */
-const typeLower: Lower = {
-	ref: (decl) => `${decl.decl.kind} ${decl.decl.name}`,
+const typeLower = (expanding: ReadonlySet<object>): Lower => ({
+	// a declared type by its definition, as describe compares two declarations of one name (desc-of
+	// sameDeclarations): two refinements of one name and two definitions are two types; one it is expanding, by name
+	ref: (decl) =>
+		expanding.has(decl.decl) || decl.decl.lowering.kind === "refused"
+			? `${decl.decl.kind} ${decl.decl.name}`
+			: `${decl.decl.kind} ${decl.decl.name} ${JSON.stringify(
+					decl.decl.lowering.lower(typeLower(new Set([...expanding, decl.decl])))
+				)}`,
 	foreign: () => ({ root: "", layer: "" }),
 	recipients: () => [{ installation: "", principal: "" }],
 	spanned: (node) => node,
 	rows: (name) => ({ kind: "param", name }),
 	fresh: (base) => base
-}
+})
 
 /**
  * A parameter's declaration as its description writes it (its type, a relation parameter's heading): two of one key
@@ -298,14 +305,15 @@ const specKey = (spec: ParamSpec): string =>
 	"relationParam" in spec
 		? JSON.stringify(
 				Object.entries(spec.relationParam)
-					.map(([a, t]) => [a, t.type(typeLower)] as const)
+					.map(([a, t]) => [a, t.type(typeLower(new Set()))] as const)
 					.toSorted(([a], [b]) => compareCodePoints(a, b))
 			)
-		: JSON.stringify(spec.type(typeLower))
+		: JSON.stringify(spec.type(typeLower(new Set())))
 
 /**
  * The one binding of served queries at their reader's parameters (a query's `.over`, a transition's): the reader's
- * parameters each served query's and its own (a name two declare refused GZ0103 at `at`, naming both), and each
+ * parameters each served query's and its own (a name several declare at one type one parameter, at two refused GZ0103 at
+ * `at`, naming both, each declaration's refusals kept), and each
  * served query bound at the reader's parameters of the same names.
  */
 const overOf = <
@@ -344,6 +352,10 @@ const overOf = <
 		Object.assign({}, ...served.map((q) => q.params), own)
 	)
 	const made = paramsOf(specs, span)
+	// every declaration's refusals, the coalesced ones' too (the merged record keeps one spec of each name)
+	const coalesced = declared.flatMap(([, ps]) =>
+		Object.entries(ps).flatMap(([n, spec]) => (Reflect.get(specs, n) === spec ? [] : spec.refusals))
+	)
 	const terms: Readonly<Record<string, unknown>> = made.scope.terms
 	const unbound = served.flatMap((q) =>
 		refusedWhen(
@@ -363,7 +375,7 @@ const overOf = <
 	)
 	return {
 		specs,
-		params: { ...made, refusals: [...made.refusals, ...twice, ...unbound] },
+		params: { ...made, refusals: [...made.refusals, ...coalesced, ...twice, ...unbound] },
 		own: recordAs<ParamsOf<Own>>(made.scope.terms),
 		rows
 	}
@@ -375,8 +387,9 @@ export interface QueryGated<N extends string> extends QueryBody<N, NoParams> {
 	/**
 	 * `g.query("catInputs", Delivery).over([source.sittings], { extra: g.int8 }).rule((r, p, [sittings]) => ...)`: a
 	 * read over served queries, generic over them as a factory is: its parameters are each served query's and its own
-	 * (a name two declare is refused GZ0103), its rule reads its own parameters and each served query's rows bound at
-	 * the reader's parameters of the same names, so no caller spreads, binds or names a served query's parameters.
+	 * (a name several declare at one type one parameter, at two refused GZ0103 naming both), and every arm of its union
+	 * reads its own parameters and each served query's rows bound at the reader's parameters of the same names, so no
+	 * caller spreads, binds or names a served query's parameters.
 	 */
 	readonly over: <
 		const Ss extends readonly [AnyServed, ...Array<AnyServed>],

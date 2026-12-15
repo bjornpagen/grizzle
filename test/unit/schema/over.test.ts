@@ -2,8 +2,11 @@
  * Served queries are read at their reader's parameters one way, `.over`: a query's, a transition's, a nested read's.
  * A reader over served queries describes as the binding written out (its parameters each served query's and its own,
  * each served query an atom bound at the reader's parameters of the same names); a parameter two of them declare is
- * refused GZ0103 at `.over`, naming both; and a `.bind` of every parameter to the reader's of the same name, what
- * `.over` states, is refused GZ0103 naming `.over`, while a partial or renamed binding stays `.bind`'s.
+ * one parameter where they declare it at one type (one description: a text's bound and patterns, a relation parameter's
+ * heading in any order, a refinement's definition, never its name alone) and refused GZ0103 at `.over`, naming both,
+ * at two, every declaration's refusals kept; every arm of its union reads the served rows; and a `.bind` of every
+ * parameter to the reader's of the same name, what `.over` states, is refused GZ0103 naming `.over`, while a partial
+ * or renamed binding stays `.bind`'s.
  *
  * Oracle: the specification, program.ts QueryGated.over's and identityRefusals' JSDoc, query.ts overRead's.
  */
@@ -45,7 +48,64 @@ const childrenOf = (name: string, learner: typeof g.int8 | typeof g.int4) =>
 const children = childrenOf("children", g.int8)
 const childrenWide = childrenOf("childrenWide", g.int4)
 
+const Note = g.relation("Note", { id: g.int8, code: g.str.bytes(8) }, (r) => [r.id])
+const Notes = g.schema("Notes", [Note], [])
+
+/** A served query of one parameter `x` of `spec`, projecting it beside each note. */
+const codeOf = <T extends g.Text | g.Refinement<string, g.Text, string>["ty"]>(
+	name: string,
+	spec: g.FieldType<T>
+) =>
+	g
+		.query(name, Notes)
+		.params({ x: spec })
+		.rule((r, p) => {
+			const { id } = r.vars({ n: Note }).n
+			return r.atom(Note, { id }).project({ id, x: p.x })
+		})
+
+/** A served query of one relation parameter `rows` of `heading`, reading its rows. */
+const rowsOf = (name: string, heading: { readonly a: typeof g.int8; readonly b: typeof g.int8 }) =>
+	g
+		.query(name, Notes)
+		.params({ rows: g.relationParam(heading) })
+		.rule((r, p) => {
+			const { a } = r.vars({ x: p.rows }).x
+			return r.atom(p.rows, { a }).project({ a })
+		})
+
+/** Two served queries over Notes and the reader over both, each case's pair. */
+const pairOf = (c: Case): readonly [g.AnyServed, g.AnyServed] => {
+	switch (c) {
+		case "texts of two bounds":
+			return [codeOf("short", g.str.bytes(8)), codeOf("long", g.str.bytes(9))]
+		case "texts of one bound and two patterns":
+			return [
+				codeOf("digits", g.str.matchingWithin(g.regex("^[0-9]+$"), 8)),
+				codeOf("letters", g.str.matchingWithin(g.regex("^[a-z]+$"), 8))
+			]
+		case "two refinements of one name":
+			return [
+				codeOf("narrow", g.refinement("Code", g.str.bytes(8))),
+				codeOf("wide", g.refinement("Code", g.str.bytes(9)))
+			]
+		case "relation parameters of one heading in another order":
+			return [rowsOf("ab", { a: g.int8, b: g.int8 }), rowsOf("ba", { b: g.int8, a: g.int8 })]
+		default:
+			return [codeOf("refusedOnce", g.str.bytes(0)), codeOf("refusedTwice", g.str.bytes(0))]
+	}
+}
+
+const pairCases = [
+	"texts of two bounds",
+	"texts of one bound and two patterns",
+	"two refinements of one name",
+	"relation parameters of one heading in another order",
+	"one parameter of a refused type"
+] as const
+
 const cases = [
+	...pairCases,
 	"a query over, its own parameters apart",
 	"a query over, its own parameter named as the served one's at another type",
 	"a query over two served queries of one parameter",
@@ -100,6 +160,24 @@ const readerOf = (c: Case): unknown => {
 					const { stage } = r.vars({ c: childRows }).c
 					return r.atom(childRows, { stage }).project({ stage })
 				})
+		case "texts of two bounds":
+		case "texts of one bound and two patterns":
+		case "two refinements of one name":
+		case "relation parameters of one heading in another order":
+		case "one parameter of a refused type": {
+			const [first, second] = pairOf(c)
+			return [
+				first,
+				second,
+				g
+					.query("reader", Notes)
+					.over([first, second], {})
+					.rule((r) => {
+						const { id } = r.vars({ n: Note }).n
+						return r.atom(Note, { id }).project({ id })
+					})
+			]
+		}
 		case "a transition over":
 			return g.updateProgram(
 				"reader",
@@ -187,14 +265,62 @@ export const servedQueriesAreReadOneWay = property.exhaust(
 		situations: [],
 		check: () => (c: Case) =>
 			Effect.sync(() => {
-				const described = descOf(repoRoot, [
-					{ module: "over.schema.ts", export: "Delivery", value: Delivery },
-					{ module: "over.schema.ts", export: "sittings", value: sittings },
-					{ module: "over.schema.ts", export: "children", value: children },
-					{ module: "over.schema.ts", export: "childrenWide", value: childrenWide },
-					{ module: "over.schema.ts", export: "reader", value: readerOf(c) }
-				])
+				const read = readerOf(c)
+				const described = descOf(
+					repoRoot,
+					Arr.isArray(read)
+						? [
+								{ module: "over.schema.ts", export: "Notes", value: Notes },
+								...Arr.map(read, (value, i) => ({
+									module: "over.schema.ts",
+									export: i === read.length - 1 ? "reader" : `served${i}`,
+									value
+								}))
+							]
+						: [
+								{ module: "over.schema.ts", export: "Delivery", value: Delivery },
+								{ module: "over.schema.ts", export: "sittings", value: sittings },
+								{ module: "over.schema.ts", export: "children", value: children },
+								{ module: "over.schema.ts", export: "childrenWide", value: childrenWide },
+								{ module: "over.schema.ts", export: "reader", value: read }
+							]
+				)
 				switch (c) {
+					case "texts of two bounds":
+						return assert.ok(
+							refusedWith(described, "parameter x is query short's and query long's at two types"),
+							"texts of two bounds are two types"
+						)
+					case "texts of one bound and two patterns":
+						return assert.ok(
+							refusedWith(
+								described,
+								"parameter x is query digits's and query letters's at two types"
+							),
+							"texts of two patterns are two types"
+						)
+					case "two refinements of one name":
+						return assert.ok(
+							refusedWith(described, "parameter x is query narrow's and query wide's at two types"),
+							"two refinements of one name and two definitions are two types"
+						)
+					case "relation parameters of one heading in another order": {
+						const reader = readerIn(described)
+						assert.ok(reader !== undefined, "a heading in another order is one heading")
+						return assert.deepEqual(
+							Arr.map(reader.params, (q) => q.name),
+							["rows"],
+							"one relation parameter"
+						)
+					}
+					case "one parameter of a refused type":
+						return assert.ok(
+							described.kind === "refused" &&
+								Arr.some(described.refusals, (r) =>
+									Str.includes("a byte bound is at least one byte")(r.message)
+								),
+							"a coalesced parameter's refusal is kept"
+						)
 					case "a query over, its own parameter named as the served one's at another type":
 						return assert.ok(
 							refusedWith(
@@ -292,6 +418,12 @@ export const servedQueriesAreReadOneWay = property.exhaust(
 		box: "a query, a transition and a nested read over one served query; a parameter named twice; a full identity bind and a renamed one",
 		kept: [],
 		kills: [
+			{
+				file: "packages/schema/src/program.ts",
+				original: "decl.decl.lowering.lower(typeLower(new Set([...expanding, decl.decl])))",
+				replacement: "decl.decl.name",
+				why: "Two refinements of one name and two definitions are taken for one type: the served queries' contracts silently merge."
+			},
 			{
 				file: "packages/schema/src/program.ts",
 				original: "\t\t\t\t\tfinishing(o.specs, o.params, first),\n\t\t\t\t\trun\n",
