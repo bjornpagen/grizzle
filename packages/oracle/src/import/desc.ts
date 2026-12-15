@@ -27,6 +27,7 @@ import {
 	type Source,
 	type SumType,
 	type Side,
+	type Term,
 	type Type,
 	type UpdateProgram,
 	type Value,
@@ -62,6 +63,7 @@ import {
 import {
 	approximate,
 	at,
+	bigintText,
 	entriesAt,
 	type Gap,
 	type Gather,
@@ -75,7 +77,7 @@ import {
 	unshared,
 	within
 } from "#oracle/import/read.ts"
-import { canonical, isArray, isObject, type Json, jsonArray, jsonObject } from "#oracle/json.ts"
+import { canonical, isArray, isObject, type Json, jsonArray, jsonNull, jsonObject } from "#oracle/json.ts"
 
 /** One v1 description carried into v2: the compile input, what it could not carry, and what it carried weaker. */
 export interface Imported {
@@ -98,10 +100,16 @@ const byName = Order.mapInput(codePoints, (a: { readonly name: string }) => a.na
  * A side of a key or inclusion dependency: each term an attribute; any other term (v1's `pred`, an attribute's
  * predecessor) is a named gap, never read as another construct.
  */
-const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
-	const terms = Arr.flatMap(listAt(side, "terms"), (t) => {
+const sideOf = (g: Gather, leaves: Leaves, side: Json, fields: FieldsOf): Side => {
+	const conjuncts = listAt(at(side, "selection"), "conjuncts")
+	const terms = Arr.flatMap(listAt(side, "terms"), (t): ReadonlyArray<Term> => {
 		if (kindOf(t) === "field") {
-			return [{ kind: "attribute" as const, attribute: textAt(t, "field") }]
+			const of = predecessorOf(fields(textAt(side, "relation")), textAt(t, "field"))
+			// An attribute v1 computes as another's predecessor (`int8 = n - 1`), read where the side holds that one
+			// above zero, is Desc's predecessor term: the same value, a natural there, and the side's tuples the same.
+			return of !== undefined && Arr.some(conjuncts, (c) => abovesZero(c, of))
+				? [{ kind: "pred" as const, attribute: of }]
+				: [{ kind: "attribute" as const, attribute: textAt(t, "field") }]
 		}
 		gap(g, `a ${kindOf(t)} term of ${textAt(side, "relation")}.${textAt(t, "field")} in a side`)
 		return []
@@ -114,8 +122,90 @@ const sideOf = (g: Gather, leaves: Leaves, side: Json): Side => {
 					gap(g, "a side of no term")
 					return [{ kind: "attribute" as const, attribute: "" }]
 				})(),
-		where: Arr.map(listAt(at(side, "selection"), "conjuncts"), (c) => exprOf(g, leaves, c))
+		where: Arr.map(conjuncts, (c) => exprOf(g, leaves, c))
 	}
+}
+
+/**
+ * A v1 family's count, which its caller wrote or v1 drew and v1's family law held equal to its members, as v2's sequence
+ * states it:
+ * accumulated from 0 by the sequence's appends, the same count; recorded as an approximation, since who writes it moved.
+ */
+const accumulatedCount = (g: Gather): Writing => {
+	approximate(g, "a family's count, written by its caller or drawn, accumulated from 0 by its sequence")
+	return { kind: "accumulated", start: { kind: "integer", integer: "0" } }
+}
+
+/** A relation's v1 fields and the predicates of its checks, by the relation's name: none where no layer declares it. */
+type FieldsOf = (relation: string) => RelationFacts
+
+interface RelationFacts {
+	readonly fields: ReadonlyMap<string, Json>
+	readonly checks: ReadonlyArray<Json>
+}
+
+/**
+ * The attribute a v1 field is the predecessor of: the field computed as `cast(base(n) - 1, int8)`, or one a check of
+ * its relation holds equal to it (`base(n) - base(field) = 1`), `n` a natural of its relation; undefined for any other.
+ */
+const predecessorOf = (facts: RelationFacts, field: string): string | undefined =>
+	computedPredecessor(facts.fields, field) ?? checkedPredecessor(facts, field)
+
+/** The natural a check of the relation states `field` one less than: a conjunct `base(n) - base(field) = 1`. */
+const checkedPredecessor = (facts: RelationFacts, field: string): string | undefined => {
+	const conjuncts = Arr.flatMap(facts.checks, (c) => (kindOf(c) === "and" ? listAt(c, "args") : [c]))
+	const of = Arr.findFirst(conjuncts, (c) => {
+		const sub = at(c, "left")
+		const [minuend, subtrahend] = listAt(sub, "args")
+		return (
+			kindOf(c) === "compare" &&
+			textAt(c, "op") === "eq" &&
+			bigintText(at(at(c, "right"), "value")) === "1" &&
+			kindOf(sub) === "compute" &&
+			textAt(sub, "fn") === "sub" &&
+			textAt(at(subtrahend ?? jsonNull, "arg"), "field") === field &&
+			kindOf(at(minuend ?? jsonNull, "arg")) === "field"
+		)
+	}).pipe(
+		Option.map((c) => textAt(at(Option.getOrElse(Arr.head(listAt(at(c, "left"), "args")), () => jsonNull), "arg"), "field"))
+	)
+	return Option.isSome(of) && textAt(at(facts.fields.get(of.value) ?? jsonNull, "type"), "name") === "natural"
+		? of.value
+		: undefined
+}
+
+/** The natural a field is computed as one less than: `cast(base(n) - 1, int8)`. */
+const computedPredecessor = (fields: ReadonlyMap<string, Json>, field: string): string | undefined => {
+	const writing = at(fields.get(field) ?? jsonNull, "writing")
+	const expr = at(writing, "expr")
+	const sub = at(expr, "arg")
+	const [base, one] = listAt(sub, "args")
+	const of = textAt(at(base ?? jsonNull, "arg"), "field")
+	const natural = textAt(at(fields.get(of) ?? jsonNull, "type"), "name") === "natural"
+	return kindOf(writing) === "generated" &&
+		kindOf(expr) === "cast" &&
+		kindOf(sub) === "compute" &&
+		textAt(sub, "fn") === "sub" &&
+		kindOf(base ?? jsonNull) === "base" &&
+		kindOf(at(base ?? jsonNull, "arg")) === "field" &&
+		bigintText(at(one ?? jsonNull, "value")) === "1" &&
+		natural
+		? of
+		: undefined
+}
+
+/** Whether a v1 selection conjunct holds `field` above zero: `field > c` for c ≥ 0, or `field ≥ c` for c ≥ 1. */
+const abovesZero = (conjunct: Json, field: string): boolean => {
+	const left = at(conjunct, "left")
+	const bound = bigintText(at(at(conjunct, "right"), "value"))
+	const op = textAt(conjunct, "op")
+	return (
+		kindOf(conjunct) === "compare" &&
+		kindOf(left) === "field" &&
+		textAt(left, "field") === field &&
+		bound !== "" &&
+		((op === "gt" && BigInt(bound) >= 0n) || (op === "ge" && BigInt(bound) >= 1n))
+	)
 }
 
 /**
@@ -1250,6 +1340,29 @@ export const importDesc = (shared: Json): Imported => {
 	const headings: Headings = new Map()
 	const filled = new Map<string, ReadonlySet<string>>()
 	const layers = listAt(dump, "layers")
+	/** Each relation's v1 fields, by its name, across the layers. */
+	const relationFields = new Map(
+		Arr.flatMap(layers, (layer) =>
+			Arr.map(listAt(layer, "relations"), (r) => [textAt(r, "name"), new Map(entriesAt(r, "fields"))] as const)
+		)
+	)
+	const relationChecks = Arr.flatMap(layers, (layer) =>
+		Arr.filter(listAt(layer, "statements"), (st) => kindOf(st) === "check")
+	)
+	const fieldsOf: FieldsOf = (relation) => ({
+		fields: relationFields.get(relation) ?? new Map(),
+		checks: Arr.flatMap(relationChecks, (c) => (textAt(c, "relation") === relation ? [at(c, "predicate")] : []))
+	})
+	/** Each ordered v1 family's count slot, `<owner>.<count>`: its v2 sequence accumulates it from 0 (accumulatedCount). */
+	const familyCounts = new Set(
+		Arr.flatMap(layers, (layer) =>
+			Arr.flatMap(listAt(layer, "statements"), (s) =>
+				kindOf(s) === "family" && textAt(s, "order") === "ordered"
+					? [`${textAt(at(s, "slots"), "owner")}.${textAt(at(s, "slots"), "count")}`]
+					: []
+			)
+		)
+	)
 	const root = Option.getOrElse(Arr.head(textsAt(dump, "roots")), () => "")
 	const top: Gather = { declaration: "the description", gaps, approximations }
 	if (textsAt(dump, "roots").length !== 1) {
@@ -1397,7 +1510,10 @@ export const importDesc = (shared: Json): Imported => {
 				const attributes = Arr.map(entriesAt(r, "fields"), ([field, f]): BaseAttribute => ({
 					name: field,
 					type: typeOf(g, named, at(f, "type")),
-					writing: writingOf(g, leaves, at(f, "writing"))
+					writing: familyCounts.has(`${name}.${field}`) &&
+						(kindOf(at(f, "writing")) === "caller" || kindOf(at(f, "writing")) === "drawn")
+						? accumulatedCount(g)
+						: writingOf(g, leaves, at(f, "writing"))
 				}))
 				const key = textsAt(r, "primaryKey")
 				const group = Arr.findFirst(
@@ -1821,7 +1937,7 @@ export const importDesc = (shared: Json): Imported => {
 						value: {
 							name,
 							disclosure: "hidden",
-							rule: { kind: "key", side: sideOf(g, leaves, side) }
+							rule: { kind: "key", side: sideOf(g, leaves, side, fieldsOf) }
 						},
 						reads: [textAt(side, "relation")]
 					})
@@ -1837,8 +1953,8 @@ export const importDesc = (shared: Json): Imported => {
 							disclosure: "hidden",
 							rule: {
 								kind: "inclusion",
-								from: sideOf(g, leaves, at(s, "left")),
-								to: sideOf(g, leaves, at(s, "right"))
+								from: sideOf(g, leaves, at(s, "left"), fieldsOf),
+								to: sideOf(g, leaves, at(s, "right"), fieldsOf)
 							}
 						},
 						reads: [textAt(at(s, "left"), "relation"), textAt(at(s, "right"), "relation")]
@@ -1906,7 +2022,7 @@ export const importDesc = (shared: Json): Imported => {
 							disclosure: "hidden",
 							rule: {
 								kind: "sequence",
-								member: sideOf(g, leaves, member),
+								member: sideOf(g, leaves, member, fieldsOf),
 								slots: {
 									owner: textAt(at(s, "slots"), "owner"),
 									count: textAt(at(s, "slots"), "count")
@@ -1934,7 +2050,7 @@ export const importDesc = (shared: Json): Imported => {
 							disclosure: "hidden",
 							rule: {
 								kind: "hierarchy",
-								member: sideOf(g, leaves, member),
+								member: sideOf(g, leaves, member, fieldsOf),
 								slots: {
 									owner: textAt(at(s, "slots"), "owner"),
 									count: textAt(at(s, "slots"), "count")
@@ -2108,19 +2224,29 @@ export const importDesc = (shared: Json): Imported => {
 	const first = Option.getOrElse(Arr.head(order), () => root)
 	/**
 	 * Each sum's tags, in the first layer beside it: the roster v1's variant names where its labels are exactly the
-	 * arms' tags, else an ordered enumeration `<Sum>Tag` of the arms' tags in v1's arm order, which the import adds.
+	 * arms' tags (one enumeration, nominal: moved to the first layer from whichever layer declared it, so the sum's tag
+	 * and every column of the roster are one type), else an ordered enumeration `<Sum>Tag` of the arms' tags in v1's arm
+	 * order, which the import adds.
 	 */
 	const firstEnumerations = enumerations.get(first) ?? []
 	const sums = Arr.map(Arr.fromIterable(named.sums.values()), (sum): SumType => {
 		const armTags = Arr.map(sum.arms, (arm) => arm.tag)
-		const roster = Arr.findFirst(firstEnumerations, (e) => e.value.name === sum.tags)
+		const declaring = Arr.findFirst(Arr.fromIterable(enumerations), ([, es]) =>
+			Arr.some(es, (e) => e.value.name === sum.tags)
+		)
+		const roster = Option.flatMap(declaring, ([, es]) => Arr.findFirst(es, (e) => e.value.name === sum.tags))
 		const sameLabels = Option.match(roster, {
 			onNone: () => false,
 			onSome: (e) =>
 				Arr.join(Arr.sort(e.value.values.values, codePoints), "\n") ===
 				Arr.join(Arr.sort(armTags, codePoints), "\n")
 		})
-		if (sameLabels) {
+		if (sameLabels && Option.isSome(declaring) && Option.isSome(roster)) {
+			const [layerName, es] = declaring.value
+			if (layerName !== first) {
+				enumerations.set(layerName, Arr.filter(es, (e) => e !== roster.value))
+				firstEnumerations.push(roster.value)
+			}
 			return sum
 		}
 		const tags = `${sum.name}Tag`

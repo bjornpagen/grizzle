@@ -306,6 +306,21 @@ export const typeOf = (g: Gather, named: Named, desc: Json): Type => {
 	}
 }
 
+/** Whether a v1 domain is over int8 by exactly `value >= 0`, natural's own predicate. */
+const isNonnegativeInt8 = (base: Json, predicate: Json): boolean => {
+	const left = at(predicate, "left")
+	const right = at(predicate, "right")
+	return (
+		kindOf(base) === "pg" &&
+		textAt(base, "type") === "int8" &&
+		kindOf(predicate) === "compare" &&
+		textAt(predicate, "op") === "ge" &&
+		kindOf(left) === "value" &&
+		kindOf(right) === "literal" &&
+		bigintText(at(right, "value")) === "0"
+	)
+}
+
 /** A domain: v1's `natural` is v2's natural; any other is a refinement of its base by its predicate. */
 const domainType = (g: Gather, named: Named, desc: Json): Type => {
 	const name = textAt(desc, "name")
@@ -322,12 +337,16 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
 		rows: noRows,
 		value: checkedValue
 	}
+	// v1's int8 domain whose predicate is exactly `value >= 0` states what a natural is: the same values, so its base
+	// is v2's natural and it checks nothing more (a dense sequence numbers by it as by a natural).
+	const nonnegative = isNonnegativeInt8(at(desc, "base"), predicate)
 	const refinement: Refinement = {
 		name,
-		base: typeOf(g, named, at(desc, "base")),
-		check: isUndefined(predicate)
-			? { kind: "none" }
-			: { kind: "check", predicate: exprOf(g, leaves, predicate) }
+		base: nonnegative ? { kind: "natural" } : typeOf(g, named, at(desc, "base")),
+		check:
+			isUndefined(predicate) || nonnegative
+				? { kind: "none" }
+				: { kind: "check", predicate: exprOf(g, leaves, predicate) }
 	}
 	declare(g, named.refinements, refinement, "refinement")
 	return { kind: "refinement", name }

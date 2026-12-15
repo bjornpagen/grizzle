@@ -2171,3 +2171,94 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 		]
 	}
 )
+
+/**
+ * Facts v1 states carried as Desc states them, never invented: an attribute v1 computes as a natural's predecessor
+ * (`cast(base(n) - 1, int8)`), read where its side holds that natural above zero, is Desc's predecessor term; an int8
+ * domain of exactly `value >= 0` is a refinement of natural; an ordered family's count, drawn in v1, is accumulated
+ * from 0 by its sequence.
+ */
+export const statedFactsCarryAsDescStatesThem = property.exhaust(
+	finite((source) => source.draw(int(0, 2))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (fact: number) =>
+			Effect.sync(() => {
+				const natural = `{"kind":"domain","name":"natural","base":{"kind":"pg","type":"int8"},"facts":["nonnegative"]}`
+				const caller = `{"kind":"caller"}`
+				const n = `{"type":${natural},"writing":${caller}}`
+				const prior = `{"type":{"kind":"pg","type":"int8"},"writing":{"kind":"generated","expr":{"kind":"cast","to":{"kind":"pg","type":"int8"},"arg":{"kind":"compute","fn":"sub","args":[{"kind":"base","arg":{"kind":"field","field":"n"}},{"kind":"literal","value":{"$bigint":"1"}}]}}}}`
+				const no = `{"kind":"domain","name":"No","base":{"kind":"pg","type":"int8"},"facts":[],"predicate":{"kind":"compare","op":"ge","left":{"kind":"value"},"right":{"kind":"literal","value":{"$bigint":"0"}}}}`
+				const relations = [
+					`{"kind":"relation","name":"W","fields":{"n":${n},"prior":${prior},"no":{"type":${no},"writing":${caller}}},"primaryKey":["n"]}`,
+					`{"kind":"relation","name":"O","fields":{"o":${n},"count":{"type":${natural},"writing":{"kind":"drawn"}}},"primaryKey":["o"]}`,
+					`{"kind":"relation","name":"M","fields":{"o":${n},"at":{"type":${natural},"writing":${caller}}},"primaryKey":["o","at"]}`
+				]
+				const statements = [
+					`{"kind":"contained","left":{"relation":"W","terms":[{"kind":"field","field":"prior"}],"selection":{"conjuncts":[{"kind":"compare","op":"gt","left":{"kind":"field","field":"n"},"right":{"kind":"literal","value":{"$bigint":"0"}}}]}},"right":{"relation":"W","terms":[{"kind":"field","field":"n"}],"selection":{"conjuncts":[]}}}`,
+					`{"kind":"family","order":"ordered","member":{"relation":"M","terms":[{"kind":"field","field":"o"},{"kind":"field","field":"at"}],"selection":{"conjuncts":[]}},"slots":{"owner":"O","count":"count"}}`
+				]
+				const dump = `{"roots":["L"],"layers":[{"name":"L","bases":[],"statements":[${Arr.join(statements, ",")}],"relations":[${Arr.join(relations, ",")}]}],"logins":[]}`
+				const imported = importDesc(defined(Option.getOrUndefined(parseJson(dump)), "the dump is JSON"))
+				const layer = defined(imported.input.description.schemas[0], "the layer")
+				const attribute = (relation: string, name: string) =>
+					Arr.findFirst(
+						Arr.flatMap(layer.relations, (r) =>
+							r.name === relation && r.definition.kind === "base" ? r.definition.attributes : []
+						),
+						(a) => a.name === name
+					).pipe(Option.getOrUndefined)
+				switch (fact) {
+					case 0: {
+						const inclusion = Arr.findFirst(layer.constraints, (c) => c.rule.kind === "inclusion")
+						assert.deepEqual(
+							Option.map(inclusion, (c) => (c.rule.kind === "inclusion" ? c.rule.from.terms : [])).pipe(
+								Option.getOrUndefined
+							),
+							[{ kind: "pred", attribute: "n" }],
+							"the predecessor term"
+						)
+						return
+					}
+					case 1:
+						assert.deepEqual(
+							Arr.map(layer.refinements, (r) => [r.name, r.base, r.check]),
+							[["No", { kind: "natural" }, { kind: "none" }]],
+							"a refinement of natural, checking nothing more"
+						)
+						return
+					default:
+						assert.deepEqual(
+							attribute("O", "count")?.writing,
+							{ kind: "accumulated", start: { kind: "integer", integer: "0" } },
+							"the count accumulated from 0"
+						)
+				}
+			}),
+		show: (fact) => ["predecessor", "nonnegative domain", "family count"][fact] ?? "",
+		oracle: { kind: "specification", name: "the import carries what v1 states, as Desc states it" },
+		box: "a predecessor read above zero, a nonnegative int8 domain, an ordered family's drawn count",
+		kept: [],
+		kills: [
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: "? [{ kind: \"pred\" as const, attribute: of }]",
+				replacement: "? [{ kind: \"attribute\" as const, attribute: textAt(t, \"field\") }]",
+				why: "A predecessor read as the attribute v1 computes: its int8 pairs with a natural, GZ0402."
+			},
+			{
+				file: "packages/oracle/src/import/expr.ts",
+				original: "base: nonnegative ? { kind: \"natural\" } : typeOf(g, named, at(desc, \"base\")),",
+				replacement: "base: typeOf(g, named, at(desc, \"base\")),",
+				why: "A nonnegative int8 domain kept over int8: a dense sequence cannot number by it, GZ0252."
+			},
+			{
+				file: "packages/oracle/src/import/desc.ts",
+				original: "kindOf(s) === \"family\" && textAt(s, \"order\") === \"ordered\"",
+				replacement: "false",
+				why: "A family's count kept as its caller's: the sequence's slots are not its, GZ0252."
+			}
+		]
+	}
+)
