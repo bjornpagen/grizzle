@@ -1216,17 +1216,15 @@ record UpdateProgramDesc where
   ||| A set of predicates every call must meet before any statement runs, else the call is refused (NotPermitted):
   ||| each reads the caller's claims and literals alone (none: every caller its principals grant may call).
   gates : List ExprDesc
-  ||| A set: the relations the program reads whole (QueryDesc.scans), in any of its terms or its laws.
-  scans : List Name
   ||| A sequence: the call's outcome, the first arm whose body yields a tuple in the call's final state, the last arm's
   ||| body total; none for a program whose result is its commit and read-backs alone.
   outcome : List OutcomeArmDesc
 
-||| An update program of one stratum of `changes`, no let and no declared scan.
+||| An update program of one stratum of `changes`, no let.
 public export
 oneStratumProgram : Name -> ProgramMode -> List ParamDesc -> NonEmpty ChangeDesc -> List ReadBackDesc -> List ExpectedDesc
                     -> List ExprDesc -> UpdateProgramDesc
-oneStratumProgram n m ps cs rs es gs = MkUpdateProgram n m ps (oneStratum cs) rs es gs [] []
+oneStratumProgram n m ps cs rs es gs = MkUpdateProgram n m ps (oneStratum cs) rs es gs []
 
 ------------------------------------------------------------------------------------------------------------------------
 -- 2.8 Access
@@ -2030,7 +2028,7 @@ formatName = "grizzle.desc"
 
 public export
 formatVersion : Integer
-formatVersion = 42
+formatVersion = 43
 
 ||| Whether the emit map names declarations of a kind (desc.ts's `DeclKind`): every kind of Grizzle.Types' but
 ||| constraints and policies, which no module exports.

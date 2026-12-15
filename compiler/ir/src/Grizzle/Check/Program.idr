@@ -3973,8 +3973,7 @@ record BuiltStrata (s : CheckedSchema) (before : List (Heading (rosterOf (envOf 
 ||| who wrote the program, names its arms.
 writeProgram : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> InclusionOrder -> Writer -> DeclPath -> JsonPath -> UpdateProgramDesc
             -> Outcome (w : (WriteIR (rosterOf (envOf c))) ** WriteFacts w)
-writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata reads expecteds gates scans arms) =
-  andThen (scansAt c nt at scans) $ \scans' =>
+writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata reads expecteds gates arms) =
   let layer = layerOf p
       byStratum = indexed (neToList strata)
       changes = concatMap (\st => neToList st.changes) (neToList strata)
@@ -4000,10 +3999,10 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
                   (gatesOf c nt env at gates)) (\((backs, (ans, armWires)), gs) =>
       let strata' = map (\(MkNonEmpty x xs) => orderStratum order (MkNonEmpty (snd x) (map snd xs))) built
           ordered = concatMap stratumChanges strata'
-          w0 = MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) gs scans' wr [] ans in
+          w0 = MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) gs wr [] ans in
       andThen (both (inheritedGatesOf c nt env (namedRelations qs (S qs.remaining) (concatMap (\l => exprSources l.body) lets ++ concatMap changeSources changes ++ concatMap (\r => exprSources r.body) reads ++ concatMap (\a => exprSources a.body) arms)) (WriteLogical w0)) (expectedOf ordered)) (\(igs, es) =>
       closeWith (refusing (concatMap (\(k, b) => twice k (indexed (neToList b))) (indexed built)))
-        (Done (MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) (gs ++ igs) scans' wr es ans
+        (Done (MkWriteIR p at irMode params'.specs fin chain strata' (map fst backs) (gs ++ igs) wr es ans
                  ** MkWriteFacts params'.facts (map snd backs) armWires)))))))
   where
     strataAt : Nat -> JsonPath

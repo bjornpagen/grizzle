@@ -2768,9 +2768,9 @@ updateProgramObj =
              memberDoc "gates" ["Predicates over the caller's claims and literals every call must meet before any statement, else it is refused (NotPermitted); none for a program every bound caller may call."] (setOf (knot KExpr)) $ member "mode" (word programModeWords) $ member "name" nameS $
              memberDoc "outcome" ["A sequence: the call's outcome, the first arm whose body yields a tuple in the call's final state, the last arm's body total; none for a program whose result is its commit and read-backs alone."] (seqOf (obj outcomeArmObj)) $
              member "params" (setOf (obj paramObj)) $
-             member "reads" (setOf (obj readBackObj)) $ memberDoc "scans" ["A set: the relations the program reads whole, in any of its terms or its laws (Query.scans)."] (setOf nameS) $ member "strata" (seq1 (obj stratumObj)) none)
-    (\[e, g, m, n, o, p, r, sc, c] => MkUpdateProgram n m p c r e g sc o) (\(MkUpdateProgram n m p c r e g sc o) => [e, g, m, n, o, p, r, sc, c])
-    (\[_, _, _, _, _, _, _, _, _] => Refl) (\(MkUpdateProgram _ _ _ _ _ _ _ _ _) => Refl) Refl
+             member "reads" (setOf (obj readBackObj)) $ member "strata" (seq1 (obj stratumObj)) none)
+    (\[e, g, m, n, o, p, r, c] => MkUpdateProgram n m p c r e g o) (\(MkUpdateProgram n m p c r e g o) => [e, g, m, n, o, p, r, c])
+    (\[_, _, _, _, _, _, _, _] => Refl) (\(MkUpdateProgram _ _ _ _ _ _ _ _) => Refl) Refl
 
 -- 2.8 Access
 

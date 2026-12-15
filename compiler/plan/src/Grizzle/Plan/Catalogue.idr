@@ -2141,7 +2141,7 @@ tupleArrivals deps ls w irs c =
      case keyHeadOf (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (neToList key) of
        Found (kh ** proj) =>
          gatherAll (\a => let term = probeOn a (mkJoin kh (AtomsSnoc AtomsNil (AtomLet (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (MkLetIx 0 Refl))) [rejects] proj BagHead) in
-                          mapOutcome (\ds => MkProbeReady ref q kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term))
+                          mapOutcome (\ds => MkProbeReady ref q kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps noScans w.path w.at term))
                    (concat arrivals)
        Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation q)))
 
@@ -2365,7 +2365,7 @@ keyArrivals deps ls w irs c =
      gatherAll (\(a, b) => case pairSideOf h b of
                   Found sb => case pairProbe h keyCols others a sb of
                     Found (kh ** term) =>
-                      mapOutcome (\ds => MkProbeReady (keyCheckRef c) q kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term)
+                      mapOutcome (\ds => MkProbeReady (keyCheckRef c) q kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps noScans w.path w.at term)
                     Missing => refuseAt w.at (NotImplemented ProbeDerivedKeyArm)
                   Missing => refuseAt w.at (NotImplemented ProbeDerivedKeyArm))
                [(a, b) | a <- arrivals, b <- armsOf body]
@@ -2392,7 +2392,7 @@ definedArrivals deps ls w irs k =
          andThen (gatherAll (arrivalsOf d child ch) (filter (\ir => readPositively ir.target) irs)) $ \arrivals =>
          gatherAll (\a => case missingFromAll ch a tests (neToList key) of
                             Found (kh ** term) =>
-                              mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term)
+                              mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps noScans w.path w.at term)
                             Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
                    (concat arrivals)
        -- a selection the probe would test on a definition's rows
@@ -2454,7 +2454,7 @@ plainArrivals deps ls w irs k = mapOutcome (\p => [p]) $
           case probeTermOn NoParentHolds ir.head arrivals (heading (envOf (schemaOf ls)) (checkParent k)) (relRef (schemaOf ls) (checkParent k))
                            (eqs ++ map underArrival parentSel) (neToList key) of
             Found (kh ** term) =>
-              mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term)
+              mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh term ds ReadsPlainly) (demandsOfRel (schemaOf ls) deps noScans w.path w.at term)
             Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
     [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MWrite (SubjectRelation (declName (envOf (schemaOf ls)) (checkChild k))))))
     _ => refuseAt w.at (NotImplemented PlanProbeOverSeveralInserts)
@@ -2518,7 +2518,7 @@ advancedChildren deps ls w irs k =
               case probeTermOn NoParentHolds ch (probeOn ir.arrivals body) ph parentRef (eqs ++ map underArrival parentSel) childKey of
                 Found (kh ** term) =>
                   mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh term ds ReadsPlainly)
-                    (demandsOfRel (schemaOf ls) deps w.scans w.path w.at term)
+                    (demandsOfRel (schemaOf ls) deps noScans w.path w.at term)
                 Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
             _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path))))
         -- each insert into a member relation of a family the parent owns, with the family's group positions
@@ -2566,7 +2566,7 @@ lockedArrivals deps ls w irs k lock =
       mapOutcome (\ds => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) child ir.head ir.arrivals ds
                            (LocksParents (checkParent k) parentSeek (neMap (\p => (p.childAt, p.parentAt)) pairs) lock
                               (ArrivalsAnswer (ascending (primaryKeyOf (schemaOf ls) (checkChild k))))))
-        (demandsOfRel (schemaOf ls) deps w.scans w.path w.at ir.arrivals)
+        (demandsOfRel (schemaOf ls) deps noScans w.path w.at ir.arrivals)
     [] => Internal (MkIce InPlanCatalogue (Missed (LookupMember MWrite (SubjectRelation child))))
     _ => refuseAt w.at (NotImplemented PlanLockingProbe)
 
@@ -2593,7 +2593,7 @@ lockedLeavers deps ls w closed k lock =
                                  (LocksParents (checkParent k) parentSeek (MkNonEmpty v vs) lock
                                     (ChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childEqs NoRange [] TargetRow w.path w.at)
                                        (MkNonEmpty cp cps))))
-              (demandsOfRel (schemaOf ls) deps w.scans w.path w.at c.input)
+              (demandsOfRel (schemaOf ls) deps noScans w.path w.at c.input)
           _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
       _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
     _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
@@ -3119,7 +3119,7 @@ callsReady deps ls sp w changes = mapOutcome flatten (gatherAll action (maintena
         (a :: b :: rest) => one (mkLet (mkFacetUnion a b rest) (mkJoin st.kh (AtomsSnoc AtomsNil (AtomLet st.kh (MkLetIx 0 Refl))) [] (identityProj {ctx = []} st.kh) SetHead))
       where
         one : Rel {r = SetRoster ls} [] [] st.kh -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
-        one t = mapOutcome (\ds => [MkCallReady st.rel st.kh t ds]) (demandsOfRel (schemaOf ls) deps w.scans w.path w.at t)
+        one t = mapOutcome (\ds => [MkCallReady st.rel st.kh t ds]) (demandsOfRel (schemaOf ls) deps noScans w.path w.at t)
     action : MaintenanceAction -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
     action (Maintain rel at Keyed _) = andThen (storedRel ls rel at) calls
     action (Maintain _ at GroupCount _) = refuseAt at (NotImplemented MaintainCountedRelation)
@@ -3252,7 +3252,7 @@ decisionOf deps cs w 1 [MkChange op th target ih
                           (spell (Fixed GuardConstraint)) (declName (envOf cs) owner) in
             mapOutcome (\ds => (MatchRequired (AC.MkRelRef (relRefName ref)) v (MkProbeTerm kh term ds),
                                  [MkChange op th target ih input [] asg]))
-                       (demandsOfRel cs deps w.scans w.path w.at term)
+                       (demandsOfRel cs deps noScans w.path w.at term)
 decisionOf _ _ w _ _ = refuseAt w.at (NotImplemented SplitReadBeyondSemijoin)
 
 -- A split change made ready: its index, its input's heading and the read of its stored rows.
@@ -3276,7 +3276,7 @@ splitChanges deps cs w split changes = go 0 changes
         (_ :: _) => refuseAt w.at (NotImplemented GuardedChangeFromStoredRows)
         [] =>
           let fed = mkJoin ih (AtomsSnoc AtomsNil (AtomRows (RowsOfParam (show (MkSplitRows n))) ih)) [] (identityProj {ctx = []} ih) BagHead in
-          andThen (demandsOfRel cs deps w.scans w.path w.at input) $ \ds =>
+          andThen (demandsOfRel cs deps noScans w.path w.at input) $ \ds =>
           mapOutcome (\(ss, cs') => (MkSplitReady (FeedsChange i) (MkProbeTerm ih input ds) :: ss, MkChange op th target ih fed [] asg :: cs'))
             (go (S i) rest)
 
@@ -3292,10 +3292,10 @@ record ReadBackReady {0 r : Roster} (0 s : CheckedSchema) where
 
 readBackReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (w : WriteIR (rosterOf (envOf cs))) -> Vect (length w.letEnv) Nat -> (ReadBack (rosterOf (envOf cs)) w.letEnv) -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
 readBackReady deps cs facts w ns (MkReadBack n ty plan) =
-  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params ty (closePlan w.letEnv ns plan) Unpaged [] w.scans NoPremise)) $ \o =>
+  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params ty (closePlan w.letEnv ns plan) Unpaged [] noScans NoPremise)) $ \o =>
   case optimizedRead o of
     MkReadIR path at _ _ _ (MkNestedPlan {h} root _ NoChildren) _ _ _ _ =>
-      mapOutcome (MkReadBackReady n (optimizedSizes o) h root) (demandsOfRel cs deps w.scans path at root)
+      mapOutcome (MkReadBackReady n (optimizedSizes o) h root) (demandsOfRel cs deps noScans path at root)
     _ => refuseAt w.at (NotImplemented PlanNestedReadBack)
 
 ||| An update program's outcome arm (its `j`-th) made ready as a read-back is, its optimized term proved to yield at most
@@ -3303,12 +3303,12 @@ readBackReady deps cs facts w ns (MkReadBack n ty plan) =
 armReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (WriteIR (rosterOf (envOf cs))) -> (Nat, OutcomeArm (rosterOf (envOf cs)) wr)
         -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
 armReady deps cs facts w (j, MkOutcomeArm n h t) =
-  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params (OutNode h []) (MkNestedPlan t ByResultKey NoChildren) Unpaged [] w.scans NoPremise)) $ \o =>
+  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params (OutNode h []) (MkNestedPlan t ByResultKey NoChildren) Unpaged [] noScans NoPremise)) $ \o =>
   case optimizedRead o of
     MkReadIR path at _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ =>
       andThen (atMostOneRow root) $ \one => case one of
         Left f => refuseAt (w.at ++ [AtKey "outcome", AtIndex j]) (OutcomeArmRefused (armTagName n) f)
-        Right () => mapOutcome (MkReadBackReady (armTagName n) (optimizedSizes o) h' root) (demandsOfRel cs deps w.scans path at root)
+        Right () => mapOutcome (MkReadBackReady (armTagName n) (optimizedSizes o) h' root) (demandsOfRel cs deps noScans path at root)
     _ => Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode w.at)))
 
 readBackDemands : List (ReadBackReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
@@ -3344,7 +3344,7 @@ writeReady deps ls inst cat checks pw =
           andThen (gatherAll (letReady (letSplitsOf st)) (zip [0 .. length lets] lets)) $ \fills =>
           andThen (decided (changeSplitsOf st) (map (closeChange w.letEnv ns) (writeChanges w))) $ \(admission, splits, changes) =>
           andThen (inOrder st.splitFeeds fills splits) $ \ordered =>
-          andThen (gatherAll (\(i, (f, c)) => changeReady deps w.scans (schemaOf ls) w.at w.path i f c)
+          andThen (gatherAll (\(i, (f, c)) => changeReady deps noScans (schemaOf ls) w.at w.path i f c)
                              (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
           andThen (callsReady deps ls (storagePlanOf ls) w irs) $ \calls =>
           andThen (mapOutcome concat (gatherAll (probeReady deps ls w (insertsOf irs) (map (closeChange w.letEnv ns) (writeChanges w))) (commitProbesOf (definitionsOf ls) checks (foundedBy (schemaOf ls) w) w))) $ \prs =>
@@ -3356,7 +3356,7 @@ writeReady deps ls inst cat checks pw =
     -- body reading the lets before it as their split reads' rows
     letReady : List Nat -> (Nat, SomeLet (rosterOf (envOf (schemaOf ls)))) -> Outcome (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
     letReady nums (i, l) = andThen (letNumbers l.before (take i nums)) $ \ns => let body = closeLets l.before ns l.letBody in
-      mapOutcome (\ds => MkSplitReady (FillsLet i) (MkProbeTerm l.letHeading body ds)) (demandsOfRel (schemaOf ls) deps (provedWriteIR pw).scans (provedWriteIR pw).path l.letAt body)
+      mapOutcome (\ds => MkSplitReady (FillsLet i) (MkProbeTerm l.letHeading body ds)) (demandsOfRel (schemaOf ls) deps noScans (provedWriteIR pw).path l.letAt body)
     -- the write's split reads in the catalogue's order (split read n its entry n): each let's fill and each split
     -- change's read; a change's split read the catalogue states and no change answers is the guard decision's
     inOrder : List SplitFeeds -> List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
@@ -3435,7 +3435,7 @@ planProbeStmt : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.i
              -> SelectShape (length params) -> (p : (ProbeTerm {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.demands -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
 planProbeStmt names sp sz w params shape p seeks =
   let statement = paramSpelling sp WriterClaims params
-      inputs = MkPlanInputs (Val cs) w.path w.scans p.demands seeks (topSizes sz)
+      inputs = MkPlanInputs (Val cs) w.path noScans p.demands seeks (topSizes sz)
                  sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] in
   andThen (planned w.at (planRel inputs p.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
@@ -3529,8 +3529,8 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation fa.owner))))
     Found (ix ** member) =>
       let ixName = nameAt names ix member in
-      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path w.scans groups.demands gSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []) groups.term)) $ \gp =>
-      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path w.scans fresh.demands fSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []) fresh.term)) $ \fp =>
+      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path noScans groups.demands gSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []) groups.term)) $ \gp =>
+      andThen (planned w.at (planRel (MkPlanInputs (Val cs) w.path noScans fresh.demands fSeeks (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []) fresh.term)) $ \fp =>
       andThen (occurrencesOf ixp gp.entry) $ \gOccs =>
       andThen (occurrencesOf ixp fp.entry) $ \fOccs =>
       andThen (sp.constraintIdent (ConstraintDecl fa.sequence)) $ \seqName =>
@@ -3561,7 +3561,7 @@ planInsert : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.inde
 planInsert names sp sz w params ir ss =
   let (seeks, afterQuery) = splitSeeks {xs = ir.demands} ss
       statement = paramSpelling sp WriterClaims params
-      inputs = MkPlanInputs (Val cs) w.path w.scans ir.demands seeks (topSizes sz)
+      inputs = MkPlanInputs (Val cs) w.path noScans ir.demands seeks (topSizes sz)
                  sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] in
   andThen (planned w.at (planRel inputs ir.term)) $ \pr =>
   andThen (columnsOf ir.written.attributes) $ \cols =>
@@ -3646,7 +3646,7 @@ planKeyed : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.index
 planKeyed names sp sz w params kr ss =
   let (seeks, afterKeyed) = splitSeeks {xs = kr.demands} ss
       statement = paramSpelling sp WriterClaims params
-      inputs = MkPlanInputs (Val cs) w.path w.scans kr.demands seeks (topSizes sz)
+      inputs = MkPlanInputs (Val cs) w.path noScans kr.demands seeks (topSizes sz)
                  sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] in
   andThen (planned w.at (planRel inputs kr.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
@@ -3720,7 +3720,7 @@ lockingStmt : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.ind
            -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
 lockingStmt names sp sz w params p mine parent pairs share psk answers =
   let statement = paramSpelling sp WriterClaims params
-      inputs = MkPlanInputs (Val cs) w.path w.scans p.demands mine (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []
+      inputs = MkPlanInputs (Val cs) w.path noScans p.demands mine (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 []
       ph = heading (envOf cs) parent
       parentName = declName (envOf cs) parent
       table = catTable sp.catalogue parentName
@@ -3802,7 +3802,7 @@ planReadBack : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.in
             -> Seeks ixp rb.demands -> Outcome (PlannedReadBack {r = rosterOf (envOf cs)} ixp (length params))
 planReadBack names sp w params rb seeks =
   let statement = paramSpelling sp WriterClaims params
-      inputs = MkPlanInputs (Val cs) w.path w.scans rb.demands seeks (topSizes rb.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] in
+      inputs = MkPlanInputs (Val cs) w.path noScans rb.demands seeks (topSizes rb.sizes) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] in
   andThen (planned w.at (planRel inputs rb.term)) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   mapOutcome (\p => MkPlannedReadBack rb.name rb.head p.statement p.advice p.advised occs) (projected w.at statement AsPlanned pr.entry)
@@ -3960,7 +3960,7 @@ planCalls : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.index
 planCalls _ _ _ _ _ _ [] ss = Done ([], ss)
 planCalls names sp sz w params fns (c :: more) ss =
   let (mine, rest) = splitSeeks {xs = c.demands} ss in
-  andThen (rowsPlanned names sp sz (MkPlanSite w.path w.scans w.at) c.demands mine c.reached) $ \(pr, occs) =>
+  andThen (rowsPlanned names sp sz (MkPlanSite w.path noScans w.at) c.demands mine c.reached) $ \(pr, occs) =>
   andThen (case (lookupAssoc c.relation fns, map typed (attributes c.keys)) of
              (Found fn, k :: ks) =>
                dmlStmt w.path (paramSpelling sp WriterClaims params) occs pr.entry

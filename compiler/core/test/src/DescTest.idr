@@ -192,7 +192,7 @@ rPolicy p = MkPolicy p.principal p.relation (rTuples p.rows)
 rUpdate : UpdateProgramDesc -> UpdateProgramDesc
 rUpdate u =
   MkUpdateProgram u.name u.mode (reverse (map rParam u.params)) (mapNE stratum u.strata)
-                  (reverse (map (\r => MkReadBack r.name (rRel r.body)) u.reads)) (reverse u.expected) (reverse u.gates) (reverse u.scans)
+                  (reverse (map (\r => MkReadBack r.name (rRel r.body)) u.reads)) (reverse u.expected) (reverse u.gates)
                   (map (\a => MkOutcomeArm a.arm (rRel a.body)) u.outcome)
   where
     tuples : TuplesDesc -> TuplesDesc
@@ -391,12 +391,15 @@ refusals file text t =
       t8 = c "a span past the last node" NonCanonical (replaceFirst "\"node\":" "\"node\":9999999" text) t7
       t9 = c "a decomposed (non-NFC) string" NonCanonical (replaceFirst "\"name\":\"" "\"name\":\"e\x0301" text) t8
       t10 = c "a missing member" NonCanonical (replaceFirst "\"root\":" "\"rout\":" text) t9
+      -- an update program states no scan: a write never reads a relation whole (a `scans` member, where a query's and a
+      -- snapshot body's stand, is a member it does not have)
+      t10b = c "a scans member on an update program" NonCanonical (replaceFirst "\"strata\":" "\"scans\":[],\"strata\":" text) t10
       swapped = case readCanonical (bytesFromUtf8 text) of
         Canonical j => printJson (swapExports j)
         NotCanonical _ _ => text
       d = decodeText swapped
-      t11 = if swapped == text then t10 else check (file ++ ": a set out of order or holding a duplicate is refused at its first element not after the one before it " ++ describe d)
-                  (andB (refusedWith NonCanonical d) (refusedAt [AtKey "emit", AtKey "exports", AtIndex 1] d)) t10
+      t11 = if swapped == text then t10b else check (file ++ ": a set out of order or holding a duplicate is refused at its first element not after the one before it " ++ describe d)
+                  (andB (refusedWith NonCanonical d) (refusedAt [AtKey "emit", AtKey "exports", AtIndex 1] d)) t10b
   in t11
 
 
@@ -837,7 +840,7 @@ schema n bases =
                    , MkChange ChangeDelete (TargetRequestSequence (nm "R3") (nm "items")) (ne (MkBranchDesc (TuplesParam (nm "rows")) []) []) ]))
             [MkStratumDesc [] (ne (oneBranch ChangeInsert (nm "B") (TuplesLet (nm "rows__2")) []) [])])
         [MkReadBack (nm "back") body] [MkExpected (nm "c1") (nm "taken"), MkExpected (nm "c0") (nm "missing")]
-        [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))] [nm "B"]
+        [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))]
         [MkOutcomeArm (nm "bound") body, MkOutcomeArm (nm "unknown") body]
     , oneStratumProgram (nm "L") ModeLoad [] (ne (oneBranch ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] [] ]
     [ MkPrincipal (nm "P") [nm "C", nm "C0"] [nm "Q0", nm "B"] [nm "U"]

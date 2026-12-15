@@ -296,8 +296,6 @@ record WriteIR (0 r : Roster) where
   ||| relation is no term of the empty context they are typed in, so a gate cannot read one). A call failing any is
   ||| refused NotPermitted before its lock is taken.
   gates : List (Expr {r} [] TyBool)
-  ||| The relations the program declares it reads whole (Logical.Scan).
-  scans : DeclaredScans
   ||| The conflicts it answers as outcomes, never as refusals (every other conflict it can meet stays a refusal of its
   ||| own, its constraint named): each arm with the key or inclusion it answers and the changes that can meet it.
   ||| Who wrote it: what names its arms.

@@ -69,12 +69,6 @@ programAt : (LogicalProgram r) -> JsonPath
 programAt (ReadLogical r) = readAt r
 programAt (WriteLogical w) = at w
 
-||| The relations a program declares it reads whole.
-export
-programScans : LogicalProgram r -> DeclaredScans
-programScans (ReadLogical r) = readScans r
-programScans (WriteLogical w) = scans w
-
 mutual
   ||| Every relation of a nested plan, each under the rows of its ancestors.
   export
@@ -139,11 +133,11 @@ traverseReadRels f (MkReadIR p at card ps ty plan pg gs sc pr) = mapOutcome (\x 
 export
 traverseProgramRels : VisitAll r a -> (LogicalProgram r) -> Outcome ((LogicalProgram r), List a)
 traverseProgramRels f (ReadLogical r) = mapOutcome (\(r', l) => (ReadLogical r', l)) (traverseReadRels (\q => f q) r)
-traverseProgramRels f (WriteLogical (MkWriteIR p at md ps le lts sts rbs gs sc wr es o)) =
+traverseProgramRels f (WriteLogical (MkWriteIR p at md ps le lts sts rbs gs wr es o)) =
   andThen (travLets lts) (\(lts', l0) =>
   andThen (travList stratum sts) (\(sts', l1) =>
   andThen (travList readBack rbs) (\(rbs', l2) =>
-    mapOutcome (\(o', l3) => (WriteLogical (MkWriteIR p at md ps le lts' sts' rbs' gs sc wr es o'), l0 ++ l1 ++ l2 ++ l3))
+    mapOutcome (\(o', l3) => (WriteLogical (MkWriteIR p at md ps le lts' sts' rbs' gs wr es o'), l0 ++ l1 ++ l2 ++ l3))
       (answer o))))
   where
     travLets : Lets r ls -> Outcome (Lets r ls, List a)

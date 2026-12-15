@@ -404,7 +404,7 @@ const letShape: Shape = rec({ body: ref("relationExpr"), name: str })
 
 const stratumShape: Shape = rec({ changes: set1(changeShape), lets: seq(letShape) })
 
-const updateProgramShape: Shape = rec({ expected: set(expectedShape), gates: set(ref("expr")), mode: oneOf(programModes), name: str, outcome: seq(outcomeArmShape), params: set(paramShape), reads: set(readBackShape), scans: set(str), strata: seq1(stratumShape) })
+const updateProgramShape: Shape = rec({ expected: set(expectedShape), gates: set(ref("expr")), mode: oneOf(programModes), name: str, outcome: seq(outcomeArmShape), params: set(paramShape), reads: set(readBackShape), strata: seq1(stratumShape) })
 
 const watchShape: Shape = rec({ freshnessMillis: int, name: str, query: str })
 

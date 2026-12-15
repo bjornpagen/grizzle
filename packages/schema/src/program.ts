@@ -1764,9 +1764,7 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 									gates: gates.map((g) => g.expr(l)),
 									outcome: armsLowered.map((a) =>
 										l.spanned({ arm: a.arm, body: a.lower(l) }, a.span)
-									),
-									// a write declaring a scan is described, not yet written by this surface (N-SURFACE's transitions)
-									scans: []
+									)
 								},
 								span
 							)

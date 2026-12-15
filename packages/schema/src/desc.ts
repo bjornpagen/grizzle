@@ -67,7 +67,7 @@
  * migration.
  */
 export const descFormat = "grizzle.desc"
-export const descVersion = 42
+export const descVersion = 43
 
 export type NonEmpty<T> = readonly [T, ...Array<T>]
 
@@ -1464,8 +1464,6 @@ export interface UpdateProgram {
 	readonly outcome: ReadonlyArray<OutcomeArm>
 	readonly params: ReadonlyArray<Param>
 	readonly reads: ReadonlyArray<ReadBack>
-	/** A set: the relations the program reads whole, in any of its terms or its laws (Query.scans). */
-	readonly scans: ReadonlyArray<string>
 	readonly strata: NonEmpty<Stratum>
 }
 

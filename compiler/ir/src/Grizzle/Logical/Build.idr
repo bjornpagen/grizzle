@@ -705,7 +705,7 @@ readKey sp tag (MkReadIR p _ card ps _ plan pg gs _ _) =
 export
 programKey : RosterSpell r -> (LogicalProgram r) -> String
 programKey sp (ReadLogical r) = fastConcat (readKey sp "r" r)
-programKey sp (WriteLogical (MkWriteIR p _ md ps le lts strata rbs gs _ _ es ans)) = fastConcat
+programKey sp (WriteLogical (MkWriteIR p _ md ps le lts strata rbs gs _ es ans)) = fastConcat
   ("u" :: pathKey p :: (case md of { CallMode => "c"; LoadMode => "l" }) :: nk (length ps) :: concatMap (paramKey sp) ps
    -- a program of no let keys as before lets existed, so its digest (and every contract id over it) stands
    ++ (case letsInOrder lts of
