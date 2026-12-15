@@ -143,7 +143,7 @@ const unavailable = (phase: Unavailable["phase"], detail: string): Unavailable =
  * not prepared against (a drift code) is an EngineFault naming its SQLSTATE: only a fence's confirmation that the
  * installation no longer serves this contract makes such a failure Stale, and the hub's login holds none. The hub ends.
  */
-const failed = (failure: Failure): HubError => {
+export const hubFailed = (failure: Failure): HubError => {
 	if (failure.tag !== "Server") {
 		return unavailable("connection", sessionGone(failure))
 	}
@@ -173,7 +173,7 @@ const notAnswered = (ran: Ran): HubError => {
 		case "Answered":
 			return unavailable("server", "a hub statement answered and was read as unanswered")
 		case "Failed":
-			return failed(ran.failure)
+			return hubFailed(ran.failure)
 		case "Silent":
 			return unavailable("deadline", "a hub round did not answer by its deadline")
 	}
