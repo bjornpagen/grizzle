@@ -57,7 +57,13 @@ echo "idle: race: a Sweeps admission concurrent with an open Others admission wa
 # bound
 q "INSERT INTO \"Jobs\".\"OthersOpen\" SELECT sha256(int8send(i)), 0 FROM generate_series(1, 100000) i" >/dev/null
 run -c "ANALYZE" >/dev/null
-{ read -r adv; read -r stmt; } < <(python3 "$(dirname "$0")/idlestmt.py" "$g/installation.sql" "$sadmit")
+# the Sweeps admission's idle-gated statement and its advice, read from its function's body as plain SQL to EXPLAIN
+{ read -r adv; read -r stmt; } < <(perl -ne '
+	next unless index($_, "CREATE FUNCTION \"__grizzle__Jobs\".'"$sadmit"'") == 0;
+	my ($body) = /AS E\x27(.*)\x27;$/; $body =~ s/\x27\x27/\x27/g; $body =~ s/\\n/\n/g; $body =~ s/\\t/\t/g;
+	if ($body =~ /SET LOCAL pg_plan_advice\.advice = E\x27([^\x27]*OthersOpen__pkey[^\x27]*)\x27;\n\s*(SELECT .*?);\n/s) {
+		my ($a, $s) = ($1, $2); $s =~ s/INTO p__\d+(?:, p__\d+)* FROM/FROM/; print "$a\n$s\n";
+	}' "$g/installation.sql")
 plan=$(run -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "SET pg_plan_advice.advice = '$adv'" -c "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) $stmt")
 grep -q 'Index[ A-Za-z]* Scan using "OthersOpen__pkey"' <<<"$plan" && grep -A3 'OthersOpen__pkey' <<<"$plan" | grep -q 'Index Searches: 1' || { printf 'idle: the idle test is not one seek:\n%s\n' "$plan"; exit 1; }
 echo "idle: over 100001 live Others roots, the Sweeps admission's own statement under its advice tests idleness by one seek of OthersOpen__pkey:"
