@@ -28,7 +28,7 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	premise-timing-ignored lock-erase-plan lock-erase-emit check-erase-plan bag-weight mixed-delta-dropped
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
-	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread)
+	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread leavers-none-dropped)
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -203,6 +203,12 @@ mutate_cross-bounds-fence() {
 # planned yet (plan-search-test's ungrounded fence).
 mutate_fence-ungrounded-built() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Enumerate.idr" 's/^                IsTrue fits => case members (without (allRels k) (reached rels)) of$/                IsTrue fits => case the (List (Fin k)) [] of/' 'IsTrue fits => case the (List (Fin k)) [] of'
+}
+
+# Drop the founded-key proof of no leavers: an insert under a derived parent's antijoin asks the leavers' probe even at
+# keys the call founds (Analysis.Catalogue's definedProbes, leaversNone), so lane PU's leavers case is refused GZ0090.
+mutate_leavers-none-dropped() {
+	edit "$1/compiler/analysis/src/Grizzle/Analysis/Catalogue.idr" 's/Inserts => not (kept q parent);/Inserts => True;/' 'Inserts => True;'
 }
 
 # Admit an unordered input at a required merge: a merge join is viable over any mergeable key, its sides' delivered

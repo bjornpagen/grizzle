@@ -987,7 +987,6 @@ data Unimplemented : Type where
   ||| A COPY of a relation input's column whose value is no scalar (a sum, a composite, an array), by its kind and column.
   CopiedNonScalar : (kind : NonScalarWire) -> (column : String) -> Unimplemented
   FirstWriterWinsReadBack : Unimplemented
-  FoundingKeyUnbound : Unimplemented
   ||| A read-back column whose SQL type is an array: a write function answers each read-back column as an array of its
   ||| values, and PostgreSQL holds no array of arrays.
   ArrayColumnReadBack : Unimplemented

@@ -1104,29 +1104,48 @@ signatureOf cs ns ps reads =
 
 ||| The founding after a change into a write-once group's member (Lower.Founding): its statements, run right after the
 ||| change's own, and its refusal, 23503 under the founding table's primary key, keyed by the member's lead columns
-||| (the group's key, DETAIL's keys in the founding table's order). A change into any other relation founds nothing; one
-||| whose group key no parameter, claim or input field gives is refused until its key's lowering is built.
-foundingFor : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> {ar : Nat} -> (cs : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> WireEnv (rosterOf (envOf cs)) -> RootName -> Signature (rosterOf (envOf cs)) -> DeclPath -> JsonPath
+||| (the group's key, DETAIL's keys in the founding table's order). Its keys are the rows the change added: their lead
+||| columns' arrays (`added`, each AddedColumn local by relation and column, Plan.Catalogue's planWrites), which the
+||| change's statement appends to as it returns them. A change into any other relation founds nothing.
+foundingFor : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> {ar : Nat} -> (cs : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> WireEnv (rosterOf (envOf cs)) -> RootName
+           -> (added : List (QualName, AttrName, SqlIdent)) -> DeclPath
            -> List (Write.Change (rosterOf (envOf cs)) ls) -> PlannedStmt {r = rosterOf (envOf cs)} p ar -> Outcome (List (PlStmt (installationEvidence rp) ar), List RefusalEntry)
-foundingFor cs env root sig path at changes (ChangeStmt i _ _ _) = case drop i changes of
+foundingFor cs env root added path changes (ChangeStmt i _ _ _) = case drop i changes of
   [] => ice (PastItsEnd MStatement (SubjectDecl path))
   c :: _ => case relationNamed cs (relRefName c.target) of
     Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target))))
-    Found r => andThen (foundingOf cs c r) (\f => case f of
+    Found r => case foundingOf cs r of
       FoundsNone => Done ([], [])
-      FoundsUnbound _ => notYet at FoundingKeyUnbound
-      FoundsAt g lead key => case (foundingNames cs g, foundingKeyColumns cs g) of
-        (Found (l, n), Found cols) => case foundingStmts {rp} root sig (declName (envOf cs) g) l n cols key of
+      FoundsAt g lead => case (foundingNames cs g, foundingKeyColumns cs g, eachAdded c lead) of
+        (Found (l, n), Found cols, Found arrays) => case foundingStmts {rp} (declName (envOf cs) g) root l n cols arrays of
           Left e => Internal e
           Right stmts =>
             let q = declName (envOf cs) g in
             mapOutcome (\ws => (stmts, [(SqlForeignKeyViolation, identText (spell (FoundingKey l n)), "founded " ++ q.schema.schemaText ++ "." ++ q.name, ws)]))
               (andThen (wire (neHead lead)) (\w => mapOutcome (w :::) (traverseO wire (neTail lead))))
-        _ => ice (Missed (LookupDecl (declPath (envOf cs) g))))
+        (_, _, Missing) => ice (Missed (LookupMember MParameter (SubjectRelation (relRefName c.target))))
+        _ => ice (Missed (LookupDecl (declPath (envOf cs) g)))
   where
     wire : {0 r : Decl (envOf cs) KRelation} -> Column cs r -> Outcome (PropKey, Wire)
     wire col = mapOutcome (\w => (propKey (userNameText (Grizzle.Check.Catalogue.columnName cs col)), w)) (wireOf env [] (columnWireType cs col))
-foundingFor _ _ _ _ _ _ _ _ = Done ([], [])
+    -- a lead column's captured array beside the member's column
+    addedAt : Write.Change (rosterOf (envOf cs)) ls -> {0 r : Decl (envOf cs) KRelation} -> Column cs r -> Lookup (SqlIdent, SqlIdent)
+    addedAt c col = case indexList (columnPos col) c.targetHeading.attributes of
+      Found a => mapLookup (\(_, _, v) => (v, spell (attrColumn a.attributeName)))
+                   (findFirst (\(q, x, _) => andB (q == relRefName c.target) (x == a.attributeName)) added)
+      Missing => Missing
+    -- each lead column's, where every one is captured
+    eachAdded : Write.Change (rosterOf (envOf cs)) ls -> {0 r : Decl (envOf cs) KRelation} -> NonEmpty (Column cs r) -> Lookup (NonEmpty (SqlIdent, SqlIdent))
+    eachAdded c (MkNonEmpty x xs) = case (addedAt c x, rest xs) of
+        (Found y, Found ys) => Found (MkNonEmpty y ys)
+        _ => Missing
+      where
+        rest : List (Column cs r) -> Lookup (List (SqlIdent, SqlIdent))
+        rest [] = Found []
+        rest (z :: zs) = case (addedAt c z, rest zs) of
+          (Found y, Found ys) => Found (y :: ys)
+          _ => Missing
+foundingFor _ _ _ _ _ _ _ = Done ([], [])
 
 ||| A write's lock footprint as its caller packs a batch: the analysis's (Analysis.LockId.footprintOf) over its relation
 ||| inputs, each by its index among the inputs. A split read's rows are no caller's to know: the function's lock
@@ -1296,11 +1315,9 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       andThen (traverseO (\st => withinLimits ir.at (stmtOfBody st.sql))
                  (map (.stmt) (writeSplitReads w) ++ map stmtOfPlanned sts ++ map (.probe) probes)) (\_ =>
       andThen (traverseO (\b => withinLimits ir.at (StmtSelect b.statement)) (writeReadBacks w)) (\_ =>
-      -- a founding's keys are read off the write's inputs alone (Analysis.Catalogue.foundingOf), so its signature holds no
-      -- split read
-      andThen (signatureOf cs ns sent []) (\inputs =>
+      -- a founding's keys are the rows its change added, read off the arrays the change's statement appends them to
       andThen (traverseO (\st => andThen (captureFor st) (\cap => andThen (plStmtOf ir.at cap st) (\own =>
-                 mapOutcome (\(fs, es) => (changeOf st, own ++ fs, es)) (foundingFor {rp} cs env root inputs path ir.at (writeChanges ir) st)))) sts) (\parts =>
+                 mapOutcome (\(fs, es) => (changeOf st, own ++ fs, es)) (foundingFor {rp} cs env root addedArrays path (writeChanges ir) st)))) sts) (\parts =>
       andThen (checksOf sts) (\runChecks =>
       andThen (traverseO (gateSqlOf {ar = length (writeParams w)} root cr WriterClaims ir.at) ir.gates) (\gates =>
       andThen (admissionOf root cr ir.at ir.gates) (\adm =>
@@ -1339,12 +1356,17 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                      (map (\b => (b.readKey, Array (Record b.output))) backs) Columns varlenaMax
                      (WriteCase refusals backs footprint) roles Ungated adm, map (.object) calls, concatMap snd judged))
                   (rolesMap (map (\c => (c.principal, c.call)) calls))
-              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls adm))))))))))))))))))))
+              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint calls adm)))))))))))))))))))
   where
     -- the writer roles of the principals the write serves: the callers of its judges
     writers : List (RoleRef WriterRole)
     writers = nubBy (\a, b => roleIdent a == roleIdent b)
                 (concatMap (\wp => case rolesOf rs (writePrincipal wp) of { Found (_, wr) => [wr]; Missing => [] }) (neToList (writeProofs w)))
+    -- Each AddedColumn local of the write, by relation and column (a founding reads its change's added lead here).
+    addedArrays : List (QualName, AttrName, SqlIdent)
+    addedArrays = concatMap (\(k, x) => case x of { AddedColumn q a => [(q, a.attributeName, paramIdent k)]; _ => [] })
+                    (toList (indexedV (writeParams w)))
+
     -- The change index where each stratum after the first starts, in order.
     starts : List Nat
     starts = case (writeIR w).strata of
