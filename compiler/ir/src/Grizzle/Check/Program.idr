@@ -4222,8 +4222,8 @@ record AdmittedPrograms (s : CheckedSchema) where
   queries : List (AdmittedQuery s)
   writes : List (AdmittedWrite s)
   snapshots : List (AdmittedSnapshot s)
-  ||| Every query an admitted query reads as an atom, by its path (queriesRead).
-  readAsAtoms : List DeclPath
+  ||| Every query some program reads, by its path (queriesRead).
+  readByPrograms : List DeclPath
 
 export
 admittedQueries : AdmittedPrograms s -> List (AdmittedQuery s)
@@ -4233,42 +4233,70 @@ export
 admittedSnapshots : AdmittedPrograms s -> List (AdmittedSnapshot s)
 admittedSnapshots = (.snapshots)
 
-||| Every query some admitted query reads as an atom (a match atom of any of its rules, at any depth of its relation
-||| expression), by its declaration's path: its rules are built into the reader's IR (buildRule), so one no principal
-||| serves is a definition, not a program. Read off each query's node once, at admission (admitPrograms).
+||| Every query some program reads (a query, a snapshot's body, a derived relation's definition or an update program: its
+||| rules, tests, lets, changes, guards, read-backs and outcome arms, and the rows it binds a bound query's relation
+||| parameters to, at any depth), by its declaration's path: its rules are built into the reader's IR (buildRule), so one
+||| no principal serves is a definition, not a program. Read off each program's node once, at admission (admitPrograms).
 export
 queriesRead : AdmittedPrograms s -> List DeclPath
-queriesRead = (.readAsAtoms)
+queriesRead = (.readByPrograms)
 
--- The named queries rules read: as match atoms, and as the sources of their tests (a semijoin or an antijoin, under
--- any connective).
-rulesQueries : NonEmpty RuleDesc -> List Name
-rulesQueries rs = concatMap (\r => concatMap (\(MkAtom src _) => sourceQuery src) r.atoms ++ concatMap tested r.selection) (neToList rs)
+-- The named queries a description reads, wherever it reads one: a rule's match atoms and the sources of its tests (a
+-- semijoin or an antijoin, under any connective), and, inside each query it binds, the rows it binds that query's
+-- relation parameters to (each a relation expression of its own, read alike), at any depth of a relation expression.
+mutual
+  exprQueries : RelationExprDesc -> List Name
+  exprQueries (RelRules (MkNonEmpty r rs)) = ruleQueries r ++ rulesQueries rs
+  exprQueries (RelValues _ _ _) = []
+  exprQueries (RelRecursive _ (MkNonEmpty b bs) (MkNonEmpty i is)) = ruleQueries b ++ rulesQueries bs ++ ruleQueries i ++ rulesQueries is
+  exprQueries (RelNest input _ _ child) = exprQueries input ++ exprQueries child
+  exprQueries (RelOrder input _) = exprQueries input
+  exprQueries (RelTake input _) = exprQueries input
+  exprQueries (RelNearest input _ _) = exprQueries input
+  exprQueries (RelPage input _ _) = exprQueries input
+
+  rulesQueries : List RuleDesc -> List Name
+  rulesQueries [] = []
+  rulesQueries (r :: rs) = ruleQueries r ++ rulesQueries rs
+
+  ruleQueries : RuleDesc -> List Name
+  ruleQueries (MkRule atoms sel _) = atomsQueries atoms ++ testsQueries sel
+
+  atomsQueries : List AtomDesc -> List Name
+  atomsQueries [] = []
+  atomsQueries (MkAtom src _ :: as) = sourceQueries src ++ atomsQueries as
+
+  sourceQueries : SourceDesc -> List Name
+  sourceQueries (SourceQuery n _ rows) = n :: rowsQueries rows
+  sourceQueries _ = []
+
+  rowsQueries : List RowsArgumentDesc -> List Name
+  rowsQueries [] = []
+  rowsQueries (MkRowsArgument _ v :: rs) = exprQueries v ++ rowsQueries rs
+
+  testQueries : ExprDesc -> List Name
+  testQueries (ExprSemijoin src _) = sourceQueries src
+  testQueries (ExprAntijoin src _) = sourceQueries src
+  testQueries (ExprNot x) = testQueries x
+  testQueries (ExprAnd (MkNonEmpty x xs)) = testQueries x ++ testsQueries xs
+  testQueries (ExprOr (MkNonEmpty x xs)) = testQueries x ++ testsQueries xs
+  testQueries _ = []
+
+  testsQueries : List ExprDesc -> List Name
+  testsQueries [] = []
+  testsQueries (x :: xs) = testQueries x ++ testsQueries xs
+
+-- The named queries an update program reads: its lets', its changes' (their tuples and guards), its read-backs' and its
+-- outcome arms'.
+updateQueries : UpdateProgramDesc -> List Name
+updateQueries u =
+  concatMap (\st => concatMap (\l => exprQueries l.body) st.lets ++ concatMap change (neToList st.changes)) (neToList u.strata)
+    ++ concatMap (\r => exprQueries r.body) u.reads
+    ++ concatMap (\o => exprQueries o.body) u.outcome
   where
-    sourceQuery : SourceDesc -> List Name
-    sourceQuery (SourceQuery n _ _) = [n]
-    sourceQuery _ = []
-    tested : ExprDesc -> List Name
-    testedAll : List ExprDesc -> List Name
-    tested (ExprSemijoin s _) = sourceQuery s
-    tested (ExprAntijoin s _) = sourceQuery s
-    tested (ExprNot x) = tested x
-    tested (ExprAnd (MkNonEmpty x xs)) = tested x ++ testedAll xs
-    tested (ExprOr (MkNonEmpty x xs)) = tested x ++ testedAll xs
-    tested _ = []
-    testedAll [] = []
-    testedAll (x :: xs) = tested x ++ testedAll xs
-
--- The named queries a query's relation expression reads as match atoms, at any depth.
-atomQueries : RelationExprDesc -> List Name
-atomQueries (RelRules arms) = rulesQueries arms
-atomQueries (RelValues _ _ _) = []
-atomQueries (RelRecursive _ b i) = rulesQueries b ++ rulesQueries i
-atomQueries (RelNest input _ _ child) = atomQueries input ++ atomQueries child
-atomQueries (RelOrder input _) = atomQueries input
-atomQueries (RelTake input _) = atomQueries input
-atomQueries (RelNearest input _ _) = atomQueries input
-atomQueries (RelPage input _ _) = atomQueries input
+    change : ChangeDesc -> List Name
+    change ch = concatMap (\br => (case br.tuples of { TuplesExpr e => exprQueries e; _ => [] }) ++ testsQueries br.guards)
+                          (neToList ch.branches)
 
 
 export
@@ -4311,15 +4339,17 @@ admitPrograms c dens adm sp =
       ss = gatherAll (\d => let (p, x) = snapshotNode adm d in mapOutcome (MkAdmittedSnapshot d) (snapshotProgram c nt called (declPath (envOf c) d) p x))
                      (declarations (envOf c) KSnapshot) in
   closeWith (refusing (releaseClaimRefusals c nt))
-    (mapOutcome (\(a, (b, sn)) => MkAdmittedPrograms a b sn (readAsAtoms nt)) (both qs (both ws ss)))
+    (mapOutcome (\(a, (b, sn)) => MkAdmittedPrograms a b sn (readByPrograms nt)) (both qs (both ws ss)))
   where
-    readAsAtoms : NameTable (envOf c) -> List DeclPath
-    readAsAtoms nt = concatMap (\n => case lookupName nt KQuery (nameText n) of
+    readByPrograms : NameTable (envOf c) -> List DeclPath
+    readByPrograms nt = concatMap (\n => case lookupName nt KQuery (nameText n) of
                                          Found q => [declPath (envOf c) q]
                                          Missing => [])
-                               (concatMap (\d => atomQueries (snd (queryNode adm d)).body) (declarations (envOf c) KQuery)
-                                ++ concatMap (\d => concatMap (atomQueries . (.body)) (neToList (snd (snapshotNode adm d)).bodies))
+                               (concatMap (\d => exprQueries (snd (queryNode adm d)).body) (declarations (envOf c) KQuery)
+                                ++ concatMap (\d => concatMap (exprQueries . (.body)) (neToList (snd (snapshotNode adm d)).bodies))
                                              (declarations (envOf c) KSnapshot)
-                                -- a query a derived relation's definition reads as an atom is built into the definition
-                                ++ concatMap (\d => case definition c d of { DerivedBody dr => atomQueries dr.body; _ => [] })
-                                             (declarations (envOf c) KRelation))
+                                -- a query a derived relation's definition reads is built into the definition
+                                ++ concatMap (\d => case definition c d of { DerivedBody dr => exprQueries dr.body; _ => [] })
+                                             (declarations (envOf c) KRelation)
+                                -- and one an update program reads into its write
+                                ++ concatMap (\d => updateQueries (snd (updateNode adm d))) (declarations (envOf c) KUpdate))
