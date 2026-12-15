@@ -231,29 +231,32 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				"both installations use the same btree_gist schema"
 			)
 			const owners = yield* q(
-				`SELECT n.nspname || '.' || c.relname, pg_catalog.pg_get_userbyid(c.relowner) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname IN ('__grizzle__Pbx__published', '__grizzle__Cbx__imports') ORDER BY 1`
+				`SELECT n.nspname, c.relname, pg_catalog.pg_get_userbyid(c.relowner) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname IN ('__grizzle__Pbx__published', '__grizzle__Cbx__imports') ORDER BY 1`
 			)
-			assert.deepEqual(
-				owners,
-				[
-					"__grizzle__Cbx__imports.visitor__Zone|Cbx__importer",
-					"__grizzle__Pbx__published.items|Pbx__publisher"
-				],
-				"each barrier view owned by its role"
-			)
+			const viewIn = (schema: string, tag: string, owner: string): string => {
+				const [one, ...more] = Arr.filter(owners, Str.startsWith(`${schema}|`))
+				const [, name = "", role = ""] = Str.split("|")(one ?? "")
+				assert.ok(
+					one !== undefined && more.length === 0 && Str.startsWith(`${tag}__`)(name) && role === owner,
+					`${schema} holds one view, named by its content (${tag}__…) and owned by ${owner}: ${Arr.join(owners, ", ")}`
+				)
+				return `"${schema}"."${name}"`
+			}
+			const barrierView = viewIn("__grizzle__Cbx__imports", "pb", "Cbx__importer")
+			const sourceView = viewIn("__grizzle__Pbx__published", "ps", "Pbx__publisher")
 			yield* q(`INSERT INTO "Pbx"."Item" VALUES (1, 10), (2, 20)`)
 			const client = yield* session(member, database)
 			const visitor = "r__Cbx__visitor"
 			const barrier = yield* stateAs(
 				client,
 				visitor,
-				`SELECT id FROM "__grizzle__Cbx__imports"."visitor__Zone"`
+				`SELECT id FROM ${barrierView}`
 			)
 			assert.equal(barrier, "ok", "the visitor reads its barrier view")
 			const source = yield* stateAs(
 				client,
 				visitor,
-				`SELECT id FROM "__grizzle__Pbx__published"."items"`
+				`SELECT id FROM ${sourceView}`
 			)
 			assert.equal(source, "42501", "the visitor is refused the source view")
 			const relation = yield* stateAs(client, visitor, `SELECT id FROM "Pbx"."Item"`)
@@ -321,7 +324,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const resumed = yield* stateAs(
 				client,
 				visitor,
-				`SELECT id FROM "__grizzle__Cbx__imports"."visitor__Zone"`
+				`SELECT id FROM ${barrierView}`
 			)
 			assert.equal(
 				resumed,

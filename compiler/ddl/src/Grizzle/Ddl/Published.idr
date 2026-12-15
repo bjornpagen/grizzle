@@ -101,7 +101,8 @@ readsOf owner (q, as) =
     [] => Done []
     c :: cs => Done (reading (spellIn (UserSchema layer) (UserRelation table)) (MkNonEmpty c cs) owner)))
 
--- One publication's source view, in its publisher's published schema, and the publisher role's grants that the view's
+-- One publication's source view at its current definition (named by its content: Check.Published.sourceViewName), in
+-- its publisher's published schema, and the publisher role's grants that the view's
 -- creation reads through: on its relation's published columns, or (a derived relation's) on what its planned read reads.
 sourceOf : RootName -> (s : CheckedSchema) -> List DerivedSource -> Decl (envOf s) KPublication -> Outcome (List (DbObject ev))
 sourceOf root s derived p =
@@ -110,8 +111,7 @@ sourceOf root s derived p =
       pub = declName (envOf s) p
       columns = neMap (Grizzle.Check.Catalogue.columnName s) (publicationColumns s p)
       owner = publisherRole root in
-  andThen (admitted (NameOf pub)) (\name =>
-  let view = spellIn (PublishedSchema root) (SourceView name) in
+  let view = spellIn (PublishedSchema root) (Content SourceContent (sourceViewName root pub (publicationDefinition s p))) in
   case definition s r of
     DerivedBody _ => case findFirst (\d => d.publication == pub) derived of
       Found d =>
@@ -123,7 +123,7 @@ sourceOf root s derived p =
       andThen (admitted (NameOf rel)) (\table =>
       let base = spellIn (UserSchema layer) (UserRelation table)
           reach = reading base columns owner in
-      Done (granted reach ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting (spell (Alias 0)) base columns))]))))
+      Done (granted reach ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) (projecting (spell (Alias 0)) base columns))])))
 
 -- One import's offer and barrier views: its import role's USAGE and SELECT on the imported columns of its publisher's
 -- source view (the reach every barrier view's creation reads through), and one barrier view per principal it is
@@ -133,20 +133,19 @@ sourceOf root s derived p =
 bindingsOf : ImportContract -> Outcome (List (DbObject ev))
 bindingsOf k =
   andThen (either Internal Done (barrierViews k)) (\views =>
-  andThen (admitted (NameOf (contractPublication k))) (\pub =>
   andThen (traverseO (admitted . AttributeOf (contractRelation k)) (contractHeading k)) (\cols =>
   case cols of
     [] => Internal (MkIce InDdlPublished (WasEmpty (EmptyOf MColumn) (SubjectRelation (contractRelation k))))
     c :: cs =>
       let columns = MkNonEmpty c cs
-          source = spellIn (PublishedSchema (contractPublisher k)) (SourceView pub)
+          source = contractSource k
           owner = importRole (contractConsumer k)
           offer = reading source columns owner in
       Done (granted offer
             ++ concatMap (\(u ** v) =>
                  DbView (MkViewObj (barrierViewName v) ConsumerBarrierView (ImporterOwns owner offer) (projecting (barrierViewName v).name source columns))
                  :: granted (reading (barrierViewName v) columns (principalRole (principalRead (contractConsumer k) u))))
-               views))))
+               views)))
 
 ||| An installation's cross-installation objects: its publications' source views (with its publisher role and published
 ||| schema), and for the bundle's contracts it consumes (`contracts`, every contract of the bundle; this installation's

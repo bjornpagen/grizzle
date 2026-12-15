@@ -86,17 +86,7 @@ withReadEdge (Matched c p (Publish _ who d (MkPublishedRef q cs _))) f = f c p w
 ||| and the keys. A publisher redeploy that changes none of them keeps the name; a change to any one renames it.
 export
 publicationName : ReadEdge -> ContentName
-publicationName (Matched c p (Publish _ who d (MkPublishedRef q cs keys))) =
-  contentNameOf $ jsonDigest (digestDomain "grizzle.installation.read.v3" Refl) $
-    JArray [ JString (userNameText p.root)
-           , JString (userNameText c.root), JString (userNameText who), JString (digestHex d)
-           , JString (qualNameKey q), JArray (map column cs), JArray (map key (neToList keys)) ]
-  where
-    column : PublishedColumn -> Json
-    column a = JArray [JString (attrNameText a.columnName), JString (spellingText a.columnType), JString (digestHex a.columnPin)]
-
-    key : NonEmpty Nat -> Json
-    key k = JArray (map (JInt . cast) (neToList k))
+publicationName (Matched _ p rel) = readViewName p.root rel
 
 public export
 data InstallationError

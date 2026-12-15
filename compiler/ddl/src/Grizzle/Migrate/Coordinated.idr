@@ -164,17 +164,22 @@ survives s t =
       active = members (t.contract :: t.retained) in
   any (\m => any (\n => n.login == m.login && n.member == m.member) active) (members (snapshotAccepted s))
 
+-- A login bound across the migration reads, through the next generation or through the committed generation the target
+-- keeps beside it, everything the committed one read: a kept committed generation keeps its reads, their views and
+-- their grants installed (Compile.Pipeline's keptOf), so its reads are served while it serves.
 data Readers : Bool -> List ReadDependency -> List ReadDependency -> Type where
   Disjoint : (0 none : kept = False) -> Readers kept old new
-  Serving : (0 preserved : Covers old new) -> Readers kept old new
+  Serving : (retained : List ReadDependency) -> (0 preserved : Covers old (new ++ retained)) -> Readers kept old new
 
 readers : (s : Snapshot) -> (t : Target ev) -> (old, new : List ReadDependency) ->
           Match CoordinationError (Readers (survives s t) old new)
 readers s t old new = case checkBool (survives s t) of
   IsFalse none => Fits (Disjoint none)
-  IsTrue _ => case covers t.root old new of
-    Differs e => Differs e
-    Fits prf => Fits (Serving prf)
+  IsTrue _ =>
+    let retained = if any (\c => contractId c == (snapshotGeneration s).contract) t.retained then old else [] in
+    case covers t.root old (new ++ retained) of
+      Differs e => Differs e
+      Fits prf => Fits (Serving retained prf)
 
 data Revision = Staying | Writing Snapshot
 

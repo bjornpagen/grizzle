@@ -15,6 +15,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Encoding.Sha256
+import Grizzle.Json
 import Grizzle.Logical.Rel
 import Grizzle.TypeSpelling
 import Grizzle.Desc.Interface
@@ -249,8 +250,41 @@ contractBinding imp = neMap (index' imp.projection) imp.binding
 demand : ImportContract -> UserName -> PublishedRelation
 demand imp u = requirement imp.consumer u imp.definition imp.publication imp.projection imp.binding
 
+||| A read edge's content name: the exact projection one consumer's principal reads of one publisher, and nothing else
+||| (the publisher, the consumer, the principal, the transitive definition digest, the heading and the keys), the full
+||| SHA-256 in base32. Reader generations that need the very same view share it until the last reader retires; a
+||| publisher redeploy that changes none of them keeps the name, and a change to any one names another view, so the
+||| old and the new stand side by side while a committed generation still reads the old.
+export
+readViewName : (publisher : RootName) -> PublishedRelation -> ContentName
+readViewName pub (Publish consumer who d (MkPublishedRef q cs keys)) =
+  contentNameOf $ jsonDigest (digestDomain "grizzle.installation.read.v3" Refl) $
+    JArray [ JString (userNameText pub)
+           , JString (userNameText consumer), JString (userNameText who), JString (digestHex d)
+           , JString (qualNameKey q), JArray (map column cs), JArray (map key (neToList keys)) ]
+  where
+    column : PublishedColumn -> Json
+    column a = JArray [JString (attrNameText a.columnName), JString (spellingText a.columnType), JString (digestHex a.columnPin)]
+
+    key : NonEmpty Nat -> Json
+    key k = JArray (map (JInt . cast) (neToList k))
+
+||| A publication's source view at one definition: named by the publisher, the publication and its definition digest,
+||| so each served definition has its own view and a definition the publisher no longer states keeps its view while a
+||| committed reader generation reads it.
+export
+sourceViewName : (publisher : RootName) -> (publication : QualName) -> (definition : Digest) -> ContentName
+sourceViewName pub q d =
+  contentNameOf $ jsonDigest (digestDomain "grizzle.installation.source.v1" Refl) $
+    JArray [JString (userNameText pub), JString (qualNameKey q), JString (digestHex d)]
+
+||| The source view the contract's barrier views read: its publisher's view at the definition it binds.
+export
+contractSource : ImportContract -> QualIdent
+contractSource imp = spellIn (PublishedSchema imp.publisher) (Content SourceContent (sourceViewName imp.publisher imp.publication imp.definition))
+
 ||| The barrier view B(u, I) (Neon barrier-1 verdicts Q1.1, Q5): the one relation principal `u` of the consumer reads
-||| import `imp` by, in the consumer's imports schema, named by `u` and the imported relation. Minted only for a
+||| import `imp` by, in the consumer's imports schema, named by the read edge's content (readViewName). Minted only for a
 ||| principal the publication is offered to (`offered`), so a read of an import by any other principal names no view.
 export
 data BarrierViewRef : (0 u : UserName) -> (0 imp : ImportContract) -> Type where
@@ -301,7 +335,7 @@ barrierViews imp = case userName imp.relation.name of
             List (u ** BarrierViewRef u imp)
     views _ [] _ = []
     views rel (u :: us) member =
-      (u ** MkBarrierViewRef (spellIn (ImportsSchema imp.consumer) (BarrierView u rel)) (grantFor imp.exact (member Here))) ::
+      (u ** MkBarrierViewRef (spellIn (ImportsSchema imp.consumer) (Content BarrierContent (readViewName imp.publisher (demand imp u)))) (grantFor imp.exact (member Here))) ::
       views rel us (\p => member (There p))
 
 ||| A request's installations checked together: each installation once by its root, each publisher's catalog, and every

@@ -62,6 +62,9 @@ import Data.List
 import Grizzle.Ddl.Snapshot
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Graph
+import Grizzle.Ddl.Codec
+import Grizzle.Migrate.Sequence
+import Grizzle.Migrate.Sequencing
 import Grizzle.Sql.Ast
 import Grizzle.Desc.Encode
 import Grizzle.Sql.PlPgSql
@@ -533,7 +536,7 @@ record Prepared where
   root : RootName
   contract : InstallationContract
   retaining : List InstallationContract
-  goal : Committed -> Target Grizzle.Lower.Locks.bundleEvidence
+  goal : Committed -> List (DbObject Grizzle.Lower.Locks.bundleEvidence) -> Target Grizzle.Lower.Locks.bundleEvidence
 
 -- An installation's part prepared, from its one check and its one lowering under the current bundle: its target is the
 -- objects its lowering installs (each write function under its own plan, carried to the bundle's evidence) and its
@@ -552,7 +555,7 @@ preparedOf b k@(MkChecked i prev c _) =
         let retaining = predecessorOf (snapshotsOf prev) bundle
             objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing in
         Done (MkPrepared k root bundle retaining
-               (\committed => MkTarget root i.input.description i.advice bundle retaining objects (loweredCatalogue lp)
+               (\committed, kept => MkTarget root i.input.description i.advice bundle retaining (objects ++ kept) (loweredCatalogue lp)
                                 (loweredRobust lp) committed (installationCodebook c)))))
 
 -- The generation an installation advances to when its draft writes, sealed from the current checked bundle
@@ -573,6 +576,26 @@ record Held where
   constructor MkHeld
   plans : List (RootName, Committed)
   generations : List Generation
+  ||| Each installed installation's committed cross-installation objects (its source views at their committed
+  ||| definitions and its barrier views over its committed reads, with their grants), as the committed bundle states
+  ||| them, and the publishers each one's committed reads read.
+  crossing : List (RootName, (List RootName, List (DbObject Grizzle.Lower.Locks.bundleEvidence)))
+
+-- The committed cross-installation objects a part keeps while a generation that reads them still serves: its own, when
+-- its committed generation serves beside its next (`retaining`), and its source views, when a reader's committed
+-- generation that reads them serves beside that reader's next. A kept view keeps its grants (Migrate.Draft revokes an
+-- authority object the target no longer states), so a committed reader reads through its views until it retires.
+keptOf : Held -> List Prepared -> Prepared -> List (DbObject Grizzle.Lower.Locks.bundleEvidence)
+keptOf h ps p = case filter (\(r, _) => r == p.root) h.crossing of
+  (_, (_, objs)) :: _ => if retains p || any readsAndRetains ps then objs else []
+  [] => []
+  where
+    retains : Prepared -> Bool
+    retains q = not (null q.retaining)
+    readsAndRetains : Prepared -> Bool
+    readsAndRetains q = retains q && (case filter (\(r, _) => r == q.root) h.crossing of
+      (_, (publishers, _)) :: _ => elem p.root publishers
+      [] => False)
 
 -- The plan an installation's draft runs beside: its committed one, or none for a fresh installation.
 planOf : Held -> RootName -> Committed
@@ -601,18 +624,22 @@ unresolvedAt cs (MkNonEmpty r rs) = do
 -- generation sealed from it.
 heldOf : (0 pg : Pg19Assumed) -> List Prepared -> Either Answer Held
 heldOf pg ps = case concatMap installed ps of
-  [] => Right (MkHeld [] [])
+  [] => Right (MkHeld [] [] [])
   (x :: xs) => case decideAll (\(p, _) => p.checked.installation) (\(p, h) => mapOutcome (\c => (p.root, h, c)) (recheck pg (chainCurrent h))) (MkNonEmpty x xs) of
     Left ice => Left (AnswerIce ice)
     Right (Left rs) => Left (AnswerRefused rs)
-    Right (Right cs) => case checkBundle (neMap (\(_, (_, _, c)) => c) cs) of
+    Right (Right cs) =>
+     let readBy : RootName -> List ObjKey
+         readBy r = concatMap (\(_, (r', h, _)) => if r' == r then [] else concatMap (.deps) (snapshotObjects (chainCurrent h))) (neToList cs) in
+     case checkBundle (neMap (\(_, (_, _, c)) => c) cs) of
       BundleIce ice => Left (AnswerIce ice)
       BundleRefused rs => Left (either AnswerIce AnswerRefused (unresolvedAt cs rs))
-      Bundled b0 => case decideAll fst (planned b0) cs of
+      Bundled b0 => case decideAll fst (planned b0 readBy) cs of
         Left ice => Left (AnswerIce ice)
         Right (Left rs) => Left (AnswerRefused rs)
         Right (Right plans) =>
-          either (Left . AnswerIce) (\gs => Right (MkHeld (map snd (neToList plans)) gs))
+          either (Left . AnswerIce) (\gs => Right (MkHeld (map (\(r, c, _) => (r, c)) (map snd (neToList plans))) gs
+                                                         (map (\(r, _, x) => (r, x)) (map snd (neToList plans)))))
             (traverse (\(_, (_, h, _)) => map generationOfBundle (sealedGeneration b0 (chainPredecessor h) (snapshotGeneration (chainCurrent h)).contract))
                       (neToList cs))
   where
@@ -620,9 +647,13 @@ heldOf pg ps = case concatMap installed ps of
     installed p = case p.checked.history of
       Fresh => []
       Installed h => [(p, h)]
-    planned : CheckedBundle -> (Installation, (RootName, Chain, CheckedInstallation)) -> Outcome (RootName, Committed)
-    planned b0 (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c (importsOf b0) of
-      Done lp => Done (r, CommittedPlan (loweredCatalogue lp) (loweredRobust lp))
+    planned : CheckedBundle -> (RootName -> List ObjKey) -> (Installation, (RootName, Chain, CheckedInstallation))
+           -> Outcome (RootName, Committed, (List RootName, List (DbObject Grizzle.Lower.Locks.bundleEvidence)))
+    planned b0 readBy (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c (importsOf b0) of
+      Done lp => mapOutcome (\objs => (r, CommittedPlan (loweredCatalogue lp) (loweredRobust lp)
+                                                         (map objKey (loweredObjects lp) ++ map objKey objs) (readBy r),
+                                       (nub (map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b0))), objs)))
+                   (publishedObjects r (installationSchema c) (loweredDerivedSources lp) (bundleContracts b0))
       Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
                      (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
       Internal ice => Internal ice
@@ -666,6 +697,23 @@ partChanges ps parts = case decideAll (.checked.installation) changed ps of
       part :: _ => Done (userNameText p.root, changeOf part.draft)
       [] => Internal (MkIce InMigrateCoordinated (Rejected GenerationsDisagree WholeInstallation))
 
+heldDebug : (RootName, Committed) -> List String
+heldDebug (r, CommittedPlan _ _ named others) = ("HELD-" ++ userNameText r ++ "-named-" ++ show (length named)) :: map (\k => concat (keyParts k)) (filter (\k => any (\p => p == "__grizzle__Qsk__published") (keyParts k)) others)
+heldDebug (r, NothingCommitted) = ["HELD-" ++ userNameText r ++ "-nothing"]
+
+debugOf : Unsequenced ObjKey -> List String
+debugOf EndsElsewhere = ["DEBUG-ends-elsewhere"]
+debugOf (StepOutOfOrder n m) = ("DEBUG-step-" ++ show n) :: case m of
+  CreatedPresent o => "created-present" :: keyParts o
+  DependencyAbsent o d => "dependency-absent" :: keyParts o ++ ["->"] ++ keyParts d
+  OwnerAbsent o d => "owner-absent" :: keyParts o ++ ["->"] ++ keyParts d
+  OwnerAttached o d => "owner-attached" :: keyParts o ++ ["->"] ++ keyParts d
+  DroppedAbsent o => "dropped-absent" :: keyParts o
+  DroppedWhileUsed o => "dropped-while-used" :: keyParts o
+  AlteredAbsent o => "altered-absent" :: keyParts o
+  RequiredAbsent o => "required-absent" :: keyParts o
+  UnmodeledChange _ => ["unmodeled"]
+
 -- The bundle's one coordinated migration (Migrate.Coordinated): every installation's request (its target and the
 -- generation it advances to, reading what its imports read of its publishers' publications), the committed generations
 -- and the inventory the request states (migrate new reads no database: the installed roots are those with a committed
@@ -679,7 +727,7 @@ coordinatedOf pg auth b ps =
                         (concatMap (\p => case p.checked.history of { Fresh => [p.root]; Installed _ => [] }) all) in
   case heldOf pg all of
     Left a => a
-    Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal (planOf held p.root)) ({ retires := p.checked.installation.retires } auth)) (successorOf b p)) all of
+    Right held => case traverse (\p => map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal (planOf held p.root) (keptOf held all p)) ({ retires := p.checked.installation.retires } auth)) (successorOf b p)) all of
      Left ice => AnswerIce ice
      Right rqs => case coordinate pg inv held.generations rqs of
       Right c => partChanges ps (coordinatedParts c)
@@ -689,7 +737,7 @@ coordinatedOf pg auth b ps =
       Left (ReadCycle (MkNonEmpty r _)) => refusedAt ps r (MkNonEmpty InstallationsReadEachOther [])
       Left (Locks us) => refusedAt ps firstRoot (neMap (StatementOutsideTransaction . unsafeStatement) us)
       Left (RetainedReads r) => refusedAt ps r (MkNonEmpty RetainedLoginReadsLess [])
-      Left (OutOfOrder _) => AnswerIce (MkIce InMigrateCoordinated (Rejected PlanOutOfOrder WholeInstallation))
+      Left (OutOfOrder u) => refusedAt ps firstRoot (MkNonEmpty (ChangingInstalled KView (debugOf u ++ concatMap heldDebug held.plans)) [])
       Left (Views _) => AnswerIce (MkIce InMigrateCoordinated (Rejected ViewIdentityLost WholeInstallation))
       Left (Roles _) => AnswerIce (MkIce InMigrateCoordinated (Rejected RoleBroken WholeInstallation))
       Left (GenerationMismatch _) => AnswerIce (MkIce InMigrateCoordinated (Rejected GenerationsDisagree WholeInstallation))

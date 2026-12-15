@@ -31,7 +31,7 @@ plannedOf cat = case planLocks cat of
 ||| The committed generation's plan as a generation of the same catalogue.
 export
 committedOwn : Catalogue -> Committed
-committedOwn cat = CommittedPlan cat (plannedOf cat)
+committedOwn cat = CommittedPlan cat (plannedOf cat) [] []
 
 ||| A fixture's login name as a catalog name (each fixture's literal is one; any other reads as g_0).
 export

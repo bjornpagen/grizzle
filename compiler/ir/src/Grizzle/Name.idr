@@ -258,7 +258,7 @@ nameTags =
   [ ("w", "WriteFn"), ("a", "ApplyFn"), ("t", "CompositeType"), ("st", "StagingTable"), ("d", "StoredTable")
   , ("s", "Statement"), ("v", "VerifyPrepared"), ("cr", "ClaimReader"), ("cw", "ClaimWriter"), ("cd", "ClaimDomain")
   , ("ch", "ChangeTable"), ("pd", "ParameterDomain"), ("pc", "ParameterCheck"), ("kh", "ClockHead")
-  , ("ks", "ClockStamp"), ("fd", "Founding"), ("i", "IndexContent") ]
+  , ("ks", "ClockStamp"), ("fd", "Founding"), ("i", "IndexContent"), ("ps", "SourceContent"), ("pb", "BarrierContent") ]
 
 public export
 tagListed : String -> String -> List (String, String) -> Bool
@@ -295,6 +295,7 @@ public export
 data ContentKind = WriteFn | ApplyFn | CompositeType | StagingTable | StoredTable | Statement | VerifyPrepared
                  | ParameterDomain | ParameterCheck
                  | IndexContent
+                 | SourceContent | BarrierContent
 
 ||| A content kind's leading tag.
 export
@@ -309,6 +310,8 @@ contentNameTag VerifyPrepared = MkNameTag "v" "VerifyPrepared" Refl
 contentNameTag ParameterDomain = MkNameTag "pd" "ParameterDomain" Refl
 contentNameTag ParameterCheck = MkNameTag "pc" "ParameterCheck" Refl
 contentNameTag IndexContent = MkNameTag "i" "IndexContent" Refl
+contentNameTag SourceContent = MkNameTag "ps" "SourceContent" Refl
+contentNameTag BarrierContent = MkNameTag "pb" "BarrierContent" Refl
 
 export
 contentPrefix : ContentKind -> String
@@ -316,7 +319,7 @@ contentPrefix k = (contentNameTag k).word
 
 ||| Every content kind, each once.
 allContentKinds : List ContentKind
-allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent]
+allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, SourceContent, BarrierContent]
 
 ||| The leading tags of the classes of author-named internals objects.
 claimReaderTag, claimWriterTag, claimDomainTag, changeTableTag : NameTag
@@ -345,6 +348,8 @@ contentTag VerifyPrepared = 6
 contentTag ParameterDomain = 7
 contentTag ParameterCheck = 8
 contentTag IndexContent = 9
+contentTag SourceContent = 10
+contentTag BarrierContent = 11
 
 -- Equality by constructor, independent of the spelling, so the round-trip and collision checks test the speller.
 export
@@ -1057,15 +1062,12 @@ data Obj : Type where
   ||| The role owning an installation's barrier views over its imports, holding SELECT on the source views offered to
   ||| it: `<root>__importer`.
   ImportRole : RootName -> Obj
-  ||| The schema holding a publisher's source views, one per publication: `__grizzle__<root>__published`.
+  ||| The schema holding a publisher's source views, one per served definition of a publication, each named by its
+  ||| content (`Content SourceContent`): `__grizzle__<root>__published`.
   PublishedSchema : RootName -> Obj
-  ||| The schema holding a consumer's barrier views, one per principal and imported relation: `__grizzle__<root>__imports`.
+  ||| The schema holding a consumer's barrier views, one per read edge (publisher, consumer, principal, definition,
+  ||| heading, keys), each named by its content (`Content BarrierContent`): `__grizzle__<root>__imports`.
   ImportsSchema : RootName -> Obj
-  ||| One publication's source view in its publisher's published schema, named by the publication.
-  SourceView : (publication : UserName) -> Obj
-  ||| One principal's barrier view over one imported relation in the consumer's imports schema:
-  ||| `<principal>__<relation>`.
-  BarrierView : (principal : UserName) -> (relation : UserName) -> Obj
   Fixed : FixedObj -> Obj
   Content : ContentKind -> ContentName -> Obj
   Derived : DerivedKind -> DerivedOn -> Obj
@@ -1160,8 +1162,6 @@ Eq Obj where
   ImportRole a == ImportRole b = a == b
   PublishedSchema a == PublishedSchema b = a == b
   ImportsSchema a == ImportsSchema b = a == b
-  SourceView a == SourceView b = a == b
-  BarrierView p r == BarrierView q s = andB (p == q) (r == s)
   Fixed a == Fixed b = a == b
   Content k a == Content l b = andB (k == l) (a == b)
   Derived k a == Derived l b = andB (k == l) (a == b)
@@ -1322,6 +1322,8 @@ contentSpace VerifyPrepared = PreparedSpace
 contentSpace ParameterDomain = InternalRelationSpace
 contentSpace ParameterCheck = ConstraintSpace
 contentSpace IndexContent = RelationSpace
+contentSpace SourceContent = PublishedSpace
+contentSpace BarrierContent = ImportsSpace
 
 derivedSpace : DerivedKind -> Space
 derivedSpace PrimaryKeyName = RelationSpace
@@ -1352,8 +1354,6 @@ spaceOf (PublisherRole _) = RoleSpace
 spaceOf (ImportRole _) = RoleSpace
 spaceOf (PublishedSchema _) = SchemaSpace
 spaceOf (ImportsSchema _) = SchemaSpace
-spaceOf (SourceView _) = PublishedSpace
-spaceOf (BarrierView _ _) = ImportsSpace
 spaceOf (Fixed f) = fixedSpace f
 spaceOf (Content k _) = contentSpace k
 spaceOf (Derived k _) = derivedSpace k
@@ -1395,6 +1395,8 @@ tagLed InternalFunctionSpace = True
 tagLed InternalColumnSpace = True
 tagLed StatementSpace = True
 tagLed PreparedSpace = True
+tagLed PublishedSpace = True
+tagLed ImportsSpace = True
 tagLed _ = False
 
 ||| One part of a shape, for the disjointness proofs: a fixed word, or an author's name.
@@ -1514,6 +1516,8 @@ contentLead VerifyPrepared = ByTag (contentNameTag VerifyPrepared) Refl
 contentLead ParameterDomain = ByTag (contentNameTag ParameterDomain) Refl
 contentLead ParameterCheck = ByTag (contentNameTag ParameterCheck) Refl
 contentLead IndexContent = ByTag (contentNameTag IndexContent) Refl
+contentLead SourceContent = ByTag (contentNameTag SourceContent) Refl
+contentLead BarrierContent = ByTag (contentNameTag BarrierContent) Refl
 
 fixedLead : (f : FixedObj) -> Lead (fixedSpace f)
 fixedLead FenceFn = ByFixed FenceFn Refl
@@ -1615,8 +1619,6 @@ leadOf (PublisherRole _) = ByShape PublisherRoleShape Refl
 leadOf (ImportRole _) = ByShape ImportRoleShape Refl
 leadOf (PublishedSchema _) = ByShape PublishedSchemaShape Refl
 leadOf (ImportsSchema _) = ByShape ImportsSchemaShape Refl
-leadOf (SourceView _) = Untagged Refl
-leadOf (BarrierView _ _) = Untagged Refl
 leadOf (Fixed f) = fixedLead f
 leadOf (Content k _) = contentLead k
 leadOf (Derived k _) = derivedLead k
@@ -1689,8 +1691,6 @@ spelling (PublisherRole r) = (Quoted, underscored (render (shapeOf PublisherRole
 spelling (ImportRole r) = (Quoted, underscored (render (shapeOf ImportRoleShape) [r]))
 spelling (PublishedSchema r) = (Quoted, underscored (render (shapeOf PublishedSchemaShape) [r]))
 spelling (ImportsSchema r) = (Quoted, underscored (render (shapeOf ImportsSchemaShape) [r]))
-spelling (SourceView p) = (Quoted, userNameText p)
-spelling (BarrierView p r) = (Quoted, underscored [userNameText p, userNameText r])
 spelling (Fixed f) = (Bare, fixedText f)
 spelling (Content k n) = (Bare, underscored [contentPrefix k, contentText n])
 spelling (Derived k on) = (Quoted, underscored [derivedOnText on, derivedSuffix k])
@@ -1784,6 +1784,8 @@ contentOf k bs = contentNameOf (sha256Domain (kindDomain k) bs)
     kindDomain ParameterDomain = digestDomain "grizzle.name.pd" Refl
     kindDomain ParameterCheck = digestDomain "grizzle.name.pc" Refl
     kindDomain IndexContent = digestDomain "grizzle.name.i" Refl
+    kindDomain SourceContent = digestDomain "grizzle.name.ps" Refl
+    kindDomain BarrierContent = digestDomain "grizzle.name.pb" Refl
 
 ||| A planned index's name, with the proof it fits: minted by `plannedIndexName` alone, so no index is named past
 ||| NAMEDATALEN (where PostgreSQL would keep another name than the one plan advice states).
@@ -2104,12 +2106,8 @@ parse ReaderSpace t = case segments t of
     (Found pu, Found ru) => Found (ReaderEntry pu ru)
     _ => Missing
   _ => Missing
-parse PublishedSpace t = mapLookup SourceView (userSeg t)
-parse ImportsSpace t = case segments t of
-  [p, r] => case (userSeg p, userSeg r) of
-    (Found pu, Found ru) => Found (BarrierView pu ru)
-    _ => Missing
-  _ => Missing
+parse PublishedSpace t = contentIn PublishedSpace (segments t)
+parse ImportsSpace t = contentIn ImportsSpace (segments t)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The left inverse and distinctness, decided
