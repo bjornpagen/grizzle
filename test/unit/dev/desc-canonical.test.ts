@@ -2,19 +2,20 @@
  * Every description fixture of the repository is a compile input's canonical text: decoded and encoded again, it is
  * the same bytes. A fixture an editor touched (a trailing newline, members out of their order, an old format version)
  * fails here, by its name, rather than as a decode error inside the suite that reads it. A fixture a test reads as a
- * refused input (desc-canonical.fixtures.ts refusedFixtures) must not decode, and must exist.
+ * refused input (scripts/dev/shared/desc-canonical.ts refusedFixtures) must not decode, and must exist. The check is
+ * scripts/dev/shared/desc-canonical.ts canonicalFault, which desc-embeds.ts runs on every landing too.
  *
  * Oracle: the specification, the wire's one form (packages/schema/src/wire.ts decodeInput and encodeInput).
  */
-import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
+import { canonicalFault } from "#scripts/dev/shared/desc-canonical.ts"
 import { embeddedDescriptions } from "#scripts/dev/shared/desc-embeds.ts"
 import { fileText, joinPath } from "#test/support/files.ts"
 import { descFixtures, embeddingFiles } from "#test/unit/dev/desc-canonical.dictionary.ts"
-import { formatVersion, refusedFixtures } from "#test/unit/dev/desc-canonical.fixtures.ts"
+import { formatVersion } from "#test/unit/dev/desc-canonical.fixtures.ts"
 
 export const everyDescFixtureIsItsCanonicalText = property.exhaust(descFixtures, {
 	box: "every .desc fixture under compiler/ and test/, each read whole",
@@ -24,23 +25,10 @@ export const everyDescFixtureIsItsCanonicalText = property.exhaust(descFixtures,
 		Effect.gen(function* () {
 			const checkout = yield* resources.checkout
 			const text = yield* fileText(joinPath(checkout, file))
-			const decoded = decodeInput(text)
-			const refusedFor = refusedFixtures.get(file)
-			if (refusedFor !== undefined) {
-				assert.ok(
-					decoded.kind === "refused",
-					`${file} decodes, but its test reads it as refused: ${refusedFor}`
-				)
-				return
-			}
+			const fault = canonicalFault(file, text)
 			assert.ok(
-				decoded.kind === "decoded",
-				`${file} is no compile input's canonical text: ${decoded.kind === "refused" ? `${decoded.refusal.path}: ${decoded.refusal.message}` : ""}`
-			)
-			const written = encodeInput(decoded.input)
-			assert.ok(
-				written.kind === "text" && written.text === text,
-				`${file} decodes but is not its own canonical text: write it as encodeInput writes it`
+				Option.isNone(fault),
+				Option.getOrElse(fault, () => "")
 			)
 		}),
 	oracle: {
