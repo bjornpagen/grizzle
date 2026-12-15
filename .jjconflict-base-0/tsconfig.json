@@ -209,6 +209,7 @@
 						}
 					},
 					{
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 						"include": [
 							"compiler/lower/test/golden/boundary/boundary.schema.g.ts",
 							"compiler/lower/test/golden/lock-pair/shelves.schema.g.ts",
@@ -221,6 +222,9 @@
 							"compiler/lower/test/golden/guard/guard.schema.g.ts",
 							"compiler/lower/test/golden/put/guard.schema.g.ts"
 						],
+=======
+						"include": ["compiler/lower/test/golden/boundary/boundary.schema.g.ts"],
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 						"options": {
 							"diagnosticSeverity": {
 								"preferEffectArray": "off"
@@ -228,19 +232,27 @@
 						}
 					},
 					{
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 						"include": [
 							"scripts/pack.ts",
 							"scripts/boundary.ts",
 							"compiler/lower/test/detail-keys.ts"
 						],
+=======
+						"include": ["scripts/pack.ts", "scripts/boundary.ts"],
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 						"options": {
 							"diagnosticSeverity": {
 								"nodeBuiltinImport": "off",
 								"globalJson": "off",
 								"preferEffectArray": "off",
 								"preferEffectString": "off",
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 								"preferEffectRecord": "off",
 								"globalConsole": "off"
+=======
+								"preferEffectRecord": "off"
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 							}
 						}
 					}
@@ -261,8 +273,13 @@
 		"scripts/dev",
 		"scripts/pack.ts",
 		"scripts/boundary.ts",
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 		"compiler/lower/test/golden",
 		"compiler/lower/test/detail-keys.ts",
+=======
+		"compiler/lower/test/golden/boundary",
+		"compiler/lower/test/golden/host/transport.g.d.ts",
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 		"oxlint.config.ts",
 		"oxlint.ast.config.ts",
 		"pg.config.ts",

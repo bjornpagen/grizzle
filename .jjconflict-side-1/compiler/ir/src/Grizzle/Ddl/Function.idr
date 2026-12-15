@@ -5,7 +5,10 @@ module Grizzle.Ddl.Function
 
 import Data.List
 import Data.List1
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 import Data.Nat
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 import Grizzle.Base.Prelude
 import Grizzle.PgAxiom
 import Grizzle.Types
@@ -13,7 +16,10 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Name
 import Grizzle.Ddl.Role
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 import Grizzle.Scalar.Helpers
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 
 %default total
 
@@ -44,6 +50,7 @@ outColumns : FnResult -> Nat
 outColumns (ResultTable fs) = neLength fs
 outColumns _                = 0
 
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 -- A function other than a write or apply function: its body is SQL, an internals function's refusing PL/pgSQL, or its
 -- author's declared text.
 public export
@@ -51,6 +58,12 @@ data FnSource : Type where
   SqlSource    : SqlBody -> FnSource
   ||| An internals function that may refuse its call: PL/pgSQL, raising its InternalRaise as its Refusing says.
   RefusingSource : InternalRaise -> Refusing -> FnSource
+=======
+-- A function other than a write or apply function: its body is SQL, or its author's declared text.
+public export
+data FnSource : Type where
+  SqlSource    : SqlBody -> FnSource
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
   DeclaredBody : FnLanguage -> (text : String) -> (0 noNul : hasNul text = False) -> FnSource
 
 public export
@@ -90,6 +103,7 @@ export
 mintWriteAccessor : (name : QualIdent) -> (domain : QualIdent) -> SelectStmt -> List (RoleRef WriterRole) -> FunctionObj
 mintWriteAccessor n d q ws = MkFunctionObj n [] (ResultType (TyNamed d)) Refl Stable Invoker (SqlSource (BodySelect q)) (map roleIdent ws)
 
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 ||| An internals function (N-MIGRATE's Migrate.AdminFunctions states each): SECURITY DEFINER owned by the internals
 ||| role, callable by `callers` (the logins, the watch hub's, or none for one only `grizzle migrate` calls). Its
 ||| language and volatility are its body's: an Answer is STABLE SQL; a Writes VOLATILE SQL; a Fenced refusal STABLE
@@ -129,11 +143,26 @@ mintHelper n d ws =
     fits = rewrite plusZeroRightNeutral (length (map helperParam (helperParams d))) in
            rewrite lengthMap {f = helperParam} (helperParams d) in
            rewrite helperParamsLength d in d.fits
+=======
+-- An installation function's body: a read is STABLE, a write VOLATILE (PostgreSQL refuses DML in a non-volatile one).
+public export
+data AdminBody = AdminRead SelectStmt | AdminWrite SqlBody
+
+||| An installation function a login calls itself: SECURITY DEFINER owned by the internals role, callable by logins.
+export
+mintAdmin : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)
+         -> RoleRef InternalsRole -> AdminBody -> List (RoleRef LoginRole) -> FunctionObj
+mintAdmin n ps r fits owner (AdminRead q) ls =
+  MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner)) (SqlSource (BodySelect q)) (map roleIdent ls)
+mintAdmin n ps r fits owner (AdminWrite b) ls =
+  MkFunctionObj n ps r fits Volatile (DefinerOwnedBy (roleIdent owner)) (SqlSource b) (map roleIdent ls)
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 
 -- A declared function is never VOLATILE: it can read, never write, so a program or policy calling it adds no effect.
 public export
 data DeclaredVolatility = DeclaredStable | DeclaredImmutable
 
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 ||| One entry of the installation's read-only psql surface (Ddl.Reader): a STABLE SQL SELECT, SECURITY DEFINER owned
 ||| by the reader owner (NOLOGIN, SELECT-only on the tables it reads), callable by the psql logins whose principals'
 ||| reads it is (at least one) alone. Its body is a SELECT, so nothing it runs writes; its owner holds no write
@@ -145,6 +174,8 @@ mintReader n ps r fits owner q logins =
   MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner)) (SqlSource (BodySelect q))
     (map roleIdent (neToList logins))
 
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 ||| A schema's declared function: its author's body, run as its caller (every read and writer role).
 export
 mintDeclared : (n : QualIdent) -> (ps : List FnParam) -> (r : FnResult) -> (0 _ : (length ps + outColumns r <= 100) = True)

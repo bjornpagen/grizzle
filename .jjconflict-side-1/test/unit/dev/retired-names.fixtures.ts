@@ -353,6 +353,7 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/pg/run/runtime.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/pg/run/replication-fence.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/run/replication-fence.test.ts", phrase: "scope", why: scopeWord },
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 	{ file: "test/pg/admin/admin.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/admin/admin.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/pg/cli/apply.test.ts", phrase: "unit", why: unitWord },
@@ -379,6 +380,8 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/pg/reader/psql-reader.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/reader/psql-reader.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/pg/reader/psql-reader.test.ts", phrase: "level", why: rowSecurity },
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 	{ file: "packages/oracle/src/matrix/qti.ts", phrase: "unit", why: unitWord },
 	{
 		file: "packages/oracle/src/matrix/qti.ts",
@@ -395,6 +398,7 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/unit/run/kit.test.ts", phrase: "drawn", why: drawnCase },
 	{ file: "packages/run/src/layers.ts", phrase: "scope", why: scopeWord },
 	{ file: "compiler/lower/test/golden/host/transport.g.d.ts", phrase: "scope", why: scopeWord },
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 	{ file: "packages/cli/src/apply.ts", phrase: "scoped", why: scopeWord },
 	{ file: "packages/cli/src/engine.ts", phrase: "scoped", why: scopeWord },
 	{ file: ".fallowrc.json", phrase: "unit", why: unitWord },
@@ -443,6 +447,11 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/pg/run/calendar.test.ts", phrase: "scope", why: scopeWord },
 	{ file: "test/pg/run/calendar.test.ts", phrase: "unit", why: unitWord },
 	{ file: "test/pg/run/calendar.test.ts", phrase: "series", why: generateSeries },
+=======
+	{ file: "packages/cli/src/engine.ts", phrase: "scoped", why: scopeWord },
+	{ file: ".fallowrc.json", phrase: "unit", why: unitWord },
+	{ file: "test/unit/cli/generate.fixtures.ts", phrase: "scope", why: scopeWord },
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 	{ file: "test/unit/cli/engine.fixtures.ts", phrase: "scoped", why: scopeWord },
 	{ file: "test/e2e/harness.ts", phrase: "unit", why: boundTag },
 	{ file: "test/e2e/harness.ts", phrase: "scope", why: boundTags },
@@ -485,6 +494,7 @@ const allowances: ReadonlyArray<Allowance> = [
 		why: rowSecurity
 	},
 	{
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 		file: "compiler/lower/test/golden/lock-pair/shelves.ddl.sql",
 		phrase: "row level security",
 		why: rowSecurity
@@ -545,6 +555,8 @@ const allowances: ReadonlyArray<Allowance> = [
 		why: "the put fixture's declared tuple constraint RevisionStep (QTI's CurrentDocument), its own name, never a transition constraint"
 	},
 	{
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 		file: "compiler/ddl/src/Grizzle/Migrate/Axioms.idr",
 		phrase: "AlterTableGetLockLevel",
 		why: pgLockLevel
@@ -560,6 +572,7 @@ const allowances: ReadonlyArray<Allowance> = [
 		why: generateSeries
 	},
 	{
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 		file: "compiler/ddl/test/golden/migrate.probes.json",
 		phrase: "generate_series",
 		why: generateSeries
@@ -578,6 +591,8 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "test/fixtures/apply/a/sql/199.sql", phrase: "row level security", why: rowSecurity },
 	{ file: "test/fixtures/apply/b/snapshot.json", phrase: "row level security", why: rowSecurity },
 	{
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 		file: "compiler/ir/src/Grizzle/Sql/Print.idr",
 		phrase: "isolation level",
 		why: "PostgreSQL's BEGIN ISOLATION LEVEL clause, which the printer writes, never a schema layer"

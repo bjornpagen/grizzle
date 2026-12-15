@@ -17,9 +17,15 @@ import Grizzle.Sql.Advice
 -- STRICT` gives exact cardinality One. Fixed by the printer, so no function can differ: SECURITY DEFINER, VOLATILE,
 -- the five settings of every grizzle function (search_path = pg_catalog, row_security = on, plan_cache_mode =
 -- force_generic_plan, pg_plan_advice.advice = '', grizzle_w.claims = ''), the claims set from the prologue's
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 -- grizzle_r.claims first, then the READ COMMITTED guard (SQLSTATE 25Z01). Every native constraint grizzle creates is NOT
 -- DEFERRABLE (Ddl.Object), so each is checked at its own statement's end, inside the call; the function sets no
 -- constraint mode, so a caller's own deferred constraints keep theirs (no SET CONSTRAINTS ALL).
+=======
+-- grizzle_r.claims first, then the READ COMMITTED guard (SQLSTATE 25Z01), and after the body's statements and set-wise
+-- checks `SET CONSTRAINTS ALL IMMEDIATE`, so deferred native constraints are checked inside the call, under its
+-- settings.
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 
 ||| An advisory lock's mode: `pg_advisory_xact_lock` or its `_shared` form.
 public export
@@ -50,6 +56,7 @@ data Capture : Type where
   ||| The rows the statement affected (`GET DIAGNOSTICS var = ROW_COUNT` right after it, unwrapped).
   RowCountInto : (var : SqlIdent) -> Capture
 
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 ||| What a set-wise check raises: a constraint's violation (23514, check_violation: a commit-time probe's) or a key's
 ||| conflict (23505, unique_violation: a replayed insert whose row differs from the one stored under its key).
 public export
@@ -68,11 +75,20 @@ public export
 record CheckSpec where
   constructor MkCheckSpec
   state : CheckState
+=======
+||| A set-wise constraint check: when `violation` answers any row, the call raises 23514 (check_violation) naming
+||| `constraint`, with every violating row's `key` columns in DETAIL (one row per line, sorted), so the caller learns
+||| its violating rows without another read.
+public export
+record CheckSpec where
+  constructor MkCheckSpec
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
   constraint : SqlIdent
   key : List1 SqlIdent
   violation : SelectStmt
   advice : Advice
 
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 ||| A SQLSTATE PostgreSQL raises as it checks a constraint natively while a statement runs: a foreign key's (23503,
 ||| foreign_key_violation) or a key's (23505, unique_violation).
 public export
@@ -103,6 +119,8 @@ record NativeRefusal where
   probe : SelectStmt
   advice : Advice
 
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 ||| A body statement after the lock statement (a write, a maintenance statement, a capture).
 public export
 data PlStmt : Type where
@@ -112,6 +130,7 @@ data PlStmt : Type where
   PlUpdateOldNew : Advice -> UpdateStmt -> (minus : SqlIdent) -> (oldCol : SqlIdent) -> (plus : SqlIdent)
                 -> (newCol : SqlIdent) -> PlStmt
   PlAssign : (var : SqlIdent) -> SqlExpr NotNull -> PlStmt
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
   ||| A statement PostgreSQL checks natively (a foreign key, a key), run in a block of its own: one subtransaction,
   ||| rolled back alone when it raises one of its constraints' conditions, so its refusal's probe runs over the call's
   ||| earlier statements' rows and re-raises (NativeRefusal). An error of another constraint propagates unchanged.
@@ -119,6 +138,8 @@ data PlStmt : Type where
   ||| A check run where it stands, before the statements after it: raises when its SELECT answers any row (a computed
   ||| attribute's given value differing from the computed one, checked before its insert).
   PlCheck : CheckSpec -> PlStmt
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 
 ||| The lock statement every write and apply function has, with its erased proof. `lockEv` is fixed by the pipeline
 ||| to the installation's lock order (Analysis.Robust's InstallationLocks), indexed by the function's own path, so a
@@ -179,7 +200,12 @@ record RowsGuard where
 ||| A body, in the order it runs: its variables (an array variable starts as its type's empty array; any other is
 ||| assigned before use, by INTO STRICT, a row count or an assignment), the reads the lock keys need (as many as
 ||| the plan's lock point: all its split reads, or none, when they run as the first statements after the lock), the lock
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 ||| statement, the statements (writes, maintenance, captures), the set-wise checks, and the result.
+=======
+||| statement, the statements (writes, maintenance, captures), the set-wise checks, then (printed)
+||| `SET CONSTRAINTS ALL IMMEDIATE`, and the result.
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
 public export
 record FnBody (0 lockEv : DeclPath -> List LockKey -> Type) (path : DeclPath) where
   constructor MkFnBody
@@ -234,6 +260,7 @@ record FnSpec (0 lockEv : DeclPath -> List LockKey -> Type) where
 export
 lockKeysOf : FnBody lockEv dp -> List LockKey
 lockKeysOf b = keys (lock b)
+<<<<<<< b2530a9e67db7efe8ee29c834ee5ea9a8d0bee79
 
 -- Installation functions ------------------------------------------------------------------------------------------
 
@@ -265,3 +292,5 @@ export
 raiseMessage : InternalRaise -> String
 raiseMessage FenceRefused = "grizzle: no ready installation accepts this contract"
 raiseMessage TransitionRefused = "grizzle: the installation is not in the state this transition moves from"
+=======
+>>>>>>> 2767f5df7ada45c5318a690459a87c70343cfa4a
