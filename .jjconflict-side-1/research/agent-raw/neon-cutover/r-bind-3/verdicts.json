@@ -1,0 +1,34 @@
+{
+	"slice": "r-bind-3",
+	"status": "none (v2 exhausted, no Neon answer)",
+	"usd": 0.0,
+	"questions": [
+		{
+			"q": 1,
+			"answer": "Holds",
+			"note": "As r-bind-1 Q1. Here: derivedEntry pushes a conjunct reading earlier items only when the table becomes LATERAL (else pushing(() => false)); a LEFT JOIN's derived table takes only its ON; probeEntry moves an inner step's ON to the level WHERE and a LEFT step's whole ON into the probe (step ON then true), so the probe's filter holds exactly what the ON held; the empty-level rewrite (core `empty`) applies only to a top level whose WHERE emptyArm proves empty with no aggregate outside a GROUP BY, entries all planned beneath, no target sublink."
+		},
+		{
+			"q": 2,
+			"answer": "Holds",
+			"note": "A probe prints LIMIT 1 only for ProbeBy `key`, chosen when its `=` bindings (op \"=\" alone, not IN/ANY/among, and only column keys, never computed ones) hold a unique key whole (holdsKey); its filter (non-equality bindings, a LEFT JOIN's ON) is in the probe's WHERE, before the LIMIT. A unique index admits at most one row equal at those columns under the column's own operator, so LIMIT 1 drops no matching row. Every other probe is `rows` (OFFSET 0, every row)."
+		},
+		{
+			"q": 3,
+			"answer": "Holds",
+			"note": "rangeSideOf reads the side from the operator (leftSide) and flips it when the key is the right operand; strict only for < and >; rangedOf keeps every bound conjunct of the chosen key (the B-tree keeps the tightest), a key bound by equality is never ranged, and implied bounds are added only where not already stated (boundText). pointGaps splits `<>` points into strict gaps, LEAST/GREATEST and `ranked` keep a NULL point excluding every value. outsideRange drops a `<>` only where a bound folds false at the point."
+		}
+	],
+	"findings": [
+		{
+			"id": "own-1",
+			"title": "A key probe's LIMIT 1 drops a second matching row when its key equality compares across types (numeric column = float8 value)",
+			"location": "packages/engine/src/sql/bind.ts :: probeEntry (keyed => ProbeBy key)",
+			"verdict": "DISPROVED",
+			"severity": "data",
+			"evidence": "Two distinct numeric keys (0.1, 0.1000000000000000055) both equal a float8 0.1 under PostgreSQL's numeric->float8 comparison, so a unique key could match two rows. Unreachable: a probe's binding is a bare column (relabeled: no converting cast) equal to a value the lowering types at the column's type; sql/uncast.ts strips only value-preserving casts (identity, domain, exact integer widening). With the column's own `=` a unique index admits one row.",
+			"disposition": "Drop",
+			"files": ["packages/engine/src/sql/bind.ts"]
+		}
+	]
+}
