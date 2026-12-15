@@ -494,7 +494,8 @@ g="$here/golden/gapless"
 if required "$g/docs.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install gapless "$g/docs.ddl.sql"
-	w=$(grep -F '(text[], int8[]) AS SELECT "__grizzle__Docs".w__' "$g/docs.statements.sql"); wn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$w")
+	# each write's PREPARE line, found by its program's statement name (programs.json), never by its call's spelling
+	wn=$(jq -r '.addVersions[0]' "$g/docs.programs.json"); w=$(grep "PREPARE $wn[ (]" "$g/docs.statements.sql")
 	# gap_call <args>: addVersions as its login's principal, each nested statement's plan
 	# logged by auto_explain (loaded by the superuser before the role changes), then its transaction's seeks and scans
 	gap_call() {
@@ -505,7 +506,7 @@ if required "$g/docs.ddl.sql"; then
 			-c "SELECT 'seeks', pg_stat_get_xact_numscans('\"Docs\".\"Version__pkey\"'::regclass)" \
 			-c "SELECT 'scans', coalesce(sum(seq_scan), 0) FROM pg_stat_xact_user_tables WHERE schemaname = 'Docs'" -c COMMIT 2>&1
 	}
-	heads=$(grep -F '(int8[], text[]) AS SELECT "__grizzle__Docs".w__' "$g/docs.statements.sql"); hn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$heads")
+	hn=$(jq -r '.addHeads[0]' "$g/docs.programs.json"); heads=$(grep "PREPARE $hn[ (]" "$g/docs.statements.sql")
 	head_call() {
 		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Docs__editor_app"' \
 			-c 'SET ROLE "r__Docs__editor"' -c "SET grizzle_r.claims = '{}'" -c "$heads" -c "EXECUTE $hn($1)" 2>&1
