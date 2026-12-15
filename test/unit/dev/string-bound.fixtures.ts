@@ -1,5 +1,5 @@
 /**
- * What string-bound.test.ts reads: every Idris module of the compiler's packages (compiler/<package>/src/**.idr), and
+ * What string-bound.test.ts reads: every Idris module of the compiler (compiler/src/**.idr), and
  * the stringly typed positions and raw-Nat id aliases each holds.
  *
  * A String-typed position is a `String` token of a module's code: with every comment (`--`, `|||`, `{- -}`) and every
@@ -17,19 +17,12 @@ import { regex } from "arkregex"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { directoryEntries, fileText, joinPath, repoRoot } from "#test/support/files.ts"
 
-/** An Idris module of a compiler package's source. */
-const isCompilerModule = (file: string): boolean =>
-	regex("^compiler/[^/]+/src/.+\\.idr$").test(file)
-
-/** Every Idris module of the compiler's packages, by its path from the repository's root, sorted. */
+/** Every Idris module of the compiler, by its path from the repository's root, sorted. */
 export const compilerModulesItems: ReadonlyArray<string> = await Effect.map(
-	directoryEntries(`${repoRoot}compiler`),
+	directoryEntries(`${repoRoot}compiler/src`),
 	(entries) =>
 		Arr.sort(
-			Arr.filter(
-				Arr.map(entries, (entry) => `compiler/${entry}`),
-				isCompilerModule
-			),
+			Arr.map(Arr.filter(entries, Str.endsWith(".idr")), (entry) => `compiler/src/${entry}`),
 			Str.Order
 		)
 ).pipe(Effect.runPromise)
@@ -119,6 +112,7 @@ export const moduleText = (checkout: string, file: string) => fileText(joinPath(
  * (BesideConflict: Analysis.Robust).
  */
 export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 	["compiler/analysis/src/Grizzle/Access/ErrorChannel.idr", 20],
 	["compiler/analysis/src/Grizzle/Access/ReadWrite.idr", 1],
 	["compiler/analysis/src/Grizzle/Access/Terms.idr", 6],
@@ -255,11 +249,150 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/plan/src/Grizzle/Opt/Passes.idr", 4],
 	["compiler/plan/src/Grizzle/Plan/Catalogue.idr", 1],
 	["compiler/plan/src/Grizzle/Plan/Statement.idr", 2]
+=======
+	["compiler/src/Grizzle/Access/ErrorChannel.idr", 20],
+	["compiler/src/Grizzle/Access/ReadWrite.idr", 7],
+	["compiler/src/Grizzle/Access/Terms.idr", 8],
+	["compiler/src/Grizzle/Analysis/Bounds.idr", 4],
+	["compiler/src/Grizzle/Analysis/Bounds/Term.idr", 2],
+	["compiler/src/Grizzle/Analysis/Catalogue.idr", 13],
+	["compiler/src/Grizzle/Analysis/Closure.idr", 3],
+	["compiler/src/Grizzle/Analysis/Cover.idr", 1],
+	["compiler/src/Grizzle/Analysis/Entails.idr", 4],
+	["compiler/src/Grizzle/Analysis/Index.idr", 1],
+	["compiler/src/Grizzle/Analysis/LockId.idr", 2],
+	["compiler/src/Grizzle/Analysis/Robust.idr", 1],
+	["compiler/src/Grizzle/Analysis/SummaryGraph.idr", 2],
+	["compiler/src/Grizzle/Compile/Answer.idr", 21],
+	["compiler/src/Grizzle/Compile/Cli.idr", 16],
+	["compiler/src/Grizzle/Compile/Order.idr", 9],
+	["compiler/src/Grizzle/Compile/Pipeline.idr", 7],
+	["compiler/src/Main.idr", 3],
+	["compiler/src/Grizzle/Base/Bytes.idr", 6],
+	["compiler/src/Grizzle/Desc/Ast.idr", 34],
+	["compiler/src/Grizzle/Desc/Canonical.idr", 21],
+	["compiler/src/Grizzle/Desc/Decode.idr", 14],
+	["compiler/src/Grizzle/Desc/Encode.idr", 9],
+	["compiler/src/Grizzle/Desc/History.idr", 1],
+	["compiler/src/Grizzle/Desc/Spec.idr", 27],
+	["compiler/src/Grizzle/Desc/Wire/Read.idr", 15],
+	["compiler/src/Grizzle/Desc/Wire/Spec.idr", 17],
+	["compiler/src/Grizzle/Desc/Wire/Write.idr", 2],
+	["compiler/src/Grizzle/Doc.idr", 7],
+	["compiler/src/Grizzle/Doc/Prose.idr", 1],
+	["compiler/src/Grizzle/Encoding/Nfc.idr", 8],
+	["compiler/src/Grizzle/Encoding/Sha256.idr", 5],
+	["compiler/src/Grizzle/Encoding/Text.idr", 4],
+	["compiler/src/Grizzle/Encoding/UnicodeTables.idr", 6],
+	["compiler/src/Grizzle/Json.idr", 28],
+	["compiler/src/Grizzle/PgAxiom.idr", 29],
+	["compiler/src/Grizzle/Refusal.idr", 93],
+	["compiler/src/Grizzle/Refusal/Format.idr", 4],
+	["compiler/src/Grizzle/TypeSpelling.idr", 8],
+	["compiler/src/Grizzle/Types/Base.idr", 14],
+	["compiler/src/Grizzle/UserName.idr", 7],
+	["compiler/src/Grizzle/UserName/Literal.idr", 1],
+	["compiler/src/Grizzle/Ddl/Access.idr", 1],
+	["compiler/src/Grizzle/Ddl/Alter.idr", 9],
+	["compiler/src/Grizzle/Ddl/Codec.idr", 14],
+	["compiler/src/Grizzle/Ddl/CodecRead.idr", 10],
+	["compiler/src/Grizzle/Ddl/ConstraintName.idr", 1],
+	["compiler/src/Grizzle/Ddl/Functions.idr", 1],
+	["compiler/src/Grizzle/Ddl/Key.idr", 8],
+	["compiler/src/Grizzle/Ddl/Objects.idr", 17],
+	["compiler/src/Grizzle/Ddl/Reader.idr", 4],
+	["compiler/src/Grizzle/Ddl/Snapshot.idr", 4],
+	["compiler/src/Grizzle/Migrate/Admin.idr", 9],
+	["compiler/src/Grizzle/Migrate/Auth.idr", 17],
+	["compiler/src/Grizzle/Migrate/Axioms.idr", 2],
+	["compiler/src/Grizzle/Migrate/Crossing.idr", 38],
+	["compiler/src/Grizzle/Migrate/Draft.idr", 5],
+	["compiler/src/Grizzle/Migrate/Gate.idr", 2],
+	["compiler/src/Grizzle/Migrate/Graph.idr", 3],
+	["compiler/src/Grizzle/Migrate/Locks.idr", 1],
+	["compiler/src/Den/Check.idr", 5],
+	["compiler/src/Den/Flow.idr", 1],
+	["compiler/src/Den/Lower/Manifest.idr", 4],
+	["compiler/src/Den/Lower/Names.idr", 12],
+	["compiler/src/Den/Lower/Payload.idr", 1],
+	["compiler/src/Grizzle/Edsl/Access.idr", 15],
+	["compiler/src/Grizzle/Edsl/Expr.idr", 6],
+	["compiler/src/Grizzle/Edsl/Install.idr", 31],
+	["compiler/src/Grizzle/Edsl/Macro.idr", 19],
+	["compiler/src/Grizzle/Edsl/Query.idr", 2],
+	["compiler/src/Grizzle/Edsl/Regex.idr", 10],
+	["compiler/src/Grizzle/Edsl/Rule.idr", 7],
+	["compiler/src/Grizzle/Edsl/Schema.idr", 12],
+	["compiler/src/Grizzle/Edsl/Type.idr", 7],
+	["compiler/src/Grizzle/Edsl/Write.idr", 5],
+	["compiler/src/Grizzle/Check/Catalogue.idr", 81],
+	["compiler/src/Grizzle/Check/Claims.idr", 5],
+	["compiler/src/Grizzle/Check/Codebook.idr", 18],
+	["compiler/src/Grizzle/Check/Contract.idr", 1],
+	["compiler/src/Grizzle/Check/Program.idr", 38],
+	["compiler/src/Grizzle/Check/Resolve.idr", 9],
+	["compiler/src/Grizzle/Check/Schema/Computed.idr", 5],
+	["compiler/src/Grizzle/Check/Schema/Derived.idr", 10],
+	["compiler/src/Grizzle/Check/Schema/Fold.idr", 18],
+	["compiler/src/Grizzle/Check/Schema/KeySize.idr", 10],
+	["compiler/src/Grizzle/Check/Schema/Keys.idr", 1],
+	["compiler/src/Grizzle/Check/Schema/Position.idr", 2],
+	["compiler/src/Grizzle/Check/Schema/Predecessor.idr", 6],
+	["compiler/src/Grizzle/Check/Schema/SetWise.idr", 8],
+	["compiler/src/Grizzle/Check/Schema/Side.idr", 9],
+	["compiler/src/Grizzle/Check/Schema/Temporal.idr", 6],
+	["compiler/src/Grizzle/Check/Schema/TupleConstraint.idr", 14],
+	["compiler/src/Grizzle/Check/Schema/Verdict.idr", 1],
+	["compiler/src/Grizzle/Check/Watch.idr", 5],
+	["compiler/src/Grizzle/Ddl/Function.idr", 2],
+	["compiler/src/Grizzle/Emit/Contract.idr", 4],
+	["compiler/src/Grizzle/Emit/Runtime.idr", 11],
+	["compiler/src/Grizzle/Emit/TsAst.idr", 40],
+	["compiler/src/Grizzle/Logical/Build.idr", 50],
+	["compiler/src/Grizzle/Logical/Claim.idr", 5],
+	["compiler/src/Grizzle/Logical/Expr.idr", 36],
+	["compiler/src/Grizzle/Logical/Rel.idr", 8],
+	["compiler/src/Grizzle/Logical/SetWiseCheck.idr", 1],
+	["compiler/src/Grizzle/Logical/Sql.idr", 17],
+	["compiler/src/Grizzle/Logical/Typing.idr", 29],
+	["compiler/src/Grizzle/Logical/Write.idr", 4],
+	["compiler/src/Grizzle/Name.idr", 68],
+	["compiler/src/Grizzle/Program.idr", 16],
+	["compiler/src/Grizzle/Regex/Are.idr", 2],
+	["compiler/src/Grizzle/Regex/Automata.idr", 1],
+	["compiler/src/Grizzle/Regex/Ir.idr", 1],
+	["compiler/src/Grizzle/Scalar/Registry.idr", 16],
+	["compiler/src/Grizzle/Scalar/Helpers.idr", 1],
+	["compiler/src/Grizzle/Scalar/Helpers/Uri.idr", 1],
+	["compiler/src/Grizzle/Scalar/Helpers/Xsd.idr", 3],
+	["compiler/src/Grizzle/Scalar/Sql.idr", 4],
+	["compiler/src/Grizzle/Schema/Env.idr", 7],
+	["compiler/src/Grizzle/Sql/Advice.idr", 20],
+	["compiler/src/Grizzle/Sql/Ast.idr", 8],
+	["compiler/src/Grizzle/Sql/PlPgSql.idr", 1],
+	["compiler/src/Grizzle/Sql/Print.idr", 14],
+	["compiler/src/Grizzle/Watch/Hub.idr", 3],
+	["compiler/src/Grizzle/Watch/Tables.idr", 1],
+	["compiler/src/Grizzle/Emit/Admin.idr", 1],
+	["compiler/src/Grizzle/Emit/Codecs.idr", 23],
+	["compiler/src/Grizzle/Emit/Dts.idr", 1],
+	["compiler/src/Grizzle/Emit/Http.idr", 17],
+	["compiler/src/Grizzle/Emit/Js.idr", 9],
+	["compiler/src/Grizzle/Emit/LoginData.idr", 4],
+	["compiler/src/Grizzle/Emit/Mcp.idr", 15],
+	["compiler/src/Grizzle/Emit/OpenApi.idr", 5],
+	["compiler/src/Grizzle/Lower/Locks.idr", 5],
+	["compiler/src/Grizzle/Lower/Login.idr", 2],
+	["compiler/src/Grizzle/Lower/Program.idr", 17],
+	["compiler/src/Grizzle/Opt/Passes.idr", 4],
+	["compiler/src/Grizzle/Plan/Catalogue.idr", 1],
+	["compiler/src/Grizzle/Plan/Statement.idr", 2]
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 ])
 
 /** The raw-Nat id aliases each module of the compiler holds, measured as stringPositionBounds is, held as it is. */
 export const natIdAliasBounds: ReadonlyMap<string, number> = new Map([
-	["compiler/ir/src/Grizzle/Analysis/Delta/Shape.idr", 2]
+	["compiler/src/Grizzle/Analysis/Delta/Shape.idr", 2]
 ])
 
 /** The cells of boundedModules, minted as a dictionary in its door (string-bound.dictionary.ts). */

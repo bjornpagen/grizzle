@@ -1,6 +1,6 @@
 /**
- * Every row of Migrate's lock and rewrite table (compiler/ddl Grizzle.Migrate.Axioms) on stock PostgreSQL 19: each
- * statement kind's probe as `grizzle-ddl-test probes` prints it (compiler/ddl/test/golden/migrate.probes.json, which the
+ * Every row of Migrate's lock and rewrite table (Grizzle.Migrate.Axioms) on stock PostgreSQL 19: each
+ * statement kind's probe as `grizzle-ddl-test probes` prints it (compiler/test/ddl/golden/migrate.probes.json, which the
  * gate's run of grizzle-ddl-test holds equal to the print), run on a fresh database of its own. Each probe states its
  * fixture and setup, its statement, the relation locks its row says the statement takes and the tables it says the
  * statement rewrites:
@@ -41,7 +41,7 @@ import {
 import * as Pg from "pg"
 
 /** What `grizzle-ddl-test probes` prints, as the checkout holds it. */
-const golden = new URL("../../../compiler/ddl/test/golden/migrate.probes.json", import.meta.url)
+const golden = new URL("../../../compiler/test/ddl/golden/migrate.probes.json", import.meta.url)
 	.pathname
 
 /** How a probe reads its statement's locks. */
@@ -660,7 +660,7 @@ export const everyLockRowHolds = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "compiler/ddl/test/golden/migrate.probes.json",
+				file: "compiler/test/ddl/golden/migrate.probes.json",
 				original:
 					'{"cost":{"kind":"relfilenode"},"expected":{"locks":[{"locktype":"relation","mode":"ShareLock","relation":"probe_t"}]',
 				replacement:

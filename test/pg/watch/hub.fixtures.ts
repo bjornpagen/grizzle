@@ -74,8 +74,12 @@ const watchTest = new URL(
 	"../../../compiler/test/build/tools/ir/grizzle-watch-test",
 	import.meta.url
 ).pathname
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 >>>>>>> 6e62e0025493a6712eeb83c7b2fc5d1bc16ffe2d
 const watchTestDirectory = new URL("../../../compiler/ir/test", import.meta.url).pathname
+=======
+const watchTestDirectory = new URL("../../../compiler/test/ir", import.meta.url).pathname
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 
 /**
  * The hub's two functions and its call gate (Grizzle.CallGate, the lock each round takes right after BEGIN) as the watch

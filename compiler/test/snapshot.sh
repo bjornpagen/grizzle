@@ -4,7 +4,6 @@
 #   cache          the store, ~/.cache/grizzle/idris-ttc: one directory per key, each a whole build
 #   snapshot_root  a private directory on the same file system as compiler/ (a build moves in and out by rename)
 #   build_id       the pinned Idris 2's identity (lib.sh)
-#   keys           an associative array, a package's name to its key, filled in dependency order
 #
 # A build is of exactly the bytes its key names. `take_snapshot` copies the manifest and every source of its source
 # directory into a private snapshot, keys the snapshot, and the build reads the snapshot alone: an edit, a rebase or a
@@ -40,8 +39,13 @@
 
 # The modules a manifest lists.
 modules_of() {
+	if [[ $1 == */tests.list ]]; then
+		awk '{for (i=4; i<=NF; ++i) print $i}' "$1" | sort -u
+		return
+	fi
 	awk '{sub(/--.*/,"")} /^[ \t]*modules[ \t]*=/{l=1; sub(/^[ \t]*modules[ \t]*=/,"")} l && /^[ \t]*[a-z]+[ \t]*=/ && !/^[ \t]*modules/{l=0} l{gsub(/[ \t,]/," "); for(i=1;i<=NF;i++) print $i}' "$1"
 }
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 # The packages a manifest depends on.
 depends_of() {
 	awk '{sub(/--.*/,"")} /^[ \t]*depends[ \t]*=/{l=1; sub(/^[ \t]*depends[ \t]*=/,"")} l && /^[ \t]*[a-z]+[ \t]*=/ && !/^[ \t]*depends/{l=0} l{gsub(/[ \t,]/," "); for(i=1;i<=NF;i++) print $i}' "$1"
@@ -65,8 +69,15 @@ sourcedir_of() {
 	if [ -z "$s" ]; then
 		echo "idris: $1 states no sourcedir" >&2
 		return 1
+=======
+# Every executable required before the snapshot may be published.
+executables_of() {
+	if [[ $1 == */tests.list ]]; then
+		awk '$3 != "-" {print $3}' "$1"
+		return
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 	fi
-	echo "$s"
+	sed -n -e 's/--.*//' -e 's/^[[:space:]]*executable[[:space:]]*=[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}[[:space:]]*$/\1/p' "$1"
 }
 # sources_of <sourcedir>, run in a package's directory: its .idr files, NUL-separated and sorted (a package whose
 # source directory is its own directory never reads its build directory's record of sources).
@@ -74,15 +85,13 @@ sources_of() {
 	find "$1" -path ./build -prune -o -name '*.idr' -type f -print0 | sort -z
 }
 # key_of <snapshot> <manifest name>: the SHA-256 of the pinned Idris 2's identity, the manifest, each source's path and
-# bytes, and the keys of the packages it depends on (every one built before it).
+# bytes. For test targets build_id is the key of the entire compiler they import.
 key_of() {
-	local s=$1 name=$2 src d
-	src=$(sourcedir_of "$s/$name")
+	local s=$1 name=$2
 	{
 		echo "$build_id"
 		cat "$s/$name"
-		(cd "$s" && sources_of "$src" | xargs -0 -r sha256sum)
-		for d in $(depends_of "$s/$name"); do echo "$d ${keys[$d]:-}"; done
+		(cd "$s" && sources_of src | xargs -0 -r sha256sum)
 	} | sha256sum | cut -c1-64
 }
 # complete <build> <manifest>: the build holds every listed module's binary, its executable when the manifest names
@@ -91,14 +100,16 @@ complete() {
 	local b=$1 ipkg=$2 module exe
 	[ -d "$b/.sources" ] || return 1
 	for module in $(modules_of "$ipkg"); do
-		ls "$b"/ttc/*/"${module//.//}".ttc > /dev/null 2>&1 || return 1
+		compgen -G "$b/ttc/*/${module//.//}.ttc" >/dev/null || return 1
 	done
-	exe=$(executable_of "$ipkg")
-	[ -z "$exe" ] || [ -x "$b/exec/$exe" ]
+	for exe in $(executables_of "$ipkg"); do
+		[ -x "$b/exec/$exe" ] && [ -x "$b/exec/${exe}_app/$exe.so" ] || return 1
+	done
 }
 # entry_is <entry> <key> <manifest>: the entry has its lock (a reader holds an entry by it, so one without it is never
 # restored), names its own key and is complete.
 entry_is() {
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 	[ -e "$1/.lock" ] && [ "$(cat "$1/.key" 2> /dev/null || true)" = "$2" ] && complete "$1" "$3"
 }
 # inventory <build>: every file the build holds but its .key, .lock and .seal, by path: each one's mode, then each
@@ -175,6 +186,10 @@ install_sealed() {
 	mkdir -p "$IDRIS2_PREFIX/$(dirname "$n")"
 	(cd "$b/ttc" && cp --no-preserve=mode --parents -t "$IDRIS2_PREFIX/$(dirname "$n")" -- "${files[@]}")
 	cp --no-preserve=mode "$b/.install/$n" "$IDRIS2_PREFIX/$n"
+=======
+	[ -f "$1/.lock" ] || return 1
+	[ "$(cat "$1/.key" 2> /dev/null || true)" = "$2" ] && complete "$1" "$3"
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 }
 
 snap=
@@ -182,48 +197,51 @@ snap=
 # store's for that key, then $snap_cached is 1), reconciled with the snapshot's sources. The build is run in $snap
 # and its output is $snap/build until give_back moves it back.
 take_snapshot() {
-	local dir=$1 name src f m
+	local dir=$1 name f m
 	name=$(basename "$2")
-	src=$(sourcedir_of "$2")
 	snap=$(mktemp -d "$snapshot_root/snap.XXXXXX")
 	snap_from=$dir
 	snap_name=$name
 	cp "$2" "$snap/$name"
-	(cd "$dir" && sources_of "$src" | xargs -0 -r cp --parents --preserve=timestamps -t "$snap")
+	(cd "$dir" && sources_of src | xargs -0 -r cp --parents --preserve=timestamps -t "$snap")
 	snap_key=$(key_of "$snap" "$name")
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 	if [ -d "$dir/build" ]; then mv -T "$dir/build" "$snap/build"; fi
 	snap_sealed=0
+=======
+	if [ "$name" != tests.list ] && [ -d "$dir/build" ]; then mv -T "$dir/build" "$snap/build"; fi
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 	if restore; then
 		snap_cached=1
+		return
 	else
 		snap_cached=0
 		prune
 	fi
-	# A build with no record of the sources it was built from cannot be compared with them: built afresh.
-	if [ -d "$snap/build" ] && [ ! -d "$snap/build/.sources" ]; then rm -rf "$snap/build"; fi
+	# TTCs from a different checker or an unknown build cannot be reused.
+	if [ "$(cat "$snap/build/.sources/.checker" 2>/dev/null || true)" != "$build_id" ]; then
+		rm -rf "$snap/build"
+	fi
 	if [ -d "$snap/build" ]; then
 		while IFS= read -r -d '' f; do
 			if cmp -s "$snap/$f" "$snap/build/.sources/$f"; then
 				touch -r "$snap/build/.sources/$f" "$snap/$f"
 			else
-				m=${f#"$src"/}
+				m=${f#src/}
 				m=${m%.idr}
 				rm -f "$snap"/build/ttc/*/"$m".tt[cm]
 			fi
-		done < <(cd "$snap" && sources_of "$src")
+		done < <(cd "$snap" && sources_of src)
 	fi
 	# A sealed build's record already holds exactly these sources (its key names them), and its seal lists it as it is.
 	[ "$snap_sealed" = 1 ] || record
 }
-# record: the snapshot's sources, as the build about to run reads them, merged into its build's record (a directory
-# whose test packages share one build keeps each one's sources). Recorded before the build runs, so a build that
-# fails partway leaves binaries each either of its record's bytes or older than them.
+# Keep the bytes even when a build stops halfway through.
 record() {
-	local src
-	src=$(sourcedir_of "$snap/$snap_name")
 	mkdir -p "$snap/build/.sources"
+	echo "$build_id" > "$snap/build/.sources/.checker"
 	cp -a "$snap/$snap_name" "$snap/build/.sources/"
-	(cd "$snap" && sources_of "$src" | xargs -0 -r cp -a --parents -t "$snap/build/.sources")
+	(cd "$snap" && sources_of src | xargs -0 -r cp -a --parents -t "$snap/build/.sources")
 }
 # hold <entry> <-s|-xn>: the entry's lock (its .lock, in the entry since publish) opened and taken, shared by a reader
 # or exclusive, never waiting, by an evictor; 0 when taken on the entry standing at that name now (a lock taken on
@@ -331,18 +349,14 @@ publish() {
 # @owner the Idris build store (compiler/test/snapshot.sh, evict)
 # @unit bytes
 # @scope each idris2 build running on the machine when a publish evicts
-# @evidence `du -s --block-size=1M compiler/*/build compiler/*/test/build` in a workspace holding every package's
-#   build (~/.cache/grizzle/R4-PLAN-INDEX-c): grizzle-core 1,597 MiB, ir 84, plan 35, ddl 32, analysis 27, every other
-#   package 11 or less, 1,847 MiB in all
-# @observed 2026-12-14 about 21:45Z
-# @environment metis-box (64 CPUs, 512 GiB, /nvme ext4 3.74 TB), the pinned Idris 2 0.8.0 (idris-llvm toolchain),
-#   grizzle next at 07ba75fc
-# @workload one complete build of every package of compiler/ and its test packages
-# @result grizzle-core's build is the largest, 1,597 MiB (1,674,575,872 bytes); its entry copy is the same bytes
-# @decision two copies of the largest build: a build's snapshot holds one and its publish copies one, and nothing
-#   else it writes outlives its run (its scratch prefix is on /tmp)
-# @revalidate a package's build growing past grizzle-core's, a new package, an Idris upgrade, a publish that copies more
-readonly buildBytesInFlight=$((2 * 1674575872))
+# @evidence du -sk compiler/build after idris2 --build grizzle.ipkg
+# @observed 2026-12-14 22:55 CT
+# @environment arm64 macOS, pinned Idris 2 0.8.0-c592ee92a and Chez
+# @workload one clean build of all 250 modules and the engine on af094dad with one package
+# @result 1,950,164 KiB including executable and TTCs
+# @decision reserve twice the measured size for the snapshot and the entry published together
+# @revalidate when the compiler grows or the toolchain or snapshot layout changes
+readonly buildBytesInFlight=$((2 * 1950164 * 1024))
 # How long an entry stays in the store's working set after it was published or last restored: an entry stamped this
 # recently is never evicted, whatever the free space, so eviction cannot empty the store under the builds using it.
 #
@@ -400,21 +414,26 @@ evict() {
 # give_back: the snapshot's build moved back into the checkout, the snapshot removed.
 give_back() {
 	[ -n "$snap" ] || return 0
-	if [ -d "$snap/build" ]; then
+	if [ "$snap_name" != tests.list ] && [ -d "$snap/build" ]; then
 		rm -rf "$snap_from/build"
 		mv -T "$snap/build" "$snap_from/build"
 	fi
 	rm -rf "$snap"
 	snap=
 }
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 # build_snapshot <label> <dir> <manifest> <--build|--install>: the package snapshotted and said; a sealed hit taken as
 # it stands (an install made from it, an executable taken when runnable), launching no Idris; any other built by the
 # pinned Idris 2 ($idris2) in its snapshot, every listed module required (idris2 0.8 exits 0 when an import is not
 # found, so each module's binary is required), and sealed. Its build stays in the snapshot: the caller runs what it
 # must, then publishes and gives it back.
+=======
+# An exit of zero does not guarantee every import was found on Idris 2 0.8.
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 build_snapshot() {
-	local label=$1 module
+	local label=$1
 	take_snapshot "$2" "$3"
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 	if [ "$snap_sealed" = 1 ] && { [ "$4" != --install ] || [ -d "$snap/build/.install" ]; } && runnable; then
 		echo "idris: $label (cached $snap_key, sealed)"
 		[ "$4" != --install ] || install_sealed
@@ -429,4 +448,13 @@ build_snapshot() {
 		fi
 	done
 	seal "$4"
+=======
+	if [ "$snap_cached" = 1 ]; then
+		echo "idris: $label (cached $snap_key)"
+		return
+	fi
+	echo "idris: $label"
+	(cd "$snap" && "$idris2" "$4" "$snap_name" < /dev/null)
+	complete "$snap/build" "$snap/$snap_name" || { echo "idris: incomplete $label build" >&2; exit 1; }
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 }

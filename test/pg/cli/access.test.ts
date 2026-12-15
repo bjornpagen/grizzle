@@ -493,7 +493,7 @@ export const aPrincipalHoldsExactlyWhatItsProgramsTouch = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "compiler/ddl/src/Grizzle/Ddl/Access.idr",
+				file: "compiler/src/Grizzle/Ddl/Access.idr",
 				original:
 					"        ++ (if pv.deletes then [ DbGrant WriterRole (GrantDelete WriterWrites table writerRole)",
 				replacement:
@@ -501,7 +501,7 @@ export const aPrincipalHoldsExactlyWhatItsProgramsTouch = property.exhaust(
 				why: "Every writer role holds DELETE on every relation it touches, which no program of tagger's deletes."
 			},
 			{
-				file: "compiler/ddl/src/Grizzle/Ddl/Access.idr",
+				file: "compiler/src/Grizzle/Ddl/Access.idr",
 				original:
 					"  Done (when rs (map (\\c => DbGrant ReadRole (GrantSelect table c readRole)) rs",
 				replacement:
@@ -509,26 +509,26 @@ export const aPrincipalHoldsExactlyWhatItsProgramsTouch = property.exhaust(
 				why: "A read role also selects the columns its principal's writes read, which no read program of it reads: tagger's read role selects Tag."
 			},
 			{
-				file: "compiler/analysis/src/Grizzle/Access/Privileges.idr",
+				file: "compiler/src/Grizzle/Access/Privileges.idr",
 				original:
 					"      FromPolicy => if touched bp.principal bp.policyRelation || elem bp.principal psql then []",
 				replacement: "      FromPolicy => if True then []",
 				why: "A policy over a relation no served program touches is installed, granting nothing, instead of refused."
 			},
 			{
-				file: "compiler/analysis/src/Grizzle/Access/Endpoint.idr",
+				file: "compiler/src/Grizzle/Access/Endpoint.idr",
 				original: "              ReadGranted _ => Done touch",
 				replacement: "              ReadGranted _ => Done (MkServedTouches p AsReader [] [])",
 				why: "qti-pie's author_app at v40: a principal's read of a relation by name touches nothing, so its policy is refused GZ0718 DeadPolicy and its read role selects nothing."
 			},
 			{
-				file: "compiler/ddl/src/Grizzle/Ddl/Access.idr",
+				file: "compiler/src/Grizzle/Ddl/Access.idr",
 				original: "          readTables = nub (concatMap (\\(o, m, _, _, _) => [o, m]) fams)",
 				replacement: "          readTables = concatMap (\\(o, m, _, _, _) => [o, m]) fams",
 				why: "R4-ICE's current-counts: an owner of two families gets its append policy once per family, two of one name on one table, and the installation fails 42710."
 			},
 			{
-				file: "compiler/ir/src/Grizzle/Check/Access.idr",
+				file: "compiler/src/Grizzle/Check/Access.idr",
 				original: "    one sc = if not (decided (decEqDecl sc.principal o.principal)) then [] else",
 				replacement: "    one sc = if True then [] else",
 				why: "A scoped principal opens a layer holding its scope's refinement, reading every learner's answers."

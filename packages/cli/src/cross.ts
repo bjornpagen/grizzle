@@ -1,6 +1,6 @@
 /**
  * `grizzle migrate cross <config> <root> --from <v1 migrations directory> [--rename <v1 layer>=<Next layer>]...`: drafts
- * the crossing of a v1 installation into the Next installation `root` (compiler/ddl Migrate.Crossing) as its next
+ * the crossing of a v1 installation into the Next installation `root` (Grizzle.Migrate.Crossing) as its next
  * folder, `migrations/<root>/<n>_crossing/`, which `grizzle migrate` then applies in one transaction and records like
  * any folder. The Next installation must be installed already (its first folder applied), in the database v1's
  * installation stands in, which the process's PostgreSQL environment names.

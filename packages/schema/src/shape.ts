@@ -3,7 +3,7 @@
  * sequence. The one statement of the format the reader checks against (wire.ts decodeInput) and the writer
  * normalizes by (wire.ts encodeInput, sortDesc), so the two cannot disagree on a member or on which arrays are sets.
  *
- * Written from Grizzle.Desc.Spec by grizzle-core-desc-gen (compiler/core/test): edit the spec and run
+ * Written from Grizzle.Desc.Spec by grizzle-core-desc-gen (compiler/test/core): edit the spec and run
  * `grizzle-core-desc-gen write <this directory>`, never this file. The drift test fails when the two differ.
  */
 

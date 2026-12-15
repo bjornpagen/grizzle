@@ -1,9 +1,9 @@
 /**
- * An installation's internals (compiler/ddl Grizzle.Migrate.Admin and Grizzle.Migrate.AdminFunctions) on stock
- * PostgreSQL 19, every statement as the gate's build of compiler/ddl/test/grizzle-ddl-admin prints it (`sql Shop`):
+ * An installation's internals (Grizzle.Migrate.Admin and Grizzle.Migrate.AdminFunctions) on stock
+ * PostgreSQL 19, every statement as the gate's build of grizzle-ddl-admin prints it (`sql Shop`):
  * every object of the internals installed on a fresh database as an installation creates them, its tables, foreign
  * keys, grants and functions (SECURITY DEFINER, owned by the internals role, EXECUTE to the login), its printed text
- * the checkout's compiler/ddl/test/golden/admin.Shop.sql, which the gate's run of grizzle-ddl-admin holds equal to the
+ * the checkout's compiler/test/ddl/golden/admin.Shop.sql, which the gate's run of grizzle-ddl-admin holds equal to the
  * print; the lock run as itself and every other statement with its parameters, as `grizzle migrate` runs them. No row
  * is written by hand: install writes the installation's row and the cache probe's, contract and member each
  * installation contract (the printed fixtures, ids as grizzle derives them), accept the accepted ones, lease_binding
@@ -51,7 +51,7 @@ import * as Pg from "pg"
  * What `grizzle-ddl-admin sql Shop` prints, as the checkout holds it: the gate's run of grizzle-ddl-admin fails when the
  * file is not exactly its output.
  */
-const golden = new URL("../../../compiler/ddl/test/golden/admin.Shop.sql", import.meta.url).pathname
+const golden = new URL("../../../compiler/test/ddl/golden/admin.Shop.sql", import.meta.url).pathname
 
 /** One installation contract of the test's, by label: its id and its one member's login and member, each hex. */
 interface Fixture {
@@ -1186,13 +1186,13 @@ export const internalsHold = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "compiler/ddl/test/golden/admin.Shop.sql",
+				file: "compiler/test/ddl/golden/admin.Shop.sql",
 				original: 'callGate\t\tLOCK TABLE "__grizzle__Shop".call_gate IN ACCESS SHARE MODE',
 				replacement: "callGate\t\tSHOW server_version",
 				why: "A call takes no gate before its snapshot: its fence answers a retired contract from a snapshot taken before the retirement committed."
 			},
 			{
-				file: "compiler/ddl/test/golden/admin.Shop.sql",
+				file: "compiler/test/ddl/golden/admin.Shop.sql",
 				original:
 					"WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0))) THEN",
 				replacement: "WHERE g__2.contract = g__1.contract AND (g__2.member = p__0))) THEN",

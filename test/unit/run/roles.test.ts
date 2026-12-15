@@ -3,7 +3,7 @@
  * take `who: Principal<NoInfer<R>>`, R pinned by the program; a write's and a load's R is already their program's), so
  * a call passing another role's principal is a compile-time error, TS2345 at the call, and a call passing its own
  * typechecks. Each case is a source over the
- * checkout's generated modules (compiler/lower/test/golden: QTI media's reader read and loader write, the boundary's
+ * checkout's generated modules (compiler/test/lower/golden: QTI media's reader read and loader write, the boundary's
  * reader page), all checked by one strict tsc run. Type safety only: the database enforces each role apart from it.
  *
  * Oracle: the specification, a call's principal is its program's role.

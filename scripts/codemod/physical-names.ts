@@ -1,6 +1,6 @@
 /**
- * The physical names PostgreSQL holds a law by, written from compiler/ir/src/Grizzle/Name.idr's `spell` by
- * compiler/ir/test grizzle-ir-names-gen: no hand-written copy. A TypeScript derivation of a law's name budgets
+ * The physical names PostgreSQL holds a law by, written from compiler/src/Grizzle/Name.idr's `spell` by
+ * compiler/test/ir grizzle-ir-names-gen: no hand-written copy. A TypeScript derivation of a law's name budgets
  * every physical name the law yields here (scripts/codemod/law-names.ts).
  */
 

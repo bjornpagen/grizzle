@@ -1,25 +1,41 @@
-# compiler
+# Grizzle compiler
 
-grizzle v2's compiler, in Idris 2 (stock Idris 2 on Chez, pinned to idris-llvm's Idris 2 pin): it reads a `Desc` and
-writes an installation's migrations, snapshot, generated `<m>.schema.g.js` and `<m>.schema.g.d.ts` modules, OpenAPI
-and MCP documents. Idris writes the compiler and nothing else; the API, the runtime and the edge are TypeScript
-(`packages/`).
+One Idris 2 package, [grizzle.ipkg](grizzle.ipkg), builds the library and the
+`grizzle-compile` executable. [src/Main.idr](src/Main.idr) reads one request per
+line. [Grizzle.Compile.Pipeline](src/Grizzle/Compile/Pipeline.idr) produces the
+answer, including generated SQL, migrations, the snapshot, JavaScript, TypeScript
+declarations, OpenAPI and MCP documents.
 
-One directory per Idris package, each with its `.ipkg` and a `src/` tree, modules under the `Grizzle.` namespace (den's
-under `Den.`):
+From this directory, build with the pinned stock compiler and try a malformed request.
 
-| Directory | Package | Depends on |
-|---|---|---|
-| `core/` | `grizzle-core`: base, encodings (SHA-256, base32, UTF-8, NFC), PostgreSQL axioms, types, refusals, JSON, `Desc` and its reader and writer | none |
-| `ir/` | `grizzle-ir`: scalar registry, SQL AST and printer, names, regex, NFC, the checkers, the logical IR, programs, DDL objects, the snapshot, the generated-module contract | `grizzle-core` |
-| `edsl/` | `grizzle-edsl`: the Idris API, the one package using elaboration reflection | `grizzle-core`, `grizzle-ir` |
-| `analysis/` | `grizzle-analysis`: closure, bounds, cover, indexes, entailment, the delta calculus and storage, robustness, access proofs | `grizzle-core`, `grizzle-ir` |
-| `plan/` | `grizzle-plan`: the optimizer, plan nodes, enumeration, selection, the physical DAG and its projection to SQL and plan advice | the above |
-| `ddl/` | `grizzle-ddl`: DDL printing, functions, objects, access, the DDL plan, migrations | the above |
-| `lower/` | `grizzle-lower`: reads, locks, maintenance, writes, live, and the emitters | the above |
-| `den/` | `grizzle-den`: den's flows | `grizzle-core`, `grizzle-ir`, `grizzle-lower` |
-| `oracle/` | `grizzle-oracle`: denotation, reference evaluator, normalizer (test builds only) | `grizzle-core`, `grizzle-ir`, `grizzle-plan` |
-| `compile/` | `grizzle-compile`: the executable `grizzle-compile` (docs/engine.md), its request and answer codec and the pipeline | every package above but `edsl` and `oracle` |
+```sh
+test/idris2.sh --build grizzle.ipkg
+printf 'x\n' | build/exec/grizzle-compile
+```
 
-The module map is architecture v6's section 12.3 (research ARCH-DOC/v6-layout.md section 3), with docs/names.md's names
-where they differ.
+The answer should contain `GZ0001`. An Idris client can import `Grizzle.Edsl.Install` with
+`IDRIS2_PATH="$PWD/build/ttc"`. The TypeScript API and runtime live in
+[`packages/`](../packages).
+
+## Where to work
+
+| Area | Source |
+| --- | --- |
+| Data types, encodings and schema descriptions | `src/Grizzle/{Base,Encoding,Desc}/` |
+| Schema checking and typed queries | `src/Grizzle/{Check,Logical,Edsl}/` |
+| Analysis, optimisation and planning | `src/Grizzle/{Access,Opt,Plan}/` |
+| SQL, migrations and client generation | `src/Grizzle/{Sql,Migrate,Emit}/` |
+| Den flows | `src/Den/` |
+| Protocol and driver | `src/Grizzle/Compile/` |
+
+Add production modules to the appropriate layer in the manifest. Imports may point
+within a layer or to an earlier one. [test/structure.sh](test/structure.sh) checks
+the actual imports and accounts for every module.
+
+Run `test/build.sh` to build the compiler, run its clients, and compare the Idris
+and TypeScript schema descriptions. [test/tests.list](test/tests.list) names
+each test or tool and the modules it needs under `test/<phase>/src/`. The first
+module supplies the entry point. `run` executes the client, `built` leaves a tool
+under `test/build/tools/`, and `proved` checks all listed modules for totality.
+The reference evaluator lives under `test/oracle/`. Each group reads the same
+compiler interfaces and keeps its own test modules private.

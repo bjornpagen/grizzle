@@ -1,6 +1,6 @@
 /**
- * The admin module's owner fence (compiler/lower Grizzle.Emit.Admin's `ownerForeign`, its golden
- * compiler/lower/test/golden/boundary/admin.Shop.g.ts) on stock PostgreSQL 19: the schemas outside root Shop's own that
+ * The admin module's owner fence (Grizzle.Emit.Admin's `ownerForeign`, its golden
+ * compiler/test/lower/golden/boundary/admin.Shop.g.ts) on stock PostgreSQL 19: the schemas outside root Shop's own that
  * the migrating role owns, or holds an object it owns in, itself or through a role it is a member of. A migration role
  * whose other installation's schema is owned by another role is admitted (no row); one owning that schema, owning a
  * table in it, or a member of the role that owns it is refused, naming the schema, and one owning a table in the public
@@ -38,7 +38,7 @@ import { admin } from "#lower-golden/boundary/admin.Shop.g.ts"
  */
 const templateBudgetMillis = 10_000
 
-const adminFile = new URL("../../../compiler/ddl/test/golden/admin.Shop.sql", import.meta.url)
+const adminFile = new URL("../../../compiler/test/ddl/golden/admin.Shop.sql", import.meta.url)
 	.pathname
 
 /** The internals' own objects: its schema, its tables and their foreign keys. */
@@ -71,7 +71,7 @@ const superuser = (member: PgMember, database: string) =>
 const installed = Template.database({
 	declaredIn: import.meta,
 	name: "admin-owner-fence",
-	content: "compiler/ddl/test/golden/admin.Shop.sql, its internals tables",
+	content: "compiler/test/ddl/golden/admin.Shop.sql, its internals tables",
 	from: Template.cluster,
 	budget: templateBudgetMillis,
 	build: (target: TemplateDatabase) =>
@@ -189,7 +189,7 @@ export const theOwnerFenceNamesEverySchemaTheMigratingRoleBridgesTo = property.e
 		kept: [],
 		kills: [
 			{
-				file: "compiler/lower/test/golden/boundary/admin.Shop.g.ts",
+				file: "compiler/test/lower/golden/boundary/admin.Shop.g.ts",
 				original:
 					"__ns.nspowner, 'MEMBER') AND __ns.nspname NOT IN (E'__grizzle__Shop', E'Shop') AND NOT pg_catalog.starts_with(__ns.nspname, 'pg_') AND __ns.nspname <> 'information_schema' AND __ns.nspname <> 'public' AND NOT EXISTS (SELECT FROM pg_catalog.pg_extension AS __e WHERE __e.extnamespace = __ns.oid) AND NOT EXISTS (SELECT FROM pg_catalog.pg_depend AS __d WHERE __d.classid = 2615 AND __d.objid = __ns.oid AND __d.deptype IN ('e')) UNION SELECT __ns.nspname FROM pg_catalog.pg_class AS __c JOIN pg_catalog.pg_namespace AS __ns ON __ns.oid = __c.relnamespace WHERE pg_catalog.pg_has_role(CURRENT_USER, __c.relowner, 'MEMBER')",
 				replacement:

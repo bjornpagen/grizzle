@@ -1,3 +1,4 @@
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 # The test packages of compiler/ that must stand, one per line: its manifest and how the gate holds it. `run`: its
 # executable is built and run from its own directory on every gate, and any exit but 0 fails the gate. `proved`: its
 # checks are propositions proved at compile time (Refl over public definitions), so building it is the check. `built`: a
@@ -54,3 +55,66 @@ plan/test/grizzle-plan-search-test.ipkg run
 plan/test/grizzle-plan-test.ipkg run
 plan/test/grizzle-set-rows-unwritable.ipkg proved
 plan/test/grizzle-own-row-unwritable.ipkg proved
+=======
+# Phase, mode, executable and modules in <phase>/src. The first module supplies main.
+# run executes from the phase directory. built requires a tool. proved checks every module.
+analysis run grizzle-access-test AccessTest
+analysis run grizzle-analysis-test RobustTest
+analysis run grizzle-bounds-test BoundsTest
+analysis run grizzle-analysis-catalogue-test CatalogueOfTest
+analysis run grizzle-delta-change-test DeltaChangeTest
+analysis run grizzle-index-test IndexTest
+analysis run grizzle-prover-test ProverTest
+core built grizzle-core-axioms AxiomProbes
+core run grizzle-core-desc-gen DescGen
+core run grizzle-core-desc-test DescTest
+core proved - RefusalTest DocTest
+core proved - Unwritable LockTableTest
+core built core-test CoreTest
+ddl run grizzle-ddl-acl AclDraft
+ddl run grizzle-ddl-admin AdminBuild
+ddl built grizzle-ddl-claims ClaimsDdl
+ddl run grizzle-ddl-connect ConnectDraft
+ddl run grizzle-ddl-crossing CrossingTest
+ddl run grizzle-ddl-migrate MigrateDraft
+ddl built grizzle-ddl-reader ReaderDdl
+ddl run grizzle-ddl-refinement RefinementDdl TupleDdl
+ddl run grizzle-ddl-rolecatalog RoleCatalogTest
+ddl built grizzle-ddl-sqltool SqlToolDdl
+ddl run grizzle-ddl-temporal TemporalDdl TupleDdl
+ddl run grizzle-ddl-test DdlTest DraftBeside MigrateDemandTest MigrateGateTest MigrateProbes PsqlGateTest InclusionTest InstallationTest PublishedTest PublicationNameTest ViewIdentityTest VerifiedTest CoordinatedTest ConditionalKeysTest SequenceTest TestDesc
+ddl built grizzle-ddl-tuple TupleDdl
+den run grizzle-den-request DenRequest
+ir proved - ArmUnwritable
+ir proved - BuiltinUnwritable
+ir run grizzle-catalogue-test CatalogueRun
+ir run grizzle-check-test CheckRun ElabRun SideRun DerivedRun BundleRun RoutePathTest KeysTest
+ir run grizzle-claims-test ClaimsRun
+ir run grizzle-computed-test ComputedRun
+ir built grizzle-digest-probes DigestProbes
+ir built grizzle-frame-probes FrameProbes
+ir built grizzle-helper-probes HelperProbes
+ir proved - HelperUnwritable
+ir run grizzle-ir-names-gen NamesGen
+ir run grizzle-ir-test IrTest CheckTest SumCellUnwritable
+ir run grizzle-logical-test LogicalTest
+ir proved - MarkUnwritable
+ir run grizzle-refinement-test RefinementRun
+ir proved - SetLetUnwritable
+ir run grizzle-stamp-test StampRun
+ir built grizzle-uri-probes UriProbes
+ir run grizzle-watch-test WatchRun WatchAppendCases
+ir built grizzle-xsd-probes XsdProbes
+kills run grizzle-kills-utf8 Utf8Kill
+lower run grizzle-lower-admin AdminTest
+lower run grizzle-lower-enum EnumCodesTest
+lower run grizzle-lower-fixtures BoundaryFixtures
+lower run grizzle-lower-locks LockSwapTest ProgramControl AdviceControl
+lower run grizzle-lower-qti QtiLower
+lower proved - CodecsTest McpTest
+oracle run grizzle-oracle-test SemanticsTest Grizzle.Oracle.Semantics
+oracle built grizzle-oracle-audit Audit
+plan run grizzle-plan-search-test PlanSearchTest
+plan run grizzle-plan-test OptTest BagTheory CatalogueTest DerivedReadControl ForgeControl RegionControl SeekControl SortControl SublinkControl
+plan proved - SetRowsUnwritable
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9

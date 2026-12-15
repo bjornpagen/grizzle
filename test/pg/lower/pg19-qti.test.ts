@@ -1,5 +1,5 @@
 /**
- * The lowering's QTI goldens on PostgreSQL 19, through compiler/lower/test/pg19-qti.sh: each case's generated DDL
+ * The lowering's QTI goldens on PostgreSQL 19, through compiler/test/lower/pg19-qti.sh: each case's generated DDL
  * installs whole on a fresh database of a cluster member, each read's statement, prepared exactly as the generated
  * module states it, answers its expected rows under a generic plan that reads by the planned index, and the media
  * write is accepted, replayed, and refused whole with exactly its keys in DETAIL (a key conflict's key; an orphan's
@@ -126,12 +126,12 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 						yield* Effect.forEach(
 							Arr.appendAll(
 								[
-									`${dir}/compiler/lower/test/pg19-qti.sh`,
-									`${dir}/compiler/lower/test/detail-keys.ts`
+									`${dir}/compiler/test/lower/pg19-qti.sh`,
+									`${dir}/compiler/test/lower/detail-keys.ts`
 								],
 								Arr.flatMap(goldenCases, (c) => [
-									`${dir}/compiler/lower/test/golden/${c}.ddl.sql`,
-									`${dir}/compiler/lower/test/golden/${c}.statements.sql`
+									`${dir}/compiler/test/lower/golden/${c}.ddl.sql`,
+									`${dir}/compiler/test/lower/golden/${c}.statements.sql`
 								])
 							),
 							(f) => Effect.orDie(fs.readFileString(f)),
@@ -140,7 +140,7 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 						const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 						const handle = yield* Effect.orDie(
 							spawner.spawn(
-								ChildProcess.make("bash", [`${dir}/compiler/lower/test/pg19-qti.sh`], {
+								ChildProcess.make("bash", [`${dir}/compiler/test/lower/pg19-qti.sh`], {
 									cwd: dir,
 									env: {
 										PGHOST: clone.member.socket,
@@ -176,11 +176,12 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 						}
 					})
 				),
-		oracle: { kind: "specification", name: "compiler/lower/test/pg19-qti.sh's expectations" },
+		oracle: { kind: "specification", name: "compiler/test/lower/pg19-qti.sh's expectations" },
 		box: "the lowering's QTI goldens (pantry, qti-modulepaths, shop, lock-pair, qti-media, founded) installed and called on one member",
 		kept: [],
 		kills: [
 			{
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 				file: "compiler/lower/test/golden/den-due/jobs.statements.sql",
 				original: 'INDEX_SCAN(g__0@q__3 "Jobs"."SweepsReadyAgain__kind__due__idx")',
 				replacement: 'INDEX_SCAN(g__0@q__3 "Jobs"."SweepsReadyAgain__pkey")',
@@ -188,6 +189,9 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 			},
 			{
 				file: "compiler/lower/test/golden/qti-media/timeback.ddl.sql",
+=======
+				file: "compiler/test/lower/golden/qti-media/timeback.ddl.sql",
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 				original:
 					"RAISE EXCEPTION USING ERRCODE = ''23503'', CONSTRAINT = E''TimebackStored_in_ModulePath_112''",
 				replacement:
@@ -195,12 +199,13 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 				why: "An orphan is refused under another SQLSTATE than a foreign key's, so a caller reads it as a key conflict."
 			},
 			{
-				file: "compiler/lower/test/golden/founded/shelves.ddl.sql",
+				file: "compiler/test/lower/golden/founded/shelves.ddl.sql",
 				original: "g__1.__xact <> pg_catalog.pg_current_xact_id()",
 				replacement: "g__1.__xact = pg_catalog.pg_current_xact_id()",
 				why: "A founding check that refuses its own founder refuses every write to a write-once group."
 			},
 			{
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 				file: "compiler/lower/test/golden/founded/shelves.ddl.sql",
 				original: '(SELECT DISTINCT g__0."shelf" AS "shelf" FROM unnest(p__3) AS g__0("shelf")) AS g__2',
 				replacement: '(SELECT DISTINCT g__0."shelf" AS "shelf" FROM unnest(p__1) AS g__0("shelf")) AS g__2',
@@ -208,6 +213,9 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 			},
 			{
 				file: "compiler/lower/test/golden/mutable-cycle/shop.ddl.sql",
+=======
+				file: "compiler/test/lower/golden/mutable-cycle/shop.ddl.sql",
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 				original: '"Shop"."Review" AS g__8 WHERE g__8."sku" = g__5."sku"',
 				replacement: '"Shop"."Review" AS g__8 WHERE g__8."sku" <> g__5."sku"',
 				why: "A product's delete whose leavers' probe misses the reviews at the values it removes commits under a review that waited on it, leaving the review an orphan."

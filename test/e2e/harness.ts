@@ -720,7 +720,7 @@ export const basePhases = (run: Run, target: string): ReadonlyArray<Phase> => [
 			succeed(run, "engine-pack", repository, "pnpm", [
 				"engine:pack",
 				target,
-				"compiler/compile/build/exec",
+				"compiler/build/exec",
 				"grizzle-compile"
 			]),
 			(ran) => oneLine(ran.stdout)

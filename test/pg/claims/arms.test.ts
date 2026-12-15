@@ -1,6 +1,6 @@
 /**
- * A claims sum on PostgreSQL 19: the DDL the gate's build of compiler/ddl/test/grizzle-ddl-claims prints for
- * compiler/ir/test/claims/claims-arms.desc (EmailHolder keyed by its folded email; Session a sum, Verified { email, sub }
+ * A claims sum on PostgreSQL 19: the DDL the gate's build of grizzle-ddl-claims prints for
+ * compiler/test/ir/claims/claims-arms.desc (EmailHolder keyed by its folded email; Session a sum, Verified { email, sub }
  * or Unverified { sub }; the member's read policy `folded = lowerAscii(Session.email)`, a claim the Verified arm alone
  * carries) installed by the bootstrap superuser and seeded; then each check under a role with its claims set as the
  * prologue sets them. A verified caller reads its own row by its folded email; an unverified one is admitted and reads
@@ -39,12 +39,11 @@ import * as Pg from "pg"
 const templateBudgetMillis = 30_000
 
 /**
- * The driver the Idris gate builds (compiler/test/tests.list: built) and keeps among its tools, out of the build its
- * test directory's next package replaces, and the description it prints the DDL of.
+ * The driver the Idris gate builds (compiler/test/tests.list) and the description whose DDL it prints.
  */
 const driver = new URL("../../../compiler/test/build/tools/ddl/grizzle-ddl-claims", import.meta.url)
 	.pathname
-const description = new URL("../../../compiler/ir/test/claims/claims-arms.desc", import.meta.url)
+const description = new URL("../../../compiler/test/ir/claims/claims-arms.desc", import.meta.url)
 	.pathname
 
 /**
@@ -88,7 +87,7 @@ const printedDdl: Effect.Effect<string, never, ChildProcessSpawner.ChildProcessS
 const installed = Template.database({
 	declaredIn: import.meta,
 	name: "claims-arms",
-	content: "compiler/ir/test/claims/claims-arms.desc, printed by grizzle-ddl-claims",
+	content: "compiler/test/ir/claims/claims-arms.desc, printed by grizzle-ddl-claims",
 	from: Template.cluster,
 	budget: templateBudgetMillis,
 	build: (target: TemplateDatabase) =>

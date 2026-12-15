@@ -1,6 +1,6 @@
 /**
  * metis's LoadStandards flow (packages/standards/src/flow.ts), carved as den's fixture
- * compiler/den/test/fixtures/release-carved.desc, in the TypeScript API: the Release root, given its release, starts
+ * compiler/test/den/fixtures/release-carved.desc, in the TypeScript API: the Release root, given its release, starts
  * Load, whose output is the tagged `loaded` (Loaded | Refused) and the sequence `skipped` of (label, count), committed
  * through releaseRowsOf. The app's relation, program and principal are stand-ins of the same names and shapes.
  */

@@ -21,7 +21,7 @@
 		"#toolchain.config.ts": "./toolchain.config.ts",
 		"#run/*": "./packages/run/src/*",
 		"#run-fixtures/*": "./packages/run/test/fixtures/*",
-		"#lower-golden/*": "./compiler/lower/test/golden/*"
+		"#lower-golden/*": "./compiler/test/lower/golden/*"
 	},
 	"scripts": {
 		"prepare": "effect-tsgo patch",
@@ -29,7 +29,7 @@
 		"lint": "toolchain-turbo run oxlint --filter=./packages/* --filter=// --continue=dependencies-successful",
 		"check": "toolchain-turbo run typecheck generated workspace-gate oxlint format dead-code architecture dedupe load documents --filter=./packages/* --filter=// --continue=dependencies-successful",
 		"typecheck": "toolchain-typecheck -p tsconfig.json",
-		"workspace-gate": "workspace-gate",
+		"workspace-gate": "compiler/test/negatives.sh && workspace-gate",
 		"oxlint": "toolchain-oxlint-root",
 		"format": "toolchain-oxfmt --check .",
 		"format:write": "toolchain-oxfmt .",

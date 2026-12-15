@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # The build store's construction (compiler/test/snapshot.sh), held before anything builds, against a stub idris2 over a
 # two-module package and a chain of three (no real build): an Idris that, like idris2 0.8, rebuilds a module only when its
 # binary is missing or older than its source, whose binary of a module is the source bytes it read, which generates an
@@ -27,18 +27,22 @@ source "$here/snapshot.sh"
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 build_id=snapshot-store
-declare -A keys
 idris2="$t/idris2"
-export STUB_LOG="$t/stub.log" STUB_DELAY=0
+export STUB_LOG="$t/stub.log" STUB_ACTION=build
 cat > "$idris2" <<'STUB'
 #!/bin/bash
 set -euo pipefail
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 case $1 in --build | --install) ;; *) echo "stub idris2: $1" >&2; exit 2 ;; esac
 echo "$PWD $1 $2" >> "$STUB_LOG.launches"
+=======
+[ "$1" = --build ] || { echo "stub idris2: $1" >&2; exit 2; }
+# The checkout edit happens after the snapshot was taken and before the first source read.
+if [ "$STUB_ACTION" = edit ]; then printf 'a1\n' > "$STUB_CHECKOUT/src/A.idr"; fi
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 for m in $(sed -n 's/^modules *= *//p' "$2" | tr ',' ' '); do
 	src="src/$m.idr" ttc="build/ttc/v/$m.ttc"
 	if [ ! -e "$ttc" ] || [ "$src" -nt "$ttc" ]; then
-		sleep "$STUB_DELAY"
 		mkdir -p build/ttc/v
 		cp "$src" "$ttc.part"
 		mv "$ttc.part" "$ttc"
@@ -78,17 +82,24 @@ fail() {
 }
 # workspace <name> <A> <B>: a checkout holding the package with those sources.
 workspace() {
-	mkdir -p "$t/$1/pkg/src"
-	printf 'package pkg\nopts = "--total"\nsourcedir = "src"\nmodules = A, B\n' > "$t/$1/pkg/pkg.ipkg"
-	printf '%s\n' "$2" > "$t/$1/pkg/src/A.idr"
-	printf '%s\n' "$3" > "$t/$1/pkg/src/B.idr"
+	mkdir -p "$t/$1/compiler/src"
+	printf 'package grizzle\nopts = "--total"\nsourcedir = "src"\nmodules = A, B\n' > "$t/$1/compiler/grizzle.ipkg"
+	printf '%s\n' "$2" > "$t/$1/compiler/src/A.idr"
+	printf '%s\n' "$3" > "$t/$1/compiler/src/B.idr"
+}
+prepare() {
+	snapshot_root=$(mktemp -d "$t/$1/snapshots.XXXXXX")
+	export STUB_CHECKOUT="$t/$1/compiler"
+	build_snapshot grizzle "$t/$1/compiler" "$t/$1/compiler/grizzle.ipkg" --build > "$t/$1.out" 2>&1
+}
+finish() {
+	publish >> "$t/$1.out" 2>&1
+	give_back
 }
 # build_in <name>: the workspace's package built, published and given back, as the gate does.
 build_in() (
-	snapshot_root=$(mktemp -d "$t/$1/snapshots.XXXXXX")
-	build_snapshot pkg "$t/$1/pkg" "$t/$1/pkg/pkg.ipkg" --build > "$t/$1.out" 2>&1
-	publish >> "$t/$1.out" 2>&1
-	give_back
+	prepare "$1"
+	finish "$1"
 )
 # build <name>: build_in, its failure said (run apart, so errexit holds inside it).
 build() {
@@ -112,7 +123,7 @@ whole() {
 	[ -e "$e/.lock" ] || fail "$1: the entry $entries has no lock"
 	k=$(cat "$e/.key" 2> /dev/null || true)
 	[ "$k" = "$entries" ] || fail "$1: the entry $entries names $k"
-	[ "$(key_of "$e/.sources" pkg.ipkg)" = "$entries" ] || fail "$1: the entry $entries is not its recorded sources' key"
+	[ "$(key_of "$e/.sources" grizzle.ipkg)" = "$entries" ] || fail "$1: the entry $entries is not its recorded sources' key"
 	for m in A B; do
 		cmp -s "$e/ttc/v/$m.ttc" "$e/.sources/src/$m.idr" || fail "$1: the entry's $m is not its source's build"
 	done
@@ -124,45 +135,49 @@ fresh() {
 	: > "$STUB_LOG"
 }
 
-# 1. Two writers, one key, at once.
+# 1. Both writers must build from a miss before either may publish.
 fresh pair
 workspace w1 a0 b0
 workspace w2 a0 b0
-STUB_DELAY=0.2
-build_in w1 &
-p1=$!
-build_in w2 &
-p2=$!
+coproc writer {
+	prepare w1
+	echo ready
+	read -r _
+	finish w1
+}
+p1=$writer_PID
+prepare w2
+read -r _ <&"${writer[0]}"
+echo ready >&"${writer[1]}"
+finish w2
 wait "$p1" || fail "pair: w1 failed: $(cat "$t/w1.out")"
-wait "$p2" || fail "pair: w2 failed: $(cat "$t/w2.out")"
 whole pair
 
 # 2. An edit during the build.
 fresh edit
 workspace w3 a0 b0
-STUB_DELAY=0.4
-build_in w3 &
-p3=$!
-sleep 0.2
-printf 'a1\n' > "$t/w3/pkg/src/A.idr"
-wait "$p3" || fail "edit: w3 failed: $(cat "$t/w3.out")"
+STUB_ACTION=edit build w3
 whole edit
 [ "$(cat "$cache"/*/ttc/v/A.ttc)" = a0 ] || fail "edit: the entry holds A built from the edit, not from its key's bytes"
 rm -rf "$cache"/* && : > "$STUB_LOG"
-STUB_DELAY=0
 build w3
 [ "$(built w3)" = 1 ] || fail "edit: the second build rebuilt $(built w3) modules, not the edited A alone"
-[ "$(cat "$t/w3/pkg/build/ttc/v/A.ttc")" = a1 ] || fail "edit: the checkout's A binary is not the edit's"
+[ "$(cat "$t/w3/compiler/build/ttc/v/A.ttc")" = a1 ] || fail "edit: the checkout's A binary is not the edit's"
 whole "edit, rebuilt"
 
 # 3. Entries that are not their key's, or not whole, are never restored.
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 for corruption in unkeyed other-key partial lockless; do
+=======
+for corruption in unkeyed other-key partial unlocked; do
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 	fresh "$corruption"
 	workspace "$corruption-0" c0 d0
 	build "$corruption-0"
 	e=$(ls -d "$cache"/*)
 	case $corruption in
 		unkeyed) rm "$e/.key" ;;
+		unlocked) rm "$e/.lock" ;;
 		other-key) echo 0000 > "$e/.key" ;;
 		partial) rm "$e/ttc/v/B.ttc" ;;
 		lockless) rm "$e/.lock" ;;

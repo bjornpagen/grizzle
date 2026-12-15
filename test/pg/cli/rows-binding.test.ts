@@ -9,7 +9,7 @@
  * answers the items `p` names, and the antijoin then removes them). Drafted, generated and applied through the public command line over the described input, then called
  * through the generated module under the site login as visitor.
  *
- * It runs the engine the Idris gate built in the checkout (compiler/compile/build/exec/grizzle-compile), a build output no
+ * It runs the engine the Idris gate built in the checkout (compiler/build/exec/grizzle-compile), a build output no
  * checkout copy a mutant runs in holds, so it states no kill: its red is the engine before liftedStated (kept case).
  *
  * Oracle: the specification, the items whose tag the bound rows hold, stated by hand over the written rows.

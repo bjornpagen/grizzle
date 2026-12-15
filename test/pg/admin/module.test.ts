@@ -1,8 +1,8 @@
 /**
- * The generated admin module (compiler/lower Grizzle.Emit.Admin, its golden compiler/lower/test/golden/boundary/admin.Shop.g.ts)
+ * The generated admin module (Grizzle.Emit.Admin, its golden compiler/test/lower/golden/boundary/admin.Shop.g.ts)
  * on stock PostgreSQL 19: every history statement it holds, sent as `grizzle migrate` sends them (each prepared by its
  * name, text and parameter values; the lock run as itself), over the internals tables of the same root (the CREATE
- * SCHEMA, CREATE TABLE and ALTER TABLE lines of compiler/ddl/test/golden/admin.Shop.sql). A first folder's sequence
+ * SCHEMA, CREATE TABLE and ALTER TABLE lines of compiler/test/ddl/golden/admin.Shop.sql). A first folder's sequence
  * installs the installation under an advice mode, holds one contract and its member, writes the folder's generation and
  * a receipt, and accepts the contract; each read answers what was written, its columns the statement's own; the lock
  * takes every internals table NOWAIT and a second session's lock is refused 55P03; withdraw empties the accepted set.
@@ -38,7 +38,7 @@ import { admin } from "#lower-golden/boundary/admin.Shop.g.ts"
  */
 const templateBudgetMillis = 10_000
 
-const adminFile = new URL("../../../compiler/ddl/test/golden/admin.Shop.sql", import.meta.url)
+const adminFile = new URL("../../../compiler/test/ddl/golden/admin.Shop.sql", import.meta.url)
 	.pathname
 
 /** The internals' own objects: its schema, its tables and their foreign keys. */
@@ -71,7 +71,7 @@ const superuser = (member: PgMember, database: string) =>
 const installed = Template.database({
 	declaredIn: import.meta,
 	name: "admin-module",
-	content: "compiler/ddl/test/golden/admin.Shop.sql, its internals tables",
+	content: "compiler/test/ddl/golden/admin.Shop.sql, its internals tables",
 	from: Template.cluster,
 	budget: templateBudgetMillis,
 	build: (target: TemplateDatabase) =>
@@ -198,7 +198,7 @@ export const theAdminModulesHistoryStatementsRunAsMigrateSendsThem = property.ex
 		kept: [],
 		kills: [
 			{
-				file: "compiler/lower/test/golden/boundary/admin.Shop.g.ts",
+				file: "compiler/test/lower/golden/boundary/admin.Shop.g.ts",
 				original: "(true, E'ready', $1::text)",
 				replacement: "(true, E'ready', E'Off')",
 				why: "An install that ignores its detected advice mode stores Off for an installation planned under On."

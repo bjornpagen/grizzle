@@ -1,8 +1,8 @@
 /**
- * The read-only psql surface (compiler/ddl Grizzle.Ddl.Reader), against PostgreSQL 19, under both installers: the DDL
- * the gate's build of compiler/ddl/test/grizzle-ddl-reader prints (its tables, then the surface: the reader schema, the
+ * The read-only psql surface (Grizzle.Ddl.Reader), against PostgreSQL 19, under both installers: the DDL
+ * the gate's build of grizzle-ddl-reader prints (its tables, then the surface: the reader schema, the
  * reader owner and the psql login, its sessions read-only, the owner's column grants and FOR SELECT policies, the
- * large-object guard and an entry function per principal's read) for compiler/ddl/test/reader/web-reader.desc
+ * large-object guard and an entry function per principal's read) for compiler/test/ddl/reader/web-reader.desc
  * installed by the bootstrap superuser (which also revokes PUBLIC's large-object writers), and for its copy rooted
  * `Mall` (derived at run time) installed by a managed administrator as PlanetScale gives one: NOSUPERUSER, CREATEROLE,
  * CREATEDB, CREATE on the database, owning no pg_catalog function, so it revokes none. Rows seeded, row security enabled
@@ -66,11 +66,11 @@ const templateBudgetMillis = 30_000
 const driver = new URL("../../../compiler/test/build/tools/ddl/grizzle-ddl-reader", import.meta.url)
 	.pathname
 const fixtures = {
-	psql: new URL("../../../compiler/ddl/test/reader/web-reader-auditor.desc", import.meta.url)
+	psql: new URL("../../../compiler/test/ddl/reader/web-reader-auditor.desc", import.meta.url)
 		.pathname,
-	claimBound: new URL("../../../compiler/ddl/test/reader/web-reader.desc", import.meta.url)
+	claimBound: new URL("../../../compiler/test/ddl/reader/web-reader.desc", import.meta.url)
 		.pathname,
-	nopsql: new URL("../../../compiler/ddl/test/reader/web-reader-nopsql.desc", import.meta.url)
+	nopsql: new URL("../../../compiler/test/ddl/reader/web-reader-nopsql.desc", import.meta.url)
 		.pathname
 } as const
 
@@ -255,7 +255,7 @@ const installedBy = (installer: Installer) =>
 	Template.database({
 		declaredIn: import.meta,
 		name: `psql-reader-${installer}`,
-		content: `compiler/ddl/test/reader/web-reader.desc rooted ${installations[installer].root}, printed by grizzle-ddl-reader ${installer}`,
+		content: `compiler/test/ddl/reader/web-reader.desc rooted ${installations[installer].root}, printed by grizzle-ddl-reader ${installer}`,
 		from: Template.cluster,
 		budget: templateBudgetMillis,
 		build: (target: TemplateDatabase) =>

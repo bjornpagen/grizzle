@@ -239,9 +239,13 @@
 <<<<<<< 3c833d2785247e2b3fe37ca4f56f7909e06afdae
 							"scripts/codemod/outputs.ts",
 							"test/unit/codemod/outputs.test.ts",
+<<<<<<< a1bf98ddf84faa9291886a40a9ccc64af4766843
 =======
 >>>>>>> 6a1872c439db40d4d69d49819ff2bd9f8956e998
 							"compiler/lower/test/detail-keys.ts"
+=======
+							"compiler/test/lower/detail-keys.ts"
+>>>>>>> 1d352205edeebcaf57a7bb43ebfeb96df7de88d9
 						],
 						"options": {
 							"diagnosticSeverity": {
@@ -272,8 +276,8 @@
 		"scripts/codemod",
 		"scripts/pack.ts",
 		"scripts/boundary.ts",
-		"compiler/lower/test/golden",
-		"compiler/lower/test/detail-keys.ts",
+		"compiler/test/lower/golden",
+		"compiler/test/lower/detail-keys.ts",
 		"oxlint.config.ts",
 		"oxlint.ast.config.ts",
 		"pg.config.ts",
