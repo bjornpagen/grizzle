@@ -1172,6 +1172,8 @@ refusalDoc (ExpectedConflictRefused c NoChangeMeets) =
 refusalDoc (ExpectedConflictRefused c (ArmOverlaps arm other j)) =
   "the arm " <+> named arm <+> " answers both " <+> qual c <+> " and " <+> qual other
     <+> ", which change " <+> Shown (show j) <+> " can meet alike; give each its own arm"
+refusalDoc (ExpectedConflictRefused c ExpectedArmCommitted) =
+  "the expected conflict " <+> qual c <+> "'s arm takes the tag of a call that commits stating no arm; name it otherwise"
 refusalDoc (OutcomeArmRefused a OutcomeArmTwice) = "the outcome arm " <+> quoted (userNameText a) <+> " is named twice, as an outcome arm or an expected conflict; name each outcome once"
 refusalDoc (OutcomeArmRefused a (ArmRowsOf rel)) =
   "the outcome arm " <+> quoted (userNameText a) <+> " may yield two rows: its parameters and literals do not fix its row of " <+> qual rel <+> " by a key; bind that key"
@@ -1180,6 +1182,9 @@ refusalDoc (OutcomeArmRefused a ArmRowsUnfixed) =
 refusalDoc (OutcomeArmRefused a LastArmPartial) =
   "the last outcome arm " <+> quoted (userNameText a) <+> " may yield no row; the last arm is total: a constant row, or an aggregate of no grouping"
 refusalDoc (OutcomeArmRefused a ArmNotFlat) = "the outcome arm " <+> quoted (userNameText a) <+> " is nested or paged; an arm's fields are one flat row"
+refusalDoc (OutcomeArmRefused a ArmNamedCommitted) = "the outcome arm " <+> quoted (userNameText a) <+> " takes the tag of a call that states no arm; name it otherwise"
+refusalDoc (OutcomeArmRefused a (ArmFieldIsReadBack f)) =
+  "the outcome arm " <+> quoted (userNameText a) <+> " has a field " <+> quoted (userNameText f) <+> ", which a read-back of this program is named; a call answers both side by side, so name one otherwise"
 refusalDoc (NotRobust ws) =
   "these writes are not robust against READ COMMITTED (a dangerous cycle in their summary graph): " <+> joinDocs ", " (map qual (neToList ws))
     <+> "; put their relations in one lock group"

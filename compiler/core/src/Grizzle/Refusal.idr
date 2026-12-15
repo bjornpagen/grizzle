@@ -199,6 +199,8 @@ data ExpectedFault : Type where
   NoConflict : ExpectedFault
   NoChangeMeets : ExpectedFault
   ArmOverlaps : (arm : Name) -> (other : QualName) -> (change : Nat) -> ExpectedFault
+  ||| Its arm is named `committed`, the tag of a call that commits stating no outcome arm.
+  ExpectedArmCommitted : ExpectedFault
 
 ||| Why an update program's outcome arm is refused. An outcome is the first arm whose body yields a row in the call's final
 ||| state, so each arm's body yields at most one row, and the last arm's yields exactly one, whatever the state.
@@ -215,6 +217,10 @@ data OutcomeFault : Type where
   LastArmPartial : OutcomeFault
   ||| A nested or paged body: an arm's fields are one flat row.
   ArmNotFlat : OutcomeFault
+  ||| The arm is named `committed`, the tag of a call that commits stating no outcome arm.
+  ArmNamedCommitted : OutcomeFault
+  ||| A field of the arm is named as a read-back is: a call ending in the arm answers both, side by side.
+  ArmFieldIsReadBack : (field : UserName) -> OutcomeFault
 
 ||| Why a program's lookup in a constant relation is refused: the relation it names is no constant (a derived relation
 ||| of a values body), its key is stated by another count of terms than the constant's key has attributes, or (for

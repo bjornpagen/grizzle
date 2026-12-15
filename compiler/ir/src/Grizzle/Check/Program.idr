@@ -3408,11 +3408,13 @@ record WriteFacts {0 r : Roster} (w : WriteIR r) where
   backs : List (List (Attribute r, WireFacts))
   arms : List (List (Attribute r, WireFacts))
 
-||| An arm's name, as its program's writer names arms: an author's own name, or one of den's (a den program naming
-||| another is den's fault, an internal error at the arm).
-armNameIn : (w : Writer) -> JsonPath -> String -> Outcome (ArmTag w)
-armNameIn ByAuthor _ n = mapOutcome ArmAuthored (attrName n)
-armNameIn ByDen at n = case denArmNamed n of
+||| An arm's name, as its program's writer names arms: an author's own name, never `committed` (refused at the arm's
+||| node `at` as `committed` says), or one of den's (a den program naming another is den's fault, an internal error).
+armNameIn : (w : Writer) -> JsonPath -> (committed : UserName -> RefusalKind) -> String -> Outcome (ArmTag w)
+armNameIn ByAuthor at committed n = andThen (attrName n) (\u => case decEq (u.userNameText == committedTag) False of
+  Yes ok => Done (ArmAuthored u ok)
+  No _ => Refused (neSingleton (refuseAt at (committed u))))
+armNameIn ByDen at _ n = case denArmNamed n of
   Found d => Done (ArmInternal d)
   Missing => ice (Missed (LookupMember MArm (SubjectNode at)))
 
@@ -3428,10 +3430,10 @@ splitLastOf x (y :: ys) = let (front, l) = splitLastOf y ys in (x :: front, l)
 ||| so some arm always answers; no arm, and the call answers its commit and read-backs (AnswersCommit). That each arm yields at
 ||| most one row is proved where it is planned (Plan.Catalogue), over its keys.
 outcomeArmsOf : (c : CheckedSchema) -> NameTable (envOf c) -> (wr : Writer) -> List (ParamWire (rosterOf (envOf c))) -> Env c -> JsonPath
-         -> SchemaName -> List Name -> List OutcomeArmDesc
+         -> SchemaName -> List Name -> List Name -> List OutcomeArmDesc
          -> Outcome (WriteAnswer (rosterOf (envOf c)) wr, List (List (Attribute (rosterOf (envOf c)), WireFacts)))
-outcomeArmsOf c nt wr pws env at layer expected [] = Done (AnswersCommit, [])
-outcomeArmsOf c nt wr pws env at layer expected (a0 :: as0) =
+outcomeArmsOf c nt wr pws env at layer expected backNames [] = Done (AnswersCommit, [])
+outcomeArmsOf c nt wr pws env at layer expected backNames (a0 :: as0) =
   andThen (both (arm (0, a0)) (gatherAll arm (map (\(k, x) => (S k, x)) (indexed as0)))) (\(b, bs) =>
     let built = b :: bs
         (front, (lj, l, lw)) = splitLastOf b bs
@@ -3439,8 +3441,13 @@ outcomeArmsOf c nt wr pws env at layer expected (a0 :: as0) =
         twice = concatMap (\(k, (j, x, _)) =>
                   let n = armTagName x.arm in
                   if any (== userNameText n) (map nameText expected ++ map (\(_, y, _) => userNameText (armTagName y.arm)) (take k built))
-                    then [refuseAt (armAt j) (OutcomeArmRefused n OutcomeArmTwice)] else []) (indexed built) in
-    closeWith (refusing twice) (case yieldsOne l.armRel of
+                    then [refuseAt (armAt j) (OutcomeArmRefused n OutcomeArmTwice)] else []) (indexed built)
+        -- a field named as a read-back is, refused at its arm
+        asBack = concatMap (\(j, x, _) => concatMap (\f => case f.attributeName of
+                   Authored u => if any (== userNameText u) (map nameText backNames)
+                                   then [refuseAt (armAt j) (OutcomeArmRefused (armTagName x.arm) (ArmFieldIsReadBack u))] else []
+                   _ => []) (attributes x.armHead)) built in
+    closeWith (refusing (twice ++ asBack)) (case yieldsOne l.armRel of
       YieldsOneRow p => Done (AnswersArms (map (\(_, x, _) => x) front) l p, map (\(_, _, w) => w) built)
       MayYieldNone => Refused (neSingleton (refuseAt (armAt lj) (OutcomeArmRefused (armTagName l.arm) LastArmPartial)))))
   where
@@ -3450,7 +3457,7 @@ outcomeArmsOf c nt wr pws env at layer expected (a0 :: as0) =
     arm : (Nat, OutcomeArmDesc) -> Outcome (Nat, OutcomeArm (rosterOf (envOf c)) wr, List (Attribute (rosterOf (envOf c)), WireFacts))
     arm (j, MkOutcomeArm n body) =
       let benv = under env [AtKey "outcome", AtIndex j, AtKey "body"] in
-      andThen (armNameIn wr (armAt j) (nameText n)) (\an =>
+      andThen (armNameIn wr (armAt j) (\u => OutcomeArmRefused u ArmNamedCommitted) (nameText n)) (\an =>
       andThen (buildRelExpr benv [] [] (Inferred (MkQualName layer (nameText n))) body) (\sh =>
       andThen (resultWires c nt pws body) (\ws =>
         case (shPage sh, shChildren sh) of
@@ -3488,7 +3495,7 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
     andThen (both (both (both (gatherAll (stratumOf env) byStratum)
                               (gatherAll (\(j, r) => readBack (paramWires params'.specs params'.facts) (under env [AtKey "reads", AtIndex j]) r)
                                          (indexed reads)))
-                        (outcomeArmsOf c nt wr (paramWires params'.specs params'.facts) env at (layerOf p) (map (.arm) expecteds) arms))
+                        (outcomeArmsOf c nt wr (paramWires params'.specs params'.facts) env at (layerOf p) (map (.arm) expecteds) (map (.name) reads) arms))
                   (gatesOf c nt env at gates)) (\(((built, backs), (ans, armWires)), gs) =>
       let strata' = map (\(MkNonEmpty x xs) => orderStratum order (MkNonEmpty (snd x) (map snd xs))) built
           ordered = concatMap stratumChanges strata'
@@ -3545,7 +3552,7 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
             Found d => let q = declName (envOf c) d in case sitesOf cs d of
               Left f => Refused (MkNonEmpty (refuseExpected j q f) [])
               Right [] => Refused (MkNonEmpty (refuseExpected j q NoChangeMeets) [])
-              Right (x :: xs) => mapOutcome (\u => (arm, q, MkExpectedConflict u d.declSlot (MkNonEmpty x xs))) (armNameIn wr ea (nameText arm))
+              Right (x :: xs) => mapOutcome (\u => (arm, q, MkExpectedConflict u d.declSlot (MkNonEmpty x xs))) (armNameIn wr ea (\_ => ExpectedConflictRefused q ExpectedArmCommitted) (nameText arm))
         -- a constraint named again, or an arm whose constraints one change meets alike, refused at the later entry
         clash : List (Name, QualName, ExpectedConflict (rosterOf (envOf c)) wr) -> (Nat, (Name, QualName, ExpectedConflict (rosterOf (envOf c)) wr))
              -> List Refusal
