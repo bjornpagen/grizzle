@@ -13,6 +13,7 @@
  */
 import * as Gen from "@bjornpagen/testing/gen"
 import { Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Order, Result, String as Str } from "effect"
 import type * as Pg from "pg"
 import {
@@ -93,11 +94,25 @@ export const setsSequential = (batch: SetsBatch): SetsOutcome => {
 	const persons = new Set<string>()
 	const cards = new Map<string, string>()
 	const apply = (d: SetsDoc) => {
-		for (const p of d.parts) if (!parts.has(p.id)) parts.set(p.id, p)
-		for (const t of d.tags) tags.add(`${t.part}|${t.name}`)
-		for (const b of d.badges) badges.add(b.part)
-		for (const c of d.cards) if (!cards.has(c.person)) cards.set(c.person, c.number)
-		for (const p of d.persons) persons.add(p.id)
+		for (const p of d.parts) {
+			if (!parts.has(p.id)) {
+				parts.set(p.id, p)
+			}
+		}
+		for (const t of d.tags) {
+			tags.add(`${t.part}|${t.name}`)
+		}
+		for (const b of d.badges) {
+			badges.add(b.part)
+		}
+		for (const c of d.cards) {
+			if (!cards.has(c.person)) {
+				cards.set(c.person, c.number)
+			}
+		}
+		for (const p of d.persons) {
+			persons.add(p.id)
+		}
 	}
 	apply(batch.seed)
 	const verdicts = Arr.map(batch.docs, (doc): Verdict => {
@@ -106,7 +121,9 @@ export const setsSequential = (batch: SetsBatch): SetsOutcome => {
 			doc.parts,
 			Order.mapInput(Order.String, (x: PartRow) => x.id)
 		)) {
-			if (live.has(p.id)) continue
+			if (live.has(p.id)) {
+				continue
+			}
 			if (
 				p.kind === "y" &&
 				Arr.some(Array.from(live.values()), (q) => q.kind === "y" && q.name === p.name)
@@ -121,24 +138,28 @@ export const setsSequential = (batch: SetsBatch): SetsOutcome => {
 			(p) => `${p.kind}|${p.name}`,
 			new Map(Arr.map(Array.from(parts.values()), (p) => [p.id, `${p.kind}|${p.name}`] as const))
 		)
-		if (partClash.length > 0)
+		if (partClash.length > 0) {
 			return refused("23505", "Part__pkey", keysDetail(Arr.map(partClash, (k) => [k])))
+		}
 		const cardClash = clashing(
 			doc.cards,
 			(c) => c.person,
 			(c) => c.number,
 			cards
 		)
-		if (cardClash.length > 0)
+		if (cardClash.length > 0) {
 			return refused("23505", "Card__pkey", keysDetail(Arr.map(cardClash, (k) => [k])))
+		}
 		const personed = (id: string) => persons.has(id) || Arr.some(doc.persons, (p) => p.id === id)
 		const cardMiss = Arr.filter(doc.cards, (c) => !personed(c.person))
-		if (cardMiss.length > 0)
+		if (cardMiss.length > 0) {
 			return refused("23514", "cardPerson", keysDetail(Arr.map(cardMiss, (c) => [c.person])))
+		}
 		const carded = (id: string) => cards.has(id) || Arr.some(doc.cards, (c) => c.person === id)
 		const personMiss = Arr.filter(doc.persons, (p) => !carded(p.id))
-		if (personMiss.length > 0)
+		if (personMiss.length > 0) {
 			return refused("23514", "personCarded", keysDetail(Arr.map(personMiss, (p) => [p.id])))
+		}
 		const xs = Arr.filter(Array.from(live.values()), (p) => p.kind === "x")
 		const isX = (id: string) => Arr.some(xs, (p) => p.id === id)
 		const badgeMiss = Arr.filter(doc.badges, (b) => !isX(b.part))
@@ -153,8 +174,9 @@ export const setsSequential = (batch: SetsBatch): SetsOutcome => {
 			doc.parts,
 			(p) => p.kind === "x" && Arr.some(xs, (q) => q.name === p.name && q.id !== p.id)
 		)
-		if (named.length > 0)
+		if (named.length > 0) {
 			return refused("23514", "XName__pkey", keysDetail(Arr.map(named, (p) => [p.name])))
+		}
 		apply(doc)
 		return { kind: "Applied" }
 	})
@@ -176,7 +198,7 @@ export const setsContentsOf = (client: Pg.Client) =>
 	Effect.gen(function* () {
 		const read = (text: string) =>
 			Effect.map(
-				query<{ r: string }>(client, `SELECT r FROM (${text}) AS t ORDER BY r COLLATE "C"`),
+				query<{ r: string }>(client, `SELECT r FROM (${text}) AS t ORDER BY r COLLATE "C"`, []),
 				(q) => Arr.map(q.rows, (x) => x.r)
 			)
 		const parts = yield* read(`SELECT id || '|' || kind || '|' || name AS r FROM "Sets"."Part"`)
@@ -191,24 +213,40 @@ export const setsContentsOf = (client: Pg.Client) =>
 /** addSets' write function: its name, and each argument's relation and column (read off its insert's unnest). */
 export type SetsWrite = Readonly<{ name: string; args: ReadonlyArray<readonly [string, string]> }>
 
+/** addSets' write function the golden creates: its name and its parameter list. */
+const SETS_WRITE = regex('CREATE FUNCTION "__grizzle__Sets"\\.(w__[a-z0-9]+)\\(([^)]*)\\)')
+
+/** An insert of the write function: its relation, the unnest it reads its rows through and the columns it names. */
+const SETS_INSERT = regex(
+	'INSERT INTO "Sets"\\."(\\w+)" AS g__1 \\([^)]*\\) SELECT .*? FROM unnest\\(([^)]*)\\) AS g__0\\(([^)]*)\\)',
+	"g"
+)
+
+/** A statement's placeholder, by its number. */
+const SETS_PLACEHOLDER = regex("\\$(\\d+)")
+
 export const setsWriteOf = (ddl: string): SetsWrite => {
-	const fn = /CREATE FUNCTION "__grizzle__Sets"\.(w__[a-z0-9]+)\(([^)]*)\)/.exec(ddl)
-	if (fn === null) throw new Error("sets.ddl.sql states no write function")
-	const bound = new Map<number, readonly [string, string]>()
-	for (const m of Str.matchAll(
-		/INSERT INTO "Sets"\."(\w+)" AS g__1 \([^)]*\) SELECT .*? FROM unnest\(([^)]*)\) AS g__0\(([^)]*)\)/g
-	)(ddl)) {
-		const args = Arr.map(Str.split(m[2] ?? "", ","), (a) => Number(/\$(\d+)/.exec(a)?.[1]))
-		const names = Arr.map(Str.split(m[3] ?? "", ","), (n) => Str.replaceAll('"', "")(Str.trim(n)))
-		for (const [k, a] of args.entries()) bound.set(a, [m[1] ?? "", names[k] ?? ""])
+	const fn = SETS_WRITE.exec(ddl)
+	if (fn === null) {
+		throw new Error("sets.ddl.sql states no write function")
 	}
-	const arity = Str.split(fn[2] ?? "", ",").length
-	const args = Arr.makeBy(arity, (k) => {
+	const bound = new Map<number, readonly [string, string]>()
+	for (const m of Str.matchAll(SETS_INSERT)(ddl)) {
+		const args = Arr.map(Str.split(m[2] ?? "", ","), (a) => Number(SETS_PLACEHOLDER.exec(a)?.[1]))
+		const names = Arr.map(Str.split(m[3] ?? "", ","), (n) => Str.replaceAll('"', "")(Str.trim(n)))
+		for (const [k, a] of args.entries()) {
+			bound.set(a, [m[1] ?? "", names[k] ?? ""])
+		}
+	}
+	const arity = Str.split(fn[2], ",").length
+	const args = Array.from({ length: arity }, (_, k) => {
 		const b = bound.get(k + 1)
-		if (b === undefined) throw new Error(`sets.ddl.sql binds no column to $${String(k + 1)}`)
+		if (b === undefined) {
+			throw new Error(`sets.ddl.sql binds no column to $${String(k + 1)}`)
+		}
 		return b
 	})
-	return { name: fn[1] ?? "", args }
+	return { name: fn[1], args }
 }
 
 /** A document's rows of `relation`, as records of its columns' texts. */
@@ -231,11 +269,14 @@ const rowsOf = (
 	throw new Error(`addSets writes no relation ${relation}`)
 }
 
-/** The seed's rows, stored as the owner, its foreign keys (the cycle's) not checked as it is stored. */
+/**
+ * The seed's rows, stored as the owner in one transaction. Root Sets holds no foreign key and no trigger on its
+ * relations: its inclusions (the cycle's among them) are judged by the write's commit-time probes alone, so a seed
+ * stored by hand, which holds the cycle's both sides, meets none.
+ */
 export const setsSeeded = (client: Pg.Client, seed: SetsDoc) =>
 	Effect.gen(function* () {
-		yield* query(client, "BEGIN")
-		yield* query(client, "SET LOCAL session_replication_role = replica")
+		yield* query(client, "BEGIN", [])
 		for (const [relation, columns] of [
 			["Part", ["id", "kind", "name"]],
 			["Tag", ["part", "name"]],
@@ -253,7 +294,7 @@ export const setsSeeded = (client: Pg.Client, seed: SetsDoc) =>
 				Arr.map(columns, (c) => Arr.map(rows, (r) => r[c] ?? ""))
 			)
 		}
-		yield* query(client, "COMMIT")
+		yield* query(client, "COMMIT", [])
 	})
 
 /** The per-call oracle over addSets: each document its own call in its own transaction, as the clerk. */
@@ -267,13 +308,13 @@ export const setsPerCall = (client: Pg.Client, w: SetsWrite, docs: ReadonlyArray
 				Arr.map(w.args, (_, k) => `$${String(k + 1)}::text[]`),
 				", "
 			)})`
-			yield* query(client, "BEGIN ISOLATION LEVEL READ COMMITTED")
-			yield* query(client, `SET LOCAL ROLE "r__Sets__clerk"`)
-			yield* query(client, `SET LOCAL grizzle_r.claims = '{}'`)
+			yield* query(client, "BEGIN ISOLATION LEVEL READ COMMITTED", [])
+			yield* query(client, `SET LOCAL ROLE "r__Sets__clerk"`, [])
+			yield* query(client, `SET LOCAL grizzle_r.claims = '{}'`, [])
 			const ran = yield* Effect.result(
 				Effect.tryPromise({ try: () => client.query({ text, values }), catch: witnessOf })
 			)
-			yield* query(client, Result.isSuccess(ran) ? "COMMIT" : "ROLLBACK")
+			yield* query(client, Result.isSuccess(ran) ? "COMMIT" : "ROLLBACK", [])
 			const verdict: Verdict = Result.isSuccess(ran)
 				? { kind: "Applied" }
 				: { kind: "Refused", witness: ran.failure }
@@ -564,7 +605,7 @@ export const setsBatchOf =
 			placed: Arr.map(placed, (pl, i) => ({
 				shape: pl.shape,
 				at: Arr.filter(
-					Arr.makeBy(docs.length, (k) => k),
+					Array.from({ length: docs.length }, (_, k) => k),
 					(k) => docs[k]?.[1] === i
 				),
 				expect: pl.expect

@@ -48,7 +48,9 @@ export const thePerCallWriteAnswersSequentialApplication = property.explore(batc
 					assert.deepEqual(verdicts, [...stated.verdicts], "each document's verdict")
 					assert.deepEqual(contents, stated.contents, "Node's and Edge's contents")
 					for (const p of drawn.placed) {
-						if (Arr.every(p.at, (k, i) => verdicts[k]?.kind === p.expect[i])) c.note(p.shape)
+						if (Arr.every(p.at, (k, i) => verdicts[k]?.kind === p.expect[i])) {
+							c.note(p.shape)
+						}
 					}
 				})
 			),
@@ -80,14 +82,14 @@ export const thePerCallWriteAnswersSequentialApplication = property.explore(batc
 		{
 			file: "compiler/lower/test/golden/load/load.ddl.sql",
 			original: ', CONSTRAINT "Node__nodeSlug__key" UNIQUE ("slug")',
-			replacement: ', CONSTRAINT "Node__nodeSlug__check" CHECK (true)',
+			replacement: ", CHECK (true)",
 			why: "A UNIQUE key the installation does not hold admits two Nodes of one slug."
 		},
 		{
 			file: "compiler/lower/test/golden/load/load.ddl.sql",
-			original: 'g__1."validity" <> g__0."validity"',
-			replacement: 'g__1."validity" = g__0."validity"',
-			why: "A key check that compares the wrong way admits a differing row and refuses an equal replay."
+			original: `g__1."validity" <> g__0."validity")) AS __v;\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\tRETURN pg_catalog.pg_current_xact_id();\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__k7c5b4prlpuktkxtedfyggtov2fhrx44imzigkic2wnvzgkiseca(`,
+			replacement: `g__1."validity" = g__0."validity")) AS __v;\\n\\tIF cardinality(__keys) > 0 THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = ''23505'', CONSTRAINT = E''Node__pkey'', MESSAGE = E''Node__pkey'', DETAIL = __keys::text;\\n\\tEND IF;\\n\\tRETURN pg_catalog.pg_current_xact_id();\\nEND';\nREVOKE ALL ON FUNCTION "__grizzle__Load".w__k7c5b4prlpuktkxtedfyggtov2fhrx44imzigkic2wnvzgkiseca(`,
+			why: "A key check of addGraph's own write function (the one the per-call oracle calls, beside the load's identical one) that compares the wrong way admits a differing row and refuses an equal replay."
 		}
 	]
 })

@@ -30,9 +30,6 @@ import {
 	setsWriteOf
 } from "#test/pg/load/sets.fixtures.ts"
 
-/** The golden every kill of this property mutates. */
-const setsGolden = "compiler/lower/test/golden/load-sets/sets.ddl.sql"
-
 export const thePerCallWriteAnswersSequentialApplicationOfCommitTimeLaws = property.explore(
 	setsBatches,
 	{
@@ -54,7 +51,9 @@ export const thePerCallWriteAnswersSequentialApplicationOfCommitTimeLaws = prope
 						assert.deepEqual(verdicts, [...stated.verdicts], "each document's verdict")
 						assert.deepEqual(contents, stated.contents, "the five relations' contents")
 						for (const p of drawn.placed) {
-							if (Arr.every(p.at, (k, i) => verdicts[k]?.kind === p.expect[i])) c.note(p.shape)
+							if (Arr.every(p.at, (k, i) => verdicts[k]?.kind === p.expect[i])) {
+								c.note(p.shape)
+							}
 						}
 					})
 				),
@@ -65,25 +64,25 @@ export const thePerCallWriteAnswersSequentialApplicationOfCommitTimeLaws = prope
 		kept: [],
 		kills: [
 			{
-				file: setsGolden,
+				file: "compiler/lower/test/golden/load-sets/sets.ddl.sql",
 				original: 'WHERE g__1."id" = g__0."part" AND g__1."kind" = E\'\'x\'\'::text)) AS __v',
 				replacement: 'WHERE g__1."id" = g__0."part")) AS __v',
 				why: "A set-wise inclusion probe that drops its side's selection admits a tag of a y part."
 			},
 			{
-				file: setsGolden,
+				file: "compiler/lower/test/golden/load-sets/sets.ddl.sql",
 				original: 'WHERE g__1."kind" = E\'\'x\'\'::text AND g__1."id" = g__0."part"',
 				replacement: 'WHERE g__1."id" = g__0."part"',
 				why: "A derived parent probed as its table, not its definition, admits a badge of a y part."
 			},
 			{
-				file: setsGolden,
+				file: "compiler/lower/test/golden/load-sets/sets.ddl.sql",
 				original: 'AND NOT g__0."id" = g__1."id"',
 				replacement: "AND false",
 				why: "A derived key never probed admits two x parts of one name."
 			},
 			{
-				file: setsGolden,
+				file: "compiler/lower/test/golden/load-sets/sets.ddl.sql",
 				original:
 					'CREATE UNIQUE INDEX "Part__yName__key" ON "Sets"."Part" USING btree ("name") WHERE "kind" = E\'y\'::text;',
 				replacement:
@@ -91,8 +90,9 @@ export const thePerCallWriteAnswersSequentialApplicationOfCommitTimeLaws = prope
 				why: "A partial key installed as a plain index admits two y parts of one name."
 			},
 			{
-				file: setsGolden,
-				original: 'WHERE NOT EXISTS (SELECT 1 FROM "Sets"."Card" AS g__1 WHERE g__1."person" = g__0."id")',
+				file: "compiler/lower/test/golden/load-sets/sets.ddl.sql",
+				original:
+					'WHERE NOT EXISTS (SELECT 1 FROM "Sets"."Card" AS g__1 WHERE g__1."person" = g__0."id")',
 				replacement: "WHERE false",
 				why: "One side of the mutual cycle left unprobed at commit admits a person no card holds."
 			}
