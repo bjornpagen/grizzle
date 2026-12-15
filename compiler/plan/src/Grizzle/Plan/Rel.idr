@@ -402,14 +402,13 @@ atWidth {r} {fv} ds es ls ks =
           (x :: xs, y :: ys) => CrossEdge (MkSide x (fromMembers xs)) (MkSide y (fromMembers ys)) :: go b bs
           _ => go b bs
 
-    -- A test's inner side whose atoms no predicate connects (a one-row constant atom detached between them, Opt's
-    -- ConstantRow, leaves its neighbours joined by literals alone): a cross edge between each of its components, so
-    -- the inner side the test's edge stands over is one connected set, crossed inside its EXISTS.
-    innerCrosses : List (Edge {r} (length ds)) -> List (Edge {r} (length ds))
-    innerCrosses found = concatMap (\e => case e of
-                                       SemiEdge _ inner _ _ => within (sideSet inner)
-                                       AntiEdge _ inner _ _ => within (sideSet inner)
-                                       _ => []) found
+    -- A side of several relations that no predicate inside it connects: a cross edge between each of its components,
+    -- so every side an edge stands over is one connected set the enumeration builds. A test's inner side (a one-row
+    -- constant atom detached between its atoms, Opt's ConstantRow, leaves its neighbours joined by literals alone) is
+    -- crossed inside its EXISTS; an inner join's side (a probe whose key reads two atoms no predicate joins, such as
+    -- g.added(parent) and a relation parameter) is crossed before the probe.
+    sideCrosses : List (Edge {r} (length ds)) -> List (Edge {r} (length ds))
+    sideCrosses found = concatMap within (nub (filter (\s => setSize s > 1) (concatMap (\e => [e.left, e.right]) found)))
       where
         within : RelSet (length ds) -> List (Edge {r} (length ds))
         within s = crossEdges (filter (\c => any (\i => elem i (members s)) c)
@@ -418,7 +417,7 @@ atWidth {r} {fv} ds es ls ks =
     allEdges : Either PlanRefusal (List (Edge {r} (length ds)))
     allEdges = case (traverseE edge es, traverseE lateral (zip (natsBelow (length ds)) ds)) of
       (Right xs, Right ls) => let found = xs ++ concat ls
-                                  inner = innerCrosses found in Right (found ++ inner ++ crossEdges (components (found ++ inner)))
+                                  inner = sideCrosses found in Right (found ++ inner ++ crossEdges (components (found ++ inner)))
       (Left why, _) => Left why
       (_, Left why) => Left why
 

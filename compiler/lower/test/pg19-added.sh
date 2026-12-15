@@ -1,7 +1,7 @@
 #!/bin/bash
-# `added R` on PostgreSQL 19 (lane N-ADDED, QtiLower's golden/added and golden/added-strata): each case's generated DDL
-# installs whole on a fresh database, Product holds a row before the call, and addProducts is called with that very row
-# and a new one.
+# `added R` on PostgreSQL 19 (lane N-ADDED, QtiLower's golden/added, golden/added-strata and golden/added-param): each
+# case's generated DDL installs whole on a fresh database, Product holds a row before the call, and the call is given
+# that very row and a new one.
 #
 # - added: its read-back `added` (the tuples the call added to Product, which its insert returns into the function's
 #   arrays) answers the new row alone: the stored row the insert skips (ON CONFLICT DO NOTHING, an identical replay) is
@@ -64,3 +64,32 @@ check() {
 
 check added "o__1, o__2" "{Gadget}|{SKU-2}" Product "SKU-1,SKU-2"
 check added-strata "o__1" "{SKU-2}" Listed "SKU-2"
+
+# added-param: a later stratum's insert joins `added Product` with a relation parameter no predicate joins it to,
+# projecting the parameter's columns (QTI-service's inl-single and inl-on): every tuple Product gained, crossed with
+# every row the parameter holds. tagAdded's Tagged is keyed by both atoms' columns; noteAdded's Noted by Product's sku
+# alone, so two notes for one gained sku are two values of one key, refused 23505.
+g="$here/golden/added-param"
+for r in $(sed -n 's/^CREATE ROLE "\([^"]*\)".*/\1/p' "$g/shop.ddl.sql"); do
+	if [ -n "$(psql -X -q -A -t -d postgres -c "SELECT 1 FROM pg_roles WHERE rolname = '$r'")" ]; then
+		echo "pg19-added: the role $r already exists on this cluster; another run holds it" >&2
+		exit 1
+	fi
+	roles+=("$r")
+done
+d="grizzle_nadded_$$"
+psql -X -q -d postgres -c "CREATE DATABASE $d"
+run -f "$g/shop.ddl.sql" >/dev/null
+writer() { run -c "SELECT format('%I.%I', n.nspname, p.proname) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.prosrc LIKE '%INSERT INTO \"Shop\".\"$1\"%'"; }
+tag=$(writer Tagged)
+note=$(writer Noted)
+[ -n "$tag" ] && [ -n "$note" ] || { echo "pg19-added: added-param's write functions are missing" >&2; exit 1; }
+call() { run -c "BEGIN" -c "SELECT set_config('grizzle_r.claims', '{}', true) IS NOT NULL" -c "SELECT $1 IS NOT NULL" -c "COMMIT" 2>&1 | sed -n 2p; }
+run -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Widget', 'SKU-1')"
+expect "added-param: tagAdded" "$(call "$tag(ARRAY['Widget', 'Gadget'], ARRAY['SKU-1', 'SKU-2']::\"Shop\".\"Sku\"[], ARRAY['red', 'blue'])")" "t"
+expect "added-param: Tagged after it" "$(run -c "SELECT string_agg(sku || ':' || tag, ',' ORDER BY sku, tag) FROM \"Shop\".\"Tagged\"")" "SKU-2:blue,SKU-2:red"
+expect "added-param: noteAdded" "$(call "$note(ARRAY['fragile'], ARRAY['Gizmo'], ARRAY['SKU-3']::\"Shop\".\"Sku\"[])")" "t"
+expect "added-param: Noted after it" "$(run -c "SELECT string_agg(sku || ':' || note, ',' ORDER BY sku) FROM \"Shop\".\"Noted\"")" "SKU-3:fragile"
+refused=$(run -c "BEGIN" -c "SELECT set_config('grizzle_r.claims', '{}', true) IS NOT NULL" -c "SELECT $note(ARRAY['a', 'b'], ARRAY['Doohickey'], ARRAY['SKU-4']::\"Shop\".\"Sku\"[]) IS NOT NULL" 2>&1 | grep -o 'Noted__pkey' | head -1 || true)
+expect "added-param: noteAdded of two notes for one gained sku" "$refused" "Noted__pkey"
+cleanup
