@@ -589,6 +589,14 @@ textS : {v : Stratum} -> Spec v String
 textS = SLeaf LText
 
 public export
+pgTextS : {v : Stratum} -> Spec v PgText
+pgTextS = SLeaf LPgText
+
+public export
+wordingS : {v : Stratum} -> Spec v Wording
+wordingS = SLeaf LWording
+
+public export
 intS : {v : Stratum} -> Spec v SafeInt
 intS = SLeaf LSafeInt
 
@@ -675,8 +683,8 @@ subsetSomeA : ArmSpec Inner EnumSubsetDesc [NonEmpty Name]
 subsetSomeA = arm "some" (kind $ member "values" (set1 nameS) none) (\[vs] => SubsetSome vs)
 
 public export
-patternF : Fields Inner NoKind [PatternFlags, String]
-patternF = member "flags" (SLeaf LPatternFlags) $ member "source" textS none
+patternF : Fields Inner NoKind [PatternFlags, PatternSource]
+patternF = member "flags" (SLeaf LPatternFlags) $ member "source" (SLeaf LPatternSource) none
 
 ||| A scalar kind's arm: its text is its tag.
 public export
@@ -765,8 +773,8 @@ attributeF = member "name" nameS $ member "type" (knot KType) none
 ------------------------------------------------------------------------------------------------------------------------
 
 public export
-valueTextA : ArmSpec Inner ValueDesc [String]
-valueTextA = arm "text" (kind $ member "text" textS none) (\[t] => ValueText t)
+valueTextA : ArmSpec Inner ValueDesc [PgText]
+valueTextA = arm "text" (kind $ member "text" pgTextS none) (\[t] => ValueText t)
 
 public export
 valueIntegerA : ArmSpec Inner ValueDesc [IntegerText]
@@ -1160,9 +1168,9 @@ KnotArms KNumericPrecision = [[], [], [SafeInt, SafeInt]]
 KnotArms KByteBound = [[], [SafeInt], [NonEmpty TypeDesc]]
 KnotArms KByteContent = [[], []]
 KnotArms KEnumSubset = [[], [NonEmpty Name]]
-KnotArms KPattern = [[PatternFlags, String]]
+KnotArms KPattern = [[PatternFlags, PatternSource]]
 KnotArms KAttribute = [[Name, TypeDesc]]
-KnotArms KValue = [[String], [IntegerText], [DecimalText], [Bool], [String, TypeDesc]]
+KnotArms KValue = [[PgText], [IntegerText], [DecimalText], [Bool], [String, TypeDesc]]
 KnotArms KExpr =
   [ [SafeNat, Name], [Name], [Name], [Name, Name], [], [Name], [Name], [Name], [Name], [], [Name], [], [ValueDesc]
   , [List ExprDesc, ComputeFn], [ExprDesc, CompareOp, ExprDesc], [NonEmpty ExprDesc], [NonEmpty ExprDesc], [ExprDesc]
@@ -1399,7 +1407,7 @@ mutual
 
   public export
   encodePattern : PatternDesc -> Json
-  encodePattern (MkPattern s f) = recordNode patternF [encodeIn (SLeaf LPatternFlags) f, encodeIn textS s]
+  encodePattern (MkPattern s f) = recordNode patternF [encodeIn (SLeaf LPatternFlags) f, encodeIn (SLeaf LPatternSource) s]
 
   public export
   encodeType : TypeDesc -> Json
@@ -1440,7 +1448,7 @@ mutual
 
   public export
   encodeValue : ValueDesc -> Json
-  encodeValue (ValueText t) = armNode valueTextA [encodeIn textS t]
+  encodeValue (ValueText t) = armNode valueTextA [encodeIn pgTextS t]
   encodeValue (ValueInteger i) = armNode valueIntegerA [encodeIn (SLeaf LIntegerText) i]
   encodeValue (ValueDecimal d) = armNode valueDecimalA [encodeIn (SLeaf LDecimalText) d]
   encodeValue (ValueBoolean b) = armNode valueBooleanA [encodeIn (SLeaf LBool) b]
@@ -2657,7 +2665,7 @@ returnsCovers (ReturnsRelation _ _) = Refl
 public export
 fnObj : Obj FnDesc
 fnObj =
-  recordObj fnTs (member "args" (seqOf (knot KAttribute)) $ member "body" textS $ member "language" (word languageWords) $
+  recordObj fnTs (member "args" (seqOf (knot KAttribute)) $ member "body" pgTextS $ member "language" (word languageWords) $
              member "name" nameS $ member "returns" (obj (sumObj returnsTs returnsArms returnsFrom returnsInj returnsCovers Refl)) $
              member "volatility" (word volatilityWords) none)
     (\[a, b, l, n, r, v] => MkFn n a r l v b) (\(MkFn n a r l v b) => [a, b, l, n, r, v]) (\[_, _, _, _, _, _] => Refl)
@@ -2996,22 +3004,22 @@ toolUiCovers (UiViewless _) = Refl
 
 public export
 confirmOptionObj : Obj ConfirmOptionDesc
-confirmOptionObj = recordObj confirmOptionTs (member "title" textS $ member "value" textS none)
+confirmOptionObj = recordObj confirmOptionTs (member "title" wordingS $ member "value" pgTextS none)
   (\[t, v] => MkConfirmOption v t) (\(MkConfirmOption v t) => [t, v]) (\[_, _] => Refl) (\(MkConfirmOption _ _) => Refl) Refl
 
 public export
 ConfirmFieldArms : List (List Type)
-ConfirmFieldArms = [[String, Name, String], [String, Name, String], [String, Name, NonEmpty ConfirmOptionDesc, String]]
+ConfirmFieldArms = [[Wording, Name, Wording], [Wording, Name, Wording], [Wording, Name, NonEmpty ConfirmOptionDesc, Wording]]
 
 public export
 confirmFieldArms : Arms Outer ConfirmFieldDesc ConfirmFieldArms
 confirmFieldArms =
-  ACons (arm "boolean" (member "description" textS $ kind $ member "name" nameS $ member "title" textS none)
+  ACons (arm "boolean" (member "description" wordingS $ kind $ member "name" nameS $ member "title" wordingS none)
           (\[d, n, t] => FieldBoolean n t d))
-  $ ACons (arm "text" (member "description" textS $ kind $ member "name" nameS $ member "title" textS none)
+  $ ACons (arm "text" (member "description" wordingS $ kind $ member "name" nameS $ member "title" wordingS none)
             (\[d, n, t] => FieldText n t d))
-  $ ALast (arm "choice" (member "description" textS $ kind $ member "name" nameS $
-                         member "options" (seq1 (obj confirmOptionObj)) $ member "title" textS none)
+  $ ALast (arm "choice" (member "description" wordingS $ kind $ member "name" nameS $
+                         member "options" (seq1 (obj confirmOptionObj)) $ member "title" wordingS none)
             (\[d, n, o, t] => FieldChoice n t d o))
 
 public export
@@ -3031,19 +3039,19 @@ confirmFieldCovers (FieldText _ _ _) = Refl
 confirmFieldCovers (FieldChoice _ _ _ _) = Refl
 
 public export
-confirmArms : Arms Outer ConfirmDesc [[], [List ConfirmFieldDesc, String]]
+confirmArms : Arms Outer ConfirmDesc [[], [List ConfirmFieldDesc, Wording]]
 confirmArms =
   ACons (arm "none" (kind none) (\[] => ConfirmNone))
   $ ALast (arm "elicit" (member "fields" (seqOf (obj (sumObj confirmFieldTs confirmFieldArms confirmFieldFrom confirmFieldInj confirmFieldCovers Refl))) $
-                         kind $ member "message" textS none)
+                         kind $ member "message" wordingS none)
             (\[fs, m] => ConfirmElicit m fs))
 
 public export
-confirmFrom : ConfirmDesc -> Choice [[], [List ConfirmFieldDesc, String]]
+confirmFrom : ConfirmDesc -> Choice [[], [List ConfirmFieldDesc, Wording]]
 confirmFrom ConfirmNone = Here []
 confirmFrom (ConfirmElicit m fs) = There (Here [fs, m])
 
-0 confirmInj : (c : Choice [[], [List ConfirmFieldDesc, String]]) -> confirmFrom (injectArms confirmArms c) = c
+0 confirmInj : (c : Choice [[], [List ConfirmFieldDesc, Wording]]) -> confirmFrom (injectArms confirmArms c) = c
 confirmInj (Here []) = Refl
 confirmInj (There (Here [_, _])) = Refl
 
@@ -3055,7 +3063,7 @@ public export
 toolObj : Obj ToolDesc
 toolObj =
   recordObj toolTs (member "confirm" (obj (sumObj confirmTs confirmArms confirmFrom confirmInj confirmCovers Refl)) $
-             member "program" nameS $ member "title" textS $
+             member "program" nameS $ member "title" wordingS $
              member "ui" (obj (sumObj toolUiTs toolUiArms toolUiFrom toolUiInj toolUiCovers Refl)) none)
     (\[c, p, t, u] => MkTool p t c u) (\(MkTool p t c u) => [c, p, t, u]) (\[_, _, _, _] => Refl) (\(MkTool _ _ _ _) => Refl) Refl
 
@@ -3073,19 +3081,19 @@ cspObj =
     (\[b, c, f, r] => MkCsp c r f b) (\(MkCsp c r f b) => [b, c, f, r]) (\[_, _, _, _] => Refl) (\(MkCsp _ _ _ _) => Refl) Refl
 
 public export
-resourceArms : Arms Outer McpResourceDesc [[Name, String], [Border, CspDesc, String, Name]]
+resourceArms : Arms Outer McpResourceDesc [[Name, PgText], [Border, CspDesc, String, Name]]
 resourceArms =
-  ACons (arm "text" (kind $ member "name" nameS $ member "text" textS none) (\[n, t] => ResourceText n t))
+  ACons (arm "text" (kind $ member "name" nameS $ member "text" pgTextS none) (\[n, t] => ResourceText n t))
   $ ALast (arm "app" (member "border" (word borderWords) $ member "csp" (obj cspObj) $ member "html" textS $ kind $
                       member "name" nameS none)
             (\[b, c, h, n] => ResourceApp n h c b))
 
 public export
-resourceFrom : McpResourceDesc -> Choice [[Name, String], [Border, CspDesc, String, Name]]
+resourceFrom : McpResourceDesc -> Choice [[Name, PgText], [Border, CspDesc, String, Name]]
 resourceFrom (ResourceText n t) = Here [n, t]
 resourceFrom (ResourceApp n h c b) = There (Here [b, c, h, n])
 
-0 resourceInj : (c : Choice [[Name, String], [Border, CspDesc, String, Name]]) -> resourceFrom (injectArms resourceArms c) = c
+0 resourceInj : (c : Choice [[Name, PgText], [Border, CspDesc, String, Name]]) -> resourceFrom (injectArms resourceArms c) = c
 resourceInj (Here [_, _]) = Refl
 resourceInj (There (Here [_, _, _, _])) = Refl
 
@@ -3122,17 +3130,17 @@ routeObj =
 public export
 EndpointArms : List (List Type)
 EndpointArms =
-  [ [Apps, String, Name, List McpResourceDesc, List SqlToolDesc, String, NonEmpty ToolDesc]
+  [ [Apps, Wording, Name, List McpResourceDesc, List SqlToolDesc, Wording, NonEmpty ToolDesc]
   , [Name, Name, Name, NonEmpty RouteDesc] ]
 
 public export
 endpointArms : Arms Outer EndpointDesc EndpointArms
 endpointArms =
-  ACons (arm "mcp" (member "apps" (word appsWords) $ member "description" textS $ kind $
+  ACons (arm "mcp" (member "apps" (word appsWords) $ member "description" wordingS $ kind $
                     member "name" nameS $
                     member "resources" (setOf (obj (sumObj resourceTs resourceArms resourceFrom resourceInj resourceCovers Refl))) $
                     member "sqlTools" (setOf (obj sqlToolObj)) $
-                    member "title" textS $ member "tools" (set1 (obj toolObj)) none)
+                    member "title" wordingS $ member "tools" (set1 (obj toolObj)) none)
           (\[a, d, n, rs, qs, t, ts] => EndpointMcp n t d a ts qs rs))
   $ ALast (arm "http" (kind $ member "loginRole" nameS $ member "name" nameS $ member "principal" nameS $
                        member "routes" (set1 (obj routeObj)) none)

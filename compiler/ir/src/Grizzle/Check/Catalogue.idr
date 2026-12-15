@@ -2032,9 +2032,8 @@ checkedPatterns ax p pats = outcomes (map one (indexed pats))
       let at = p ++ [AtKey "patterns", AtIndex j] in
       case checkPattern ax pat of
         PatternAdmitted c => Done c
-        PatternMalformed f => Refused (MkNonEmpty (refuseAt at (PatternRefused pat.source f)) [])
-        PatternTooDeep d past => Refused (MkNonEmpty (refuseAt at (PatternTooCostly pat.source (PastStackFloor d past))) [])
-        PatternTooCostly n past => Refused (MkNonEmpty (refuseAt at (PatternTooCostly pat.source (PastCompileBudget n past))) [])
+        PatternTooDeep d past => Refused (MkNonEmpty (refuseAt at (PatternTooCostly pat.source.text (PastStackFloor d past))) [])
+        PatternTooCostly n past => Refused (MkNonEmpty (refuseAt at (PatternTooCostly pat.source.text (PastCompileBudget n past))) [])
 
 -- A declared type by its reference, refused at `p` when no declaration of the kind has the name.
 known : TypeNames r -> JsonPath -> DeclKind -> Name -> Outcome Declared
@@ -2204,16 +2203,14 @@ unrefined rs (TypeRefinement n) = case refinementNamed n.text rs of
   Missing => TypeRefinement n
 unrefined _ t = t
 
--- A text's patterns as IR with a superset of its byte bound (n bytes are at most n code points), or Missing when a
--- pattern is refused. No pattern and no bound: the search language of every text, Eps's.
-leftLanguage : KeyTypes -> List PatternDesc -> ByteBoundDesc -> Lookup (List Regex)
-leftLanguage rs pats bound = case parsedPatterns pats of
-  Missing => Missing
-  Found ps =>
-    let byteBound = case boundOfDesc rs (TypeText pats bound) of
-          AtMostBytes m => [seqOf [Bol, repeatOf (Chars textUniverse) 0 (UpTo (Grizzle.Regex.Ir.countOf m)), Eol]]
-          NoByteBound => []
-    in Found (case ps ++ byteBound of { [] => [Eps]; xs => xs })
+-- A text's patterns as IR with a superset of its byte bound (n bytes are at most n code points). No pattern and no
+-- bound: the search language of every text, Eps's.
+leftLanguage : KeyTypes -> List PatternDesc -> ByteBoundDesc -> List Regex
+leftLanguage rs pats bound =
+  let byteBound = case boundOfDesc rs (TypeText pats bound) of
+        AtMostBytes m => [seqOf [Bol, repeatOf (Chars textUniverse) 0 (UpTo (Grizzle.Regex.Ir.countOf m)), Eol]]
+        NoByteBound => []
+  in case map regexOf pats ++ byteBound of { [] => [Eps]; xs => xs }
 
 ||| Whether every value of the first type is a value of the second: equal types; an enumeration's subset inside its
 ||| superset; a text whose language (its patterns and byte bound) lies inside the other's.
@@ -2225,11 +2222,9 @@ typeWithin rs f t =
     (TypeEnum a sa, TypeEnum b sb) => andB (a.text == b.text) (subsetWithin sa sb)
     -- a natural is an int8 of at least 0
     (TypeScalar ScalarNatural, TypeScalar ScalarInt8) => True
-    (TypeText fps fb, TypeText tps tb) => case leftLanguage rs fps fb of
-      Missing => False
-      Found ls => andB (boundWithin fps fb tb) (all (\q => case parseRegex q.flags q.source of
-                                                       ParsedRegex r => case intersectionWithin ls r of { Included => True; _ => False }
-                                                       RefusedPattern _ => False) tps)
+    (TypeText fps fb, TypeText tps tb) =>
+      let ls = leftLanguage rs fps fb in
+      andB (boundWithin fps fb tb) (all (\q => case intersectionWithin ls (regexOf q) of { Included => True; _ => False }) tps)
     (f', t') => typeEq f' t'
   where
     subsetWithin : EnumSubsetDesc -> EnumSubsetDesc -> Bool
@@ -3443,11 +3438,11 @@ sidesAlignRefusals refs rp f t =
   where
     -- The handle a child-side selection fixes an attribute to: a conjunct `attribute = 'handle'`, either way round.
     fixedHandle : String -> ExprDesc -> Lookup String
-    fixedHandle a (ExprCompare CompareEq (ExprField n) (ExprLiteral v)) = case untypedHandle v of
-      ValueText h => if n.text == a then Found h else Missing
+    fixedHandle a (ExprCompare CompareEq (ExprField n) (ExprLiteral v)) = case handleText v of
+      Found h => if n.text == a then Found h else Missing
       _ => Missing
-    fixedHandle a (ExprCompare CompareEq (ExprLiteral v) (ExprField n)) = case untypedHandle v of
-      ValueText h => if n.text == a then Found h else Missing
+    fixedHandle a (ExprCompare CompareEq (ExprLiteral v) (ExprField n)) = case handleText v of
+      Found h => if n.text == a then Found h else Missing
       _ => Missing
     fixedHandle _ _ = Missing
 

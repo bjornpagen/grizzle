@@ -31,9 +31,7 @@ module Grizzle.Regex.Ir
 import Data.List
 import Data.String
 import Grizzle.Base.Prelude
-import Grizzle.PgAxiom
-import Grizzle.Refusal
-import Grizzle.Desc.Ast
+import Grizzle.Regex.Source
 
 %default total
 

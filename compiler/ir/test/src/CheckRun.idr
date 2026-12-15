@@ -32,8 +32,12 @@ import DerivedRun
 su : PatternFlags
 su = MkPatternFlags True
 
-pat : String -> PatternDesc
-pat src = MkPattern src su
+-- A pattern under `s`, its source read as the description's reader reads it; one it refuses is left out, so the
+-- checks over it fail.
+pat : String -> List PatternDesc
+pat src = case checkBool (isSourceText src) of
+  IsTrue p => [MkPattern (MkPatternSource src p) su]
+  IsFalse _ => []
 
 partKind : Name
 partKind = MkName "PartKind" Refl
@@ -44,9 +48,8 @@ testKind = MkName "test" Refl
 -- analytics-database ReadingAttempt's second key text: each pattern alone is unbounded; v1 proves 245 bytes for the two together.
 attemptPatterns : List PatternDesc
 attemptPatterns =
-  [ pat "^(fleet(/[^/]*){0,2}|fleet/[^/]*/[^/]*/app:[a-z0-9-]{1,80}(/.*)?|org:.*)$"
-  , pat "^(fleet|fleet/(math|reading|language|writing|vocabulary|science)|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*/unit:[0-9a-f]{64}|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*/unit:[0-9a-f]{64}/lesson:[0-9a-f]{64}|org:[0-9a-f]{64}|org:[0-9a-f]{64}/(math|reading|language|writing|vocabulary|science)|org:[0-9a-f]{64}/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8))$"
-  ]
+  pat "^(fleet(/[^/]*){0,2}|fleet/[^/]*/[^/]*/app:[a-z0-9-]{1,80}(/.*)?|org:.*)$"
+  ++ pat "^(fleet|fleet/(math|reading|language|writing|vocabulary|science)|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*/unit:[0-9a-f]{64}|fleet/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8)/app:[a-z0-9]+(-[a-z0-9]+)*/unit:[0-9a-f]{64}/lesson:[0-9a-f]{64}|org:[0-9a-f]{64}|org:[0-9a-f]{64}/(math|reading|language|writing|vocabulary|science)|org:[0-9a-f]{64}/(math|reading|language|writing|vocabulary|science)/(K|1|2|3|4|5|6|7|8))$"
 
 -- A name the rule admits, or Missing (the fixture's names are all admitted, so a Missing fails the checks).
 un : String -> Lookup UserName
@@ -293,16 +296,15 @@ main = do
   case patternsBound attemptPatterns of
     PatternsAtMost n => putStrLn ("     bound " ++ show n)
     PatternsUnbounded => putStrLn "     unbounded"
-    PatternsRefused => putStrLn "     refused"
   t1 <- check "Assignment.child (^.+$, 69 bytes) within Person.person (^.{1,255}$)"
-          (typeWithin (MkKeyTypes [] []) (TypeText [pat "^.+$"] (BytesAtMost (MkSafeInt 69 Refl))) (TypeText [pat "^.{1,255}$"] BytesUnbounded))
+          (typeWithin (MkKeyTypes [] []) (TypeText (pat "^.+$") (BytesAtMost (MkSafeInt 69 Refl))) (TypeText (pat "^.{1,255}$") BytesUnbounded))
   t2 <- check "Person.person (^.{1,255}$) not within ^.+$ of 69 bytes"
-          (not (typeWithin (MkKeyTypes [] []) (TypeText [pat "^.{1,255}$"] BytesUnbounded) (TypeText [pat "^.+$"] (BytesAtMost (MkSafeInt 69 Refl)))))
+          (not (typeWithin (MkKeyTypes [] []) (TypeText (pat "^.{1,255}$") BytesUnbounded) (TypeText (pat "^.+$") (BytesAtMost (MkSafeInt 69 Refl)))))
   e1 <- check "an enumeration subset (some) within its full enumeration (every)"
           (typeWithin (MkKeyTypes [] []) (TypeEnum partKind (SubsetSome (MkNonEmpty testKind []))) (TypeEnum partKind SubsetEvery))
   e2 <- check "a full enumeration not within a subset of it"
           (not (typeWithin (MkKeyTypes [] []) (TypeEnum partKind SubsetEvery) (TypeEnum partKind (SubsetSome (MkNonEmpty testKind [])))))
-  i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits (keyLimits pg) (MkKeyTypes [] []) [TypeText [pat "^.{1,255}$"] BytesUnbounded])
+  i1 <- check "an index can probe a non-key target of ^.{1,255}$" (probeIndexFits (keyLimits pg) (MkKeyTypes [] []) [TypeText (pat "^.{1,255}$") BytesUnbounded])
   i2 <- check "no index can probe an unbounded text" (not (probeIndexFits (keyLimits pg) (MkKeyTypes [] []) [TypeText [] BytesUnbounded]))
   let oneUuid = roomOf (MkNonEmpty uuidT [])
       uuidInt8 = roomOf (MkNonEmpty uuidT [int8T])

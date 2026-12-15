@@ -105,6 +105,9 @@ writeRefined ADecimalText t = JString t.text
 writeRefined AProjectPath t = JString t.text
 writeRefined ADigest d = JString (digestHex d)
 writeRefined ASeparator s = JString s.text
+writeRefined APgText t = JString t.raw
+writeRefined AWording w = JString w.text
+writeRefined APatternSource p = JString p.text
 
 refinedGot : PrimLaws -> (r : Refined a) -> (s : String) -> (x : a) -> refineText r s = Right x -> writeRefined r x = JString s
 refinedGot l AnyText s _ Refl = Refl
@@ -131,6 +134,15 @@ refinedGot l ADigest s x prf with (digestOfHex (unpack s))
 refinedGot l ASeparator s x prf with (checkBool (isSeparator s))
   refinedGot l ASeparator s x prf | IsTrue _ = case prf of Refl => Refl
   refinedGot l ASeparator s x prf | IsFalse _ = case prf of Refl impossible
+refinedGot l APgText s x prf with (checkBool (hasNul s))
+  refinedGot l APgText s x prf | IsFalse _ = case prf of Refl => Refl
+  refinedGot l APgText s x prf | IsTrue _ = case prf of Refl impossible
+refinedGot l AWording s x prf with (checkBool (isWording s))
+  refinedGot l AWording s x prf | IsTrue _ = case prf of Refl => Refl
+  refinedGot l AWording s x prf | IsFalse _ = case prf of Refl impossible
+refinedGot l APatternSource s x prf with (checkBool (isSourceText s))
+  refinedGot l APatternSource s x prf | IsTrue _ = case prf of Refl => Refl
+  refinedGot l APatternSource s x prf | IsFalse _ = case prf of Refl impossible
 
 textRead : PrimLaws -> (r : Refined a) -> (h : Here) -> (j : Json) -> (x : a) -> decodeText r h j = Got x -> writeRefined r x = j
 textRead l r h (JString s) x prf with (refineText r s) proof e
@@ -247,6 +259,9 @@ canonLeaf l LDecimalText h j x prf = textRead l ADecimalText h j x prf
 canonLeaf l LProjectPath h j x prf = textRead l AProjectPath h j x prf
 canonLeaf l LDigest h j x prf = textRead l ADigest h j x prf
 canonLeaf l LSeparator h j x prf = textRead l ASeparator h j x prf
+canonLeaf l LPgText h j x prf = textRead l APgText h j x prf
+canonLeaf l LWording h j x prf = textRead l AWording h j x prf
+canonLeaf l LPatternSource h j x prf = textRead l APatternSource h j x prf
 canonLeaf l LSafeInt h j x prf =
   let MkBoundGot i got v = bindGot (asInteger h j) (safeIntOf h) prf in
   rewrite integerGot h j got in cong JInt (safeGot h i v)
@@ -948,6 +963,15 @@ acceptLeaf l LPatternFlags (MkPatternFlags True) h = (MkPatternFlags True ** Ref
 acceptLeaf l LSeparator (MkSeparator t p) h with (checkBool (isSeparator t))
   acceptLeaf l LSeparator (MkSeparator t p) h | IsTrue q = (MkSeparator t q ** Refl)
   acceptLeaf l LSeparator (MkSeparator t p) h | IsFalse q = absurd (trans (sym p) q)
+acceptLeaf l LPgText (MkPgText t p) h with (checkBool (hasNul t))
+  acceptLeaf l LPgText (MkPgText t p) h | IsFalse q = (MkPgText t q ** Refl)
+  acceptLeaf l LPgText (MkPgText t p) h | IsTrue q = absurd (trans (sym p) q)
+acceptLeaf l LWording (MkWording t p) h with (checkBool (isWording t))
+  acceptLeaf l LWording (MkWording t p) h | IsTrue q = (MkWording t q ** Refl)
+  acceptLeaf l LWording (MkWording t p) h | IsFalse q = absurd (trans (sym p) q)
+acceptLeaf l LPatternSource (MkPatternSource t p) h with (checkBool (isSourceText t))
+  acceptLeaf l LPatternSource (MkPatternSource t p) h | IsTrue q = (MkPatternSource t q ** Refl)
+  acceptLeaf l LPatternSource (MkPatternSource t p) h | IsFalse q = absurd (trans (sym p) q)
 acceptLeaf l LNameSet (MkNameSet [] _) h = (_ ** Refl)
 acceptLeaf l LNameSet (MkNameSet (MkName t p :: ns) asc) h with (checkBool (isNameText t))
   acceptLeaf l LNameSet (MkNameSet (MkName t p :: ns) asc) h | IsTrue q =
@@ -1558,13 +1582,13 @@ mutual
   acceptEnumSubset lw (SubsetSome vs) = armAccept lw subsetSomeA [vs] (acceptIn lw ((set1 nameS)) vs, ())
 
   0 acceptPattern : PrimLaws -> (x : PatternDesc) -> Accepts (SKnot {v = Inner} KPattern) (encodePattern x)
-  acceptPattern lw (MkPattern s f) = recordAccept lw patternF _ [f, s] (acceptIn lw ((SLeaf LPatternFlags)) f, (acceptIn lw (textS) s, ()))
+  acceptPattern lw (MkPattern s f) = recordAccept lw patternF _ [f, s] (acceptIn lw ((SLeaf LPatternFlags)) f, (acceptIn lw (SLeaf LPatternSource) s, ()))
 
   0 acceptAttribute : PrimLaws -> (x : AttributeDesc) -> Accepts (SKnot {v = Inner} KAttribute) (encodeAttribute x)
   acceptAttribute lw (MkAttribute n t) = recordAccept lw attributeF _ [n, t] (acceptIn lw (nameS) n, (acceptType lw t, ()))
 
   0 acceptValue : PrimLaws -> (x : ValueDesc) -> Accepts (SKnot {v = Inner} KValue) (encodeValue x)
-  acceptValue lw (ValueText t) = armAccept lw valueTextA [t] (acceptIn lw (textS) t, ())
+  acceptValue lw (ValueText t) = armAccept lw valueTextA [t] (acceptIn lw pgTextS t, ())
   acceptValue lw (ValueInteger i) = armAccept lw valueIntegerA [i] (acceptIn lw ((SLeaf LIntegerText)) i, ())
   acceptValue lw (ValueDecimal d) = armAccept lw valueDecimalA [d] (acceptIn lw ((SLeaf LDecimalText)) d, ())
   acceptValue lw (ValueBoolean b) = armAccept lw valueBooleanA [b] (acceptIn lw ((SLeaf LBool)) b, ())

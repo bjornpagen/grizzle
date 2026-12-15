@@ -61,28 +61,15 @@ public export
 data PatternsBound : Type where
   PatternsAtMost : Nat -> PatternsBound
   PatternsUnbounded : PatternsBound
-  PatternsRefused : PatternsBound
-
-||| The parsed patterns, or Missing when one is refused.
-export
-parsedPatterns : List PatternDesc -> Lookup (List Regex)
-parsedPatterns [] = Found []
-parsedPatterns (pat :: rest) = case parseRegex pat.flags pat.source of
-  RefusedPattern _ => Missing
-  ParsedRegex r => case parsedPatterns rest of
-    Found rs => Found (r :: rs)
-    Missing => Missing
 
 export
 patternsBound : List PatternDesc -> PatternsBound
 patternsBound [] = PatternsUnbounded
-patternsBound pats = case parsedPatterns pats of
-  Missing => PatternsRefused
-  Found rs => case longestBytes rs of
-    LongestAtMost n => PatternsAtMost n
-    NoMember => PatternsAtMost 0
-    NoLongest => PatternsUnbounded
-    LongestUndecided => PatternsUnbounded
+patternsBound pats = case longestBytes (map regexOf pats) of
+  LongestAtMost n => PatternsAtMost n
+  NoMember => PatternsAtMost 0
+  NoLongest => PatternsUnbounded
+  LongestUndecided => PatternsUnbounded
 
 mutual
   -- A type's datum, a byte bound beside fields sized by `beside`.
@@ -141,7 +128,6 @@ mutual
   textDatum _ patterns BytesUnbounded = case patternsBound patterns of
     PatternsAtMost m => Datum (4 + m) Align4
     PatternsUnbounded => UnboundedText
-    PatternsRefused => Unresolved
 
 ||| The declarations a key's datums are sized over: the refinements (a refinement's datum is its base's) and the sums
 ||| (a sum's datum is its cell's, by its arms).

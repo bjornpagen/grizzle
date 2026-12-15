@@ -21,6 +21,8 @@ import Grizzle.Desc.Spec
 import Grizzle.Desc.Wire.Knot
 import Grizzle.Desc.Wire.Read
 import Grizzle.Desc.Wire.Spec
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
 
 %default total
 
@@ -63,6 +65,8 @@ refinedText DecimalDigits = "a decimal's digits"
 refinedText ProjectPathText = "a path from the project root"
 refinedText DigestHexText = "a digest's 64 lowercase hexadecimal digits"
 refinedText SeparatorText = "one Unicode scalar value but U+0000"
+refinedText NulFreeText = "a text without U+0000"
+refinedText WordingText = "wording: a text, not empty, without U+0000"
 
 wireMessage : WireFault -> String
 wireMessage NotObject = "is not an object"
@@ -80,6 +84,8 @@ wireMessage NotPositive = "is not at least 1"
 wireMessage Negative = "is negative"
 wireMessage (Malformed r) = "is not " ++ refinedText r
 wireMessage InvalidPatternFlags = "is not [\"u\"] or [\"s\",\"u\"]"
+wireMessage (NotPatternSource (MkPatternFault off _ reason)) =
+  "is not a pattern of grizzle's grammar: at code point " ++ show off ++ ", " ++ renderDoc (patternReasonDoc reason)
 wireMessage EmptyNonEmpty = "is empty, a NonEmpty array"
 wireMessage SetOutOfOrder = "is before the element before it, in a set"
 wireMessage SetRepeats = "repeats the element before it, in a set"

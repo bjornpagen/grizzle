@@ -215,8 +215,8 @@ QtiMcp =
     , tool align "Align an item"
         (Elicit "Align this item to the standard?"
           [ChoiceField "reason" "Reason" "Why the item is aligned"
-            (MkNonEmpty (MkConfirmOption "teaches" "It teaches the standard")
-              [MkConfirmOption "assesses" "It assesses the standard"])])
+            (MkNonEmpty (MkConfirmOption (pgText "teaches") (wording "It teaches the standard"))
+              [MkConfirmOption (pgText "assesses") (wording "It assesses the standard")])])
         noView ]
     []
     []

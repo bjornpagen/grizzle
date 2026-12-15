@@ -469,8 +469,6 @@ mcpDoc e (ConfirmFieldUnknown t f) =
 mcpDoc e (ConfirmOfRead t) =
   declDoc e <+> "'s tool " <+> Shown t.text <+> " asks a confirmation of a read; confirm only a tool whose program writes"
 mcpDoc e (ResourceTwice r) = declDoc e <+> " holds two resources named " <+> Shown r.text <+> "; name each resource once"
-mcpDoc e (MessageEmpty t) =
-  declDoc e <+> "'s tool " <+> Shown t.text <+> " asks a confirmation of no message; state what the person confirms"
 mcpDoc e (ResourceUnnamed r) =
   declDoc e <+> "'s resource " <+> Shown r.text <+> " is no name of the naming rule; name it as a declaration is named"
 mcpDoc e (ToolUnserved t) =

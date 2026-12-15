@@ -2315,6 +2315,35 @@ export const mcp = (
 			])
 		]
 	})
+	const wordings: ReadonlyArray<readonly [string, string]> = [
+		["title", title],
+		["description", description],
+		...tools.flatMap((t): ReadonlyArray<readonly [string, string]> => [
+			[`tool ${JSON.stringify(t.title)}'s title`, t.title],
+			...(t.confirm.kind === "elicit"
+				? [
+						[`tool ${JSON.stringify(t.title)}'s confirmation message`, t.confirm.message] as const,
+						...t.confirm.fields.flatMap((f): ReadonlyArray<readonly [string, string]> => [
+							[`field ${JSON.stringify(f.name)}'s title`, f.title],
+							[`field ${JSON.stringify(f.name)}'s description`, f.description],
+							...(f.kind === "choice"
+								? f.options.map(
+										(o) => [`option ${JSON.stringify(o.value)}'s title`, o.title] as const
+									)
+								: [])
+						])
+					]
+				: [])
+		])
+	]
+	const wordingRefusals = wordings.flatMap(([what, text]) =>
+		refusedWhen(
+			text === "",
+			"GZ0102",
+			span,
+			`endpoint ${name}'s ${what} is empty: wording a person reads states something`
+		)
+	)
 	const [first, ...rest] = tools
 	return {
 		name,
@@ -2323,7 +2352,7 @@ export const mcp = (
 			layer.info,
 			name,
 			span,
-			[...nameRefusals, ...budgetRefusals, ...confirmRefusals],
+			[...nameRefusals, ...budgetRefusals, ...confirmRefusals, ...wordingRefusals],
 			lowers((l) => {
 				const uiOf = (v: View): D.Tool["ui"] =>
 					v.kind === "none"

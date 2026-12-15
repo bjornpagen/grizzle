@@ -467,7 +467,7 @@ untypedLiteral (UBool b) = LitBool b
 
 export
 literalOf : ValueDesc -> Literal
-literalOf (ValueText s) = LitText s
+literalOf (ValueText s) = LitText s.raw
 literalOf (ValueInteger (MkIntegerText t _)) = LitInteger (cast t)
 literalOf (ValueDecimal (MkDecimalText t _)) = LitDecimal t
 literalOf (ValueBoolean b) = LitBool b
@@ -691,7 +691,7 @@ export
 valueAt : (TypeResolver r) -> (ScalarTy r) -> ValueDesc -> Outcome Literal
 valueAt res t (ValueTyped ty s) = andThen (res.scalarOf ty) (\u =>
   if u == t then Done (LitTyped s) else ice (Mistyping (TermType (icedTy t) (icedTy u))))
-valueAt _ t (ValueText x) = fitting t (UText x)
+valueAt _ t (ValueText x) = fitting t (UText x.raw)
 valueAt _ t (ValueInteger (MkIntegerText x _)) = fitting t (UInteger (cast x))
 valueAt _ t (ValueDecimal (MkDecimalText x _)) = fitting t (UDecimal x)
 valueAt _ t (ValueBoolean b) = fitting t (UBool b)
@@ -949,7 +949,7 @@ mutual
   inferRaw env ctx (ExprRow a) = rowAttr env ctx (nameText a)
   inferRaw env ctx (ExprLiteral (ValueTyped t s)) =
     mapOutcome (\ty => Typed (MkAnyExpr ty (ELit ty (LitTyped s)))) (env.resolver.scalarOf t)
-  inferRaw env ctx (ExprLiteral (ValueText s)) = Done (Untyped (UText s))
+  inferRaw env ctx (ExprLiteral (ValueText s)) = Done (Untyped (UText s.raw))
   inferRaw env ctx (ExprLiteral (ValueInteger (MkIntegerText t _))) = Done (Untyped (UInteger (cast t)))
   inferRaw env ctx (ExprLiteral (ValueDecimal (MkDecimalText d _))) = Done (Untyped (UDecimal d))
   inferRaw env ctx (ExprLiteral (ValueBoolean b)) = Done (Untyped (UBool b))

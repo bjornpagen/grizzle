@@ -195,6 +195,12 @@ data Leaf : Type -> Type where
   LPatternFlags : Leaf PatternFlags
   ||| A split's separator: one Unicode scalar value but U+0000.
   LSeparator : Leaf Separator
+  ||| A text PostgreSQL holds: no U+0000.
+  LPgText : Leaf PgText
+  ||| Wording a person reads: not empty, no U+0000.
+  LWording : Leaf Wording
+  ||| A pattern's source: a text grizzle's regex grammar reads under either flag.
+  LPatternSource : Leaf PatternSource
   ||| A set of names: an array of names ascending by their keys (each as a JSON string literal), each once.
   LNameSet : Leaf NameSet
 

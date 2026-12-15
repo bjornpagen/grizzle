@@ -29,6 +29,10 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Encode
 import Grizzle.Desc.Decode
 import Grizzle.Desc.Located
+import Grizzle.Desc.Wire.Read
+import Grizzle.Desc.Wire.Spec
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
 import Grizzle.Encoding.Sha256
 
 %default total
@@ -600,11 +604,18 @@ int s = case intTexts [s] of
   (v :: _) => ExprLiteral v
   [] => ExprValue
 
+||| A pattern, its source read as the reader reads it (grizzle's grammar is read at run time); a text it refuses is left
+||| out, so the round trip's count fails.
+patternOf : String -> PatternFlags -> List PatternDesc
+patternOf s f = case decodeLeaf LPatternSource [] (JString s) of
+  Got p => [MkPattern p f]
+  Bad _ _ => []
+
 attr : String -> TypeDesc -> AttributeDesc
 attr n t = MkAttribute (nm n) t
 
 text : TypeDesc
-text = TypeText [MkPattern "^a+$" (MkPatternFlags False), MkPattern "b" (MkPatternFlags True)] (BytesAtMost (si 64))
+text = TypeText (patternOf "^a+$" (MkPatternFlags False) ++ patternOf "b" (MkPatternFlags True)) (BytesAtMost (si 64))
 
 ||| Every type arm, every scalar kind among them.
 types : List TypeDesc
@@ -625,6 +636,93 @@ failing "Mismatch between: True and False"
 ordered : RelationExprDesc
 ordered = RelValues (ne (MkAttribute (MkName "a" Refl) text) [MkAttribute (MkName "b" Refl) text]) Refl []
 
+-- A text leaf read from a string: whether the reader refuses it as `refused` says.
+leafRefused : Leaf a -> String -> (WireFault -> Bool) -> Bool
+leafRefused lf s refused = case decodeLeaf lf [] (JString s) of
+  Got _ => False
+  Bad _ e => refused e
+
+patternRefusal : PatternReason -> WireFault -> Bool
+patternRefusal r (NotPatternSource (MkPatternFault _ _ r')) = renderDoc (patternReasonDoc r) == renderDoc (patternReasonDoc r')
+patternRefusal _ _ = False
+
+malformed : RefinedText -> WireFault -> Bool
+malformed WordingText (Malformed WordingText) = True
+malformed NulFreeText (Malformed NulFreeText) = True
+malformed _ _ = False
+
+-- What the reader makes of a pattern source: a source of the grammar, or refused at a code-point offset and length.
+data Want = Reads | RefusedAt Nat Nat PatternReason
+
+-- The grammar's cases, the same table test/unit/schema/pattern-source.test.ts holds the TypeScript writer's reading to,
+-- so the writer and the reader refuse exactly the same sources.
+grammarCases : List (String, Want)
+grammarCases =
+  [ ("^[a-z]{2,3}$", Reads)
+  , ("^(?:[A-Za-z0-9+/]{4})*$", Reads)
+  , ("a|b|", Reads)
+  , ("[]", Reads)
+  , ("[a-]", Reads)
+  , ("[\\b\\-]", Reads)
+  , ("\\u{1F600}\\uD83D\\uDE00", Reads)
+  , ("\\cJ\\x41\\/", Reads)
+  , ("(a)", Reads)
+  , ("a(?=b)", RefusedAt 1 3 Lookahead)
+  , ("a(?!b)", RefusedAt 1 3 Lookahead)
+  , ("(?<=a)b", RefusedAt 0 4 Lookbehind)
+  , ("(?<n>a)", RefusedAt 0 3 NamedGroup)
+  , ("(?i)a", RefusedAt 0 3 InlineModifiers)
+  , ("(?x)", RefusedAt 0 2 InvalidGroup)
+  , ("a+?", RefusedAt 1 2 LazyQuantifier)
+  , ("a{2,3}?", RefusedAt 1 6 LazyQuantifier)
+  , ("*a", RefusedAt 0 1 NothingToRepeat)
+  , ("^*", RefusedAt 1 1 NothingToRepeat)
+  , ("a**", RefusedAt 2 1 NothingToRepeat)
+  , ("(ab", RefusedAt 0 1 UnterminatedGroup)
+  , ("a(b(c)", RefusedAt 1 1 UnterminatedGroup)
+  , ("ab)", RefusedAt 2 1 UnmatchedClose)
+  , ("[ab", RefusedAt 0 1 UnterminatedClass)
+  , ("[z-a]", RefusedAt 1 3 ClassRangeOutOfOrder)
+  , ("[\\d-z]", RefusedAt 1 4 ClassRangeOfSet)
+  , ("a{", RefusedAt 1 1 IncompleteQuantifier)
+  , ("a{3,1}", RefusedAt 1 5 QuantifierOutOfOrder)
+  , ("a{1,", RefusedAt 1 1 IncompleteQuantifier)
+  , ("a}", RefusedAt 1 1 LoneBracket)
+  , ("a]", RefusedAt 1 1 LoneBracket)
+  , ("a\\", RefusedAt 1 1 TrailingBackslash)
+  , ("\\q", RefusedAt 0 2 InvalidEscape)
+  , ("\\u{110000}", RefusedAt 0 3 InvalidUnicodeEscape)
+  , ("\\u12", RefusedAt 0 2 InvalidUnicodeEscape)
+  , ("\\uD83Dx", RefusedAt 0 2 LoneSurrogate)
+  , ("\\xG1", RefusedAt 0 2 InvalidHexEscape)
+  , ("\\c1", RefusedAt 0 2 InvalidControlEscape)
+  , ("\\0", RefusedAt 0 2 NulCharacter)
+  , ("\\01", RefusedAt 0 2 InvalidEscape)
+  , ("\\1", RefusedAt 0 2 Backreference)
+  , ("\\k<n>", RefusedAt 0 2 NamedBackreference)
+  , ("\\p{L}", RefusedAt 0 2 PropertyEscape)
+  , ("a\\sb", RefusedAt 1 2 WhitespaceClass)
+  , ("\\bword", RefusedAt 0 2 WordBoundary)
+  , (")\\s", RefusedAt 1 2 WhitespaceClass) ]
+
+readAs : String -> Want -> Bool
+readAs s want = case (decodeLeaf LPatternSource [] (JString s), want) of
+  (Got _, Reads) => True
+  (Bad _ (NotPatternSource (MkPatternFault o sp r)), RefusedAt o' sp' r') =>
+    o == o' && sp == sp' && renderDoc (patternReasonDoc r) == renderDoc (patternReasonDoc r')
+  _ => False
+
+||| The leaves whose text is checked as it is read: a pattern's source outside grizzle's grammar, and empty wording.
+leaves : Tally -> Tally
+leaves t =
+  let t1 = check "a pattern source with a lookahead is refused as it is read" (leafRefused LPatternSource "a(?=b)" (patternRefusal Lookahead)) t
+      t2 = check "a pattern source with a lazy quantifier is refused as it is read" (leafRefused LPatternSource "a+?" (patternRefusal LazyQuantifier)) t1
+      t3 = check "an unterminated group is refused as it is read" (leafRefused LPatternSource "(ab" (patternRefusal UnterminatedGroup)) t2
+      t4 = check "a pattern source of the grammar is read" (not (leafRefused LPatternSource "^[a-z]{2,3}$" (const True))) t3
+      t5 = check "empty wording is refused as it is read" (leafRefused LWording "" (malformed WordingText)) t4
+      t6 = foldl (\t', (src, want) => check ("the pattern source " ++ show src ++ " is read as the grammar reads it") (readAs src want) t') t5 grammarCases
+   in check "wording is read" (not (leafRefused LWording "Align an item" (const True))) t6
+
 constants : Tally -> Tally
 constants t =
   let twice = check "a constant relation naming an attribute twice is refused"
@@ -641,7 +739,7 @@ heading = ne (attr "z" text) (zipWith (\i, t => attr ("a" ++ show i) t) [the Nat
 
 values : List ValueDesc
 values =
-  [ValueText "t\n\"\x1F\x7F\x2028"] ++ intTexts ["-12", "0"] ++ decTexts ["-0.50"] ++
+  [ValueText (pgText "t\n\"\x1F\x7F\x2028")] ++ intTexts ["-12", "0"] ++ decTexts ["-0.50"] ++
   [ ValueBoolean True, ValueBoolean False, ValueTyped (TypeScalar ScalarDate) "2026-12-13" ]
 
 lit : ValueDesc -> ExprDesc
@@ -769,7 +867,7 @@ relations =
   , MkRelation (nm "I") (DefinitionBase (ne (nm "a") []) (WriteInsertOnly (ClockUnderGroup (nm "G"))) (ne (MkBaseAttribute (nm "a") text WritingCaller) []))
   , MkRelation (nm "D") (DefinitionDerived DerivedKeyInferred heading body [])
   , MkRelation (nm "K") (DefinitionDerived (DerivedKeyDeclared (ne (nm "b") [nm "a"])) heading body
-      [ExprIn (ExprClaim (nm "C") (nm "a")) (MkNonEmpty (ValueText "x") [ValueText "y"])])
+      [ExprIn (ExprClaim (nm "C") (nm "a")) (MkNonEmpty (ValueText (pgText "x")) [ValueText (pgText "y")])])
   , MkRelation (nm "X") (DefinitionImported (ne (nm "a") []) (MkImportSource (nm "Qti") (nm "Qti") (nm "items") (PinnedDigest (sha256Utf8 "Qti.items"))) heading) ]
 
 params : List ParamDesc
@@ -823,14 +921,14 @@ schema n bases =
     [MkSumType (nm "S") (nm "E2") (ne (MkSumArm (nm "y") [attr "b" text, attr "a" text] (CheckPredicate pred)) [MkSumArm (nm "x") [] CheckNone])]
     relations constraints
     [MkLockGroup (nm "G") heading FirstInsertWriteOnce LockingKeyed RetentionKept, MkLockGroup (nm "G2") heading FirstInsertAny (LockingBulk (MkNonEmpty (nm "a") [])) RetentionKept]
-    [ MkFn (nm "fn") (neToList heading) (ReturnsScalar text) LanguageSql VolatilityImmutable "select 1"
-    , MkFn (nm "fn2") [] (ReturnsRelation heading (pos 7)) LanguagePlpgsql VolatilityStable "begin end"
-    , MkFn (nm "fn3") [] (ReturnsScalar text) LanguageSql VolatilityVolatile "select 1" ]
+    [ MkFn (nm "fn") (neToList heading) (ReturnsScalar text) LanguageSql VolatilityImmutable (pgText "select 1")
+    , MkFn (nm "fn2") [] (ReturnsRelation heading (pos 7)) LanguagePlpgsql VolatilityStable (pgText "begin end")
+    , MkFn (nm "fn3") [] (ReturnsScalar text) LanguageSql VolatilityVolatile (pgText "select 1") ]
     [ MkClaims (nm "C") heading ClaimsProduct (SourceToken AtPayload), MkClaims (nm "C2") heading (ClaimsSum (ne (MkClaimArm (nm "Both") (ne (nm "a") [nm "b"])) [MkClaimArm (nm "A") (ne (nm "a") [])])) (SourceToken (AtClaim (nm "org")))
     , MkClaims (nm "C3") heading ClaimsProduct SourceAttested ]
     [ MkPolicy (nm "P") (nm "B") (PolicyWhere pred)
     , MkPolicy (nm "P") (nm "I") PolicyAll ]
-    (zipWith (\i, b => MkQuery (nm ("Q" ++ show i)) (if i == 0 then One else if i == 2 then AtLeastOne else Many) params b (if i == 0 then [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))] else []) (if i == 1 then [nm "B", nm "A"] else []) (if i == 0 then PremiseHeld (nm "B") else PremiseNone)) [the Nat 0 .. 3] bodies)
+    (zipWith (\i, b => MkQuery (nm ("Q" ++ show i)) (if i == 0 then One else if i == 2 then AtLeastOne else Many) params b (if i == 0 then [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText (pgText "x")))] else []) (if i == 1 then [nm "B", nm "A"] else []) (if i == 0 then PremiseHeld (nm "B") else PremiseNone)) [the Nat 0 .. 3] bodies)
     [MkSnapshot (nm "S") params (ne (MkSnapshotBody (nm "y") One body [nm "A", nm "B"]) [MkSnapshotBody (nm "x") Many body []])]
     [ MkUpdateProgram (nm "U") ModeCall params
         (ne (MkStratumDesc [MkLetDesc (nm "rows__1") body, MkLetDesc (nm "rows__2") body]
@@ -840,7 +938,7 @@ schema n bases =
                    , MkChange ChangeDelete (TargetRequestSequence (nm "R3") (nm "items")) (ne (MkBranchDesc (TuplesParam (nm "rows")) []) []) ]))
             [MkStratumDesc [] (ne (oneBranch ChangeInsert (nm "B") (TuplesLet (nm "rows__2")) []) [])])
         [MkReadBack (nm "back") body] [MkExpected (nm "c1") (nm "taken"), MkExpected (nm "c0") (nm "missing")]
-        [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText "x"))]
+        [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText (pgText "x")))]
         [MkOutcomeArm (nm "bound") body, MkOutcomeArm (nm "unknown") body]
     , oneStratumProgram (nm "L") ModeLoad [] (ne (oneBranch ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] [] ]
     [ MkPrincipal (nm "P") [nm "C", nm "C0"] [nm "Q0", nm "B"] [nm "U"]
@@ -851,15 +949,15 @@ schema n bases =
     [MkPsqlLogin (nm "ops") (ne (nm "P") [nm "A"]) (pos 4), MkPsqlLogin (nm "audit") (ne (nm "A") []) (pos 1)]
     [ MkPublication (nm "pubB") (nm "B") (ne (nm "b") [nm "a"])
         (ne (MkRecipient (nm "Metis") (nm "reader")) [MkRecipient (nm "Analytics") (nm "analyst")]) ]
-    [ EndpointMcp (nm "m") "M" "an endpoint" AppsReads
-        (ne (MkTool (nm "Q0") "q0" ConfirmNone UiNone)
-           [ MkTool (nm "Q1") "q1" ConfirmNone (UiApp (nm "view") VisibleApp), MkTool (nm "Q2") "q2" ConfirmNone (UiViewless VisibleBoth)
-           , MkTool (nm "U") "u" (ConfirmElicit "sure?" [ FieldText (nm "why") "Why" "a reason", FieldBoolean (nm "ok") "OK" ""
-                                                        , FieldChoice (nm "k") "Kind" "" (ne (MkConfirmOption "b" "B") [MkConfirmOption "a" "A"]) ])
+    [ EndpointMcp (nm "m") (wording "M") (wording "an endpoint") AppsReads
+        (ne (MkTool (nm "Q0") (wording "q0") ConfirmNone UiNone)
+           [ MkTool (nm "Q1") (wording "q1") ConfirmNone (UiApp (nm "view") VisibleApp), MkTool (nm "Q2") (wording "q2") ConfirmNone (UiViewless VisibleBoth)
+           , MkTool (nm "U") (wording "u") (ConfirmElicit (wording "sure?") [ FieldText (nm "why") (wording "Why") (wording "a reason"), FieldBoolean (nm "ok") (wording "OK") (wording "yes or no")
+                                                        , FieldChoice (nm "k") (wording "Kind") (wording "one kind") (ne (MkConfirmOption (pgText "b") (wording "B")) [MkConfirmOption (pgText "a") (wording "A")]) ])
                (UiViewless VisibleModel) ])
         [MkSqlTool (nm "audit") (pos 40000) (nm "U"), MkSqlTool (nm "ops") (pos 1) (nm "U")]
-        [ResourceText (nm "doc") "hi", ResourceApp (nm "view") "<p>" csp BorderPrefers, ResourceApp (nm "v2") "<p>" csp BorderNone]
-    , EndpointMcp (nm "m2") "" "" AppsReadsAndWrites (ne (MkTool (nm "U") "" (ConfirmElicit "" []) UiNone) []) [] []
+        [ResourceText (nm "doc") (pgText "hi"), ResourceApp (nm "view") "<p>" csp BorderPrefers, ResourceApp (nm "v2") "<p>" csp BorderNone]
+    , EndpointMcp (nm "m2") (wording "M2") (wording "another endpoint") AppsReadsAndWrites (ne (MkTool (nm "U") (wording "U") (ConfirmElicit (wording "sure?") []) UiNone) []) [] []
     , EndpointHttp (nm "h") (nm "web") (nm "P") (ne (MkRoute MethodPost (ne (PathLiteral (nm "u")) []) (nm "U")) [MkRoute MethodGet (ne (PathLiteral (nm "q")) [PathParam (nm "x")]) (nm "Q0")]) ]
     [flow]
     [MkWatch (nm "w") (nm "Q1") (si 1000), MkWatch (nm "fresh") (nm "Q2") (si 50)]
@@ -941,7 +1039,7 @@ main = do
         (_ :: d :: _) => d
         _ => "desc-corpus"
   corpus <- readCorpus dir
-  let t0 = constants (sourceLocations (MkTally 0 []))
+  let t0 = leaves (constants (sourceLocations (MkTally 0 [])))
       t1 = foldl (\t, (n, text, digest) => placesOf n text (refusals n text (roundTrip n text digest t))) t0 corpus
       t1s = case sink of { Found s => placesOf "every arm, read back" (encodeInput s) t1; Missing => check "the sink stacks" False t1 }
       t2 = sinkRoundTrip (case filter (\(n, _, _) => isPrefixOf "doc-example" n) corpus of

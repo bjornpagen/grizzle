@@ -145,7 +145,7 @@ resourceName ep at n = case userName n.text of
 -- One resource: a text, or an MCP Apps view (no device permission asked: the description states none).
 resourceOf : DeclPath -> JsonPath -> (Nat, McpResourceDesc) -> Outcome (Either TextResource AppResource)
 resourceOf ep at (j, ResourceText n t) =
-  mapOutcome (\u => Left (MkTextResource u t)) (resourceName ep (at ++ [AtKey "resources", AtIndex j]) n)
+  mapOutcome (\u => Left (MkTextResource u t.raw)) (resourceName ep (at ++ [AtKey "resources", AtIndex j]) n)
 resourceOf ep at (j, ResourceApp n h c b) =
   mapOutcome
     (\u => Right (MkAppResource u h
@@ -184,10 +184,11 @@ visibilityOf VisibleBoth = ModelAndApp
 -- A tool's confirmation field, its member by position.
 fieldOf : DeclPath -> JsonPath -> Name -> (ms : List InputMember) -> ConfirmFieldDesc -> Outcome (ConfirmField (length ms))
 fieldOf ep at tool ms f = case f of
-  FieldBoolean n t d => withMember n (\i => MkConfirmField i t d AskYesNo)
-  FieldText n t d => withMember n (\i => MkConfirmField i t d AskText)
+  FieldBoolean n t d => withMember n (\i => MkConfirmField i t.text d.text AskYesNo)
+  FieldText n t d => withMember n (\i => MkConfirmField i t.text d.text AskText)
   FieldChoice n t d (MkNonEmpty o os) =>
-    withMember n (\i => MkConfirmField i t d (AskChoice (map (\x => Grizzle.Emit.Mcp.MkConfirmOption x.value x.title) (o ::: os))))
+    withMember n (\i => MkConfirmField i t.text d.text
+                          (AskChoice (map (\x => Grizzle.Emit.Mcp.MkConfirmOption x.value.raw x.title.text) (o ::: os))))
   where
     withMember : Name -> (Fin (length ms) -> ConfirmField (length ms)) -> Outcome (ConfirmField (length ms))
     withMember n k = case memberNamed ms n of
@@ -198,9 +199,15 @@ fieldOf ep at tool ms f = case f of
 confirmOf : DeclPath -> JsonPath -> Name -> (ms : List InputMember) -> (c : CaseSpec ev (length ms)) -> ConfirmDesc
          -> Outcome (Confirm (length ms) c)
 confirmOf _ _ _ _ _ ConfirmNone = Done NoConfirm
-confirmOf ep at tool ms (WriteCase rs bs _) (ConfirmElicit m fs) = case checkBool (m == "") of
-  IsTrue _ => mcpRefuse at ep (MessageEmpty tool)
-  IsFalse said => mapOutcome (Elicit (MkMessage m said)) (gatherAll (fieldOf ep at tool ms) fs)
+confirmOf ep at tool ms (WriteCase rs bs _) (ConfirmElicit m fs) =
+  mapOutcome (Elicit (MkMessage m.text (said m))) (gatherAll (fieldOf ep at tool ms) fs)
+  where
+    notTrue : (b : Bool) -> not b = True -> b = False
+    notTrue False _ = Refl
+    notTrue True prf = absurd prf
+    -- Wording is never empty, so a confirmation always says something.
+    0 said : (w : Wording) -> (w.text == "") = False
+    said (MkWording t v) = notTrue (t == "") (andBLeft v)
 confirmOf ep at tool _ _ (ConfirmElicit _ _) = mcpRefuse at ep (ConfirmOfRead tool)
 
 -- A tool's view: none, one of its endpoint's views by name, or none of its own.
@@ -221,7 +228,7 @@ toolOf s specs ep at vs (j, ((b, _), t)) =
     IsSnapshot => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented SnapshotServedByEndpoint)))
     IsRoute ok =>
       andThen (uiOf ep tat t.program vs t.ui) $ \u =>
-        mapOutcome (\c => Grizzle.Emit.Mcp.MkTool (MkToolCall spec ok) t.title u c)
+        mapOutcome (\c => Grizzle.Emit.Mcp.MkTool (MkToolCall spec ok) t.title.text u c)
           (confirmOf ep tat t.program (input spec) (shape spec) t.confirm)
 
 -- Whether a tool's apps may call it: proved from what the endpoint's proof decided (an app-callable write under
@@ -284,7 +291,7 @@ mcpOf s specs pe at (EndpointMcp _ _ about _ _ _ resources) ItIsMcp tms qs =
                   else case decEq (length ts + length sqs) (length (provedEndpointPrograms pe)) of
                     No _ => ice (LengthsDiffer PairNames (SubjectDecl ep))
                     Yes counted =>
-                      mapOutcome (\legal => MkMcpEndpoint pe about apps texts views distinct ts legal sqs counted) (legalAll ep apps ts)
+                      mapOutcome (\legal => MkMcpEndpoint pe about.text apps texts views distinct ts legal sqs counted) (legalAll ep apps ts)
 
 -- Whether a login is the one named.
 isLogin : LoginSpec -> DeclPath -> Bool

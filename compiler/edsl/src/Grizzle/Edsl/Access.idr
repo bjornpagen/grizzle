@@ -244,33 +244,38 @@ IsProgram (UpdateProgram sn ps) where
 ||| A field a confirmation form asks: a yes or no, a text, or one of its options.
 public export
 data ConfirmField : Type where
-  BooleanField : (name : String) -> (title : String) -> (description : String) -> ConfirmField
-  TextField : (name : String) -> (title : String) -> (description : String) -> ConfirmField
-  ChoiceField : (name : String) -> (title : String) -> (description : String) -> NonEmpty ConfirmOptionDesc -> ConfirmField
+  BooleanField : (name : String) -> (title : String) -> {auto 0 titleOk : isWording title = True} -> (description : String)
+              -> {auto 0 descriptionOk : isWording description = True} -> ConfirmField
+  TextField : (name : String) -> (title : String) -> {auto 0 titleOk : isWording title = True} -> (description : String)
+           -> {auto 0 descriptionOk : isWording description = True} -> ConfirmField
+  ChoiceField : (name : String) -> (title : String) -> {auto 0 titleOk : isWording title = True} -> (description : String)
+             -> {auto 0 descriptionOk : isWording description = True} -> NonEmpty ConfirmOptionDesc -> ConfirmField
 
 ||| Whether a person confirms each call of a tool: no (`g.unconfirmed`), or by a form (`g.elicit`), which only a
 ||| write's tool takes.
 public export
 data Confirm : Program -> Type where
   Unconfirmed : Confirm p
-  Elicit : (message : String) -> List ConfirmField -> Confirm (UpdateProgramOf u)
+  Elicit : (message : String) -> {auto 0 messageOk : isWording message = True} -> List ConfirmField -> Confirm (UpdateProgramOf u)
 
 confirmDesc : DeclPath -> Confirm p -> Outcome ConfirmDesc
 confirmDesc _ Unconfirmed = Done ConfirmNone
-confirmDesc at (Elicit m fs) =
+confirmDesc at (Elicit m {messageOk} fs) =
   andThen (gatherAll field fs) (\ds =>
-    mapOutcome (const (ConfirmElicit m ds)) (distinctAttributes at (map fieldName fs)))
+    mapOutcome (const (ConfirmElicit (MkWording m messageOk) ds)) (distinctAttributes at (map fieldName fs)))
   where
     fieldName : ConfirmField -> String
     fieldName (BooleanField n _ _) = n
     fieldName (TextField n _ _) = n
     fieldName (ChoiceField n _ _ _) = n
     field : ConfirmField -> Outcome ConfirmFieldDesc
-    field (BooleanField n t d) = mapOutcome (\x => FieldBoolean x t d) (nameOf at BearsConfirmationField n)
-    field (TextField n t d) = mapOutcome (\x => FieldText x t d) (nameOf at BearsConfirmationField n)
-    field (ChoiceField n t d os) =
-      lift2 (\x, _ => FieldChoice x t d os) (nameOf at BearsConfirmationField n)
-        (distinctAttributes at (map value (neToList os)))
+    field (BooleanField n t {titleOk} d {descriptionOk}) =
+      mapOutcome (\x => FieldBoolean x (MkWording t titleOk) (MkWording d descriptionOk)) (nameOf at BearsConfirmationField n)
+    field (TextField n t {titleOk} d {descriptionOk}) =
+      mapOutcome (\x => FieldText x (MkWording t titleOk) (MkWording d descriptionOk)) (nameOf at BearsConfirmationField n)
+    field (ChoiceField n t {titleOk} d {descriptionOk} os) =
+      lift2 (\x, _ => FieldChoice x (MkWording t titleOk) (MkWording d descriptionOk) os) (nameOf at BearsConfirmationField n)
+        (distinctAttributes at (map (\o => o.value.raw) (neToList os)))
 
 export
 unconfirmed : Confirm p
@@ -283,11 +288,12 @@ noView = UiNone
 ||| An MCP tool (`g.tool`): a program, its title, whether a person confirms each call, and the view it shows.
 public export
 data Tool : Type where
-  MkTool' : (p : Program) -> (title : String) -> Confirm p -> ToolUiDesc -> Tool
+  MkTool' : (p : Program) -> (title : Wording) -> Confirm p -> ToolUiDesc -> Tool
 
 export
-tool : IsProgram a => (prog : a) -> (title : String) -> Confirm (programOf prog) -> ToolUiDesc -> Tool
-tool prog = MkTool' (programOf prog)
+tool : IsProgram a => (prog : a) -> (title : String) -> {auto 0 titleOk : isWording title = True} -> Confirm (programOf prog)
+    -> ToolUiDesc -> Tool
+tool prog title {titleOk} = MkTool' (programOf prog) (MkWording title titleOk)
 
 ||| A read-only SQL tool of an MCP endpoint (`g.sqlTool`), named by the psql login its statements run under, its
 ||| answer's budget in characters (a positive safe integer by proof), and the update program that audits each call first.
@@ -320,9 +326,10 @@ record Endpoint (0 q : QualName) where
 ||| every login whose principal serves its program.
 export
 mcp :
-  {q : QualName} -> Layer (schema q) -> (title : String) ->
-  (description : String) -> Apps -> List Tool -> List SqlTool -> List McpResourceDesc -> Endpoint q
-mcp _ title description apps tools sqlTools resources =
+  {q : QualName} -> Layer (schema q) -> (title : String) -> {auto 0 titleOk : isWording title = True} ->
+  (description : String) -> {auto 0 descriptionOk : isWording description = True} -> Apps -> List Tool -> List SqlTool
+  -> List McpResourceDesc -> Endpoint q
+mcp _ title {titleOk} description {descriptionOk} apps tools sqlTools resources =
   let at = pathOf DeclEndpoint q
       sqlToolDesc = \(MkSqlTool' l b ok a) => lift2 (\ln, an => MkSqlTool ln (MkPositiveInt b ok) an) (psqlLoginName l) (programName a)
       toolDesc = \(MkTool' prog ti c ui) => lift2 (\pn, cd => MkTool pn ti cd ui) (programNameOf prog) (confirmDesc at c)
@@ -331,7 +338,7 @@ mcp _ title description apps tools sqlTools resources =
                 (t :: rest) => gatherNE toolDesc (MkNonEmpty t rest) in
   MkEndpointDecl
     (MkDecl at
-      (Done (\nm, ts, qs => NodeEndpoint (EndpointMcp nm title description apps ts qs resources))
+      (Done (\nm, ts, qs => NodeEndpoint (EndpointMcp nm (MkWording title titleOk) (MkWording description descriptionOk) apps ts qs resources))
         <**> nameOf at BearsEndpoint (name q) <**> built
         <**> gatherAll sqlToolDesc sqlTools)
       neutral)

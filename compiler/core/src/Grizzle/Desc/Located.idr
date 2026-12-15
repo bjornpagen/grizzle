@@ -470,11 +470,11 @@ patternTypeFlags = shapeStep (knotShape KType)
    ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
-patternSource : {s : String} -> {f : PatternFlags} -> At (MkPattern s f) -> At s
+patternSource : {s : PatternSource} -> {f : PatternFlags} -> At (MkPattern s f) -> At s
 patternSource = shapeStep (knotShape KPattern) (Here [f, s]) (InRecord (MThere MHere))
 
 export
-patternFlags : {s : String} -> {f : PatternFlags} -> At (MkPattern s f) -> At f
+patternFlags : {s : PatternSource} -> {f : PatternFlags} -> At (MkPattern s f) -> At f
 patternFlags = shapeStep (knotShape KPattern) (Here [f, s]) (InRecord MHere)
 
 export
@@ -490,7 +490,7 @@ attributeType = shapeStep (knotShape KAttribute) (Here [n, t]) (InRecord (MThere
 ------------------------------------------------------------------------------------------------------------------------
 
 export
-valueTextText : {t : String} -> At (ValueText t) -> At t
+valueTextText : {t : PgText} -> At (ValueText t) -> At t
 valueTextText = shapeStep (knotShape KValue) (Here [t]) (InArm (ArmHere (MKind MHere)))
 
 export
@@ -2613,63 +2613,63 @@ confirmOptionValue : {o : ConfirmOptionDesc} -> At o -> At o.value
 confirmOptionValue {o = MkConfirmOption v t} = shapeStep confirmOptionObj.shape (Here [t, v]) (InRecord (MThere MHere))
 
 export
-fieldBooleanDescription : {n : Name} -> {t, d : String} -> At (FieldBoolean n t d) -> At d
+fieldBooleanDescription : {n : Name} -> {t, d : Wording} -> At (FieldBoolean n t d) -> At d
 fieldBooleanDescription = shapeStep (Sum confirmFieldArms) (Here [d, n, t]) (InArm (ArmHere MHere))
 
 export
-fieldBooleanName : {n : Name} -> {t, d : String} -> At (FieldBoolean n t d) -> At n
+fieldBooleanName : {n : Name} -> {t, d : Wording} -> At (FieldBoolean n t d) -> At n
 fieldBooleanName = shapeStep (Sum confirmFieldArms) (Here [d, n, t]) (InArm (ArmHere (MThere (MKind MHere))))
 
 export
-fieldBooleanTitle : {n : Name} -> {t, d : String} -> At (FieldBoolean n t d) -> At t
+fieldBooleanTitle : {n : Name} -> {t, d : Wording} -> At (FieldBoolean n t d) -> At t
 fieldBooleanTitle = shapeStep (Sum confirmFieldArms) (Here [d, n, t]) (InArm (ArmHere (MThere (MKind (MThere MHere)))))
 
 export
-fieldTextDescription : {n : Name} -> {t, d : String} -> At (FieldText n t d) -> At d
+fieldTextDescription : {n : Name} -> {t, d : Wording} -> At (FieldText n t d) -> At d
 fieldTextDescription = shapeStep (Sum confirmFieldArms) (There (Here [d, n, t])) (InArm (ArmThere (ArmHere MHere)))
 
 export
-fieldTextName : {n : Name} -> {t, d : String} -> At (FieldText n t d) -> At n
+fieldTextName : {n : Name} -> {t, d : Wording} -> At (FieldText n t d) -> At n
 fieldTextName = shapeStep (Sum confirmFieldArms)
   (There $ Here [d, n, t])
   (InArm $ ArmThere $ ArmHere $ MThere $ MKind MHere)
 
 export
-fieldTextTitle : {n : Name} -> {t, d : String} -> At (FieldText n t d) -> At t
+fieldTextTitle : {n : Name} -> {t, d : Wording} -> At (FieldText n t d) -> At t
 fieldTextTitle = shapeStep (Sum confirmFieldArms)
   (There $ Here [d, n, t])
   (InArm $ ArmThere $ ArmHere $ MThere $ MKind $ MThere MHere)
 
 export
-fieldChoiceDescription : {n : Name} -> {t, d : String} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At d
+fieldChoiceDescription : {n : Name} -> {t, d : Wording} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At d
 fieldChoiceDescription = shapeStep (Sum confirmFieldArms)
   (There $ There $ Here [d, n, o, t])
   (InArm $ ArmThere $ ArmThere $ ArmLast MHere)
 
 export
-fieldChoiceName : {n : Name} -> {t, d : String} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At n
+fieldChoiceName : {n : Name} -> {t, d : Wording} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At n
 fieldChoiceName = shapeStep (Sum confirmFieldArms)
   (There $ There $ Here [d, n, o, t])
   (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere $ MKind MHere)
 
 export
-fieldChoiceOptions : {n : Name} -> {t, d : String} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At o
+fieldChoiceOptions : {n : Name} -> {t, d : Wording} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At o
 fieldChoiceOptions = shapeStep (Sum confirmFieldArms)
   (There $ There $ Here [d, n, o, t])
   (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere $ MKind $ MThere MHere)
 
 export
-fieldChoiceTitle : {n : Name} -> {t, d : String} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At t
+fieldChoiceTitle : {n : Name} -> {t, d : Wording} -> {o : NonEmpty ConfirmOptionDesc} -> At (FieldChoice n t d o) -> At t
 fieldChoiceTitle = shapeStep (Sum confirmFieldArms)
   (There $ There $ Here [d, n, o, t])
   (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere $ MKind $ MThere $ MThere MHere)
 
 export
-confirmElicitFields : {m : String} -> {fs : List ConfirmFieldDesc} -> At (ConfirmElicit m fs) -> At fs
+confirmElicitFields : {m : Wording} -> {fs : List ConfirmFieldDesc} -> At (ConfirmElicit m fs) -> At fs
 confirmElicitFields = shapeStep (Sum confirmArms) (There (Here [fs, m])) (InArm (ArmThere (ArmLast MHere)))
 
 export
-confirmElicitMessage : {m : String} -> {fs : List ConfirmFieldDesc} -> At (ConfirmElicit m fs) -> At m
+confirmElicitMessage : {m : Wording} -> {fs : List ConfirmFieldDesc} -> At (ConfirmElicit m fs) -> At m
 confirmElicitMessage = shapeStep (Sum confirmArms)
   (There $ Here [fs, m])
   (InArm $ ArmThere $ ArmLast $ MThere $ MKind MHere)
@@ -2721,11 +2721,11 @@ cspResource {c = MkCsp c0 r f b} = shapeStep cspObj.shape
   (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
-resourceTextName : {n : Name} -> {t : String} -> At (ResourceText n t) -> At n
+resourceTextName : {n : Name} -> {t : PgText} -> At (ResourceText n t) -> At n
 resourceTextName = shapeStep (Sum resourceArms) (Here [n, t]) (InArm (ArmHere (MKind MHere)))
 
 export
-resourceTextText : {n : Name} -> {t : String} -> At (ResourceText n t) -> At t
+resourceTextText : {n : Name} -> {t : PgText} -> At (ResourceText n t) -> At t
 resourceTextText = shapeStep (Sum resourceArms) (Here [n, t]) (InArm (ArmHere (MKind (MThere MHere))))
 
 export
@@ -2769,45 +2769,45 @@ routeProgram : {r : RouteDesc} -> At r -> At r.program
 routeProgram {r = MkRoute m pa pr} = shapeStep routeObj.shape (Here [m, pa, pr]) (InRecord (MThere (MThere MHere)))
 
 export
-endpointMcpApps : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpApps : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At a
 endpointMcpApps = shapeStep (Sum endpointArms) (Here [a, d, n, rs, qs, t, ts]) (InArm (ArmHere MHere))
 
 export
-endpointMcpDescription : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpDescription : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                       -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At d
 endpointMcpDescription = shapeStep (Sum endpointArms) (Here [a, d, n, rs, qs, t, ts]) (InArm (ArmHere (MThere MHere)))
 
 export
-endpointMcpName : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpName : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At n
 endpointMcpName = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])
   (InArm $ ArmHere $ MThere $ MThere $ MKind MHere)
 
 export
-endpointMcpResources : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpResources : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                     -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At rs
 endpointMcpResources = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])
   (InArm $ ArmHere $ MThere $ MThere $ MKind $ MThere MHere)
 
 export
-endpointMcpSqlTools : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpSqlTools : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                    -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At qs
 endpointMcpSqlTools = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])
   (InArm $ ArmHere $ MThere $ MThere $ MKind $ MThere $ MThere MHere)
 
 export
-endpointMcpTitle : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpTitle : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                 -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At t
 endpointMcpTitle = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])
   (InArm $ ArmHere $ MThere $ MThere $ MKind $ MThere $ MThere $ MThere MHere)
 
 export
-endpointMcpTools : {n : Name} -> {t, d : String} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpTools : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
                 -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At ts
 endpointMcpTools = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])
