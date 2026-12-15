@@ -193,6 +193,24 @@ filesOf pg c i = case (checkInstallation pg) Fresh authorsOnly i of
                           ++ map (\d => (login ++ ".mcp.json", printJson d ++ "\n")) (mcpCatalogue e.spec e.mcp))
         (openApiDocument e.spec e.spec.login.contractId e.http)
 
+||| The judges' content addressing, held on every case's DDL: a law's judge (`j__…`) is named by the digest of its whole
+||| definition, so each name is created once (one definition: two alike share it), and no two identical definitions stand
+||| under different names. Each line is a refusal of that law.
+judgesAddressed : String -> List String
+judgesAddressed ddl =
+  let fns = mapMaybe judge (lines ddl) in
+  concatMap (\(n, _) => if length (filter (\(n', _) => n' == n) fns) > 1 then ["a judge named " ++ n ++ " is created twice"] else []) fns
+    ++ concatMap (\(n, d) => if any (\(n', d') => n' /= n && d' == d) fns then ["judge " ++ n ++ "'s definition stands under another name"] else []) fns
+  where
+    -- a judge's name (its text up to its parameter list) and its definition (the rest)
+    judge : String -> Maybe (String, String)
+    judge l =
+      let lead = "CREATE FUNCTION " in
+      if isPrefixOf lead l && isInfixOf ".j__" (substr 0 120 l)
+        then let rest = substr (length lead) (length l) l
+                 (n, d) = break (== '(') rest in Just (n, d)
+        else Nothing
+
 covering
 runCase : (0 pg : Pg19Assumed) -> Bool -> Case -> IO Nat
 runCase pg write c = do
@@ -202,8 +220,10 @@ runCase pg write c = do
     NotDecoded u => do putStrLn (c.fixture ++ ": not a compile input: " ++ printJsonPath u.path ++ " " ++ u.message); pure 1
     Decoded i => case (filesOf pg) c i of
       Left lines => do putStrLn (c.fixture ++ ": refused"); traverse_ putStrLn lines; pure 1
-      Right fs => if write then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
-                  else check fs 0
+      Right fs => case concatMap (\(n, t) => if isSuffixOf ".ddl.sql" n then judgesAddressed t else []) fs of
+        [] => if write then do traverse_ (\(n, t) => writeFile (c.golden ++ n) t) fs; putStrLn ("wrote " ++ c.golden); pure 0
+              else check fs 0
+        bad => do putStrLn (c.fixture ++ ": judges not content-addressed"); traverse_ putStrLn bad; pure 1
   where
     check : List (String, String) -> Nat -> IO Nat
     check [] n = pure n
@@ -274,7 +294,10 @@ runRefused pg (fixture, word) = do
 ||| ScoredItem, so no ItemTrait row stood there before the call and no leavers' probe is planned (leaversNone).
 notRefusedFor : List (String, String)
 notRefusedFor =
-  [ ("fixtures/qti-content-founded.desc", "removes from a derived parent") ]
+  [ ("fixtures/qti-content-founded.desc", "removes from a derived parent")
+  -- ROW-ABI: a write takes one parameter per relation input (insertPackageWrite: 50, not its 261 fields), and a law's
+  -- judge only the parameters its probe reads, so none passes PostgreSQL's 100 arguments
+  , ("fixtures/qti-content-founded.desc", "more than 100 parameters") ]
 
 covering
 runNotRefused : (0 pg : Pg19Assumed) -> (String, String) -> IO Nat

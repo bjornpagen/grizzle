@@ -582,7 +582,7 @@ tokChars (TDecimal u sc) =
 tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainState s => pack (sqlstateChars s)
   PlainSetting s => settingName s
-  PlainMessage ArraysNotOneRow => "grizzle: a relation parameter's arrays are not one row each"
+  PlainMessage ArraysNotOneRow => "grizzle: a relation parameter's rows are not one array of whole rows"
   PlainMessage WritesReadCommitted => "grizzle writes run under READ COMMITTED"
   PlainMessage GateNotMet => "grizzle: the caller does not meet the program's gate"
   PlainMessage ConnectNotGranted => "database CONNECT not granted"
@@ -1860,32 +1860,28 @@ readsBacks : PlResult ev ar -> Bool
 readsBacks (ReturnsOut (_ :: _)) = True
 readsBacks _ = False
 
--- One relation parameter's arrays checked: dimensions first (array_position refuses a multidimensional array with its
--- own error), then each array's cardinality against the first's and its NULLs.
+-- One relation parameter's row array checked: one-dimensional first (array_position refuses a multidimensional array
+-- with its own error), then no row NULL nor holding a NULL column (`NOT (__e IS NOT NULL)`: a row value IS NOT NULL
+-- only where every column is).
 guardLines : RowsGuard -> List Line
-guardLines (MkRowsGuard (a ::: as)) = concatMap (arrayGuard a) (a :: as)
+guardLines (MkRowsGuard x) =
+  line (kw KIf <~> kw KCoalesce <+> parens (commaSep [kw KArrayNdims <+> parens (ident x), nat 1]) <~> op OpNeq <~> nat 1
+      <~> kw KThen)
+    ++ refuse ++ endIf
+    ++ line (kw KIf <~> kw KExists
+         <~> parens (kws [KSelect, KFrom] <~> kw KPgCatalog <+> pu PDot <+> kw KUnnest <+> parens (ident x) <~> kw KAs
+               <~> local LocalE <~> kw KWhere <~> kw KNot <~> parens (local LocalE <~> kws [KIs, KNot, KNull]))
+         <~> kw KThen)
+    ++ refuse ++ endIf
   where
     refuse : List Line
     refuse =
       deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlInvalidParameterValue))
                           , assign (kw KMessage) (plain (PlainMessage ArraysNotOneRow)) ]))
 
-    arrayGuard : SqlIdent -> SqlIdent -> List Line
-    arrayGuard first x =
-      line (kw KIf <~> kw KCoalesce <+> parens (commaSep [kw KArrayNdims <+> parens (ident x), nat 1]) <~> op OpNeq <~> nat 1
-          <~> kw KThen)
-        ++ refuse ++ endIf
-        -- A NULL element is found by unnesting, never by array_position(x, NULL): that NULL takes the element type, and
-        -- an array of a NOT NULL domain refuses it before comparing anything.
-        ++ line (kw KIf <~> cardinality (ident x) <~> op OpNeq <~> cardinality (ident first) <~> op OpOr <~> kw KExists
-             <~> parens (kws [KSelect, KFrom] <~> kw KPgCatalog <+> pu PDot <+> kw KUnnest <+> parens (ident x) <~> kw KAs
-                   <~> local LocalE <+> parens (local LocalV) <~> kw KWhere <~> localDot LocalE LocalV <~> kws [KIs, KNull])
-             <~> kw KThen)
-        ++ refuse ++ endIf
-
 -- A pattern guard's sources, each refused 23514 under its constraint where it restates its options or ARE refuses it.
 eachSource : PatternGuard -> Bool
-eachSource g = case g.shape of { EachSource => True; OneSource => False }
+eachSource g = case g.shape of { EachSource _ => True; OneSource => False }
 
 -- A mode's ARE embedded options, as Scalar.Sql's matches sets them before the pattern.
 modeText : MatchMode -> PgText
@@ -1910,8 +1906,9 @@ patternCheck m c x =
 
 patternLines : PatternGuard -> List Line
 patternLines (MkPatternGuard v OneSource m c) = patternCheck m c (ident v)
-patternLines (MkPatternGuard v EachSource m c) =
-  line (kw KForeach <~> local LocalX <~> kws [KIn, KArray] <~> ident v <~> kw KLoop)
+patternLines (MkPatternGuard v (EachSource col) m c) =
+  line (kw KFor <~> local LocalX <~> kw KIn <~> kw KSelect <~> local LocalE <+> pu PDot <+> ident col <~> kw KFrom <~> kw KPgCatalog
+        <+> pu PDot <+> kw KUnnest <+> parens (ident v) <~> kw KAs <~> local LocalE <~> kw KLoop)
     ++ deeper (patternCheck m c (local LocalX))
     ++ line (kws [KEnd, KLoop] <+> semi)
 

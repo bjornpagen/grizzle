@@ -270,18 +270,17 @@ data PlResult : (0 ev : Evidence) -> (ar : Nat) -> Type where
   ||| the function's OUT parameters, so no body statement names a column or a variable by one of their names unqualified.
   ReturnsTable : (columns : List1 ResultColumn) -> (q : SelectStmt ar) -> Advised ev (BodySelect q) -> PlResult ev ar
 
-||| A relation parameter's attribute arrays, in heading order. They are read together by a many-argument unnest, which
-||| pads a shorter array with NULLs, and the function is callable directly by its read role, so the body checks
-||| them before any statement: each one-dimensional, of the first's cardinality, holding no NULL.
+||| A relation parameter's one array of its row type (ROW-ABI). The function is callable directly by its read role, so
+||| the body checks it before any statement: one-dimensional, holding no NULL row and no row with a NULL column.
 public export
 record RowsGuard where
   constructor MkRowsGuard
-  arrays : List1 SqlIdent
+  rows : SqlIdent
 
 ||| How a caller pattern parameter is sent: one source (a scalar parameter), or each source of a relation parameter's
-||| pattern column (its array).
+||| pattern column (`column` of each row of its row array).
 public export
-data PatternShape = OneSource | EachSource
+data PatternShape = OneSource | EachSource SqlIdent
 
 ||| A caller pattern, checked before any statement (after the relation parameters' guards, so a column's array holds no
 ||| NULL): a source beginning `***` (an ARE director) or `(?` (embedded options) would restate the options its mode
