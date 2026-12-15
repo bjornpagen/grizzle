@@ -114,7 +114,7 @@ loweredOf installer advice ks c =
         typed = objExtensions objects in
     mapOutcome (\crossing => (publisherOf c lp, MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
                                (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing)))))
-      (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) (loweredDerivedSources lp) ks.contracts))
+      (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) (loweredDerivedSources lp) ks.contracts ks.references))
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
 isProgram : DeclKind -> Bool
@@ -498,7 +498,7 @@ lowerAll b inst rootOf f xs =
       Missing => walk rs lowered done
       Found x =>
         if any (\p => not (any (\(q, _) => q == p) lowered)) (publishers r) then walk rs lowered done
-        else case f (MkBundleImports (bundleContracts b) lowered) x of
+        else case f (MkBundleImports (bundleContracts b) (bundleReferences b) lowered) x of
           Done (pub, a) => walk rs ((r, pub) :: lowered) (insertMap r (Computed a) done)
           Refused rs' => do
             ls <- locatedIn (inst x) rs'
@@ -592,7 +592,7 @@ preparedOf : CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Pr
 preparedOf b ks k@(MkChecked i prev c _ _) =
   let root = schemaRoot (envOf (installationSchema c)) in
   andThen (lower i.installer i.advice c ks) (\lp =>
-  andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b)) (\crossing =>
+  andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b) (bundleReferences b)) (\crossing =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] MigrationWithoutLoginContract
     m :: ms => case mkContract (m ::: ms) of

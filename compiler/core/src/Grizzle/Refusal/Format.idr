@@ -1039,6 +1039,10 @@ refusalDoc (ImportNotHeld rel WrittenTo) =
   qual rel <+> " is imported: its rows are its publisher's, so no program of this installation writes it; write it in its publisher"
 refusalDoc (ImportNotHeld rel Constrained) =
   qual rel <+> " is imported: its rows are its publisher's, so no integrity constraint of this installation holds over it; state it in its publisher"
+refusalDoc (ImportNotHeld rel ReferencedOffKey) =
+  qual rel <+> " is imported: an inclusion into it names exactly its key, every column of it, the key its publisher's relation holds; include into its key"
+refusalDoc (ImportNotHeld rel ReferencedOpen) =
+  qual rel <+> " is imported from a relation its publisher may remove rows of or is not a table of (mutable, erasable or derived): an inclusion into it holds only over a closed base relation, its rows never removed; publish a closed relation"
 refusalDoc (PublisherNotInRequest r p) =
   "the installation " <+> Quote (QSchema r) <+> " imports from " <+> Quote (QSchema p)
     <+> ", which this request does not hold; generate or plan both installations in one request"

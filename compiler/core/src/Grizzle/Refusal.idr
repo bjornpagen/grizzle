@@ -1176,9 +1176,11 @@ data Reserved : Type where
   SystemColumn : PgSystemColumn -> Reserved
 
 ||| A use only a relation the installation holds may be put to, which an imported relation is refused: a write's
-||| target, a side of an integrity constraint.
+||| target, a side of an integrity constraint other than an inclusion of a local relation into it; or the inclusion
+||| into it that names other than its key, or whose publisher's relation is no closed base relation (a row it names
+||| could leave it).
 public export
-data ImportUse = WrittenTo | Constrained
+data ImportUse = WrittenTo | Constrained | ReferencedOffKey | ReferencedOpen
 
 ||| The precondition a partial operation needs of an operand: what nothing in a read proved.
 public export

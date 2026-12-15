@@ -96,7 +96,7 @@ objectsOf pg texts = case traverse (installation pg) texts of
   Left e => Left e
   Right [] => Left "no installation"
   Right (c :: cs) => case checkBundle (MkNonEmpty c cs) of
-    Bundled b => traverse (\(root, i) => case publishedObjects root (installationSchema i) [] (bundleContracts b) of
+    Bundled b => traverse (\(root, i) => case publishedObjects root (installationSchema i) [] (bundleContracts b) (bundleReferences b) of
                             Done o => Right (userNameText root, o)
                             Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
                             Internal ice => Left (renderDoc (iceDoc ice))) (bundleMembers b)

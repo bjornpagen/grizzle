@@ -2158,12 +2158,14 @@ public export
 record BundleImports where
   constructor MkBundleImports
   contracts : List ImportContract
+  ||| The bundle's inclusions into imports' keys, each a foreign key its consumer lays (Ddl.Published).
+  references : List BundleReference
   members : List (RootName, Publisher)
 
 ||| No import: an installation lowered alone.
 export
 noBundleImports : BundleImports
-noBundleImports = MkBundleImports [] []
+noBundleImports = MkBundleImports [] [] []
 
 -- Each publication of a derived relation the planned catalogue planned, as its source view reads it: its statement and
 -- the attributes it reads of each relation. A derived relation stating a gate reads its caller's claims, which a source

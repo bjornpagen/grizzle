@@ -123,6 +123,8 @@ constraintIdent s d = case constraintRole s d of
     -- a key over a derived relation probed at commit: its probe's violation is named as its UNIQUE would be
     ProbedKeyOf r _ => declaredKeyIdent s r d
     InclusionOf child _ => andThen (user (declName (envOf s) child).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName (envOf s) d).name))
+    -- an inclusion into an import's key: its foreign key onto the publisher's key, on the child's table
+    ImportReferenceOf child _ _ => andThen (user (declName (envOf s) child).name) (\t => mapOutcome (foreignKeyIdent t) (user (declName (envOf s) d).name))
     TupleOf r _ => andThen (user (declName (envOf s) r).name) (\t => mapOutcome (tupleCheckIdent t) (user (declName (envOf s) d).name))
     -- a dense sequence owning a position is held by the stamp and the primary key (group, position) it ends
     DenseSequenceOf r _ => primaryKeyOf s r

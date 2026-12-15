@@ -180,6 +180,12 @@ relationConstraints cs r =
         ++ (if mine (nativeParent i) then [InclusionIn (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeChild i)) (map (\(a, b) => (b, a)) (names i))] else [])
       -- a set-wise inclusion is judged by its commit probe (Plan.Catalogue), its violation the probe's own refusal
       InclusionOf _ (SetWise _) => []
+      -- an inclusion into an import's key: its foreign key onto the publisher's key, violated as 23503 by a child row
+      -- naming no published row (the import is never written here, so never the parent side of a change)
+      ImportReferenceOf c p ps =>
+        if mine c then [InclusionOut (path d) (constraintDisclosure cs d) (declName (envOf cs) p)
+                          (map (\pr => (userNameText (columnName cs pr.childColumn), userNameText (columnName cs pr.parentColumn))) (neToList ps))]
+        else []
       TupleOf r' _ => if mine r' then [TupleOf (path d)] else []
       -- a dense sequence owning a position is held by the stamp and the primary key: no write violates it
       DenseSequenceOf _ _ => []

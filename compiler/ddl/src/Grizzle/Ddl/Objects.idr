@@ -508,6 +508,8 @@ columnOf s r cb render kind t c =
     andThen (traverseO (\(tag, pr) => mapOutcome (\g => ColumnCheck (columnCheckIdent t cu g) col res.origin pr) (user tag)) res.checks) (\cks =>
     mapOutcome (\fill => MkTableColumn (StoredColumn col res.base nn fill) cks) (filling s r render p kind (columnRole s c)))))
 
+||| A foreign key's column pairs as its shape, at most 32 of them (PostgreSQL's INDEX_MAX_KEYS).
+export
 pairsShape : NonEmpty (SqlIdent, SqlIdent) -> OnDelete -> Outcome RefShape
 pairsShape ps act with ((neLength ps <= 32)) proof p
   _ | True  = Done (PlainRef ps p act)
