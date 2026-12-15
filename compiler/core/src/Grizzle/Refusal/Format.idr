@@ -452,6 +452,12 @@ mcpDoc e (ToolUnserved t) =
 mcpDoc e (PrincipalTwoLogins p l o) =
   declDoc e <+> " runs tools for " <+> declDoc p <+> " under two logins, " <+> declDoc l <+> " and " <+> declDoc o
     <+> ", and a caller's claims choose only the principal; hold it in one of the door's logins"
+mcpDoc e (ConfirmedRouted t on j) =
+  declDoc e <+> "'s tool " <+> Shown t.text <+> " confirms its program, which route " <+> Shown (show j) <+> " of " <+> declDoc on
+    <+> " calls unconfirmed; serve a confirmed program by its tools alone, or drop the route"
+mcpDoc e (ConfirmDiffers t on) =
+  declDoc e <+> "'s tool " <+> Shown t.text <+> " confirms its program, which a tool of " <+> declDoc on
+    <+> " serves under another confirmation or none; state one confirmation in every tool serving it"
 
 ||| Names as a message lists them, quoted, or none.
 public export

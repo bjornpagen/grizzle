@@ -1671,6 +1671,11 @@ catalogueFailures = do
   dr2 <- (refusalFailures pg) "fixtures/door-two-logins.desc" ["under two logins"]
   -- a tool whose program no login's principal serves: refused at the tool
   dr3 <- (refusalFailures pg) "fixtures/door-unserved.desc" ["calls a program no login's principal serves"]
+  -- a confirmation (MCP elicitation) is its program's: a confirmed tool alone is admitted; an HTTP route to its program
+  -- (which would run it unconfirmed) and another door serving it unconfirmed are refused at the confirming tool
+  cf0 <- (doorFailures pg) "fixtures/door-confirm.desc" ["shopDoor on till as clerk: addReviews, products", "shopDoor on auditDesk as auditor: products"]
+  cf1 <- (refusalFailures pg) "fixtures/door-confirm-routed.desc" ["calls unconfirmed; serve a confirmed program by its tools alone"]
+  cf2 <- (refusalFailures pg) "fixtures/door-confirm-differs.desc" ["serves under another confirmation or none"]
   -- computed result columns: dropped from the order behind a key that determines them, else sorted by once
   -- an order mixing directions: one index storing a column descending, walked as one, no sort
   mx <- (fixtureFailures pg) "fixtures/liveowner-mixed.desc" mixedChecks
@@ -1713,4 +1718,4 @@ catalogueFailures = do
                   ++ readBackChecks "noteThenFirstVisible" False p)
   -- a stored derived relation maintained by the writes that change it (lane B1)
   mt <- (maintainedFailures pg) "../../lower/test/fixtures/stored-derived.desc" maintainedChecks
-  pure (mt ++ sw ++ lt ++ ds ++ pu ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)
+  pure (cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ ds ++ pu ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)

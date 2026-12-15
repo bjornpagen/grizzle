@@ -404,6 +404,12 @@ data McpFault : Type where
   ||| A principal the door's tools run under, held by two of their logins: a caller's claims choose the principal, so
   ||| the door could not choose which login's connection serves it.
   PrincipalTwoLogins : (principal : DeclPath) -> (login : DeclPath) -> (other : DeclPath) -> McpFault
+  ||| A program a tool confirms (MCP elicitation) that an HTTP route `route` of endpoint `on` also calls: the route would
+  ||| run it unconfirmed, so a confirmed program is served by its doors alone.
+  ConfirmedRouted : (tool : Name) -> (on : DeclPath) -> (route : Nat) -> McpFault
+  ||| A program a tool confirms that another tool, of endpoint `on`, serves without that same confirmation: a
+  ||| confirmation is its program's, stated alike by every tool serving it.
+  ConfirmDiffers : (tool : Name) -> (on : DeclPath) -> McpFault
 
 ||| Why an MCP endpoint's SQL tool is refused: its name is another tool's of the endpoint (a program's, or another SQL
 ||| tool's); or its audit is a query, or a program whose parameters are not one relation of one text

@@ -851,6 +851,49 @@ checkEndpoint s adm bs e =
             No _ => Refused (neSingleton (refuseAt (qat ++ [AtKey "audit"])
                       (SqlToolRefused epath q.login (SqlToolAuditUnshaped (programPath prog)))))
 
+-- Two confirmations alike: one message and one form, field by field.
+sameConfirm : ConfirmDesc -> ConfirmDesc -> Bool
+sameConfirm ConfirmNone ConfirmNone = True
+sameConfirm (ConfirmElicit m fs) (ConfirmElicit n gs) = m == n && pairwise sameField fs gs
+  where
+    pairwise : (a -> a -> Bool) -> List a -> List a -> Bool
+    pairwise _ [] [] = True
+    pairwise f (x :: xs) (y :: ys) = f x y && pairwise f xs ys
+    pairwise _ _ _ = False
+    sameOption : ConfirmOptionDesc -> ConfirmOptionDesc -> Bool
+    sameOption a b = a.value == b.value && a.title == b.title
+    sameField : ConfirmFieldDesc -> ConfirmFieldDesc -> Bool
+    sameField (FieldBoolean a t d) (FieldBoolean b u e) = a.text == b.text && t == u && d == e
+    sameField (FieldText a t d) (FieldText b u e) = a.text == b.text && t == u && d == e
+    sameField (FieldChoice a t d os) (FieldChoice b u e ps) =
+      a.text == b.text && t == u && d == e && pairwise sameOption (neToList os) (neToList ps)
+    sameField _ _ = False
+sameConfirm _ _ = False
+
+-- A confirmation (MCP elicitation) is its program's: a program some tool confirms is called by no HTTP route, where it
+-- would run unconfirmed, and every tool serving it states that same confirmation, so no route of the installation runs
+-- it without the form. Each refusal stands at the confirming tool.
+confirmsOnly : (s : CheckedSchema) -> Admission s -> List Refusal
+confirmsOnly s adm = concatMap confirmed tools
+  where
+    nodes : List (DeclPath, JsonPath, EndpointDesc)
+    nodes = map (\e => let (at, d) = endpointNode adm e in (declPath (envOf s) e, at, d)) (declarations (envOf s) KEndpoint)
+    tools : List (DeclPath, JsonPath, Nat, ToolDesc)
+    tools = concatMap (\(e, at, d) => case d of
+              EndpointMcp _ _ _ _ ts _ _ => map (\(j, t) => (e, at, j, t)) (neToList (numbered ts))
+              EndpointHttp _ _ _ _ => []) nodes
+    routes : List (DeclPath, Nat, Name)
+    routes = concatMap (\(e, _, d) => case d of
+               EndpointHttp _ _ _ rs => map (\(j, r) => (e, j, r.program)) (neToList (numbered rs))
+               EndpointMcp _ _ _ _ _ _ _ => []) nodes
+    confirmed : (DeclPath, JsonPath, Nat, ToolDesc) -> List Refusal
+    confirmed (_, _, _, MkTool _ _ ConfirmNone _) = []
+    confirmed (e, at, j, t) =
+      let tat = at ++ [AtKey "tools", AtIndex j, AtKey "confirm"] in
+      map (\(on, k, _) => refuseAt tat (McpRefused e (ConfirmedRouted t.program on k))) (filter (\(_, _, p) => p.text == t.program.text) routes)
+      ++ map (\(on, _, _, _) => refuseAt tat (McpRefused e (ConfirmDiffers t.program on)))
+           (filter (\(_, _, _, u) => u.program.text == t.program.text && not (sameConfirm u.confirm t.confirm)) tools)
+
 ||| Every principal bound to each admitted program it serves and every endpoint checked, or every refusal gathered
 ||| (Admission s: only checkInstallation runs this).
 export
@@ -858,4 +901,5 @@ checkBindings : {s : CheckedSchema} -> Admission s -> (pol : CheckedPolicies s) 
              -> Outcome (CheckedBindings s pol progs)
 checkBindings adm pol progs =
   andThen (mapOutcome concat (gatherAll (principalBindings s pol progs) (declarations (envOf s) KPrincipal))) $ \bs =>
+  refused (confirmsOnly s adm) $
   mapOutcome (MkCheckedBindings bs) (gatherAll (checkEndpoint s adm bs) (declarations (envOf s) KEndpoint))
