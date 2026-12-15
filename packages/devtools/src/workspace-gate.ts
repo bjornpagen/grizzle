@@ -1,10 +1,10 @@
 #!/usr/bin/env -S node
 
 import { Array as Arr, Console, Effect, FileSystem, Option, Record } from "effect"
-import { packNamesOf } from "#config.ts"
+import { CONFIG_FILE, packNamesOf } from "#config.ts"
 import { BANNED_PACKAGES, CORE_RULES, STANDARD_GLOBS } from "#preset.ts"
 import { invocationOf } from "#shared/arguments.ts"
-import { CONFIG_FILE, repositoryToolchain } from "#shared/config.ts"
+import { repositoryToolchain } from "#shared/config.ts"
 import { failureFrom } from "#shared/devtool.ts"
 import { renderFindings, statusOf } from "#shared/finding.ts"
 import { filesNamed, submodulesUnder, treeFilesUnder } from "#shared/git.ts"

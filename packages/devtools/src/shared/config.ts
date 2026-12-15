@@ -1,32 +1,7 @@
 import { Effect, FileSystem, Path, Schema } from "effect"
-import { Packs, type Toolchain } from "#config.ts"
+import { CONFIG_FILE, type Toolchain, ToolchainSchema } from "#config.ts"
 import { DevtoolFailure, failureFrom } from "#shared/devtool.ts"
 import { Repository } from "#shared/repository.ts"
-import {
-	AssertionModules,
-	BannedPackages,
-	EffectFree,
-	Exceptions,
-	SchemaModules
-} from "#workspace/rules.ts"
-
-/** The file every repository holds its toolchain in, at its root. */
-export const CONFIG_FILE = "toolchain.config.ts"
-
-/** Reasons by name: a rejected rule or diagnostic, and why it is off. */
-const Reasons = Schema.Record(Schema.String, Schema.NonEmptyString)
-
-/** A repository's toolchain, as its toolchain.config.ts's default export is decoded: the data through each pack's
- * schema. */
-const ToolchainSchema = Schema.Struct({
-	rejected: Schema.Struct({ rules: Reasons, diagnostics: Reasons }),
-	exceptions: Exceptions,
-	effectFree: EffectFree,
-	packs: Packs,
-	bannedPackages: BannedPackages,
-	assertionModules: AssertionModules,
-	schemaModules: SchemaModules
-})
 
 /** The module a toolchain.config.ts is, as far as the loader reads it: its default export. */
 const ConfigModule = Schema.Struct({ default: ToolchainSchema })

@@ -57,6 +57,7 @@ export default defineRunner({
 		"src/turbo-workspace.test.ts",
 		"src/tool-oxlint.test.ts",
 		"src/typecheck.test.ts",
+		"src/config.test.ts",
 		"src/preset.test.ts",
 		"src/schema-imports.test.ts",
 		"src/workspace/schema-modules.test.ts",

@@ -7,9 +7,12 @@ import { Array as Arr, Formatter, Option, Result } from "effect"
 import { RuleTester } from "oxlint/plugins-dev"
 import { grizzleStarImports, messageOf } from "#oxlint/rules/grizzle-star-imports.ts"
 
-/** A module a case reaches: grizzle's root and two of its entries, and a module of another package beside them. */
+/** A module a case reaches: grizzle's root, the schema authoring entry by each of its specifiers, two other entries, and a
+ * module of another package beside them. */
 type Module =
 	| "@bjornpagen/grizzle"
+	| "@bjornpagen/grizzle/schema"
+	| "@bjornpagen/grizzle-schema"
 	| "@bjornpagen/grizzle/runtime"
 	| "@bjornpagen/grizzle/http"
 	| "@bjornpagen/grizzle-text/base/result"
@@ -35,6 +38,7 @@ type Shape =
 	| "an import whose name and next free name are taken"
 	| "an import whose name is read as an undeclared global"
 	| "an import beside another entry's"
+	| "an import beside an entry of its name"
 	| "a name exported again"
 	| "a name read as JSX"
 
@@ -46,6 +50,8 @@ interface ImportCase {
 
 const MODULES = [
 	"@bjornpagen/grizzle",
+	"@bjornpagen/grizzle/schema",
+	"@bjornpagen/grizzle-schema",
 	"@bjornpagen/grizzle/runtime",
 	"@bjornpagen/grizzle/http",
 	"@bjornpagen/grizzle-text/base/result"
@@ -71,6 +77,7 @@ const SHAPES = [
 	"an import whose name and next free name are taken",
 	"an import whose name is read as an undeclared global",
 	"an import beside another entry's",
+	"an import beside an entry of its name",
 	"a name exported again",
 	"a name read as JSX"
 ] as const satisfies ReadonlyArray<Shape>
@@ -82,9 +89,12 @@ const IMPORT_CASES: Arr.NonEmptyReadonlyArray<ImportCase> = Arr.flatMap(MODULES,
 
 export const importCases: Gen<ImportCase> = (source) => source.draw(element(IMPORT_CASES))
 
-/** The name the contract gives each module's namespace: g, then the entry capitalized; the other package's any name. */
+/** The name the contract gives each module's namespace: g for the root and the authoring entry, then the entry
+ * capitalized; the other package's any name. */
 const ALIASES: Readonly<Record<Module, string>> = {
 	"@bjornpagen/grizzle": "g",
+	"@bjornpagen/grizzle/schema": "g",
+	"@bjornpagen/grizzle-schema": "g",
 	"@bjornpagen/grizzle/runtime": "gRuntime",
 	"@bjornpagen/grizzle/http": "gHttp",
 	"@bjornpagen/grizzle-text/base/result": "g"
@@ -191,12 +201,31 @@ const writtenOf = (shape: Shape, s: string, a: string): Written => {
 				2,
 				`import * as ${a} from "${s}"\nimport * as gCompile from "@bjornpagen/grizzle/compile"\nexport const v = [${a}.x, gCompile.Db]\n`
 			)
+		case "an import beside an entry of its name": {
+			const partner = partnerOf(s)
+			return a === "g"
+				? {
+						code: `import { x } from "${s}"\nimport { Config } from "${partner}"\nexport const v = [x, Config]\n`,
+						reports: 2,
+						fixed: Option.none()
+					}
+				: refused(
+						`import { x } from "${s}"\nimport { Config } from "${partner}"\nexport const v = [x, Config]\n`,
+						2,
+						`import * as ${a} from "${s}"\nimport * as g from "${partner}"\nexport const v = [${a}.x, g.Config]\n`
+					)
+		}
 		case "a name exported again":
 			return unfixed(`import { x } from "${s}"\nexport { x }\n`)
 		case "a name read as JSX":
 			return unfixed(`import { X } from "${s}"\nexport const e = <X />\n`)
 	}
 }
+
+/** The entry a case of "an import beside an entry of its name" imports beside its module: another entry named `g`, the
+ * authoring entry beside the root and the root beside every other. */
+const partnerOf = (s: string): string =>
+	s === "@bjornpagen/grizzle" ? "@bjornpagen/grizzle/schema" : "@bjornpagen/grizzle"
 
 /** The module of another package the box holds beside grizzle's entries. */
 const OTHER_PACKAGE = "@bjornpagen/grizzle-text/base/result"
@@ -209,6 +238,15 @@ const expectedOf = (c: ImportCase): Written => {
 	const written = writtenOf(c.shape, c.module, ALIASES[c.module])
 	if (c.module !== OTHER_PACKAGE) {
 		return written
+	}
+	if (c.shape === "an import beside an entry of its name") {
+		return {
+			code: written.code,
+			reports: 1,
+			fixed: Option.some(
+				`import { x } from "${c.module}"\nimport * as g from "@bjornpagen/grizzle"\nexport const v = [x, g.Config]\n`
+			)
+		}
 	}
 	return c.shape === "an import beside another entry's"
 		? {
@@ -257,12 +295,17 @@ export const judged = (c: ImportCase): Option.Option<string> => {
 		message: messageOf({ source: "@bjornpagen/grizzle/compile", alias: "gCompile" })
 	}
 	const own = { message: messageOf({ source: c.module, alias }) }
+	const partner = { message: messageOf({ source: partnerOf(c.module), alias: "g" }) }
 	const errors =
 		c.shape === "an import beside another entry's"
 			? c.module === OTHER_PACKAGE
 				? [compile]
 				: [own, compile]
-			: Array.from({ length: reports }, () => own)
+			: c.shape === "an import beside an entry of its name"
+				? c.module === OTHER_PACKAGE
+					? [partner]
+					: [own, partner]
+				: Array.from({ length: reports }, () => own)
 	const filename = "/repository/module.tsx"
 	const ran = Result.try(() =>
 		new RuleTester({ languageOptions: LANGUAGE }).run(

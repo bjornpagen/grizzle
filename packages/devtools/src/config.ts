@@ -1,15 +1,19 @@
-import { Array as Arr, Record, Schema } from "effect"
+import { Array as Arr, Record, Result, Schema } from "effect"
 import { WebOptions } from "#style/options.ts"
-import type {
+import {
 	AssertionModules,
 	BannedPackages,
+	EffectFree,
 	Exceptions,
 	SchemaModules
 } from "#workspace/rules.ts"
 
+/** The file every repository holds its toolchain in, at its root. */
+export const CONFIG_FILE = "toolchain.config.ts"
+
 /**
- * A repository's toolchain: the one value its root `toolchain.config.ts` exports by default, typed here and decoded by
- * every tool that reads it. It holds the repository's own decisions: what it rejects, where a workspace gate rule does
+ * A repository's toolchain: the one value its root `toolchain.config.ts` exports by default, typed here and decoded
+ * by `toolchain` as the file is loaded (ToolchainSchema). It holds the repository's own decisions: what it rejects, where a workspace gate rule does
  * not run, which packages use no Effect, which packs it runs beside the core, and which file of a package may write a
  * type assertion. Everything else is the shared
  * standard: the lint rules' names and exceptions are the repository's oxlint.config.ts's, and a Tailwind app's style
@@ -79,6 +83,22 @@ export type Toolchain = Readonly<{
 	schemaModules: SchemaModules
 }>
 
+/** Reasons by name: a rejected rule or diagnostic, and why it is off. */
+const Reasons = Schema.Record(Schema.String, Schema.NonEmptyString)
+
+/** A repository's toolchain as it is decoded: every key Toolchain holds, each through its own schema. Every schema in it
+ * is a check and none a transformation (a Codec of Toolchain to itself), so a toolchain that decodes is the value its
+ * file wrote. */
+export const ToolchainSchema: Schema.Codec<Toolchain> = Schema.Struct({
+	rejected: Schema.Struct({ rules: Reasons, diagnostics: Reasons }),
+	exceptions: Exceptions,
+	effectFree: EffectFree,
+	packs: Packs,
+	bannedPackages: BannedPackages,
+	assertionModules: AssertionModules,
+	schemaModules: SchemaModules
+})
+
 /** A key a toolchain.config.ts may not write: every key no Toolchain holds, such as the `core` and `own` that the
  * retired superlint read and the `land` whose trunk a landing now reads from the hub, which a toolchain would otherwise
  * carry unread, and every pack no Packs names. */
@@ -87,6 +107,19 @@ type UnreadKeys<T extends Toolchain> = Readonly<{
 }> &
 	Readonly<{ packs: Readonly<{ [K in Exclude<keyof T["packs"], PackName>]: never }> }>
 
-/** A repository's toolchain, as its toolchain.config.ts writes it; the literal types survive, so the preset can refuse
- * a rejected rule by name, and a key no Toolchain or Packs holds is a type error. */
-export const toolchain = <const T extends Toolchain>(config: T & UnreadKeys<T>): T => config
+/**
+ * A repository's toolchain, as its toolchain.config.ts writes it, decoded as the file is loaded: a key it leaves out or
+ * holds ill-typed throws, naming the file and the key, before any tool reads the value, since a file loaded without a
+ * typecheck (oxlint loads oxlint.config.ts, and this file with it, by stripping its types) reaches here unchecked. The
+ * literal types survive, so the preset can refuse a rejected rule by name, and a key no Toolchain or Packs holds is a
+ * type error.
+ */
+export const toolchain = <const T extends Toolchain>(config: T & UnreadKeys<T>): T => {
+	const decoded = Schema.decodeUnknownResult(ToolchainSchema)(config, { errors: "all" })
+	if (Result.isFailure(decoded)) {
+		throw new Error(
+			`${CONFIG_FILE} does not hold a toolchain this version of the dev tools reads:\n${decoded.failure.message}`
+		)
+	}
+	return config
+}

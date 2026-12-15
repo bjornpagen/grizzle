@@ -1,8 +1,12 @@
-import { Array as Arr, Option, Order, Record, String as Str } from "effect"
+import { Array as Arr, Option, Order, Record, Result, String as Str } from "effect"
 import type { AnyNode, Context, CreateRule, NodeOf } from "#oxlint/rule.ts"
 
 /** grizzle's package, whose root and every entry beneath it the rule reads. */
 const PACKAGE = "@bjornpagen/grizzle"
+
+/** The schema authoring entry, by each specifier that reaches it: grizzle's entry and the schema package it serves. Every
+ * schema module imports it, so it takes the shortest name, `g`. */
+const AUTHORING: ReadonlyArray<string> = [`${PACKAGE}/schema`, `${PACKAGE}-schema`]
 
 type Reference = ReturnType<
 	Context["sourceCode"]["getDeclaredVariables"]
@@ -20,12 +24,13 @@ const isLowercaseWord = (text: string): boolean =>
 	text.length > 0 && Arr.every(Str.split(text, ""), (letter) => letter >= "a" && letter <= "z")
 
 /**
- * The entry a module specifier names, where it names one of grizzle's: the package's root, imported as `g`, or
- * `@bjornpagen/grizzle/<entry>` of one lowercase word, imported as `g` and the entry capitalized: gRuntime, gCompile,
- * gClient. The name follows from the entry, so a new entry has its name without the rule changing.
+ * The entry a module specifier names, where it names one of grizzle's: the package's root and the schema authoring
+ * entry (AUTHORING), each imported as `g`, or any other `@bjornpagen/grizzle/<entry>` of one lowercase word, imported as
+ * `g` and the entry capitalized: gRuntime, gCompile, gClient. The name follows from the entry, so a new entry has its
+ * name without the rule changing.
  */
 const entryOf = (source: string): Option.Option<Entry> => {
-	if (source === PACKAGE) {
+	if (source === PACKAGE || Arr.contains(AUTHORING, source)) {
 		return Option.some({ source, alias: "g" })
 	}
 	const entry = Str.slice(PACKAGE.length + 1)(source)
@@ -268,9 +273,20 @@ const entryImportsOf = (program: NodeOf<"Program">): ReadonlyArray<EntryImports>
 	}))
 }
 
+/** The names two or more entries a module imports each take (the root and the authoring entry, both `g`): one module
+ * cannot hold both namespaces under it, so the fix brings neither to its form, which would rename the other apart, and
+ * its imports stay reported for their author to split. */
+const contestedOf = (imports: ReadonlyArray<EntryImports>): ReadonlyArray<string> =>
+	Arr.filterMap(
+		Record.toEntries(Arr.groupBy(imports, ({ entry }) => entry.alias)),
+		([alias, claims]): Result.Result<string, void> =>
+			claims.length > 1 ? Result.succeed(alias) : Result.failVoid
+	)
+
 /**
  * Every import of a grizzle entry is one namespace import under the entry's own name (entryOf): `import * as g from
- * "@bjornpagen/grizzle"`, `import * as gRuntime from "@bjornpagen/grizzle/runtime"`, or `import type * as …` where only
+ * "@bjornpagen/grizzle"` or `import * as g from "@bjornpagen/grizzle/schema"`, `import * as gRuntime from
+ * "@bjornpagen/grizzle/runtime"`, or `import type * as …` where only
  * its types are read, which loads nothing. A named import, type-only or not, a default import, an import of the module
  * alone, a namespace under another name, and a re-export of the entry (`export { x } from`, `export * from`,
  * `export * as`, `import x = require`) are each reported. Its fix, one for the whole module on its first refused
@@ -278,8 +294,8 @@ const entryImportsOf = (program: NodeOf<"Program">): ReadonlyArray<EntryImports>
  * one run of oxlint --fix leaves nothing it could fix: a binding of an entry's name in any scope that is no namespace
  * import of the entry, a parameter `g` or a local `gRuntime`, is renamed apart first, its declaration and every read of
  * it, to the first `<name>1`, `<name>2`, … the module names nowhere. An entry is left reported alone where a use can't
- * be read off the namespace (a name exported again or read as JSX, a default import, an import of the module alone) or
- * the module reads an undeclared global of its name; a re-export too, since what replaces it is its readers' to choose.
+ * be read off the namespace (a name exported again or read as JSX, a default import, an import of the module alone),
+ * the module reads an undeclared global of its name, or another entry the module imports takes the same name; a re-export too, since what replaces it is its readers' to choose.
  */
 export const grizzleStarImports: CreateRule = {
 	meta: { type: "problem", fixable: "code" },
@@ -298,8 +314,11 @@ export const grizzleStarImports: CreateRule = {
 						(node) => ({ node, message: messageOf(entry) })
 					)
 				)
+				const contested = contestedOf(imports)
 				const edits = Arr.flatMap(imports, ({ entry, declarations }) =>
-					Option.getOrElse(editsOf(context, entry, declarations), () => [])
+					Arr.contains(contested, entry.alias)
+						? []
+						: Option.getOrElse(editsOf(context, entry, declarations), () => [])
 				)
 				const [first, ...rest] = Arr.sort(
 					refused,
