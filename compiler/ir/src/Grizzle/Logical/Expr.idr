@@ -281,6 +281,25 @@ asTyped tp (MkAnyExpr t e) = case decEq t tp of
   Yes Refl => IsTyped e
   No _ => NotTyped t
 
+||| Two terms compared by `op` at the type they meet at (Scalar.Registry.comparisonMeet), each carried there by a
+||| relabel that converts no value (a natural read as int8), so an index of either side serves the comparison: the one
+||| comparison of two columns a checked pair holds (a law's child and parent column, a definition's output and its
+||| probe's row), whose types the checker admitted by that meet. Missing where they meet at none.
+export
+compareMet : CmpOp -> AnyExpr {r} ctx -> AnyExpr {r} ctx -> Lookup (Expr {r} ctx TyBool)
+compareMet op a b = case comparisonMeet a.anyTy b.anyTy of
+    Found t => case (carried t a, carried t b) of
+      (Found a', Found b') => case applyFn (FnCompare op t) [a', b'] of
+        Found e => case asTyped TyBool e of
+          IsTyped x => Found x
+          NotTyped _ => Missing
+        Missing => Missing
+      _ => Missing
+    Missing => Missing
+  where
+    carried : (t : ScalarTy r) -> AnyExpr {r} ctx -> Lookup (AnyExpr {r} ctx)
+    carried t x = if x.anyTy == t then Found x else applyFn (FnCast x.anyTy t) [x]
+
 ------------------------------------------------------------------------------------------------------------------------
 -- The one equality: a typed key
 ------------------------------------------------------------------------------------------------------------------------
