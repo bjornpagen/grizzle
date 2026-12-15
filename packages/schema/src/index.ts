@@ -919,11 +919,14 @@ type OrderedK =
 	| "numeric"
 	| "text"
 
+/** The built-in and enumerated types a query may order: not a range, vector, search document, sum, set or unordered enumeration. */
+type OrderedBase = Prim<OrderedK> | readonly ["enum", string, "ordered"]
+
 /**
- * The types a query may order (Scalar.Registry isOrderedTy): not a range, vector, search document, sum, set or
- * unordered enumeration, and not a refinement (compare at its base: `g.cast`).
+ * The types a query may order (Scalar.Registry isOrderedTy): an ordered built-in or enumerated type, and a refinement
+ * of an ordered type, ordered as its base is (the roster's refinementOrder).
  */
-export type Ordered = Prim<OrderedK> | readonly ["enum", string, "ordered"]
+export type Ordered = OrderedBase | readonly ["refinement", string, Ordered]
 
 /**
  * The types whose `=` is value identity (the engine's eqIdentity): not a float (-0 = 0), range, vector, search
@@ -959,7 +962,18 @@ export type Term<B extends Ty, V extends string> = Expr<B | Refined<B>, V>
 export type Arg<B extends Ty, V extends string> = Term<B, V> | HostOf<B>
 
 /** An operand of tag T: a term of T, or a host value of T. */
-export type Operand<T extends Ty, V extends string> = Expr<T, V> | HostOf<NoInfer<T>>
+export type Operand<T extends Ty, V extends string> = Expr<T, V> 
+/**
+ * An operand an ordering compares with a term of tag T (the engine's Logical.Typing.compared): a term of T, of T's base
+ * where T is a refinement, or of a refinement over T, each read at the base; or a host value of T. A refinement orders
+ * against itself and its base alone, so a term of another refinement over the same base is no operand.
+ */
+export type OrderOperand<T extends Ty, V extends string> =
+	| Expr<T, V>
+	| Expr<AtBase<NoInfer<T>>, V>
+	| Expr<Refined<NoInfer<T>>, V>
+	| HostOf<NoInfer<T>>
+| HostOf<NoInfer<T>>
 
 type Host = bigint | string | boolean
 
@@ -1036,17 +1050,24 @@ const termOf = <V extends string>(
 	sibling: Expr<Ty, string> | Host
 ): Expr<Ty, V> => termAt(v, "poly", typeof sibling === "object" ? sibling.ty : textTy)
 
-type Comparison<C extends Ty> = <T extends C, V1 extends string = never, V2 extends string = never>(
+/** An equality: two operands of one tag. */
+type Equality = <T extends Equatable, V1 extends string = never, V2 extends string = never>(
 	left: Operand<T, V1>,
 	right: Operand<T, V2>
 ) => Expr<Bool, NoInfer<V1 | V2>>
 
+/** An ordering: two operands of one ordered tag, or of a refinement and its base (OrderOperand). */
+type Ordering = <T extends Ordered, V1 extends string = never, V2 extends string = never>(
+	left: OrderOperand<T, V1>,
+	right: OrderOperand<T, V2>
+) => Expr<Bool, NoInfer<V1 | V2>>
+
 const compare =
-	<C extends Ty>(op: D.CompareOp): Comparison<C> =>
-	<T extends C, V1 extends string = never, V2 extends string = never>(
-		left: Operand<T, V1>,
-		right: Operand<T, V2>
-	): Expr<Bool, NoInfer<V1 | V2>> => {
+	(op: D.CompareOp) =>
+	<V1 extends string, V2 extends string>(
+		left: Expr<Ty, V1> | Host,
+		right: Expr<Ty, V2> | Host
+	): Expr<Bool, V1 | V2> => {
 		const a: Expr<Ty, V1 | V2> = termOf(left, right)
 		const b: Expr<Ty, V1 | V2> = termOf(right, left)
 		return expr(
@@ -1059,13 +1080,13 @@ const compare =
 	}
 
 /** Equality, at a type whose `=` is value identity. */
-export const eq: Comparison<Equatable> = compare("eq")
-export const ne: Comparison<Equatable> = compare("ne")
-/** Orderings, at an ordered type. */
-export const lt: Comparison<Ordered> = compare("lt")
-export const le: Comparison<Ordered> = compare("le")
-export const gt: Comparison<Ordered> = compare("gt")
-export const ge: Comparison<Ordered> = compare("ge")
+export const eq: Equality = compare("eq")
+export const ne: Equality = compare("ne")
+/** Orderings, at an ordered type: a refinement against itself or its base. */
+export const lt: Ordering = compare("lt")
+export const le: Ordering = compare("le")
+export const gt: Ordering = compare("gt")
+export const ge: Ordering = compare("ge")
 
 /**
  * `g.holdsArm(Session, "Verified")`: the caller's claims sum decoded that arm. A sum holds the name of its decoded arm
@@ -1150,7 +1171,7 @@ export const cond: Cond = <V extends string>(
 	)
 }
 
-/** `low <= arg <= high`, at an ordered type. */
+/** `low <= arg <= high`, at an ordered type: each bound an operand of an ordering with `arg` (OrderOperand). */
 export const between = <
 	T extends Ordered,
 	V1 extends string = never,
@@ -1158,8 +1179,8 @@ export const between = <
 	V3 extends string = never
 >(
 	arg: Expr<T, V1>,
-	low: Operand<T, V2>,
-	high: Operand<T, V3>
+	low: OrderOperand<T, V2>,
+	high: OrderOperand<T, V3>
 ): Expr<Bool, NoInfer<V1 | V2 | V3>> => {
 	const x: Expr<Ty, V1 | V2 | V3> = arg
 	const lo: Expr<Ty, V1 | V2 | V3> = termOf(low, arg)
@@ -1544,7 +1565,7 @@ export const widthBucket = <
 	])
 
 type Extremum = <
-	B extends Ordered,
+	B extends OrderedBase,
 	V1 extends string = never,
 	V2 extends string = never,
 	V3 extends string = never
@@ -1560,7 +1581,7 @@ type Extremum = <
  */
 const extremum =
 	(fn: "least" | "greatest"): Extremum =>
-	<B extends Ordered, V1 extends string, V2 extends string, V3 extends string>(
+	<B extends OrderedBase, V1 extends string, V2 extends string, V3 extends string>(
 		first: Term<B, V1>,
 		second: Arg<NoInfer<B>, V2>,
 		...rest: ReadonlyArray<Arg<NoInfer<B>, V3>>

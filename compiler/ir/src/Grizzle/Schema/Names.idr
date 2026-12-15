@@ -77,23 +77,24 @@ record RosterNames where
   roster : Roster
   names : KindTables roster.counts Named
 
-||| What spelling a type of a roster reads: each slot's qualified name and each enumeration's order (the roster's), the
-||| roster erased. Built once from the roster and its names (spellerOf), carried by every printer.
+||| What spelling and ordering a type of a roster reads: each slot's qualified name, each enumeration's order and each
+||| refinement's order (the roster's), the roster erased. Built once from the roster and its names (spellerOf), carried by every printer.
 public export
 record RosterSpell (0 r : Roster) where
   constructor MkRosterSpell
   slotName : {k : SlotKind} -> Slot r k -> QualName
   enumOrder : Slot r KEnum -> OrderState
+  refinementOrder : Slot r KRefinement -> OrderState
 
 ||| The empty roster's speller: it names no slot, since it has none.
 export
 emptySpell : RosterSpell EmptyRoster
-emptySpell = MkRosterSpell (\d => absurd (noSlot _ d)) (\d => absurd (noSlot KEnum d))
+emptySpell = MkRosterSpell (\d => absurd (noSlot _ d)) (\d => absurd (noSlot KEnum d)) (\d => absurd (noSlot KRefinement d))
 
 ||| A roster's speller.
 public export
 spellerOf : (n : RosterNames) -> RosterSpell n.roster
-spellerOf n = MkRosterSpell name (enumOrderOf n.roster)
+spellerOf n = MkRosterSpell name (enumOrderOf n.roster) (refinementOrderOf n.roster)
   where
     name : {k : SlotKind} -> Slot n.roster k -> QualName
     name d = (index d.slotIx (kindTable n.names k)).namedName
@@ -138,7 +139,7 @@ spellIn n (TySet d) = SpellSet (n.slotName d)
 ||| internal error names the slot it found, never a name it would have to look up).
 public export
 slotSpeller : RosterSpell r
-slotSpeller = MkRosterSpell name (\_ => Unordered)
+slotSpeller = MkRosterSpell name (\_ => Unordered) (\_ => Unordered)
   where
     name : {k : SlotKind} -> Slot r k -> QualName
     name d = MkQualName (MkSchemaName "") ("slot " ++ show (finToNat d.slotIx))

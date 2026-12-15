@@ -61,7 +61,7 @@ qual n = MkQualName (MkSchemaName "Test") n
 -- The roster the checks type against: the refinements Qti.Moment (over int8) and Test.Day (over date), each ranging
 -- natively; the sum Test.S of two arms; its tags, the ordered enumeration Test.Tag of two labels.
 R : Roster
-R = MkRoster (MkCounts 0 2 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Ordered 1] [1] [RangesOver RangeInt8, RangesOver RangeDate] [True, True]
+R = MkRoster (MkCounts 0 2 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Ordered 1] [1] [RangesOver RangeInt8, RangesOver RangeDate] [True, True] [Ordered, Ordered]
 
 momentSlot : Slot R KRefinement
 momentSlot = MkSlot FZ
@@ -91,7 +91,7 @@ timedR : SumLayout R
 timedR = MkSumLayout 1 (\_ => Found (MkSumShape (MkSlot FZ) (MkNonEmpty (MkName "a" Refl, [TyTimestamp]) [(MkName "b" Refl, [])]))) (\_ => Missing)
 
 spellR : RosterSpell R
-spellR = MkRosterSpell slotQ (enumOrderOf R)
+spellR = MkRosterSpell slotQ (enumOrderOf R) (refinementOrderOf R)
   where
     slotQ : {k : SlotKind} -> Slot R k -> QualName
     slotQ {k = KRefinement} d = if finToNat d.slotIx == 0 then momentQ else qual "Day"

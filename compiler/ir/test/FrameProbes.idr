@@ -45,7 +45,7 @@ kind = MkQualName (MkSchemaName "frames") "Kind"
 
 ||| The probes' roster: one enumeration, `frames.Kind`, unordered.
 R : Roster
-R = MkRoster (MkCounts 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 0] [] [] []
+R = MkRoster (MkCounts 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 0] [] [] [] []
 
 ||| The enumeration's slot.
 kindSlot : Slot R KEnum
@@ -53,7 +53,7 @@ kindSlot = MkSlot FZ
 
 ||| Every slot is `frames.Kind`, the one declaration.
 speller : RosterSpell R
-speller = MkRosterSpell (\_ => kind) (\_ => Unordered)
+speller = MkRosterSpell (\_ => kind) (\_ => Unordered) (\_ => Unordered)
 
 ||| The argument types each case digests: every send type, alone and beside others, so a frame's length is held at
 ||| each width.

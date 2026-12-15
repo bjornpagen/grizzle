@@ -9,9 +9,12 @@ import * as g from "@bjornpagen/grizzle-schema"
 type Bool = g.Prim<"bool">
 
 const Score = g.refinement("Score", g.int4)
+const Rank = g.refinement("Rank", g.int4)
+const Grade = g.refinement("Grade", Score)
 const Moment = g.refinement("Moment", g.timestamp)
 const Kind = g.enumeration("Kind", ["a", "b"])
 const Color = g.unorderedEnumeration("Color", ["red", "blue"])
+const Hue = g.refinement("Hue", Color)
 const ShapeTag = g.enumeration("ShapeTag", ["circle", "square"])
 const MarkTag = g.enumeration("MarkTag", ["circle"])
 const Shape = g.sum(
@@ -31,6 +34,8 @@ const num = g.numeric.of(oneAndAHalf.tag === "Read" ? oneAndAHalf.value : g.Deci
 const txt = g.str.any.of("x")
 const ts = g.timestamp.of("2026-01-01 00:00:00+00")
 const sc = Score.of(3n)
+const rk = Rank.of(3n)
+const gr = Grade.of(3n)
 const during = g.typed(g.range(Moment), "[2026-01-01,2026-02-01)")
 const dates = g.typed(g.range(g.date), "[2026-01-01,2026-02-01)")
 const v3 = g.typed(g.vector(3), "[1,2,3]")
@@ -52,6 +57,12 @@ export const accepted = {
 	dateWidth: g.width(dates) satisfies g.Expr<g.Prim<"int4">, never>,
 	enumOrder: g.lt(Kind.value.a, Kind.value.b) satisfies g.Expr<Bool, never>,
 	refinedEquality: g.eq(sc, Score.of(4n)) satisfies g.Expr<Bool, never>,
+	refinedOrder: g.lt(sc, Score.of(4n)) satisfies g.Expr<Bool, never>,
+	refinedAgainstBase: g.ge(sc, i4) satisfies g.Expr<Bool, never>,
+	baseAgainstRefined: g.le(i4, sc) satisfies g.Expr<Bool, never>,
+	refinedBetweenBase: g.between(sc, i4, Score.of(9n)) satisfies g.Expr<Bool, never>,
+	refinedOfRefined: g.gt(gr, sc) satisfies g.Expr<Bool, never>,
+	refinedVariables: g.gt(vb, vb) satisfies g.Expr<Bool, "b.y">,
 	text: g.charLength(g.concat(txt, "y")) satisfies g.Expr<g.Prim<"int4">, never>,
 	distance: g.cosineDistance(v3, v3) satisfies g.Expr<g.Prim<"float8">, never>,
 	pointIn: g.pointIn(Moment.of("2026-01-15 00:00:00+00"), during) satisfies g.Expr<Bool, never>,
@@ -75,8 +86,16 @@ export const refused = {
 	timestampWidth: g.width(during),
 	// @ts-expect-error an unordered enumeration has no order
 	unorderedOrder: g.lt(Color.value.red, Color.value.blue),
-	// @ts-expect-error a refinement is ordered at its base, by a cast
-	refinedOrder: g.lt(sc, sc),
+	// @ts-expect-error two refinements of one base are two types to an ordering
+	otherRefinement: g.lt(sc, rk),
+	// @ts-expect-error two refinements of one base are two types to an ordering, either way round
+	otherRefinementLeft: g.ge(rk, sc),
+	// @ts-expect-error a refinement over another refinement orders against that one, not against its base's other refinement
+	refinedOfOther: g.lt(gr, rk),
+	// @ts-expect-error a bound of another refinement than the argument's
+	otherRefinementBound: g.between(sc, rk, i4),
+	// @ts-expect-error a refinement of an unordered base has no order
+	unorderedRefinement: g.lt(Hue.of("red"), Hue.of("blue")),
 	// @ts-expect-error vectors of two dimension counts
 	dimensions: g.cosineDistance(v3, v4),
 	// @ts-expect-error a float's `=` is no identity (-0 = 0)

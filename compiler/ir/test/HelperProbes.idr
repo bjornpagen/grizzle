@@ -47,13 +47,13 @@ kind = MkQualName (MkSchemaName "helpers") "Kind"
 
 ||| The probes' roster: one enumeration, `helpers.Kind`, unordered.
 R : Roster
-R = MkRoster (MkCounts 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 0] [] [] []
+R = MkRoster (MkCounts 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [MkEnumMeta Unordered 0] [] [] [] []
 
 kindSlot : Slot R KEnum
 kindSlot = MkSlot FZ
 
 speller : RosterSpell R
-speller = MkRosterSpell (\_ => kind) (\_ => Unordered)
+speller = MkRosterSpell (\_ => kind) (\_ => Unordered) (\_ => Unordered)
 
 ||| How a case's answer is read back as text.
 data Reading = AsText | AsInstant | AsCodes
