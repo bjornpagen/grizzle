@@ -25,7 +25,7 @@ import {
 	type Refusal,
 	type SchemaInfo
 } from "#schema/value.ts"
-import { compareCodePoints, preorder, sortDesc } from "#schema/wire.ts"
+import { canonical, compareCodePoints, preorder, sortDesc } from "#schema/wire.ts"
 
 /** One export of a schema module: the module's path from the project root, the export's identifier, its value. */
 export interface ModuleExport {
@@ -210,7 +210,12 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 				: []
 		)
 	}
-	appendAll(refusals, duplicateNames([...listing.keys(), ...readers.map((r) => r.info)]))
+	appendAll(
+		refusals,
+		duplicateNames([...listing.keys(), ...readers.map((r) => r.info)], (info) =>
+			info.locus.kind === "reads" ? info.locus.layer : listing.get(info)
+		)
+	)
 	const bases = new Set([...layers.values()].flatMap((s) => s.bases.map((b) => b.name)))
 	const roots = new Map([...layers].filter(([name]) => !bases.has(name)))
 	const inputs = [...roots.values()]
@@ -223,8 +228,14 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 		: { kind: "described", inputs }
 }
 
-/** Two declarations of one kind and name, refused (constraints, policies, watches and psql logins aside). */
-const duplicateNames = (infos: ReadonlyArray<DeclInfo>): ReadonlyArray<Refusal> => {
+/**
+ * Two declarations of one kind and name in two layers, refused (constraints, policies, watches and psql logins aside);
+ * two of one layer are one declaration where their descriptions are one (sameDeclarations, as the layer is lowered).
+ */
+const duplicateNames = (
+	infos: ReadonlyArray<DeclInfo>,
+	layerOf: (info: DeclInfo) => SchemaInfo | undefined
+): ReadonlyArray<Refusal> => {
 	const byName = new Map<string, DeclInfo>()
 	return infos.flatMap((info): ReadonlyArray<Refusal> => {
 		if (unnamed.has(info.kind)) {
@@ -233,7 +244,7 @@ const duplicateNames = (infos: ReadonlyArray<DeclInfo>): ReadonlyArray<Refusal> 
 		const key = `${info.kind} ${info.name}`
 		const other = byName.get(key)
 		byName.set(key, other ?? info)
-		return other === undefined
+		return other === undefined || layerOf(other) === layerOf(info)
 			? []
 			: [
 					{
@@ -242,6 +253,70 @@ const duplicateNames = (infos: ReadonlyArray<DeclInfo>): ReadonlyArray<Refusal> 
 						message: `${info.kind} ${info.name} is declared twice (also at ${spanText(other.span)})`
 					}
 				]
+	})
+}
+
+/** The schema's array each lowered kind lists its nodes in. */
+const listedIn: { readonly [K in Lowered["kind"]]: keyof D.Schema } = {
+	refinement: "refinements",
+	enumeration: "enumerations",
+	sum: "sums",
+	relation: "relations",
+	constraint: "constraints",
+	lockGroup: "lockGroups",
+	function: "functions",
+	claims: "claims",
+	query: "queries",
+	snapshot: "snapshots",
+	updateProgram: "updatePrograms",
+	principal: "principals",
+	loginRole: "loginRoles",
+	endpoint: "endpoints",
+	flow: "flows",
+	watch: "watches",
+	psqlLogin: "psqlLogins",
+	publication: "publications"
+}
+
+/** A lowered node's canonical text, at its shape in the description (its schema array's element). */
+const canonicalOf = (x: Lowered): string => {
+	const schemas = descShape.t === "record" ? descShape.members["schemas"] : undefined
+	const schema = schemas?.t === "array" ? schemas.of : undefined
+	const listed = schema?.t === "record" ? schema.members[listedIn[x.kind]] : undefined
+	const shape = listed?.t === "array" ? listed.of : undefined
+	const written = shape === undefined ? undefined : canonical(shape, x.node, "$")
+	return written?.kind === "text" ? written.text : `${x.kind} ${JSON.stringify(x.node)}`
+}
+
+/**
+ * A layer's lowered declarations, each named one once: a declaration's identity is its content, so a second
+ * declaration of a name (a factory called again with what it was called with) is the first where its canonical
+ * description is the first's, and refused GZ0104 where it differs, naming both.
+ */
+const sameDeclarations = (
+	declared: ReadonlyArray<readonly [DeclInfo, Lowered]>,
+	refusals: Array<Refusal>
+): Array<Lowered> => {
+	const byName = new Map<string, readonly [DeclInfo, string]>()
+	return declared.flatMap(([info, x]) => {
+		if (unnamed.has(info.kind)) {
+			return [x]
+		}
+		const key = `${info.kind} ${info.name}`
+		const first = byName.get(key)
+		if (first === undefined) {
+			byName.set(key, [info, canonicalOf(x)])
+			return [x]
+		}
+		const [firstInfo, firstText] = first
+		if (firstInfo !== info && firstText !== canonicalOf(x)) {
+			refusals.push({
+				code: "GZ0104",
+				span: info.span,
+				message: `${info.kind} ${info.name} is declared twice, differently (also at ${spanText(firstInfo.span)})`
+			})
+		}
+		return []
 	})
 }
 
@@ -463,20 +538,25 @@ const inputOf = (
 		holders.pop()
 		return [node]
 	}
-	/** Each layer's lowered declarations: its members, then what reads it. */
+	/** Each layer's lowered declarations: its members, then what reads it, each name once (sameDeclarations). */
 	const lowered = new Map<string, Array<Lowered>>(
 		layers.map((s) => [
 			s.name,
-			[
-				...s.members.flatMap((m) =>
-					found.listing.get(m.decl) === s ? lowerIn({ kind: "layer", info: m.decl, layer: s }) : []
-				),
-				...[...readers].flatMap((info) =>
-					info.locus.kind === "reads" && info.locus.layer.name === s.name
-						? lowerIn({ kind: "layer", info, layer: s })
-						: []
-				)
-			]
+			sameDeclarations(
+				[
+					...s.members.flatMap((m) =>
+						found.listing.get(m.decl) === s
+							? lowerIn({ kind: "layer", info: m.decl, layer: s }).map((x) => [m.decl, x] as const)
+							: []
+					),
+					...[...readers].flatMap((info) =>
+						info.locus.kind === "reads" && info.locus.layer.name === s.name
+							? lowerIn({ kind: "layer", info, layer: s }).map((x) => [info, x] as const)
+							: []
+					)
+				],
+				refusals
+			)
 		])
 	)
 	// Named types: each lowered once (what it reaches, reached too), then listing in the lowest layer reaching it.
