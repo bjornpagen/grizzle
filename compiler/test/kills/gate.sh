@@ -32,6 +32,7 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	self-equality-kept pin-uncollapsed leavers-none-dropped)
 =======
 	merge-unordered output-column-erased nested-let-test-refused bare-chain-refused composite-params-reached walk-not-smallest utf8-surrogate utf8-overlong utf8-beyond-max
+<<<<<<< 50b77f245b161fb2431ecd152085512371058c21
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
 	cross-bounds-fence fence-ungrounded-built)
 >>>>>>> 23c689b85a99a86370b4580f64a13695fa03c203
@@ -40,6 +41,9 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned group-keys-ignored union-side-unplanned lateral-row-unread clusters-past-need
 	cross-bounds-fence fence-ungrounded-built)
 >>>>>>> 69f226d38567ce179ec6f2af1c6a45fcb2c1a3f9
+=======
+	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned fenced-let-inlined)
+>>>>>>> 734ddd0aea46317c0b4808ad25b7cfa96690893a
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -370,6 +374,13 @@ mutate_group-keys-ignored() {
 # internal error where it printed `JOIN LATERAL (... WHERE g_0.identifier = g_1.identifier ...)`.
 mutate_lateral-row-unread() {
 	edit "$1/compiler/plan/src/Grizzle/Plan/Project.idr" 's/^    col Z p = case indexList p cols of$/    col Z p = case the (Lookup (SqlExpr ar NotNull)) Missing of/' 'case the (Lookup (SqlExpr ar NotNull)) Missing of'
+}
+
+# A let that is no tested binding read by its body alone (a set around a tested binding: den's SweepsSpendAttempt arm,
+# den's goldens) read as one, so its region meets the let and refuses it (planShape's LetBindingPlanned). Its observer:
+# den-request (every den golden at SweepsSpendAttempt).
+mutate_fenced-let-inlined() {
+	edit "$1/compiler/plan/src/Grizzle/Plan/Rel.idr" 's/^letForm _ _ = FencedLet$/letForm _ _ = InlinedLet/' 'letForm _ _ = InlinedLet'
 }
 
 # --- Running -------------------------------------------------------------------------------------------------------
