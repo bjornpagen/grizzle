@@ -62,8 +62,13 @@ const goldenCases: ReadonlyArray<string> = [
 	"greatest/shop",
 	"mutable-cycle/shop",
 	"load-sets/sets",
+<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
 	"pull-tally/checks",
 	"lamb-laws/lamb"
+=======
+	"empty-enum/shop",
+	"range-of/shop"
+>>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
@@ -79,6 +84,9 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: a refusal's DETAIL keys read back exactly as PostgreSQL reads them",
 	"pg19-qti: sums' addPeople writes every arm, people reads each cell back, longExtra and invalidPeople select by arm and tag",
 	"pg19-qti: invalidNotes reads Validity's invalid arm as rows: one row a person in the arm, none outside it",
+	"pg19-qti: an uninhabited enumeration's relation is proved empty: its writes are refused, its reads answer nothing, its write probes no check",
+	"pg19-qti: rangeOf writes [lo, hi) where lo is proved below hi, never an empty range: windows of the signs whose end passes their start, a span of every sign",
+	"pg19-qti: a bounded range column refuses an empty or unbounded range, and its lower and upper bounds are computed columns of it",
 	"pg19-qti: addGrants writes an Allowance holding an ExtendedTime in its arm, grants reads it back, the inner tag read through the arm",
 	"pg19-qti: every cell that is not exactly one arm is refused by its sum's domain",
 	"pg19-qti: a founded shelf holds its founding transaction's rows alone; an exact replay founds nothing and is accepted, a replay beside a new shelf founds it alone; a racing writer waits, then is refused or founds",

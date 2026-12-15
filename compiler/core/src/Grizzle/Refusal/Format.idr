@@ -89,6 +89,7 @@ preconditionDoc Positive = "the operand is above zero"
 preconditionDoc Finite = "the operand is finite"
 preconditionDoc (Within lo hi) = "the operand is within " <+> EngineText lo <+> " and " <+> EngineText hi
 preconditionDoc (LexicalForm t) = "the text is of the lexical form of " <+> Spelled t
+preconditionDoc LowerBelowUpper = "its lower endpoint is proved below its upper where it stands: a conjunct lt(lo, hi) of the rule's selection or of a cond arm's condition, or hi the sum of lo and an integer literal of at least 1"
 
 ||| Why a name is not a name.
 public export
@@ -621,7 +622,6 @@ emptySubjectDoc RelationParameterAttributes = "the attributes of a relation para
 emptySubjectDoc (UpdateProgramChanges q) = "the changes of the update program " <+> Quote (QName q.name)
 emptySubjectDoc (AtomBindingVariable v) = "an atom binding the variable " <+> Quote (QName v.text)
 emptySubjectDoc RuleProjection = "the projection of a rule"
-emptySubjectDoc (EnumeratedValues q) = "the values of the enumerated type " <+> Quote (QName q.name)
 emptySubjectDoc (SumArms q) = "the arms of the sum type " <+> Quote (QName q.name)
 emptySubjectDoc RelationAttributes = "the attributes of a relation"
 emptySubjectDoc ConstantHeading = "the heading of a constant relation"

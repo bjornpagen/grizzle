@@ -28,6 +28,7 @@ import {
 	pageForms,
 	patternFlags,
 	programModes,
+	rangeExtents,
 	resolutions,
 	searchConfigurations,
 	spawnOfs,
@@ -157,8 +158,8 @@ const endpointShape: Shape = sum({
 })
 
 const enumValuesShape: Shape = sum({
-	ordered: { values: seq1(str) },
-	unordered: { values: set1(str) }
+	ordered: { values: seq(str) },
+	unordered: { values: set(str) }
 })
 
 const enumerationShape: Shape = rec({ name: str, values: enumValuesShape })
@@ -453,7 +454,7 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 		cidr: {},
 		numeric: { precision: ref("numericPrecision") },
 		text: { bytes: ref("byteBound"), patterns: set(ref("pattern")) },
-		range: { endpoint: ref("type") },
+		range: { endpoint: ref("type"), extent: oneOf(rangeExtents) },
 		vector: { dimensions: int },
 		bytea: { bytes: ref("byteBound"), content: ref("byteContent") },
 		search: { configuration: oneOf(searchConfigurations) },

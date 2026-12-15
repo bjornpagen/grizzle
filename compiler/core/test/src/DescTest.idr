@@ -50,7 +50,7 @@ mapNE f (MkNonEmpty x xs) = MkNonEmpty (f x) (map f xs)
 rType : TypeDesc -> TypeDesc
 rType (TypeText ps b) = TypeText (reverse ps) b
 rType (TypePattern fs) = TypePattern (reverse fs)
-rType (TypeRange e) = TypeRange (rType e)
+rType (TypeRange x e) = TypeRange x (rType e)
 rType (TypeEnum n (SubsetSome vs)) = TypeEnum n (SubsetSome (revNE vs))
 rType t = t
 
@@ -281,7 +281,7 @@ rSchema s =
   where
     enum : EnumerationDesc -> EnumerationDesc
     enum e = case e.values of
-      ValuesUnordered vs => MkEnumeration e.name (ValuesUnordered (revNE vs))
+      ValuesUnordered vs => MkEnumeration e.name (ValuesUnordered (reverse vs))
       v => e
 
 ||| The compile input with every set of the description and the emit map reversed, its layers given in reverse to
@@ -611,7 +611,7 @@ types : List TypeDesc
 types =
   map TypeScalar scalarKinds ++
   [ TypeNumeric PrecisionAny, TypeNumeric PrecisionIntegral, TypeNumeric (PrecisionFixed (si 12) (si (-2))), text, TypeText [] BytesUnbounded
-  , TypeRange (TypeScalar ScalarTimestamp), TypeVector (si 3), TypeBytea BytesUnbounded ContentOpaque, TypeBytea (BytesAtMost (si 16)) ContentUtf8, TypeSearch SearchSimple, TypeSearch SearchEnglish
+  , TypeRange BoundedExtent (TypeScalar ScalarTimestamp), TypeVector (si 3), TypeBytea BytesUnbounded ContentOpaque, TypeBytea (BytesAtMost (si 16)) ContentUtf8, TypeSearch SearchSimple, TypeSearch SearchEnglish
   , TypeRefinement (nm "R"), TypeSum (nm "S"), TypeEnum (nm "E") SubsetEvery, TypeEnum (nm "E") (SubsetSome (ne (nm "b") [nm "a"]))
   , TypeSet (nm "E"), TypePattern [], TypePattern [MatchDotAll], TypePattern [MatchCaseless, MatchDotAll] ]
 
@@ -819,7 +819,7 @@ schema : String -> List String -> SchemaDesc
 schema n bases =
   MkSchema (nm n) (nameSet (map nm bases))
     [MkRefinement (nm "R") text (CheckPredicate pred), MkRefinement (nm "R0") text CheckNone]
-    [MkEnumeration (nm "E") (ValuesOrdered (ne (nm "b") [nm "a"])), MkEnumeration (nm "E2") (ValuesUnordered (ne (nm "b") [nm "a"]))]
+    [MkEnumeration (nm "E") (ValuesOrdered [nm "b", nm "a"]), MkEnumeration (nm "E2") (ValuesUnordered [nm "b", nm "a"])]
     [MkSumType (nm "S") (nm "E2") (ne (MkSumArm (nm "y") [attr "b" text, attr "a" text] (CheckPredicate pred)) [MkSumArm (nm "x") [] CheckNone])]
     relations constraints
     [MkLockGroup (nm "G") heading FirstInsertWriteOnce LockingKeyed RetentionKept, MkLockGroup (nm "G2") heading FirstInsertAny (LockingBulk (MkNonEmpty (nm "a") [])) RetentionKept]

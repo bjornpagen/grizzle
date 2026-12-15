@@ -48,7 +48,11 @@ publisher recipient =
   ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],"
   ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
   ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\","
+<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
   ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":43}"
+=======
+  ++ "\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+>>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
 
 -- The digest of Qti.items' definition (Check.Schema.Publication.publicationDigest), which the consumer pins.
 pinned : String
@@ -200,7 +204,7 @@ domainChecks pg web =
     nested n = domains (text n ++ "," ++ replaceFirst "\"none\"},\"name\":\"ItemId\"}" "\"none\"},\"name\":\"Source\"}" (base named))
                        (replaceFirst "ItemId" "Source" named)
     rangeOver : String -> String
-    rangeOver n = domains (base ("{\"kind\":\"" ++ n ++ "\"}")) ("{\"endpoint\":" ++ named ++ ",\"kind\":\"range\"}")
+    rangeOver n = domains (base ("{\"kind\":\"" ++ n ++ "\"}")) ("{\"endpoint\":" ++ named ++ ",\"extent\":\"any\",\"kind\":\"range\"}")
     enum : String
     enum = "{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}"
     handles : String

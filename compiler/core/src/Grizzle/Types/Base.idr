@@ -322,6 +322,29 @@ export
 Eq RangeBase where
   a == b = isYes (decCoded a b)
 
+||| A range type's extent: any range of its endpoint (an empty one, or one unbounded at an end, included), or a bounded
+||| one, never empty and both its bounds finite, so its lower and upper bounds are values (a column of it is checked so).
+public export
+data RangeExtent = AnyExtent | BoundedExtent
+
+export
+Coded RangeExtent where
+  toCode AnyExtent = CNode 0 []
+  toCode BoundedExtent = CNode 1 []
+  fromCode (CNode 0 []) = Found AnyExtent
+  fromCode (CNode 1 []) = Found BoundedExtent
+  fromCode _ = Missing
+  codeLeftInverse AnyExtent = Refl
+  codeLeftInverse BoundedExtent = Refl
+
+export
+DecEq RangeExtent where
+  decEq = decCoded
+
+export
+Eq RangeExtent where
+  a == b = isYes (decCoded a b)
+
 export
 Coded NumericPrecision where
   toCode NumericAny = CNode 0 []

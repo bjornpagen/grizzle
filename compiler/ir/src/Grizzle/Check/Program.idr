@@ -48,6 +48,7 @@ import Grizzle.Logical.Write
 import Grizzle.Logical.Program
 import Grizzle.Logical.Scan
 import Grizzle.Logical.Typing
+import Grizzle.Logical.Computed
 import Grizzle.Check.Claims
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Schema.Derived
@@ -241,7 +242,7 @@ envRowsParams e = e.term.rowsParams
 
 mkEnv : (s : CheckedSchema) -> NameTable (envOf s) -> RuleSite -> SchemaName -> TotalMap String (ScalarTy (rosterOf (envOf s))) -> TotalMap String (Heading (rosterOf (envOf s))) -> JsonPath -> Env s
 mkEnv s nt site layer ps rps at =
-  MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver s) (schemaText layer) NoAtoms Missing Missing Missing ps rps at [])
+  MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver s) (schemaText layer) NoAtoms Missing Missing Missing ps rps at [] [])
         nt site [] [] "" []
 
 ||| The environment of a declaration's rules outside any program (a derived relation's body, a policy's rows): its
@@ -2644,6 +2645,9 @@ mutual
           ps = neToList projection
           names = projectionNames env ps
           region = both (bindingConjuncts envR out ads) (plains envR out plain)
+          -- the head is typed under what the selection states of order (Typing.belowFacts), so a range it builds may rest on
+          -- a conjunct `lt(lo, hi)`
+          envH = { term.below := case region of { Done (_, cs) => belowFactsAll (refinedBase envR.term.resolver) cs; _ => [] } } envR
           -- a program's head may state a test as a value (a mark); a derived relation's or a row predicate's states none
           marks = case envSite env of
             ProgramRule _ => headMarks ps
@@ -2651,7 +2655,7 @@ mutual
           envB = { term.atoms := BindingRow 0 hs [] (shiftRows 1 env).term.atoms } (shiftRows 1 env) in
       andThen (case (corr, marks) of
         ([], []) => mapOutcome (\(_, ((bs, cs), items)) => MkTypedRegion out atoms bs cs (OverRegion items))
-                (both names (both region (declaredHead envR target ps (headItems envR target out Z ps))))
+                (both names (both region (declaredHead envH target ps (headItems envH target out Z ps))))
         (_, []) => andThen (bindingRowOver env cenv out atoms) (\(MkBindingRowOf b pb _) =>
               mapOutcome (\(_, ((bs, cs), (djs, items))) => MkTypedRegion out atoms bs cs (OverRow b pb djs NoMarks items))
                 (both names (both region (both (correlations fuel envB renv cenv b corr) (declaredHead (shiftLet envB) target ps (headItems (shiftLet envB) target (b :: cenv) Z ps))))))

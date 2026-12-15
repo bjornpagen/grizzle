@@ -64,16 +64,25 @@ encodeVersionedDesc : SemanticDesc -> String
 encodeVersionedDesc d = printJson (JObject [("description", encodeDescJson d), ("format", JString formatName), ("version", JInt formatVersion)])
 
 ||| The domain of the digest: the format and its version (NUL-free, as a domain must be). The version it names is the
-||| format's own: domainVersion proves formatVersion is 42, so a format change that does not move this domain does not
+||| format's own: domainVersion proves formatVersion is 44, so a format change that does not move this domain does not
 ||| compile (format 4 had left it at v3, so the TypeScript writer's digest and this one disagreed).
 export
 descDigestDomain : DigestDomain
+<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
 descDigestDomain = digestDomain "grizzle.desc.v43" Refl
 
 0 domainVersion : Grizzle.Desc.Ast.formatVersion = 43
 domainVersion = Refl
 
 ||| The installation's identity: SHA-256 of `grizzle.desc.v43`, one 0x00 byte, and the
+=======
+descDigestDomain = digestDomain "grizzle.desc.v44" Refl
+
+0 domainVersion : Grizzle.Desc.Ast.formatVersion = 44
+domainVersion = Refl
+
+||| The installation's identity: SHA-256 of `grizzle.desc.v44`, one 0x00 byte, and the
+>>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
 ||| description's canonical text. The sidecars are never hashed.
 export
 descDigest : SemanticDesc -> Digest

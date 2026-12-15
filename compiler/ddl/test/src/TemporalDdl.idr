@@ -33,9 +33,9 @@ withKey terms text =
   replaceFirst "\"constraints\":[" ("\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"during\",\"rule\":{\"kind\":\"key\",\"side\":{\"relation\":\"Item\",\"terms\":["
                                     ++ joinBy "," terms ++ "],\"where\":[]}}},")
     (replaceFirst "{\"name\":\"title\""
-       "{\"name\":\"span\",\"type\":{\"endpoint\":{\"kind\":\"date\"},\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\""
+       "{\"name\":\"span\",\"type\":{\"endpoint\":{\"kind\":\"date\"},\"extent\":\"any\",\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\""
        (replaceFirst "\"definition\":{\"attributes\":[{\"name\":\"id\""
-         "\"definition\":{\"attributes\":[{\"name\":\"during\",\"type\":{\"endpoint\":{\"kind\":\"int8\"},\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\""
+         "\"definition\":{\"attributes\":[{\"name\":\"during\",\"type\":{\"endpoint\":{\"kind\":\"int8\"},\"extent\":\"any\",\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\""
          text))
 
 -- The printed install's Item table's exclusion constraints, or the refusals' codes.

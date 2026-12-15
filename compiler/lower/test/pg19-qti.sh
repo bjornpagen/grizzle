@@ -1142,6 +1142,65 @@ if required "$g/shop.ddl.sql"; then
 		|| { echo "pg19-qti: a refused review left rows behind" >&2; exit 1; }
 	echo "pg19-qti: a founding Product write probes no law over its fresh sku; the Review write keeps reviewerNotAnon's probe, refusing anon; an exact replay and a replay beside a new sku are accepted, another payload refused 23505"
 fi
+# An uninhabited enumeration (lane EMPTY-ENUMS; fixture empty-enum.desc, derived-probes' schema with Review's verdict a
+# Nothing, an enumeration of no value). Nothing's domain admits no code, so Review is proved empty: the write into it
+# holds neither reviewerNotAnon's probe nor ReviewedName's key's (derived-probes' write holds both), every write of a
+# review is refused 23514 by the domain, whether called or direct, and every read of Review answers no row.
+g="$here/golden/empty-enum"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install empty_enum "$g/shop.ddl.sql"
+	grep -q '^CREATE DOMAIN "Shop"."Nothing" AS int2 .*ANY (.{}.::int2\[\])' "$g/shop.ddl.sql" \
+		|| { echo "pg19-qti: Nothing's domain does not admit exactly no code" >&2; exit 1; }
+	body=$(grep "^CREATE FUNCTION \"__grizzle__Shop\".w__.*INSERT INTO \"Shop\".\"Review\"" "$g/shop.ddl.sql")
+	grep -q "reviewerNotAnon\|ReviewedName__pkey\|23514" <<<"$body" \
+		&& { printf 'pg19-qti: the write into the proved-empty Review probes a check:\n%s\n' "$body" >&2; exit 1; }
+	run "$d" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Tea', 's1')"
+	review=$(write_of "$g" Review)
+	for code in 0 1; do
+		out=$(derived_call "$review" "'{\"ann\"}', '{\"good\"}', '{\"Tea\"}', '{\"s1\"}', '{$code}'" || true)
+		grep -q "ERROR:  23514:" <<<"$out" || { printf 'pg19-qti: a review of verdict code %s was not refused 23514:\n%s\n' "$code" "$out" >&2; exit 1; }
+	done
+	direct=$(run "$d" -c "INSERT INTO \"Shop\".\"Review\" VALUES (now(), 'ann', 'good', 'Tea', 's1', 0)" 2>&1 || true)
+	grep -q 'violates check constraint' <<<"$direct" || { printf 'pg19-qti: Nothing'"'"'s domain did not refuse a direct write:\n%s\n' "$direct" >&2; exit 1; }
+	[ -z "$(run "$d" -c "SELECT count(*) FROM \"Shop\".\"Review\" HAVING count(*) > 0")" ] || { echo "pg19-qti: Review holds a row" >&2; exit 1; }
+	reviewers=$(grep "AS \"author\", g__0.\"sku\"" "$g/shop.statements.sql" | grep -v '("Shop"."Sku")' | head -1)
+	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$reviewers")
+	got=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$reviewers" -c "EXECUTE $name")
+	[ -z "$got" ] || { printf 'pg19-qti: reviewers over the proved-empty Review answered:\n%s\n' "$got" >&2; exit 1; }
+	echo "pg19-qti: an uninhabited enumeration's relation is proved empty: its writes are refused, its reads answer nothing, its write probes no check"
+fi
+# A range a write builds (lane EMPTY-ENUMS, g.rangeOf; fixture range-of.desc): openWindows writes Window.during =
+# rangeOf(at, end) of each Sign its selection proves at below end (lt(cast(int8, at), cast(int8, end))), a range of
+# Moments; openSpans writes Span.during = rangeOf(at, at + 1) of every Sign, an int8range. Each range is [lo, hi), never
+# empty: a sign whose end is not past its start writes no window, and every range read back is the exact [lo, hi).
+g="$here/golden/range-of"
+if required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
+	install range_of "$g/shop.ddl.sql"
+	run "$d" -c "INSERT INTO \"Shop\".\"Sign\" (\"at\", \"end\", \"id\") VALUES (10, 20, 1), (30, 30, 2), (40, 41, 3)"
+	call_of() { # call_of <relation>: the write inserting into it, called with no argument as the login's principal
+		local p name
+		p=$(write_of "$g" "$1")
+		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$p")
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' \
+			-c "SET grizzle_r.claims = '{}'" -c "$p" -c "EXECUTE $name" 2>&1
+	}
+	out=$(call_of Window); grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: openWindows was refused:\n%s\n' "$out" >&2; exit 1; }
+	out=$(call_of Span); grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: openSpans was refused:\n%s\n' "$out" >&2; exit 1; }
+	got=$(run "$d" -c "SELECT id, during, isempty(during) FROM \"Shop\".\"Window\" ORDER BY id")
+	[ "$got" = "$(printf '%s\n' '1|[10,20)|f' '3|[40,41)|f')" ] || { printf 'pg19-qti: openWindows wrote:\n%s\n' "$got" >&2; exit 1; }
+	got=$(run "$d" -c "SELECT id, during, isempty(during) FROM \"Shop\".\"Span\" ORDER BY id")
+	[ "$got" = "$(printf '%s\n' '1|[10,11)|f' '2|[30,31)|f' '3|[40,41)|f')" ] || { printf 'pg19-qti: openSpans wrote:\n%s\n' "$got" >&2; exit 1; }
+	got=$(run "$d" -c "SELECT id, \"from\", till FROM \"Shop\".\"Window\" ORDER BY id")
+	[ "$got" = "$(printf '%s\n' '1|10|20' '3|40|41')" ] || { printf 'pg19-qti: a window'"'"'s computed bounds read:\n%s\n' "$got" >&2; exit 1; }
+	for bad in "'empty'" "'[5,)'" "'(,5)'"; do
+		direct=$(run "$d" -c "INSERT INTO \"Shop\".\"Span\" (\"during\", \"id\") VALUES ($bad, 9)" 2>&1 || true)
+		grep -q 'bounded' <<<"$direct" || { printf 'pg19-qti: the bounded range column took %s:\n%s\n' "$bad" "$direct" >&2; exit 1; }
+	done
+	echo "pg19-qti: a bounded range column refuses an empty or unbounded range, and its lower and upper bounds are computed columns of it"
+	echo "pg19-qti: rangeOf writes [lo, hi) where lo is proved below hi, never an empty range: windows of the signs whose end passes their start, a span of every sign"
+fi
 # A derived relation of two rules (fixture derived-union.desc, QTI-service's A2): Named is Product's names and Review's
 # product names; namesOf(sku) reads it as the union of its two rules, each a seek of its relation by sku.
 g="$here/golden/derived-union"

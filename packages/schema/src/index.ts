@@ -686,11 +686,24 @@ type LiteralOfAll<Ps extends Patterns> = (
 export type RangeEnd = Prim<"int4" | "int8" | "numeric" | "date" | "timestamp">
 export type RangeEndpoint = RangeEnd | readonly ["refinement", string, RangeEnd]
 
+/** A range of `endpoint`: any range of it, an empty one or one unbounded at an end included. */
 export const range = <E extends RangeEndpoint>(
 	endpoint: FieldType<E>
 ): FieldType<readonly ["range", E]> => ({
 	ty: ["range", endpoint.ty],
-	type: (l) => ({ kind: "range", endpoint: endpoint.type(l) }),
+	type: (l) => ({ kind: "range", endpoint: endpoint.type(l), extent: "any" }),
+	refusals: endpoint.refusals
+})
+
+/**
+ * A bounded range of `endpoint`: never empty, both its bounds finite (its column is checked so), so `g.lower`,
+ * `g.upper` and `g.width` of it are values with no proof beside them. What `g.rangeOf(lo, hi)` builds.
+ */
+export const boundedRange = <E extends RangeEndpoint>(
+	endpoint: FieldType<E>
+): FieldType<readonly ["range", E]> => ({
+	ty: ["range", endpoint.ty],
+	type: (l) => ({ kind: "range", endpoint: endpoint.type(l), extent: "bounded" }),
 	refusals: endpoint.refusals
 })
 
@@ -1815,6 +1828,22 @@ export const allen = <
 		[a, "poly"],
 		[mask, "int4"],
 		[b, "poly"]
+	])
+
+/**
+ * The range [lo, hi) of two endpoints of one type (a refinement's, `g.range(Moment)`, or a base's), never empty: lo is
+ * proved below hi where the term stands, by a conjunct `g.lt(lo, hi)` (or `g.gt(hi, lo)`) of its rule's selection or
+ * of the condition a `g.cond` arm is taken under, each side seen through casts that keep its value
+ * (`g.lt(g.cast(g.int8, lo), g.cast(g.int8, hi))`), or by hi being `g.add(lo, k)` of an integer literal k of at least
+ * 1. Anywhere else the engine refuses it.
+ */
+export const rangeOf = <E extends RangeEndpoint, V1 extends string = never, V2 extends string = never>(
+	lo: Expr<E, V1>,
+	hi: Operand<NoInfer<E>, V2>
+): Expr<RangeTy<E>, NoInfer<V1 | V2>> =>
+	apply<RangeTy<E>, V1 | V2>("rangeOf", ["range", lo.ty], lo.ty, [
+		[lo, "poly"],
+		[hi, "poly"]
 	])
 
 type TimestampArg<V extends string> = Term<Prim<"timestamp">, V>

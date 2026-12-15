@@ -94,7 +94,12 @@ cases =
   , MkCase "fixtures/derived-shaped.desc" "golden/derived-shaped/" "shop"
   , MkCase "fixtures/founded-law.desc" "golden/founded-law/" "shop"
   , MkCase "fixtures/pull-tally.desc" "golden/pull-tally/" "checks"
+<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
   , MkCase "fixtures/lamb-laws.desc" "golden/lamb-laws/" "lamb"
+=======
+  , MkCase "fixtures/empty-enum.desc" "golden/empty-enum/" "shop"
+  , MkCase "fixtures/range-of.desc" "golden/range-of/" "shop"
+>>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
   , MkCase "fixtures/derived-union.desc" "golden/derived-union/" "shop"
   , MkCase "fixtures/child-derived.desc" "golden/child-derived/" "shop"
   , MkCase "fixtures/owner-page.desc" "golden/owner-page/" "owned"

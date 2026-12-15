@@ -228,6 +228,17 @@ byteaChecks _ (MkCheckedBytea NoByteBound ContentOpaque) = Done []
 byteaChecks _ (MkCheckedBytea (AtMostBytes n) ContentOpaque) = Done [("bytes", ByteBoundCheck n)]
 byteaChecks p (MkCheckedBytea b ContentUtf8) = utf8Checks (p ++ [AtKey "bytes"]) b
 
+||| What a range type's extent checks of its values: nothing of any range, and of a bounded one that it is not empty and
+||| neither of its bounds infinite, so its lower and upper bounds are values wherever it is read (tagged `bounded`).
+export
+extentCheck : RangeExtent -> List CheckPred
+extentCheck AnyExtent = []
+extentCheck BoundedExtent =
+  [PredCheck (EBinOp OpAnd (notOf FnIsEmpty) (EBinOp OpAnd (notOf FnLowerInf) (notOf FnUpperInf)))]
+  where
+    notOf : CatalogFn -> SqlExpr 0 NotNull
+    notOf f = EUnOp OpNot (EFnCall (Catalog f) [EDomainValue])
+
 -- A scalar type as a table column's type and the checks it states. A refinement resolves by its declaration
 -- (resolve); the types not built yet are refused at the node.
 resolveBase : JsonPath -> (ScalarTy r) -> TypeFacts -> Outcome Resolved
@@ -258,8 +269,14 @@ resolveBase p ty facts = case ty of
   TyNumeric (NumericFixed pr sc _) => Done (MkResolved (Sql.Ast.TyNumeric pr sc) [] FromAttributeType)
   TyRefinement _ => notYet p NestedRefinement
   -- a range is its base's built-in range, Scalar.Sql's one rangeBuiltin (PostgreSQL's canonical ranges: int4range,
+<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
   -- int8range and daterange are discrete, so [1,5] and [1,6) are one value); a refinement's is checked in resolve
   TyRange o => Done (MkResolved (TyBuiltin (rangeBuiltin (rangeBase o))) [("bounded", rangeShape (rangeBase o))] FromAttributeType)
+=======
+  -- int8range and daterange are discrete, so [1,5] and [1,6) are one value); a refinement's is checked in resolve; a
+  -- bounded one is never empty and finite at both ends
+  TyRange o => Done (MkResolved (TyBuiltin (rangeBuiltin (rangeBase o))) (map (\p => ("bounded", p)) (extentCheck (rangeExtent o))) FromAttributeType)
+>>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
   TyVector d _ => Done (MkResolved (Sql.Ast.TyVector d) [] FromAttributeType)
   TySearch _ => notYet p TextSearchTyped
   TySum _ => notYet p SumTypedValue
@@ -298,9 +315,13 @@ resolve s _ render p (TyRefinement sl) _ = case refinementResolved s render d of
     d = MkDecl sl
     q : QualName
     q = declName (envOf s) d
-resolve s _ render p (TyRange (RangeRefined sl rb _)) _ =
+resolve s _ render p (TyRange (RangeRefined x sl rb _)) _ =
   andThen (rangeChecks q b (refinementCheck s d)) (\cs =>
+<<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
   mapOutcome (\qi => MkResolved (TyBuiltin b) (("bounded", rangeShape rb) :: cs) (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name))
+=======
+  mapOutcome (\qi => MkResolved (TyBuiltin b) (cs ++ map (\p => ("bounded", p)) (extentCheck x)) (FromRefinement qi)) (refinementQual (schemaText q.schema) q.name))
+>>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
   where
     d : Decl (envOf s) KRefinement
     d = MkDecl sl

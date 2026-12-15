@@ -444,13 +444,24 @@ constraintPlans deps cs writes =
     Done (MkConstraintPlans (mapFromList (concatMap (\w => map (\c => ((w.writePath, c.constraintPath), planOne c es w)) cs) writes)))))
 
 ||| The pass the pipeline runs on the optimized programs: the schema's dependencies and constraints, and every write
-||| program's effects read off its changes.
+||| program's effects read off its changes. A change to a relation proved empty (Check.Catalogue's ProvedEmpty) is no
+||| effect: no write that commits changes it, every insert refused by its column's type.
 export
 entailConstraints : CheckedSchema -> LogicalSet -> Outcome ConstraintPlans
 entailConstraints c logical =
   andThen (dependenciesOf c) (\deps =>
-  andThen (gatherAll (\w => effectsOf deps (derivationsOf logical) (path w) (writeSites w)) (writePrograms logical)) (\ws =>
+  andThen (gatherAll (\w => effectsOf deps (derivationsOf logical) (path w) (filter mayChange (writeSites w))) (writePrograms logical)) (\ws =>
     constraintPlans deps (declaredConstraints c deps) ws))
+  where
+    siteRel : WriteSite -> QualName
+    siteRel (InsertSite q) = q
+    siteRel (InsertOrSelectSite q _) = q
+    siteRel (PutSite q _ _) = q
+    siteRel (UpdateSite q _ _) = q
+    siteRel (DeleteSite q _) = q
+
+    mayChange : WriteSite -> Bool
+    mayChange x = not (elem (siteRel x) (emptyRelations c))
 
 ||| The decision for one write and one constraint. A pair the plans do not hold is no write program's or no declared
 ||| constraint's, and nothing was proved for it: `Checked`.

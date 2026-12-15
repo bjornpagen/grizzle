@@ -98,9 +98,7 @@ enumerationOf :
 enumerationOf st vs =
   let at = pathOf DeclEnumeration q
       s = name q
-      values = case vs of
-                 [] => refuseAt at (NothingGiven (EnumeratedValues q))
-                 (v :: rest) => gatherNE (nameOf at BearsEnumeratedValue) (MkNonEmpty v rest)
+      values = gatherAll (nameOf at BearsEnumeratedValue) vs
       ordered = \ns => case st of
                          Ordered => ValuesOrdered ns
                          Unordered => ValuesUnordered ns in

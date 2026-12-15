@@ -130,12 +130,12 @@ countOf c KSnapshot = c.nSnapshots
 public export
 data RefinementRange = RangesOver RangeBase | NotRangeable
 
-||| An enumeration's order and its label count less one (an enumeration holds at least one label).
+||| An enumeration's order and its label count (none for an uninhabited type).
 public export
 record EnumMeta where
   constructor MkEnumMeta
   order : OrderState
-  labelsLess : Nat
+  labelCount : Nat
 
 ||| The roster: the counts, each enumeration's meta, each sum's arm count less one (a sum holds at least one arm) and
 ||| each refinement's range.
@@ -171,7 +171,7 @@ record Slot (0 r : Roster) (0 k : SlotKind) where
 public export
 record Label (0 r : Roster) (0 d : Slot r KEnum) where
   constructor MkLabel
-  labelIx : Fin (S (index d.slotIx r.enums).labelsLess)
+  labelIx : Fin (index d.slotIx r.enums).labelCount
 
 ||| An arm of sum `d`: bounded by `d`'s own arm count.
 public export
@@ -183,6 +183,11 @@ record Arm (0 r : Roster) (0 d : Slot r KSum) where
 public export
 enumOrderOf : (r : Roster) -> Slot r KEnum -> OrderState
 enumOrderOf r d = (index d.slotIx r.enums).order
+
+||| An enumeration's label count, the roster's one copy of it.
+public export
+enumLabelCount : (r : Roster) -> Slot r KEnum -> Nat
+enumLabelCount r d = (index d.slotIx r.enums).labelCount
 
 ||| Every slot of a kind, in declaration order.
 public export
