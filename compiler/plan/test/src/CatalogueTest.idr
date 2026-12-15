@@ -2240,9 +2240,11 @@ catalogueFailures = do
   -- every-row grant reaches every row of it, so it plans whole, its readers granted its table
   sd2 <- (decisionFailures pg) "fixtures/stored-over-derived.desc" [("Listed", "stored")]
   sd3 <- (fixtureFailures pg) "fixtures/stored-over-derived.desc" (\_ => [])
-  -- a derived relation over an imported one (Listed over the imported Product, which a page would store): refused at
-  -- compile, its read of the import not yet planned, before any storage or grant is decided
-  si <- (refusalFailures pg) "fixtures/stored-over-import.desc" ["this engine does not implement a read of an imported relation yet"]
+  -- a derived relation over an imported one (Listed over the imported Product, which a page would otherwise store):
+  -- another installation writes its rows, so it is decided computed and read through its definition, its clerk's
+  -- policy on Listed admitted by the import's barrier view (its plan over the import's publisher is the CLI's,
+  -- test/pg/cli/import-derived.test.ts: this harness plans no installation's imports)
+  si <- (decisionFailures pg) "fixtures/stored-over-import.desc" [("Listed", "computed: reads the import Product")]
   -- claim-bound puts under a scope (qti-pie's learner puts keyed by `child`): a learner's own (child its session's
   -- subject) and a grader's through ClerkAccount (child its clerk's person) plan, each proved by its key's pins, the
   -- grader's through the mapping (Access.Terms pinVia); a program taking the learner as a parameter is refused there

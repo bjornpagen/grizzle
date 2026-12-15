@@ -252,11 +252,15 @@ viewsOf v p = case lookupMap p v.principals of
 policyAt : ViewsFor {r} views p -> QualName -> Lookup (RelationPolicy r)
 policyAt (MkViewsFor pv) rel = lookupMap rel pv.relations
 
-export
-readGrant : ViewsFor {r} views p -> QualName -> (ReadGrant r)
-readGrant v@(MkViewsFor pv) rel = case policyAt v rel of
+||| A principal's read of a relation: by its policy, or, an import, through its barrier view.
+grantIn : PrincipalViews r -> QualName -> (ReadGrant r)
+grantIn pv rel = case lookupMap rel pv.relations of
   Found rp => policyRead rp
   Missing => if memberMap rel pv.imports then ReadThroughImport else NoRead
+
+export
+readGrant : ViewsFor {r} views p -> QualName -> (ReadGrant r)
+readGrant (MkViewsFor pv) rel = grantIn pv rel
 
 export
 insertGrant : ViewsFor {r} views p -> QualName -> (InsertGrant r)
@@ -470,16 +474,15 @@ buildViews ls implied =
           place k (reverse (map fst (filter isReady rest)) ++ done) (filter (not . isReady) rest)
     grantsOf : TotalMap DeclPath (PrincipalViews (SetRoster ls)) -> DeclPath -> QualName -> ReadGrant (SetRoster ls)
     grantsOf vs p r = case lookupMap p vs of
-      Found pv => case lookupMap r pv.relations of
-        Found rp => policyRead rp
-        Missing => NoRead
+      Found pv => grantIn pv r
       Missing => NoRead
     releasedBy : DeclPath -> QualName -> Bool
     releasedBy p q = any (\(p', _, q', _) => p' == p && q' == q) releases
     -- A stored relation's rows for a principal: every row, where its grant of each relation the definition reads (readsOf
     -- reads a derived one through its own definition) is every row; any other (an import's barrier view included: a
-    -- derived relation's read of an import is refused at compile first, Check.Program's ReadOfImported) is the derived-read proof's bug (`implied` admits a body only within the principal's grants,
-    -- and a body states no claim), so the table is never read whole beyond a view.
+    -- derived relation over an import is never stored, Analysis.Storage.Decide's ReadsImport) is the derived-read
+    -- proof's bug (`implied` admits a body only within the principal's grants, and a body states no claim), so the
+    -- table is never read whole beyond a view.
     storedRowsOf : TotalMap DeclPath (PrincipalViews (SetRoster ls)) -> DeclPath -> RelationIR (schemaOf ls) -> JsonPath
                 -> Outcome (ViewRows (SetRoster ls))
     storedRowsOf vs p r at = case relDefinition r of
