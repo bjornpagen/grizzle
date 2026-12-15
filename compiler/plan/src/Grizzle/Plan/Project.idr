@@ -46,7 +46,7 @@ import Grizzle.Desc.Separator
 ||| key, which over no input has no value (Check.Program refuses it). `ParentRowsBelowTop`: a nested read child's
 ||| statement whose top region reads no parent rows (they sit under a union or a fence, which expose no
 ||| ordinal), or a grouping of no key under parent rows: a form the planner does not plan yet. `StatementFenceLateral`:
-||| a lateral read of a fence whose body is a statement, which is laid only as a materialized CTE. `ShapeOverMarks`: a shape
+||| a lateral read of a statement fence of no correlation row, which is laid only as a materialized CTE. `ShapeOverMarks`: a shape
 ||| that reads the select items' terms (GROUP BY or ORDER BY them) asked of a select list printing a mark, whose EXISTS
 ||| stands in the select list alone (Sql.Ast's ItemExpr). `SublinkFenceMisread`: a sublink fence read by a relation, or a
 ||| constant probe testing a fence of another kind (Plan.Rel lays each probe's own). `ColumnOutOfScope`: a key of the
@@ -383,7 +383,9 @@ colExpr {r} (MkScope {fv} {width} rg _) m occ col =
     case rr.source of
       FencedRel sig _ => case positionOf (occ, col) sig.exposes of
         Missing => Left (ColumnNotExposed occ)
-        Found n => Right (ECol (fenceIdent sig.name) (spell (FenceColumn (fromInteger (natToInteger n)))))
+        Found n => Right (ECol (fenceIdent sig.name) (case sig.labels of
+                                                         ByOrdinal => spell (FenceColumn (fromInteger (natToInteger n)))
+                                                         ByOwnLabel => col))
       TableRel o _ _ => own o rr
       ArrayRows o _ => own o rr
       ImportView o _ _ _ => own o rr
@@ -551,92 +553,6 @@ sides (Left why) _ _ = Left why
 sides _ (Left why) _ = Left why
 sides _ _ (Left why) = Left why
 
-mutual
-  ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence's own
-  ||| scope, then in `outer`, the scopes of the FROM a lateral fence stands in; none for a materialized one), and OFFSET 0
-  ||| when it is lateral. Each exposed column is found among the relations the fence's FROM holds (its scope), never one
-  ||| its EXISTS alone reads, which the fence's select list cannot name.
-  fenceSelect : {lv, w : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) lv -> (RegionSql r) -> List (Scope {r} ip)
-                -> FenceKind -> List (OccId, SqlIdent) -> RegionPlan {r} ip lv w -> Out (SelectStmt ar)
-  fenceSelect st env sql outer kind exposes rp =
-    case andThen (constantsIn st (scopeAt rp.region rp.plan :: outer) (\_ => Left SublinkFenceMisread) rp.region) (\cs =>
-           map (\iw => (fst iw, snd iw ++ cs)) (fromOf st env sql (scopeAt rp.region rp.plan :: outer) rp.region rp.plan)) of
-      Left why => Left why
-      Right (item, ws) =>
-        case traverseOut (exposedItem (scopeAt rp.region rp.plan)) (zip (natsBelow (length exposes)) exposes) of
-          Left why => Left why
-          Right [] => Left NoOutputColumns
-          Right (i :: is) =>
-            Right (MkSelectStmt []
-                     (BodySingle (MkSelectCore SelectAll (i ::: is) [item] (whereOf ws) [] NoHaving))
-                     [] NoLimit (if isLateral kind then OffsetFence else NoOffset))
-    where
-      exposedItem : Scope {r} ip -> (Nat, (OccId, SqlIdent)) -> Out (SelectItem ar)
-      exposedItem (MkScope rg held) (n, (o, c)) =
-        case findMember (\k => isFound (positionOf (o, c) (index k rg.rels).columns)) held of
-          Missing => Left (ColumnNotExposed o)
-          Found m => map (\e => SelectExpr e (Labelled (spell (FenceColumn (fromInteger (natToInteger n))))))
-                         (colExpr (MkScope rg held) m o c)
-
-  ||| The FROM item of a relation, its terms spelled in `here` (the scope of the FROM it stands in first): a builtin's
-  ||| arguments, and a lateral or tested fence's correlation with its providers.
-  relItem : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> JoinRegion {r} ip fv n -> Fin n -> Out (FromItem ar)
-  relItem st env sql here rg k =
-    let rr = index k rg.rels in
-      case rr.source of
-        TableRel o _ q => Right (FromTable (Named q) (aliasIdent o))
-        -- read as itself, never under OFFSET 0: PostgreSQL pushes the read's predicates into the barrier view (Plan.Node)
-        ImportView o _ v _ => Right (FromTable (Named v) (aliasIdent o))
-        ArrayRows o rows => fromOutcome (rows.item st (aliasIdent o) (map snd rr.columns))
-        BuiltinRows o call => builtinItem (spellIn st here) (aliasIdent o) call
-        FencedRel sig f => case sig.kind of
-          MaterializedCte => Right (FromCte (fenceIdent sig.name) (fenceIdent sig.name))
-          LateralOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql here f)
-          TestedOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql here f)
-          SublinkExists => Left SublinkFenceMisread
-
-  ||| A lateral fence's sub-select, the fence found by walking the fences before the region reading it, each move into a
-  ||| shorter telescope.
-  fenceItem : {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> Fin fv
-              -> Out (SelectStmt ar)
-  fenceItem {fv = Z} _ Lin _ _ f = absurd f
-  fenceItem {fv = S j} st (t :< fp) sql outer f = case peel f of
-    LastOne => case fp of
-      MkFencePlan (MkFence kind _ (RegionBody _ _) exposes) (ChosenRegion rp) => fenceSelect st t sql outer kind exposes rp
-      MkFencePlan (MkFence _ _ (StatementBody _) _) _ => Left StatementFenceLateral
-    Earlier e => fenceItem st t sql outer e
-
-  ||| The FROM item of a join plan of region `rg` and the conjuncts its WHERE takes: each scanned relation's own
-  ||| predicates and each semijoin's EXISTS and antijoin's NOT EXISTS. Its terms are spelled in `here`, the scope of the
-  ||| FROM it is printed into first; an EXISTS body's in its own scope (scopeOf the side it prints) pushed onto `here`, so
-  ||| a relation only the EXISTS reads is named nowhere outside it.
-  fromOf : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg ->
-           Out ((FromItem ar), List (Conjunct ar))
-  fromOf st env sql here rg (Scan k _) =
-    case relItem st env sql here rg k of
-      Left why => Left why
-      Right item => map (\ws => (item, ws))
-                      (traverseOut (predConjunct st here) (map (.pred) (filter (\l => l.rel == k) rg.locals)))
-  fromOf st env sql here rg (Join _ ShapeInner ps o i) =
-    map (\(fo, wo, fi, wi, pe) => (FromJoin (InnerJoin (conj pe)) fo fi, wo ++ wi))
-        (sides (fromOf st env sql here rg o) (fromOf st env sql here rg i) (traverseOut (predExpr st here) ps))
-  fromOf st env sql here rg (Join _ ShapeAnti ps o i) =
-    map (\(fo, wo, fi, wi, pe) => (fo, wo ++ [NotExistsIn (existsBody fi (wi ++ map Holds pe))]))
-        (sides (fromOf st env sql here rg o) (fromOf st env sql (scopeAt rg i :: here) rg i)
-               (traverseOut (predExpr st (scopeAt rg i :: here)) ps))
-  fromOf st env sql here rg (Join _ ShapeSemi ps o i) =
-    map (\(fo, wo, fi, wi, pe) => (fo, wo ++ [ExistsIn (existsBody fi (wi ++ map Holds pe))]))
-        (sides (fromOf st env sql here rg o) (fromOf st env sql (scopeAt rg i :: here) rg i)
-               (traverseOut (predExpr st (scopeAt rg i :: here)) ps))
-  fromOf st env sql here rg (Join _ ShapeSemiUniqueInner ps o i) =
-    map (\(fo, wo, fi, wi, pe) => (fo, wo ++ [ExistsIn (existsBody fi (wi ++ map Holds pe))]))
-        (sides (fromOf st env sql here rg o) (fromOf st env sql (scopeAt rg i :: here) rg i)
-               (traverseOut (predExpr st (scopeAt rg i :: here)) ps))
-  fromOf st env sql here rg (Join _ ShapeSemiUniqueOuter ps o i) =
-    map (\(fo, wo, fi, wi, pe) => (fi, wi ++ [ExistsIn (existsBody fo (wo ++ map Holds pe))]))
-        (sides (fromOf st env sql (scopeAt rg o :: here) rg o) (fromOf st env sql here rg i)
-               (traverseOut (predExpr st (scopeAt rg o :: here)) ps))
-
 -- A select item's term as an expression where it prints no mark: a shape reading the items' terms reads it again.
 plainItem : {0 ar : Nat} -> ItemExpr ar -> Out (SqlExpr ar NotNull)
 plainItem (ItemPlain e) = Right e
@@ -729,7 +645,105 @@ scalarAggregate {r} Grizzle.Logical.Rel.AggSum rg x = map (\t => ECoalesce (EAgg
 scalarAggregate _ _ _ = Left AggregateOfNoGroup
 
 
+||| A lateral statement fence's spelling: its correlation row 0's columns the reader region's terms `cols` (spelled
+||| where the fence is read, in its row's heading order), every row past it the reader's statement's.
+rowRead : {0 ar : Nat} -> List (SqlExpr ar NotNull) -> (StatementSpelling r) ar -> (StatementSpelling r) ar
+rowRead cols st = { stmtColumn := col } st
+  where
+    col : Nat -> Nat -> Outcome (SqlExpr ar NotNull)
+    col Z p = case indexList p cols of
+      Found e => Done e
+      Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
+    col (S j) p = st.stmtColumn j p
+
 mutual
+  ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence's own
+  ||| scope, then in `outer`, the scopes of the FROM a lateral fence stands in; none for a materialized one), and OFFSET 0
+  ||| when it is lateral. Each exposed column is found among the relations the fence's FROM holds (its scope), never one
+  ||| its EXISTS alone reads, which the fence's select list cannot name.
+  fenceSelect : {lv, w : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) lv -> (RegionSql r) -> List (Scope {r} ip)
+                -> FenceKind -> List (OccId, SqlIdent) -> RegionPlan {r} ip lv w -> Out (SelectStmt ar)
+  fenceSelect st env sql outer kind exposes rp =
+    case andThen (constantsIn st (scopeAt rp.region rp.plan :: outer) (\_ => Left SublinkFenceMisread) rp.region) (\cs =>
+           map (\iw => (fst iw, snd iw ++ cs)) (fromOf st env sql (scopeAt rp.region rp.plan :: outer) rp.region rp.plan)) of
+      Left why => Left why
+      Right (item, ws) =>
+        case traverseOut (exposedItem (scopeAt rp.region rp.plan)) (zip (natsBelow (length exposes)) exposes) of
+          Left why => Left why
+          Right [] => Left NoOutputColumns
+          Right (i :: is) =>
+            Right (MkSelectStmt []
+                     (BodySingle (MkSelectCore SelectAll (i ::: is) [item] (whereOf ws) [] NoHaving))
+                     [] NoLimit (if isLateral kind then OffsetFence else NoOffset))
+    where
+      exposedItem : Scope {r} ip -> (Nat, (OccId, SqlIdent)) -> Out (SelectItem ar)
+      exposedItem (MkScope rg held) (n, (o, c)) =
+        case findMember (\k => isFound (positionOf (o, c) (index k rg.rels).columns)) held of
+          Missing => Left (ColumnNotExposed o)
+          Found m => map (\e => SelectExpr e (Labelled (spell (FenceColumn (fromInteger (natToInteger n))))))
+                         (colExpr (MkScope rg held) m o c)
+
+  ||| The FROM item of a relation, its terms spelled in `here` (the scope of the FROM it stands in first): a builtin's
+  ||| arguments, and a lateral or tested fence's correlation with its providers.
+  relItem : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> JoinRegion {r} ip fv n -> Fin n -> Out (FromItem ar)
+  relItem st env sql here rg k =
+    let rr = index k rg.rels in
+      case rr.source of
+        TableRel o _ q => Right (FromTable (Named q) (aliasIdent o))
+        -- read as itself, never under OFFSET 0: PostgreSQL pushes the read's predicates into the barrier view (Plan.Node)
+        ImportView o _ v _ => Right (FromTable (Named v) (aliasIdent o))
+        ArrayRows o rows => fromOutcome (rows.item st (aliasIdent o) (map snd rr.columns))
+        BuiltinRows o call => builtinItem (spellIn st here) (aliasIdent o) call
+        FencedRel sig f => case sig.kind of
+          MaterializedCte => Right (FromCte (fenceIdent sig.name) (fenceIdent sig.name))
+          LateralOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql here f)
+          TestedOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql here f)
+          SublinkExists => Left SublinkFenceMisread
+
+  ||| A lateral fence's sub-select, the fence found by walking the fences before the region reading it, each move into a
+  ||| shorter telescope.
+  fenceItem : {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> Fin fv
+              -> Out (SelectStmt ar)
+  fenceItem {fv = Z} _ Lin _ _ f = absurd f
+  fenceItem {fv = S j} st (t :< fp) sql outer f = case peel f of
+    LastOne => case fp of
+      MkFencePlan (MkFence kind _ (RegionBody _ _) exposes) (ChosenRegion rp) => fenceSelect st t sql outer kind exposes rp
+      MkFencePlan (MkFence _ _ (StatementBody (RowOf row) (MkPlanEntry node)) _) _ =>
+        andThen (traverseOut (spellIn st outer) row) (\cols => nodeStatement (rowRead cols st) AsPlanned OffsetFence node)
+      MkFencePlan (MkFence _ _ (StatementBody NoRow _) _) _ => Left StatementFenceLateral
+    Earlier e => fenceItem st t sql outer e
+
+  ||| The FROM item of a join plan of region `rg` and the conjuncts its WHERE takes: each scanned relation's own
+  ||| predicates and each semijoin's EXISTS and antijoin's NOT EXISTS. Its terms are spelled in `here`, the scope of the
+  ||| FROM it is printed into first; an EXISTS body's in its own scope (scopeOf the side it prints) pushed onto `here`, so
+  ||| a relation only the EXISTS reads is named nowhere outside it.
+  fromOf : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg ->
+           Out ((FromItem ar), List (Conjunct ar))
+  fromOf st env sql here rg (Scan k _) =
+    case relItem st env sql here rg k of
+      Left why => Left why
+      Right item => map (\ws => (item, ws))
+                      (traverseOut (predConjunct st here) (map (.pred) (filter (\l => l.rel == k) rg.locals)))
+  fromOf st env sql here rg (Join _ ShapeInner ps o i) =
+    map (\(fo, wo, fi, wi, pe) => (FromJoin (InnerJoin (conj pe)) fo fi, wo ++ wi))
+        (sides (fromOf st env sql here rg o) (fromOf st env sql here rg i) (traverseOut (predExpr st here) ps))
+  fromOf st env sql here rg (Join _ ShapeAnti ps o i) =
+    map (\(fo, wo, fi, wi, pe) => (fo, wo ++ [NotExistsIn (existsBody fi (wi ++ map Holds pe))]))
+        (sides (fromOf st env sql here rg o) (fromOf st env sql (scopeAt rg i :: here) rg i)
+               (traverseOut (predExpr st (scopeAt rg i :: here)) ps))
+  fromOf st env sql here rg (Join _ ShapeSemi ps o i) =
+    map (\(fo, wo, fi, wi, pe) => (fo, wo ++ [ExistsIn (existsBody fi (wi ++ map Holds pe))]))
+        (sides (fromOf st env sql here rg o) (fromOf st env sql (scopeAt rg i :: here) rg i)
+               (traverseOut (predExpr st (scopeAt rg i :: here)) ps))
+  fromOf st env sql here rg (Join _ ShapeSemiUniqueInner ps o i) =
+    map (\(fo, wo, fi, wi, pe) => (fo, wo ++ [ExistsIn (existsBody fi (wi ++ map Holds pe))]))
+        (sides (fromOf st env sql here rg o) (fromOf st env sql (scopeAt rg i :: here) rg i)
+               (traverseOut (predExpr st (scopeAt rg i :: here)) ps))
+  fromOf st env sql here rg (Join _ ShapeSemiUniqueOuter ps o i) =
+    map (\(fo, wo, fi, wi, pe) => (fi, wi ++ [ExistsIn (existsBody fo (wo ++ map Holds pe))]))
+        (sides (fromOf st env sql (scopeAt rg o :: here) rg o) (fromOf st env sql here rg i)
+               (traverseOut (predExpr st (scopeAt rg o :: here)) ps))
+
   ||| One problem's statement: its materialized fences as CTEs, its top region's FROM and WHERE (with the constant
   ||| predicates), its output columns and its wanted order (always written: the order is the statement's contract, a sort
   ||| the plan avoids is still stated), the shape its caller states over its items, and OFFSET 0 when it is an arm of a
@@ -888,8 +902,9 @@ mutual
       if isLateral kind then Right cs
         else map (\q => cs ++ [MkCte (fenceIdent nm) [] CteMaterialized (BodySelect q)]) (fenceSelect st t sql [] kind exposes rp))
   -- a sublink fence is printed inside the EXISTS that tests it (sublinkItem), never as a CTE
-  fenceCtes st sql (t :< MkFencePlan (MkFence SublinkExists _ (StatementBody _) _) _) = fenceCtes st sql t
-  fenceCtes st sql (t :< MkFencePlan (MkFence _ nm (StatementBody (MkPlanEntry node)) ex) _) =
+  fenceCtes st sql (t :< MkFencePlan (MkFence SublinkExists _ (StatementBody _ _) _) _) = fenceCtes st sql t
+  fenceCtes st sql (t :< MkFencePlan (MkFence _ _ (StatementBody (RowOf _) _) _) _) = fenceCtes st sql t
+  fenceCtes st sql (t :< MkFencePlan (MkFence _ nm (StatementBody NoRow (MkPlanEntry node)) ex) _) =
     andThen (fenceCtes st sql t) (\cs =>
       map (\q => cs ++ [MkCte (fenceIdent nm) (map (\n => spell (FenceColumn (fromInteger (natToInteger n)))) (natsBelow (length ex)))
                           CteMaterialized (BodySelect q)])
@@ -901,7 +916,7 @@ mutual
   sublinkItem {fv = Z} _ Lin f = absurd f
   sublinkItem {fv = S j} st (t :< fp) f = case peel f of
     LastOne => case fp of
-      MkFencePlan (MkFence SublinkExists nm (StatementBody (MkPlanEntry node)) _) _ =>
+      MkFencePlan (MkFence SublinkExists nm (StatementBody _ (MkPlanEntry node)) _) _ =>
         map (\q => FromSubquery NonLateral q (fenceIdent nm)) (nodeStatement st AsPlanned OffsetFence node)
       MkFencePlan _ _ => Left SublinkFenceMisread
     Earlier e => sublinkItem st t e
@@ -1232,7 +1247,7 @@ mutual
   fenceSublinks {fv = S j} k (t :< fp) f = case peel f of
     LastOne => case fp of
       MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp) => regionSublinks k t rp
-      MkFencePlan (MkFence _ _ (StatementBody _) _) _ => ([], k)
+      MkFencePlan (MkFence _ _ (StatementBody _ _) _) _ => ([], k)
     Earlier e => fenceSublinks k t e
 
 ||| One join problem's advice: the joins PostgreSQL makes (`sublinked`), so a tested fence's test is no join of it.
@@ -1269,14 +1284,14 @@ adviceUnder {r} outer e =
     viewsIn rg = concatMap (\rr => case rr.source of { ImportView _ _ v _ => [identText v.name]; _ => [] }) (toList rg.rels)
     fenceViews : TeleAt (FencePlan {r} ip) -> List String
     fenceViews (MkTeleAt _ (MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp))) = viewsIn rp.region
-    fenceViews (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _) _) ChosenStatement)) = []
+    fenceViews (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _ _) _) ChosenStatement)) = []
     importViews : (ArmName, PlanPart {r} ip) -> List String
     importViews (_, ProblemPart pp) = viewsIn pp.top.region ++ concatMap fenceViews (teleItems pp.fences)
     importViews (_, RowPart _) = []
     -- A region fence's join advice; a statement fence's own problems are walked by problemsOf, under its fence's name.
     fenceAdvice : TeleAt (FencePlan {r} ip) -> Out (List AdviceItem)
     fenceAdvice (MkTeleAt _ (MkFencePlan (MkFence _ nm (RegionBody _ _) _) (ChosenRegion rp))) = problemAdvice (Subplan (fenceIdent nm)) rp
-    fenceAdvice (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _) _) ChosenStatement)) = Right []
+    fenceAdvice (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _ _) _) ChosenStatement)) = Right []
     -- Region fences' sublinks (regionSublinks), numbered on from `k` in order (a statement fence's are its own
     -- problems').
     fencesSublinks : Bits32 -> List (TeleAt (FencePlan {r} ip)) -> (List AdviceItem, Bits32)
@@ -1284,7 +1299,7 @@ adviceUnder {r} outer e =
     fencesSublinks k (MkTeleAt below (MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp)) :: ts) =
       let (a, k1) = regionSublinks k below rp
           (b, k2) = fencesSublinks k1 ts in (a ++ b, k2)
-    fencesSublinks k (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _) _) ChosenStatement) :: ts) = fencesSublinks k ts
+    fencesSublinks k (MkTeleAt _ (MkFencePlan (MkFence _ _ (StatementBody _ _) _) ChosenStatement) :: ts) = fencesSublinks k ts
 
     -- A problem's join advice, then its sublinks', numbered on from `k` in planning order: its materialized fences'
     -- (PostgreSQL plans a CTE before the query reading it), its top region's (its tested fences' at their tests), its

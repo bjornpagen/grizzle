@@ -130,6 +130,7 @@ cases =
   , MkCase "fixtures/stored-positioned.desc" "golden/stored-positioned/" "shop"
   , MkCase "fixtures/live-entry.desc" "golden/live-entry/" "shop"
   , MkCase "fixtures/greatest.desc" "golden/greatest/" "shop"
+  , MkCase "fixtures/greatest-correlated.desc" "golden/greatest-correlated/" "shop"
   , MkCase "fixtures/derived-write.desc" "golden/derived-write/" "shop"
   , MkCase "fixtures/marks.desc" "golden/marks/" "owned"
   , MkCase "fixtures/lets.desc" "golden/lets/" "lets"
@@ -236,9 +237,6 @@ refusedCases =
   , ("fixtures/derived-leaver.desc", "GZ0090 $.schemas[0].updatePrograms[1] this engine does not implement planning a probe of the rows a write removes from a derived parent")
   , ("fixtures/derived-shaped-whole.desc", "GZ0307 $.schemas[0].queries[3] `Shop.reviewsBySku` reads `Shop.Review` whole")
   , ("fixtures/derived-shaped-unserved.desc", "GZ0307 $.schemas[0].queries[3] `Shop.topSold` reads `Shop.Review` whole")
-  -- an ordered, taken query bound by an attribute of its reader's atom is no set its reader binds once before its
-  -- region: GZ0501, its argument reading its atom
-  , ("fixtures/greatest-correlated.desc", "GZ0501 $.schemas[0].queries[0].body.arms[0].atoms[1].source the bound query `greatest` has its parameter `identifier` bound to a term reading the atom")
   -- a change reading the tuples its own stratum adds: no change before it inserts into the relation (lane N-ADDED)
   , ("fixtures/added-uninserted.desc", "GZ0605 $.schemas[0].updatePrograms[0].strata[0].changes[0].branches[0].tuples.body.arms[0].atoms[0].source")
   -- a read-back of the added tuples joined with a relation the principal may not read: refused as the same read of the
