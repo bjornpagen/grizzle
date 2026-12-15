@@ -272,17 +272,8 @@ const itemStandardsAreItems = g.inclusion(
 	g.on(Items, (i) => [i.release, i.id]),
 	g.on(StandardItem, (i) => [i.release, i.id])
 )
-<<<<<<< b2786255986217be40918c801099ad0c28f91159
-<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
 /** Each parent's children at 0, 1, 2, ... with no gap: every position above 0 holds its predecessor sibling, the key
  * (release, parent, at) holding no position twice. */
-=======
-/** A parent's children numbered 0.. without a gap: each child past the first follows one at the position before it. */
->>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
-=======
-/** Each parent's children at 0, 1, 2, ... with no gap: every position above 0 holds its predecessor sibling, the key
- * (release, parent, at) holding no position twice. */
->>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86
 const childrenDense = g.inclusion(
 	"childrenDense",
 	g.hidden,
@@ -327,10 +318,6 @@ const codeOfItem = g.inclusion(
 	g.on(StandardItemCode, (c) => [c.release, c.item]),
 	g.on(StandardItem, (i) => [i.release, i.id])
 )
-<<<<<<< b2786255986217be40918c801099ad0c28f91159
-<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
-=======
->>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86
 /** No outline row's two children at one position. */
 const outlineSiblings = g.key(
 	"outlineSiblings",
@@ -344,8 +331,6 @@ const outlineChildrenDense = g.inclusion(
 	g.on(OutlineMember, (m) => [m.release, m.framework, m.parent, g.pred(m.at)]),
 	g.on(OutlineMember, (m) => [m.release, m.framework, m.parent, m.at])
 )
-=======
->>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 const outlineOfFramework = g.inclusion(
 	"outlineOfFramework",
 	g.hidden,
@@ -518,14 +503,8 @@ export const LearningCommons = g.schema(
 		EdgesDescend,
 		descriptionOfItem,
 		codeOfItem,
-<<<<<<< b2786255986217be40918c801099ad0c28f91159
-<<<<<<< 7302e87a2fb5754c209b2c533af49111ab90f3fa
-=======
->>>>>>> 2ef411545a0ae1f33b9dbb2e937f4e5bfa48be86
 		outlineSiblings,
 		outlineChildrenDense,
-=======
->>>>>>> 0e1af31609ec9e077ff51f8009dc405b67aee162
 		outlineOfFramework,
 		frameworkHasRoot,
 		OutlineRoot,

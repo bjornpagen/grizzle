@@ -94,6 +94,7 @@ export type BatchSendMessage =
 /** One message's send, as sendBatch answers it. */
 export type BatchSendResult =
 	| { readonly status: "sent" }
+	| { readonly status: "deferred"; readonly messageId: null }
 	| {
 			readonly status: "failed"
 			readonly statusCode: number

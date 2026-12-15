@@ -3,6 +3,7 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database } from "@bjornpagen/testing/resources"
+import { regex } from "arkregex"
 /**
  * A clock stamp carried across the crossing (AGENTS.md, "Format crossings carry the data"; Migrate.Crossing's head
  * seeds): QTI's v1 installation at C4 holds DocumentChange rows, key (identifier, kind, at), `at` v1's instant in
@@ -81,7 +82,8 @@ const appended = (seq: number, codes: (enumeration: string, handle: string) => s
 	])
 
 /** A name as letters and digits, lowercased: a parameter's spelling and an attribute's compared. */
-const folded = (name: string): string => Str.toLowerCase(Str.replace(/[^A-Za-z0-9]/gu, "")(name))
+const folded = (name: string): string =>
+	Str.toLowerCase(Str.replace(regex("[^A-Za-z0-9]", "gu"), "")(name))
 
 /**
  * The attribute a write function's parameter carries: the attribute whose folded name ends the parameter's, the longest
@@ -90,7 +92,7 @@ const folded = (name: string): string => Str.toLowerCase(Str.replace(/[^A-Za-z0-
 const attributeOf = (parameter: string, attributes: ReadonlyArray<string>): string => {
 	const matching = Arr.filter(attributes, (a) => Str.endsWith(folded(a))(folded(parameter)))
 	return Option.getOrElse(
-		Arr.head(Arr.sort(matching, Order.reverse(Order.mapInput(Order.Number, Str.length)))),
+		Arr.head(Arr.sort(matching, Order.flip(Order.mapInput(Order.Number, Str.length)))),
 		() =>
 			assert.fail(
 				`the write program's parameter ${parameter} states no attribute of ${Arr.join(attributes, ", ")}`

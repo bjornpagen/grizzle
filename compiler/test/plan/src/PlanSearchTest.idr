@@ -132,6 +132,21 @@ restrictionsOf d with (isNil d.eqCols) proof binds
 R0 : Roster
 R0 = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] [] [] []
 
+emptyInnerHeading : Heading R0
+emptyInnerHeading = MkHeading [] Refl
+
+bareCountLabel : SqlIdent
+bareCountLabel = spell (UserColumn (userNameLit "found"))
+
+bareCountHeading : Heading R0
+bareCountHeading = MkHeading [MkAttribute (Authored (userNameLit "found")) TyInt8] Refl
+
+bareCountItems : GroupItems {r = R0} emptyInnerHeading bareCountHeading.attributes
+bareCountItems = GroupCountItem bareCountLabel Refl NoGroupItems
+
+emptySql : RegionSql R0
+emptySql = MkRegionSql [] []
+
 parameters (fx : Fixture)
   ||| The fixtures' index plan, which every region the test builds is indexed by.
   TestPlan : IndexPlan fx.schema
@@ -609,8 +624,43 @@ parameters (fx : Fixture)
         ProjectionFailed _ => Left "not printed"
         Projected stmt advice => Right (printSelect stmt ++ "\n" ++ printAdvice advice)
 
+  -- ---------------------------------------------------------------------------------------------------------------
+  -- Bare COUNT(*) over an empty inner heading: Check.Program's innerNamed yields an empty inner heading and ProjNil
+  -- for a grouped query whose only output is r.count(), so sql.select is []. selectGrouped and groupedStatement
+  -- accept it while standalone selectPlan and empty GroupItems still refuse NoOutputColumns TopRegion.
+
+  printedBareCount : Either String String
+  printedBareCount =
+    case fixtureRels 1 of
+      Missing => Left "no fixture"
+      Found rels =>
+        let standaloneRefused = case selectPlan {q = chainQuery} (MkProblem (MkJoinRegion emptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat of
+              Left (ProblemMalformed (Grizzle.Plan.Select.NoOutputColumns TopRegion ::: [])) => True
+              _ => False
+            emptyGroupRefused = case selectGrouped {q = chainQuery} {inner = emptyInnerHeading} {hd = emptyInnerHeading} (MkProblem (MkJoinRegion emptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat Refl NoGroupItems [] AllRows of
+              Left (ProblemMalformed (Grizzle.Plan.Select.NoOutputColumns TopRegion ::: [])) => True
+              _ => False
+         in if not standaloneRefused then Left "standalone empty select was not refused NoOutputColumns TopRegion"
+            else if not emptyGroupRefused then Left "empty GroupItems was not refused NoOutputColumns TopRegion"
+            else case selectGrouped {q = chainQuery} {inner = emptyInnerHeading} {hd = bareCountHeading} (MkProblem (MkJoinRegion emptyInnerHeading unbounded rels [] [] [] [] [] AllRows BagRows) Refl Lin) emptySql RowsMayRepeat Refl bareCountItems [] AllRows of
+              Left _ => Left "no plan"
+              Right e => case (projectPlan unspelled AsPlanned e, projectPlan unspelled UnderParents e) of
+                (Projected stmt advice, ProjectionFailed ParentRowsBelowTop) =>
+                  case stmt of
+                    MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr EAggCountStar (Labelled l) ::: []) [_] NoWhere [] NoHaving)) [] NoLimit NoOffset =>
+                      if l == bareCountLabel
+                        then Right (printSelect stmt ++ "\n" ++ printAdvice advice)
+                        else Left "wrong output label"
+                    _ => Left ("unexpected statement shape: " ++ printSelect stmt)
+                (ProjectionFailed _, _) => Left "not printed"
+                (Projected _ _, _) => Left "UnderParents bare count was not refused ParentRowsBelowTop"
+
   runChecks : IO ()
   runChecks = do
+    case printedBareCount of
+      Left why => do putStrLn ("bare count over empty inner heading: FAIL " ++ why)
+                     exitWith (ExitFailure 1)
+      Right text => putStrLn ("bare count over empty inner heading:\n" ++ text)
     case (printedImports False, printedImports True) of
       (Right i, Right a) => do putStrLn ("imports joined:\n" ++ i)
                                putStrLn ("imports anti-joined:\n" ++ a)

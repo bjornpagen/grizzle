@@ -8,7 +8,7 @@
  * with its changes in seq order and its latest change, both children answered by the write function over its
  * read-back's rows; a key the store does not hold reads back no row.
  *
- * It runs the engine the Idris gate built in the checkout (compiler/compile/build/exec/grizzle-compile), a build output no
+ * It runs the engine the Idris gate built in the checkout (compiler/build/exec/grizzle-compile), a build output no
  * checkout copy a mutant runs in holds, so it states no kill: its red is the engine before paged and read-back children
  * (GZ0090 "planning a paged read with nested children", "planning a nested read-back").
  *

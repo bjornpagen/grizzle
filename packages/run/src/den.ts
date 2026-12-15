@@ -864,21 +864,22 @@ export interface AttemptRefKeys {
  * it, or none where the holder's lease had passed and the load wrote nothing.
  */
 export const bindLoad =
-	<I extends AttemptKeys, Ks extends RefusalKeys, L extends string, R extends string>(
-		program: Load<I, Ks, L, R>,
-		input: I,
+	<P extends AttemptKeys, D, Ks extends RefusalKeys, L extends string, R extends string>(
+		program: Load<P, D, never, Ks, L, R>,
+		params: P,
+		document: D,
 		ended: Read<AttemptRefKeys, ReadonlyArray<{ readonly how: EndHow }>, L, R>
 	): Bound<L, R> =>
 	(who) =>
 		Effect.gen(function* () {
-			const documents = yield* load(program, [input], who)
-			const refusal = Arr.findFirst(documents, (d) => d.tag === "Refused")
+			const outcome = yield* load(program, params, [document], who)
+			const refusal = Arr.findFirst(outcome.documents, (d) => d.tag === "Refused")
 			if (Option.isSome(refusal) && refusal.value.tag === "Refused") {
 				return yield* refusal.value.refusal
 			}
 			const ends = yield* read(
 				ended,
-				{ root: input.root, task: input.task, attempt: input.attempt },
+				{ root: params.root, task: params.task, attempt: params.attempt },
 				who
 			)
 			return Option.match(Arr.head(ends), {

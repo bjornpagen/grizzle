@@ -193,9 +193,12 @@ interface Step {
 
 /** The first `"<stored>"."X"` a statement names: the carried Next relation it reads or writes. */
 const nextRelationOf = (shape: Shape, sql: string): string => {
-	const at = sql.indexOf(`"${shape.stored}"."`)
-	const rest = sql.slice(at + shape.stored.length + 4)
-	return at < 0 ? assert.fail(`no Next relation in: ${sql}`) : rest.slice(0, rest.indexOf('"'))
+	const prefix = `"${shape.stored}"."`
+	const found = Option.flatMap(Str.indexOf(prefix)(sql), (at) => {
+		const rest = Str.slice(at + prefix.length)(sql)
+		return Option.map(Str.indexOf('"')(rest), (end) => Str.slice(0, end)(rest))
+	})
+	return Option.getOrElse(found, () => assert.fail(`no Next relation in: ${sql}`))
 }
 
 /** The rows of the carried Next relation `sql` names first, in a state of size `n`. */
@@ -253,10 +256,14 @@ const crossSteps = (shape: Shape, text: string, n: number): ReadonlyArray<Step> 
 			return { phase: "drop", sql, units: 0 }
 		}
 		if (Str.startsWith("CREATE INDEX ")(first) || Str.startsWith("CREATE UNIQUE INDEX ")(first)) {
+			const tail = Option.match(Str.indexOf(" ON ")(first), {
+				onNone: () => first,
+				onSome: (at) => Str.slice(at)(first)
+			})
 			return {
 				phase: "index",
 				sql,
-				units: sortUnits(rowsNamed(shape, n, first.slice(first.indexOf(" ON "))))
+				units: sortUnits(rowsNamed(shape, n, tail))
 			}
 		}
 		if (Str.startsWith("ALTER TABLE ")(first) && Str.includes(" FOREIGN KEY ")(first)) {
@@ -273,9 +280,13 @@ const crossSteps = (shape: Shape, text: string, n: number): ReadonlyArray<Step> 
 
 /** The law a law check names: its child relation, from its refusal's `(child in parent)`. */
 const lawChildRows = (shape: Shape, n: number, line: string): number => {
-	const at = line.indexOf("the carried rows break the law ")
-	const rest = line.slice(at)
-	const child = rest.slice(rest.indexOf("(") + 1, rest.indexOf(" in "))
+	const found = Option.flatMap(Str.indexOf("the carried rows break the law ")(line), (at) => {
+		const rest = Str.slice(at)(line)
+		return Option.flatMap(Str.indexOf("(")(rest), (open) =>
+			Option.map(Str.indexOf(" in ")(rest), (mid) => Str.slice(open + 1, mid)(rest))
+		)
+	})
+	const child = Option.getOrElse(found, () => assert.fail(`no law child relation in: ${line}`))
 	return rowsNamed(shape, n, child)
 }
 
@@ -363,7 +374,7 @@ const crossOnce = (shape: Shape, member: PgMember, database: string, steps: Read
 			Effect.promise(() =>
 				client
 					.query(sql)
-					.catch((e: unknown) => assert.fail(`${String(e)}\nin: ${sql.slice(0, 400)}`))
+					.catch((e: unknown) => assert.fail(`${String(e)}\nin: ${Str.slice(0, 400)(sql)}`))
 			)
 		const backend = yield* Effect.promise(() =>
 			client.query<{ pid: string }>("SELECT pg_backend_pid()::text AS pid")

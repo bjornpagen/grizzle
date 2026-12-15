@@ -16,12 +16,8 @@ import {
 	type Services,
 	type Codes,
 	jsonFile,
-	linesText,
-	managedProjectAt,
-	nextCli,
 	pinDir,
 	ranText,
-	transact,
 	unsummed,
 	v1Codes
 } from "#test/pg/adopt/adopt.fixtures.ts"

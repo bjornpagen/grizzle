@@ -171,7 +171,8 @@ const cases = [
 	"written by the TypeScript API",
 	"an unoffered principal",
 	"one schema module",
-	"every refusal of every installation"
+	"every refusal of every installation",
+	"publisher planning refusal beside importer planning refusal"
 ] as const
 type BundleCase = (typeof cases)[number]
 
@@ -407,6 +408,105 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								refusedAt(a),
 								["GZ0105 Qti", "GZ0307 Web"],
 								"a check's refusal of one installation hides no planning refusal of another"
+							)
+							break
+						}
+						case "publisher planning refusal beside importer planning refusal": {
+							const qti = withLayer(publisherText, (layer) => ({
+								...layer,
+								queries: [
+									{
+										body: {
+											arms: [
+												{
+													atoms: [{ bindings: [], source: { kind: "relation", name: "Item" } }],
+													projection: [
+														{
+															head: {
+																kind: "term",
+																value: { atom: 0, attribute: "id", kind: "attribute" }
+															},
+															name: "id"
+														}
+													],
+													selection: []
+												}
+											],
+											kind: "rules"
+										},
+										cardinality: "many",
+										gates: [],
+										name: "allItems",
+										params: [],
+										premise: { kind: "none" },
+										scans: []
+									},
+									...layer.queries
+								],
+								policies: [
+									{
+										principal: "editor",
+										relation: "Item",
+										rows: { kind: "all" }
+									}
+								],
+								principals: [
+									{
+										claims: [],
+										hiddenReads: [],
+										name: "editor",
+										opens: [],
+										reads: ["allItems"],
+										releases: [],
+										requests: [],
+										scopes: [],
+										updates: []
+									}
+								]
+							}))
+							const web = withLayer(consumer, (layer) => ({
+								...layer,
+								queries: [
+									{
+										body: {
+											arms: [
+												{
+													atoms: [{ bindings: [], source: { kind: "relation", name: "Tag" } }],
+													projection: [
+														{
+															head: {
+																kind: "term",
+																value: { atom: 0, attribute: "tag", kind: "attribute" }
+															},
+															name: "tag"
+														}
+													],
+													selection: []
+												}
+											],
+											kind: "rules"
+										},
+										cardinality: "many",
+										gates: [],
+										name: "allTags",
+										params: [],
+										premise: { kind: "none" },
+										scans: []
+									},
+									...layer.queries
+								],
+								principals: Arr.map(layer.principals, (p) => ({
+									...p,
+									reads: ["allTags", ...p.reads]
+								}))
+							}))
+							const a = yield* ask(
+								requestLine({ kind: "generate", installations: [installed(qti), installed(web)] })
+							)
+							assert.deepEqual(
+								refusedAt(a),
+								["GZ0307 Qti", "GZ0307 Web"],
+								"an unrelated planning refusal in a publisher never skips its importer's planning (Pipeline.idr:500)"
 							)
 							break
 						}

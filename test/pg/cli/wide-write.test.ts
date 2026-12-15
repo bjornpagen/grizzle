@@ -15,7 +15,7 @@
  * Retirement is no step here: a draft of the committed contract again makes no generation, and a declared retirement
  * of a compatible draft is refused (GZ1018), so the retired generation's drops are not reached from the command line.
  *
- * It runs the engine the Idris gate built in the checkout (compiler/compile/build/exec/grizzle-compile), a build output no
+ * It runs the engine the Idris gate built in the checkout (compiler/build/exec/grizzle-compile), a build output no
  * checkout copy a mutant runs in holds, so it states no kill: its red is the per-field engine before the row ABI (kept
  * case, observed on engine 210968a6), which refuses addWide at the draft, GZ0090, a write of more than 100 parameters.
  *

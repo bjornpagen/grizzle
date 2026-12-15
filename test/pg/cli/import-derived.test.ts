@@ -64,7 +64,7 @@ export const editor = g.principal("editor", Pqd, [], [], [], [], [], [], [], [])
 export const editor_app = g.loginRole("editor_app", Pqd, [editor], 4, 10_000)
 `
 
-const consumer = (query: string) => `import * as g from "@bjornpagen/grizzle/schema"
+const consumer = (query: string, policies: string) => `import * as g from "@bjornpagen/grizzle/schema"
 import { itemObjectives } from "./publisher.schema.ts"
 
 export const ItemObjectives = g.import("ItemObjectives", { publication: itemObjectives, definition: g.sameBundle }, (p) => [p.item, p.objective], (o) => [o.item, o.objective])
@@ -76,7 +76,7 @@ export const LearnerObjective = g.derivedRelation("LearnerObjective", (r) => {
 })
 export const Aqd = g.schema("Aqd", [ItemObjectives, Answer, LearnerObjective], [])
 ${query}
-export const analyst = g.principal("analyst", Aqd, [], [objectivesOf], [], [], [], [g.policy(Answer, g.allTuples)], [], [])
+export const analyst = g.principal("analyst", Aqd, [], [objectivesOf], [], [], [], ${policies}, [], [])
 export const analyst_app = g.loginRole("analyst_app", Aqd, [analyst], 4, 10_000)
 `
 
@@ -96,6 +96,18 @@ const byJoin = `export const objectivesOf = g
 	.rule((r, p) => {
 		const { item, objective } = r.vars({ x: LearnerObjective }).x
 		return r.atom(LearnerObjective, { learner: p.learner, item, objective }).project({ item, objective })
+	})`
+
+/** The analyst's query self-joining the same imported barrier view twice (Analytics qtiItemInheritedObjectives shape). */
+const selfJoinImport = `export const objectivesOf = g
+	.query("objectivesOf", Aqd)
+	.params({ item: g.int4, objective: g.int4 })
+	.rule((r, p) => {
+		const { other } = r.vars({ other: ItemObjectives })
+		return r
+			.atom(ItemObjectives, { item: p.item, objective: p.objective })
+			.atom(ItemObjectives, { item: p.item, objective: other.objective })
+			.project({ item: p.item, objective: other.objective })
 	})`
 
 const grants = `import * as g from "@bjornpagen/grizzle/schema"
@@ -144,7 +156,10 @@ export const aDerivedRelationOverAnImportReadsTheBarrierView = property.exhaust(
 							yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 							yield* fs.writeFileString(`${dir}/grizzle.config.ts`, config)
 							yield* fs.writeFileString(`${dir}/publisher.schema.ts`, publisher)
-							yield* fs.writeFileString(`${dir}/consumer.schema.ts`, consumer(byParameter))
+							yield* fs.writeFileString(
+								`${dir}/consumer.schema.ts`,
+								consumer(byParameter, "[g.policy(Answer, g.allTuples)]")
+							)
 							yield* fs.writeFileString(`${dir}/grants.schema.ts`, grants)
 							const run = (argv: ReadonlyArray<string>) =>
 								grizzle(checkoutRoot, dir, argv, clone.member, clone.name, asSuperuser)
@@ -213,7 +228,7 @@ export const aDerivedRelationOverAnImportReadsTheBarrierView = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "compiler/ir/src/Grizzle/Check/Program.idr",
+				file: "compiler/src/Grizzle/Check/Program.idr",
 				original: "      DerivedRule _ _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))\n",
 				replacement: "      DerivedRule _ _ => notYet env ReadOfImported\n",
 				why: "A derived relation's rule refuses its read of an import (GZ0090), so the bundle no longer generates."
@@ -284,7 +299,10 @@ export const aJoinBoundImportKeyIsProbedPerRow = property.exhaust(
 							yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 							yield* fs.writeFileString(`${dir}/grizzle.config.ts`, config)
 							yield* fs.writeFileString(`${dir}/publisher.schema.ts`, publisher)
-							yield* fs.writeFileString(`${dir}/consumer.schema.ts`, consumer(byJoin))
+							yield* fs.writeFileString(
+								`${dir}/consumer.schema.ts`,
+								consumer(byJoin, "[g.policy(Answer, g.allTuples)]")
+							)
 							yield* fs.writeFileString(`${dir}/grants.schema.ts`, grants)
 							const run = (argv: ReadonlyArray<string>) =>
 								grizzle(checkoutRoot, dir, argv, clone.member, clone.name, asSuperuser)
@@ -355,11 +373,163 @@ export const aJoinBoundImportKeyIsProbedPerRow = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "compiler/plan/src/Grizzle/Plan/Enumerate.idr",
+				file: "compiler/src/Grizzle/Plan/Enumerate.idr",
 				original: "partitionFences {r} firstName r0 laid = case probedImports r0 of\n",
 				replacement: "partitionFences {r} firstName r0 laid = case the (List (Fin n)) [] of\n",
 				why: "The import is joined as a plain subquery: PostgreSQL reads the publisher's relation whole and joins it after."
 			}
 		]
+	}
+)
+
+/** The advice string paired with the first generated statement that reads Aqd's imports schema. */
+const clientAdvice = (js: string): string => {
+	const before = Option.map(Str.indexOf("__grizzle__Aqd__imports")(js), (at) => Str.slice(at)(js))
+	const marker = Option.flatMap(before, (tail) =>
+		Option.map(Str.indexOf('advice: "')(tail), (at) => Str.slice(at + 'advice: "'.length)(tail))
+	)
+	if (Option.isNone(marker)) {
+		return assert.fail("no generated advice string after Aqd's imports statement")
+	}
+	const rest = marker.value
+	const chars: Array<string> = []
+	for (let i = 0; i < rest.length && rest[i] !== '"'; i += 1) {
+		const c = rest[i] === "\\" ? rest[(i += 1)] : rest[i]
+		chars.push(c ?? "")
+	}
+	return Arr.join(chars, "")
+}
+
+/**
+ * A query reading the same imported barrier view twice in one statement (the `qtiItemInheritedObjectives` self-join
+ * shape) generates with suffixed body subplan advice (`<view>` and `<view>_1`), runs under PostgreSQL 19's
+ * `pg_plan_advice` with every item matched (no failed advice), answers the self-join's exact rows, and refuses raw
+ * publisher table access to the consumer's role.
+ */
+export const anImportedBarrierViewReadTwiceIsAdvisedAndProbedPerRow = property.exhaust(
+	finite((source) =>
+		source.draw(element(["Aqd's self-join over Pqd's itemObjectives with PG19 pg_plan_advice"]))
+	),
+	{
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		situations: [],
+		check:
+			({ db, checkout }) =>
+			() =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const checkoutRoot = yield* checkout
+						const clone = yield* db
+						const drop = Effect.all([
+							dropRoles(clone.member, clone.name, "Aqd"),
+							dropRoles(clone.member, clone.name, "Pqd")
+						])
+						yield* drop
+						yield* Effect.gen(function* () {
+							const fs = yield* FileSystem.FileSystem
+							const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-import-twice-" })
+							yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
+							yield* fs.writeFileString(`${dir}/grizzle.config.ts`, config)
+							yield* fs.writeFileString(`${dir}/publisher.schema.ts`, publisher)
+							yield* fs.writeFileString(`${dir}/consumer.schema.ts`, consumer(selfJoinImport, "[]"))
+							yield* fs.writeFileString(`${dir}/grants.schema.ts`, grants)
+							const run = (argv: ReadonlyArray<string>) =>
+								grizzle(checkoutRoot, dir, argv, clone.member, clone.name, asSuperuser)
+							const lines = (r: { readonly lines: ReadonlyArray<string> }) => Arr.join(r.lines, "; ")
+							const generated = yield* run(["generate", "grizzle.config.ts"])
+							assert.equal(generated.status, 0, `a self-joined import generates: ${lines(generated)}`)
+							const js = yield* fs.readFileString(`${dir}/consumer.schema.g.js`)
+							const statement = clientStatement(js)
+							const advice = clientAdvice(js)
+							assert.ok(
+								Str.includes("_1")(advice),
+								`second occurrence advice names the suffixed barrier subplan (<view>_1): ${advice}`
+							)
+							const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])
+							assert.equal(drafted.status, 0, `migrate new: ${lines(drafted)}`)
+							const migrated = yield* run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
+							assert.equal(migrated.status, 0, `migrate: ${lines(migrated)}`)
+							yield* rows(
+								clone.member,
+								clone.name,
+								`INSERT INTO "Pqd"."ItemObjective" (item, objective) VALUES (7, 71), (7, 72), (8, 81)`
+							)
+							const [answered, explainLines, rawDenied] = yield* Effect.acquireUseRelease(
+								Effect.promise(() => {
+									const client = new Pg.Client({
+										host: clone.member.socket,
+										port: clone.member.port,
+										user: bootstrapSuperuser(),
+										database: clone.name
+									})
+									return client.connect().then(() => client)
+								}),
+								(client) =>
+									Effect.promise(() =>
+										client
+											.query("LOAD 'pg_plan_advice'")
+											.then(() => client.query("BEGIN"))
+											.then(() =>
+												client.query("SELECT set_config('pg_plan_advice.advice', $1, true)", [advice])
+											)
+											.then(() => client.query('SET LOCAL ROLE "r__Aqd__analyst"'))
+											.then(() =>
+												client.query({ text: statement, values: [7, 71], rowMode: "array" })
+											)
+											.then((r) =>
+												client
+													.query({
+														text: `EXPLAIN (ANALYZE, PLAN_ADVICE) ${statement}`,
+														values: [7, 71],
+														rowMode: "array"
+													})
+													.then((e) =>
+														client
+															.query('SELECT * FROM "Pqd"."ItemObjective"')
+															.then(
+																() => "allowed",
+																(err: unknown) =>
+																	typeof err === "object" && err !== null && "code" in err
+																		? String(err.code)
+																		: "other"
+															)
+															.then((denied) =>
+																client.query("ROLLBACK").then(
+																	() =>
+																		[
+																			Arr.map(r.rows, (row: ReadonlyArray<unknown>) =>
+																				Arr.join(Arr.map(row, String), "|")
+																			),
+																			Arr.map(e.rows, (row: ReadonlyArray<unknown>) => String(row[0])),
+																			denied
+																		] as const
+																)
+															)
+													)
+											)
+									),
+								(client) => Effect.promise(() => client.end())
+							)
+							assert.deepEqual(answered, ["7|71", "7|72"], `exact self-join rows: ${statement}`)
+							assert.equal(rawDenied, "42501", "consumer role is denied direct SELECT on publisher table")
+							const joinedExplain = Arr.join(explainLines, "\n")
+							assert.ok(
+								Str.includes("/* matched */")(joinedExplain),
+								`PG19 matched supplied advice:\n${joinedExplain}`
+							)
+							assert.ok(
+								!Str.includes("failed")(joinedExplain),
+								`PG19 reported no failed advice item:\n${joinedExplain}`
+							)
+						}).pipe(Effect.ensuring(drop))
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "Plan.Project's SubplanNth numbering (<view> and <view>_1) verified live under PostgreSQL 19 pg_plan_advice"
+		},
+		box: "a query reading the same imported barrier view twice, generated, migrated, and run under pg_plan_advice on PostgreSQL 19",
+		kept: [],
+		kills: []
 	}
 )

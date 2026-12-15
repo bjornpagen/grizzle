@@ -344,7 +344,7 @@ export const aKeyOverASumColumnIsItsCell = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "compiler/ddl/src/Grizzle/Ddl/Objects.idr",
+				file: "compiler/src/Grizzle/Ddl/Objects.idr",
 				original:
 					"(TyNamed c.composite) [MkNamedCheck (domainCheckIdent sumName armsName) (PredCheck pred)]",
 				replacement: "(TyNamed c.composite) []",
