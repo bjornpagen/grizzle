@@ -180,25 +180,32 @@ notYet path construct = MkRefusal (InDescription path) (NotImplemented construct
 refuseNotYet : JsonPath -> Unimplemented -> Outcome a
 refuseNotYet path construct = Refused (MkNonEmpty (notYet path construct) [])
 
--- What one installation generates: its schema modules' pairs, its admin module's text, its reports and its documents.
+-- An installation's publication pins: the text of `publications/<root>.json`, or none for an installation that publishes
+-- nothing.
+data PublicationPins : Type where
+  PinsText       : String -> PublicationPins
+  NoPublications : PublicationPins
+
+-- What one installation generates, under its checked root: its schema modules' pairs, its admin module's text, its
+-- documents and its publication pins.
 record Emitted where
   constructor MkEmitted
+  root      : RootName
   modules   : TotalMap ProjectPath ModulePair
   admin     : String
-  reports   : TotalMap String String
   documents : TotalMap DocumentKey Json
-  publications : TotalMap String String
+  publications : PublicationPins
 
 -- The documents, by file: each login's OpenAPI document (`openapi/<root>/<login>.json`), from its HTTP endpoints'
 -- routes, and its MCP catalogue (`mcp/<root>/<login>.json`), from its MCP endpoints (a login with none of either has
 -- no such document).
-documentsOf : Installation -> Lowered -> Outcome (TotalMap DocumentKey Json)
-documentsOf i lw = mapOutcome (mapFromList . concat) (gatherAll document lw.endpoints)
+documentsOf : RootName -> Lowered -> Outcome (TotalMap DocumentKey Json)
+documentsOf root lw = mapOutcome (mapFromList . concat) (gatherAll document lw.endpoints)
   where
     document : LoginEndpoints -> Outcome (List (DocumentKey, Json))
     document e =
-      mapOutcome (\ds => map (\d => (MkDocumentKey OpenApi (installationRoot i) (loginExport e.spec), d)) ds
-                       ++ map (\d => (MkDocumentKey Mcp (installationRoot i) (loginExport e.spec), d)) (mcpCatalogue e.spec e.mcp))
+      mapOutcome (\ds => map (\d => (MkDocumentKey OpenApi root e.spec.login.declared, d)) ds
+                       ++ map (\d => (MkDocumentKey Mcp root e.spec.login.declared, d)) (mcpCatalogue e.spec e.mcp))
         (openApiDocument e.spec e.spec.login.contractId e.http)
 
 -- Every export's value is in its module: a login role's module value is not computed yet (N-EMIT's LoginSpec), and a
@@ -207,16 +214,17 @@ documentsOf i lw = mapOutcome (mapFromList . concat) (gatherAll document lw.endp
 exportsComputed : CheckedInstallation -> Lowered -> Outcome ()
 exportsComputed c lw = mapOutcome (const ()) (gatherAll (computed (installationSchema c)) (exports (installationSchema c)))
   where
-    lowered : TotalMap (DeclKind, String) ()
-    lowered = foldl (\m, l => insertMap (programKey DeclLoginRole (loginExport l)) () m)
-                (foldl (\m, p => insertMap (programKey p.programPath.declKind p.programPath.declName.name) () m) emptyMap lw.programs)
-                lw.logins
+    -- Each lowered program by its declaration; each lowered login by its declared name.
+    programs : TotalMap DeclPath ()
+    programs = foldl (\m, p => insertMap p.programPath () m) emptyMap lw.programs
+    lowered : DeclPath -> Bool
+    lowered path =
+      if path.declKind == DeclLoginRole then any (\l => userNameText l.login.declared == path.declName.name) lw.logins
+      else not (isProgram path.declKind) || memberMap path programs
     computed : (s : CheckedSchema) -> CheckedExport s -> Outcome ()
     computed s x = let (_ ** d) = x.decl
                        path = declPath (envOf s) d in
-      if (isProgram path.declKind || path.declKind == DeclLoginRole) && not (memberMap (programKey path.declKind path.declName.name) lowered)
-        then refuseNotYet (declAt (envOf s) d) (LoweringExport path)
-        else Done ()
+      if lowered path then Done () else refuseNotYet (declAt (envOf s) d) (LoweringExport path)
 
 -- The committed snapshots of a history: each chain's current folder (Compile.Cli's historyOf reads the chain and
 -- proves its folders adjacent; the previous folder is never derived from the current one).
@@ -309,32 +317,32 @@ fenceOf b root =
       [] => Internal (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
       (x :: xs) => Done (x ::: xs))
 
--- One publication's pin entry, by its layer-qualified name: its definition digest, its name and its relation's.
-pinEntry : (s : CheckedSchema) -> Decl (envOf s) KPublication -> (String, Json)
+-- One publication's pin entry, by its layer-qualified name (whose order, schema then name, is its dotted text's: every
+-- name's characters follow '.'): its definition digest, its name and its relation's.
+pinEntry : (s : CheckedSchema) -> Decl (envOf s) KPublication -> (QualName, Json)
 pinEntry s p =
   let dotted = \q : QualName => q.schema.schemaText ++ "." ++ q.name
-      name = dotted (declName (envOf s) p) in
+      name = declName (envOf s) p in
   (name, JObject [ ("definition", JString (digestHex (publicationDefinition s p)))
-                 , ("publication", JString name)
+                 , ("publication", JString (dotted name))
                  , ("relation", JString (dotted (declName (envOf s) (publicationRelation s p)))) ])
 
--- An installation's publication pins, the text of `publications/<root>.json` keyed by its root (Answer's publications;
+-- An installation's publication pins, the text of `publications/<root>.json` (Answer's publications, keyed by its root;
 -- none for an installation that publishes nothing): each publication by its layer-qualified name, ascending, with the
 -- relation it projects and its definition digest (Check.Catalogue.publicationDefinition), exactly the pin an importer
 -- states and GZ1110 compares, so an importer copies it from this file.
-pinsOf : CheckedInstallation -> TotalMap String String
+pinsOf : CheckedInstallation -> PublicationPins
 pinsOf c =
   let s = installationSchema c
       e = envOf s
       entries = sortBy (\a, b => compare (fst a) (fst b)) (map (pinEntry s) (declarations (envOf s) KPublication)) in
   case entries of
-    [] => emptyMap
+    [] => NoPublications
     _ :: _ =>
-      let root = userNameText (schemaRoot e) in
-      insertMap root (printJson (JObject [ ("format", JString "grizzle.publications")
-                                         , ("publications", JArray (map snd entries))
-                                         , ("root", JString root)
-                                         , ("version", JInt 1) ]) ++ "\n") emptyMap
+      PinsText (printJson (JObject [ ("format", JString "grizzle.publications")
+                                   , ("publications", JArray (map snd entries))
+                                   , ("root", JString (userNameText (schemaRoot e)))
+                                   , ("version", JInt 1) ]) ++ "\n")
 
 -- One installation's generated outputs, from its one check: the lowering, then the emitted modules, the admin module
 -- (its position in the bundle's apply order and its owner fence read off the bundle), the documents and every export's value, each decided on
@@ -344,9 +352,9 @@ generatedOf b ks (MkChecked i _ c den origin) =
   let root = schemaRoot (envOf (installationSchema c)) in
   -- every refusal of a node den added (a lowering's, an emitter's) stands at its flow, as a check's does
   fromOrigin origin (andThen (loweredOf i.installer i.advice ks c) (\(pub, lw) =>
-  mapOutcome (\(ms, (admin, (docs, ()))) => (pub, MkEmitted ms admin emptyMap docs (pinsOf c)))
+  mapOutcome (\(ms, (admin, (docs, ()))) => (pub, MkEmitted root ms admin docs (pinsOf c)))
     (both (modulesOf i.input.emit.exports den lw)
-          (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b root))) (both (documentsOf i lw) (exportsComputed c lw))))))
+          (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b root))) (both (documentsOf root lw) (exportsComputed c lw))))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. Its interface record is none: what an
 -- installation publishes stands in its snapshot's description, which the next migration re-checks as the committed bundle.
@@ -510,7 +518,7 @@ bundleLocated ks (MkNonEmpty r rs) = do
   Right (MkNonEmpty l (ls ++ concatMap neToList more))
   where
     at : BundleRefusal -> Either Ice (NonEmpty Located)
-    at x = case filter (\k => installationRoot k.installation == userNameText x.installation) (neToList ks) of
+    at x = case filter (\k => (installationRoot k.installation).text == userNameText x.installation) (neToList ks) of
       k :: _ => locatedIn k.installation (MkNonEmpty x.refusal [])
       [] => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
 
@@ -561,10 +569,9 @@ outputsOf es = case shared (neToList es) emptyMap of
     add o (i, e) = do
       ms <- once o.modules (mapToList e.modules)
       ds <- once o.documents (mapToList e.documents)
-      as <- once o.admin [(installationRoot i, e.admin)]
-      rs <- once o.reports (map (\(n, t) => ((installationRoot i, n), t)) (mapToList e.reports))
-      ps <- once o.publications (mapToList e.publications)
-      Right (MkOutputs ms ds as rs ps)
+      as <- once o.admin [(e.root, e.admin)]
+      ps <- once o.publications (case e.publications of { PinsText t => [(e.root, t)]; NoPublications => [] })
+      Right (MkOutputs ms ds as o.reports ps)
 
 -- One installation's part of the bundle's coordinated migration, before the committed bundle is read: its check, its
 -- root and contract, the contracts it retains, and its target once its committed plan is known (the objects its
@@ -632,7 +639,7 @@ unresolvedAt cs (MkNonEmpty r rs) = do
   where
     at : BundleRefusal -> Either Ice Located
     at x = case filter (\(_, (r, _)) => r == x.installation) (neToList cs) of
-      (_, (r, _)) :: _ => Right (MkLocated (AtSnapshot (userNameText r) [AtKey "description"])
+      (i, _) :: _ => Right (MkLocated (AtSnapshot (installationRoot i) [AtKey "description"])
                        (MkRefusal (InSnapshot [AtKey "description"])
                          (SnapshotUnreadable "a committed description whose imports resolve against their publishers' committed publications")))
       [] => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
@@ -703,9 +710,9 @@ partChanges ps parts = case decideAll (.checked.installation) changed ps of
     Right (Left rs) => AnswerRefused rs
     Right (Right cs) => AnswerMigrations (neMap (\(_, rc) => rc) cs)
   where
-    changed : Prepared -> Outcome (String, Change)
+    changed : Prepared -> Outcome (RootName, Change)
     changed p = case filter (\part => part.request.goal.root == p.root) parts of
-      part :: _ => Done (userNameText p.root, changeOf part.draft)
+      part :: _ => Done (p.root, changeOf part.draft)
       [] => Internal (MkIce InMigrateCoordinated (Rejected GenerationsDisagree WholeInstallation))
 
 -- The bundle's one coordinated migration (Migrate.Coordinated): every installation's request (its target and the
@@ -725,7 +732,7 @@ coordinatedOf pg auth b ps =
      Left ice => AnswerIce ice
      Right rqs => case coordinate pg inv held.generations rqs of
       Right c => partChanges ps (coordinatedParts c)
-      Left NothingToApply => AnswerMigrations (neMap (\p => (userNameText p.root, Unchanged)) ps)
+      Left NothingToApply => AnswerMigrations (neMap (\p => (p.root, Unchanged)) ps)
       Left (Drafts (MkNonEmpty d ds)) => drafts (d :: ds)
       Left (Installations e) => refusedAt ps (transitionRoot firstRoot e) (MkNonEmpty BundleReadsUnresolved [])
       Left (ReadCycle (MkNonEmpty r _)) => refusedAt ps r (MkNonEmpty InstallationsReadEachOther [])
@@ -751,7 +758,7 @@ coordinatedOf pg auth b ps =
 -- A crossing's refusal where it stands: a node of its v1 source, or of the installation's committed snapshot.
 crossLocated : Name -> Refusal -> Located
 crossLocated root r = case r.at of
-  InSnapshot p => MkLocated (AtSnapshot root.text p) r
+  InSnapshot p => MkLocated (AtSnapshot root p) r
   InSource p => MkLocated (AtSource p) r
   _ => MkLocated (AtSource []) r
 
@@ -768,7 +775,7 @@ crossed pg x = case readSnapshot x.snapshot of
         Refused (MkNonEmpty r rs) => AnswerRefused (MkNonEmpty (crossLocated x.root r) (map (crossLocated x.root) rs))
         Done (Left []) => AnswerIce (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
         Done (Left (r :: rs)) => AnswerRefused (MkNonEmpty (crossLocated x.root r) (map (crossLocated x.root) rs))
-        Done (Right c) => AnswerMigrations (MkNonEmpty (x.root.text, Folder (mapFromList (crossingFiles c))
+        Done (Right c) => AnswerMigrations (MkNonEmpty (snapshotRoot s, Folder (mapFromList (crossingFiles c))
                                       (snapshotJson (nextOrdinal s)) NoExports) [])
   where
     -- The committed installation checked again under its own codebook (its clocks and founding tables are what the
