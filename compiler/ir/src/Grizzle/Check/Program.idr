@@ -139,12 +139,12 @@ writeFillOf _ _ _ ReadFromPublisher = Done FilledByDatabase
 ||| Each column's fill, by name, from its role (a stamp's from Check.Schema.Stamp.stampFillOf, refused there as the
 ||| stamp check refuses it).
 export
-columnModes : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome (TotalMap String WriteFill)
+columnModes : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Outcome (TotalMap AttrName WriteFill)
 columnModes s r = mapOutcome mapFromList (modes (neToList (columns s r)))
   where
-    modes : List (Column s r) -> Outcome (List (String, WriteFill))
+    modes : List (Column s r) -> Outcome (List (AttrName, WriteFill))
     modes [] = Done []
-    modes (c :: cs) = andThen (writeFillOf s r c (columnRole s c)) (\m => mapOutcome ((userNameText (columnName s c), m) ::) (modes cs))
+    modes (c :: cs) = andThen (writeFillOf s r c (columnRole s c)) (\m => mapOutcome ((Authored (columnName s c), m) ::) (modes cs))
 
 ||| A relation's reference, from its declaration: its name, heading, keys and the digests it declares.
 export
@@ -3602,7 +3602,7 @@ data ChangeKind = InsertingChange | UpdatingChange | DeletingChange
 ||| key or caller-written one, a delete's a key one), a given attribute of another type, a caller-written attribute an
 ||| insert does not give, a key attribute an update or delete does not give, and a given attribute the relation lacks.
 export
-assignmentAt : RosterSpell r -> (at : JsonPath) -> (rel : QualName) -> ChangeKind -> (key : List String) -> TotalMap String WriteFill
+assignmentAt : RosterSpell r -> (at : JsonPath) -> (rel : QualName) -> ChangeKind -> (key : List AttrName) -> TotalMap AttrName WriteFill
             -> (input : (Heading r)) -> (fs : List (Attribute r)) -> Outcome (Assignment [input] fs)
 assignmentAt sp at rel kind key modes input fs =
   closeWith (refusing (concatMap extra (attributes input))) (go fs)
@@ -3617,7 +3617,7 @@ assignmentAt sp at rel kind key modes input fs =
                       InsertingChange => AttributeNotCallerWritten rel (attrNameText (attributeName a))
                       _ => UnknownAttribute rel (attrNameText (attributeName a)) NoNearest)]
 
-    isKey : String -> Bool
+    isKey : AttrName -> Bool
     isKey n = elem n key
 
     given : (f : (Attribute r)) -> WriteFill -> AnyExpr {r} [input] -> Outcome (Assignment [input] gs -> Assignment [input] (f :: gs))
@@ -3632,18 +3632,18 @@ assignmentAt sp at rel kind key modes input fs =
         (InsertingChange, FilledComputed) => typed AssignChecked
         (InsertingChange, _) => refusedAt (AttributeNotCallerWritten rel (attrNameText (attributeName f)))
         (UpdatingChange, GivenByCaller) => typed AssignFrom
-        (UpdatingChange, _) => if isKey (attrNameText (attributeName f)) then typed AssignFrom
+        (UpdatingChange, _) => if isKey (attributeName f) then typed AssignFrom
                                else refusedAt (AttributeNotCallerWritten rel (attrNameText (attributeName f)))
-        (DeletingChange, _) => if isKey (attrNameText (attributeName f)) then typed AssignFrom
+        (DeletingChange, _) => if isKey (attributeName f) then typed AssignFrom
                                else refusedAt (NotImplemented DeleteBeyondKey)
 
     absent : (f : (Attribute r)) -> WriteFill -> Outcome (Assignment {r} [input] gs -> Assignment [input] (f :: gs))
     absent f md = case (kind, md) of
       (InsertingChange, GivenByCaller) => refusedAt (UnknownAttribute rel (attrNameText (attributeName f)) NoNearest)
-      (_, GivenByCaller) => if isKey (attrNameText (attributeName f)) then refusedAt (UnknownAttribute rel (attrNameText (attributeName f)) NoNearest)
+      (_, GivenByCaller) => if isKey (attributeName f) then refusedAt (UnknownAttribute rel (attrNameText (attributeName f)) NoNearest)
                      else Done AssignKept
       (InsertingChange, _) => filled
-      (_, _) => if isKey (attrNameText (attributeName f)) then refusedAt (UnknownAttribute rel (attrNameText (attributeName f)) NoNearest) else filled
+      (_, _) => if isKey (attributeName f) then refusedAt (UnknownAttribute rel (attrNameText (attributeName f)) NoNearest) else filled
       where
         filled : Outcome (Assignment {r} [input] gs -> Assignment [input] (f :: gs))
         filled = case md of
@@ -3665,7 +3665,7 @@ assignmentAt sp at rel kind key modes input fs =
 
     go : (gs : List (Attribute r)) -> Outcome (Assignment {r} [input] gs)
     go [] = Done AssignNil
-    go (f :: gs) = case lookupMap (attrNameText (attributeName f)) modes of
+    go (f :: gs) = case lookupMap (attributeName f) modes of
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel)))
       Found md =>
         let here = case lookupColNamed input (attributeName f) of
@@ -3948,8 +3948,8 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
       let guarded = guardsOf env (branchAt ++ [AtKey "guards"]) in
       andThen (gates d) (\kind =>
         andThen (both (inputFor d kind) (columnModes c d)) (\(MkRelOut ih irel, modes) =>
-          let key = map (userNameText . columnName c) (neToList (primaryKey c d))
-              given = map (attrNameText . attributeName) (attributes ih)
+          let key = map (Authored . columnName c) (neToList (primaryKey c d))
+              given = map attributeName (attributes ih)
               lead = takeWhile (\k => elem k given) key
               -- a delete whose input names a proper lead of the key, and nothing else, deletes every row under it; an
               -- erase program's every delete is one (its group's whole key may be a member's whole key: nothing stored
