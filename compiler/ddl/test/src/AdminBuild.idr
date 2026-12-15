@@ -219,7 +219,7 @@ checks r =
     raised code constraint = "ERRCODE = E''" ++ code ++ "'', CONSTRAINT = E''" ++ constraint ++ "''"
 
     lease : String -> String -> String -> LeaseRow
-    lease d l m = MkLeaseRow (MkDeployment d) l (digestHex (memberOf m))
+    lease d l m = MkLeaseRow (MkDeployment d) l (memberOf m)
 
 -- Everything `sql <root>` prints, one line each.
 printed : RootName -> List String

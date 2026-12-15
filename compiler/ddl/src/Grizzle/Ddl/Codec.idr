@@ -544,13 +544,13 @@ columnJson : StoredColumn -> Json
 columnJson c = JObject [("fill", fillJson c.fill), ("name", JString (catalogText c.name)), ("notNull", JString (catalogText c.notNull)), ("type", JString c.type)]
 
 constraintJson : StoredConstraint -> Json
-constraintJson (MkStoredConstraint k p) =
-  JObject (("definition", JString p.definition) :: ("name", JString (catalogText p.name)) :: kindMembers k)
-  where
-    kindMembers : ConstraintKind -> List (String, Json)
-    kindMembers UniqueConstraint = [("kind", JString "unique")]
-    kindMembers CheckConstraint = [("kind", JString "check")]
-    kindMembers (RefinementConstraint c) = [("column", JString (catalogText c)), ("kind", JString "refinement")]
+constraintJson (MkStoredConstraint UniqueConstraint p) =
+  JObject [("definition", JString p.definition), ("name", JString (catalogText p.name)), ("kind", JString "unique")]
+constraintJson (MkStoredConstraint CheckConstraint p) =
+  JObject [("definition", JString p.definition), ("name", JString (catalogText p.name)), ("kind", JString "check")]
+constraintJson (MkStoredConstraint (RefinementConstraint c) p) =
+  JObject [ ("definition", JString p.definition), ("name", JString (catalogText p.name)), ("column", JString (catalogText c))
+          , ("kind", JString "refinement") ]
 
 functionJson : List String -> List CatalogName -> Json
 functionJson ts cs =
