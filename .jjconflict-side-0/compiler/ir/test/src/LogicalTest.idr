@@ -603,7 +603,7 @@ constantResolver = MkTypeResolver scalar (\_ => Missing) (\_ => Missing) constan
 inProgram : QualName -> ExprDesc -> String
 inProgram atom x =
   let env = MkTermEnv (InProgram ReadsNoClaim) constantResolver "Test" (RegionAtoms 1 0 [(atom, ratesOver atom)] NoAtoms)
-              Missing Missing Missing (singletonMap "p" TyText) emptyMap [] [] in
+              Missing Missing Missing (singletonMap (MkName "p" Refl) TyText) emptyMap [] [] in
   case inferRaw env [ratesOver atom] x of
     Done (Typed (MkAnyExpr _ (ELit _ (LitTyped t)))) => "literal " ++ t
     Done (Typed (MkAnyExpr _ (ECol _ _))) => "column"

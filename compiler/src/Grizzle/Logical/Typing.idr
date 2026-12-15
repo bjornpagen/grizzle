@@ -134,7 +134,7 @@ data ClaimLookup : (0 r : Roster) -> Type where
 ||| refused NotImplemented, never read as no restriction).
 public export
 data TermClaims : (0 r : Roster) -> Type where
-  HeldClaims : (String -> String -> ClaimLookup r) -> TermClaims r
+  HeldClaims : (Name -> Name -> ClaimLookup r) -> TermClaims r
   ReadsNoClaim : TermClaims r
 
 ||| Where a term stands: in a program (its parameters, clock, rule atoms and nested rows are its own, and the claims it
@@ -156,8 +156,8 @@ record TermEnv (0 r : Roster) where
   outer : Lookup Nat
   row : Lookup Nat
   value : Lookup Nat
-  params : TotalMap String (ScalarTy r)
-  rowsParams : TotalMap String (Heading r)
+  params : TotalMap Name (ScalarTy r)
+  rowsParams : TotalMap Name (Heading r)
   at : JsonPath
   ||| The nodes where a claim some arms carry only may stand: one side of an `=` conjunct of the conjunction being typed
   ||| (Check.Claims.armSafeLeaves), none outside one. Any other such claim is refused at its node.
@@ -998,15 +998,15 @@ mutual
     (InProgram _,Missing) => ice (Unproduced ShapeParentUnnested (SubjectNode env.at))
   inferRaw env ctx (ExprParam n) = case env.context of
    OnRow _ _ _ => foreign env ReadsParameter
-   InProgram _ => case lookupMap (nameText n) (env.params) of
+   InProgram _ => case lookupMap n (env.params) of
     Found t => Done (Typed (MkAnyExpr t (EParam (nameText n) t)))
-    Missing => case lookupMap (nameText n) (env.rowsParams) of
+    Missing => case lookupMap n (env.rowsParams) of
       Found _ => notYet env ParameterAsTerm
       Missing => refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
   inferRaw env ctx (ExprClaim c a) = case env.context of
    OnRow _ _ _ => foreign env ReadsClaim
    InProgram ReadsNoClaim => notYet env ClaimReadByProgram
-   InProgram (HeldClaims held) => case held (nameText c) (nameText a) of
+   InProgram (HeldClaims held) => case held c a of
     ClaimHeld spec => case claimPresence spec of
       InEveryArm => Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
       ArmName => Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))

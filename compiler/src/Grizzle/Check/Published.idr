@@ -452,9 +452,9 @@ contractWith catalogs e r src wanted key =
         Found u => refused (at ++ [AtKey "source", AtKey "publication"])
                           (UnknownDeclaration DeclPrincipal (userNameText u) NoNearest)
         Missing =>
-          let badColumn : String -> Either (NonEmpty Refusal) ImportContract
+          let badColumn : AttrName -> Either (NonEmpty Refusal) ImportContract
               badColumn name = refused (at ++ [AtKey "heading", AtIndex (positionOf name wanted)])
-                                 (PublishedDomainChanged readerText publisherText src.publication name)
+                                 (PublishedDomainChanged readerText publisherText src.publication (attrNameText name))
               -- The definition bound: the one the publisher's publication resolves to in this build (every offer of one
               -- publication carries its one definition), or the author's pin, which an offer of another definition
               -- refuses (GZ1110).
@@ -482,12 +482,12 @@ contractWith catalogs e r src wanted key =
       if any (\d => (declName e d).name == userNameText u) (declarations e KPrincipal)
         then undeclared rest else Found u
 
-    positionOf : String -> List PublishedColumn -> Nat
+    positionOf : AttrName -> List PublishedColumn -> Nat
     positionOf x as = go 0 as
       where
         go : Nat -> List PublishedColumn -> Nat
         go k [] = k
-        go k (a :: rest) = if attrNameText a.columnName == x then k else go (S k) rest
+        go k (a :: rest) = if a.columnName == x then k else go (S k) rest
 
 contractOf : List TargetCatalog -> (s : CheckedSchema) -> Decl (envOf s) KRelation -> ImportSource -> Either (NonEmpty Refusal) ImportContract
 contractOf catalogs s r src =

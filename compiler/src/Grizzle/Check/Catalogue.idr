@@ -1748,6 +1748,7 @@ typePin s (TyRange (RangeRefined d _ _)) = shapedPin PinRange (index d.slotIx s.
 typePin s (TyEnum d) = shapedPin PinEnum (index d.slotIx s.domainPins.enumerationPins)
 typePin s (TySet d) = shapedPin PinSet (index d.slotIx s.domainPins.enumerationPins)
 typePin s (TySum d) = shapedPin PinSum (index d.slotIx s.domainPins.sumPins)
+<<<<<<< 8feb11c3432ea1c8162209581eb9c7547e25c443:compiler/src/Grizzle/Check/Catalogue.idr
 =======
 typePin s (TyRefinement d) = index d.slotIx s.domainPins.refinementPins
 typePin s (TyRange (RangeRefined _ d _ _)) = index d.slotIx s.domainPins.refinementPins
@@ -1763,6 +1764,9 @@ typePin s (TySet d) = shapedPin "set" (index d.slotIx s.domainPins.enumerationPi
 typePin s (TySum d) = shapedPin "sum" (index d.slotIx s.domainPins.sumPins)
 >>>>>>> c7bc5fcbd5340b88e68c7782201fdc9b051a7bf8:compiler/ir/src/Grizzle/Check/Catalogue.idr
 typePin s t = builtinPin (spellingText (spellTy (envOf s) t))
+=======
+typePin s t = builtinPin (spellTy (envOf s) t)
+>>>>>>> b4aef9bfd302022de33e977a7b46a446b5aefd9f:compiler/ir/src/Grizzle/Check/Catalogue.idr
 
 ||| The digest of a publication's definition (Check.Schema.Publication.publicationDigest).
 export
@@ -1834,6 +1838,8 @@ record Declared where
   dLayer : SchemaName
   dPath : JsonPath
   dSlot : Nat
+  ||| The name the declaration states, as the description writes it (the name table keys by it).
+  dName : Name
 
 Declarations : Type
 Declarations = TotalMap (Namespace, String) Declared
@@ -1863,7 +1869,7 @@ declare sc k n p st =
       slot = case lookupMap k st.taken of { Found m => m; Missing => 0 }
       taken' = insertMap k (S slot) st.taken
   in case lookupMap key st.declared of
-       Missing => MkIndexing (insertMap key (MkDeclared k sc p slot) st.declared) taken' st.refusals
+       Missing => MkIndexing (insertMap key (MkDeclared k sc p slot n) st.declared) taken' st.refusals
        Found d => MkIndexing st.declared taken' (refuseAt p (DeclaredTwice k (MkQualName sc n.text) d.dLayer) :: st.refusals)
 
 endpointName : EndpointDesc -> Name
@@ -3174,21 +3180,21 @@ mutual
       andThen (inferredHead cx less (MkQualName at.schema n.text) qp scalars rows q.body) (\inferred =>
         mapOutcome (\(MkAuthoredHeading hd _) => hd) (headingFrom (MkQualName at.schema n.text) inferred)))
     where
-      paramsOf : JsonPath -> List ParamDesc -> Outcome (TotalMap String (ScalarTy h.roster), List (String, Heading h.roster))
+      paramsOf : JsonPath -> List ParamDesc -> Outcome (TotalMap Name (ScalarTy h.roster), List (Name, Heading h.roster))
       paramsOf _ [] = Done (emptyMap, [])
       paramsOf qp (MkParam pn (ParamScalar ty) :: rest) = andThen (typeOf cx.typeNames qp ty) (\x =>
-        mapOutcome (\(ss, rs) => (insertMap pn.text x.ty ss, rs)) (paramsOf qp rest))
+        mapOutcome (\(ss, rs) => (insertMap pn x.ty ss, rs)) (paramsOf qp rest))
       paramsOf qp (MkParam pn (ParamRelation hd) :: rest) =
         andThen (outcomes (map (\a => mapOutcome (\x => (a.name, x.ty)) (typeOf cx.typeNames qp a.type)) (neToList hd))) (\as =>
         andThen (headingFrom (MkQualName at.schema pn.text) as) (\(MkAuthoredHeading phd _) =>
-          mapOutcome (\(ss, rs) => (ss, (pn.text, phd) :: rs)) (paramsOf qp rest)))
+          mapOutcome (\(ss, rs) => (ss, (pn, phd) :: rs)) (paramsOf qp rest)))
 
   ||| A derived relation's head attributes' types as its body infers them: its first rule's projected terms, each typed
   ||| over its atoms by the one term typer (Logical.Typing.inferRaw; an aggregate at Logical.Rel.aggTypingOf, a sum or a
   ||| mean of a refinement at its base), each atom a relation's, a bound query's or a relation parameter's heading, a
   ||| parameter at its declared type. What the description states as `inferred` takes this type; every rule's head is
   ||| then held to the heading by the IR's build (atHeading).
-  inferredHead : Ctx h -> Nat -> QualName -> JsonPath -> TotalMap String (ScalarTy h.roster) -> List (String, Heading h.roster)
+  inferredHead : Ctx h -> Nat -> QualName -> JsonPath -> TotalMap Name (ScalarTy h.roster) -> List (Name, Heading h.roster)
               -> RelationExprDesc -> Outcome (List (Name, ScalarTy h.roster))
   inferredHead cx fuel rel p scalars rows (RelRules (MkNonEmpty rule _)) =
     let rp = p ++ [AtKey "body", AtKey "arms", AtIndex 0] in
@@ -3212,7 +3218,7 @@ mutual
       atomHeadings k (MkAtom (SourceQuery n _ _) _ :: rest) =
         andThen (queryHeading cx fuel rel (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) n) (\hd =>
           mapOutcome (\hs => (MkQualName rel.schema n.text, hd) :: hs) (atomHeadings (S k) rest))
-      atomHeadings k (MkAtom (SourceRelationParam n) _ :: rest) = case lookupAssoc n.text rows of
+      atomHeadings k (MkAtom (SourceRelationParam n) _ :: rest) = case lookupAssoc n rows of
         Found hd => mapOutcome (\hs => (MkQualName rel.schema n.text, hd) :: hs) (atomHeadings (S k) rest)
         Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) (UnknownDeclaration DeclQuery n.text NoNearest)) [])
       -- a set-returning builtin's heading is its function's, whatever its arguments (Logical.Rel.builtinHeading)
@@ -4386,8 +4392,8 @@ domainOf sc sums DeclSum d = mapLookup (Summed . (.lDesc)) (indexList d.dSlot su
 domainOf _ _ _ _ = Missing
 
 -- A declared domain by its kind and name.
-domainNamed : TypeNames r -> List (Layered SumTypeDesc) -> (k : DeclKind) -> String -> Lookup (PublishedDomain k)
-domainNamed sc sums k name = case lookupKind k name sc.declared of
+domainNamed : TypeNames r -> List (Layered SumTypeDesc) -> (k : DeclKind) -> Name -> Lookup (PublishedDomain k)
+domainNamed sc sums k name = case lookupKind k name.text sc.declared of
   Missing => Missing
   Found d => domainOf sc sums k d
 
@@ -4433,7 +4439,7 @@ publicationOf h rels sc sums layers (MkLayered l p pub) =
         _ => ice (Unadmitted (AdmittedName (SubjectNode p))))
     _ => ice (Missed (LookupKind DeclRelation))
   where
-    domain : (k : DeclKind) -> String -> Lookup (PublishedDomain k)
+    domain : (k : DeclKind) -> Name -> Lookup (PublishedDomain k)
     domain = domainNamed sc sums
 
     slotsOf : (m : Nat) -> List (Fin m)
@@ -4475,8 +4481,8 @@ exportOf c ds e = case (slottedKind e.kind, lookupKind e.kind e.name.text ds) of
   (Found k, Found d) => mapOutcome (MkRawExport e.modulePath.text e.exportName.text k) (finOf (countOf c k) d.dSlot)
   _ => Refused (MkNonEmpty (refuseAt [] (UnknownDeclaration e.kind e.name.text NoNearest)) [])
 
-nameEntriesOf : Declarations -> List ((DeclKind, String), Nat)
-nameEntriesOf ds = map (\((_, n), d) => ((d.dKind, n), d.dSlot)) (mapToList ds)
+nameEntriesOf : Declarations -> List ((DeclKind, Name), Nat)
+nameEntriesOf ds = map (\(_, d) => ((d.dKind, d.dName), d.dSlot)) (mapToList ds)
 
 --------------------------------------------------------------------------------
 -- The one mint
@@ -4744,7 +4750,7 @@ typeIn s nt p t = case t of
     unranged : ScalarTy (rosterOf (envOf s)) -> Outcome (ScalarTy (rosterOf (envOf s)))
     unranged x = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "endpoint"]) (RangeEndpointUnranged (spellTy (envOf s) x))) [])
     named : (k : SlotKind) -> Name -> (Decl (envOf s) k -> (ScalarTy (rosterOf (envOf s)))) -> Outcome (ScalarTy (rosterOf (envOf s)))
-    named k n f = mapOutcome f (resolve nt k p n.text)
+    named k n f = mapOutcome f (resolve nt k p n)
 
 ||| A program node's type's refusals and internal errors (typeIn's), gathered.
 export

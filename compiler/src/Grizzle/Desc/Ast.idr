@@ -75,6 +75,12 @@ export
 Eq Name where
   a == b = a.text == b.text
 
+||| Names in the order of their texts (code point order), so a map keyed by a description's Name iterates as one keyed
+||| by its text would.
+export
+Ord Name where
+  compare a b = compare a.text b.text
+
 ||| A name's key: its text as a JSON string literal, quoted and escaped (Grizzle.Json.keyOf). A set of named nodes
 ||| whose keys ascend is written in its one order (Grizzle.Json.keyedAscending), and no two of its names are one.
 public export

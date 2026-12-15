@@ -1,6 +1,6 @@
 ||| What a rule's description reads, read off it without rewriting it: which attributes of an atom its terms read (each
 ||| leaf with its node's path, or without), which of a nested relation's parent, a relation argument's value that reads a
-||| relation parameter's or a let's own rows, and the let a stated value is bound by. A bound query's or a derived
+||| relation parameter's or a let's own rows, and the names a relation expression's rows hold. A bound query's or a derived
 ||| relation's arms are never rewritten into their reader's description: Check.Program types them at their own nodes and
 ||| places them into the reader's typed region.
 module Grizzle.Check.Reads
@@ -18,7 +18,7 @@ import Grizzle.Types
 ||| A relation argument's value that reads a relation parameter's or a let's own rows: one rule of one atom over it,
 ||| binding nothing, selecting nothing and projecting each attribute it names as itself. The source, and those names.
 export
-rowsOwn : RelationExprDesc -> Lookup (SourceDesc, List String)
+rowsOwn : RelationExprDesc -> Lookup (SourceDesc, List Name)
 rowsOwn (RelRules (MkNonEmpty (MkRule [MkAtom s []] [] proj) [])) = case (ownSource s, selfProjected (neToList proj)) of
   (True, Found ns) => Found (s, ns)
   _ => Missing
@@ -27,21 +27,16 @@ rowsOwn (RelRules (MkNonEmpty (MkRule [MkAtom s []] [] proj) [])) = case (ownSou
     ownSource (SourceRelationParam _) = True
     ownSource (SourceLet _) = True
     ownSource _ = False
-    selfProjected : List ProjectedDesc -> Lookup (List String)
+    selfProjected : List ProjectedDesc -> Lookup (List Name)
     selfProjected [] = Found []
     selfProjected (MkProjected n (HeadTerm (ExprAttribute i a)) :: rest) =
       if i.value == 0 && a == n then (case selfProjected rest of
-                                        Found ns => Found (n.text :: ns)
+                                        Found ns => Found (n :: ns)
                                         Missing => Missing)
                                 else Missing
     selfProjected _ = Missing
 rowsOwn _ = Missing
 
-||| The let a stated value is bound by: named by the value's own text (one let for one value, however often a rule
-||| states it).
-export
-letName : RelationExprDesc -> String
-letName v = "rows " ++ printJson (encodeRelation v)
 
 ||| The names of the attributes a relation expression's rows hold, as it states them: its first rule's projection, its
 ||| declared heading, or its input's.
@@ -143,48 +138,48 @@ sourceLeaves : {0 a : Type} -> (ExprDesc -> List a) -> SourceDesc -> List a
 sourceLeaves f = sourceLeavesAt (\_ => f) []
 
 ||| An atom-`k` attribute leaf's name.
-leafOfAtom : Nat -> ExprDesc -> List String
-leafOfAtom k (ExprAttribute i a) = if i.value == k then [a.text] else []
+leafOfAtom : Nat -> ExprDesc -> List Name
+leafOfAtom k (ExprAttribute i a) = if i.value == k then [a] else []
 leafOfAtom _ _ = []
 
 ||| The attributes a term reads of atom `k`.
 export
-atomReads : Nat -> ExprDesc -> List String
+atomReads : Nat -> ExprDesc -> List Name
 atomReads k = leafReads (leafOfAtom k)
 
 ||| The attributes a term reads of a nested relation's parent (its `outer` leaves).
 export
-outerReads : ExprDesc -> List String
+outerReads : ExprDesc -> List Name
 outerReads = leafReads outerLeaf
   where
-    outerLeaf : ExprDesc -> List String
-    outerLeaf (ExprOuter a) = [a.text]
+    outerLeaf : ExprDesc -> List Name
+    outerLeaf (ExprOuter a) = [a]
     outerLeaf _ = []
 
 ||| The attributes of atom `k` a rule reads anywhere but in that atom's own bindings' values: its other atoms' bindings
 ||| and sources, its selection, its projection, and the attributes atom `k`'s bindings name.
 export
-ruleReadsOfAtom : Nat -> RuleDesc -> List String
+ruleReadsOfAtom : Nat -> RuleDesc -> List Name
 ruleReadsOfAtom k (MkRule atoms sel proj) =
   concatMap atomLeaves (zip (indices Z atoms) atoms) ++ concatMap (atomReads k) sel ++ concatMap projReads (neToList proj)
   where
     indices : Nat -> List AtomDesc -> List Nat
     indices _ [] = []
     indices i (_ :: xs) = i :: indices (S i) xs
-    atomLeaves : (Nat, AtomDesc) -> List String
+    atomLeaves : (Nat, AtomDesc) -> List Name
     atomLeaves (i, MkAtom s bs) =
-      sourceLeaves (leafOfAtom k) s ++ bindingLeaves (leafOfAtom k) bs ++ (if i == k then map (\(MkBinding a _) => a.text) bs else [])
-    projReads : ProjectedDesc -> List String
+      sourceLeaves (leafOfAtom k) s ++ bindingLeaves (leafOfAtom k) bs ++ (if i == k then map (\(MkBinding a _) => a) bs else [])
+    projReads : ProjectedDesc -> List Name
     projReads (MkProjected _ (HeadTerm v)) = atomReads k v
     projReads (MkProjected _ (HeadAggregate _ v)) = atomReads k v
     projReads (MkProjected _ HeadCount) = []
 
 ||| The attributes a term reads of any atom.
 export
-anyAtomReads : ExprDesc -> List String
+anyAtomReads : ExprDesc -> List Name
 anyAtomReads = leafReads anyAtom
   where
-    anyAtom : ExprDesc -> List String
-    anyAtom (ExprAttribute _ a) = [a.text]
+    anyAtom : ExprDesc -> List Name
+    anyAtom (ExprAttribute _ a) = [a]
     anyAtom _ = []
 

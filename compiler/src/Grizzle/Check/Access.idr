@@ -199,7 +199,7 @@ rowsOf s nt p r at (PolicyWhere e) = let here = at ++ [AtKey "predicate"] in map
 -- barrier views, never by a policy), its rows over the relation's row and the principal's claims.
 checkPolicy : (s : CheckedSchema) -> NameTable (envOf s) -> (JsonPath, PolicyDesc) -> Outcome (SomePolicy s)
 checkPolicy s nt (at, pol) =
-  case (lookupName nt KPrincipal pol.principal.text, lookupName nt KRelation pol.relation.text) of
+  case (lookupName nt KPrincipal pol.principal, lookupName nt KRelation pol.relation) of
     (Found p, Found r) => case definition s r of
       ImportedFrom _ => Refused (neSingleton (refuseAt (at ++ [AtKey "relation"]) (NotImplemented ReadOfImported)))
       _ => mapOutcome (\rows => MkSomePolicy p r (MkPolicy rows at)) (rowsOf s nt p r (at ++ [AtKey "rows"]) pol.rows)
@@ -216,9 +216,9 @@ checkPolicy s nt (at, pol) =
 -- its source its whole key and of the claim's type, its target of the refinement; directly, the claim of the refinement.
 checkScope : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (JsonPath, ScopeDesc) -> Outcome (SomeScope s)
 checkScope s nt p (at, sc) =
-  case lookupName nt KRefinement sc.refinement.text of
+  case lookupName nt KRefinement sc.refinement of
     Missing => refuse (at ++ [AtKey "refinement"]) (UnknownDeclaration DeclRefinement sc.refinement.text NoNearest)
-    Found n => case holdClaim s nt p sc.claims.text sc.attribute.text of
+    Found n => case holdClaim s nt p sc.claims sc.attribute.text of
       Left k => refuse (at ++ [AtKey "claims"]) k
       Right h =>
         let claimTy = claimType (heldSpec s h) in
@@ -238,7 +238,7 @@ checkScope s nt p (at, sc) =
     through n claimTy ThroughClaim =
       if claimTy == TyRefinement n.declSlot then Done ClaimDirect
       else mismatch n (declName (envOf s) n) (ScopeClaim sc.claims sc.attribute)
-    through n claimTy (ThroughMapping rel src tgt) = case lookupName nt KRelation rel.text of
+    through n claimTy (ThroughMapping rel src tgt) = case lookupName nt KRelation rel of
       Missing => refuse (at ++ [AtKey "through", AtKey "relation"]) (UnknownDeclaration DeclRelation rel.text NoNearest)
       Found m =>
         andThen (namedColumn m (at ++ [AtKey "through", AtKey "source"]) src) $ \sc' =>
@@ -253,7 +253,7 @@ checkScope s nt p (at, sc) =
 
 -- One opened layer of p checked: a layer of the installation.
 checkOpen : (s : CheckedSchema) -> NameTable (envOf s) -> (p : Decl (envOf s) KPrincipal) -> (JsonPath, Name) -> Outcome (Opened s)
-checkOpen s nt p (at, l) = case lookupName nt KLayer l.text of
+checkOpen s nt p (at, l) = case lookupName nt KLayer l of
   Found _ => Done (MkOpened p (MkSchemaName l.text) at)
   Missing => Refused (neSingleton (refuseAt at (UnknownDeclaration DeclSchema l.text NoNearest)))
 
@@ -723,7 +723,7 @@ checkEndpoint s adm bs e =
       epath = declPath (envOf s) e in
   case desc of
     EndpointHttp _ login principal routes =>
-      case (lookupName nt KPrincipal principal.text, lookupName nt KLogin login.text) of
+      case (lookupName nt KPrincipal principal, lookupName nt KLogin login) of
         (Missing, _) => Refused (neSingleton (refuseAt (at ++ [AtKey "principal"]) (UnknownDeclaration DeclPrincipal principal.text NoNearest)))
         (_, Missing) => Refused (neSingleton (refuseAt (at ++ [AtKey "loginRole"]) (UnknownDeclaration DeclLoginRole login.text NoNearest)))
         (Found p, Found l) =>
@@ -757,8 +757,8 @@ checkEndpoint s adm bs e =
     -- declaration.
     member : DeclPath -> DeclPath -> Decl (envOf s) KPrincipal -> (JsonPath, Name, EndpointUse) -> Outcome (Binding s pol progs, EndpointUse)
     member epath ppath p (mat, n, use) =
-      let q = lookupName nt KQuery n.text
-          u = lookupName nt KUpdate n.text
+      let q = lookupName nt KQuery n
+          u = lookupName nt KUpdate n
           mine = filter (\b => b.principal == p) bs
           named = \b => case b.program of
                     BoundQuery x => isDecl q (queryDecl x)
@@ -808,8 +808,8 @@ checkEndpoint s adm bs e =
     -- The bindings of a door's program: every principal serving it on every login that holds that principal.
     served : DeclPath -> JsonPath -> Name -> Outcome (NonEmpty (Served s pol progs))
     served epath mat n =
-      let q = lookupName nt KQuery n.text
-          u = lookupName nt KUpdate n.text
+      let q = lookupName nt KQuery n
+          u = lookupName nt KUpdate n
           named = \b => case b.program of
                     BoundQuery x => isDecl q (queryDecl x)
                     BoundWrite w => isDecl u (writeDecl w)
@@ -843,7 +843,7 @@ checkEndpoint s adm bs e =
       let qat = at ++ [AtKey "sqlTools", AtIndex j]
           twice = elem q.login programs || count (== q.login) others > 1 in
       if twice then Refused (neSingleton (refuseAt (qat ++ [AtKey "login"]) (SqlToolRefused epath q.login SqlToolNamedTwice)))
-      else case lookupName nt KPsqlLogin q.login.text of
+      else case lookupName nt KPsqlLogin q.login of
         Missing => Refused (neSingleton (refuseAt (qat ++ [AtKey "login"]) (UnknownDeclaration DeclPsqlLogin q.login.text NoNearest)))
         Found l => andThen (served epath (qat ++ [AtKey "audit"]) q.audit) $ \svs@(MkNonEmpty sv _) =>
           let prog = sv.binding.program in

@@ -73,7 +73,7 @@ names = case (un "metis", un "qti", un "reader", un "writer") of
 
 -- A published column of a built-in type: its name, its spelling and the spelling's pin (Check.Catalogue.typePin).
 col : UserName -> TypeSpelling -> PublishedColumn
-col n t = MkPublishedColumn (Authored n) t (builtinPin (spellingText t))
+col n t = MkPublishedColumn (Authored n) t (builtinPin t)
 
 -- QTI's offer of Item(id, title) keyed by id.
 publications : Names -> TypeSpelling -> List PublishedRelation

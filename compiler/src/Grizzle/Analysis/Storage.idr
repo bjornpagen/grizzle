@@ -206,7 +206,7 @@ everyCol s d = map fst (numbered (attributes (heading (envOf s) d)))
 
 changeEffects : (s : CheckedSchema) -> NameTable (envOf s) -> ChangeDesc -> List (QualName, List WriteEffect)
 changeEffects s nt ch = case ch.target of
-  TargetRelation rel => case lookupName nt KRelation rel.text of
+  TargetRelation rel => case lookupName nt KRelation rel of
     Found d => [(declName (envOf s) d, effectsOf (everyCol s d) ch.op)]
     Missing => []
   -- den's expansion resolves every request target to its relation before the schema is checked
@@ -266,7 +266,7 @@ storageInput s adm rowFit shaped =
     released : List QualName
     released = principalRead s
     readsOf : Decl (envOf s) KRelation -> List (DeclPath, RuleRead)
-    readsOf d = filter (\(_, rd) => case lookupName (admissionNames adm) KRelation rd.relation.text of
+    readsOf d = filter (\(_, rd) => case lookupName (admissionNames adm) KRelation rd.relation of
                                       Found x => declName (envOf s) x == declName (envOf s) d
                                       Missing => False) reads
     derivedInput : (DerivedDefinition s, Shaped) -> DerivedInput

@@ -208,7 +208,7 @@ loginFacts = [(10, 1000)]
 -- The fixture read through its slots.
 fixtureChecks : (s : CheckedSchema) -> Admission s -> List (String, Bool)
 fixtureChecks s adm =
-  case (lookupName (admissionNames adm) KRelation "Item", lookupName (admissionNames adm) KRelation "Tag", lookupName (admissionNames adm) KConstraint "taggedItem") of
+  case (lookupName (admissionNames adm) KRelation (MkName "Item" Refl), lookupName (admissionNames adm) KRelation (MkName "Tag" Refl), lookupName (admissionNames adm) KConstraint (MkName "taggedItem" Refl)) of
     (Found item, Found tag, Found inc) =>
       [ ("Tag's columns are its heading's, by name", map (columnName s) (neToList (columns s tag)) == ["item", "tag"])
       , ("each column's position is its heading slot", map columnPos (neToList (columns s tag)) == [0, 1])
@@ -228,7 +228,7 @@ fixtureChecks s adm =
       , ("Tag's inclusions out are taggedItem; Item's in are taggedItem",
           andB (length (inclusionsOut s tag) == 1) (length (inclusionsIn s item) == 1))
       , ("the emit map's eight exports each name a slot", length (exports s) == 8)
-      , ("a name of another kind is no relation", isMissing (lookupName (admissionNames adm) KRelation "itemsByTag"))
+      , ("a name of another kind is no relation", isMissing (lookupName (admissionNames adm) KRelation (MkName "itemsByTag" Refl)))
       , ("Tag's columns are written by their callers", roleOfColumn s tag "item" == "caller")
       , ("each login holds its declared connections and deadline",
           map (\l => ((loginConnections s l).value, (loginSlaMillis s l).value)) (declarations (envOf s) KLogin) == loginFacts) ]
@@ -252,7 +252,7 @@ atAttribute = [AtKey "schemas", AtIndex 0, AtKey "relations", AtIndex 0, AtKey "
 
 roleOfAt : (0 pg : Pg19Assumed) -> String -> String
 roleOfAt pg text = case (checked pg) text of
-  Right (s ** adm) => case lookupName (admissionNames adm) KRelation "Item" of
+  Right (s ** adm) => case lookupName (admissionNames adm) KRelation (MkName "Item" Refl) of
     Found item => roleOfColumn s item "at"
     Missing => "no Item"
   Left e => e
@@ -275,7 +275,7 @@ taggedTo = [AtKey "schemas", AtIndex 0, AtKey "constraints", AtIndex 0, AtKey "r
 -- How taggedItem is enforced, as the catalogue decided it.
 taggedEnforcement : (0 pg : Pg19Assumed) -> String -> String
 taggedEnforcement pg text = case (checked pg) text of
-  Right (s ** adm) => case lookupName (admissionNames adm) KConstraint "taggedItem" of
+  Right (s ** adm) => case lookupName (admissionNames adm) KConstraint (MkName "taggedItem" Refl) of
     Found inc => case constraintRole s inc of
       InclusionOf _ (NativeInclusion i) =>
         (case nativeTarget i of { TargetHoldsPrimary => "holds primary"; _ => "other target" }) ++ ", " ++
@@ -370,7 +370,7 @@ withImport installation key =
 -- The imported relation's source and its column's role, as the catalogue holds them.
 importOfText : (0 pg : Pg19Assumed) -> String -> String
 importOfText pg text = case (checked pg) text of
-  Right (s ** adm) => case lookupName (admissionNames adm) KRelation "Zone" of
+  Right (s ** adm) => case lookupName (admissionNames adm) KRelation (MkName "Zone" Refl) of
     Found r => case definition s r of
       ImportedFrom src => userNameText src.installation ++ " " ++ src.publication.schema.schemaText ++ "." ++ src.publication.name
                           ++ " " ++ joinBy "," (map (\c => userNameText (columnName s c) ++ " " ++ roleText (columnRole s c)) (neToList (columns s r)))
@@ -428,6 +428,43 @@ withDense name = replaceFirst "\"constraints\":["
   ("\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"" ++ name
    ++ "\",\"rule\":{\"attribute\":\"n\",\"kind\":\"denseSequence\",\"relation\":\"Step\",\"writing\":{\"kind\":\"position\",\"order\":{\"kind\":\"unordered\"}}}},")
 
+<<<<<<< 8feb11c3432ea1c8162209581eb9c7547e25c443:.jjconflict-side-0/compiler/ir/test/src/CatalogueRun.idr
+=======
+-- The fixture's constraints with a dense sequence over Step.n its caller writes, named `name`, first.
+withCallerDense : String -> String -> String
+withCallerDense name = replaceFirst "\"constraints\":["
+  ("\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"" ++ name
+   ++ "\",\"rule\":{\"attribute\":\"n\",\"kind\":\"denseSequence\",\"relation\":\"Step\",\"writing\":{\"kind\":\"caller\"}}},")
+
+-- The fixture with a refinement No over natural, typing Step's n.
+nAsRefinement : String -> String
+nAsRefinement = replaceFirst "{\"name\":\"n\",\"type\":{\"kind\":\"natural\"}" "{\"name\":\"n\",\"type\":{\"kind\":\"refinement\",\"name\":\"No\"}"
+  . replaceFirst "\"name\":\"ItemId\"}]" "\"name\":\"ItemId\"},{\"base\":{\"kind\":\"natural\"},\"check\":{\"kind\":\"none\"},\"name\":\"No\"}]"
+
+-- Step keyed by n alone (withStep keys it by item then n).
+keyedByN : String -> String
+keyedByN = replaceFirst "\"key\":[\"item\",\"n\"]" "\"key\":[\"n\"]"
+
+-- How the constraint `name` is checked: a dense sequence its caller writes is the set-wise inclusion of its relation
+-- into itself, each number's predecessor sought by the relation's own key (no native FOREIGN KEY can state `n - 1`).
+denseCheckOf : (0 pg : Pg19Assumed) -> Name -> String -> String
+denseCheckOf pg name text = case (checked pg) text of
+  Right (s ** adm) => case lookupName (admissionNames adm) KConstraint name of
+    Found k => case constraintRole s k of
+      InclusionOf _ (SetWise sw) =>
+        sw.child.name ++ " into " ++ sw.parent.name ++ " "
+          ++ joinBy "," (map (\p => p.childAttribute ++ readWord p.childRead ++ "=" ++ p.parentAttribute ++ readWord p.parentRead) (neToList sw.columns))
+          ++ (case sw.probes of { ProbeArrivals d => " arrivals by " ++ show (map (\b => the Nat (cast b)) (neToList d.leading)); _ => " other probes" })
+      DenseSequenceOf _ _ => "owned position"
+      _ => "another role"
+    Missing => "no " ++ name.text
+  Left e => e
+  where
+    readWord : SideRead -> String
+    readWord AsValue = ""
+    readWord AsPredecessor = "-1"
+
+>>>>>>> b4aef9bfd302022de33e977a7b46a446b5aefd9f:compiler/ir/test/src/CatalogueRun.idr
 -- Step's attribute n's writing node, Step being the fixture's second relation.
 stepWriting : JsonPath
 stepWriting = webAt "relations" 1 ++ [AtKey "definition", AtKey "attributes", AtIndex 1, AtKey "writing"]
@@ -483,7 +520,7 @@ stepText s (StepOf _ c) = userNameText (columnName s c)
 familyOfText : (0 pg : Pg19Assumed) -> String -> String
 familyOfText pg text = case (checked pg) text of
   Left e => e
-  Right (s ** adm) => case (lookupName (admissionNames adm) KConstraint "lines", lookupName (admissionNames adm) KConstraint "lineSum") of
+  Right (s ** adm) => case (lookupName (admissionNames adm) KConstraint (MkName "lines" Refl), lookupName (admissionNames adm) KConstraint (MkName "lineSum" Refl)) of
     (Found l, Found f) => case (constraintRole s l, constraintRole s f) of
       (SequenceOf q, FoldOf fd) =>
         joinBy " " [ (declName (envOf s) q.member).name, (declName (envOf s) q.owner).name, orderingText s q.ordering, userNameText (columnName s q.count)
@@ -492,7 +529,7 @@ familyOfText pg text = case (checked pg) text of
                    , case fd.pair of { NoRunning => "-"; Running b a => userNameText (columnName s b) ++ "," ++ userNameText (columnName s a) }
                    , userNameText (columnName s fd.end)
                    , show (length (checkedFolds s)), show (length (checkedSequences s))
-                   , case lookupName (admissionNames adm) KRelation "Line" of
+                   , case lookupName (admissionNames adm) KRelation (MkName "Line" Refl) of
                        Found r => show (length (inclusionsOut s r))
                        Missing => "?" ]
       _ => "not a sequence and a fold"
@@ -670,6 +707,21 @@ main = do
               == Right [(webAt "constraints" 0 ++ [AtKey "rule", AtKey "family"], "GZ0252"), (webAt "constraints" 1 ++ [AtKey "rule"], "GZ0252")])
         , ("control: a position attribute one dense sequence owns is admitted",
             (admitted pg) (withDense "denseN" (withStep "position" text)))
+<<<<<<< 8feb11c3432ea1c8162209581eb9c7547e25c443:.jjconflict-side-0/compiler/ir/test/src/CatalogueRun.idr
+=======
+        , ("a dense sequence its caller writes, its attribute the key alone, is its relation's set-wise inclusion into itself by each number's predecessor, sought by the key",
+            (denseCheckOf pg (MkName "denseN" Refl)) (withCallerDense "denseN" (keyedByN (withStep "caller" text))) == "Step into Step n-1=n arrivals by [1]")
+        , ("a dense sequence its caller writes over a refinement over natural, keyed alone, is the same inclusion, compared at the refinement's base",
+            (denseCheckOf pg (MkName "denseN" Refl)) (nAsRefinement (withCallerDense "denseN" (keyedByN (withStep "caller" text)))) == "Step into Step n-1=n arrivals by [1]")
+        , ("a dense sequence its caller writes over an attribute no key holds alone is refused GZ0252 at its attribute",
+            (refusedOnce pg) (withCallerDense "denseN" (withStep "caller" text)) (webAt "constraints" 0 ++ [AtKey "rule", AtKey "attribute"]) "GZ0252")
+        , ("a dense sequence its caller writes over an int8 is refused GZ0252 at its attribute",
+            (refusedOnce pg) (replaceFirst "{\"name\":\"n\",\"type\":{\"kind\":\"natural\"}" "{\"name\":\"n\",\"type\":{\"kind\":\"int8\"}"
+                                (withCallerDense "denseN" (keyedByN (withStep "caller" text))))
+                        (webAt "constraints" 0 ++ [AtKey "rule", AtKey "attribute"]) "GZ0252")
+        , ("a dense sequence its caller writes over a position attribute is refused GZ0252 at its attribute",
+            (refusedWith pg) (withCallerDense "denseN" (keyedByN (withStep "position" text))) (webAt "constraints" 0 ++ [AtKey "rule", AtKey "attribute"]) "GZ0252")
+>>>>>>> b4aef9bfd302022de33e977a7b46a446b5aefd9f:compiler/ir/test/src/CatalogueRun.idr
         , ("a watch fresh every 0 milliseconds is refused GZ0230 at its freshness",
             (refusedOnce pg) (withWatch "itemsByTag" "0" text) (webAt "watches" 0 ++ [AtKey "freshnessMillis"]) "GZ0230")
         , ("a publication holds its relation, its projection, the keys it projects whole and its recipients",

@@ -9,6 +9,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Json
 import Grizzle.Name
+import Grizzle.TypeSpelling
 import Grizzle.Encoding.Sha256
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Spec
@@ -43,14 +44,22 @@ data PublishedDomain : DeclKind -> Type where
   Summed : SumTypeDesc -> PublishedDomain DeclSum
 
 Need : Type
-Need = (DeclKind, String)
+Need = (DeclKind, Name)
 
 needs : TypeDesc -> List Need
+<<<<<<< 8feb11c3432ea1c8162209581eb9c7547e25c443:compiler/src/Grizzle/Check/Schema/Publication.idr
 needs (TypeRefinement n) = [(DeclRefinement, n.text)]
 needs (TypeEnum n _) = [(DeclEnumeration, n.text)]
 needs (TypeSet n) = [(DeclEnumeration, n.text)]
 needs (TypeSum n) = [(DeclSum, n.text)]
 needs (TypeRange _ t) = needs t
+=======
+needs (TypeRefinement n) = [(DeclRefinement, n)]
+needs (TypeEnum n _) = [(DeclEnumeration, n)]
+needs (TypeSet n) = [(DeclEnumeration, n)]
+needs (TypeSum n) = [(DeclSum, n)]
+needs (TypeRange t) = needs t
+>>>>>>> b4aef9bfd302022de33e977a7b46a446b5aefd9f:compiler/ir/src/Grizzle/Check/Schema/Publication.idr
 needs (TypeScalar _) = []
 needs (TypeNumeric _) = []
 needs (TypeText _ _) = []
@@ -72,7 +81,7 @@ canonical (Enumerated e) = encodeOut encodeKnot (SObj enumerationObj) e
 canonical (Summed u) = encodeOut encodeKnot (SObj sumTypeObj) u
 
 ||| The declaration count bounds distinct visits, including cycles. A missing dependency never shortens a pin.
-closure : ((k : DeclKind) -> String -> Lookup (PublishedDomain k)) ->
+closure : ((k : DeclKind) -> Name -> Lookup (PublishedDomain k)) ->
           Nat -> List Need -> TotalMap Need Json -> Lookup (List Json)
 closure _ _ [] seen = Found (map snd (mapToList seen))
 closure resolve left (d@(k, n) :: ds) seen =
@@ -86,7 +95,7 @@ closure resolve left (d@(k, n) :: ds) seen =
 ||| A projection with no named domains keeps its original digest. Otherwise include each reachable definition once,
 ||| ordered by kind and name independently of catalogue slot numbers.
 export
-publicationDigest : ((k : DeclKind) -> String -> Lookup (PublishedDomain k)) -> Nat ->
+publicationDigest : ((k : DeclKind) -> Name -> Lookup (PublishedDomain k)) -> Nat ->
                     RootName -> QualName -> RelationDesc -> List AttributeDesc -> List (List Nat) -> Lookup Digest
 publicationDigest resolve count publisher q source heading keys =
   case closure resolve count (concatMap (needs . (.type)) heading) emptyMap of
@@ -114,12 +123,12 @@ domainPinDomain = digestDomain "grizzle.domain.v1" Refl
 ||| and one declaration both sides read (a publisher's refinement its importer's heading names) is one type, whichever
 ||| layer of each installation lists it.
 export
-domainPin : ((k : DeclKind) -> String -> Lookup (PublishedDomain k)) -> Nat -> (k : DeclKind) -> PublishedDomain k -> Lookup Digest
+domainPin : ((k : DeclKind) -> Name -> Lookup (PublishedDomain k)) -> Nat -> (k : DeclKind) -> PublishedDomain k -> Lookup Digest
 domainPin resolve count k dom =
   mapLookup (\js => jsonDigest domainPinDomain (JArray (JArray [JString (declKindText k), canonical dom] :: js)))
     (closure resolve count (depends dom) emptyMap)
 
 ||| A built-in type's pin: its spelling alone, which is its whole definition.
 export
-builtinPin : String -> Digest
-builtinPin spelled = jsonDigest domainPinDomain (JString spelled)
+builtinPin : TypeSpelling -> Digest
+builtinPin spelled = jsonDigest domainPinDomain (JString (spellingText spelled))
