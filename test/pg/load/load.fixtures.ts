@@ -25,6 +25,7 @@ import {
 	String as Str
 } from "effect"
 import * as Pg from "pg"
+import { domainCheckName, primaryKeyName } from "#scripts/codemod/physical-names.ts"
 
 /** A Validity cell as it is written: its tag (0 `invalid`, 1 `valid`, ValidityTag's codes) and its arm's array. */
 export type Cell = Readonly<{
@@ -125,10 +126,10 @@ export const keysDetail = (keys: ReadonlyArray<ReadonlyArray<string>>): string =
  * (edgeDst, edgeSrc), then compares Node's stored rows with the document's (Node__pkey).
  */
 const laws = {
-	cell: { sqlstate: "23514", constraint: "arms__check" },
+	cell: { sqlstate: "23514", constraint: domainCheckName("arms") },
 	edgeDst: { sqlstate: "23503", constraint: "edgeDst" },
 	edgeSrc: { sqlstate: "23503", constraint: "edgeSrc" },
-	nodeKey: { sqlstate: "23505", constraint: "Node__pkey" }
+	nodeKey: { sqlstate: "23505", constraint: primaryKeyName("Node") }
 } as const
 
 /** A Node row's payload as the model compares it and the database reads it back: `<label>|<cell>`. */
@@ -139,8 +140,8 @@ const payloadText = (n: NodeRow): string => `${n.code}|${n.label}|${n.slug}|${ce
  * by name.
  */
 const labelChecks: ReadonlyArray<readonly [string, (label: string) => boolean]> = [
-	["bytes__check", (l) => new TextEncoder().encode(l).length <= 8],
-	["pattern__check", (l) => regex("^[a-z]+$", "u").test(l)]
+	[domainCheckName("bytes"), (l) => new TextEncoder().encode(l).length <= 8],
+	[domainCheckName("pattern"), (l) => regex("^[a-z]+$", "u").test(l)]
 ]
 
 /**

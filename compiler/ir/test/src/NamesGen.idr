@@ -31,6 +31,9 @@ table = MkPlaceholder "PlaceholderTable" "table"
 declaration : Placeholder
 declaration = MkPlaceholder "PlaceholderDeclaration" "declaration"
 
+tag : Placeholder
+tag = MkPlaceholder "PlaceholderTag" "tag"
+
 ||| `text` with each placeholder's name the template's `${parameter}`, every other character as it is (escaped for a
 ||| template literal).
 template : List Placeholder -> String -> String
@@ -44,11 +47,18 @@ template ps s = pack (go (unpack s))
       Just p => unpack ("${" ++ p.parameter ++ "}") ++ go (assert_smaller cs (drop (length (unpack p.name)) cs))
       Nothing => escaped c ++ go rest
 
-||| A function of the placeholders `text` holds, in order, as TypeScript: `(table: string, ...): string => \`...\``.
-function : List Placeholder -> String -> String
-function ps text =
+||| The declaration of `name`, a function of the placeholders `text` holds, in order, as TypeScript and as oxfmt writes
+||| it: `export const name = (table: string, ...): string => \`...\``, the parameter alone where the text is one
+||| placeholder, broken after the arrow where the line passes oxfmt's 100 columns.
+declare : String -> List Placeholder -> String -> String
+declare name ps text =
   let held = filter (\p => isInfixOf p.name text) ps
-  in "(" ++ joinBy ", " (map (\p => p.parameter ++ ": string") held) ++ "): string => `" ++ template held text ++ "`"
+      body = case held of
+        [p] => if text == p.name then p.parameter else "`" ++ template held text ++ "`"
+        _ => "`" ++ template held text ++ "`"
+      arrow = "export const " ++ name ++ " = (" ++ joinBy ", " (map (\p => p.parameter ++ ": string") held) ++ "): string =>"
+      line = arrow ++ " " ++ body
+  in if length line > 100 then arrow ++ "\n\t" ++ body else line
 
 ||| The placeholder as an author's name, or the generator's failure.
 userOf : Placeholder -> Either String UserName
@@ -61,7 +71,10 @@ physicalNames : Either String String
 physicalNames = do
   t <- userOf table
   d <- userOf declaration
-  let unique = identText (spell (Derived UniqueName (OnUser t [d])))
+  g <- userOf tag
+  let primary = identText (spell (Derived PrimaryKeyName (OnUser t [])))
+      domainCheck = identText (spell (TableConstraint t (DomainCheck g)))
+      unique = identText (spell (Derived UniqueName (OnUser t [d])))
       declared = identText (spell (TableConstraint t (DeclaredConstraint d)))
   Right (unlines
     [ "/**"
@@ -73,14 +86,20 @@ physicalNames = do
     , "/** PostgreSQL's longest name in bytes (Grizzle.PgAxiom pgMaxIdentifierBytes, NAMEDATALEN - 1). */"
     , "export const NAME_BYTES = " ++ show (cast {to = Nat} pgMaxIdentifierBytes)
     , ""
+    , "/** A table's primary key (and its index), in its schema's namespace (Name's Derived PrimaryKeyName). */"
+    , declare "primaryKeyName" [table] primary
+    , ""
     , "/**"
     , " * A table's UNIQUE beside its primary key, by the declaration it first stands for (a declared key, else an inclusion"
     , " * referencing it), in its schema's namespace (Name's Derived UniqueName)."
     , " */"
-    , "export const uniqueName = " ++ function [table, declaration] unique
+    , declare "uniqueName" [table, declaration] unique
     , ""
     , "/** A declared constraint (a foreign key, a tuple CHECK) in its table's namespace, by its name alone (Name's DeclaredConstraint). */"
-    , "export const declaredName = " ++ function [table, declaration] declared
+    , declare "declaredName" [table, declaration] declared
+    , ""
+    , "/** A domain's CHECK, by its type's tag, in the domain's namespace (Name's DomainCheck). */"
+    , declare "domainCheckName" [tag] domainCheck
     ])
 
 covering

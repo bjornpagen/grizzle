@@ -16,6 +16,7 @@ import { Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Order, Result, String as Str } from "effect"
 import type * as Pg from "pg"
+import { primaryKeyName } from "#scripts/codemod/physical-names.ts"
 import {
 	installable,
 	keysDetail,
@@ -139,7 +140,7 @@ export const setsSequential = (batch: SetsBatch): SetsOutcome => {
 			new Map(Arr.map(Array.from(parts.values()), (p) => [p.id, `${p.kind}|${p.name}`] as const))
 		)
 		if (partClash.length > 0) {
-			return refused("23505", "Part__pkey", keysDetail(Arr.map(partClash, (k) => [k])))
+			return refused("23505", primaryKeyName("Part"), keysDetail(Arr.map(partClash, (k) => [k])))
 		}
 		const cardClash = clashing(
 			doc.cards,
@@ -148,7 +149,7 @@ export const setsSequential = (batch: SetsBatch): SetsOutcome => {
 			cards
 		)
 		if (cardClash.length > 0) {
-			return refused("23505", "Card__pkey", keysDetail(Arr.map(cardClash, (k) => [k])))
+			return refused("23505", primaryKeyName("Card"), keysDetail(Arr.map(cardClash, (k) => [k])))
 		}
 		const personed = (id: string) => persons.has(id) || Arr.some(doc.persons, (p) => p.id === id)
 		const cardMiss = Arr.filter(doc.cards, (c) => !personed(c.person))
@@ -175,7 +176,7 @@ export const setsSequential = (batch: SetsBatch): SetsOutcome => {
 			(p) => p.kind === "x" && Arr.some(xs, (q) => q.name === p.name && q.id !== p.id)
 		)
 		if (named.length > 0) {
-			return refused("23514", "XName__pkey", keysDetail(Arr.map(named, (p) => [p.name])))
+			return refused("23514", primaryKeyName("XName"), keysDetail(Arr.map(named, (p) => [p.name])))
 		}
 		apply(doc)
 		return { kind: "Applied" }

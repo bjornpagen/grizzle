@@ -166,6 +166,20 @@ nameChecks pg =
       case (checkNames (axiomHolds pg AxNameDataLen)) [Derived IndexName (OnUser (user (pack (replicate 40 'A'))) [user (pack (replicate 30 'b'))])] of
         NameTooLong _ => True
         _ => False)
+  , ("a primary key's name fits at 63 bytes and is refused at 64 (the door's primaryKeyName)",
+      andB (case (checkNames (axiomHolds pg AxNameDataLen)) [Derived PrimaryKeyName (OnUser (user (pack (replicate 57 'P'))) [])] of
+              NamesOk _ => True
+              _ => False)
+           (case (checkNames (axiomHolds pg AxNameDataLen)) [Derived PrimaryKeyName (OnUser (user (pack (replicate 58 'P'))) [])] of
+              NameTooLong _ => True
+              _ => False))
+  , ("a domain CHECK's name fits at 63 bytes and is refused at 64 (the door's domainCheckName)",
+      andB (case (checkNames (axiomHolds pg AxNameDataLen)) [TableConstraint (user "D") (DomainCheck (user (pack (replicate 56 'c'))))] of
+              NamesOk _ => True
+              _ => False)
+           (case (checkNames (axiomHolds pg AxNameDataLen)) [TableConstraint (user "D") (DomainCheck (user (pack (replicate 57 'c'))))] of
+              NameTooLong _ => True
+              _ => False))
   , ("a planned index whose name by its columns passes 63 bytes is named by its definition, which fits",
       case plannedIndexName (OnUser (user (pack (replicate 40 'A'))) [user (pack (replicate 30 'b'))]) (bytesFromUtf8 "t") of
         Found n => case (plannedObj n, checkNames (axiomHolds pg AxNameDataLen) [plannedObj n]) of
