@@ -293,13 +293,37 @@ holdReleases ns Bounded e lease g =
 ||| A result's end: AttemptEnd(outcome) and Result(outcome) under the holder's lease, and the seat's release where it may
 ||| end an exclusive root. The Result is guarded by its own absence alone; if the attempt was already ended otherwise,
 ||| its ResultOfEnd is the expected conflict AlreadyEnded.
-resultChanges : FlowNames -> Bounding -> KindGuard -> Releasing -> OutcomeHow -> NonEmpty ChangeDesc
-resultChanges ns b g rel h =
+||| Whether a result may end a live root of a watched flow (Schema.Watching): the flow's value and the kinds that finish
+||| its roots, or nothing to close (an unwatched flow keeps no <P>Open).
+data Closing = Closes ExprDesc (List Name) | Stays
+
+closingOf : Watching -> FlowNames -> Flow -> Closing
+closingOf Unwatched _ _ = Stays
+closingOf Watched ns f = Closes (flowValue ns f.stem) (map (\r => r.finish.kind) (neToList (rootsOf f.sigs)))
+
+||| The delete of the live root a result of kinds `ending` ends, where one of them finishes a root: its <P>Open row at
+||| (flow, root), read as the release of a seat is, over the claim (atom 0), the task (atom 1, its kind guarded as the
+||| result's) and the root's own group whose finish is this task (atom 2: so only a root's finish deletes), under the
+||| result's own guards, so it is written exactly when the Result is.
+openEnds : FlowNames -> Closing -> AtomDesc -> ExprDesc -> KindGuard -> (ending : List Name) -> List ChangeDesc
+openEnds _ Stays _ _ _ _ = []
+openEnds ns (Closes fv finishes) claim lease g ending =
+  if any (\k => elem k finishes) ending
+    then [oneBranch ChangeDelete (ns.relation ROpen) (TuplesExpr (RelRules (one (ruleDesc (into ROpen
+            [ claim, atom ns RTask theTask
+            , atom ns RGroup [Bind ColRoot (param PRoot), Bind ColGroup (param PRoot), Bind ColFinish (param PTask)] ]
+            ([lease, unresulted ns] ++ kindSelection ns g)
+            (MkNonEmpty (Out ColRoot (param PRoot)) [Out ColFlow fv])))))) []]
+    else []
+
+resultChanges : FlowNames -> Bounding -> Closing -> (ending : List Name) -> KindGuard -> Releasing -> OutcomeHow -> NonEmpty ChangeDesc
+resultChanges ns b cl ending g rel h =
   let outcome = ExprLiteral (howValue ns (Resulted h))
       result = into RResult [atom ns RClaim heldAttempt, atom ns RTask theTask] ([holds, unresulted ns] ++ kindSelection ns g)
                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome outcome, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)]) in
   MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome g)))
-    (leaseEnd ns ByHolder holds g :: insert ns RResult (one result) :: release rel ++ holdReleases ns b ByHolder holds g)
+    (leaseEnd ns ByHolder holds g :: insert ns RResult (one result) :: release rel ++ holdReleases ns b ByHolder holds g
+       ++ openEnds ns cl (atom ns RClaim heldAttempt) holds g ending)
   where
     release : Releasing -> List ChangeDesc
     release Holds = []
@@ -308,11 +332,11 @@ resultChanges ns b g rel h =
 ||| The flow's untyped failure, `<stem>FailAttempt`, of the kinds that never fail with a value alone (the task's kind
 ||| one of them: a kind that fails with a value fails through its own typed end, never without its value). None when
 ||| every kind fails with a value.
-failProgram : FlowNames -> Flow -> List UpdateProgramDesc
-failProgram ns f = case filter untyped (failureKinds f) of
+failProgram : FlowNames -> Closing -> Flow -> List UpdateProgramDesc
+failProgram ns cl f = case filter untyped (failureKinds f) of
     [] => []
     (k :: ks) =>
-      [oneStratumProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns (boundingOf f) (OfKinds (MkNonEmpty (fst k) (map fst ks))) (releasingOf f (map fst (k :: ks))) Failed_) (holderBacks ns)
+      [oneStratumProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns (boundingOf f) cl (map fst (k :: ks)) (OfKinds (MkNonEmpty (fst k) (map fst ks))) (releasingOf f (map fst (k :: ks))) Failed_) (holderBacks ns)
         [expected ns CResultOfEnd] []]
   where
     untyped : (Name, Failure) -> Bool
@@ -398,9 +422,9 @@ endHow Fails = Failed_
 ||| arm's row when the arm carries fields, and, for a done end, each edge leaving the kind (a task kind's, or a group's at
 ||| its finish): every EdgeOne spawn and every spawn of the matching arm of a by-arm edge, through Den.Lower.Spawn in
 ||| the source's group (a task's own; a group's parent), bound from the source's input, output and arm.
-commitProgram : JsonPath -> FlowNames -> (f : Flow) -> List UpdateProgramDesc -> FlowInputs f.sigs -> End -> Lookup TaskOutput
+commitProgram : JsonPath -> FlowNames -> Closing -> (f : Flow) -> List UpdateProgramDesc -> FlowInputs f.sigs -> End -> Lookup TaskOutput
              -> KindIx f.sigs -> CommitArms -> Outcome UpdateProgramDesc
-commitProgram at ns f app inputs end output ix arms =
+commitProgram at ns cl f app inputs end output ix arms =
   unlowered `andThen` \through =>
   mintComposed at f.stem f.sigs (EndProgram ix end (map (armTag . snd) arms)) `andThen` \name =>
   gatherAll armParamsOf arms `andThen` \armPss =>
@@ -415,7 +439,7 @@ commitProgram at ns f app inputs end output ix arms =
         Commits => kindEdges f ix
         Fails => [] in
   gatherAll (edgeRows armPs site group) edges `andThen` \spawned =>
-  let MkNonEmpty c cs = resultChanges ns (boundingOf f) AnyKind (releasingOf f [k]) (endHow end) in
+  let MkNonEmpty c cs = resultChanges ns (boundingOf f) cl [k] AnyKind (releasingOf f [k]) (endHow end) in
   let (appParams, appChanges, appReads, appExpected) = through
       seqs = lookupElim [] (.sequences) output
       seqParams = map (\q => MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (colName ColPosition) natural)
@@ -630,16 +654,16 @@ commitProgram at ns f app inputs end output ix arms =
 ||| Every kind's own ends: its commits (one a kind, or one an arm of a kind whose output has a tagged field) and, for
 ||| a kind that fails with a value, its typed failures likewise. A kind that never fails with a value fails through
 ||| the flow's FailAttempt.
-commitPrograms : JsonPath -> FlowNames -> (f : Flow) -> List UpdateProgramDesc -> FlowInputs f.sigs -> FlowOutputs f.sigs
+commitPrograms : JsonPath -> FlowNames -> Closing -> (f : Flow) -> List UpdateProgramDesc -> FlowInputs f.sigs -> FlowOutputs f.sigs
               -> Outcome (List UpdateProgramDesc)
-commitPrograms at ns f app inputs outputs =
+commitPrograms at ns cl f app inputs outputs =
   both (gatherAll (\k => ofValue Commits k (outputAt outputs k)) (kinds f.sigs))
        (gatherAll (\k => ofFailure k (failureAt outputs k)) (kinds f.sigs))
   `andThen` \(cs, fs) => Done (concat cs ++ concat fs)
   where
     ofValue : End -> KindIx f.sigs -> LoweredValue v -> Outcome (List UpdateProgramDesc)
-    ofValue end k NoValue = mapOutcome (\p => [p]) (commitProgram at ns f app inputs end Missing k [])
-    ofValue end k (HasValue o) = gatherAll (commitProgram at ns f app inputs end (Found o) k) (armCombos o.tags)
+    ofValue end k NoValue = mapOutcome (\p => [p]) (commitProgram at ns cl f app inputs end Missing k [])
+    ofValue end k (HasValue o) = gatherAll (commitProgram at ns cl f app inputs end (Found o) k) (armCombos o.tags)
 
     ofFailure : KindIx f.sigs -> LoweredFailure x -> Outcome (List UpdateProgramDesc)
     ofFailure _ NoErrorEnd = Done []
@@ -704,18 +728,19 @@ waitsOf = againOf kindWaits
 ||| A requeueing end's changes over the claim `e` names under `lease`: AttemptEnd(how) and the Requeue rows
 ||| `requeues` gives for the kinds it requeues; for the once kinds AttemptEnd and Result failed; the lease's end and the
 ||| holds' releases for every kind.
-retryEnds : FlowNames -> Bounding -> Retries -> Ender -> ExprDesc -> ExprDesc -> (KindGuard -> NonEmpty (RuleOf (Fixed RRequeue)))
+retryEnds : FlowNames -> Bounding -> Closing -> Retries -> Ender -> ExprDesc -> ExprDesc -> (KindGuard -> NonEmpty (RuleOf (Fixed RRequeue)))
          -> NonEmpty ChangeDesc
-retryEnds ns b EveryKindRetries e lease how requeues =
+retryEnds ns b _ EveryKindRetries e lease how requeues =
   MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how AnyKind)))
     (leaseEnd ns e lease AnyKind :: insert ns RRequeue (requeues AnyKind) :: holdReleases ns b e lease AnyKind)
-retryEnds ns b (SomeOnce os rest) e lease how requeues =
+retryEnds ns b cl (SomeOnce os rest) e lease how requeues =
   let once = OfKinds os
       failed = ExprLiteral (howValue ns (Resulted Failed_))
       result = into RResult [atom ns RClaim (claimOf e), atom ns RTask theTask] ([lease, unresulted ns] ++ kindSelection ns once)
                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome failed, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)])
       onceEnd = endRule ns e lease failed once
-      common = leaseEnd ns e lease AnyKind :: insert ns RResult (one result) :: holdReleases ns b e lease AnyKind in
+      common = leaseEnd ns e lease AnyKind :: insert ns RResult (one result) :: holdReleases ns b e lease AnyKind
+                 ++ openEnds ns cl (atom ns RClaim (claimOf e)) lease once (neToList os) in
   case rest of
     [] => MkNonEmpty (insert ns RAttemptEnd (one onceEnd)) common
     (k :: ks) => let again = OfKinds (MkNonEmpty k ks) in
@@ -731,12 +756,12 @@ retryExpected ns (SomeOnce _ (_ :: _)) = [expected ns CRequeueOfEnd, expected ns
 
 ||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `lease` of the claim `e` names (a once
 ||| kind's end fails it instead, retryEnds).
-requeueing : FlowNames -> Bounding -> Retries -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
-requeueing ns b r p e ps lease how due =
+requeueing : FlowNames -> Bounding -> Closing -> Retries -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
+requeueing ns b cl r p e ps lease how due =
   let requeue = \g => one (into RRequeue [atom ns RClaim (claimOf e), atom ns RTask theTask]
                   ([lease, absent ns RRequeue theAttempt, unresulted ns] ++ kindSelection ns g)
                   (ofTheTask [Out ColAttempt (param PAttempt), Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind), Out ColDue due])) in
-  oneStratumProgram (ns.program p) ModeCall (paramsOf e ++ ps) (retryEnds ns b r e lease how requeue)
+  oneStratumProgram (ns.program p) ModeCall (paramsOf e ++ ps) (retryEnds ns b cl r e lease how requeue)
     (case e of { ByHolder => holderBacks ns; ByAnyone => [endedBack ns] })
     (retryExpected ns r) []
 
@@ -764,8 +789,8 @@ rungOf count = foldr (\(c, r), rest => ExprCond (cmp CompareEq count (literalInt
 
 ||| A spent end: AttemptEnd(spent) and its Requeue, due now plus the ladder's rung for the task's prior spent ends
 ||| (Spent; a task with none has no Spent row, its first rung), under the holder's lease.
-spendProgram : FlowNames -> Bounding -> Retries -> UpdateProgramDesc
-spendProgram ns b r =
+spendProgram : FlowNames -> Bounding -> Closing -> Retries -> UpdateProgramDesc
+spendProgram ns b cl r =
   let requeueRow : ExprDesc -> NonEmpty (OutOf (Fixed RRequeue))
       requeueRow due = ofTheTask [Out ColAttempt (param PAttempt), Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind), Out ColDue due]
       -- the kinds' rows: the claim (atom 0), the task (atom 1: its kind, guarded where the kinds are), then Spent
@@ -781,17 +806,17 @@ spendProgram ns b r =
                       (requeueRow (plusMillis now (rungOf (literalInt8 0)))) in
         MkNonEmpty counted [first] in
   oneStratumProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
-    (retryEnds ns b r ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) requeues)
+    (retryEnds ns b cl r ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) requeues)
     (holderBacks ns)
     (retryExpected ns r) []
 
-requeueProgram : FlowNames -> Bounding -> Retries -> UpdateProgramDesc
-requeueProgram ns b r =
-  requeueing ns b r PRequeue ByHolder [typed (askedType ns) PHow, typed natural PDelay] holds (param PHow)
+requeueProgram : FlowNames -> Bounding -> Closing -> Retries -> UpdateProgramDesc
+requeueProgram ns b cl r =
+  requeueing ns b cl r PRequeue ByHolder [typed (askedType ns) PHow, typed natural PDelay] holds (param PHow)
     (plusMillis now (param PDelay))
 
-lapseProgram : FlowNames -> Bounding -> Retries -> UpdateProgramDesc
-lapseProgram ns b r = requeueing ns b r PLapse ByAnyone [] passed (ExprLiteral (howValue ns (Requeued Lapsed))) now
+lapseProgram : FlowNames -> Bounding -> Closing -> Retries -> UpdateProgramDesc
+lapseProgram ns b cl r = requeueing ns b cl r PLapse ByAnyone [] passed (ExprLiteral (howValue ns (Requeued Lapsed))) now
 
 -- The module's programs ---------------------------------------------------------------------------------------------
 
@@ -856,11 +881,11 @@ pausePrograms ns =
 
 ||| The attempt programs: a spent or lapsed end goes again by the kinds' retries, an end the attempt asked for itself
 ||| (RequeueAttempt) by their waits.
-attemptPrograms : DenModule f -> Awaiting -> Bounding -> (retries : Retries) -> (waits : Retries) -> NonEmpty (DenProgram, UpdateProgramDesc)
-attemptPrograms m awaiting bounding retries waits =
+attemptPrograms : DenModule f -> Awaiting -> Bounding -> Closing -> (retries : Retries) -> (waits : Retries) -> NonEmpty (DenProgram, UpdateProgramDesc)
+attemptPrograms m awaiting bounding cl retries waits =
   let ns = moduleNames m in
   MkNonEmpty (PClaim, claimProgram ns awaiting bounding)
-    ([ (PSpend, spendProgram ns bounding retries), (PRequeue, requeueProgram ns bounding waits), (PLapse, lapseProgram ns bounding retries) ] ++ pausePrograms ns)
+    ([ (PSpend, spendProgram ns bounding cl retries), (PRequeue, requeueProgram ns bounding cl waits), (PLapse, lapseProgram ns bounding cl retries) ] ++ pausePrograms ns)
 
 -- Expansion ---------------------------------------------------------------------------------------------------------
 
@@ -944,6 +969,14 @@ basesOf d s = go (S (length every) * S (length every)) s.bases.names []
         Found l => l :: go k (ns ++ l.bases.names) (n :: seen)
         Missing => go k ns (n :: seen)
 
+||| Whether a root kind's idle precondition, of any flow of the description, names the flow `c`.
+watchingOf : List CheckedFlow -> CheckedFlow -> Watching
+watchingOf all c = if any (\o => any (names . (.precondition)) (neToList (rootsOf o.flow.sigs))) all then Watched else Unwatched
+  where
+    names : Precondition -> Bool
+    names Unconditional = False
+    names (Idle fs) = any (== c.flow.stem) (neToList fs)
+
 ||| Every flow of the description, layer by layer.
 flowPaths : SemanticDesc -> List (JsonPath, FlowDesc)
 flowPaths d = concatMap (\(i, s) => layerFlows i s) (neToList (indexedLayers d))
@@ -1002,18 +1035,19 @@ grantsOf w r = case r.definition of
   -- den declares no imported relation, so its writer is granted none
   DefinitionImported _ _ _ => []
 
-flowDecls : List UpdateProgramDesc -> List QueryDesc -> List SnapshotDesc -> JsonPath -> CheckedFlow -> Outcome FlowDecls
-flowDecls appPrograms appQueries appSnapshots at c = unlowerable `andThen` \() => lowerAttempts at c `andThen` \m =>
+flowDecls : List UpdateProgramDesc -> List QueryDesc -> List SnapshotDesc -> JsonPath -> Watching -> CheckedFlow -> Outcome FlowDecls
+flowDecls appPrograms appQueries appSnapshots at w c = unlowerable `andThen` \() => lowerAttempts at c w `andThen` \m =>
   let ns = moduleNames m
-      f = c.flow in
+      f = c.flow
+      cl = closingOf w ns f in
   valuesOf at f `andThen` \vs =>
   both (requestsOf at vs ns f) (both (taskInputsOf at vs ns f) (taskOutputsOf at vs ns f)) `andThen` \(rs, (inputs, outputs)) =>
-  both (admissionOf at ns f inputs rs) (commitPrograms at ns f appPrograms inputs outputs)
+  both (admissionOf at ns w f inputs rs) (commitPrograms at ns cl f appPrograms inputs outputs)
   `andThen` \(admit, commits) =>
   let inputList = inputsList inputs
       outputList = outputsList outputs
       relations = moduleRelations m ++ awaitingDecls ns f inputs ++ map (.relation) rs ++ (case rs of { [] => []; _ => [unadmittedRelation ns] }) ++ concatMap (\q => seatDecls q.seat ++ map (.declared) q.sequences) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
-      programs = map snd (neToList (attemptPrograms m (awaitingOf f) (boundingOf f) (retriesOf f) (waitsOf f))) ++ failProgram ns f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
+      programs = map snd (neToList (attemptPrograms m (awaitingOf f) (boundingOf f) cl (retriesOf f) (waitsOf f))) ++ failProgram ns cl f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
       enumerations = moduleEnumerations m ++ standingEnumerations ns ++ vs.enumerations ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (\q => concatMap (.constraints) q.sequences) rs ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
   both (readsOf at f appQueries appSnapshots inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (gatherAll (expiredQuery at ns f) (kinds f.sigs)))
@@ -1175,18 +1209,19 @@ expandFlows d = case flowPaths d of
     Done (MkExpanded d (MkOrigin [] []) [])
   (p :: ps) => checkFlows (p :: ps) `andThen` \cs =>
     let MkNonEmpty l ls = indexedLayers d in
-    layer l cs.flows `andThen` \(((s0, o0), f0), remaining) =>
-    layers ls remaining `andThen` \(rest, origin, fs) =>
+    layer cs.flows l cs.flows `andThen` \(((s0, o0), f0), remaining) =>
+    layers cs.flows ls remaining `andThen` \(rest, origin, fs) =>
     -- each layer keeps its name and bases, so the expanded layers stack as the description's did
     case stackLayers (MkNonEmpty s0 rest) of
       Right expanded =>
         Done (MkExpanded expanded (MkOrigin (o0 ++ origin) (insertionsOf d expanded (f0 :: fs))) (concatMap (map (.manifest)) (f0 :: fs)))
       Left _ => Internal (MkIce InDenLower (Missed (LookupMember MLayer WholeInstallation)))
   where
-    -- Each layer expanded by its own flows, which `checked` holds in layer order, with its flows' manifests.
-    layer : (Nat, SchemaDesc) -> List CheckedFlow
+    -- Each layer expanded by its own flows, which `checked` holds in layer order, with its flows' manifests; `every`
+    -- is every flow of the description, whose idle preconditions decide which flows keep their live roots.
+    layer : (every : List CheckedFlow) -> (Nat, SchemaDesc) -> List CheckedFlow
          -> Outcome (((SchemaDesc, List (JsonPath, JsonPath)), List FlowDecls), List CheckedFlow)
-    layer (i, s0) checked =
+    layer every (i, s0) checked =
       let own = layerFlows i s0
           mine = zip own (take (length own) checked) in
       -- every request the layer names resolved to its relation first, so the flows lower against the app's relations
@@ -1195,7 +1230,8 @@ expandFlows d = case flowPaths d of
       -- a flow's tasks read and commit through the programs of its layer and of every layer it stands on
       let below = basesOf d s0 in
       gatherAll (\((at, _), c) => flowDecls (s.updatePrograms ++ concatMap (.updatePrograms) below)
-                                             (s.queries ++ concatMap (.queries) below) (s.snapshots ++ concatMap (.snapshots) below) at c) mine
+                                             (s.queries ++ concatMap (.queries) below) (s.snapshots ++ concatMap (.snapshots) below) at
+                                             (watchingOf every c) c) mine
       `andThen` \fds0 =>
       rootsMeet fds0 `andThen` \() =>
       resolvedPrincipals i s.principals (concatMap (.rootRequests) fds0) `andThen` \prs =>
@@ -1206,9 +1242,9 @@ expandFlows d = case flowPaths d of
           fds = map (\d => { policies $= (++ requesterPolicies prs progs d) } d) fds0 in
       expandLayer i s' fds `andThen` \x => Done ((x, fds), drop (length own) checked)
 
-    layers : List (Nat, SchemaDesc) -> List CheckedFlow
+    layers : (every : List CheckedFlow) -> List (Nat, SchemaDesc) -> List CheckedFlow
           -> Outcome (List SchemaDesc, List (JsonPath, JsonPath), List (List FlowDecls))
-    layers [] _ = Done ([], [], [])
-    layers (l :: rest) checked = layer l checked `andThen` \(((s', o), f), remaining) =>
-      layers rest remaining `andThen` \(rest', o', f') => Done (s' :: rest', o ++ o', f :: f')
+    layers _ [] _ = Done ([], [], [])
+    layers every (l :: rest) checked = layer every l checked `andThen` \(((s', o), f), remaining) =>
+      layers every rest remaining `andThen` \(rest', o', f') => Done (s' :: rest', o ++ o', f :: f')
 

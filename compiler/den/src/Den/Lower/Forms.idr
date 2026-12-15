@@ -23,15 +23,12 @@ data Form : Type where
   ||| A kind waiting once (Programs' waitsOf fails it at its first asked requeue) that fails with a value, or finishes
   ||| an exclusive root: its once end would owe a typed failure, or a seat's release.
   WaitsOnce : (kind : Name) -> Form
-  ||| A root admitted only when named flows are idle.
-  IdleRoot : (root : Name) -> Form
 
 ||| The refusal of a form, by name.
 export
 refusalOf : Form -> Unimplemented
 refusalOf (RetryOnce k) = DenRetryOnce k
 refusalOf (WaitsOnce k) = DenWaitsOnce k
-refusalOf (IdleRoot r) = DenIdleAtAdmission r
 
 ||| Whether a kind finishes an exclusive root: its once end would owe the root's seat a release.
 data Seating = NotSeated | SeatedFinish
@@ -60,16 +57,13 @@ groupForms : GroupKind -> List Form
 groupForms (MkGroupKind name0 input0 fin) = finishForms NotSeated fin
 
 ||| A root kind's forms. Lowered: entry (Request: given, derived, scheduled), input, exclusive (Schema's seats), window
-||| (Admit); its finish's own; the idle precondition is not yet.
+||| (Admit); its finish's own, precondition (Admit's idleGates).
 rootForms : RootKind -> List Form
-rootForms (MkRootKind n entry0 input0 fin exclusive window0 pre) = finishForms (seating exclusive) fin ++ preForms pre
+rootForms (MkRootKind n entry0 input0 fin exclusive window0 pre0) = finishForms (seating exclusive) fin
   where
     seating : Exclusivity -> Seating
     seating NotExclusive = NotSeated
     seating (ExclusiveBy _ _) = SeatedFinish
-    preForms : Precondition -> List Form
-    preForms Unconditional = []
-    preForms (Idle _) = [IdleRoot n]
 
 ||| Every form of a flow the lowering does not lower yet, in its kinds' order: tasks, groups, roots.
 export

@@ -1015,7 +1015,6 @@ data Unimplemented : Type where
   StatementOutsideTransaction : (why : UnsafeStatement) -> Unimplemented
   -- den flows
   DenSeatFieldUnheld : (root : Name) -> (field : Name) -> Unimplemented
-  DenIdleAtAdmission : (root : Name) -> Unimplemented
   DenRetryOnce : (kind : Name) -> Unimplemented
   DenWaitsOnce : (kind : Name) -> Unimplemented
   DenReadOfNonUnion : (task : Name) -> (query : Name) -> Unimplemented

@@ -27,11 +27,11 @@ import Den.Flow
 public export
 data DenRelation = RRoot | RTask | RClaim | RAttemptEnd | RResult | RRequeue | RSpent | RAdmission | RPending | RGroup | RMember
   | RSeat | RSeatRelease | RSeatOpen | RSeatFreed | RPausing | RResumption | RPaused | RKindUses | RPausedKind | RAwaiting
-  | RSlot | RHold | RHoldRelease | RFreeFirst | RFreeAgain | RFirstFree | RKindNeeds | RStarved | RRootTargets | RPausedRoot | RLease | RReadyFirst | RReadyAgain | RUnadmitted
+  | RSlot | RHold | RHoldRelease | RFreeFirst | RFreeAgain | RFirstFree | RKindNeeds | RStarved | RRootTargets | RPausedRoot | RLease | RReadyFirst | RReadyAgain | RUnadmitted | ROpen
 
 public export
 denRelations : List DenRelation
-denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember, RSeat, RSeatRelease, RSeatOpen, RSeatFreed, RPausing, RResumption, RPaused, RKindUses, RPausedKind, RAwaiting, RSlot, RHold, RHoldRelease, RFreeFirst, RFreeAgain, RFirstFree, RKindNeeds, RStarved, RRootTargets, RPausedRoot, RLease, RReadyFirst, RReadyAgain, RUnadmitted]
+denRelations = [RRoot, RTask, RClaim, RAttemptEnd, RResult, RRequeue, RSpent, RAdmission, RPending, RGroup, RMember, RSeat, RSeatRelease, RSeatOpen, RSeatFreed, RPausing, RResumption, RPaused, RKindUses, RPausedKind, RAwaiting, RSlot, RHold, RHoldRelease, RFreeFirst, RFreeAgain, RFirstFree, RKindNeeds, RStarved, RRootTargets, RPausedRoot, RLease, RReadyFirst, RReadyAgain, RUnadmitted, ROpen]
 
 public export
 relationWord : DenRelation -> String
@@ -70,14 +70,15 @@ relationWord RLease = "Lease"
 relationWord RReadyFirst = "ReadyFirst"
 relationWord RReadyAgain = "ReadyAgain"
 relationWord RUnadmitted = "Unadmitted"
+relationWord ROpen = "Open"
 
 ||| den's enumerated types of a flow: its task kinds, its root kinds, and how an attempt ended.
 public export
-data DenEnumeration = ETaskKind | ERootKind | EHow | EAdmission | EGroupKind | EPauseTarget | EResource | EStandingAdmission | EStandingFinish
+data DenEnumeration = ETaskKind | ERootKind | EHow | EAdmission | EGroupKind | EPauseTarget | EResource | EStandingAdmission | EStandingFinish | EFlow
 
 public export
 denEnumerations : List DenEnumeration
-denEnumerations = [ETaskKind, ERootKind, EHow, EAdmission, EGroupKind, EPauseTarget, EResource, EStandingAdmission, EStandingFinish]
+denEnumerations = [ETaskKind, ERootKind, EHow, EAdmission, EGroupKind, EPauseTarget, EResource, EStandingAdmission, EStandingFinish, EFlow]
 
 public export
 enumerationWord : DenEnumeration -> String
@@ -90,6 +91,7 @@ enumerationWord EPauseTarget = "PauseTarget"
 enumerationWord EResource = "Resource"
 enumerationWord EStandingAdmission = "StandingAdmission"
 enumerationWord EStandingFinish = "StandingFinish"
+enumerationWord EFlow = "Flow"
 
 ||| den's named constraints of a flow's attempts. Each is named so a program can classify the one it raised by name
 ||| (Den.Lower.Schema's `conflicts`), never by the relation it stands on.
@@ -227,6 +229,7 @@ inRelations RLease = There (There (There (There (There (There (There (There (The
 inRelations RReadyFirst = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))
 inRelations RReadyAgain = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))
 inRelations RUnadmitted = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))))))))))))
+inRelations ROpen = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))))))))))))))
 
 export
 inEnumerations : (e : DenEnumeration) -> Elem e Names.denEnumerations
@@ -239,6 +242,7 @@ inEnumerations EPauseTarget = There (There (There (There (There (Here)))))
 inEnumerations EResource = There (There (There (There (There (There (Here))))))
 inEnumerations EStandingAdmission = There (There (There (There (There (There (There (Here)))))))
 inEnumerations EStandingFinish = There (There (There (There (There (There (There (There (Here))))))))
+inEnumerations EFlow = There (There (There (There (There (There (There (There (There (Here)))))))))
 
 export
 inConstraints : (c : DenConstraint) -> Elem c Names.denConstraints
@@ -313,12 +317,14 @@ public export
 data DenCol
   = ColRoot | ColTask | ColKind | ColAt | ColDue | ColAttempt | ColUntil | ColHow | ColOutcome | ColNext | ColHolder
   | ColSpent | ColGroup | ColParent | ColFinish | ColKey | ColPosition | ColPrior | ColValue | ColSeat | ColTurn | ColTarget | ColResource | ColSlot
+  | ColFlow
 
 public export
 denCols : List DenCol
 denCols =
   [ ColRoot, ColTask, ColKind, ColAt, ColDue, ColAttempt, ColUntil, ColHow, ColOutcome, ColNext, ColHolder, ColSpent
-  , ColGroup, ColParent, ColFinish, ColKey, ColPosition, ColPrior, ColValue, ColSeat, ColTurn, ColTarget, ColResource, ColSlot ]
+  , ColGroup, ColParent, ColFinish, ColKey, ColPosition, ColPrior, ColValue, ColSeat, ColTurn, ColTarget, ColResource, ColSlot
+  , ColFlow ]
 
 public export
 colName : DenCol -> Name
@@ -346,6 +352,7 @@ colName ColTurn = MkName "turn" Refl
 colName ColTarget = MkName "target" Refl
 colName ColResource = MkName "resource" Refl
 colName ColSlot = MkName "slot" Refl
+colName ColFlow = MkName "flow" Refl
 
 export
 inCols : (c : DenCol) -> Elem c Names.denCols
@@ -373,6 +380,7 @@ inCols ColTurn = There (There (There (There (There (There (There (There (There (
 inCols ColTarget = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))
 inCols ColResource = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))
 inCols ColSlot = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here)))))))))))))))))))))))
+inCols ColFlow = There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (There (Here))))))))))))))))))))))))
 
 export
 colWordsDistinct : Names.distinctWords (map (\c => (Names.colName c).text) Names.denCols) = True
@@ -450,6 +458,7 @@ relCols (Fixed RPausedRoot) = MkNonEmpty ColRoot []
 relCols (Fixed RLease) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColKind, ColHolder, ColUntil]
 relCols (Fixed RReadyFirst) = MkNonEmpty ColRoot [ColTask, ColKind, ColDue]
 relCols (Fixed RUnadmitted) = MkNonEmpty ColRoot [ColKind]
+relCols (Fixed ROpen) = MkNonEmpty ColRoot [ColFlow]
 relCols (Fixed RReadyAgain) = MkNonEmpty ColRoot [ColTask, ColAttempt, ColKind, ColDue]
 relCols (Composed s) = composedCols s
 
@@ -565,6 +574,11 @@ leaseLostChannel = MkName "leaseLost" Refl
 rootLockWord : String
 rootLockWord = "RootLock"
 
+||| The word of a flow's lock group of its live roots, `<stem>OpenLock`, keyed by the flow: an idle precondition naming
+||| the flow tests its Open there, and the flow's admissions and root finishes write it there.
+openLockWord : String
+openLockWord = "OpenLock"
+
 ||| PostgreSQL's longest identifier, NAMEDATALEN - 1 bytes.
 nameBytes : Nat
 nameBytes = 63
@@ -590,6 +604,8 @@ record FlowNames where
   programOf   : DenProgram -> Name
   ||| The flow's lock group of its roots' graphs (`<stem>RootLock`).
   rootLockOf  : Name
+  ||| The flow's lock group of its live roots (`<stem>OpenLock`), keyed by the flow: <stem>Open is mutable in it.
+  openLockOf  : Name
 
 -- Each sum's names, minted once over its census list and handed out by the constructor's membership in that list
 -- (`inRelations` and the others), so no lookup can miss and no minting is hand-wired per constructor.
@@ -625,8 +641,8 @@ programNames at s = mintAll (\p => mint at s (programWord p)) denPrograms `andTh
 export
 mintNames : (at : JsonPath) -> (stem : Name) -> Outcome FlowNames
 mintNames at s =
-  both (both (relationNames at s) (enumerationNames at s)) (both (both (constraintNames at s) (programNames at s)) (mint at s rootLockWord))
-  `andThen` \((r, e), ((c, p), l)) => Done (MkFlowNames r e c p l)
+  both (both (relationNames at s) (enumerationNames at s)) (both (both (constraintNames at s) (programNames at s)) (both (mint at s rootLockWord) (mint at s openLockWord)))
+  `andThen` \((r, e), ((c, p), (l, o))) => Done (MkFlowNames r e c p l o)
 
 export
 (.relation) : FlowNames -> DenRelation -> Name
@@ -647,6 +663,10 @@ export
 export
 (.rootLock) : FlowNames -> Name
 (.rootLock) = rootLockOf
+
+export
+(.openLock) : FlowNames -> Name
+(.openLock) = openLockOf
 
 -- Composed names ------------------------------------------------------------------------------------------------------
 

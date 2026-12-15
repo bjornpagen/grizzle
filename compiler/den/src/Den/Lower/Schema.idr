@@ -964,12 +964,43 @@ record DenModule (f : Flow) where
 rootLockGroupDesc : FlowNames -> LockGroupDesc
 rootLockGroupDesc ns = MkLockGroup ns.rootLock (MkNonEmpty (MkAttribute (colName ColRoot) sha256) []) FirstInsertAny LockingKeyed RetentionKept
 
+-- Watched flows ------------------------------------------------------------------------------------------------------
+
+||| Whether a root kind's idle precondition names the flow (`watched`): only then does it keep its live roots, each an
+||| <P>Open row from its admission to its finish's result, so the precondition is one keyed probe of <P>Open by the flow.
+public export
+data Watching = Watched | Unwatched
+
+||| The flow's own enumeration of itself (`<P>Flow`, its stem the one value): the leading key column of <P>Open and the
+||| key of <P>OpenLock.
 export
-lowerAttempts : (at : JsonPath) -> (c : CheckedFlow) -> Outcome (DenModule c.flow)
-lowerAttempts at c = mintNames at c.flow.stem `andThen` \ns => mintComposed at c.flow.stem c.flow.sigs PauseLock `andThen` \lock =>
-  Done (MkDenModule ns (enumerations ns c.flow) (relations ns ++ seated (seatRelations ns) ++ pauseRelations ns lock c.flow ++ bounded (holdRelations ns c.flow))
+flowType : FlowNames -> TypeDesc
+flowType ns = TypeEnum (ns.enumeration EFlow) SubsetEvery
+
+||| The flow's value of its own enumeration.
+export
+flowValue : FlowNames -> Name -> ExprDesc
+flowValue ns stem = ExprLiteral (ValueTyped (flowType ns) stem.text)
+
+||| A watched flow's live roots:
+|||   <P>Open(root, flow)   key (flow, root), mutable in <P>OpenLock (keyed by the flow): written by the admission that
+|||                         admits the root, deleted by the result of its finish, so a flow holds a row exactly while a
+|||                         root of it is live, and "no live root" is one seek of the key's prefix by the flow
+||| with its enumeration and lock group; nothing for an unwatched flow.
+watchedDecls : FlowNames -> Name -> Watching -> (List EnumerationDesc, List RelationDesc, List LockGroupDesc)
+watchedDecls _ _ Unwatched = ([], [], [])
+watchedDecls ns stem Watched =
+  ( [MkEnumeration (ns.enumeration EFlow) (ValuesUnordered (MkNonEmpty stem []))]
+  , [base ns ROpen (MkNonEmpty (MkCol ColFlow) [MkCol ColRoot]) (WriteMutable ns.openLock) (MkHeading (Caller sha256) (Caller (flowType ns) :+ HNil))]
+  , [MkLockGroup ns.openLock (MkNonEmpty (MkAttribute (colName ColFlow) (flowType ns)) []) FirstInsertAny LockingKeyed RetentionKept] )
+
+export
+lowerAttempts : (at : JsonPath) -> (c : CheckedFlow) -> Watching -> Outcome (DenModule c.flow)
+lowerAttempts at c w = mintNames at c.flow.stem `andThen` \ns => mintComposed at c.flow.stem c.flow.sigs PauseLock `andThen` \lock =>
+  let (wEnums, wRels, wLocks) = watchedDecls ns c.flow.stem w in
+  Done (MkDenModule ns (enumerations ns c.flow ++ wEnums) (relations ns ++ seated (seatRelations ns) ++ pauseRelations ns lock c.flow ++ bounded (holdRelations ns c.flow) ++ wRels)
     (constraints ns ++ seated (seatConstraints ns) ++ pauseConstraints ns ++ bounded (holdConstraints ns))
-    [rootLockGroupDesc ns, MkLockGroup lock (MkNonEmpty (MkAttribute (colName ColTarget) (TypeEnum (ns.enumeration EPauseTarget) SubsetEvery)) []) FirstInsertAny LockingKeyed RetentionKept])
+    ([rootLockGroupDesc ns, MkLockGroup lock (MkNonEmpty (MkAttribute (colName ColTarget) (TypeEnum (ns.enumeration EPauseTarget) SubsetEvery)) []) FirstInsertAny LockingKeyed RetentionKept] ++ wLocks))
   where
     bounded : List a -> List a
     bounded xs = case boundingOf c.flow of

@@ -6,8 +6,8 @@
 ||| request whose gates do not hold stays pending, visible to its caller as a request with no Admission row.
 |||
 ||| Gates lowered here: the root kind's window (the UTC hour of the call's transaction-time timestamp in `[opens, closes)`)
-||| and its exclusive seat (h5, h6: Den.Lower.Schema's chain of turns). The Idle precondition (h7) is refused by name
-||| until a consumer needs it. A root is the group of
+||| its exclusive seat (h5, h6: Den.Lower.Schema's chain of turns) and its idle precondition (h7: each named flow has no
+||| live root, its <Flow>Open read at the flow, idleGates; a watched flow's admission writes each admitted root's Open). A root is the group of
 ||| its start: admission writes its Group (group = parent = root) and its start's spawns in it (Den.Lower.Spawn: tasks
 ||| and groups alike); its finish is FinishGroups' (Programs), once nothing of the group is pending.
 module Den.Lower.Admit
@@ -38,6 +38,14 @@ windowGuards (UtcHours opens closes _) =
   let hour = ExprCompute FnUtcHour [ExprTransactionTime] in
   [ExprCompare CompareGe hour (literalInt4 opens), ExprCompare CompareLt hour (literalInt4 closes)]
 
+||| The guards a root kind's precondition adds: none unconditionally; for an idle precondition, that each named flow has
+||| no live root, the absence of its <Flow>Open rows at the flow (its stem's names, minted as its own lowering mints
+||| them): one seek of Open's key prefix, which the named flow's admissions and root finishes write under its OpenLock,
+||| so the test and those writes meet on one lock and a root is admitted only while every named flow is idle.
+idleGates : JsonPath -> Precondition -> Outcome (List ExprDesc)
+idleGates _ Unconditional = Done []
+idleGates at (Idle fs) = gatherAll (\g => mapOutcome (\gs => absent gs ROpen [Bind ColFlow (flowValue gs g)]) (mintNames at g)) (neToList fs)
+
 ||| One request's rows: its Root, its Admission (admitted), its root's Group (the root's own: group = parent = root),
 ||| and its start's spawns in that group, every input field read from the request's row (Den.Lower.Spawn). An exclusive
 ||| root's request is admitted only as its seat's contender (the seat's pending request of least root), taking the
@@ -45,12 +53,10 @@ windowGuards (UtcHours opens closes _) =
 ||| whose next no root took); an open seat (SeatOpen: a turn not released), or a contender of another root, leaves it
 ||| pending (wait) or writes its Admission skipped (skip). Two
 ||| admissions taking one turn meet on SeatTurn, the expected conflict SeatTaken.
-rowsOf : JsonPath -> FlowNames -> (f : Flow) -> FlowInputs f.sigs -> Request f.sigs -> Outcome Rows
-rowsOf at ns f inputs q =
+rowsOf : JsonPath -> FlowNames -> Watching -> (f : Flow) -> FlowInputs f.sigs -> Request f.sigs -> Outcome Rows
+rowsOf at ns w f inputs q =
   let r = q.rootKind in
-  case r.precondition of
-    Idle _ => refuse at (DenIdleAtAdmission r.name)
-    Unconditional =>
+  idleGates at r.precondition `andThen` \idle =>
       let root = requestRoot q
           pending = MkAtom (SourceRelation q.relation.name) []
           -- the request is pending (atom 1): its Unadmitted row, read by the root kind
@@ -58,7 +64,7 @@ rowsOf at ns f inputs q =
           -- a derived root reads its input through its query at its key (atom 2); the seat's atoms follow
           (derivedAtoms, cAt, tAt) = derivation q.heading
           base = pending :: unadmitted :: derivedAtoms
-          gates = windowGuards r.window
+          gates = windowGuards r.window ++ idle
           carried = \n => case findFirst (\s => s.field == n) q.sequences of
             Found s => Found (BindRows (MkSeqSource (SourceRelation s.relation) [MkBinding (colName ColRoot) root]))
             Missing => if any (\a => a.name == n) (attributesOf q.relation) then Found (BindTerm (ExprAttribute (safeNat 0) n))
@@ -71,7 +77,7 @@ rowsOf at ns f inputs q =
             Done ([ row RRoot [Out ColKind (kindValue ns RootKinds r.name)]
                   , row RAdmission [Out ColOutcome (ExprLiteral (admissionValue ns Admitted))]
                   , row RGroup [Out ColGroup root, Out ColKind (kindValue ns GroupKinds r.name), Out ColParent root] ]
-                  ++ extra ++ starts) in
+                  ++ opened w (row ROpen [Out ColFlow (flowValue ns f.stem)]) ++ extra ++ starts) in
       case q.seat of
         SharedRoot => admitted (MkSite base gates root) []
         SeatedRoot contender contended =>
@@ -101,6 +107,10 @@ rowsOf at ns f inputs q =
           admitted next [seatRow next (attrOf (Fixed RSeatFreed) tAt ColNext)] `andThen` \b =>
           Done (a ++ b ++ skips contended)
   where
+    -- a watched flow's admitted root is live: its Open row, deleted by its finish's result
+    opened : Watching -> (Name, RuleDesc) -> Rows
+    opened Watched x = [x]
+    opened Unwatched _ = []
     -- A derived root's query, called at its key (the request row's identity fields), as an atom after the request:
     -- its heading is the root's input. The seat's contender and its freed or open turn follow.
     derivation : RequestHeading -> (List AtomDesc, SafeNat, SafeNat)
@@ -121,15 +131,16 @@ rowsOf at ns f inputs q =
 ||| The flow's admission program, if it has a commanded root: one change a relation it writes; two admissions taking
 ||| one turn of a seat meet on SeatTurn, read back as SeatTaken.
 export
-admissionOf : JsonPath -> FlowNames -> (f : Flow) -> FlowInputs f.sigs -> List (Request f.sigs) -> Outcome (List UpdateProgramDesc)
-admissionOf _ _ _ _ [] = Done []
-admissionOf at ns f inputs (q :: qs) = gatherAll (rowsOf at ns f inputs) (q :: qs) `andThen` \rss =>
+admissionOf : JsonPath -> FlowNames -> Watching -> (f : Flow) -> FlowInputs f.sigs -> List (Request f.sigs) -> Outcome (List UpdateProgramDesc)
+admissionOf _ _ _ _ _ [] = Done []
+admissionOf at ns w f inputs (q :: qs) = gatherAll (rowsOf at ns w f inputs) (q :: qs) `andThen` \rss =>
   case changesOf (concat rss) of
     [] => Internal (MkIce InDenLower (WasEmpty (EmptyOf MWrite) (SubjectNode at)))
     -- admission reads each root kind's Unadmitted rows by the kind and each request by its root, then (its second
-    -- stratum) deletes the Unadmitted row of every root an Admission now names: it states no scan
-    (c :: cs) => Done [{ strata $= (\(MkNonEmpty s0 _) => MkNonEmpty s0 [MkStratumDesc [] (MkNonEmpty settled [])]) }
-                         (oneStratumProgram (ns.program PAdmit) ModeCall [] (MkNonEmpty c cs) [] (seatTaken (seatingOf f)) [])]
+    -- stratum) deletes the Unadmitted row of every root an Admission now names
+    (c :: cs) =>
+      Done [{ strata $= (\(MkNonEmpty s0 _) => MkNonEmpty s0 [MkStratumDesc [] (MkNonEmpty settled [])]) }
+              (oneStratumProgram (ns.program PAdmit) ModeCall [] (MkNonEmpty c cs) [] (seatTaken (seatingOf f)) [])]
   where
     settledOf : Request f.sigs -> RuleDesc
     settledOf x = let root = attrOf (Fixed RUnadmitted) (safeNat 0) ColRoot in
