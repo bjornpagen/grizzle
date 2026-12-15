@@ -4233,6 +4233,29 @@ refinementEqLeakproofOf refs r = go (length refs) r.base
       Missing => False
     go _ _ = False
 
+||| Whether a refinement is ordered, read off its base (the roster's copy, Roster.refinementOrder): PostgreSQL orders a
+||| refinement value by its base type's btree operator class, so it is ordered exactly where Scalar.Registry.isOrderedTy
+||| orders its base: a built-in base as that type, an enumeration as its declaration states, a refinement of a refinement
+||| as that one (the chain no longer than the refinements), and a range, vector, search document, sum, set or pattern not.
+refinementOrderFrom : List RefinementDesc -> List EnumerationDesc -> RefinementDesc -> OrderState
+refinementOrderFrom refs enums r = go (length refs) r.base
+  where
+    builtin : ScalarTy EmptyRoster -> OrderState
+    builtin t = if isOrderedTy emptySpell t then Ordered else Unordered
+    go : Nat -> TypeDesc -> OrderState
+    go _ (TypeScalar k) = builtin (kindTy k)
+    go _ (TypeNumeric _) = builtin (TyNumeric NumericAny)
+    go _ (TypeText _ _) = builtin TyText
+    go _ (TypeBytea _ _) = builtin TyBytea
+    go _ (TypeEnum n _) = case findFirst (\e => e.name.text == n.text) enums of
+      Found e => (fst (enumMetaOf e)).order
+      Missing => Unordered
+    go Z (TypeRefinement _) = Unordered
+    go (S k) (TypeRefinement n) = case findFirst (\x => x.name.text == n.text) refs of
+      Found x => go k x.base
+      Missing => Unordered
+    go _ _ = Unordered
+
 -- A sum's arms as the env holds them: each tag with its fields' types.
 sumArmsOf : NonEmpty (Name, List (Name, Typed r)) -> NonEmpty (SumArm r)
 sumArmsOf = neMap (\(t, fs) => MkSumArm t.text (map (\(n, x) => (n.text, x.ty)) fs))
@@ -4657,11 +4680,16 @@ checkSchema pg input =
      andThen (vectOfLength counts.nSums armCounts) (\arms =>
      andThen (vectOfLength counts.nRefinements (map (\x => refinementRangeOf x.lDesc) lRefs)) (\ranges =>
      andThen (vectOfLength counts.nRefinements (map (\x => refinementEqLeakproofOf refs x.lDesc) lRefs)) (\eqs =>
+<<<<<<< 7b47edf213fa80eb54f2010a548c97cdfa726503:compiler/src/Grizzle/Check/Catalogue.idr
 <<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
      let sc0 = typeNamesFor (MkRoster counts metas arms ranges eqs) names ds refs (map (.lDesc) lSums) lEnums pg
 =======
      let sc0 = typeNamesFor (MkRoster counts (map DPair.fst parts) arms ranges eqs) names ds refs lEnums pg
 >>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
+=======
+     andThen (vectOfLength counts.nRefinements (map (\x => refinementOrderFrom refs (map (.lDesc) lEnums) x.lDesc) lRefs)) (\ords =>
+     let sc0 = typeNamesFor (MkRoster counts metas arms ranges eqs ords) names ds refs lEnums pg
+>>>>>>> 36f5baf30b68ddfe215d71e4d887169709544cd7:compiler/ir/src/Grizzle/Check/Catalogue.idr
          refinementEntries = map (refinementOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lRefs
          sums = map (sumEntryOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lSums
          claims = map (claimsEntryOf sc0) lClaims
@@ -4679,11 +4707,15 @@ checkSchema pg input =
      andThen (vectOfLength counts.nFunctions fs) (\fv =>
      andThen (vectOfLength counts.nClaims cls) (\cv =>
      let (sigs ** checks) = splitRefinements rv
+<<<<<<< 7b47edf213fa80eb54f2010a548c97cdfa726503:compiler/src/Grizzle/Check/Catalogue.idr
 <<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
          MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts metas arms ranges eqs) names bound labels sigs fv cv sumv) (map (.facts) rv) checks sf
          sc = typeNamesFor h.roster h.names ds refs (map (.lDesc) lSums) lEnums pg
 =======
          MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts (map DPair.fst parts) arms ranges eqs) names bound (labelsOf parts) sigs fv cv sumv) (map (.facts) rv) checks sf
+=======
+         MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts metas arms ranges eqs ords) names bound labels sigs fv cv sumv) (map (.facts) rv) checks sf
+>>>>>>> 36f5baf30b68ddfe215d71e4d887169709544cd7:compiler/ir/src/Grizzle/Check/Catalogue.idr
          sc = typeNamesFor h.roster h.names ds refs lEnums pg
 >>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
          groups = map (lockGroupOf sc) lGroups
@@ -4727,6 +4759,7 @@ checkSchema pg input =
               andThen (outcomes (map (publicationOf h rels sc lSums layers) lPubs)) (\pubs =>
               andThen (outcomes exported) (\ex =>
               andThen (domainPinsOf h sc lSums) (\pins =>
+<<<<<<< 7b47edf213fa80eb54f2010a548c97cdfa726503:compiler/src/Grizzle/Check/Catalogue.idr
 <<<<<<< 6ab4023aae1396377facf1228a370c04d75dbddf
               andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex (MkKeyTypes refs (map (.lDesc) lSums))) (\s =>
                 mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns lPrincipals policies))))))))))))))))))))))))))))
@@ -4734,6 +4767,10 @@ checkSchema pg input =
               andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex refs) (\s =>
                 mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns lPrincipals policies)))))))))))))))))))))))))))
 >>>>>>> b2509acc6c5c8681e147207074cbd648bada79c2
+=======
+              andThen (assemble pg h facts checks' sfacts cx.resolver ds rels decidedAt gs ps ls qs ws pubs pins ex refs) (\s =>
+                mapOutcome (\a => (s ** a)) (admissionOf s (nameTableOf (envOf s) (nameEntriesOf ds)) lQueries lUpdates lSnapshots lEndpoints lFns lPrincipals policies)))))))))))))))))))))))))))))
+>>>>>>> 36f5baf30b68ddfe215d71e4d887169709544cd7:compiler/ir/src/Grizzle/Check/Catalogue.idr
   where
     mapV : Verdict a -> Verdict ()
     mapV (Accepted _) = Accepted ()

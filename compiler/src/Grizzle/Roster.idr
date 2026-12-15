@@ -149,12 +149,15 @@ record Roster where
   ||| Whether each refinement's `=` is leakproof: PostgreSQL compares a refinement by its base type's operator, so it is
   ||| its base's, decided once where the roster is built from the refinement's base.
   refinementEqLeakproof : Vect counts.nRefinements Bool
+  ||| Whether each refinement is ordered: PostgreSQL orders a refinement by its base type's btree operator class, so it is
+  ||| ordered exactly when its base is (Scalar.Registry.isOrderedTy), decided once where the roster is built from its base.
+  refinementOrder : Vect counts.nRefinements OrderState
 
 ||| The roster of no declaration: what a term over built-in types alone is typed by, where no schema stands (a test's
 ||| hand-built terms).
 public export
 EmptyRoster : Roster
-EmptyRoster = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] [] []
+EmptyRoster = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] [] [] []
 
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -207,6 +210,11 @@ Eq (Slot r k) where
 export
 Ord (Slot r k) where
   compare a b = compare (finToNat a.slotIx) (finToNat b.slotIx)
+
+||| A refinement's order, the roster's one copy of it.
+public export
+refinementOrderOf : (r : Roster) -> Slot r KRefinement -> OrderState
+refinementOrderOf r d = index d.slotIx r.refinementOrder
 
 ||| A refinement's range, the roster's one copy of it.
 public export

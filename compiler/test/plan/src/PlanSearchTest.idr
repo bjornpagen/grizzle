@@ -161,7 +161,7 @@ restrictionsOf d with (isNil d.eqCols) proof binds
 
 ||| The roster of a schema declaring no type: the fixture regions' headings hold built-in types only.
 R0 : Roster
-R0 = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] [] []
+R0 = MkRoster (MkCounts 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0) [] [] [] [] []
 
 parameters (fx : Fixture)
   ||| The fixtures' index plan, which every region the test builds is indexed by.
