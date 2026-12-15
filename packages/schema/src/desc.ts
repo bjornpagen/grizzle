@@ -202,7 +202,7 @@ export type Type =
 	| { readonly kind: ScalarKind }
 	| { readonly kind: "numeric"; readonly precision: NumericPrecision }
 	| { readonly kind: "text"; readonly bytes: ByteBound; readonly patterns: ReadonlyArray<Pattern> }
-	| { readonly kind: "range"; readonly endpoint: Type; readonly extent: RangeExtent }
+	| { readonly kind: "range"; readonly endpoint: Type }
 	| { readonly kind: "vector"; readonly dimensions: number }
 	| { readonly kind: "bytea"; readonly bytes: ByteBound; readonly content: ByteContent }
 	| { readonly kind: "search"; readonly configuration: SearchConfiguration }
@@ -259,13 +259,6 @@ export interface Pattern {
 
 export const patternFlags = ["s", "u"] as const
 export type PatternFlag = (typeof patternFlags)[number]
-
-/**
- * A range type's extent: any range of its endpoint, or a bounded one, never empty and both its bounds
- * finite, so its lower and upper bounds are values (a column of it is checked so).
- */
-export const rangeExtents = ["any", "bounded"] as const
-export type RangeExtent = (typeof rangeExtents)[number]
 
 /**
  * What a bytea's bytes are: any bytes, or a valid UTF-8 encoding, PostgreSQL's CHECK refusing any other, stored exactly

@@ -38,7 +38,6 @@ const rk = Rank.of(3n)
 const gr = Grade.of(3n)
 const during = g.typed(g.range(Moment), "[2026-01-01,2026-02-01)")
 const dates = g.typed(g.range(g.date), "[2026-01-01,2026-02-01)")
-const boundedDuring = g.typed(g.boundedRange(Moment), "[2026-01-01,2026-02-01)")
 const v3 = g.typed(g.vector(3), "[1,2,3]")
 const v4 = g.typed(g.vector(4), "[1,2,3,4]")
 
@@ -56,7 +55,6 @@ export const accepted = {
 		never
 	>,
 	dateWidth: g.width(dates) satisfies g.Expr<g.Prim<"int4">, never>,
-	boundedLower: g.lower(boundedDuring) satisfies g.Expr<readonly ["refinement", "Moment", g.Prim<"timestamp">], never>,
 	rangeOfMoments: g.rangeOf(Moment.of("2026-01-01 00:00:00+00"), Moment.of("2026-02-01 00:00:00+00")) satisfies g.Expr<
 		readonly ["range", readonly ["refinement", "Moment", g.Prim<"timestamp">]],
 		never

@@ -4,6 +4,7 @@
  * psql logins, watches and endpoints. Every option is a value (`g.call`, `g.GET`, `g.guarded`), never a string.
  */
 
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { allReadingAs, recordAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
 import {
@@ -2137,19 +2138,6 @@ export interface AppResource {
 	readonly refusals: ReadonlyArray<Refusal>
 }
 
-/** The fatal UTF-8 reader of an app's document: bytes that are not well-formed UTF-8 are refused, never repaired. */
-const documentText = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
-
-/** Whether bytes are well-formed UTF-8. */
-const isUtf8 = (bytes: Uint8Array): boolean => {
-	try {
-		documentText.decode(bytes)
-		return true
-	} catch {
-		return false
-	}
-}
-
 /**
  * `g.appResource("align", html, { connect: [], resource: [], frame: [], baseUri: [] }, g.prefersBorder)`: `html` is the
  * built document's bytes (a bundler's output file as read, never a string, so nothing normalizes it); bytes that are
@@ -2163,7 +2151,7 @@ export const appResource = (
 ): AppResource => ({
 	app: { kind: "app", name, html: html.toBase64(), csp, border: border.border },
 	refusals: refusedWhen(
-		!isUtf8(html),
+		utf8Text(html) === undefined,
 		"GZ0102",
 		here(),
 		`app ${JSON.stringify(name)}'s document is not well-formed UTF-8`

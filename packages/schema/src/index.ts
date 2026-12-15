@@ -689,24 +689,11 @@ type LiteralOfAll<Ps extends Patterns> = (
 export type RangeEnd = Prim<"int4" | "int8" | "numeric" | "date" | "timestamp">
 export type RangeEndpoint = RangeEnd | readonly ["refinement", string, RangeEnd]
 
-/** A range of `endpoint`: any range of it, an empty one or one unbounded at an end included. */
 export const range = <E extends RangeEndpoint>(
 	endpoint: FieldType<E>
 ): FieldType<readonly ["range", E]> => ({
 	ty: ["range", endpoint.ty],
-	type: (l) => ({ kind: "range", endpoint: endpoint.type(l), extent: "any" }),
-	refusals: endpoint.refusals
-})
-
-/**
- * A bounded range of `endpoint`: never empty, both its bounds finite (its column is checked so), so `g.lower`,
- * `g.upper` and `g.width` of it are values with no proof beside them. What `g.rangeOf(lo, hi)` builds.
- */
-export const boundedRange = <E extends RangeEndpoint>(
-	endpoint: FieldType<E>
-): FieldType<readonly ["range", E]> => ({
-	ty: ["range", endpoint.ty],
-	type: (l) => ({ kind: "range", endpoint: endpoint.type(l), extent: "bounded" }),
+	type: (l) => ({ kind: "range", endpoint: endpoint.type(l) }),
 	refusals: endpoint.refusals
 })
 
@@ -978,7 +965,8 @@ export type Term<B extends Ty, V extends string> = Expr<B | Refined<B>, V>
 export type Arg<B extends Ty, V extends string> = Term<B, V> | HostOf<B>
 
 /** An operand of tag T: a term of T, or a host value of T. */
-export type Operand<T extends Ty, V extends string> = Expr<T, V> 
+export type Operand<T extends Ty, V extends string> = Expr<T, V> | HostOf<NoInfer<T>>
+
 /**
  * An operand an ordering compares with a term of tag T (the engine's Logical.Typing.compared): a term of T, of T's base
  * where T is a refinement, or of a refinement over T, each read at the base; or a host value of T. A refinement orders
@@ -989,7 +977,6 @@ export type OrderOperand<T extends Ty, V extends string> =
 	| Expr<AtBase<NoInfer<T>>, V>
 	| Expr<Refined<NoInfer<T>>, V>
 	| HostOf<NoInfer<T>>
-| HostOf<NoInfer<T>>
 
 type Host = bigint | string | boolean
 
