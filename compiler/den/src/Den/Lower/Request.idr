@@ -60,9 +60,10 @@ seatDecls : RequestSeat -> List RelationDesc
 seatDecls SharedRoot = []
 seatDecls (SeatedRoot c _) = [c]
 
-||| A given root's input sequence field: `<stem><Root>Request<Field>(root, position, prior, e1..en)` keyed (root,
+||| A given root's input sequence field: `<stem><Root>Request<Field>(root, key, position, prior, e1..en)` keyed (root,
 ||| position), within its request (Of), dense from 0 (Dense), prior the position before (Prior); its rows written by the
-||| request program from its relation parameter of the field's name, each row naming its request by `key`.
+||| request program from its relation parameter of the field's name, each row naming its request by `key`, its root computed
+||| in the row as the request row computes it (framedSha256 of the kind and the key), so a caller writes the key alone.
 public export
 record RequestSeq where
   constructor MkRequestSeq
@@ -125,14 +126,32 @@ keyType = TypeText [] BytesUnbounded
 kindType : FlowNames -> RootKind -> TypeDesc
 kindType ns r = TypeEnum (ns.enumeration ERootKind) (SubsetSome (MkNonEmpty r.name []))
 
+||| The root kind's one value, the constant every root of the kind is framed with.
+kindLiteral : FlowNames -> RootKind -> ExprDesc
+kindLiteral ns r = ExprLiteral (ValueTyped (kindType ns r) r.name.text)
+
+||| A given root of the kind at key `key`: framedSha256(kind, key), as its request row and its sequence rows compute it,
+||| so a caller states the key and never the root.
+rootOfKey : FlowNames -> RootKind -> ExprDesc -> ExprDesc
+rootOfKey ns r key = ExprCompute FnFramedSha256 [kindLiteral ns r, key]
+
+||| A request row's root as its relation computes it: framedSha256 of its kind (the root kind's one value, a constant) and
+||| its identity, a given root's key or a derived root's key fields, each read by `col`: the one framing every request
+||| row, request sequence row and Unadmitted mark reads.
+export
+rootOfRequest : FlowNames -> RootKind -> RequestHeading -> (Name -> ExprDesc) -> ExprDesc
+rootOfRequest ns r (GivenHeading _ _) col = rootOfKey ns r (col (colName ColKey))
+rootOfRequest ns r (DerivedHeading identity _) col =
+  ExprCompute FnFramedSha256 (kindLiteral ns r :: map (\a => col a.name) (neToList identity))
+
 requestRelation : FlowNames -> Name -> RootKind -> RequestHeading -> List BaseAttributeDesc -> RelationDesc
-requestRelation ns n r (GivenHeading carried _) seat =
+requestRelation ns n r h@(GivenHeading carried _) seat =
   composed SGivenRequest n rootKey (WriteInsertOnly ClockOwnRows)
-    (MkHeading (FramedOf (MkNonEmpty (MkCol ColKind) [MkCol ColKey]) []) (Caller (kindType ns r) :+ Caller keyType :+ HNil))
+    (MkHeading (Computed (rootOfRequest ns r h ExprRow)) (Caller keyType :+ HNil))
     (map field carried ++ seat)
-requestRelation ns n r (DerivedHeading identity _) seat =
+requestRelation ns n r h@(DerivedHeading identity _) seat =
   composed SDerivedRequest n rootKey (WriteInsertOnly ClockOwnRows)
-    (MkHeading (FramedOf (MkNonEmpty (MkCol ColKind) []) (map (.name) (neToList identity))) (Caller (kindType ns r) :+ HNil))
+    (MkHeading (Computed (rootOfRequest ns r h ExprRow)) HNil)
     (map field (neToList identity) ++ seat)
 
 ||| An exclusive root's seat, as its request row computes it: framedSha256 of its key projection, each input field
@@ -166,13 +185,6 @@ export
 unadmittedRelation : FlowNames -> RelationDesc
 unadmittedRelation ns = baseOf (Fixed RUnadmitted) (ns.relation RUnadmitted) rootKey (WriteMutable rootLockGroup)
   (MkHeading (Caller sha256) (Caller (TypeEnum (ns.enumeration ERootKind) SubsetEvery) :+ HNil))
-
-||| A request row's root as its relation computes it (Request's FramedOf): framedSha256 of its kind (the root kind's one
-||| handle) and its identity, a given root's key or a derived root's key fields, each read by `col`.
-rootOfRequest : FlowNames -> RootKind -> RequestHeading -> (Name -> ExprDesc) -> ExprDesc
-rootOfRequest ns r (GivenHeading _ _) col = ExprCompute FnFramedSha256 [ExprLiteral (ValueTyped (kindType ns r) r.name.text), col (colName ColKey)]
-rootOfRequest ns r (DerivedHeading identity _) col =
-  ExprCompute FnFramedSha256 (ExprLiteral (ValueTyped (kindType ns r) r.name.text) :: map (\a => col a.name) (neToList identity))
 
 ||| A program writing request relation `rel` (den's request program, or an app's) with the stratum that marks each request
 ||| it wrote pending: after the strata that write it, the Unadmitted row of every row its inserts into `rel` name whose
@@ -229,9 +241,7 @@ withPending ns rel r h p =
 ||| then the carried fields), each with its kind stated by den.
 requestProgram : FlowNames -> (program : Name) -> (relation : Name) -> RootKind -> RequestHeading -> List RequestSeq -> UpdateProgramDesc
 requestProgram ns p rel r h seqs =
-  let kindLit = ExprLiteral (ValueTyped (kindType ns r) r.name.text)
-      kind = MkProjected (colName ColKind) (HeadTerm (ExprLiteral (ValueTyped (kindType ns r) r.name.text)))
-      own : AttributeDesc -> ProjectedDesc
+  let own : AttributeDesc -> ProjectedDesc
       own f = MkProjected f.name (HeadTerm (ExprAttribute (safeNat 0) f.name))
       change : RuleDesc -> ChangeDesc
       change rule = oneBranch ChangeInsert rel (TuplesExpr (RelRules (MkNonEmpty rule []))) []
@@ -239,29 +249,29 @@ requestProgram ns p rel r h seqs =
         GivenHeading carried _ => MkNonEmpty (MkAttribute (colName ColKey) keyType) carried
         DerivedHeading identity _ => identity in
   oneStratumProgram p ModeCall (MkParam (paramName PRequests) (ParamRelation fs) :: map seqParam seqs)
-    (MkNonEmpty (change (MkRule [MkAtom (SourceRelationParam (paramName PRequests)) []] [] (MkNonEmpty kind (map own (neToList fs))))) (map (seqChange kindLit) seqs))
+    (MkNonEmpty (change (MkRule [MkAtom (SourceRelationParam (paramName PRequests)) []] [] (neMap own fs))) (map seqChange seqs))
     [] [] []
   where
     -- a sequence's rows, each naming its request by `key`, then its position, its prior and its element
     seqParam : RequestSeq -> ParamDesc
     seqParam q = MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (colName ColKey) keyType)
                    (MkAttribute (colName ColPosition) natural :: MkAttribute (colName ColPrior) natural :: neToList q.elements)))
-    -- each row at its request's root, framedSha256(kind, key), as the request row computes it
-    seqChange : ExprDesc -> RequestSeq -> ChangeDesc
-    seqChange kindLit q =
+    -- each row at its request's key: the row computes its root as the request row does
+    seqChange : RequestSeq -> ChangeDesc
+    seqChange q =
       let at0 = \n => ExprAttribute (safeNat 0) n in
       oneBranch ChangeInsert q.relation (TuplesExpr (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelationParam q.field) []] []
-        (MkNonEmpty (MkProjected (colName ColRoot) (HeadTerm (ExprCompute FnFramedSha256 [kindLit, at0 (colName ColKey)])))
+        (MkNonEmpty (MkProjected (colName ColKey) (HeadTerm (at0 (colName ColKey))))
           ([ MkProjected (colName ColPosition) (HeadTerm (at0 (colName ColPosition)))
            , MkProjected (colName ColPrior) (HeadTerm (at0 (colName ColPrior))) ]
            ++ map (\a => MkProjected a.name (HeadTerm (at0 a.name))) (neToList q.elements)))) []))) []
 
 ||| A given root's sequence field's relation and constraints, within the request relation `rel` (by its root).
-requestSeqOf : JsonPath -> Name -> (s : FlowSigs) -> Fin (S s.nExtraRoots) -> (rel : Name) -> (Name, NonEmpty AttributeDesc)
-            -> Outcome RequestSeq
-requestSeqOf at stem s i rel (fld, es) =
+requestSeqOf : JsonPath -> FlowNames -> RootKind -> Name -> (s : FlowSigs) -> Fin (S s.nExtraRoots) -> (rel : Name)
+            -> (Name, NonEmpty AttributeDesc) -> Outcome RequestSeq
+requestSeqOf at ns rk stem s i rel (fld, es) =
   case findFirst (\x => any (\a => caseless a.name.text == caseless x.text) (neToList es))
-                 (map colName (neToList (composedCols SRootSeq)) ++ [colName ColKey]) of
+                 (map colName (neToList (composedCols SRootSeq))) of
     Found x => Refused (MkNonEmpty (denRefusal at stem (Twice ItemInputAttribute x)) [])
     Missing =>
       both (both (mintComposed at stem s (RequestSeqDecl i fld SeqRelation)) (mintComposed at stem s (RequestSeqDecl i fld SeqOf)))
@@ -273,7 +283,8 @@ requestSeqOf at stem s i rel (fld, es) =
               (ExprAnd (MkNonEmpty (ExprCompare CompareEq (cell r ColPosition) zero) [ExprCompare CompareEq (cell r ColPrior) zero]))
               [ExprCompare CompareEq (ExprCompute FnSub [cell r ColPosition, cell r ColPrior]) (literalInt8 1)])
             relation = composed SRootSeq n (MkNonEmpty (MkCol ColRoot) [MkCol ColPosition]) (WriteInsertOnly ClockOwnRows)
-              (MkHeading (Caller sha256) (Caller natural :+ Caller natural :+ HNil)) (map field (neToList es))
+              (MkHeading (Computed (rootOfKey ns rk (ExprRow (colName ColKey)))) (Caller keyType :+ Caller natural :+ Caller natural :+ HNil))
+              (map field (neToList es))
             cs = [ MkConstraint ofC Hidden (RuleInclusion (sideOf (Composed SRootSeq) n (MkNonEmpty (MkCol ColRoot) []) whole)
                      (sideOf (Composed SGivenRequest) rel (MkNonEmpty (MkCol ColRoot) []) whole))
                  , MkConstraint denseC Hidden (RuleInclusion
@@ -322,7 +333,7 @@ requestsOf at vs ns f = gatherAll one (commanded (rootsIndexed f.sigs))
                      (map colName (neToList (composedCols (requestShape h)) ++ seatCols r)) of
         Found x => Refused (MkNonEmpty (denRefusal at f.stem (Twice ItemRequestAttribute x)) [])
         Missing => both (mintComposed at f.stem f.sigs (RequestRelation i)) (mintComposed at f.stem f.sigs (RequestProgram i)) `andThen` \(rel, p) =>
-          gatherAll (requestSeqOf at f.stem f.sigs i rel) (headingSeqs h) `andThen` \seqs =>
+          gatherAll (requestSeqOf at ns r f.stem f.sigs i rel) (headingSeqs h) `andThen` \seqs =>
           case r.exclusive of
             NotExclusive => Done (MkRequest i r h (requestRelation ns rel r h []) (withPending ns rel r h (requestProgram ns p rel r h seqs)) SharedRoot seqs)
             ExclusiveBy key contended =>

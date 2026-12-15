@@ -400,14 +400,14 @@ relShapes = map Fixed Names.denRelations ++ map Composed Names.composedShapes
 
 public export
 composedCols : ComposedShape -> NonEmpty DenCol
-composedCols SGivenRequest = MkNonEmpty ColRoot [ColKind, ColKey]
-composedCols SDerivedRequest = MkNonEmpty ColRoot [ColKind]
+composedCols SGivenRequest = MkNonEmpty ColRoot [ColKey]
+composedCols SDerivedRequest = MkNonEmpty ColRoot []
 composedCols STaskInput = MkNonEmpty ColRoot [ColTask]
 composedCols SGroupInput = MkNonEmpty ColRoot [ColGroup]
 composedCols SValueOwner = MkNonEmpty ColRoot [ColTask]
 composedCols SSeq = MkNonEmpty ColRoot [ColTask, ColPosition, ColPrior]
 composedCols SGroupSeq = MkNonEmpty ColRoot [ColGroup, ColPosition, ColPrior]
-composedCols SRootSeq = MkNonEmpty ColRoot [ColPosition, ColPrior]
+composedCols SRootSeq = MkNonEmpty ColRoot [ColKey, ColPosition, ColPrior]
 composedCols SSeqParam = MkNonEmpty ColPosition [ColPrior]
 composedCols SSeqValueParam = MkNonEmpty ColPosition [ColPrior, ColValue]
 composedCols SArm = MkNonEmpty ColRoot [ColTask]

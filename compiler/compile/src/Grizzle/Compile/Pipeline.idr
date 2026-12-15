@@ -236,6 +236,9 @@ record Checked where
   ||| Each den flow's programs, by the declarations its lowering added (Den.Lower.Programs.expandFlows): what the
   ||| emitter writes each flow's manifest from.
   den : List FlowManifest
+  ||| Where each node den's lowering added came from: every refusal of the installation, its check's and its lowering's,
+  ||| stands at the author's node through it (fromOrigin).
+  origin : Origin
 
 -- A refusal of an expanded description where its author wrote it: a node den's lowering inserted stands at the flow it
 -- lowers (Den.Lower.Programs.originOf); every other node is its own.
@@ -259,19 +262,19 @@ denNodesOf o = MkDenNodes (map fst (originEntries o))
 -- author's description is checked beside it. The expanded description is checked unspanned: its nodes are not the
 -- author's, and every refusal is carried back to an author's node (fromOrigin) and answered by the request's spans.
 expandedOf : (0 pg : Pg19Assumed) -> History Codebook -> Installation
-          -> Outcome (CheckedInstallation, List FlowManifest)
+          -> Outcome (CheckedInstallation, List FlowManifest, Origin)
 expandedOf pg h i = case expandFlows i.input.description of
-  Done e => mapOutcome (\c => (c, e.den))
+  Done e => mapOutcome (\c => (c, e.den, e.origin))
               (fromOrigin e.origin (checkInstallation pg h (denNodesOf e.origin) (unspanned e.description i.input.emit)))
-  unlowered => mapOutcome (\(e, c) => (c, e.den)) (both unlowered (checkInstallation pg h authorsOnly i.input))
+  unlowered => mapOutcome (\(e, c) => (c, e.den, e.origin)) (both unlowered (checkInstallation pg h authorsOnly i.input))
 
 -- The installation's one check (expandedOf), under the codebook its history holds, with that history. A history that
 -- does not read hides none of the description's refusals: the check runs beside it, under no codes, and both are
 -- answered.
 checkedOf : (0 pg : Pg19Assumed) -> Installation -> Outcome Checked
 checkedOf pg i = case historyOf i of
-  Done h => mapOutcome (\(c, den) => MkChecked i h c den) (expandedOf pg (map (snapshotCodebook . chainCurrent) h) i)
-  unread => mapOutcome (\(_, (c, den)) => MkChecked i Fresh c den) (both unread (expandedOf pg Fresh i))
+  Done h => mapOutcome (\(c, den, o) => MkChecked i h c den o) (expandedOf pg (map (snapshotCodebook . chainCurrent) h) i)
+  unread => mapOutcome (\(_, (c, den, o)) => MkChecked i Fresh c den o) (both unread (expandedOf pg Fresh i))
 
 -- An installation's position in the bundle's one apply order (Migrate.Coordinated.applyOrder over the bundle's import
 -- contracts, publisher before consumer), which its admin module states and `grizzle migrate` applies the folders in.
@@ -341,12 +344,13 @@ pinsOf c =
 -- (its position in the bundle's apply order and its owner fence read off the bundle), the documents and every export's value, each decided on
 -- its own so every refusal is answered together.
 generatedOf : CheckedBundle -> Checked -> Outcome Emitted
-generatedOf b (MkChecked i _ c den) =
+generatedOf b (MkChecked i _ c den origin) =
   let root = schemaRoot (envOf (installationSchema c)) in
-  andThen (loweredOf i.installer i.advice (importsOf b) c) (\lw =>
+  -- every refusal of a node den added (a lowering's, an emitter's) stands at its flow, as a check's does
+  fromOrigin origin (andThen (loweredOf i.installer i.advice (importsOf b) c) (\lw =>
   mapOutcome (\(ms, (admin, (docs, ()))) => MkEmitted ms admin emptyMap docs (pinsOf c))
     (both (modulesOf i.input.emit.exports den lw)
-          (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b root))) (both (documentsOf i lw) (exportsComputed c lw)))))
+          (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b root))) (both (documentsOf i lw) (exportsComputed c lw))))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. Its interface record is none: what an
 -- installation publishes stands in its snapshot's description, which the next migration re-checks as the committed bundle.
@@ -540,7 +544,7 @@ record Prepared where
 -- publications' and imports' objects, the catalogue and lock plan the lowering gives, the contracts its logins serve,
 -- its description's digest and the project's plan-advice switch.
 preparedOf : CheckedBundle -> Checked -> Outcome Prepared
-preparedOf b k@(MkChecked i prev c _) =
+preparedOf b k@(MkChecked i prev c _ _) =
   let root = schemaRoot (envOf (installationSchema c)) in
   andThen (lower i.installer i.advice c (importsOf b)) (\lp =>
   andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b)) (\crossing =>

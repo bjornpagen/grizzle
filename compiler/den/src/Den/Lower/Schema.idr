@@ -394,6 +394,9 @@ data ColSpec : RelShape -> Type where
   Caller : TypeDesc -> ColSpec s
   Stamped : ColSpec s
   FramedOf : NonEmpty (ColOf s) -> List Name -> ColSpec s
+  ||| A column den computes from the row: a request's root, framedSha256 of its kind (a constant of the kind) and its
+  ||| key, so a caller writes the key alone.
+  Computed : ExprDesc -> ColSpec s
 
 ||| Each column of a heading, its spec beside it, the heading's columns exactly (`relCols`), in its order.
 public export
@@ -405,6 +408,7 @@ specAttr c (Caller t) = MkBaseAttribute (colName c) t WritingCaller
 specAttr c Stamped = MkBaseAttribute (colName c) timestamp WritingTransactionTime
 specAttr c (FramedOf cs fs) =
   MkBaseAttribute (colName c) sha256 (WritingComputed (ExprCompute FnFramedSha256 (map (ExprRow . colOfName) (neToList cs) ++ map ExprRow fs)))
+specAttr c (Computed e) = MkBaseAttribute (colName c) sha256 (WritingComputed e)
 
 ||| Each column of a list with its spec, as base attributes.
 export
