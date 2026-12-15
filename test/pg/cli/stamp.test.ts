@@ -10,7 +10,8 @@
  *   - a call whose transaction began after another's, stamping (i1, b) first, holds the key's head: the other's call
  *     waits on it (pg_blocking_pids) and, once the first commits, takes the first's stamp + 1, later than its own
  *     transaction time;
- *   - the read role reads Tag by its stamp (`when` >= a stamp), and the writer role reads no clock head (42501);
+ *   - the read role reads no stamp (no program of it reads `when`: its privileges are its programs' touches) and the
+ *     writer role reads no clock head (42501 each);
  * - "unit's clock": QTI's DocumentChange as the importer carries v1's (packages/oracle/src/import): keyed
  *   (identifier, kind, at), `at` a v1 instant, under the unit TimebackKey keyed (identifier, kind), so its stamp is
  *   on TimebackKey's clock, and its caller's rows state no `at`: two calls of one key stamp increasing, the second
@@ -74,7 +75,7 @@ const stampedTag = (r: Relation): Relation =>
 				}
 			}
 
-/** The e2e fixture's compile input with Tag stamped and its read policy showing the stamp, as its canonical text. */
+/** The e2e fixture's compile input with Tag stamped, as its canonical text. */
 const ownClockInput = (corpus: string): string => {
 	const decoded = decodeInput(Str.trim(corpus))
 	assert.ok(decoded.kind === "decoded", "the e2e fixture reads")
@@ -327,11 +328,11 @@ const ownClock = (checkoutRoot: string, member: PgMember, database: string) =>
 
 		const reader = yield* client(member, database)
 		yield* begin(reader, role)
-		const byStamp = yield* query(
+		const byStamp = yield* stateOf(
 			reader,
 			`SELECT tag FROM "Web"."Tag" WHERE item = 'i1' AND "when" >= ${first ?? "0"} ORDER BY tag`
 		)
-		assert.deepEqual(byStamp, ["b", "b"], "the read role reads Tag by its stamp")
+		assert.equal(byStamp, "42501", "the read role reads no stamp: no program of it reads `when`")
 		yield* query(reader, "ROLLBACK")
 		const writer = yield* client(member, database)
 		yield* query(writer, "BEGIN")
