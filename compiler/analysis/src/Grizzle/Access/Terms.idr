@@ -19,6 +19,7 @@
 ||| is refused wherever it stands. Permitted disclosures: none beyond V_p(D) (timing excluded).
 module Grizzle.Access.Terms
 
+import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -222,30 +223,61 @@ relsOf i (AtomsBuiltin rest _ _) = relsOf (S i) rest
 positionOf : String -> List (Attribute r) -> Lookup Nat
 positionOf n as = indexWhere (\a => attrNameText (attributeName a) == n) as
 
+-- What a column of a region equals in every row it yields: a claim, directly or through a mapping.
+Bound : (0 r : Roster) -> Type
+Bound r = (ClaimSpec r, ClaimVia)
+
+-- The columns a column equals through a region's column equalities (its class, itself included).
+classOf : List ((Nat, Nat), (Nat, Nat)) -> (Nat, Nat) -> List (Nat, Nat)
+classOf eqs c = go (S (length eqs)) [c]
+  where
+    step : List (Nat, Nat) -> List (Nat, Nat)
+    step cs = nub (cs ++ concatMap (\(a, b) => if elem a cs then [b] else if elem b cs then [a] else []) eqs)
+    go : Nat -> List (Nat, Nat) -> List (Nat, Nat)
+    go Z cs = cs
+    go (S k) cs = let cs' = step cs in if length cs' == length cs then cs else go k cs'
+
+||| What a column of a region equals in every row it yields: each claim a column of its class is bound to (ViaClaim),
+||| and, for each occurrence of a relation in the region one of whose columns `t` lies in the class while another, `s`,
+||| is bound to a claim (through its own class), that relation's target `t` for the source `s` (ViaMapping). A pin
+||| through a mapping holds a binding only where the binding names the same relation, source and target, and the scope
+||| check holds the source to be the relation's whole key (ScopeSourceNotKey), so the column is the one value the
+||| mapping gives for the claim.
+columnBound : RegionFacts r -> (Nat, Nat) -> List (Bound r)
+columnBound reg c = concatMap direct (classOf reg.colFacts c) ++ concatMap mapped reg.relFacts
+  where
+    direct : (Nat, Nat) -> List (Bound r)
+    direct (row, col) = map (\q => (q.eqClaim, ViaClaim))
+      (filter (\q => andB (q.eqRow == row) (andB (q.eqCol == col) (null q.eqFolds))) reg.claimFacts)
+    cls : List (Nat, Nat)
+    cls = classOf reg.colFacts c
+    mapped : (Nat, QualName, List (Attribute r)) -> List (Bound r)
+    mapped (j, m, hj) = concatMap targetOf (zip [0 .. length hj] hj)
+      where
+        sources : Nat -> List (AttrName, ClaimSpec r)
+        sources t = concatMap (\(s, a) => if s == t then [] else
+                                 concatMap (\(k, via) => case via of
+                                                           ViaClaim => [(attributeName a, k)]
+                                                           ViaMapping _ _ _ => []) (concatMap direct (classOf reg.colFacts (j, s))))
+                              (zip [0 .. length hj] hj)
+        targetOf : (Nat, Attribute r) -> List (Bound r)
+        targetOf (t, ta) = if elem (j, t) cls then map (\(src, k) => (k, ViaMapping m src (attributeName ta))) (sources t) else []
+
 ||| Whether a selection states the binding of the atom at row `i` (heading `hd`): the column is named by the
 ||| occurrence's own heading, so the binding and the occurrence agree by attribute name, never by a position. A binding
-||| through a mapping is stated by the mapping beside it: an occurrence of the mapping relation at some row `j` of the
-||| region whose source equals the claim, and whose target equals the bound column, so the bound column holds the one
-||| value the mapping's key gives for the claim.
+||| through a mapping is stated where the bound column equals, in every row, the mapping's target for the claim (columnBound:
+||| an occurrence of the mapping relation in the region whose source equals the claim and whose target is equated with
+||| the column), the one recognition the write pins (newRowPins) read too.
 statesBinding : List (Attribute r) -> RegionFacts r -> Nat -> (ClaimBinding r) -> Bool
 statesBinding hd reg i b = case b.via of
   ViaClaim => any (\q => andB (q.eqRow == i) (andB (nameAt hd q.eqCol == Found (attrNameText b.attribute))
                          (andB (q.eqClaim == b.claim) (andB (q.eqFolds == b.folds) (q.eqTy == b.ty))))) reg.claimFacts
-  ViaMapping m src tgt => any (mappedAt m src tgt) reg.relFacts
+  ViaMapping _ _ _ => case positionOf (attrNameText b.attribute) hd of
+    Found ci => andB (null b.folds) (any (\(k, via) => andB (k == b.claim) (via == b.via)) (columnBound reg (i, ci)))
+    Missing => False
   where
     nameAt : List (Attribute r) -> Nat -> Lookup String
     nameAt as n = mapLookup (attrNameText . attributeName) (indexList n as)
-    keyedByClaim : Nat -> List (Attribute r) -> AttrName -> Bool
-    keyedByClaim j hj src = any (\q => andB (q.eqRow == j) (andB (nameAt hj q.eqCol == Found (attrNameText src))
-                                   (andB (q.eqClaim == b.claim) (null q.eqFolds)))) reg.claimFacts
-    equated : (Nat, Nat) -> (Nat, Nat) -> Bool
-    equated x y = any (\(a, c) => (a == x && c == y) || (a == y && c == x)) reg.colFacts
-    mappedAt : QualName -> AttrName -> AttrName -> (Nat, QualName, List (Attribute r)) -> Bool
-    mappedAt m src tgt (j, q, hj) =
-      if q /= m || not (keyedByClaim j hj src) then False else
-        case (positionOf (attrNameText b.attribute) hd, positionOf (attrNameText tgt) hj) of
-          (Found ci, Found ct) => equated (i, ci) (j, ct)
-          _ => False
 
 namesAt : List (Attribute r) -> List Nat -> List String
 namesAt as ps = go Z as
@@ -418,13 +450,15 @@ readingOf s eq v = readingWith s eq (readGrant v)
 -- ---------------------------------------------------------------------------------------------------------------
 -- What a change's new rows are pinned to
 
-||| An attribute of a change's new rows that equals a claim in every row the change writes (an equality the typer admits
-||| only where `=` is identity, so the value is the claim's whatever type it was compared at).
+||| An attribute of a change's new rows that equals, in every row the change writes, a claim (`ViaClaim`) or the target
+||| of a mapping relation's row whose source equals the claim (`ViaMapping`): an equality the typer admits only where `=`
+||| is identity, so the value is the claim's (or the mapped value's) whatever type it was compared at.
 public export
 record Pin (0 r : Roster) where
   constructor MkPin
   pinAttribute : String
   pinClaim : (ClaimSpec r)
+  pinVia : ClaimVia
 
 -- A projected term, its type erased (only its shape is read).
 data Projected : List (Heading r) -> Type where
@@ -435,19 +469,20 @@ projTerms : Nat -> Proj {r} ctx fs -> List (Nat, Projected ctx)
 projTerms _ ProjNil = []
 projTerms i (ProjCons e rest) = (i, MkProjected e) :: projTerms (S i) rest
 
-||| The claim a term equals in every row, given the claim equalities its region's selection states.
-claimOfTerm : List (ClaimEq r) -> Expr {r} ctx t -> List ((ClaimSpec r), (ScalarTy r))
-claimOfTerm _ (EClaim k) = [(k, claimType k)]
-claimOfTerm eqs (ECol r c) = map (\q => (q.eqClaim, q.eqTy)) (filter (\q => andB (q.eqRow == rowPos r) (andB (q.eqCol == colPos c) (null q.eqFolds))) eqs)
+||| The claim a term equals in every row of its region.
+claimOfTerm : RegionFacts r -> Expr {r} ctx t -> List (Bound r)
+claimOfTerm _ (EClaim k) = [(k, ViaClaim)]
+claimOfTerm reg (ECol r c) = columnBound reg (rowPos r, colPos c)
 claimOfTerm _ _ = []
 
 mutual
   ||| The claims each output column of an input relation equals in every row it yields: a region's projected claim (or
-  ||| a column its selection binds to one), and for a union the claims every arm agrees on. By column position.
-  inputClaims : Rel {r} renv cenv h -> List (Nat, ((ClaimSpec r), (ScalarTy r)))
-  inputClaims (Join _ _ sel proj _ _) =
-    let eqs = claimEqs sel in
-    concatMap (\(i, MkProjected e) => map (\c => (i, c)) (claimOfTerm eqs e)) (projTerms Z proj)
+  ||| a column its selection binds to one, directly or through a mapping), and for a union the claims every arm agrees
+  ||| on. By column position.
+  inputClaims : Rel {r} renv cenv h -> List (Nat, Bound r)
+  inputClaims (Join _ atoms sel proj _ _) =
+    let reg = MkRegionFacts (claimEqs sel) (colEqsOf sel) (relsOf Z atoms) in
+    concatMap (\(i, MkProjected e) => map (\c => (i, c)) (claimOfTerm reg e)) (projTerms Z proj)
   inputClaims (FacetUnion a b rest _) = armsMeet (meet (inputClaims a) (inputClaims b)) rest
   -- a grouping, an order, a fixpoint, a let and a dependent join state no claim of their output here: none is pinned
   inputClaims (GroupBy _ _ _ _) = []
@@ -456,18 +491,22 @@ mutual
   inputClaims (Let _ _ _) = []
   inputClaims (DJoin _ _ _ _ _) = []
 
-  armsMeet : List (Nat, ((ClaimSpec r), (ScalarTy r))) -> List (Rel {r} renv cenv h) -> List (Nat, ((ClaimSpec r), (ScalarTy r)))
+  armsMeet : List (Nat, Bound r) -> List (Rel {r} renv cenv h) -> List (Nat, Bound r)
   armsMeet acc [] = acc
   armsMeet acc (x :: xs) = armsMeet (meet acc (inputClaims x)) xs
 
-  meet : List (Nat, ((ClaimSpec r), (ScalarTy r))) -> List (Nat, ((ClaimSpec r), (ScalarTy r))) -> List (Nat, ((ClaimSpec r), (ScalarTy r)))
+  meet : List (Nat, Bound r) -> List (Nat, Bound r) -> List (Nat, Bound r)
   meet xs ys = filter (\x => elem x ys) xs
 
-||| The input columns a guard binds to a claim (its predicate's selection, the checked row after the predicate's atoms).
-guardClaims : RowPred {r} h -> List (Nat, ((ClaimSpec r), (ScalarTy r)))
+||| The input columns a guard binds to a claim, directly or through a mapping (its predicate's selection, the checked
+||| row after the predicate's atoms).
+guardClaims : RowPred {r} h -> List (Nat, Bound r)
 guardClaims (MkRowPred _ (Join _ atoms sel _ _ _)) =
-  let row = atomsCount atoms in
-  map (\q => (q.eqCol, (q.eqClaim, q.eqTy))) (filter (\q => andB (q.eqRow == row) (null q.eqFolds)) (claimEqs sel))
+  let row = atomsCount atoms
+      reg = MkRegionFacts (claimEqs sel) (colEqsOf sel) (relsOf Z atoms)
+      cols = nub (map (\q => q.eqCol) (filter (\q => q.eqRow == row) reg.claimFacts)
+                  ++ concatMap (\((r1, c1), (r2, c2)) => (if r1 == row then [c1] else []) ++ (if r2 == row then [c2] else [])) reg.colFacts) in
+  concatMap (\c => map (\b => (c, b)) (columnBound reg (row, c))) cols
 guardClaims (MkRowPred _ (GroupBy _ _ _ _)) = []
 guardClaims (MkRowPred _ (OrderLimit _ _ _)) = []
 guardClaims (MkRowPred _ (FacetUnion _ _ _ _)) = []
@@ -482,13 +521,13 @@ newRowPins : (Change r) -> List (Pin r)
 newRowPins (MkChange _ th _ _ input guards asg) =
   go (attributes th) asg
   where
-    fromInput : List (Nat, ((ClaimSpec r), (ScalarTy r)))
+    fromInput : List (Nat, Bound r)
     fromInput = inputClaims input ++ concatMap guardClaims guards
 
     pinsOf : String -> Expr {r} ctx t -> List (Pin r)
-    pinsOf a (EClaim k) = [MkPin a k]
+    pinsOf a (EClaim k) = [MkPin a k ViaClaim]
     pinsOf a (ECol r c) = if rowPos r == 0
-      then map (\(_, (k, _)) => MkPin a k) (filter (\(i, _) => i == colPos c) fromInput) else []
+      then map (\(_, (k, via)) => MkPin a k via) (filter (\(i, _) => i == colPos c) fromInput) else []
     pinsOf _ _ = []
 
     go : (fs : List (Attribute r)) -> Assignment {r} ctx fs -> List (Pin r)
@@ -513,11 +552,12 @@ keyPins c = filter (\p => elem p.pinAttribute keyAttributes) (newRowPins c)
                                             Found a => [attrNameText (attributeName a)]
                                             Missing => []) (neToList pk)
 
-||| Whether the pins hold a binding: the same attribute equal to the same claim (both equalities are identities, so
-||| the type each was compared at adds nothing: a pin at the claim's refinement holds a binding at its base).
+||| Whether the pins hold a binding: the same attribute equal to the same claim through the same mapping (or none; both
+||| equalities are identities, so the type each was compared at adds nothing: a pin at the claim's refinement holds a
+||| binding at its base).
 export
 pinned : List (Pin r) -> (ClaimBinding r) -> Bool
-pinned ps b = null b.folds && b.via == ViaClaim && any (\p => andB (p.pinAttribute == attrNameText b.attribute) (p.pinClaim == b.claim)) ps
+pinned ps b = null b.folds && any (\p => andB (p.pinAttribute == attrNameText b.attribute) (andB (p.pinClaim == b.claim) (p.pinVia == b.via))) ps
 
 ||| The bindings of a view's rows the pins do not hold: none for every row, or each claim-bound binding unpinned. A row
 ||| every one of whose bindings is pinned satisfies them all, so it lies in the view's rows.

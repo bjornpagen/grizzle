@@ -158,6 +158,8 @@ accessDoc (ConflictSelectUnsafe con SelectDisclosed) = "reads the conflicting ro
 accessDoc (ConflictSelectUnsafe con SelectOutsideLockGroup) = "reads the conflicting row of " <+> declDoc con <+> " outside its lock group; put the relations in one lock group"
 accessDoc (AppToolWrites tool) =
   "writes, and " <+> declDoc tool <+> " lets its apps call it, but its apps may call only reads; declare apps " <+> quoted "readsAndWrites" <+> ", or drop the tool from the apps"
+accessDoc (ParameterOfScope ref param) =
+  "takes the parameter " <+> quoted param <+> ", which reaches " <+> qual ref <+> ", a refinement its principal is scoped by; take the value from the claim (directly, or joined through the scope's mapping), never from the caller"
 
 ||| A payload attribute's role, as a message names it.
 roleDoc : PayloadRole -> Doc

@@ -1573,6 +1573,10 @@ undeclaredScan d = either (const d) id (stackLayers (neMap schema (layerList d))
     schema : SchemaDesc -> SchemaDesc
     schema s = { queries := map query s.queries } s
 
+-- Each named write planned.
+writtenChecks : List String -> Planned -> List String
+writtenChecks names p = concatMap (\n => if any (\(w, _) => isInfixOf n w) p.writes then [] else ["write " ++ n ++ " is not planned: " ++ show (map fst p.writes)]) names
+
 -- One fixture's failures under its checks, its description first transformed.
 covering
 fixtureFailuresWith : (0 pg : Pg19Assumed) -> (SemanticDesc -> SemanticDesc) -> String -> (Planned -> List String) -> IO (List String)
@@ -1772,4 +1776,10 @@ catalogueFailures = do
                   ++ readBackChecks "noteThenFirstVisible" False p)
   -- a stored derived relation maintained by the writes that change it (lane B1)
   mt <- (maintainedFailures pg) "../../lower/test/fixtures/stored-derived.desc" maintainedChecks
-  pure (cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ ds ++ pu ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)
+  -- claim-bound puts under a scope (qti-pie's learner puts keyed by `child`): a learner's own (child its session's
+  -- subject) and a grader's through ClerkAccount (child its clerk's person) plan, each proved by its key's pins, the
+  -- grader's through the mapping (Access.Terms pinVia); a program taking the learner as a parameter is refused there
+  sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
+  sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
+  sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
+  pure (cf0 ++ cf1 ++ cf2 ++ mt ++ sw ++ lt ++ ds ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ ow)

@@ -406,6 +406,12 @@ export
 admittedOf : (ls : LogicalSet) -> AdmittedPrograms (schemaOf ls)
 admittedOf = setAdmitted
 
+||| The checked policies the set was built under: its scope rules among them (Access.Endpoint refuses a program whose
+||| parameter reaches a scope's refinement).
+export
+policyCheckOf : (ls : LogicalSet) -> CheckedPolicies (schemaOf ls)
+policyCheckOf = setPolicyCheck
+
 export
 bindingsOf : (ls : LogicalSet) -> CheckedBindings (schemaOf ls) (setPolicyCheck ls) (admittedOf ls)
 bindingsOf = setBindings

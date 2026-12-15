@@ -7,6 +7,7 @@
 ||| proofs do not cover, and no proof of one principal or program stands for another's.
 module Grizzle.Access.Endpoint
 
+import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
@@ -197,15 +198,58 @@ provedEntry (ProvedWriteOf w) =
 provedEntry (ProvedReadOf r) =
   (r.ref.path, map (\rp => MkProvedProgram (readPrincipal rp) r.ref (readAccess rp)) (neToList r.proofs))
 
-proveProgram : (cs : CheckedSchema) -> (views : PolicyViews (rosterOf (envOf cs))) -> ServedProgram (rosterOf (envOf cs)) -> Outcome (Proved views)
-proveProgram cs views (MkServed (ReadLogical ir) who) =
+||| Whether a type reaches a refinement: the refinement itself, a range over it, or a sum an arm of which carries a field
+||| reaching it (each sum walked once along a path, so a sum reaching itself ends).
+reachesRefinement : (e : SchemaEnv) -> Slot (rosterOf e) KRefinement -> ScalarTy (rosterOf e) -> Bool
+reachesRefinement e d = go (declarationCount e KSum) []
+  where
+    go : Nat -> List (Slot (rosterOf e) KSum) -> ScalarTy (rosterOf e) -> Bool
+    go _ _ (TyRefinement d') = d == d'
+    go _ _ (TyRange (RangeRefined d' _ _)) = d == d'
+    go (S k) seen (TySum s) =
+      if elem s seen then False
+      else any (\(_, fs) => any (\(_, ft) => go k (s :: seen) ft) fs) (neToList (sumArms e (MkDecl s)))
+    go _ _ _ = False
+
+||| A program served under a scope takes no parameter reaching the scope's refinement (a scalar of it, a rows parameter's
+||| attribute of it, a range over it, a sum carrying it): the scoped attribute is pinned only from the claim, directly or
+||| through the scope's mapping, so no caller can state another subject's value, and nothing is dropped or refused at run
+||| time. Each such parameter is refused at its node, once per serving principal scoped by the refinement.
+scopedParameters : (cs : CheckedSchema) -> List (SomeScope cs) -> ServedProgram (rosterOf (envOf cs)) -> Outcome ()
+scopedParameters cs scopes (MkServed prog who) = allOf (concatMap one scopes)
+  where
+    params : List (ParamSpec (rosterOf (envOf cs)))
+    params = case prog of
+      ReadLogical ir => ir.readParams
+      WriteLogical ir => ir.params
+    reaches : Slot (rosterOf (envOf cs)) KRefinement -> ParamSpec (rosterOf (envOf cs)) -> Bool
+    reaches d (ScalarParam _ t) = reachesRefinement (envOf cs) d t
+    reaches d (RowsParam _ h) = any (reachesRefinement (envOf cs) d . attributeTy) (attributes h)
+    nameOf : ParamSpec (rosterOf (envOf cs)) -> String
+    nameOf (ScalarParam n _) = n
+    nameOf (RowsParam n _) = n
+    one : SomeScope cs -> List (Outcome ())
+    one sc =
+      let p = declPath (envOf cs) sc.principal
+          d = scopeRefinement sc.scope in
+      if not (elem p who) then []
+      else map (\(j, ps) => refuse (MkSite p (programPath prog) (programAt prog ++ [AtKey "params", AtIndex j]))
+                                    (ParameterOfScope (declName (envOf cs) d) (nameOf ps)))
+               (filter (\(_, ps) => reaches d.declSlot ps) (zip [0 .. length params] params))
+
+provedOf : (cs : CheckedSchema) -> (views : PolicyViews (rosterOf (envOf cs))) -> ServedProgram (rosterOf (envOf cs)) -> Outcome (Proved views)
+provedOf cs views (MkServed (ReadLogical ir) who) =
   andThen (gatherAll (\p => proveReadFor cs views p ir) who) $ \ps => case ps of
     (p :: rest) => Done (ProvedReadOf (MkProvedRead ir (refOf (spellerOf (rosterNames (envOf cs))) (ReadLogical ir)) (MkNonEmpty p rest)))
     [] => Refused (MkNonEmpty (MkRefusal (InDescription (programAt (ReadLogical ir))) (NotImplemented ReadNoPrincipalServes)) [])
-proveProgram cs views (MkServed (WriteLogical ir) who) =
+provedOf cs views (MkServed (WriteLogical ir) who) =
   andThen (gatherAll (\p => proveWriteFor cs views p ir) who) $ \ps => case ps of
     (p :: rest) => Done (ProvedWriteOf (MkProvedWrite ir (refOf (spellerOf (rosterNames (envOf cs))) (WriteLogical ir)) (MkNonEmpty p rest)))
     [] => Refused (MkNonEmpty (MkRefusal (InDescription (programAt (WriteLogical ir))) (NotImplemented WriteNoPrincipalServes)) [])
+
+||| One served program proved for every principal serving it, beside its parameters' scope check, every refusal gathered.
+proveProgram : (cs : CheckedSchema) -> List (SomeScope cs) -> (views : PolicyViews (rosterOf (envOf cs))) -> ServedProgram (rosterOf (envOf cs)) -> Outcome (Proved views)
+proveProgram cs scopes views served = mapOutcome snd (both (scopedParameters cs scopes served) (provedOf cs views served))
 
 -- The program proof of `path` for `principal`, among a catalogue's.
 proofFor : TotalMap DeclPath (List (ProvedProgram views)) -> DeclPath -> DeclPath -> Lookup (ProvedProgram views)
@@ -273,7 +317,7 @@ export
 proveAccess : ConstraintPlans -> StoragePlan -> (ls : LogicalSet) -> Outcome (AccessProofs (SetRoster ls))
 proveAccess _ _ ls =
   andThen (buildViews ls (impliedByBase ls)) $ \views =>
-  andThen (gatherAll (proveProgram (schemaOf ls) views) (servedPrograms ls)) $ \all =>
+  andThen (gatherAll (proveProgram (schemaOf ls) (scopeRules (policyCheckOf ls)) views) (servedPrograms ls)) $ \all =>
   andThen (derivePrivileges ls (concatMap touchesOf all)) $ \privileges =>
   andThen (deadPolicies ls privileges) $ \() =>
   let proved = mapFromList (map provedEntry all) in
