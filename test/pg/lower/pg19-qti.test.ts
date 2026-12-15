@@ -80,7 +80,8 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: invalidNotes reads Validity's invalid arm as rows: one row a person in the arm, none outside it",
 	"pg19-qti: addGrants writes an Allowance holding an ExtendedTime in its arm, grants reads it back, the inner tag read through the arm",
 	"pg19-qti: every cell that is not exactly one arm is refused by its sum's domain",
-	"pg19-qti: a founded shelf holds its founding transaction's rows alone; a racing writer waits, then is refused or founds",
+	"pg19-qti: a founded shelf holds its founding transaction's rows alone; an exact replay founds nothing and is accepted, a replay beside a new shelf founds it alone; a racing writer waits, then is refused or founds",
+	"pg19-qti: a founding Product write probes no law over its fresh sku; the Review write keeps reviewerNotAnon's probe, refusing anon; an exact replay and a replay beside a new sku are accepted, another payload refused 23505",
 	"pg19-qti: products' declared scan reads Product's 40000 rows once, by its advised sequential scan, no node disabled",
 	"pg19-qti: featuredName is a partial unique index: a second featured Tea is refused under its name, unfeatured Teas are stored",
 	"pg19-qti: every owned statement parses with no parameter type, each $n one its text reads",
@@ -187,6 +188,12 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 				original: "g__1.__xact <> pg_catalog.pg_current_xact_id()",
 				replacement: "g__1.__xact = pg_catalog.pg_current_xact_id()",
 				why: "A founding check that refuses its own founder refuses every write to a write-once group."
+			},
+			{
+				file: "compiler/lower/test/golden/founded/shelves.ddl.sql",
+				original: '(SELECT DISTINCT g__0."shelf" AS "shelf" FROM unnest(p__3) AS g__0("shelf")) AS g__2',
+				replacement: '(SELECT DISTINCT g__0."shelf" AS "shelf" FROM unnest(p__1) AS g__0("shelf")) AS g__2',
+				why: "A founding check over the keys a call was sent, not the rows it added, refuses an exact replay that adds nothing (23503), so a commit-unknown retry of a committed call fails."
 			},
 			{
 				file: "compiler/lower/test/golden/mutable-cycle/shop.ddl.sql",
