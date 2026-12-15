@@ -79,9 +79,10 @@ complete() {
 	exe=$(executable_of "$ipkg")
 	[ -z "$exe" ] || [ -x "$b/exec/$exe" ]
 }
-# entry_is <entry> <key> <manifest>: the entry names its own key and is complete.
+# entry_is <entry> <key> <manifest>: the entry has its lock (a reader holds an entry by it, so one without it is never
+# restored), names its own key and is complete.
 entry_is() {
-	[ "$(cat "$1/.key" 2> /dev/null || true)" = "$2" ] && complete "$1" "$3"
+	[ -e "$1/.lock" ] && [ "$(cat "$1/.key" 2> /dev/null || true)" = "$2" ] && complete "$1" "$3"
 }
 
 snap=
@@ -266,18 +267,21 @@ floor_bytes() {
 # failed (exit 75, EX_TEMPFAIL), never a silent 0: a gate or a lane reading only its exit status must not take a build
 # whose store could not keep its floor for a pass.
 evict() {
-	local floor e tomb
+	local floor e tomb locked moved
 	floor=$(floor_bytes)
 	[ "$(free_bytes)" -lt "$floor" ] || return 0
 	while IFS= read -r e; do
-		hold "$e" -xn || continue
-		tomb=$(mktemp -u "$cache/.evicted.XXXXXX")
-		if mv -T "$e" "$tomb" 2> /dev/null; then
-			release
-			rm -rf "$tomb"
-		else
-			release
+		# An entry without its lock is no entry (never restored, and no reader can hold it): removed by the same rename.
+		locked=0
+		if [ -e "$e/.lock" ]; then
+			hold "$e" -xn || continue
+			locked=1
 		fi
+		tomb=$(mktemp -u "$cache/.evicted.XXXXXX")
+		moved=0
+		mv -T "$e" "$tomb" 2> /dev/null && moved=1
+		[ "$locked" = 0 ] || release
+		[ "$moved" = 0 ] || rm -rf "$tomb"
 		[ "$(free_bytes)" -lt "$floor" ] || return 0
 	done < <(find "$cache" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9a-f]+' -mmin "+$((storeWindowSeconds / 60))" -printf '%T@ %p\n' | sort -n | cut -d' ' -f2-)
 	echo "idris: DISK PRESSURE: $cache's file system has $(free_bytes) bytes free, under the $floor the builds in flight need, with every entry outside the working set evicted: the rest is outside the store (free space on it; the working set stays). Failing: the build store cannot keep its floor." | tee /dev/stderr

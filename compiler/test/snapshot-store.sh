@@ -6,12 +6,12 @@
 #   1. Two writers building the same key at once leave exactly one entry, complete and its key's.
 #   2. A source edited in the checkout during a build changes neither what is built nor its key: the entry holds
 #      the bytes its key names, and the next build sees the edit (Idris's time rule cannot pass the old binary).
-#   3. An entry that does not name its own key, names another's, or is not whole is never restored: the build is
-#      rebuilt and the entry replaced by a whole one of its key.
+#   3. An entry that does not name its own key, names another's, is not whole or has no lock is never restored: the
+#      build is rebuilt and the entry replaced by a whole one of its key.
 #   4. A whole entry of the key is restored, nothing rebuilt.
 #   5. The store keeps its floor: entries out of its working set are evicted, oldest first, an entry a reader holds
 #      never, the working set never (a floor it cannot meet is said as disk pressure and fails the build with 75), and
-#      evictors at once leave every entry whole or gone.
+#      evictors at once leave every entry whole or gone, and an entry without its lock is evicted like any other.
 set -euo pipefail
 shopt -s inherit_errexit
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -76,6 +76,7 @@ whole() {
 		return
 	fi
 	e="$cache/$entries"
+	[ -e "$e/.lock" ] || fail "$1: the entry $entries has no lock"
 	k=$(cat "$e/.key" 2> /dev/null || true)
 	[ "$k" = "$entries" ] || fail "$1: the entry $entries names $k"
 	[ "$(key_of "$e/.sources" pkg.ipkg)" = "$entries" ] || fail "$1: the entry $entries is not its recorded sources' key"
@@ -122,7 +123,7 @@ build w3
 whole "edit, rebuilt"
 
 # 3. Entries that are not their key's, or not whole, are never restored.
-for corruption in unkeyed other-key partial; do
+for corruption in unkeyed other-key partial lockless; do
 	fresh "$corruption"
 	workspace "$corruption-0" c0 d0
 	build "$corruption-0"
@@ -131,6 +132,7 @@ for corruption in unkeyed other-key partial; do
 		unkeyed) rm "$e/.key" ;;
 		other-key) echo 0000 > "$e/.key" ;;
 		partial) rm "$e/ttc/v/B.ttc" ;;
+		lockless) rm "$e/.lock" ;;
 	esac
 	: > "$STUB_LOG"
 	workspace "$corruption-1" c0 d0
@@ -223,6 +225,20 @@ wait "$p5" || fail "floor: an evictor failed"
 wait "$p6" || fail "floor: an evictor failed"
 [ "$(free_bytes)" -ge 3000 ] || fail "floor, evictors at once: the store left $(free_bytes) bytes free, under its floor"
 kept "floor, evictors at once"
+# An entry without its lock, the oldest out of the working set, is evicted first (no reader can hold it, and none
+# restores it), never skipped for a held one.
+fresh lockless-evict
+workspace g1 h1 x
+build g1
+workspace g2 h2 x
+build g2
+rm "$(entry h1)/.lock"
+aged h1 h2
+touch -d '3 hours ago' "$(entry h1)"
+workspace g3 h3 x
+build g3
+[ "$(holding)" = "h2 h3 " ] || fail "floor: an entry without its lock was skipped by eviction: the store holds $(holding)"
+kept "floor, lockless"
 
 [ "$failed" = 0 ] && echo "snapshot-store: the store holds each key's own build"
 exit "$failed"
