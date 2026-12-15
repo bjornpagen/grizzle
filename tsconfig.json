@@ -68,8 +68,8 @@
 					"globalErrorInEffectFailure": "error",
 					"globalFetch": "error",
 					"globalFetchInEffect": "error",
-					"globalJson": "error",
-					"globalJsonInEffect": "error",
+					"globalJson": "off",
+					"globalJsonInEffect": "off",
 					"globalRandom": "error",
 					"globalRandomInEffect": "error",
 					"globalTimers": "error",
@@ -243,7 +243,6 @@
 						"options": {
 							"diagnosticSeverity": {
 								"nodeBuiltinImport": "off",
-								"globalJson": "off",
 								"preferEffectArray": "off",
 								"preferEffectString": "off",
 								"preferEffectRecord": "off",

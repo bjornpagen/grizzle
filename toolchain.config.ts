@@ -104,6 +104,10 @@ export default toolchain({
 		},
 		diagnostics: {
 			apiStabilityLeak: "unstable Effect APIs stay usable, so exposing one is no defect",
+			globalJson:
+				"Effect Schema is for types, never runtime validation (owner, 2026-11-04), so JSON is written through each boundary's one typed encoder, whose input type proves it serializable; the diagnostic's remedy is the runtime Schema grizzle bans (lead, 2026-12-15)",
+			globalJsonInEffect:
+				"Effect Schema is for types, never runtime validation (owner, 2026-11-04), so JSON is written through each boundary's one typed encoder, whose input type proves it serializable; the diagnostic's remedy is the runtime Schema grizzle bans (lead, 2026-12-15)",
 			experimentalApiUsage:
 				"unstable Effect APIs stay usable, so using an experimental one is no defect",
 			missingPipeableSignature:
