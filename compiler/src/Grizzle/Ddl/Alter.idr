@@ -136,10 +136,12 @@ data DdlChange : (0 ev : Evidence) -> Type where
   ||| and recreated, so its sessions, grants and memberships stand. The role object is the next one, its limit the new.
   AlterLoginLimit          : (role : RoleObj) -> (0 login : LoginKind role.kind) -> DdlChange ev
   ||| The extensions an installation's objects use, in the database's one extensions schema (Name.ExtensionsSchema),
-  ||| first in every migration that changes anything: btree_gist always (a WITHOUT OVERLAPS key's GiST operator
-  ||| classes), then each extension a type of its objects lives in (Ddl.Graph objExtensions, Sql.Ast typeHome). An
-  ||| extension exists once per database, so the first installation's migration needing it creates it and every later
-  ||| one's finds it standing (IF NOT EXISTS); no uninstall drops it.
+  ||| first in every migration that changes anything: creates the schema if absent, grants USAGE (never CREATE) on it to
+  ||| PUBLIC so non-superuser read/write/login roles resolve extension types and operators under `search_path = pg_catalog`,
+  ||| then installs btree_gist always (a WITHOUT OVERLAPS key's GiST operator classes) and each extension a type of its
+  ||| objects lives in (Ddl.Graph objExtensions, Sql.Ast typeHome). An extension exists once per database, so the first
+  ||| installation's migration needing it creates it and every later one's finds it standing (IF NOT EXISTS); no
+  ||| uninstall drops it.
   InstallExtensions        : (typed : List Extension) -> DdlChange ev
   ||| A data step (Migrate.Auth.DataStep): a call of a write function as the read role that calls it, under the
   ||| principal's claims, on one text of each of its parameters, read by that parameter's type, so the arguments are
@@ -220,5 +222,6 @@ printChange (CheckLaw l)               = one (refuseWhen l.exists SqlCheckViolat
 printChange (InstallExtensions es)      =
   let schema = ident (spell (Fixed ExtensionsSchema)) in
   MkNonEmpty (render (kws [KCreate, KSchema, KIf, KNot, KExists] <~> schema))
-    (map (\e => render (kws [KCreate, KExtension, KIf, KNot, KExists] <~> extensionName e <~> kw KSchema <~> schema))
-         (nub (BtreeGist :: es)))
+    (render (kws [KGrant, KUsage, KOn, KSchema] <~> schema <~> kws [KTo, KPublic])
+     :: map (\e => render (kws [KCreate, KExtension, KIf, KNot, KExists] <~> extensionName e <~> kw KSchema <~> schema))
+            (nub (BtreeGist :: es)))

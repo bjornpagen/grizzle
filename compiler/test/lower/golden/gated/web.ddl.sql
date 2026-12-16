@@ -162,6 +162,7 @@ GRANT EXECUTE ON FUNCTION "__grizzle__NGates"."cw__Staff__role"() TO "w__NGates_
 CREATE FUNCTION "__grizzle__NGates".gate(p__0 bool) RETURNS bool LANGUAGE plpgsql STABLE SECURITY INVOKER AS E'BEGIN\n\tIF NOT EXISTS (SELECT true WHERE p__0) THEN\n\t\tRAISE EXCEPTION USING ERRCODE = E''GZ004'', CONSTRAINT = E''grizzle__gate'', MESSAGE = E''grizzle: the caller does not meet the program''''s gate'';\n\tEND IF;\n\tRETURN true;\nEND';
 REVOKE ALL ON FUNCTION "__grizzle__NGates".gate(bool) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__NGates".gate(bool) TO "r__NGates__member";
+ALTER TABLE "NGates"."Note" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "NGates"."Item" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "NGates"."Tag" ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ("id") ON TABLE "NGates"."Item" TO "r__NGates__member";

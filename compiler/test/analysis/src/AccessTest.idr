@@ -15,6 +15,7 @@ module AccessTest
 import Grizzle.UserName.Literal
 import Decidable.Equality
 import Data.List
+import Data.String
 import Data.Vect
 import System
 import Grizzle.Base.Prelude
@@ -22,6 +23,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Roster
 import Grizzle.Refusal
+import Grizzle.Refusal.Format
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Name
@@ -551,11 +553,75 @@ putInsertReadsFailures pg =
           _ => ["putFkWithoutParent failed checkInstallation"] in
   checkWith ++ checkWithout
 
+-- PGL-01 #05: SetWise inclusions must enforce GZ0707 (ExistenceChannel) on both child writes (InclusionOut) and
+-- parent deletes/updates (InclusionIn), transferring claim pins across (AsValue, AsValue) pairs; and
+-- ConflictSelectUnsafe SelectDisclosed advises widening the Read policy (not declaring disclosure).
+setWiseDesc : String -> String -> String -> String -> String
+setWiseDesc disclosure policiesJson updatesJson changesJson =
+  "{\"description\":{\"root\":\"T\",\"schemas\":[{\"bases\":[],\"claims\":[{\"attributes\":[{\"name\":\"org\",\"type\":{\"kind\":\"int4\"}}],\"name\":\"Sess\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"},\"kind\":\"token\"}}],\"constraints\":[{\"disclosure\":\"" ++ disclosure ++ "\",\"name\":\"childParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"org\",\"kind\":\"attribute\"},{\"attribute\":\"pid\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"org\",\"kind\":\"attribute\"},{\"attribute\":\"id\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"org\",\"type\":{\"kind\":\"int4\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"G\",\"retention\":{\"kind\":\"kept\"}}],\"loginRoles\":[{\"connections\":10,\"name\":\"app\",\"principals\":[\"writer\"],\"slaMillis\":1000}],\"name\":\"T\",\"policies\":[" ++ policiesJson ++ "],\"principals\":[{\"claims\":[\"Sess\"],\"hiddenReads\":[],\"name\":\"writer\",\"opens\":[],\"reads\":[],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[" ++ updatesJson ++ "]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"org\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"pid\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"org\",\"id\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"G\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"org\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"org\",\"id\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"G\"}},\"name\":\"Parent\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[" ++ changesJson ++ "],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+setWiseErrorChannelFailures : (0 pg : Pg19Assumed) -> List String
+setWiseErrorChannelFailures pg =
+  let orgPred = "{\"kind\":\"where\",\"predicate\":{\"kind\":\"compare\",\"left\":{\"attribute\":\"org\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}}"
+      childAll = "{\"principal\":\"writer\",\"relation\":\"Child\",\"rows\":{\"kind\":\"all\"}}"
+      parentAll = "{\"principal\":\"writer\",\"relation\":\"Parent\",\"rows\":{\"kind\":\"all\"}}"
+      parentScoped = "{\"principal\":\"writer\",\"relation\":\"Parent\",\"rows\":" ++ orgPred ++ "}"
+      childScoped = "{\"principal\":\"writer\",\"relation\":\"Child\",\"rows\":" ++ orgPred ++ "}"
+      insertChildUnpinned =
+        "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addChild\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"org\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"pid\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"org\"}},\"name\":\"org\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"pid\"}},\"name\":\"pid\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Child\"}}],\"lets\":[]}]}"
+      insertChildPinned =
+        "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addChild\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"pid\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}},\"name\":\"org\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"pid\"}},\"name\":\"pid\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Child\"}}],\"lets\":[]}]}"
+      deleteParentUnpinned =
+        "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"dropParent\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"org\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"org\"}},\"name\":\"org\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"delete\",\"target\":{\"kind\":\"relation\",\"name\":\"Parent\"}}],\"lets\":[]}]}"
+      checkAccess : String -> String -> (Outcome () -> List String) -> List String
+      checkAccess label desc f = case decodeInputBytes (bytesFromUtf8 desc) of
+        NotDecoded _ => [label ++ " failed to decode"]
+        Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
+          Done ci =>
+            let ls = installationLogical ci in
+            case entailConstraints (schemaOf ls) ls of
+              Done cp => f (mapOutcome (\_ => ()) (proveAccess cp (storagePlanOf ls) ls))
+              _ => [label ++ " failed entailConstraints"]
+          _ => [label ++ " failed checkInstallation"]
+      expectGz0707 : String -> Outcome () -> List String
+      expectGz0707 label (Refused rs) =
+        if any (\r => refusalCode r == "GZ0707") (neToList rs) then []
+        else [label ++ ": expected GZ0707, got " ++ joinBy "," (map refusalCode (neToList rs))]
+      expectGz0707 label (Done ()) = [label ++ ": unexpectedly admitted (expected GZ0707)"]
+      expectGz0707 label (Internal _) = [label ++ ": internal error"]
+      expectAdmitted : String -> Outcome () -> List String
+      expectAdmitted _ (Done ()) = []
+      expectAdmitted label (Refused rs) = [label ++ ": unexpectedly refused " ++ joinBy "," (map refusalCode (neToList rs))]
+      expectAdmitted label (Internal _) = [label ++ ": internal error"]
+      formatMsg = renderDoc (refusalMessage (MkRefusal (InDescription []) (AccessRefused (MkDeclPath DeclPrincipal (qual "writer")) (MkDeclPath DeclUpdateProgram (qual "w")) (ConflictSelectUnsafe (MkDeclPath DeclConstraint (qual "k")) SelectDisclosed))))
+      formatCheck : List String
+      formatCheck =
+        if isInfixOf "widen the Read policy" formatMsg && not (isInfixOf "declare the disclosure" formatMsg)
+          then []
+          else ["ConflictSelectUnsafe SelectDisclosed gave wrong advice: " ++ formatMsg] in
+  -- 1. Hidden SetWise InclusionOut: writer inserts unpinned Child into claim-scoped Parent -> GZ0707
+  checkAccess "SetWise hidden InclusionOut unpinned"
+    (setWiseDesc "hidden" (childAll ++ "," ++ parentScoped) "\"addChild\"" insertChildUnpinned)
+    (expectGz0707 "SetWise hidden InclusionOut unpinned")
+  -- 2. Disclosed SetWise InclusionOut: same write with disclosed constraint -> admitted
+  ++ checkAccess "SetWise disclosed InclusionOut"
+    (setWiseDesc "disclosed" (childAll ++ "," ++ parentScoped) "\"addChild\"" insertChildUnpinned)
+    (expectAdmitted "SetWise disclosed InclusionOut")
+  -- 3. Hidden SetWise InclusionOut pinned across (AsValue, AsValue) -> admitted
+  ++ checkAccess "SetWise hidden InclusionOut claim-pinned"
+    (setWiseDesc "hidden" (childScoped ++ "," ++ parentScoped) "\"addChild\"" insertChildPinned)
+    (expectAdmitted "SetWise hidden InclusionOut claim-pinned")
+  -- 4. Hidden SetWise InclusionIn: writer deletes unpinned Parent while Child is claim-scoped -> GZ0707
+  ++ checkAccess "SetWise hidden InclusionIn unpinned delete"
+    (setWiseDesc "hidden" (childScoped ++ "," ++ parentAll) "\"dropParent\"" deleteParentUnpinned)
+    (expectGz0707 "SetWise hidden InclusionIn unpinned delete")
+  ++ formatCheck
+
 covering
 main : IO ()
 main = do
   pg <- assumePg19
-  let failures = concatMap verdict cases ++ claimKeyFailures ++ putInsertReadsFailures pg
+  let failures = concatMap verdict cases ++ claimKeyFailures ++ putInsertReadsFailures pg ++ setWiseErrorChannelFailures pg
   traverse_ putStrLn failures
   putStrLn ("access: " ++ show (length cases) ++ " cases over " ++ show (length databases) ++ " databases, "
             ++ show (length failures) ++ " failures")

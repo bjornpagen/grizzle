@@ -65,10 +65,11 @@ const installSql = (ddl: string): string => {
 		"\n"
 	)
 	const contract = `decode('${app.contractId}', 'hex')`
-	return `CREATE SCHEMA IF NOT EXISTS "__grizzle__shared__extensions";
-GRANT USAGE ON SCHEMA "__grizzle__shared__extensions" TO PUBLIC;
-CREATE EXTENSION IF NOT EXISTS vector SCHEMA "__grizzle__shared__extensions";
-ALTER EXTENSION vector SET SCHEMA "__grizzle__shared__extensions";
+	return `CREATE SCHEMA IF NOT EXISTS __grizzle__shared__extensions;
+GRANT USAGE ON SCHEMA __grizzle__shared__extensions TO PUBLIC;
+CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA __grizzle__shared__extensions;
+CREATE EXTENSION IF NOT EXISTS vector SCHEMA __grizzle__shared__extensions;
+ALTER EXTENSION vector SET SCHEMA __grizzle__shared__extensions;
 ${roles}
 INSERT INTO "__grizzle__Vecs".installation VALUES (true, 'ready', 'Off');
 INSERT INTO "__grizzle__Vecs".contract VALUES (${contract});
@@ -123,6 +124,38 @@ export const pgvectorRoundTripsAcrossLoadWriteReadAndHttpOnPg19 = property.exhau
 				Effect.scoped(
 					Effect.gen(function* () {
 						const clone = yield* db
+						const adminClient = new Pg.Client({
+							host: clone.member.socket,
+							port: clone.member.port,
+							user: bootstrapSuperuser(),
+							database: clone.name
+						})
+						const extPrivs = yield* Effect.acquireUseRelease(
+							Effect.promise(() => adminClient.connect()),
+							() =>
+								Effect.promise(() =>
+									adminClient.query<{
+										readonly role: string
+										readonly usage: boolean
+										readonly create: boolean
+									}>(
+										`SELECT r AS role,
+										        pg_catalog.has_schema_privilege(r, '__grizzle__shared__extensions', 'USAGE') AS usage,
+										        pg_catalog.has_schema_privilege(r, '__grizzle__shared__extensions', 'CREATE') AS create
+										   FROM unnest(ARRAY['l__Vecs__app', 'r__Vecs__reader', 'w__Vecs__reader']) AS r`
+									)
+								),
+							() => Effect.promise(() => adminClient.end())
+						)
+						assert.deepEqual(
+							extPrivs.rows,
+							[
+								{ role: "l__Vecs__app", usage: true, create: false },
+								{ role: "r__Vecs__reader", usage: true, create: false },
+								{ role: "w__Vecs__reader", usage: true, create: false }
+							],
+							"InstallExtensions grants USAGE (never CREATE) on __grizzle__shared__extensions to non-superuser roles"
+						)
 						const services = yield* Layer.build(
 							NodeDb.layer({
 								login: app,

@@ -116,6 +116,7 @@ CREATE TABLE "dl"."Pin" ("path" text CONSTRAINT "path__not_null" NOT NULL, "shel
 CREATE TABLE "dl"."Score" ("path" text CONSTRAINT "path__not_null" NOT NULL, "shelf" text CONSTRAINT "shelf__not_null" NOT NULL, CONSTRAINT "Score__pkey" PRIMARY KEY ("shelf", "path"), CONSTRAINT "path__bytes__check" CHECK (pg_catalog.octet_length("path") <= 16), CONSTRAINT "path__nfc__check" CHECK ("path" IS NFC NORMALIZED), CONSTRAINT "shelf__bytes__check" CHECK (pg_catalog.octet_length("shelf") <= 16), CONSTRAINT "shelf__nfc__check" CHECK ("shelf" IS NFC NORMALIZED)) USING heap;
 CREATE INDEX "Cite__path__shelf__idx" ON "dl"."Cite" USING btree ("path", "shelf");
 CREATE INDEX "Claim__path__shelf__idx" ON "dl"."Claim" USING btree ("path", "shelf");
+ALTER TABLE "dl"."Banned" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "dl"."Cite" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "dl"."Claim" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "dl"."Doc" ENABLE ROW LEVEL SECURITY;
@@ -207,6 +208,7 @@ REVOKE CREATE ON SCHEMA "__grizzle__dl" FROM "dl__internals";
 REVOKE "dl__internals" FROM CURRENT_USER;
 GRANT USAGE ON SCHEMA "dl" TO "dl__internals";
 GRANT SELECT ("by") ON TABLE "dl"."Banned" TO "dl__internals";
+CREATE POLICY "internals__maintain_select__policy" ON "dl"."Banned" AS PERMISSIVE FOR SELECT TO "dl__internals" USING (true);
 GRANT SELECT ("path") ON TABLE "dl"."Pin" TO "dl__internals";
 GRANT SELECT ("shelf") ON TABLE "dl"."Pin" TO "dl__internals";
 CREATE POLICY "internals__maintain_select__policy" ON "dl"."Pin" AS PERMISSIVE FOR SELECT TO "dl__internals" USING (true);

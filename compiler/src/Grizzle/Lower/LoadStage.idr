@@ -30,6 +30,7 @@ import Grizzle.Logical.Claim
 import Grizzle.Logical.Write
 import Grizzle.Logical.SumCell
 import Grizzle.Check.Catalogue
+import Grizzle.Schema.Names
 import Grizzle.Schema.Env
 import Grizzle.Program
 import Grizzle.Sql.PlPgSql
@@ -106,14 +107,38 @@ domainOf : SqlType -> Outcome QualIdent
 domainOf (TyNamed q) = Done q
 domainOf _ = ice (Unadmitted (AdmittedName WholeInstallation))
 
--- A sum field's base SQL type: a refinement's base, an enumeration's code; a sum nested in an arm is refused here
--- (its inner cell has no base-typed staging yet).
-fieldBase : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> SqlIdent -> ScalarTy (rosterOf (envOf cs)) -> Outcome SqlType
-fieldBase cs render col t = case t of
-  TyRefinement d => Done (sqlTypeOf render.catSpell render.sqlNames (refinementBaseTy cs (MkDecl d)))
+-- Refusal for a staged COPY column whose type has no binary COPY form on CopyCheck.
+refuseNoBinary : JsonPath -> CatalogRender r -> SqlIdent -> ScalarTy r -> Outcome a
+refuseNoBinary at render col t =
+  let colNames = case mkName (identText col) of { IsName n => [n]; EmptyName => [] } in
+  Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented (CopiedWithoutBinaryForm (Grizzle.Schema.Names.spellIn render.catSpell t) colNames))) [])
+
+-- Whether a top-level staged scalar type has a binary COPY form on CopyCheck (inet, cidr and money have none; a
+-- top-level vector streams via CopyCheck's binary vector writer).
+checkTopBinary : JsonPath -> CatalogRender r -> SqlIdent -> ScalarTy r -> Outcome ()
+checkTopBinary at render col t = case t of
+  TyInet => refuseNoBinary at render col t
+  TyCidr => refuseNoBinary at render col t
+  TyMoney => refuseNoBinary at render col t
+  _ => Done ()
+
+-- Whether a sum arm field's base type has a binary array COPY form (in addition to inet, cidr and money, a vector has
+-- no fixed built-in PostgreSQL element OID for binary array COPY).
+checkArmBinary : JsonPath -> CatalogRender r -> SqlIdent -> ScalarTy r -> Outcome ()
+checkArmBinary at render col t = case t of
+  TyVector _ _ => refuseNoBinary at render col t
+  other => checkTopBinary at render col other
+
+-- A sum field's base SQL type: a refinement's base, an enumeration's code; a sum nested in an arm, or a type without a
+-- binary array COPY form, is refused here.
+fieldBase : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> JsonPath -> SqlIdent -> ScalarTy (rosterOf (envOf cs)) -> Outcome SqlType
+fieldBase cs render at col t = case t of
+  TyRefinement d =>
+    let baseTy = refinementBaseTy cs (MkDecl d) in
+    andThen (checkArmBinary at render col baseTy) (\() => Done (sqlTypeOf render.catSpell render.sqlNames baseTy))
   TyEnum _ => Done (TyBuiltin TInt2)
-  TySum _ => Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented (CopiedNonScalar WireNestedSum (identText col)))) [])
-  other => Done (sqlTypeOf render.catSpell render.sqlNames other)
+  TySum _ => Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented (CopiedNonScalar WireNestedSum (identText col)))) [])
+  other => andThen (checkArmBinary at render col other) (\() => Done (sqlTypeOf render.catSpell render.sqlNames other))
 
 -- The checks of a named domain, from the installation's objects.
 checksOf : List DomainObj -> QualIdent -> List NamedCheck
@@ -128,9 +153,9 @@ conjAll x xs = foldl (EBinOp OpAnd) x xs
 -- rebuilt cell, and its checks over the staged base columns: its tags domain's checks over the tag, then its own
 -- `arms` check over the rebuilt composite (never cast into the sum's domain), guarded by the tag's (a CASE: a bad code
 -- never reaches the tag's cast).
-sumStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> SqlIdent -> SumCell (rosterOf (envOf cs)) -> Nat
+sumStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> JsonPath -> SqlIdent -> SumCell (rosterOf (envOf cs)) -> Nat
          -> Outcome (StagedColumns, Nat)
-sumStaged cs render domains sumObjs name c next =
+sumStaged cs render domains sumObjs at name c next =
   let tagCol = spell (FenceColumn (cast next)) in
   andThen (slotsFrom (S next) (slots c)) (\(armCols, after) =>
     let columns = (tagCol, TyBuiltin TInt2) :: concatMap (\(_, fs) => map (\(n, t, _) => (n, TyArray t)) fs) armCols
@@ -155,7 +180,7 @@ sumStaged cs render domains sumObjs name c next =
         fieldsFrom : Nat -> Nat -> List (Name, Typed (rosterOf (envOf cs))) -> Outcome (List (SqlIdent, SqlType, Nat), Nat)
         fieldsFrom j _ [] = Done ([], j)
         fieldsFrom j i ((_, t) :: more) =
-          andThen (fieldBase cs render name t.ty) (\b =>
+          andThen (fieldBase cs render at name t.ty) (\b =>
             mapOutcome (\(xs, j') => ((spell (FenceColumn (cast j)), b, i) :: xs, j')) (fieldsFrom (S j) (S i) more))
     -- an arm's array, rebuilt from its fields' staged arrays zipped (unnest pads the shorter with NULL, so the arm's
     -- check sees every element count and every absent field): ARRAY(SELECT ROW(u.c__0, …)::<arm> FROM unnest(…) AS u)
@@ -171,26 +196,30 @@ sumStaged cs render domains sumObjs name c next =
 
 -- One input attribute's staged columns, from column number `next` for a sum's parts.
 attrStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> List (SumCell (rosterOf (envOf cs)))
-          -> Attribute (rosterOf (envOf cs)) -> Nat -> Outcome (StagedColumns, Nat)
-attrStaged cs render domains sumObjs cells a next = andThen (attrCol a) (\col => case a.attributeTy of
+          -> JsonPath -> Attribute (rosterOf (envOf cs)) -> Nat -> Outcome (StagedColumns, Nat)
+attrStaged cs render domains sumObjs cells at a next = andThen (attrCol a) (\col => case a.attributeTy of
   TyRefinement d =>
     andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames a.attributeTy)) (\dom =>
-      let base = sqlTypeOf render.catSpell render.sqlNames (refinementBaseTy cs (MkDecl d)) in
-      Done (MkStagedColumns [(col, base)] (\al => StagedDomain (ECol al col) dom), next))
+      let baseTy = refinementBaseTy cs (MkDecl d) in
+      andThen (checkTopBinary at render col baseTy) (\() =>
+        let base = sqlTypeOf render.catSpell render.sqlNames baseTy in
+        Done (MkStagedColumns [(col, base)] (\al => StagedDomain (ECol al col) dom), next)))
   TyEnum _ =>
     andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames a.attributeTy)) (\dom =>
       Done (MkStagedColumns [(col, TyBuiltin TInt2)] (\al => StagedDomain (ECol al col) dom), next))
   TySum d => case findFirst (\c => c.sumSlot == d) cells of
-    Found c => sumStaged cs render domains sumObjs col c next
+    Found c => sumStaged cs render domains sumObjs at col c next
     Missing => ice (Missed (LookupDecl (MkDeclPath DeclSum (render.catSpell.slotName d))))
-  other => Done (MkStagedColumns [(col, sqlTypeOf render.catSpell render.sqlNames other)] (\al => StagedBuiltin (ECol al col)), next))
+  other =>
+    andThen (checkTopBinary at render col other) (\() =>
+      Done (MkStagedColumns [(col, sqlTypeOf render.catSpell render.sqlNames other)] (\al => StagedBuiltin (ECol al col)), next)))
 
 -- Every attribute of a heading staged, in heading order.
 headingStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> List (SumCell (rosterOf (envOf cs)))
-             -> List (Attribute (rosterOf (envOf cs))) -> Nat -> Outcome (List StagedColumns)
-headingStaged _ _ _ _ _ [] _ = Done []
-headingStaged cs render ds so cells (a :: as) next =
-  andThen (attrStaged cs render ds so cells a next) (\(sc, next') => mapOutcome (sc ::) (headingStaged cs render ds so cells as next'))
+             -> JsonPath -> List (Attribute (rosterOf (envOf cs))) -> Nat -> Outcome (List StagedColumns)
+headingStaged _ _ _ _ _ _ [] _ = Done []
+headingStaged cs render ds so cells at (a :: as) next =
+  andThen (attrStaged cs render ds so cells at a next) (\(sc, next') => mapOutcome (sc ::) (headingStaged cs render ds so cells at as next'))
 
 -- A stage table's name: its content the program and the input it stages.
 stageObj : DeclPath -> String -> Obj
@@ -328,7 +357,7 @@ loadStagesOf cs render rowType objs overParams w =
     inputOf : List (SumCell (rosterOf (envOf cs))) -> ParamSpec (rosterOf (envOf cs)) -> Outcome (List (InputStage (rosterOf (envOf cs))))
     inputOf _ (ScalarParam _ _) = Done []
     inputOf cells (RowsParam n h) =
-      andThen (headingStaged cs render objs.domains objs.sums cells h.attributes 0) (\staged =>
+      andThen (headingStaged cs render objs.domains objs.sums cells w.at h.attributes 0) (\staged =>
         let o = stageObj w.path n
             k = stageKeyObj w.path n in
         Done [MkInputStage n h (spellIn (InternalsSchema render.sqlNames.root) o) (Internals render.sqlNames.root o) (spellIn (InternalsSchema render.sqlNames.root) k) staged])

@@ -478,7 +478,8 @@ writeScalar k nc w v p = case scalarCall {k} w of
   FixedCall t       => EKit (MScalar t (EveryScalar nc)) [v, pathExpr p]
 
 ||| A COPY column's check and binary form (`c.<tag>(value, path)` on CopyCheck), under the budget `R.kit.copy` holds; a
-||| fixed scalar the runtime writes in no binary form is an ICE naming it (inet, cidr, money).
+||| fixed scalar the runtime writes in no binary form (inet, cidr, money) is refused naming its type and column, never
+||| an internal error.
 public export
 copyScalar : ScalarWire -> TsExpr -> MemberPath -> Outcome TsExpr
 copyScalar w v p = case scalarCall {k = CopyKit} w of
@@ -488,9 +489,17 @@ copyScalar w v p = case scalarCall {k = CopyKit} w of
   VectorCall m dims => Done (EKit m [v, EInteger (cast dims), pathExpr p])
   FixedCall t       => case binaryWriter t of
     Writes b     => Done (EKit (MScalar t (Binary b)) [v, pathExpr p])
-    NoBinary     => Internal (MkIce InEmitCodecs (Mistyping (NoBinaryForm (fixedSpelling t))))
+    NoBinary     => Refused (neSingleton (MkRefusal (InDescription []) (NotImplemented (CopiedWithoutBinaryForm (fixedSpelling t) (memberColumn p)))))
   where
-    -- The spelling of the type a fixed tag writes, for the ICE naming it.
+    propNames : List PropKey -> List Name
+    propNames [] = []
+    propNames (k :: ks) = case mkName (keyText k) of
+      IsName n => n :: propNames ks
+      EmptyName => propNames ks
+    memberColumn : MemberPath -> List Name
+    memberColumn (Static ks) = propNames ks
+    memberColumn (Under _ ks) = propNames ks
+    -- The spelling of the type a fixed tag writes, for the refusal naming it.
     fixedSpelling : FixedTag -> TypeSpelling
     fixedSpelling TagBool = SpellBool
     fixedSpelling TagInt2 = SpellInt2

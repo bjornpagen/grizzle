@@ -11,9 +11,12 @@ module Grizzle.Emit.Js
 import Data.List
 import Data.List1
 import Data.Fin
+import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.TypeSpelling
+import Grizzle.Desc.Ast
 import Grizzle.Refusal
 import Grizzle.Json
 import Grizzle.Emit.TsAst
@@ -150,24 +153,28 @@ programValue p logins = valueOf (shape p) (roles p)
         mismatch = ice (LengthsDiffer PairCopyColumns WholeInstallation)
         nonScalar : NonScalarWire -> PropKey -> Outcome a
         nonScalar what k = Refused (neSingleton (MkRefusal (InDescription []) (NotImplemented (CopiedNonScalar what (keyText k)))))
+        noBinary : TypeSpelling -> PropKey -> Outcome a
+        noBinary t k = Refused (neSingleton (MkRefusal (InDescription []) (NotImplemented (CopiedWithoutBinaryForm t (case mkName (keyText k) of { IsName n => [n]; EmptyName => [] })))))
         named : PropKey -> SqlIdent -> Outcome ()
         named k c = if identText c == keyText k then Done () else mismatch
-        elementOid : SqlType -> Outcome Bits32
-        elementOid (TyBuiltin b) = Done (builtinOid b)
-        elementOid (TyNumeric _ _) = Done (builtinOid TNumeric)
-        elementOid _ = mismatch
-        hasVector : ScalarWire -> Bool
-        hasVector (VectorOf _ _ _) = True
-        hasVector (DomainOf _ inner) = hasVector inner
-        hasVector _ = False
+        elementOid : PropKey -> SqlType -> Outcome Bits32
+        elementOid _ (TyBuiltin b) = Done (builtinOid b)
+        elementOid _ (TyNumeric _ _) = Done (builtinOid TNumeric)
+        elementOid k (TyVector d) = case decEq (validDims d) True of
+          Yes ok => noBinary (SpellVector d ok) k
+          No _ => mismatch
+        elementOid _ _ = mismatch
+        vectorSpelling : ScalarWire -> Lookup TypeSpelling
+        vectorSpelling (VectorOf d ok _) = Found (SpellVector d ok)
+        vectorSpelling (DomainOf _ inner) = vectorSpelling inner
+        vectorSpelling _ = Missing
         -- one arm field's array column: its element's wire and the column's element type
         armField : PropKey -> PropKey -> (PropKey, Wire) -> (SqlIdent, SqlType) -> Outcome CopyCell
         armField k arm (f, EnumCodes _ hs) (_, TyArray (TyBuiltin TInt2)) = Done (CopySumField k arm f (ElementHandle hs) (builtinOid TInt2))
         armField k arm (f, w) (_, TyArray et) = case readScalar w of
-          IsScalar sw =>
-            if hasVector sw
-              then nonScalar WireArray k
-              else mapOutcome (CopySumField k arm f (ElementScalar sw)) (elementOid et)
+          IsScalar sw => case vectorSpelling sw of
+            Found sp => noBinary sp k
+            Missing => mapOutcome (CopySumField k arm f (ElementScalar sw)) (elementOid k et)
           NotScalar what => nonScalar what k
         armField _ _ _ _ = mismatch
         -- every arm's fields, in the wire's order, each taking the next column

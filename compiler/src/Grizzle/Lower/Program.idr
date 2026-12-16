@@ -809,14 +809,40 @@ record ProbeOf (ar : Nat) where
   planned : Advice
   0 byPlan : PlanAdvised (BodySelect query) planned
 
-probeKeys : {0 ar : Nat} -> String -> Grizzle.Plan.Statement.Stmt {r} p ar -> Outcome (ProbeOf ar)
-probeKeys _ (MkStmt (BodySelect q@(MkSelectStmt _ (BodySingle (MkSelectCore _ (i ::: is) _ _ _ _)) _ _ _)) adv by _ _) =
-    andThen (label i) (\k => mapOutcome (\ks => MkProbeOf q (k ::: ks) adv by) (traverseO label is))
+firstSelectCore : SelectBody ar -> SelectCore ar
+firstSelectCore (BodySingle c) = c
+firstSelectCore (BodyUnion _ c _) = c
+
+||| A probe's SELECT and its output column labels in order (its first arm's select list, a union's arms sharing one
+||| heading; expressions and mark terms alike). A non-SELECT body is ShapeNotOneBlock.
+export
+probeBodyKeys : {0 ar : Nat} -> SqlBody ar -> Outcome (SelectStmt ar, List1 SqlIdent)
+probeBodyKeys (BodySelect q@(MkSelectStmt _ body _ _ _)) =
+    let MkSelectCore _ (i ::: is) _ _ _ _ = firstSelectCore body in
+    andThen (label i) (\k => mapOutcome (\ks => (q, k ::: ks)) (traverseO label is))
   where
     label : SelectItem ar -> Outcome SqlIdent
     label (SelectExpr _ (Labelled n)) = Done n
     label (SelectTerm _ (Labelled n)) = Done n
     label _ = ice (Unproduced ShapeNotProjecting WholeInstallation)
+probeBodyKeys _ = ice (Unproduced ShapeNotOneBlock WholeInstallation)
+
+||| The output column labels of a read-back SELECT (its first arm's select list, a union's arms sharing one heading;
+||| expressions and mark terms alike).
+export
+selectLabelsOf : {0 ar : Nat} -> DeclPath -> SelectStmt ar -> Outcome (List SqlIdent)
+selectLabelsOf path (MkSelectStmt _ body _ _ _) =
+  let MkSelectCore _ items _ _ _ _ = firstSelectCore body in
+  traverseO label (forget items)
+  where
+    label : SelectItem ar -> Outcome SqlIdent
+    label (SelectExpr _ (Labelled x)) = Done x
+    label (SelectTerm _ (Labelled x)) = Done x
+    label _ = ice (Unproduced ShapeNotProjecting (SubjectDecl path))
+
+probeKeys : {0 ar : Nat} -> String -> Grizzle.Plan.Statement.Stmt {r} p ar -> Outcome (ProbeOf ar)
+probeKeys _ (MkStmt body@(BodySelect q) adv by _ _) =
+  mapOutcome (\(_, ks) => MkProbeOf q ks adv by) (probeBodyKeys body)
 probeKeys _ _ = ice (Unproduced ShapeNotOneBlock WholeInstallation)
 
 -- A native foreign key's refusal arm: its planned probe, answering the submitted foreign-key projection no parent row
@@ -858,15 +884,12 @@ inputChecksOf _ = Done []
 -- An update or delete by key's statement's labels: its first arm's select list, the key columns then the reason.
 keyedLabels : {0 ar : Nat} -> JsonPath -> Grizzle.Plan.Statement.Stmt {r} p ar -> Outcome (List1 SqlIdent, SqlIdent)
 keyedLabels at st = case st.sql of
-  BodySelect (MkSelectStmt _ body _ _ _) => case firstCore body of
+  BodySelect (MkSelectStmt _ body _ _ _) => case firstSelectCore body of
     MkSelectCore _ items _ _ _ _ => andThen (traverseO label (forget items)) (\ls => case (init' ls, last' ls) of
       (Just (k :: ks), Just r) => Done (k ::: ks, r)
       _ => ice (WasEmpty (EmptyOf MKey) (SubjectNode at)))
   _ => ice (Unproduced ShapeNotProjecting (SubjectNode at))
   where
-    firstCore : SelectBody ar -> SelectCore ar
-    firstCore (BodySingle c) = c
-    firstCore (BodyUnion _ c _) = c
     label : SelectItem ar -> Outcome SqlIdent
     label (SelectExpr _ (Labelled n)) = Done n
     label (SelectTerm _ (Labelled n)) = Done n
@@ -1492,18 +1515,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
 
     -- The labels of a SELECT's select list (its first arm's, a union's arms all one heading).
     selectLabels : {0 ar' : Nat} -> SelectStmt ar' -> Outcome (List SqlIdent)
-    selectLabels (MkSelectStmt _ (BodySingle c) _ _ _) = coreLabels c
-      where
-        coreLabels : SelectCore ar' -> Outcome (List SqlIdent)
-        coreLabels (MkSelectCore _ items _ _ _ _) = traverseO (\i => case i of
-          SelectExpr _ (Labelled x) => Done x
-          _ => ice (Unproduced ShapeNotProjecting (SubjectDecl (writeRef w).path))) (forget items)
-    selectLabels (MkSelectStmt _ (BodyUnion _ c _) _ _ _) = coreLabels c
-      where
-        coreLabels : SelectCore ar' -> Outcome (List SqlIdent)
-        coreLabels (MkSelectCore _ items _ _ _ _) = traverseO (\i => case i of
-          SelectExpr _ (Labelled x) => Done x
-          _ => ice (Unproduced ShapeNotProjecting (SubjectDecl (writeRef w).path))) (forget items)
+    selectLabels = selectLabelsOf (writeRef w).path
 
     -- A statement's answered columns, each its label in its select list, its OUT array (numbered from `k` on) and its
     -- element type, `lead`'s types first (a child's parent-row ordinal), then each attribute's; and the next number.

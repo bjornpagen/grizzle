@@ -992,6 +992,9 @@ data Unimplemented : Type where
   ClaimOfNonScalarType : (kind : NonScalarWire) -> (claims : String) -> (field : String) -> Unimplemented
   ||| A COPY of a relation input's column whose value is no scalar (a sum, a composite, an array), by its kind and column.
   CopiedNonScalar : (kind : NonScalarWire) -> (column : String) -> Unimplemented
+  ||| A COPY of a relation input's column (or sum arm field) whose type has no binary COPY form (inet, cidr, money, or a
+  ||| vector inside a sum arm, which has no built-in array element OID), by its type and column path.
+  CopiedWithoutBinaryForm : (type : TypeSpelling) -> (column : List Name) -> Unimplemented
   FirstWriterWinsReadBack : Unimplemented
   ||| A read-back column whose SQL type is an array: a write function answers each read-back column as an array of its
   ||| values, and PostgreSQL holds no array of arrays.

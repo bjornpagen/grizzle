@@ -116,6 +116,7 @@ INSERT INTO "Owned"."LiveOwner" ("identifier", "kind", "owner") SELECT g__0."ide
 CREATE INDEX "Entry__kind__identifier__idx" ON "Owned"."Entry" USING btree ("kind", "identifier");
 CREATE INDEX "Entry__kind__flagged__identifier__idx" ON "Owned"."Entry" USING btree ("kind", "flagged", "identifier");
 CREATE INDEX "LiveOwner__kind__owner__identifier__idx" ON "Owned"."LiveOwner" USING btree ("kind", "owner", "identifier");
+ALTER TABLE "Owned"."OwnerReleased" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Owned"."Entry" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Owned"."LiveOwner" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Owned"."Note" ENABLE ROW LEVEL SECURITY;
@@ -178,6 +179,7 @@ GRANT SELECT ("kind") ON TABLE "Owned"."OwnerClaim" TO "Owned__internals";
 GRANT SELECT ("owner") ON TABLE "Owned"."OwnerClaim" TO "Owned__internals";
 CREATE POLICY "internals__maintain_select__policy" ON "Owned"."OwnerClaim" AS PERMISSIVE FOR SELECT TO "Owned__internals" USING (true);
 GRANT SELECT ("identifier") ON TABLE "Owned"."OwnerReleased" TO "Owned__internals";
+CREATE POLICY "internals__maintain_select__policy" ON "Owned"."OwnerReleased" AS PERMISSIVE FOR SELECT TO "Owned__internals" USING (true);
 GRANT INSERT ("identifier") ON TABLE "Owned"."LiveOwner" TO "Owned__internals";
 GRANT INSERT ("kind") ON TABLE "Owned"."LiveOwner" TO "Owned__internals";
 GRANT INSERT ("owner") ON TABLE "Owned"."LiveOwner" TO "Owned__internals";

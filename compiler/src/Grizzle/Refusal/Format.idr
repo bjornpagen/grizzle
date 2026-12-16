@@ -4,6 +4,7 @@
 ||| own builder, and how a piece prints is its token's: a name quoted, an author's rejected text shown.
 module Grizzle.Refusal.Format
 
+import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Types
@@ -169,7 +170,7 @@ accessDoc (AttributesOutside r UpdateAttributes cols) = "updates the attributes 
 accessDoc (ExistenceChannel con r) =
   "would learn whether hidden rows of " <+> qual r <+> " exist when " <+> declDoc con
     <+> " refuses it; key the relation by a claim-bound attribute, by an explicit SHA-256 digest over a claim, or declare the disclosure"
-accessDoc (ConflictSelectUnsafe con SelectDisclosed) = "reads the conflicting row of " <+> declDoc con <+> ", which the role may not see; declare the disclosure, or key by a claim-bound attribute"
+accessDoc (ConflictSelectUnsafe con SelectDisclosed) = "reads the conflicting row of " <+> declDoc con <+> ", which the role may not see; widen the Read policy to cover the row, or key by a claim-bound attribute"
 accessDoc (ConflictSelectUnsafe con SelectOutsideLockGroup) = "reads the conflicting row of " <+> declDoc con <+> " outside its lock group; put the relations in one lock group"
 accessDoc (AppToolWrites tool) =
   "writes, and " <+> declDoc tool <+> " lets its apps call it, but its apps may call only reads; declare apps " <+> quoted "readsAndWrites" <+> ", or drop the tool from the apps"
@@ -876,6 +877,8 @@ unimplementedDoc TypeWireUnlowered = "this type's wire"
 unimplementedDoc (LoginPrincipalServesNothing l p) = "the login " <+> Quote (QName l.name.userNameText) <+> "'s principal " <+> Quote (QName p.name.userNameText) <+> ", which serves no program"
 unimplementedDoc (ClaimOfNonScalarType k cs f) = "a claim of " <+> nonScalarDoc k <+> " type (" <+> Quote (QName (cs ++ "." ++ f)) <+> ")"
 unimplementedDoc (CopiedNonScalar k c) = "a COPY of the " <+> nonScalarDoc k <+> " column " <+> Quote (QName c)
+unimplementedDoc (CopiedWithoutBinaryForm t c) =
+  "a binary COPY of the " <+> Spelled t <+> " column " <+> Quote (QName (joinBy "." (map (.text) c)))
 unimplementedDoc FirstWriterWinsReadBack = "a first-writer-wins insert's read-back"
 unimplementedDoc ArrayColumnReadBack = "a read-back column of an array type"
 unimplementedDoc WriteOverParameterLimit = "a write of more than 100 parameters"

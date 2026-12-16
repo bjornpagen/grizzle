@@ -148,6 +148,15 @@ ALTER TABLE "Jobs"."SweepsGroup" ADD CONSTRAINT "SweepsGroupParent" FOREIGN KEY 
 ALTER TABLE "Jobs"."SweepsMember" ADD CONSTRAINT "SweepsMemberOfGroup" FOREIGN KEY ("root", "group") REFERENCES "Jobs"."SweepsGroup" ("root", "group");
 ALTER TABLE "Jobs"."SweepsMember" ADD CONSTRAINT "SweepsMemberOfTask" FOREIGN KEY ("root", "task") REFERENCES "Jobs"."SweepsTask" ("root", "task");
 CREATE INDEX "SweepsAttemptEnd__how__root__task__idx" ON "Jobs"."SweepsAttemptEnd" USING btree ("how", "root", "task");
+ALTER TABLE "Jobs"."SweepsRoot" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Jobs"."SweepsResumption" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Jobs"."SweepsAdmission" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Jobs"."SweepsPausing" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Jobs"."SweepsGroup" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Jobs"."SweepsMember" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Jobs"."SweepsSweepRequest" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Jobs"."SweepsUnadmitted" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Jobs"."SweepsPaused" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Jobs"."SweepsAttemptEnd" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Jobs"."SweepsClaim" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Jobs"."SweepsLease" ENABLE ROW LEVEL SECURITY;

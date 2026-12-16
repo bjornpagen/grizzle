@@ -307,6 +307,9 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
         fileNames fresh == ["001.sql", "002.sql", "003.sql", "004.sql", "005.sql", "006.sql", "007.sql", "008.sql"]
           && (case (files fresh, reverse (files fresh)) of
                 (e :: _, l :: _) => isInfixOf "CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA" (folderFileText e) && isPrefixOf "CREATE SCHEMA IF NOT EXISTS" (folderFileText e)
+                                    && isInfixOf "GRANT USAGE ON SCHEMA __grizzle__shared__extensions TO PUBLIC" (folderFileText e)
+                                    && not (isInfixOf "GRANT CREATE" (folderFileText e))
+                                    && not (isInfixOf "GRANT ALL" (folderFileText e))
                                     && isInfixOf "FOREIGN KEY" (folderFileText l) && not (isInfixOf "NOT VALID" (allText fresh))
                 _ => False))
     , ("redrafted against its own snapshot it is unchanged", isUnchanged again)

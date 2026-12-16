@@ -31,6 +31,8 @@ import Grizzle.Schema.Env
 import Grizzle.Schema.Names
 import Grizzle.Check.Access
 import Grizzle.Check.Catalogue
+import Grizzle.Check.Schema.Predecessor
+import Grizzle.Check.Schema.SetWise
 import Grizzle.Logical.Tuple
 import Grizzle.Access.Views
 import Grizzle.Access.Terms
@@ -135,18 +137,33 @@ startsWith [] _ = True
 startsWith (_ :: _) [] = False
 startsWith (p :: ps) (x :: xs) = andB (p == x) (startsWith ps xs)
 
-||| A parent's pins through an inclusion's (child, parent) pairs.
-throughPairs : List (String, String) -> List (Pin r) -> List (Pin r)
-throughPairs pairs pins = concatMap (\(c, p) => map (\pn => { pinAttribute := p } pn) (filter (\pn => pn.pinAttribute == c) pins)) pairs
+-- One paired column of an inclusion, directed from the written side (`from`) to the opposite side (`to`):
+-- `EqualPair` (both sides read `AsValue`) both reveals `to` and carries claim pins from `from` to `to`;
+-- `ShiftedPair` (predecessor read on either side) reveals `to` without carrying pins across the shift.
+data InclusionPair : Type where
+  EqualPair   : (from : String) -> (to : String) -> InclusionPair
+  ShiftedPair : (to : String) -> InclusionPair
+
+pairTarget : InclusionPair -> String
+pairTarget (EqualPair _ to) = to
+pairTarget (ShiftedPair to) = to
+
+||| A parent's (or child's) pins through an inclusion's directed pairs (equal pairs carry pins; shifted pairs do not).
+throughPairs : List InclusionPair -> List (Pin r) -> List (Pin r)
+throughPairs pairs pins = concatMap one pairs
+  where
+    one : InclusionPair -> List (Pin r)
+    one (EqualPair c p) = map (\pn => { pinAttribute := p } pn) (filter (\pn => pn.pinAttribute == c) pins)
+    one (ShiftedPair _) = []
 
 -- What one relation's constraints are, as this module classifies them: its primary key (at the relation's path), each
--- declared key, each overlap key, each native inclusion out of it and into it (column names in pair order; into it,
--- (parent, child)), each with its declared disclosure, and its tuple constraints. A primary key declares no disclosure
--- (the description has none for it), so its refusal discloses nothing outside its caller's view.
+-- declared key, each overlap key, each native and set-wise inclusion out of it and into it (directed pairs from the
+-- written side to the opposite side), each with its declared disclosure, and its tuple constraints. A primary key
+-- declares no disclosure (the description has none for it), so its refusal discloses nothing outside its caller's view.
 data SchemaConstraint : Type where
   KeyOf : DeclPath -> Disclosure -> List String -> SchemaConstraint
-  InclusionOut : DeclPath -> Disclosure -> QualName -> List (String, String) -> SchemaConstraint
-  InclusionIn : DeclPath -> Disclosure -> QualName -> List (String, String) -> SchemaConstraint
+  InclusionOut : DeclPath -> Disclosure -> QualName -> List InclusionPair -> SchemaConstraint
+  InclusionIn : DeclPath -> Disclosure -> QualName -> List InclusionPair -> SchemaConstraint
   TupleOf : DeclPath -> SchemaConstraint
 
 ||| A relation's constraints: its primary key (at the relation's path), then every declared constraint whose role
@@ -157,10 +174,22 @@ relationConstraints cs r =
   KeyOf (declPath (envOf cs) r) Hidden (map (identNameText . columnName cs) (neToList (primaryKey cs r)))
     :: concatMap ofRole (declarations (envOf cs) KConstraint)
   where
-    names : (i : ResolvedInclusion cs) -> List (String, String)
-    names i = map (\pr => (identNameText (columnName cs pr.childColumn), identNameText (columnName cs pr.parentColumn))) (neToList (nativePairs i))
+    outPairs : (i : ResolvedInclusion cs) -> List InclusionPair
+    outPairs i = map (\pr => EqualPair (identNameText (columnName cs pr.childColumn)) (identNameText (columnName cs pr.parentColumn))) (neToList (nativePairs i))
+    inPairs : (i : ResolvedInclusion cs) -> List InclusionPair
+    inPairs i = map (\pr => EqualPair (identNameText (columnName cs pr.parentColumn)) (identNameText (columnName cs pr.childColumn))) (neToList (nativePairs i))
+    swOut : PairedAttributes -> InclusionPair
+    swOut pr = case (pr.childRead, pr.parentRead) of
+      (AsValue, AsValue) => EqualPair pr.childAttribute pr.parentAttribute
+      _ => ShiftedPair pr.parentAttribute
+    swIn : PairedAttributes -> InclusionPair
+    swIn pr = case (pr.childRead, pr.parentRead) of
+      (AsValue, AsValue) => EqualPair pr.parentAttribute pr.childAttribute
+      _ => ShiftedPair pr.childAttribute
     mine : Decl (envOf cs) KRelation -> Bool
     mine r' = r == r'
+    relName : QualName
+    relName = declName (envOf cs) r
     path : Decl (envOf cs) KConstraint -> DeclPath
     path = declPath (envOf cs)
     ofRole : Decl (envOf cs) KConstraint -> List SchemaConstraint
@@ -176,15 +205,19 @@ relationConstraints cs r =
         if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (neToList cols))] else []
       -- a self-referencing inclusion is both out of and into its relation
       InclusionOf _ (NativeInclusion i) =>
-        (if mine (nativeChild i) then [InclusionOut (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeParent i)) (names i)] else [])
-        ++ (if mine (nativeParent i) then [InclusionIn (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeChild i)) (map (\(a, b) => (b, a)) (names i))] else [])
-      -- a set-wise inclusion is judged by its commit probe (Plan.Catalogue), its violation the probe's own refusal
-      InclusionOf _ (SetWise _) => []
+        (if mine (nativeChild i) then [InclusionOut (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeParent i)) (outPairs i)] else [])
+        ++ (if mine (nativeParent i) then [InclusionIn (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeChild i)) (inPairs i)] else [])
+      -- a set-wise inclusion's commit-time probe raises 23514 on missing parent / remaining children, revealing the
+      -- paired rows of the opposite side just as a native foreign key does; claim pins carry only across equal reads
+      InclusionOf _ (SetWise sw) =>
+        let cols = neToList sw.columns in
+        (if relName == sw.child then [InclusionOut (path d) (constraintDisclosure cs d) sw.parent (map swOut cols)] else [])
+        ++ (if relName == sw.parent then [InclusionIn (path d) (constraintDisclosure cs d) sw.child (map swIn cols)] else [])
       -- an inclusion into an import's key: its foreign key onto the publisher's key, violated as 23503 by a child row
       -- naming no published row (the import is never written here, so never the parent side of a change)
       ImportReferenceOf c p ps =>
         if mine c then [InclusionOut (path d) (constraintDisclosure cs d) (declName (envOf cs) p)
-                          (map (\pr => (identNameText (columnName cs pr.childColumn), identNameText (columnName cs pr.parentColumn))) (neToList ps))]
+                          (map (\pr => EqualPair (identNameText (columnName cs pr.childColumn)) (identNameText (columnName cs pr.parentColumn))) (neToList ps))]
         else []
       TupleOf r' _ => if mine r' then [TupleOf (path d)] else []
       -- a dense sequence owning a position is held by the stamp and the primary key: no write violates it
@@ -198,8 +231,8 @@ relationConstraints cs r =
       -- a sequence's member group onto its owner's key is a native inclusion, violated as its foreign key; its slots are
       -- written by the program appending a member, which no caller states
       SequenceOf q => let i = q.inclusion in
-        (if mine (nativeChild i) then [InclusionOut (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeParent i)) (names i)] else [])
-        ++ (if mine (nativeParent i) then [InclusionIn (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeChild i)) (map (\(a, b) => (b, a)) (names i))] else [])
+        (if mine (nativeChild i) then [InclusionOut (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeParent i)) (outPairs i)] else [])
+        ++ (if mine (nativeParent i) then [InclusionIn (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeChild i)) (inPairs i)] else [])
       -- a fold's accumulators are written by the program appending its members: no write violates it
       FoldOf _ => []
       -- a hierarchy: its slots' key over its members a partial unique index (23505), revealing the members agreeing on the
@@ -244,13 +277,13 @@ itemsOf cs c = case relationNamed cs rel of
       _ => item k d (RowsOf rel cols pins)
     one _ (InclusionOut k d parent pairs) = case site of
       DeleteSite _ _ => []
-      _ => item k d (RowsOf parent (map snd pairs) (throughPairs pairs pins))
+      _ => item k d (RowsOf parent (map pairTarget pairs) (throughPairs pairs pins))
     -- A delete keeps back children; an update of a parent may too: the children of the stored row it reaches, whose
     -- pins carry through the pairs (parent, child) here.
     one _ (InclusionIn k d child pairs) = case site of
       InsertSite _ => []
       InsertOrSelectSite _ _ => []
-      _ => item k d (RowsOf child (map snd pairs) (throughPairs pairs reached))
+      _ => item k d (RowsOf child (map pairTarget pairs) (throughPairs pairs reached))
     one _ (TupleOf k) = case site of
       DeleteSite _ _ => []
       _ => item k Hidden OwnRowOnly

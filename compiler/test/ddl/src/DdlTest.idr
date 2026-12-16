@@ -303,9 +303,23 @@ authChecks =
   [ ("dropping a relation another is renamed to, a column of that one renamed, is no conflict",
      case decodeAuthorization auth of { Done _ => True; _ => False }) ]
 
+-- InstallExtensions creates the shared extensions schema, grants USAGE (never CREATE) to PUBLIC so non-superuser roles
+-- resolve extension types/operators under `search_path = pg_catalog`, and installs btree_gist + typed extensions.
+extensionsChecks : List (String, Bool)
+extensionsChecks =
+  let stmts = neToList (printChange {ev = Ev} (InstallExtensions [PgVector])) in
+  [ ("InstallExtensions emits CREATE SCHEMA, GRANT USAGE TO PUBLIC (no CREATE), btree_gist, and pgvector",
+     stmts ==
+       [ "CREATE SCHEMA IF NOT EXISTS __grizzle__shared__extensions"
+       , "GRANT USAGE ON SCHEMA __grizzle__shared__extensions TO PUBLIC"
+       , "CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA __grizzle__shared__extensions"
+       , "CREATE EXTENSION IF NOT EXISTS vector SCHEMA __grizzle__shared__extensions" ])
+  , ("InstallExtensions never grants CREATE or ALL to PUBLIC",
+     not (any (\s => isInfixOf "GRANT CREATE" s || isInfixOf "GRANT ALL" s) stmts)) ]
+
 runChecks : (0 pg : Pg19Assumed) -> IO ()
 runChecks pg = do
-  let all = checks ++ (inclusionChecks pg) ++ loginChecks ++ keyOrderChecks ++ partsChecks ++ gateChecks ++ authChecks ++ psqlGateChecks
+  let all = checks ++ (inclusionChecks pg) ++ loginChecks ++ keyOrderChecks ++ partsChecks ++ gateChecks ++ authChecks ++ extensionsChecks ++ psqlGateChecks
   case filter (\c => not (snd c)) all of
     [] => putStrLn ("grizzle-ddl: every check holds (" ++ show (length all) ++ ")")
     fs => do

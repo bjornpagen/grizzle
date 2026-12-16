@@ -4,6 +4,7 @@
 module DraftBeside
 
 import Data.String
+import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.TypeSpelling

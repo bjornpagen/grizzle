@@ -117,6 +117,7 @@ GRANT SELECT (__xact) ON TABLE "__grizzle__lv"."fd__lv__Shelf" TO "w__lv__writer
 GRANT INSERT ("shelf") ON TABLE "__grizzle__lv"."fd__lv__Shelf" TO "w__lv__writer";
 GRANT INSERT (__xact) ON TABLE "__grizzle__lv"."fd__lv__Shelf" TO "w__lv__writer";
 GRANT USAGE ON SCHEMA "__grizzle__lv" TO "w__lv__writer";
+ALTER TABLE "lv"."Claim" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "lv"."Doc" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "lv"."Score" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "lv"."Shelf" ENABLE ROW LEVEL SECURITY;

@@ -154,6 +154,11 @@ CREATE INDEX "SweepsReadyAgain__kind__due__idx" ON "Jobs"."SweepsReadyAgain" USI
 CREATE INDEX "SweepsReadyFirst__kind__due__idx" ON "Jobs"."SweepsReadyFirst" USING btree ("kind", "due");
 CREATE INDEX "SweepsRequeue__kind__root__idx" ON "Jobs"."SweepsRequeue" USING btree ("kind", "root");
 CREATE INDEX "SweepsTask__kind__root__idx" ON "Jobs"."SweepsTask" USING btree ("kind", "root");
+ALTER TABLE "Jobs"."SweepsAdmission" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Jobs"."SweepsLease" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Jobs"."SweepsGroup" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Jobs"."SweepsMember" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Jobs"."SweepsSweepRequest" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Jobs"."SweepsAttemptEnd" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Jobs"."SweepsClaim" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Jobs"."SweepsPaused" ENABLE ROW LEVEL SECURITY;
