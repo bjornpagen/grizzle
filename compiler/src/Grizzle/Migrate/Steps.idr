@@ -35,10 +35,11 @@ argsOf Z [] = Found []
 argsOf (S n) (t :: ts) = mapLookup (t ::) (argsOf n ts)
 argsOf _ _ = Missing
 
--- Whether every argument is an empty array: a call of no row (a call of no parameter is not one).
+-- Whether every array argument is empty: a call of no row (a call of no array parameter is not one).
 ofNoRow : Vect n FnParam -> Vect n PgText -> Bool
-ofNoRow [] [] = False
-ofNoRow ps ts = all (\(p, t) => isArray p.type && t.raw == "{}") (toList (zip ps ts))
+ofNoRow ps ts =
+  let arrays = filter (\(p, _) => isArray p.type) (toList (zip ps ts)) in
+  not (null arrays) && all (\(_, t) => t.raw == "{}") arrays
   where
     isArray : SqlType -> Bool
     isArray (TyArray _) = True

@@ -96,7 +96,9 @@ roleSql (MkRoleObj n LoginRole c) =
 roleSql (MkRoleObj n PsqlLoginRole c) =
   MkNonEmpty (kws [KCreate, KRole] <~> ident n <~> roleAttributes PsqlLoginRole <~> connectionLimit c)
     [ kws [KAlter, KRole] <~> ident n <~> setTo psqlReadOnly
-    , kws [KAlter, KRole] <~> ident n <~> setTo (DefaultTransactionIsolation, plain PlainReadCommitted) ]
+    , kws [KAlter, KRole] <~> ident n <~> setTo (DefaultTransactionIsolation, plain PlainReadCommitted)
+    , kws [KAlter, KRole] <~> ident n <~> setTo (IdleSessionTimeout, nat loginIdleSessionTimeoutMillis)
+    , kws [KAlter, KRole] <~> ident n <~> setTo (IdleInTransactionSessionTimeout, nat loginIdleInTransactionTimeoutMillis) ]
 roleSql (MkRoleObj n k _) = neSingleton (kws [KCreate, KRole] <~> ident n <~> roleAttributes k)
 
 membershipSql : MembershipObj -> Sql

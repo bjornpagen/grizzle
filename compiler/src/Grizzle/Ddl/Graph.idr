@@ -156,32 +156,9 @@ fillRefs : TableFill -> List Ref
 fillRefs Written = []
 fillRefs (FilledBy reads s) = map (OnObject . typeRelKey) reads ++ sqlBodyRefs (BodySelect s) []
 
--- What an object's CREATE resolves, objects and extensions: every type it names is walked once, by typeRefs.
-objRefs : DbObject ev -> List Ref
-objRefs (DbSchema _)        = []
-objRefs (DbRole _)          = []
-objRefs (DbMembership m)    = [OnObject (roleKey (roleIdent m.readRole)), OnObject (roleKey (roleIdent m.login))]
-objRefs (DbDomain d)        = OnObject (schemaKey d.name.schema) :: typeRefs d.base (foldr (\c => checkRefs c.pred) [] d.checks)
-objRefs (DbComposite c)     = OnObject (schemaKey c.name.schema) :: fieldsRefs (neToList c.fields) []
-objRefs (DbTable t)         =
-  OnObject (schemaKey t.name.schema) :: columnsRefs (neToList t.columns) (constraintsRefs t.constraints (fillRefs t.fill))
-objRefs (DbForeignKey fk)   = [OnObject (typeRelKey fk.table), OnObject (typeRelKey fk.target)]
-objRefs (DbIndex i)         = OnObject (typeRelKey i.table) :: indexKeysRefs (specKeys i.spec) (rowsRefs' i.rows [])
-objRefs (DbView v)          = OnObject (schemaKey v.name.schema) :: ownerRefs v.owner (selectRefs v.query [])
-objRefs (DbFunction f)      =
-  OnObject (schemaKey (fnName f).schema) :: paramsRefs (fnParams f) (resultRefs (fnResult f) (sourceRefs (fnSource f)
-    (securityRefs (fnSecurity f) (map (OnObject . roleKey) (fnCallers f)))))
-objRefs (DbWriteFunction w) =
-  OnObject (schemaKey (writeSpec w).name.schema) :: paramsRefs (toList (writeSpec w).params) (returnsRefs (fnReturns (writeSpec w).body)
-    [OnObject (roleKey (writeOwner w)), OnObject (roleKey (writeCaller w))])
-objRefs (DbGrant _ g)       = map OnObject (grantDeps (grantKeyOf g))
-objRefs (DbRlsEnable t)     = [OnObject (typeRelKey t)]
-objRefs (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ r cl)) = OnObject (typeRelKey t) :: OnObject (roleKey (roleIdent r)) :: clausesRefs cl []
-objRefs (DbPublicRevoke _ _) = []
-
 -- What a PL/pgSQL write function's body runs (its gates, split reads, lock statement's key queries, statements,
--- checks and result), every statement walked: PostgreSQL resolves none of it at CREATE (PL/pgSQL plans a statement at
--- its first run), so these are no creation dependencies, but they are what the function's owner must reach.
+-- checks and result), every statement walked: included in `objRefs (DbWriteFunction w)` so retained skew-window
+-- write functions never lose nominal tables, helpers, claim accessors or clock stamps underneath them.
 writeBodyRefs : FnSpec ev -> Acc
 writeBodyRefs (MkFnSpec _ _ _ _ _ _ b) acc =
   exprsList b.gates (fillsRefs b.before (locksRefs b.lock.keys (stmtsRefs b.statements (checksRefs b.checks (resultRefs' b.result acc)))))
@@ -224,6 +201,29 @@ writeBodyRefs (MkFnSpec _ _ _ _ _ _ b) acc =
     resultRefs' : PlResult ev' ar -> Acc
     resultRefs' (ReturnsOut bs) a = foldr (\b => selectRefs b.query . childrenRefs b.children) a bs
     resultRefs' (ReturnsTable _ q _) a = selectRefs q a
+
+-- What an object's CREATE resolves, objects and extensions: every type it names is walked once, by typeRefs.
+objRefs : DbObject ev -> List Ref
+objRefs (DbSchema _)        = []
+objRefs (DbRole _)          = []
+objRefs (DbMembership m)    = [OnObject (roleKey (roleIdent m.readRole)), OnObject (roleKey (roleIdent m.login))]
+objRefs (DbDomain d)        = OnObject (schemaKey d.name.schema) :: typeRefs d.base (foldr (\c => checkRefs c.pred) [] d.checks)
+objRefs (DbComposite c)     = OnObject (schemaKey c.name.schema) :: fieldsRefs (neToList c.fields) []
+objRefs (DbTable t)         =
+  OnObject (schemaKey t.name.schema) :: columnsRefs (neToList t.columns) (constraintsRefs t.constraints (fillRefs t.fill))
+objRefs (DbForeignKey fk)   = [OnObject (typeRelKey fk.table), OnObject (typeRelKey fk.target)]
+objRefs (DbIndex i)         = OnObject (typeRelKey i.table) :: indexKeysRefs (specKeys i.spec) (rowsRefs' i.rows [])
+objRefs (DbView v)          = OnObject (schemaKey v.name.schema) :: ownerRefs v.owner (selectRefs v.query [])
+objRefs (DbFunction f)      =
+  OnObject (schemaKey (fnName f).schema) :: paramsRefs (fnParams f) (resultRefs (fnResult f) (sourceRefs (fnSource f)
+    (securityRefs (fnSecurity f) (map (OnObject . roleKey) (fnCallers f)))))
+objRefs (DbWriteFunction w) =
+  OnObject (schemaKey (writeSpec w).name.schema) :: paramsRefs (toList (writeSpec w).params) (returnsRefs (fnReturns (writeSpec w).body)
+    (writeBodyRefs (writeSpec w) [OnObject (roleKey (writeOwner w)), OnObject (roleKey (writeCaller w))]))
+objRefs (DbGrant _ g)       = map OnObject (grantDeps (grantKeyOf g))
+objRefs (DbRlsEnable t)     = [OnObject (typeRelKey t)]
+objRefs (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ r cl)) = OnObject (typeRelKey t) :: OnObject (roleKey (roleIdent r)) :: clausesRefs cl []
+objRefs (DbPublicRevoke _ _) = []
 
 ||| The installed functions a generated function's body calls: for a SQL function its source's references (Ddl.Graph's
 ||| sourceRefs, which CREATE resolves), for a write function every statement its PL/pgSQL body runs. What its owner

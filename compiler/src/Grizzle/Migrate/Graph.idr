@@ -90,19 +90,29 @@ isInternalsSchema s =
     Found (InternalsSchema _) => True
     _ => False
 
+isPublishedSchema : String -> Bool
+isPublishedSchema s =
+  case parse SchemaSpace s of
+    Found (PublishedSchema _) => True
+    _ => False
+
 contentIn : Space -> String -> Bool
 contentIn sp n =
   case parse sp n of
     Found o => isContentAddressed o
     Missing => False
 
-||| An object named by content itself: a table, view, composite type or function of the internals schema whose own name is a
-||| content name in that kind's space.
+||| An object named by content itself: a table, view, domain, composite type or function of the internals schema whose
+||| own name is a content name in that kind's space, or a publisher's source view in its published schema
+||| (`PublishedSchema` / `PublishedSpace`, whose name hashes the publication definition; a consumer's barrier view in
+||| `ImportsSchema` keeps its name across source-view updates and stays nominal so `ReplaceView` updates it in place).
 ownContent : StoredObject -> Bool
 ownContent o =
   case (o.kind, o.key) of
     (KTable, TypeRelKey q)          => named InternalRelationSpace q
     (KView, TypeRelKey q)           => named InternalRelationSpace q
+                                       || (isPublishedSchema (catalogText q.schema) && contentIn PublishedSpace (catalogText q.name))
+    (KDomain, TypeRelKey q)         => named InternalRelationSpace q
     (KComposite, TypeRelKey q)      => named InternalRelationSpace q
     (KFunction, FunctionKey q)      => named InternalFunctionSpace q
     (KWriteFunction, FunctionKey q) => named InternalFunctionSpace q
@@ -178,8 +188,14 @@ data GraphDiff : Type where
 kindTag : ObjKind -> String
 kindTag = kindText
 
+ownerKey : {0 k : ObjKind} -> StoredOwner k -> Lookup ObjKey
+ownerKey (OwnObject _) = Missing
+ownerKey (OwnedBy _ p) = Found p
+
 sameObject : StoredObject -> StoredObject -> Bool
-sameObject a b = neToList a.statements == neToList b.statements
+sameObject a b =
+  neToList a.statements == neToList b.statements
+    && a.deps == b.deps && a.drop == b.drop && ownerKey a.owner == ownerKey b.owner
 
 keyed : List StoredObject -> List StoredObject
 keyed = sortBy (\a, b => compare a.key b.key)

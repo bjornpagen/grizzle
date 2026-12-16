@@ -231,6 +231,31 @@ holdsRows o = case o.kind of
   KTable => True
   _ => False
 
+-- Transitive closure of kept content-addressed keys over dependencies inside `pool`, so keeping a content-addressed
+-- table (`holdsRows`) or a cross-installation source view (`readByOthers`) never releases a content-addressed type,
+-- domain or function it depends on (fuel = length pool: each non-final round adds at least one key from `pool`).
+keptClosure : List StoredObject -> TotalMap ObjKey () -> TotalMap ObjKey ()
+keptClosure pool seeds =
+  let inPool = mapFromList (map (\o => (o.key, ())) pool) in
+  go (length pool) inPool seeds
+  where
+    step : TotalMap ObjKey () -> TotalMap ObjKey () -> TotalMap ObjKey ()
+    step inPool acc =
+      foldl (\m, o => if memberMap o.key m
+                        then foldl (\m', d => if memberMap d inPool then insertMap d () m' else m') m o.deps
+                        else m) acc pool
+    go : Nat -> TotalMap ObjKey () -> TotalMap ObjKey () -> TotalMap ObjKey ()
+    go Z _ acc = acc
+    go (S k) inPool acc =
+      let acc' = step inPool acc in
+      if mapSize acc' == mapSize acc then acc else go k inPool acc'
+
+keptRetained : List StoredObject -> List StoredObject -> Target ev -> TotalMap ObjKey ()
+keptRetained pool sources goal =
+  let kept = keptKeys goal ++ concatMap (.deps) sources
+      seeds = mapFromList (concatMap (\o => if holdsRows o || elem o.key kept then [(o.key, ())] else []) pool) in
+  keptClosure pool seeds
+
 ||| The previous snapshot's content-addressed objects the target no longer names and the window does not keep: released
 ||| with the generation that used them, dropped in the migration's own transaction. The window keeps the committed
 ||| generation's own objects while the target keeps it serving beside (Compile.Pipeline also states a serving reader's
@@ -240,8 +265,9 @@ releasedOf : History Snapshot -> Target ev -> List StoredObject
 releasedOf prior goal =
   let next = map storedOf (targetObjects goal)
       sources = keptSourcesOf prior next goal
-      kept = keptKeys goal ++ concatMap (.deps) sources in
-  filter (\o => not (holdsRows o) && not (elem o.key kept)) (retainedOf prior (next ++ sources))
+      pool = retainedOf prior (next ++ sources)
+      kept = keptRetained pool sources goal in
+  filter (\o => not (memberMap o.key kept)) pool
 
 ||| The objects the installation holds after the migration: the target's, any previous published source views (and their
 ||| publisher support objects) that other installations' committed objects still depend on, the unnamed content-addressed
@@ -251,8 +277,9 @@ nextObjects : History Snapshot -> Target ev -> List StoredObject
 nextObjects prior goal =
   let next = map storedOf (targetObjects goal)
       sources = keptSourcesOf prior next goal
-      kept = keptKeys goal ++ concatMap (.deps) sources in
-  next ++ sources ++ filter (\o => holdsRows o || elem o.key kept) (retainedOf prior (next ++ sources))
+      pool = retainedOf prior (next ++ sources)
+      kept = keptRetained pool sources goal in
+  next ++ sources ++ filter (\o => memberMap o.key kept) pool
 
 ||| Whether a target's write functions may serve beside its committed generation's: a fresh installation has none; an
 ||| installed one's recorded generation (the locks its deployed write functions take, stored in its snapshot, never
@@ -466,12 +493,19 @@ createChange o@(DbRlsEnable _)     = Create o Refl
 createChange o@(DbRlsPolicy _)     = Create o Refl
 createChange o@(DbPublicRevoke _ _) = Create o Refl
 
--- Whether an object belongs to a dropped table: an index or a foreign key of it, which its DROP TABLE removes.
+-- Whether an object belongs to a dropped table and depends on nothing outside that table: an index or self-referencing
+-- foreign key whose DROP TABLE removes it without leaving another dropped table (parent/mutual FK) or dropped function
+-- (expression/partial index) depended upon during drop ordering.
 ofDroppedTable : TotalMap ObjKey () -> StoredObject -> Bool
 ofDroppedTable gone o = case o.kind of
-  KIndex      => ownerIn gone o
-  KForeignKey => ownerIn gone o
+  KIndex      => onlyOwnTable gone o
+  KForeignKey => onlyOwnTable gone o
   _           => False
+  where
+    onlyOwnTable : TotalMap ObjKey () -> StoredObject -> Bool
+    onlyOwnTable m obj = case obj.owner of
+      OwnedBy _ k => memberMap k m && all (== k) obj.deps
+      OwnObject _ => False
 
 -- The laws the target holds that the committed generation did not, by name and query: each is checked over the rows
 -- the folder's tables hold once its creations, alters and data steps have run (a new or changed law no write held yet;

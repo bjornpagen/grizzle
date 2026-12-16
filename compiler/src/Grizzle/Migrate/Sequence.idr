@@ -388,15 +388,20 @@ entryOwner : {0 ok : ObjKind} -> StoredOwner ok -> EntryOwner ObjKey
 entryOwner (OwnObject _) = Freestanding
 entryOwner (OwnedBy _ p) = AttachedTo p
 
+-- CONNECT on the database lives on pg_database.datacl, not on pg_authid: DROP ROLE never cascades it (PG 2BP01).
+entryOwnerFor : {0 ok : ObjKind} -> ObjKey -> StoredOwner ok -> EntryOwner ObjKey
+entryOwnerFor (GrantObjKey (ConnectKey _)) _ = Freestanding
+entryOwnerFor _ own = entryOwner own
+
 ||| A stored object, as the catalog holds it.
 public export
 describeStored : StoredObject -> Described ObjKey
-describeStored o = MkDescribed o.key (entryOwner o.owner) o.deps
+describeStored o = MkDescribed o.key (entryOwnerFor o.key o.owner) o.deps
 
 ||| An object the plan creates, as the catalog holds it: what its stored form holds (Ddl.Codec storedOf).
 export
 describeObject : DbObject ev -> Described ObjKey
-describeObject o = MkDescribed (objKey o) (entryOwner (ownerOf o)) (objDeps o)
+describeObject o = MkDescribed (objKey o) (entryOwnerFor (objKey o) (ownerOf o)) (objDeps o)
 
 creates : Described ObjKey -> Effect ObjKey
 creates (MkDescribed x o ds) = Creates x o ds
@@ -437,7 +442,7 @@ effectOf (AlterDomainValidate d _)             = Requires [typeRelKey d]
 effectOf c@(AlterDomainDropCheck _ _)          = Unmodeled (opKindOf c)
 effectOf (AlterLoginLimit r _)                 = Requires [roleKey r.name]
 effectOf (InstallExtensions _)                 = Requires []
-effectOf (CallProgram w _ _ _ _)               = Requires [fnKey (writeSpec w).name, roleKey (writeCaller w)]
+effectOf (CallProgram w _ _ ws rs)             = Requires (fnKey (writeSpec w).name :: roleKey (writeCaller w) :: map typeRelKey (ws ++ rs))
 effectOf (CheckLaw l)                          = Requires (map typeRelKey (lawPhysicalTables l))
 
 ||| A plan in order from one catalog to another: each change's effect steps the catalog, and the last leaves `next`.

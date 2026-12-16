@@ -78,6 +78,13 @@ grantKind (GrantUpdate _ _ _ _) = GrantOnTable
 grantKind (GrantDelete _ _ _) = GrantOnTable
 grantKind (GrantLockShare _ _) = GrantOnTable
 
+||| A created table's row: a plain empty table (`CatalogOnly`), or a filled table (`FilledBy`, which runs
+||| `INSERT INTO ... SELECT ...` scanning its source tables inside the same transaction).
+public export
+tableCreateKind : TableFill -> DdlOpKind
+tableCreateKind Written        = CreateTable
+tableCreateKind (FilledBy _ _) = InsertSelect
+
 ||| A stored object's drop's row of the lock and rewrite table, by its kind (a grant's by its key).
 public export
 dropKind : StoredObject -> DdlOpKind
@@ -104,7 +111,7 @@ opKindOf (Create (DbRole _) _)          = CreateRole
 opKindOf (Create (DbMembership _) _)    = GrantMembership
 opKindOf (Create (DbDomain _) _)        = CreateDomain
 opKindOf (Create (DbComposite _) _)     = CreateCompositeType
-opKindOf (Create (DbTable _) _)         = CreateTable
+opKindOf (Create (DbTable t) _)         = tableCreateKind t.fill
 opKindOf (Create (DbForeignKey _) Refl) impossible
 opKindOf (Create (DbIndex _) Refl) impossible
 opKindOf (Create (DbView _) _)          = CreateView
@@ -113,7 +120,7 @@ opKindOf (Create (DbWriteFunction _) _) = CreateFunction
 opKindOf (Create (DbGrant _ g) _)       = grantKind g
 opKindOf (Create (DbRlsEnable _) _)     = EnableRowSecurity
 opKindOf (Create (DbRlsPolicy _) _)     = CreatePolicy
-opKindOf (Create (DbPublicRevoke _ _) _) = GrantOnFunction
+opKindOf (Create (DbPublicRevoke _ _) _) = RevokeOnFunction
 opKindOf (DropStored s) = dropKind s
 opKindOf (AddNotValid a)               = addKind a
 opKindOf (ValidateConstraint a)        = validateKind a
@@ -223,7 +230,9 @@ droppedSubjects (MkStoredObject _ KWriteFunction _ _ _ _ _ _ _)    = []
 ||| The tables a change's locks fall on, by subject, read off the change.
 public export
 subjectsOf : DdlChange ev -> List (LockSubject, ObjKey)
-subjectsOf (Create o@(DbTable t) _)     = on t.name
+subjectsOf (Create (DbTable t) _)       = case t.fill of
+  Written => on t.name
+  FilledBy rs _ => (Target, typeRelKey t.name) :: map (\r => (Source, typeRelKey r)) rs
 subjectsOf (Create (DbForeignKey _) Refl) impossible
 subjectsOf (Create (DbIndex _) Refl) impossible
 subjectsOf (Create o@(DbView v) _)      = (Target, typeRelKey v.name) :: map (\k => (Source, k)) (reads (typeRelKey v.name) o)
@@ -323,7 +332,9 @@ advance p (AddNotValid (ForeignKeyAdd fk))       = { liveFks $= (addedFk fk ::) 
 advance p (AddForeignKeyValid fk)                = { liveFks $= (addedFk fk ::) } p
 advance p (AddNotValid (NotNullAdd t n _))       = { notNullsOpen $= (notNullKey t n ::) } p
 advance p (ValidateConstraint (NotNullAdd t n _)) = { notNullsOpen $= filter (/= notNullKey t n) } p
-advance p (DropStored s)                         = { liveFks $= filter (\fk => fk.key /= s.key) } p
+advance p (DropStored s)                         = case s.kind of
+  KTable => { liveFks $= filter (\fk => fk.own /= s.key && fk.key /= s.key) } p
+  _      => { liveFks $= filter (\fk => fk.key /= s.key) } p
 advance p (RenameTable t to)                     =
   { liveFks $= map (relocatedFk t (MkQualIdent t.schema to)), reshaped $= (\r => typeRelKey t :: renamedKey t to :: r) } p
 advance p (MoveToSchema t s)                     =
@@ -553,6 +564,10 @@ validateInTransaction (CheckAdd _ _ _) = Refl
 validateInTransaction (ForeignKeyAdd _) = Refl
 validateInTransaction (NotNullAdd _ _ _) = Refl
 
+0 tableCreateInTx : (f : TableFill) -> (axiomOf (tableCreateKind f)).txMode = InTransaction
+tableCreateInTx Written        = Refl
+tableCreateInTx (FilledBy _ _) = Refl
+
 ||| Every change a folder can state runs inside its one transaction: DdlChange has no statement PostgreSQL refuses in
 ||| a transaction block (no CREATE or DROP INDEX CONCURRENTLY; an index is built in the transaction, on a table it
 ||| creates, and dropped plainly under its table's ACCESS EXCLUSIVE lock), so a folder needs no placement and none of
@@ -564,7 +579,7 @@ inTransaction (Create (DbRole _) _) = Refl
 inTransaction (Create (DbMembership _) _) = Refl
 inTransaction (Create (DbDomain _) _) = Refl
 inTransaction (Create (DbComposite _) _) = Refl
-inTransaction (Create (DbTable _) _) = Refl
+inTransaction (Create (DbTable t) _) = tableCreateInTx t.fill
 inTransaction (Create (DbForeignKey _) Refl) impossible
 inTransaction (Create (DbIndex _) Refl) impossible
 inTransaction (Create (DbView _) _) = Refl
@@ -637,8 +652,9 @@ public export
 walk : List ObjKey -> Prefix -> List (DdlChange ev) -> Gate.Walk
 walk _ p [] = MkWalk (MkVerdict [] quiet) p
 walk created p (c :: rest) =
-  let w = walk (withCreated c created) (advance p c) rest in
-  MkWalk (alongside (statementVerdict created p c) w.verdict) w.after
+  let created' = withCreated c created
+      w = walk created' (advance p c) rest in
+  MkWalk (alongside (statementVerdict created' p c) w.verdict) w.after
 
 public export
 planWalk : Prefix -> List (Transaction ev) -> List Unsafety

@@ -191,7 +191,6 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Plan.Catalogue
 -- layer ddl
         , Grizzle.Ddl.Law
-        , Grizzle.Migrate.Footprint
         , Grizzle.Migrate.Auth
         , Grizzle.Migrate.Crossing
         , Grizzle.Ddl.Computed

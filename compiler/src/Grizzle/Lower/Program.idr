@@ -2250,7 +2250,12 @@ objectsOf : (ls : LogicalSet) -> List (WatchProgram (schemaOf ls)) -> PolicyView
          -> InstallerPrivilege -> AdviceMode -> List (ReleasedRead (SetRoster ls)) -> (ps : Parts)
          -> Outcome (InstallationObjects (installationEvidence ps.robust))
 objectsOf ls watches views privileges schema render installer advice released ps =
-  andThen (authorityObjects render ps.roles views privileges) (\authority =>
+  andThen (authorityObjects render ps.roles views privileges) (\authority0 =>
+  let existingRls = mapMaybe (\o => case o of { DbRlsEnable u => Just u; _ => Nothing }) authority0
+      missingRls = filter (\t => not (any (== t) existingRls)) (nubBy (==) (map (.name) schema.tables))
+      -- Default-deny RLS on every user table (including Published-only, Reader-only, and temporarily unqueried tables)
+      -- so upgrades or rollbacks that remove a principal's last program never emit DISABLE ROW LEVEL SECURITY.
+      authority = map DbRlsEnable missingRls ++ authority0 in
   andThen (clockObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) authority advice) (\heads =>
   andThen (foundingObjects (schemaOf ls) render.sqlNames render authority) (\foundings =>
   let clocks = heads ++ foundings in

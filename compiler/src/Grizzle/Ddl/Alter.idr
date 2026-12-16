@@ -198,7 +198,10 @@ printChange (MoveToSchema t s)          = one (alterTable t (kws [KSet, KSchema]
 printChange (ReplaceView v)             = neMap render (viewSql CreateOrReplace v)
 printChange (ReplaceFunction f)         = neMap render (functionSql CreateOrReplace f)
 printChange (RevokeExecute f r)         =
-  one (kws [KRevoke, KExecute, KOn, KFunction] <~> signature (fnName f) (fnParams f) <~> kw KFrom <~> ident r)
+  let revoke = kws [KRevoke, KExecute, KOn, KFunction] <~> signature (fnName f) (fnParams f) <~> kw KFrom <~> ident r in
+  case fnSecurity f of
+    Invoker => one revoke
+    DefinerOwnedBy o _ => neMap render (actingFor o [revoke])
 printChange (AlterPolicy (MkRlsPolicyObj n t _ _ _ r cl)) =
   one (kws [KAlter, KPolicy] <~> ident n <~> kw KOn <~> qual t <~> kw KTo <~> ident (roleIdent r) <~> clauses cl)
 printChange (AlterDomainAddNotValid d c) = one (notValid (kws [KAlter, KDomain] <~> qual d <~> kw KAdd <~> domainCheck c))
@@ -210,6 +213,7 @@ printChange (CallProgram w claims args _ _) =
     [ render (kws [KSet, KLocal, KRole] <~> ident r)
     , render (kw KSelect <~> exprOf {p = 0} (ESetConfig ClaimsRead AssignClaimsRead (ELit (LitText claims))))
     , render (kw KSelect <~> qual (writeSpec w).name <+> parens (commaSep (toList (zipWith (\p, t => exprOf {p = 0} (ELit (LitTyped p.type t))) (writeSpec w).params args))))
+    , render (kw KSelect <~> exprOf {p = 0} (ESetConfig ClaimsRead AssignClaimsRead (ELit (LitText (MkPgText "" Refl)))))
     , render (kws [KReset, KRole])
     , render (kw KRevoke <~> ident r <~> kws [KFrom, KCurrentUser]) ]
 printChange (CheckLaw l)               = one (refuseWhen l.exists SqlCheckViolation l.name)
