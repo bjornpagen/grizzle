@@ -1,9 +1,12 @@
 CREATE ROLE "l__Shop__web" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 4;
 ALTER ROLE "l__Shop__web" SET plan_cache_mode = force_generic_plan;
+ALTER ROLE "l__Shop__web" SET default_transaction_isolation = 'read committed';
 ALTER ROLE "l__Shop__web" SET TimeZone = 'UTC';
 ALTER ROLE "l__Shop__web" SET DateStyle = 'ISO, YMD';
 ALTER ROLE "l__Shop__web" SET IntervalStyle = 'postgres';
 ALTER ROLE "l__Shop__web" SET extra_float_digits = 1;
+ALTER ROLE "l__Shop__web" SET idle_session_timeout = 30000;
+ALTER ROLE "l__Shop__web" SET idle_in_transaction_session_timeout = 30000;
 DO LANGUAGE plpgsql E'BEGIN IF NOT pg_catalog.has_database_privilege(pg_catalog.current_database(), ''CONNECT WITH GRANT OPTION'') THEN RAISE insufficient_privilege USING MESSAGE = ''database CONNECT grant option required''; END IF; EXECUTE pg_catalog.format(E''GRANT CONNECT ON DATABASE %I TO %I'', pg_catalog.current_database(), E''l__Shop__web''); IF NOT EXISTS (SELECT FROM pg_catalog.pg_database d CROSS JOIN LATERAL pg_catalog.aclexplode(d.datacl) a JOIN pg_catalog.pg_roles r ON r.oid = a.grantee WHERE d.datname = pg_catalog.current_database() AND r.rolname = E''l__Shop__web'' AND a.privilege_type = ''CONNECT'') THEN RAISE insufficient_privilege USING MESSAGE = ''database CONNECT not granted''; END IF; END;';
 CREATE SCHEMA "__grizzle__Shop";
 CREATE ROLE "Shop__internals" NOLOGIN NOINHERIT NOBYPASSRLS;
