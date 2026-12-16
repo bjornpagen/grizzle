@@ -16,7 +16,7 @@ import { type Json, readJson } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Context, Data, Effect, Layer } from "effect"
 import type { Deadline } from "#run/deadline.ts"
 import { Unavailable } from "#run/errors.ts"
-import { beginOf, exchanged } from "#run/run.ts"
+import { beginOf, callClassOf, endedPhase, exchanged, sessionGone, waitWithin } from "#run/run.ts"
 import type { Transport } from "#run/session.ts"
 import { sqlStateText } from "#run/sqlstate.ts"
 import * as wire from "#run/wire.ts"
@@ -104,7 +104,10 @@ export const sqlTool = (
 	statements: Arr.NonEmptyReadonlyArray<string>
 ): Effect.Effect<ReadonlyArray<StatementAnswer>, StatementRefused | Unavailable, Deadline> =>
 	Effect.acquireUseRelease(
-		session.transport.acquire,
+		waitWithin(
+			session.transport.acquire,
+			"no connection was free for the SQL tool by the deadline"
+		),
 		(lease) =>
 			exchanged(session, lease.connection, [
 				lease.connection.utility(beginOf.read),
@@ -115,18 +118,25 @@ export const sqlTool = (
 					(ran): Effect.Effect<ReadonlyArray<StatementAnswer>, StatementRefused | Unavailable> => {
 						switch (ran.tag) {
 							case "Answered": {
+								if (ran.answers[0]?.command !== "BEGIN") {
+									return Effect.fail(
+										unavailable("server", `BEGIN answered ${ran.answers[0]?.command ?? "nothing"}`)
+									)
+								}
 								const rows = ran.answers[1]?.rows ?? []
 								return Effect.succeed(Arr.map(rows, answerOf))
 							}
 							case "Failed":
 								return ran.failure.tag === "Server"
-									? Effect.fail(
-											new StatementRefused({
-												code: sqlStateText(ran.failure.code),
-												message: ran.failure.message
-											})
-										)
-									: Effect.fail(unavailable("connection", ran.failure.message))
+									? callClassOf(ran.failure.code) === "Timeout"
+										? Effect.fail(unavailable("deadline", ran.failure.message))
+										: Effect.fail(
+												new StatementRefused({
+													code: sqlStateText(ran.failure.code),
+													message: ran.failure.message
+												})
+											)
+									: Effect.fail(unavailable(endedPhase(ran.failure), sessionGone(ran.failure)))
 							case "Silent":
 								return Effect.fail(
 									unavailable("deadline", "the SQL tool's call did not answer by its deadline")

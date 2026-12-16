@@ -4,7 +4,8 @@
  * a server error (its SQLSTATE, schema, data type, constraint and DETAIL) or a lost connection. Nothing past this module sees pg's types,
  * whose rows and values are `any`.
  */
-import { Array as Arr, Data, type Effect, String as Str } from "effect"
+import { regex } from "arkregex"
+import { Array as Arr, Data, type Effect } from "effect"
 import type * as Pg from "pg"
 import type { Cells, Param } from "#run/program.ts"
 import { type SqlState, sqlStateOf } from "#run/sqlstate.ts"
@@ -85,7 +86,8 @@ const textField = (error: object, key: string): string => {
 	return typeof value === "string" ? value : ""
 }
 
-const sqlstateLength = 5
+/** A PostgreSQL SQLSTATE: five ASCII digits or uppercase letters (Appendix A). */
+const sqlstatePattern = regex("^[0-9A-Z]{5}$")
 
 /** What a server error names: its constraint, and the domain whose CHECK raised it when it names a data type. */
 const targetOf = (error: object): ErrorTarget => {
@@ -106,7 +108,7 @@ export const failureOf = (cause: unknown): Failure => {
 	if (Error.isError(cause)) {
 		const code = textField(cause, "code")
 		const severity = textField(cause, "severity")
-		return code.length !== sqlstateLength || code !== Str.toUpperCase(code)
+		return severity === "" || !sqlstatePattern.test(code)
 			? { tag: "Lost", message: cause.message }
 			: severity === "FATAL" || severity === "PANIC"
 				? { tag: "Ended", code: sqlStateOf(code), message: cause.message }

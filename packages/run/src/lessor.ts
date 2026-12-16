@@ -94,8 +94,10 @@ type Held<C> =
 export interface Opener<C> {
 	/** Opens a session; rejects with the server's or the network's error. */
 	readonly open: () => Promise<C>
-	/** Ends a session, whatever state it is in; never rejects. */
+	/** Ends an idle session gracefully; never rejects. */
 	readonly end: (client: C) => void
+	/** Force-destroys a session after an error, timeout or interruption; never rejects. */
+	readonly destroy: (client: C) => void
 }
 
 /** A login's sessions over one opener. */
@@ -220,5 +222,5 @@ export const lessorOf = <C>(opener: Opener<C>): Lessor<C> => {
 			}
 		}
 	}).pipe(Effect.catchTag("Refused", (refused) => Effect.fail(refused.unavailable)))
-	return { acquire, give, end: opener.end }
+	return { acquire, give, end: opener.destroy }
 }

@@ -45,16 +45,17 @@ const textsOf = (
 /** A session for the scope, closed when it closes. */
 export const session = Effect.fn("session")(function* (address: Address) {
 	const client = yield* Effect.acquireRelease(
-		Effect.sync(
-			() =>
-				new pg.Client({
-					host: address.socket,
-					port: address.port,
-					database: address.database,
-					user: address.user
-				})
-		),
-		(opened) => Effect.promise(() => opened.end())
+		Effect.sync(() => {
+			const opened = new pg.Client({
+				host: address.socket,
+				port: address.port,
+				database: address.database,
+				user: address.user
+			})
+			opened.on("error", () => undefined)
+			return opened
+		}),
+		(opened) => Effect.promise(() => opened.end().catch(() => undefined))
 	)
 	const query = (sql: string) =>
 		Effect.tryPromise({

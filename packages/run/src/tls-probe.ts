@@ -63,14 +63,38 @@ const requestTls = (
 ): Effect.Effect<{ readonly socket: Socket; readonly answer: number }, ProbeFault> =>
 	Effect.callback<{ readonly socket: Socket; readonly answer: number }, ProbeFault>((resume) => {
 		const socket = netConnect(target.port, target.host, () => socket.write(sslRequest()))
-		const failed = (cause: unknown) =>
-			resume(Effect.fail(new ProbeFault({ detail: `connect: ${messageOf(cause)}` })))
-		socket.once("error", failed)
-		socket.once("data", (data: Buffer) => {
+		const cleanup = (): void => {
 			socket.removeListener("error", failed)
-			resume(Effect.succeed({ socket, answer: data.readUInt8(0) }))
+			socket.removeListener("end", closed)
+			socket.removeListener("close", closed)
+		}
+		const failed = (cause: unknown): void => {
+			cleanup()
+			socket.destroy()
+			resume(Effect.fail(new ProbeFault({ detail: `connect: ${messageOf(cause)}` })))
+		}
+		const closed = (): void => {
+			cleanup()
+			socket.destroy()
+			resume(Effect.fail(new ProbeFault({ detail: "connect: closed before SSLRequest answer" })))
+		}
+		socket.once("error", failed)
+		socket.once("end", closed)
+		socket.once("close", closed)
+		socket.once("data", (data: Buffer) => {
+			cleanup()
+			const byte = data[0]
+			if (byte === undefined) {
+				socket.destroy()
+				resume(Effect.fail(new ProbeFault({ detail: "connect: empty SSLRequest answer" })))
+				return
+			}
+			resume(Effect.succeed({ socket, answer: byte }))
 		})
-		return Effect.sync(() => socket.destroy())
+		return Effect.sync(() => {
+			cleanup()
+			socket.destroy()
+		})
 	})
 
 /** The handshake of `offer` on a socket that asked for TLS. */
@@ -89,12 +113,32 @@ const handshakeOn = (
 				...trust,
 				...(offer === "policy" ? tlsPolicy : {})
 			},
-			() => resume(Effect.succeed(tls))
+			() => {
+				tls.removeListener("error", failed)
+				tls.removeListener("close", closed)
+				resume(Effect.succeed(tls))
+			}
 		)
-		tls.once("error", (cause) =>
+		const failed = (cause: unknown): void => {
+			tls.removeListener("close", closed)
+			tls.destroy()
+			socket.destroy()
 			resume(Effect.fail(new ProbeFault({ detail: `handshake: ${messageOf(cause)}` })))
-		)
-		return Effect.sync(() => tls.destroy())
+		}
+		const closed = (): void => {
+			tls.removeListener("error", failed)
+			tls.destroy()
+			socket.destroy()
+			resume(Effect.fail(new ProbeFault({ detail: "handshake: closed before TLS completed" })))
+		}
+		tls.once("error", failed)
+		tls.once("close", closed)
+		return Effect.sync(() => {
+			tls.removeListener("error", failed)
+			tls.removeListener("close", closed)
+			tls.destroy()
+			socket.destroy()
+		})
 	})
 
 /** The `S` SSLRequest's answer means TLS follows. */

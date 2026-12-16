@@ -1,6 +1,8 @@
 import {
+	CopyDb,
 	Deadline,
 	json,
+	load,
 	QueryDb,
 	principal,
 	probeCache,
@@ -10,6 +12,7 @@ import {
 } from "@bjornpagen/grizzle-run"
 import type {
 	Encoded,
+	Load,
 	Login,
 	Read,
 	Role,
@@ -605,6 +608,15 @@ const failing: ReadonlyArray<Drawn> & Readonly<{ 0: Drawn }> = [
 	},
 	{
 		tag: "Server",
+		code: "53100",
+		schema: "",
+		dataType: "",
+		constraint: "",
+		detail: "",
+		fatal: false
+	},
+	{
+		tag: "Server",
 		code: "57P05",
 		schema: "",
 		dataType: "",
@@ -737,7 +749,7 @@ export const scriptOf = (drawing: Drawing): ((sent: Sent) => Reply) => {
 /** The call's deadline: short, so a silent server's case ends quickly. */
 export const deadlineMillis = 200
 
-const driftCodes: ReadonlySet<string> = new Set(["42883"])
+const driftCodes: ReadonlySet<string> = new Set(["3F000", "42501", "42704", "42883"])
 
 /**
  * The model: what docs/generated-module.md "Errors" says a drawing ends in, read off the drawing alone, a second
@@ -924,4 +936,117 @@ export const runProbe = (reads: ProbeReads): Effect.Effect<"passed" | "cache" | 
 					})
 				)
 		})
+	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
+
+/** A write whose connection rejects with a raw Node system error (5-char errno, no PG severity). */
+export const runNodeErrnoWrite = (errno: string): Effect.Effect<Outcome> =>
+	Effect.gen(function* () {
+		const record: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
+		const base = scripted(ordinary, record)
+		const session: Session = {
+			...base,
+			transport: {
+				...base.transport,
+				acquire: Effect.map(base.transport.acquire, (lease) => ({
+					...lease,
+					connection: {
+						...lease.connection,
+						statement: (name, statementText, values) =>
+							name === "s_align"
+								? Promise.reject(
+										new StatementFailed({
+											failure: failureOf(
+												Object.assign(new Error(`write ${errno}`), { code: errno })
+											)
+										})
+									)
+								: lease.connection.statement(name, statementText, values)
+					}
+				}))
+			}
+		}
+		const who = principal(author, { sub: "user_1" })
+		const exit = yield* write(align, { item: "i_1" }, who).pipe(
+			Deadline.within(Duration.millis(deadlineMillis)),
+			Effect.provideService(QueryDb.of("web"), session),
+			Effect.exit
+		)
+		return outcomeOfExit(exit)
+	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
+
+const alignLoad: Load<
+	{ readonly batch: string },
+	{ readonly item: string },
+	string,
+	AlignKeys,
+	"web",
+	"author"
+> = {
+	tag: "Load",
+	name: "alignLoad",
+	logins: ["web"],
+	roles: ["author"],
+	patterns: align.patterns,
+	stagingTables: [
+		{
+			copy: "COPY stage FROM STDIN (FORMAT BINARY)",
+			columns: [{ name: "item", type: "text" }],
+			encode: () => encodedOf([new Uint8Array([1])])
+		}
+	],
+	calls: {
+		author: {
+			statement: statement("s_align_load", "SELECT * FROM l_align($1)", ""),
+			encode: (p) => encodedOf([p.batch])
+		}
+	},
+	expected: align.expected,
+	footprint: align.footprint,
+	refusals: align.refusals
+}
+
+/**
+ * Runs a two-document load whose COMMIT succeeds (document 1 Applied, document 2 Refused on a `Read`-violating
+ * constraint) and whose post-COMMIT `s_violating` lookup fails with `Lost` or `Stale`.
+ */
+export const runPostCommitLoad = (
+	postReadFault: "Lost" | "Stale"
+): Effect.Effect<{ readonly outcome: Outcome; readonly sent: ReadonlyArray<Sent> }> =>
+	Effect.gen(function* () {
+		const record: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
+		const session = scripted((sent) => {
+			if (sent.name === "s_align_load") {
+				return {
+					tag: "Ok",
+					command: "SELECT",
+					rows: [["2", "0", "23503", "", "", "alignment_item_fkey", ""]]
+				}
+			}
+			if (sent.name === "s_violating") {
+				return postReadFault === "Lost"
+					? { tag: "Lost" }
+					: {
+							tag: "Server",
+							code: "GZ001",
+							schema: "",
+							dataType: "",
+							constraint: "grizzle__fence",
+							detail: "",
+							fatal: false
+						}
+			}
+			return ordinary(sent)
+		}, record)
+		const who = principal(author, { sub: "user_1" })
+		const exit = yield* load(
+			alignLoad,
+			{ batch: "b_1" },
+			[{ item: "i_1" }, { item: "i_2" }],
+			who
+		).pipe(
+			Deadline.within(Duration.millis(deadlineMillis)),
+			Effect.provideService(CopyDb.of("web"), session),
+			Effect.exit
+		)
+		return { outcome: outcomeOfExit(exit), sent: record.sent }
 	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)

@@ -339,7 +339,9 @@ export const untrustedInputsNeverCrashCodecsAndFloatsStayRfc8259AndCanonical = p
 					assert.throws(() => wire.bytea(badHex), wire.WireUnreadable)
 					const badCursor = kit.cursor([badHex])
 					const cursorRefused = kit.encode(4096, (c) =>
-						c.after({ tag: "After", cursor: badCursor }, 0, wire.bytea, ["cursor"])
+						c.after({ tag: "After", cursor: badCursor }, 0, 1, (cell, k, path) =>
+							kit.keyPart.bytea(k.bytea(wire.bytea(cell), 64, "opaque", path))
+						)
 					)
 					assert.equal(cursorRefused.tag, "InputRefused", "crafted bytea cursor is InputRefused")
 

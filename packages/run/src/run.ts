@@ -145,7 +145,7 @@ export const leased = <A, E, R>(
 	)
 
 /** Each caller keeps its own deadline, including while another call opens the session. */
-const waitWithin = <A, E>(
+export const waitWithin = <A, E>(
 	wait: Effect.Effect<A, E>,
 	detail: string
 ): Effect.Effect<A, E | Unavailable, Deadline> =>
@@ -191,9 +191,12 @@ export const callClassOf = (code: SqlState): CallClass => {
 		case SqlStateCode.FeatureNotSupported:
 		case SqlStateCode.InvalidSqlStatementName:
 		case SqlStateCode.DuplicatePreparedStatement:
+		case SqlStateCode.InvalidSchemaName:
+		case SqlStateCode.InsufficientPrivilege:
 		case SqlStateCode.UndefinedFunction:
 		case SqlStateCode.UndefinedTable:
 		case SqlStateCode.UndefinedColumn:
+		case SqlStateCode.UndefinedObject:
 		case SqlStateCode.InternalError:
 			return "Drift"
 		case SqlStateCode.NoDataFound:
@@ -222,7 +225,6 @@ export const callClassOf = (code: SqlState): CallClass => {
 		case SqlStateCode.InFailedSqlTransaction:
 		case SqlStateCode.InvalidAuthorizationSpecification:
 		case SqlStateCode.InvalidPassword:
-		case SqlStateCode.InvalidSchemaName:
 		case SqlStateCode.SerializationFailure:
 		case SqlStateCode.OutOfMemory:
 		case SqlStateCode.TooManyConnections:
@@ -245,7 +247,7 @@ export const sessionGone = (
  * Why a session ended or was lost: `25P04` (`transaction_timeout`) is always FATAL in PostgreSQL 19 yet is a
  * server-enforced deadline, never a connection drop.
  */
-const endedPhase = (
+export const endedPhase = (
 	failure:
 		| { readonly tag: "Ended"; readonly code: SqlState; readonly message: string }
 		| { readonly tag: "Lost"; readonly message: string }
@@ -744,6 +746,7 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 	): Effect.Effect<Option.Option<string>> =>
 		Effect.gen(function* () {
 			yield* sent(() => c.utility("SAVEPOINT grizzle__verify"))
+			let prepared = false
 			return yield* Effect.gen(function* () {
 				if (dbRole !== "") {
 					yield* attempt(() =>
@@ -751,8 +754,10 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 					)
 				}
 				yield* attempt(() => c.utility(v.prepare))
+				prepared = true
 				const plan = yield* attempt(() => c.utility(v.explain[mode]))
 				yield* attempt(() => c.utility(v.deallocate))
+				prepared = false
 				if (dbRole !== "") {
 					yield* attempt(() => c.utility("RESET ROLE"))
 				}
@@ -762,6 +767,16 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 				Effect.matchEffect({
 					onFailure: () =>
 						sent(() => c.utility("ROLLBACK TO SAVEPOINT grizzle__verify")).pipe(
+							Effect.andThen(
+								prepared
+									? attempt(() => c.utility(v.deallocate)).pipe(
+											Effect.asVoid,
+											Effect.catch(() =>
+												sent(() => c.utility("ROLLBACK TO SAVEPOINT grizzle__verify"))
+											)
+										)
+									: Effect.void
+							),
 							Effect.andThen(sent(() => c.utility("RELEASE SAVEPOINT grizzle__verify"))),
 							Effect.as(Option.none<string>())
 						),
@@ -1251,10 +1266,10 @@ const readForest = <X, I>(
 					const s = root.prepared.statement
 					return {
 						advised:
-							k === 0 || facts.mode === "Off"
-								? []
-								: [c.statement("", childAdvice, [s.advice])],
-						sent: { of: root, answer: c.statement(s.name, s.text, values) } satisfies Sent<Root<X, I>>
+							k === 0 || facts.mode === "Off" ? [] : [c.statement("", childAdvice, [s.advice])],
+						sent: { of: root, answer: c.statement(s.name, s.text, values) } satisfies Sent<
+							Root<X, I>
+						>
 					}
 				})
 				let closed = depth === 0 ? closing() : []
@@ -1635,7 +1650,8 @@ export const page = <
 		const backward = call.from.tag === "Last" || call.from.tag === "Before"
 		const inOrder = backward ? Arr.reverse(kept) : kept
 		// a positioned page's next page starts after its last row: its first position and its size
-		const start = form.tag === "Positioned" ? yield* decoded(() => positionParam(forest.params)) : 0n
+		const start =
+			form.tag === "Positioned" ? yield* decoded(() => positionParam(forest.params)) : 0n
 		const beyond: Edge =
 			rows.length <= call.size
 				? { tag: "End" }
@@ -1663,7 +1679,8 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 	who: Principal<string, string>,
 	refusal: RefusalMap<I, Ks>[K],
 	detail: string,
-	inputs: ReadonlyArray<I>
+	inputs: ReadonlyArray<I>,
+	postCommit: boolean
 ): Effect.Effect<
 	never,
 	| RefusedMap<Ks>[K]
@@ -1686,7 +1703,7 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 		)
 	}
 	return Effect.gen(function* () {
-		const keys = yield* Effect.map(
+		const readKeys = Effect.map(
 			Effect.forEach(inputs, (input) =>
 				Effect.gen(function* () {
 					const params = yield* encoded(w.prepared.encode(input))
@@ -1696,19 +1713,27 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 			),
 			Arr.flatten
 		)
+		const keys = yield* postCommit
+			? readKeys.pipe(
+					Effect.catchTags({
+						Unavailable: () => Effect.succeed<ReadonlyArray<Ks[K]>>([]),
+						Stale: () => Effect.succeed<ReadonlyArray<Ks[K]>>([])
+					})
+				)
+			: readKeys
 		return yield* refused(refusal.id, keys, refusal.keyJson)
 	})
 }
 
-/** A write's or load's failure: its refusal with its violating (read over `inputs`), or what no refusal claims. */
-export const failedWrite = <I, Ks extends RefusalKeys>(
+const classifyWriteFailure = <I, Ks extends RefusalKeys>(
 	session: Session,
 	who: Principal<string, string>,
 	refusals: ReadonlyArray<RefusalOf<I, Ks>>,
 	patterns: ReadonlyArray<PatternInput>,
 	failure: Failure,
 	inputs: ReadonlyArray<I>,
-	atCommit: boolean
+	atCommit: boolean,
+	postCommit: boolean
 ): Effect.Effect<never, WriteError<Ks>, Deadline> => {
 	const settledUnknown = failure.tag === "Lost" || (failure.tag === "Ended" && atCommit)
 	if (settledUnknown) {
@@ -1733,10 +1758,22 @@ export const failedWrite = <I, Ks extends RefusalKeys>(
 		Arr.findFirst(refusals, (r) => r.sqlstate === code.tag && r.constraint === target.constraint),
 		{
 			onNone: () => unclaimed(session, patterns, failure),
-			onSome: (refusal) => refusedFor(session, who, refusal, failure.detail, inputs)
+			onSome: (refusal) => refusedFor(session, who, refusal, failure.detail, inputs, postCommit)
 		}
 	)
 }
+
+/** A write's or load's failure: its refusal with its violating (read over `inputs`), or what no refusal claims. */
+export const failedWrite = <I, Ks extends RefusalKeys>(
+	session: Session,
+	who: Principal<string, string>,
+	refusals: ReadonlyArray<RefusalOf<I, Ks>>,
+	patterns: ReadonlyArray<PatternInput>,
+	failure: Failure,
+	inputs: ReadonlyArray<I>,
+	atCommit: boolean
+): Effect.Effect<never, WriteError<Ks>, Deadline> =>
+	classifyWriteFailure(session, who, refusals, patterns, failure, inputs, atCommit, false)
 
 /**
  * The outcome a failed call answers as an expected conflict: a unique violation (23505) of one of the program's
@@ -1828,10 +1865,6 @@ const copied = (copy: Effect.Effect<void, StatementFailed>): Effect.Effect<Ran, 
 		)
 	)
 
-/** One awaited message of a load, settled by the deadline. */
-const awaited = (message: Promise<Answer>): Effect.Effect<Ran, never, Deadline> =>
-	waitAll([message], Duration.zero)
-
 /**
  * A load's server failure, carried out of its lease so the lease is given back (destroyed) before the failure is read:
  * a diagnosis or a violating rows' read leases a connection of its own, and a load's pool may hold only one.
@@ -1876,7 +1909,16 @@ const documentRefusal = <S, D, A, Ks extends RefusalKeys>(
 	input: S & D
 ): Effect.Effect<RefusedFor<Ks> | DomainRefused | InputRefused, WriteError<Ks>, Deadline> =>
 	Effect.flip(
-		failedWrite(session, who, program.refusals, program.patterns, failure, [input], false)
+		classifyWriteFailure(
+			session,
+			who,
+			program.refusals,
+			program.patterns,
+			failure,
+			[input],
+			false,
+			true
+		)
 	).pipe(
 		Effect.filterOrFail(
 			(e): e is RefusedFor<Ks> | DomainRefused | InputRefused =>
@@ -1960,16 +2002,27 @@ export const load = <
 							: ran.failure.tag !== "Server"
 								? Effect.fail(unavailable(endedPhase(ran.failure), sessionGone(ran.failure)))
 								: Effect.fail(new LoadEnded({ failure: ran.failure, atCommit: false }))
-				const opening = openCall(c, session.login.callGate, "write")
-				yield* Effect.flatMap(waitAll([opening.begin, opening.gate], Duration.zero), beforeCommit)
-				const begun = yield* Effect.promise(() => opening.begin)
-				const gated = yield* Effect.promise(() => opening.gate)
-				const opened = openedOf(begun, gated)
-				if (opened.tag === "Violated") {
-					return yield* unavailable("server", opened.detail)
+				const [begun] = yield* Effect.flatMap(
+					exchanged(session, c, [c.utility(beginOf.write)]),
+					beforeCommit
+				)
+				if (begun?.command !== "BEGIN") {
+					return yield* unavailable("server", `BEGIN answered ${begun?.command ?? "nothing"}`)
+				}
+				const [gated] = yield* Effect.flatMap(
+					exchanged(session, c, [c.utility(session.login.callGate.utility)]),
+					beforeCommit
+				)
+				if (gated?.command !== "LOCK") {
+					return yield* unavailable(
+						"server",
+						`the call gate answered ${gated?.command ?? "nothing"}`
+					)
 				}
 				yield* Effect.flatMap(
-					awaited(c.statement(session.login.prologue.name, session.login.prologue.text, prologue)),
+					exchanged(session, c, [
+						c.statement(session.login.prologue.name, session.login.prologue.text, prologue)
+					]),
 					beforeCommit
 				)
 				for (const [i, stagingTable] of program.stagingTables.entries()) {
@@ -1977,10 +2030,10 @@ export const load = <
 					yield* Effect.flatMap(c.copyIn(stagingTable.copy, chunks).pipe(copied), beforeCommit)
 				}
 				const [applied] = yield* Effect.flatMap(
-					awaited(c.statement(call.statement.name, call.statement.text, bound)),
+					exchanged(session, c, [c.statement(call.statement.name, call.statement.text, bound)]),
 					beforeCommit
 				)
-				const committed = yield* awaited(c.utility("COMMIT"))
+				const committed = yield* exchanged(session, c, [c.utility("COMMIT")])
 				switch (committed.tag) {
 					case "Answered":
 						return committed.answers[0]?.command === "COMMIT"

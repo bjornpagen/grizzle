@@ -52,22 +52,43 @@ export const copyInOf =
 	(client: Pg.ClientBase): CopyIn =>
 	(copy, chunks) =>
 		Effect.callback<void, StatementFailed>((resume) => {
+			let settled = false
 			const stream = client.query(copyFrom(copy))
-			stream.on("error", (cause: unknown) =>
+			const fail = (cause: unknown): void => {
+				if (settled) {
+					return
+				}
+				settled = true
 				resume(Effect.fail(new StatementFailed({ failure: failureOf(cause) })))
-			)
-			stream.on("finish", () => resume(Effect.void))
+			}
+			stream.on("error", fail)
+			stream.on("finish", () => {
+				if (settled) {
+					return
+				}
+				settled = true
+				resume(Effect.void)
+			})
 			const pending = chunks[Symbol.iterator]()
 			const pump = (): void => {
 				for (let next = pending.next(); next.done !== true; next = pending.next()) {
+					if (settled) {
+						return
+					}
 					if (!stream.write(next.value)) {
 						stream.once("drain", pump)
 						return
 					}
 				}
-				stream.end()
+				if (!settled) {
+					stream.end()
+				}
 			}
 			pump()
+			return Effect.sync(() => {
+				settled = true
+				stream.destroy()
+			})
 		})
 
 /**
@@ -84,25 +105,49 @@ const endOn =
 	}
 
 /**
+ * Force-destroys a client after an error, timeout or interruption: pg's `client.end()` on a pipelined client waits
+ * for `drain` while any query is active or queued, which hangs forever after a Silent timeout. Initiating `end()` first
+ * marks the client ending, and destroying the underlying stream settles `end()` and releases the socket immediately.
+ */
+const destroyOn =
+	(host: Host) =>
+	(client: Pg.Client): void => {
+		endOn(host)(client)
+		const connection: unknown = Reflect.get(client, "connection")
+		if (typeof connection === "object" && connection !== null) {
+			const stream: unknown = Reflect.get(connection, "stream")
+			if (typeof stream === "object" && stream !== null) {
+				const destroy: unknown = Reflect.get(stream, "destroy")
+				if (typeof destroy === "function") {
+					Reflect.apply(destroy, stream, [])
+				}
+			}
+		}
+	}
+
+/**
  * The lessor of sessions of `config`: each a pg.Client of its own, opened when a call needs one, its BackendKeyData
  * read as it opens (a session that sent none never leases).
  */
 const clientsOf = (config: Pg.ClientConfig, host: Host): Lessor<Pg.Client> => {
 	const end = endOn(host)
+	const destroy = destroyOn(host)
 	return lessorOf({
 		open: () => {
 			const client = new Pg.Client({ ...config, types: rawTypes })
+			client.on("error", () => undefined)
 			return client.connect().then(() => {
 				try {
 					backendKeyOf(client)
 				} catch (cause) {
-					end(client)
+					destroy(client)
 					throw cause
 				}
 				return client
 			})
 		},
-		end
+		end,
+		destroy
 	})
 }
 
@@ -181,10 +226,11 @@ export const NodeDb = Object.freeze({
 	layer: <L extends string>(options: DbOptions<L>): Layer.Layer<QueryDb<L> | CopyDb<L>> => {
 		const { login, reach, credential, host, deploymentId } = options
 		const config = clientConfigOf(reach, credential, login.name)
+		const state = freshState()
 		const query: Session = {
 			login,
 			transport: transportOf(reach, { ...config, pipeline: true }, host, deploymentId),
-			state: freshState()
+			state
 		}
 		const copy: Session = {
 			login,
@@ -201,7 +247,7 @@ export const NodeDb = Object.freeze({
 							)
 						}
 					: transportOf(reach, { ...config, pipeline: false }, host, deploymentId),
-			state: freshState()
+			state
 		}
 		return Layer.succeedContext(
 			Context.make(QueryDb.of(login.name), query).pipe(Context.add(CopyDb.of(login.name), copy))
@@ -259,7 +305,10 @@ export const CloudflareDb = Object.freeze({
 		state: freshState()
 	}),
 	/** One request's session of the isolate's login (QueryDb's service). */
-	session: <L extends string>(isolate: CloudflareIsolate<L>, request: CloudflareRequest): Session => {
+	session: <L extends string>(
+		isolate: CloudflareIsolate<L>,
+		request: CloudflareRequest
+	): Session => {
 		const host: Host = { tag: "Freezable", waitUntil: request.waitUntil }
 		return {
 			login: isolate.login,
@@ -292,11 +341,12 @@ export const adminConnection: Effect.Effect<Connection, Unavailable, Scope.Scope
 		Effect.tryPromise({
 			try: () => {
 				const client = new Pg.Client({ types: rawTypes })
+				client.on("error", () => undefined)
 				return client.connect().then(() => client)
 			},
 			catch: connectFailed
 		}),
-		(client) => Effect.promise(() => client.end())
+		(client) => Effect.promise(() => client.end().catch(() => undefined))
 	),
 	(client) => connectionOf(pgClientOf(client), copyInOf(client))
 )

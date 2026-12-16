@@ -46,6 +46,7 @@ import type { Param, Principal, Read, Statement, UtilityStatement } from "#run/p
 import {
 	answered,
 	callClassOf,
+	endedPhase,
 	sessionGone,
 	currentSnapshot,
 	openCall,
@@ -100,14 +101,14 @@ interface Subscriber {
 	readonly wakeups: Queue.Queue<void, Stale>
 }
 
-/** The registry: serving its subscribers (each by its id) and the id the next one takes, or ended Stale. */
+/** The registry: serving its subscribers (each by its id) and the id the next one takes, or ended Stale / EngineFault. */
 type Registry =
 	| {
 			readonly tag: "Serving"
 			readonly subscribers: ReadonlyMap<bigint, Subscriber>
 			readonly next: bigint
 	  }
-	| { readonly tag: "Ended"; readonly stale: Stale }
+	| { readonly tag: "Ended"; readonly reason: Stale | EngineFault }
 
 /** Where the rounds stand: no snapshot read yet, or the snapshot of the last round, the next round's S1. */
 type Since = { readonly tag: "Unread" } | { readonly tag: "At"; readonly snapshot: string }
@@ -145,7 +146,7 @@ const unavailable = (phase: Unavailable["phase"], detail: string): Unavailable =
  */
 export const hubFailed = (failure: Failure): HubError => {
 	if (failure.tag !== "Server") {
-		return unavailable("connection", sessionGone(failure))
+		return unavailable(endedPhase(failure), sessionGone(failure))
 	}
 	if (failure.code.tag === SqlStateCode.InvalidSchemaName) {
 		return new Stale({ reason: "NotInstalled" })
@@ -339,16 +340,26 @@ export const serve = (hub: Hub): Effect.Effect<HubHandle, never, HubDb | Scope.S
 				})
 			)
 		)
-		const end = (stale: Stale): Effect.Effect<void> =>
-			Ref.getAndSet(registry, { tag: "Ended", stale }).pipe(
-				Effect.flatMap((state): Effect.Effect<void> =>
-					state.tag === "Serving"
-						? Effect.forEach(state.subscribers.values(), (s) => Queue.fail(s.wakeups, stale), {
-								discard: true
-							})
-						: Effect.void
+		const failWakeups = (wakeups: Queue.Queue<void, Stale>, reason: Stale | EngineFault) =>
+			reason._tag === "Stale"
+				? Queue.fail(wakeups, reason)
+				: Queue.failCause(wakeups, Cause.die(reason))
+		const failPending = (error: HubError): Effect.Effect<void> =>
+			Ref.getAndSet(requests, []).pipe(
+				Effect.flatMap((pending) =>
+					Effect.forEach(pending, (d) => Deferred.done(d, Exit.fail(error)), { discard: true })
 				)
 			)
+		const end = (reason: Stale | EngineFault): Effect.Effect<void> =>
+			Effect.gen(function* () {
+				const state = yield* Ref.getAndSet(registry, { tag: "Ended", reason })
+				if (state.tag === "Serving") {
+					yield* Effect.forEach(state.subscribers.values(), (s) => failWakeups(s.wakeups, reason), {
+						discard: true
+					})
+				}
+				yield* failPending(reason)
+			})
 		const loop = (since: Since, collected: bigint): Effect.Effect<void> =>
 			Effect.gen(function* () {
 				yield* awaitRound
@@ -374,6 +385,10 @@ export const serve = (hub: Hub): Effect.Effect<HubHandle, never, HubDb | Scope.S
 				}
 				if (error.value._tag === "Stale") {
 					return yield* end(error.value)
+				}
+				if (error.value._tag === "EngineFault") {
+					yield* end(error.value)
+					return yield* Effect.die(error.value)
 				}
 				return yield* loop(since, collected)
 			})
@@ -410,7 +425,7 @@ export const serve = (hub: Hub): Effect.Effect<HubHandle, never, HubDb | Scope.S
 					onNone: () =>
 						Ref.get(registry).pipe(
 							Effect.flatMap((state) =>
-								state.tag === "Ended" ? Queue.fail(wakeups, state.stale) : Effect.void
+								state.tag === "Ended" ? failWakeups(wakeups, state.reason) : Effect.void
 							)
 						),
 					onSome: (registered) =>
@@ -431,8 +446,20 @@ export const serve = (hub: Hub): Effect.Effect<HubHandle, never, HubDb | Scope.S
 				return Stream.fromQueue(wakeups)
 			})
 		const round: Effect.Effect<void, HubError> = Effect.gen(function* () {
+			const current = yield* Ref.get(registry)
+			if (current.tag === "Ended") {
+				return yield* current.reason
+			}
 			const done = yield* Deferred.make<void, HubError>()
 			yield* Ref.update(requests, Arr.append(done))
+			const after = yield* Ref.get(registry)
+			if (after.tag === "Ended") {
+				yield* Ref.update(
+					requests,
+					Arr.filter((d) => d !== done)
+				)
+				return yield* after.reason
+			}
 			yield* Queue.offer(kick, undefined)
 			return yield* Deferred.await(done)
 		})

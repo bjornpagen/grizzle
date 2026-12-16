@@ -12,15 +12,19 @@
  * Features: each outcome the contract names.
  */
 
-import { CopyDb, NodeDb, Unavailable } from "@bjornpagen/grizzle-run"
+import { CopyDb, NodeDb, QueryDb, Refused, Unavailable } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Context, Effect, FileSystem, Layer, Result, String as Str } from "effect"
+import { lessorOf } from "#run/lessor.ts"
+import { failureOf } from "#run/pg.ts"
 import {
 	deadlineMillis,
 	login,
+	runNodeErrnoWrite,
+	runPostCommitLoad,
 	runShared,
 	runProbe,
 	runSnapshotRead,
@@ -578,6 +582,200 @@ export const aDriftCodeOnAServedContractIsAnEngineFaultNeverStale = property.exh
 				replacement:
 					'\t\t\t\tcase "Drifted":\n\t\t\t\t\treturn Effect.fail(new Stale({ reason }))\n',
 				why: "An emitter bug's 42P01 reads as a stale contract, telling the caller to redeploy for grizzle's own fault."
+			}
+		]
+	}
+)
+
+const fiveCharErrnos = ["EPIPE", "EBADF", "EPERM", "ENXIO", "EINTR", "ESRCH"] as const
+const driftSqlStates = ["42501", "42704"] as const
+const postReadFaults = ["Lost", "Stale"] as const
+
+/**
+ * 5-character Node system errnos (such as `EPIPE`) are classified as `Lost` (yielding `CommitUnknown` on writes, never
+ * retry-safe `Unavailable`); `3F000` on handshake diagnoses `Stale(NotInstalled)` and `42501`/`42704` classify as drift;
+ * post-COMMIT `load()` `Read`-violating lookup failures preserve the committed outcome as `ConcurrentChange`; `lessorOf`
+ * separates idle `end` from forced `destroy`; and `NodeDb.layer` shares `SessionState` between `QueryDb` and `CopyDb`.
+ */
+export const nodeErrnosMapToLostAndCommitUnknownAndDriftAndPostCommitLoadHold = property.exhaust(
+	finite((source) => ({
+		errno: source.draw(element(fiveCharErrnos)),
+		driftCode: source.draw(element(driftSqlStates)),
+		postReadFault: source.draw(element(postReadFaults))
+	})),
+	{
+		needs: {},
+		situations: [],
+		check:
+			() =>
+			({ errno, driftCode, postReadFault }) =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const raw = Object.assign(new Error(`socket ${errno}`), { code: errno })
+						assert.deepEqual(
+							failureOf(raw),
+							{ tag: "Lost", message: `socket ${errno}` },
+							`${errno} without PG severity is Lost, never Server`
+						)
+						const writeOutcome = yield* runNodeErrnoWrite(errno)
+						assert.deepEqual(
+							writeOutcome,
+							{ tag: "Error", error: "CommitUnknown", detail: "connection" },
+							`${errno} on a write is CommitUnknown (retry: never), never retry-safe Unavailable`
+						)
+
+						const handshake3F000 = yield* runScripted(
+							"read",
+							(sent) =>
+								sent.name === "s_handshake" || sent.name === "s_diagnose"
+									? {
+											tag: "Server",
+											code: "3F000",
+											schema: "",
+											dataType: "",
+											constraint: "",
+											detail: "",
+											fatal: false
+										}
+									: ordinary(sent),
+							deadlineMillis
+						)
+						assert.deepEqual(
+							handshake3F000.outcome,
+							{ tag: "Error", error: "Stale", detail: "NotInstalled" },
+							"3F000 during cold handshake diagnoses Stale(NotInstalled)"
+						)
+
+						const driftOnServed = yield* runScripted(
+							"read",
+							(sent) =>
+								sent.name === "s_titles"
+									? {
+											tag: "Server",
+											code: driftCode,
+											schema: "",
+											dataType: "",
+											constraint: "",
+											detail: "",
+											fatal: false
+										}
+									: sent.name === "s_diagnose"
+										? { tag: "Ok", command: "SELECT", rows: [["Behind"]] }
+										: ordinary(sent),
+							deadlineMillis
+						)
+						assert.deepEqual(
+							driftOnServed.outcome,
+							{ tag: "Error", error: "EngineFault", detail: driftCode },
+							`${driftCode} on a served contract diagnoses EngineFault, never retry-safe Unavailable`
+						)
+
+						const loaded = yield* runPostCommitLoad(postReadFault)
+						assert.equal(
+							loaded.outcome.tag,
+							"Value",
+							"committed load never fails with retry-safe Unavailable on post-COMMIT Read lookup error"
+						)
+						assert.deepEqual(loaded.outcome, {
+							tag: "Value",
+							value: {
+								tag: "committed",
+								documents: [
+									{ tag: "Applied" },
+									{
+										tag: "Refused",
+										pass: 0,
+										refusal: new Refused({
+											constraint: "Alignment.item",
+											violating: { tag: "ConcurrentChange" }
+										})
+									}
+								]
+							}
+						})
+
+						const lifecycle: Array<string> = []
+						let nextClient = 0
+						const lessor = lessorOf<number>({
+							open: () => Promise.resolve(++nextClient),
+							end: (id) => {
+								lifecycle.push(`end:${id}`)
+							},
+							destroy: (id) => {
+								lifecycle.push(`destroy:${id}`)
+							}
+						})
+						const cleanClient = yield* lessor.acquire
+						lessor.give(cleanClient)
+						const failedClient = yield* lessor.acquire
+						lessor.end(failedClient)
+						assert.deepEqual(
+							lifecycle,
+							["end:1", "destroy:2"],
+							"lessor.give uses graceful end while lessor.end uses forced destroy"
+						)
+
+						const fs = yield* FileSystem.FileSystem
+						const directory = yield* fs.makeTempDirectoryScoped()
+						const services = yield* Layer.build(
+							NodeDb.layer({
+								login,
+								reach: { tag: "Socket", directory, port: 5432, database: "unused" },
+								credential: { tag: "Peer" },
+								deploymentId: "shared-state",
+								host: { tag: "LongLived" }
+							})
+						)
+						const querySession = Context.get(services, QueryDb.of(login.name))
+						const copySession = Context.get(services, CopyDb.of(login.name))
+						assert.equal(
+							querySession.state === copySession.state,
+							true,
+							"NodeDb.layer shares SessionState between QueryDb and CopyDb"
+						)
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "PGL-05 fail-closed PG error classification, drift diagnosis, post-COMMIT load preservation, forced destroy, and shared SessionState"
+		},
+		box: "5-char Node errnos, 3F000/42501/42704 drift codes, post-COMMIT load Read lookup failures, lessor end vs destroy, and NodeDb.layer state sharing",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/pg.ts",
+				original: 'return severity === "" || !sqlstatePattern.test(code)',
+				replacement: "return code.length !== 5",
+				why: "5-character Node errnos like EPIPE misclassify as Server errors and turn write CommitUnknown into retry-safe Unavailable."
+			},
+			{
+				file: "packages/run/src/lessor.ts",
+				original: "return { acquire, give, end: opener.destroy }",
+				replacement: "return { acquire, give, end: opener.end }",
+				why: "Error/timeout teardown invokes graceful end() on pipelined clients instead of forced destroy(), leaking sockets."
+			},
+			{
+				file: "packages/run/src/layers.ts",
+				original:
+					"\t\tconst state = freshState()\n\t\tconst query: Session = {\n\t\t\tlogin,\n\t\t\ttransport: transportOf(reach, { ...config, pipeline: true }, host, deploymentId),\n\t\t\tstate\n\t\t}",
+				replacement:
+					"\t\tconst state = freshState()\n\t\tconst query: Session = {\n\t\t\tlogin,\n\t\t\ttransport: transportOf(reach, { ...config, pipeline: true }, host, deploymentId),\n\t\t\tstate: freshState()\n\t\t}",
+				why: "QueryDb and CopyDb fail to share SessionState, repeating handshake, lease_binding, and verifier."
+			},
+			{
+				file: "packages/run/src/run.ts",
+				original:
+					"\t\tcase SqlStateCode.InvalidSchemaName:\n\t\tcase SqlStateCode.InsufficientPrivilege:",
+				replacement:
+					'\t\tcase SqlStateCode.InvalidSchemaName:\n\t\t\treturn "Server"\n\t\tcase SqlStateCode.InsufficientPrivilege:',
+				why: "3F000 during cold handshake returns retry-safe Unavailable instead of diagnosing Stale(NotInstalled)."
+			},
+			{
+				file: "packages/run/src/run.ts",
+				original:
+					"\t\tconst keys = yield* postCommit\n\t\t\t? readKeys.pipe(\n\t\t\t\t\tEffect.catchTags({\n\t\t\t\t\t\tUnavailable: () => Effect.succeed<ReadonlyArray<Ks[K]>>([]),\n\t\t\t\t\t\tStale: () => Effect.succeed<ReadonlyArray<Ks[K]>>([])\n\t\t\t\t\t})\n\t\t\t\t)\n\t\t\t: readKeys",
+				replacement: "\t\tconst keys = yield* readKeys",
+				why: "A post-COMMIT Read-violating lookup failure fails an already-committed load with retry-safe Unavailable."
 			}
 		]
 	}
