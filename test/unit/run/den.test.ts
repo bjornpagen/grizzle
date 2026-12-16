@@ -7,11 +7,12 @@
  * Oracle: den's attempt contract (Den.Lower.Programs), over an in-memory flow that records each call.
  */
 
-import { den } from "@bjornpagen/grizzle-run"
+import { Deadline, den, principal, type Role } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Cause, Effect, Exit } from "effect"
+import { Cause, Clock, Duration, Effect, Exit, Fiber } from "effect"
+import { TestClock } from "effect/testing"
 import {
 	drainDeadlines,
 	drainEndsAtItsDeadline,
@@ -234,6 +235,268 @@ export const aClaimAnswerMapsEachChannelToItsClaimOutcome = property.exhaust(
 					'onSome: (d) =>\n\t\t\t\t\t\t\t\t\tEffect.succeed<ClaimOutcome>({ tag: "due", dueMillis: millisOf(d.due) }),',
 				replacement: 'onSome: () => Effect.succeed<ClaimOutcome>({ tag: "resourceBusy" }),',
 				why: "A genuinely future-due task would misreport resourceBusy instead of due with its dueMillis."
+			}
+		]
+	}
+)
+
+const safetyRole: Role<"den", "writer", { readonly sub: string }> = {
+	login: "den",
+	name: "writer",
+	dbRole: "r_writer",
+	admission: { tag: "AllOpen", open: [] },
+	claims: () => ({ tag: "Encoded", value: { sub: "den" } }),
+	json: (claims) => `{"sub":"${claims.sub}"}`
+}
+
+const safetyWho = principal(safetyRole, { sub: "den" })
+
+const safetyCases = [
+	"clock skewed behind",
+	"clock skewed ahead",
+	"same task skipped repeatedly",
+	"leaseLost during housekeep and drain"
+] as const
+
+type SafetyCase = (typeof safetyCases)[number]
+
+/**
+ * Runtime safety guards in `packages/run/src/den.ts`:
+ * - Local-clock handler timeout budget ignores PG-vs-host wall-clock skew.
+ * - `work` breaks out instead of spinning when the same `(root, task)` is skipped twice consecutively.
+ * - `housekeep` stops lapsing a kind on `leaseLost` and `drain` only treats `ended` lapses as busy progress.
+ */
+export const denRuntimeGuardsClockSkewSpinLoopsAndLeaseLostHousekeep = property.exhaust(
+	finite((source) => source.draw(element(safetyCases))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (scenario: SafetyCase) =>
+			Effect.gen(function* () {
+				const leaseMillis = 200
+				const headroomMillis = 50
+				const taskRef: den.DueTask<{ readonly n: number }> = {
+					root: sampleTask.root,
+					task: sampleTask.task,
+					input: { n: 1 }
+				}
+				if (scenario === "clock skewed behind" || scenario === "clock skewed ahead") {
+					let served = false
+					const ends: Array<string> = []
+					const skew = scenario === "clock skewed behind" ? -1_000_000 : 1_000_000
+					const runMillis = scenario === "clock skewed behind" ? 50 : 300
+					const kind: den.KindPrograms<
+						typeof safetyWho,
+						{ readonly n: number },
+						{ readonly n: number },
+						den.Bare,
+						never
+					> = {
+						expired: () => Effect.succeed({ tag: "Clear" } as const),
+						next: () =>
+							Effect.sync(() => {
+								if (served) {
+									return { tag: "Idle" } as const
+								}
+								served = true
+								return { tag: "Due", task: taskRef } as const
+							}),
+						done: () => () =>
+							Effect.sync(() => {
+								ends.push("done")
+								return { tag: "ended", how: "done" } as const
+							}),
+						failed: () => () =>
+							Effect.sync(() => {
+								ends.push("failed")
+								return { tag: "ended", how: "failed" } as const
+							})
+					}
+					const flow: den.Flow<typeof safetyWho, { readonly K: typeof kind }, never> = {
+						kinds: { K: kind },
+						claim: () => () =>
+							Effect.succeed({
+								tag: "claimed",
+								attempt: sampleAttempt,
+								untilMillis: leaseMillis + skew
+							} as const),
+						requeue: (_a, how) => () => Effect.succeed({ tag: "ended", how } as const),
+						spend: () => () =>
+							Effect.sync(() => {
+								ends.push("spend")
+								return { tag: "ended", how: "spent" } as const
+							}),
+						lapse: () => () => Effect.succeed({ tag: "leaseLost" } as const),
+						admit: () => Effect.succeed({ tag: "admitted" } as const),
+						finishGroups: () => Effect.void,
+						schedules: []
+					}
+					const handler: den.Handler<
+						{ readonly n: number },
+						{ readonly n: number },
+						den.Bare,
+						never
+					> = {
+						leaseMillis,
+						headroomMillis,
+						refused: () => den.bare,
+						run: (input) =>
+							Duration.millis(runMillis).pipe(
+								Effect.sleep,
+								Effect.as({ tag: "Done", output: { n: input.n } } as const)
+							)
+					}
+					const fiber = yield* Effect.forkChild(
+						den.work(flow, kind, handler, safetyWho, 1000).pipe(Deadline.within("1 day"))
+					)
+					while (fiber.pollUnsafe() === undefined) {
+						yield* TestClock.adjust(Duration.millis(25))
+					}
+					yield* Fiber.join(fiber)
+					assert.deepEqual(
+						ends,
+						[scenario === "clock skewed behind" ? "done" : "spend"],
+						`handler timeout uses local elapsed budget under ${scenario}`
+					)
+					return
+				}
+				if (scenario === "same task skipped repeatedly") {
+					let nextCalls = 0
+					const kind: den.KindPrograms<
+						typeof safetyWho,
+						{ readonly n: number },
+						{ readonly n: number },
+						den.Bare,
+						never
+					> = {
+						expired: () => Effect.succeed({ tag: "Clear" } as const),
+						next: () =>
+							Effect.sync(() => {
+								nextCalls += 1
+								return nextCalls <= 5
+									? ({ tag: "Due", task: taskRef } as const)
+									: ({ tag: "Idle" } as const)
+							}),
+						done: () => () => Effect.succeed({ tag: "ended", how: "done" } as const),
+						failed: () => () => Effect.succeed({ tag: "ended", how: "failed" } as const)
+					}
+					const flow: den.Flow<typeof safetyWho, { readonly K: typeof kind }, never> = {
+						kinds: { K: kind },
+						claim: () => () => Effect.succeed({ tag: "resourceBusy" } as const),
+						requeue: (_a, how) => () => Effect.succeed({ tag: "ended", how } as const),
+						spend: () => () => Effect.succeed({ tag: "ended", how: "spent" } as const),
+						lapse: () => () => Effect.succeed({ tag: "leaseLost" } as const),
+						admit: () => Effect.succeed({ tag: "admitted" } as const),
+						finishGroups: () => Effect.void,
+						schedules: []
+					}
+					const handler: den.Handler<
+						{ readonly n: number },
+						{ readonly n: number },
+						den.Bare,
+						never
+					> = {
+						leaseMillis,
+						headroomMillis,
+						refused: () => den.bare,
+						run: (input) => Effect.succeed({ tag: "Done", output: { n: input.n } } as const)
+					}
+					const worked = yield* den
+						.work(flow, kind, handler, safetyWho, 1000)
+						.pipe(Deadline.within("1 day"))
+					assert.equal(nextCalls, 2, "work stops after the same task is skipped twice in a row")
+					assert.equal(worked.length, 2, "worked reports both skips and exits")
+					return
+				}
+				let expiredCalls = 0
+				let lapseCalls = 0
+				const kind: den.KindPrograms<
+					typeof safetyWho,
+					{ readonly n: number },
+					{ readonly n: number },
+					den.Bare,
+					never
+				> = {
+					expired: () =>
+						Effect.sync(() => {
+							expiredCalls += 1
+							return expiredCalls <= 4
+								? ({
+										tag: "Expired",
+										attempt: {
+											root: sampleTask.root,
+											task: sampleTask.task,
+											attempt: sampleAttempt
+										}
+									} as const)
+								: ({ tag: "Clear" } as const)
+						}),
+					next: () => Effect.succeed({ tag: "Idle" } as const),
+					done: () => () => Effect.succeed({ tag: "ended", how: "done" } as const),
+					failed: () => () => Effect.succeed({ tag: "ended", how: "failed" } as const)
+				}
+				const flow: den.Flow<typeof safetyWho, { readonly K: typeof kind }, never> = {
+					kinds: { K: kind },
+					claim: () => () => Effect.succeed({ tag: "resourceBusy" } as const),
+					requeue: (_a, how) => () => Effect.succeed({ tag: "ended", how } as const),
+					spend: () => () => Effect.succeed({ tag: "ended", how: "spent" } as const),
+					lapse: () => () =>
+						Effect.sync(() => {
+							lapseCalls += 1
+							return { tag: "leaseLost" } as const
+						}),
+					admit: () => Effect.succeed({ tag: "admitted" } as const),
+					finishGroups: () => Effect.void,
+					schedules: []
+				}
+				const bound = den.workers(flow, {
+					K: {
+						leaseMillis,
+						headroomMillis,
+						refused: () => den.bare,
+						run: (input) => Effect.succeed({ tag: "Done", output: { n: input.n } } as const)
+					}
+				})
+				const drained = yield* den
+					.drain(flow, bound, safetyWho, 1000)
+					.pipe(Deadline.within("1 day"))
+				assert.equal(lapseCalls, 1, "housekeep breaks on leaseLost instead of spinning")
+				assert.equal(drained.passes, 1, "drain does not treat leaseLost as busy progress")
+			}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped),
+		oracle: {
+			kind: "specification",
+			name: "local-clock timeout budget, consecutive-skip termination, and leaseLost housekeep/drain termination"
+		},
+		box: "PG clock skewed behind/ahead, repeated same-task Skipped, and repeated leaseLost in housekeep/drain",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/den.ts",
+				original:
+					"const afterClaim = yield* Clock.currentTimeMillis\n\t\t\tconst budget = Math.max(\n\t\t\t\t0,\n\t\t\t\thandler.leaseMillis - handler.headroomMillis - Math.max(0, afterClaim - startedAt)\n\t\t\t)",
+				replacement:
+					"const now = yield* Clock.currentTimeMillis\n\t\t\tconst budget = Math.max(0, claimed.untilMillis - handler.headroomMillis - now)",
+				why: "Subtracting host wall clock from PG untilMillis breaks handler timeouts under cross-host NTP skew."
+			},
+			{
+				file: "packages/run/src/den.ts",
+				original:
+					"if (Option.isSome(lastSkipped) && sameTask(lastSkipped.value, next.task)) {\n\t\t\t\t\treturn worked\n\t\t\t\t}",
+				replacement: "if (false) {\n\t\t\t\t\treturn worked\n\t\t\t\t}",
+				why: "Without breaking on consecutive same-task skips, work spins indefinitely on an unclaimable task."
+			},
+			{
+				file: "packages/run/src/den.ts",
+				original: 'if (lapse.tag !== "ended") {\n\t\t\t\t\tbreak\n\t\t\t\t}',
+				replacement: "if (false) {\n\t\t\t\t\tbreak\n\t\t\t\t}",
+				why: "Without breaking on leaseLost, housekeep spins on the same expired attempt."
+			},
+			{
+				file: "packages/run/src/den.ts",
+				original:
+					'busy =\n\t\t\t\tArr.some(kept.lapsed, (l) => l.tag === "ended") ||\n\t\t\t\tArr.some(pass, (w) => w.tag !== "Skipped")',
+				replacement: 'busy = kept.lapsed.length > 0 || Arr.some(pass, (w) => w.tag !== "Skipped")',
+				why: "Treating leaseLost lapses as busy work causes drain to loop across passes without progress."
 			}
 		]
 	}

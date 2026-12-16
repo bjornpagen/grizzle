@@ -219,6 +219,23 @@ const mintHolder: Effect.Effect<Uint8Array> = Effect.sync(() =>
 	crypto.getRandomValues(new Uint8Array(32))
 )
 
+/** Byte-for-byte equality of two digests (root, task, attempt). */
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
+	if (a.length !== b.length) {
+		return false
+	}
+	for (let i = 0; i < a.length; i++) {
+		if (a[i] !== b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+/** Whether two task references name the same (root, task). */
+const sameTask = (a: TaskRef, b: TaskRef): boolean =>
+	sameBytes(a.root, b.root) && sameBytes(a.task, b.task)
+
 /** What one task of a `work` call came to. */
 export type Worked =
 	| { readonly tag: "Skipped"; readonly claim: Exclude<ClaimOutcome, { readonly tag: "claimed" }> }
@@ -245,6 +262,7 @@ export const work = <W extends Principal<string, string>, In, Out, Fail, Env, S>
 	const one = (task: DueTask<In>) =>
 		Effect.gen(function* () {
 			const holder = yield* mintHolder
+			const startedAt = yield* Clock.currentTimeMillis
 			const claimed = yield* callWithin(callMillis)(
 				flow.claim(task, holder, handler.leaseMillis)(who)
 			)
@@ -257,8 +275,11 @@ export const work = <W extends Principal<string, string>, In, Out, Fail, Env, S>
 				attempt: claimed.attempt,
 				holder
 			}
-			const now = yield* Clock.currentTimeMillis
-			const budget = Math.max(0, claimed.untilMillis - handler.headroomMillis - now)
+			const afterClaim = yield* Clock.currentTimeMillis
+			const budget = Math.max(
+				0,
+				handler.leaseMillis - handler.headroomMillis - Math.max(0, afterClaim - startedAt)
+			)
 			const ran = yield* handler
 				.run(task.input, {
 					root: task.root,
@@ -297,6 +318,7 @@ export const work = <W extends Principal<string, string>, In, Out, Fail, Env, S>
 		})
 	return Effect.gen(function* () {
 		const worked: Array<Worked> = []
+		let lastSkipped: Option.Option<TaskRef> = Option.none()
 		for (;;) {
 			const left = yield* remaining
 			if (Duration.toMillis(left) < handler.leaseMillis) return worked
@@ -304,6 +326,14 @@ export const work = <W extends Principal<string, string>, In, Out, Fail, Env, S>
 			if (next.tag === "Idle") return worked
 			const done = yield* one(next.task)
 			worked.push(done)
+			if (done.tag === "Skipped") {
+				if (Option.isSome(lastSkipped) && sameTask(lastSkipped.value, next.task)) {
+					return worked
+				}
+				lastSkipped = Option.some(next.task)
+			} else {
+				lastSkipped = Option.none()
+			}
 		}
 	})
 }
@@ -331,10 +361,19 @@ export const housekeep = <
 		const lapsed: Array<EndOutcome> = []
 		for (const kind of Rec.values(flow.kinds)) {
 			for (;;) {
+				const left = yield* remaining
+				if (!Duration.isGreaterThan(left, Duration.zero)) {
+					break
+				}
 				const expired = yield* callWithin(callMillis)(kind.expired(who))
-				if (expired.tag === "Clear") break
+				if (expired.tag === "Clear") {
+					break
+				}
 				const lapse = yield* callWithin(callMillis)(flow.lapse(expired.attempt)(who))
 				lapsed.push(lapse)
+				if (lapse.tag !== "ended") {
+					break
+				}
 			}
 		}
 		const admitted = yield* callWithin(callMillis)(flow.admit(who))
@@ -565,7 +604,9 @@ export const drain = <
 			const pass = Arr.flatten(passed)
 			passes += 1
 			worked.push(...pass)
-			busy = kept.lapsed.length > 0 || Arr.some(pass, (w) => w.tag !== "Skipped")
+			busy =
+				Arr.some(kept.lapsed, (l) => l.tag === "ended") ||
+				Arr.some(pass, (w) => w.tag !== "Skipped")
 		}
 		return { passes, worked }
 	})
@@ -921,14 +962,16 @@ export const bindLoad =
 				{ root: params.root, task: params.task, attempt: params.attempt },
 				who
 			).pipe(
-				Effect.catchTag("Unavailable", (u) =>
-					Effect.fail(
-						new CommitUnknown({
-							retry: "never",
-							phase: u.phase === "deadline" ? "deadline" : "connection"
-						})
-					)
-				)
+				Effect.catchTags({
+					Unavailable: (u) =>
+						Effect.fail(
+							new CommitUnknown({
+								retry: "never",
+								phase: u.phase === "deadline" ? "deadline" : "connection"
+							})
+						),
+					Stale: () => Effect.fail(new CommitUnknown({ retry: "never", phase: "connection" }))
+				})
 			)
 			return Option.match(Arr.head(ends), {
 				onSome: (e): EndOutcome => ({ tag: "ended", how: e.how }),

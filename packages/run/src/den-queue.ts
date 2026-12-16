@@ -15,6 +15,7 @@ import {
 	Context,
 	Data,
 	Effect,
+	Exit,
 	type ManagedRuntime,
 	Record as Rec,
 	Redacted,
@@ -285,16 +286,29 @@ export const cron = <F extends string, A, E, R, ER>(
 	Effect.gen(function* () {
 		yield* runtime.contextEffect
 		const ticked = Effect.flatMap(minuteOf, (minuteMillis) =>
-			Effect.forEach(Rec.values(serves), (serve) => serve(minuteMillis))
+			Effect.forEach(Rec.toEntries(serves), ([flow, serve]) =>
+				Effect.exit(serve(minuteMillis)).pipe(
+					Effect.tap((exit) =>
+						Exit.isFailure(exit)
+							? Effect.logError("den cron tick failed for flow", exit.cause).pipe(
+									Effect.annotateLogs({ flow, minuteMillis })
+								)
+							: Effect.void
+					)
+				)
+			)
 		).pipe(
-			Effect.matchCauseEffect({
-				onFailure: (cause) =>
-					Effect.as(
-						Effect.logError("den cron tick failed", cause),
-						new Response(null, { status: 500 })
-					),
-				onSuccess: () => Effect.succeed(new Response(null, { status: 200 }))
-			})
+			Effect.map((exits) =>
+				Arr.some(exits, Exit.isFailure)
+					? new Response(null, { status: 500 })
+					: new Response(null, { status: 200 })
+			),
+			Effect.catchCause((cause) =>
+				Effect.as(
+					Effect.logError("den cron tick failed", cause),
+					new Response(null, { status: 500 })
+				)
+			)
 		)
 		return (request) =>
 			request.headers.get("authorization") === `Bearer ${Redacted.value(secret)}`

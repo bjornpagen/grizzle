@@ -214,3 +214,42 @@ export const cronServesEveryFlow = (c: (typeof cronCalls)[number]) =>
 			"every flow, at the minute"
 		)
 	}).pipe(Effect.scoped)
+
+/** A failing cron flow: first fails, first dies, or middle fails. */
+export const cronFailureCases = ["first fails", "first dies", "middle fails"] as const
+
+/** A failing or dying flow in a cron tick never starves later flows, and answers 500. */
+export const cronIsolatesFlowFailures = (mode: (typeof cronFailureCases)[number]) =>
+	Effect.gen(function* () {
+		const ran: Array<string> = []
+		const runtime = yield* appRuntime(worker)
+		const step = (flow: string) => (minuteMillis: number) =>
+			Effect.suspend(() => {
+				ran.push(`${flow}:${minuteMillis}`)
+				if (flow === "F" && mode === "first fails") {
+					return Effect.fail("flowF-failed" as const)
+				}
+				if (flow === "F" && mode === "first dies") {
+					return Effect.die("flowF-defect")
+				}
+				if (flow === "G" && mode === "middle fails") {
+					return Effect.fail("flowG-failed" as const)
+				}
+				return Effect.void
+			})
+		const route = yield* denQueue.cron(
+			{ F: step("F"), G: step("G"), H: step("H") },
+			Redacted.make("s3cret"),
+			Effect.succeed(180_000),
+			runtime
+		)
+		const response = yield* Effect.promise(() =>
+			route(new Request("http://h/cron", { headers: { authorization: "Bearer s3cret" } }))
+		)
+		assert.equal(response.status, 500, "any failed flow answers 500")
+		assert.deepEqual(
+			ran,
+			["F:180000", "G:180000", "H:180000"],
+			"later flows still run when an earlier flow fails or dies"
+		)
+	}).pipe(Effect.scoped)

@@ -12,6 +12,8 @@ import { property } from "@bjornpagen/testing/property"
 import {
 	consumerAcknowledges,
 	cronCalls,
+	cronFailureCases,
+	cronIsolatesFlowFailures,
 	cronServesEveryFlow,
 	deliveries,
 	deliveryOwners,
@@ -84,10 +86,35 @@ export const theCronServesEveryFlowWithItsSecret = property.exhaust(
 			{
 				file: "packages/run/src/den-queue.ts",
 				original:
-					"const ticked = Effect.flatMap(minuteOf, (minuteMillis) =>\n\t\t\tEffect.forEach(Rec.values(serves), (serve) => serve(minuteMillis))",
+					"const ticked = Effect.flatMap(minuteOf, (minuteMillis) =>\n\t\t\tEffect.forEach(Rec.toEntries(serves), ([flow, serve]) =>\n\t\t\t\tEffect.exit(serve(minuteMillis)).pipe(",
 				replacement:
-					"const caller = yield* Effect.context<never>()\n\t\tconst ticked = Effect.flatMap(minuteOf, (minuteMillis) =>\n\t\t\tEffect.forEach(Rec.values(serves), (serve) => Effect.provide(serve(minuteMillis), caller))",
+					"const caller = yield* Effect.context<never>()\n\t\tconst ticked = Effect.flatMap(minuteOf, (minuteMillis) =>\n\t\t\tEffect.forEach(Rec.toEntries(serves), ([flow, serve]) =>\n\t\t\t\tserve(minuteMillis).pipe(\n\t\t\t\t\tEffect.provide(caller),\n\t\t\t\t\tEffect.exit,",
 				why: "Cron serves must be independent of the builder's ambient services."
+			}
+		]
+	}
+)
+
+/** A failing or dying flow during a cron tick never starves later flows. */
+export const aFailingFlowInCronDoesNotStarveLaterFlows = property.exhaust(
+	finite((source) => source.draw(element(cronFailureCases))),
+	{
+		needs: {},
+		situations: [],
+		check: () => cronIsolatesFlowFailures,
+		oracle: {
+			kind: "specification",
+			name: "per-flow failure isolation in denQueue.cron"
+		},
+		box: "first flow fails, first flow dies, middle flow fails",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/den-queue.ts",
+				original:
+					'Effect.exit(serve(minuteMillis)).pipe(\n\t\t\t\t\tEffect.tap((exit) =>\n\t\t\t\t\t\tExit.isFailure(exit)\n\t\t\t\t\t\t\t? Effect.logError("den cron tick failed for flow", exit.cause).pipe(\n\t\t\t\t\t\t\t\t\tEffect.annotateLogs({ flow, minuteMillis })\n\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t: Effect.void\n\t\t\t\t\t)\n\t\t\t\t)',
+				replacement: "Effect.as(serve(minuteMillis), Exit.void)",
+				why: "Dropping Effect.exit lets the first failing flow short-circuit and starve all remaining flows."
 			}
 		]
 	}
