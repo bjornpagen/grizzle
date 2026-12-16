@@ -651,9 +651,10 @@ lawsOf root book c =
 -- publications' and imports' objects, the catalogue and lock plan the lowering gives, the contracts its logins serve,
 -- its description's digest and the project's plan-advice switch.
 preparedOf : CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Prepared)
-preparedOf b ks k@(MkChecked i prev c _ _) =
+preparedOf b ks k@(MkChecked i prev c _ origin) =
   let root = schemaRoot (envOf (installationSchema c)) in
-  andThen (lower i.installer i.advice c ks) (\lp =>
+  -- every refusal of a node den added (a lowering's, a law check's) stands at its flow, as a check's and generate's do
+  fromOrigin origin (andThen (lower i.installer i.advice c ks) (\lp =>
   andThen (lawsOf root (installationCodebook c) c) (\laws =>
   andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b) (bundleReferences b)) (\crossing =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
@@ -665,7 +666,7 @@ preparedOf b ks k@(MkChecked i prev c _ _) =
             objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing in
         Done (publisherOf c lp, MkPrepared k root bundle retaining
                (\committed, kept, held => MkTarget root i.input.description i.advice bundle retaining (objects ++ kept) (loweredCatalogue lp)
-                                (loweredRobust lp) committed (installationCodebook c) laws held)))))
+                                (loweredRobust lp) committed (installationCodebook c) laws held))))))
 
 -- The generation an installation advances to when its draft writes, sealed from the current checked bundle
 -- (Migrate.Installation.sealedGeneration: its publications and reads are that bundle's grants of it): its first (a

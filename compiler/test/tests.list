@@ -7,6 +7,7 @@ analysis run grizzle-analysis-catalogue-test CatalogueOfTest
 analysis run grizzle-delta-change-test DeltaChangeTest
 analysis run grizzle-index-test IndexTest
 analysis run grizzle-prover-test ProverTest
+compile run grizzle-compile-den-test PipelineDenTest
 core built grizzle-core-axioms AxiomProbes
 core run grizzle-core-desc-gen DescGen
 core run grizzle-core-desc-test DescTest
