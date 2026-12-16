@@ -1172,17 +1172,25 @@ compareAtTy op t l rt =
     NotTyped found => ice (Mistyping (NotBool (icedTy found)))))
 
 ||| Whether PostgreSQL's `=` at a type is value identity (what an equality fact needs): never a float's (-0 = 0), a
-||| refinement type's by its base (Check.Schema's `baseIdentity`, recorded in the catalogue), a sum's where every field
-||| of every arm has it (its cell's `=` is its tag's and its fields', record by record), and not decided for a range, a
-||| vector, a search document or a set.
+||| refinement type's by its base (Check.Schema's `baseIdentity`, recorded in the catalogue), a discrete range's
+||| (`int4`, `int8`, `date`, or a refinement over one: PostgreSQL canonicalizes every value to `[lo, hi)` or `empty`),
+||| never a continuous range's (`numeric`, `timestamp`), a sum's where every field of every arm has it (its cell's `=`
+||| is its tag's and its fields', record by record), and not decided for a vector, a search document or a set.
 export
 eqIdentity : (TypeResolver r) -> (ScalarTy r) -> Bool
 eqIdentity res = go (S res.sumLayout.sums)
   where
+    discreteRange : RangeBase -> Bool
+    discreteRange RangeInt4 = True
+    discreteRange RangeInt8 = True
+    discreteRange RangeDate = True
+    discreteRange RangeNumeric = False
+    discreteRange RangeTimestamp = False
+
     go : Nat -> ScalarTy r -> Bool
     go _ TyFloat4 = False
     go _ TyFloat8 = False
-    go _ (TyRange _) = False
+    go _ (TyRange rt) = discreteRange (rangeBase rt)
     go _ (TyVector _ _) = False
     go _ (TySearch _) = False
     go _ (TySet _) = False
@@ -1194,6 +1202,29 @@ eqIdentity res = go (S res.sumLayout.sums)
     go (S k) (TySum q) = case res.typeEntry (res.spell.slotName q).name of
       Found (SumType _ _ arms) => all (\(_, fs) => all (\(_, t) => go k t) fs) arms
       _ => False
+    go _ _ = True
+
+||| Whether PostgreSQL defines `=` (and btree ordering for UNION) at every type of a disjoint-arm union, reflexive on
+||| Grizzle's values (float NaN is forbidden at the type boundary).
+export
+pgUnionEq : (TypeResolver r) -> (ScalarTy r) -> Bool
+pgUnionEq res = go (S (S res.sumLayout.sums))
+  where
+    go : Nat -> ScalarTy r -> Bool
+    go Z _ = False
+    go (S k) (TyRefinement q) = case res.typeEntry (res.spell.slotName q).name of
+      Found (RefinementType _ _ base _ _) => go k base
+      _ => False
+    go (S k) (TySum q) = case res.typeEntry (res.spell.slotName q).name of
+      Found (SumType _ _ arms) => all (\(_, fs) => all (\(_, t) => go k t) fs) arms
+      _ => False
+    go _ TyFloat4 = True
+    go _ TyFloat8 = True
+    go _ (TyRange _) = True
+    go _ (TyVector _ _) = False
+    go _ (TySearch _) = False
+    go _ (TySet _) = False
+    go _ (TyPattern _) = False
     go _ _ = True
 
 isEquality : CmpOp -> Bool

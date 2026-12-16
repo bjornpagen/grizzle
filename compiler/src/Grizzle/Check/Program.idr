@@ -379,13 +379,14 @@ mutual
   -- a membership test: its operand (an attribute, a parameter, a claim as the statement binds it, or a computed term)
   -- at its own type, each listed literal at that type (Typing's EIn), a predicate
   sliceTerm env ctx x@(ExprIn _ _) = andThen (inferRaw env ctx x) (\t => mapOutcome SlicePredicate (termFor env TyBool t))
+  -- a constant's membership test: whether its tuples hold a key (Typing's constantHolds), a predicate
+  sliceTerm env ctx x@(ExprConstantHas _ _) = andThen (inferRaw env ctx x) (\t => mapOutcome SlicePredicate (termFor env TyBool t))
   sliceTerm env _ (ExprSemijoin _ _) = Typing.notYet env SemijoinInPredicate
   sliceTerm env _ (ExprAntijoin _ _) = Typing.notYet env AntijoinInPredicate
   -- Not in the slice, each named so a construct the description gains is decided here, never passed by a wildcard: a
-  -- user function's call, a constant's lookup, and the row, value and flow terms no program's rule holds.
+  -- user function's call, a constant's attribute lookup, and the row, value and flow terms no program's rule holds.
   sliceTerm env _ (ExprCall _ _) = Typing.notYet env ExpressionUnchecked
   sliceTerm env _ (ExprConstantAt _ _ _) = Typing.notYet env ExpressionUnchecked
-  sliceTerm env _ (ExprConstantHas _ _) = Typing.notYet env ExpressionUnchecked
   sliceTerm env _ ExprValue = Typing.notYet env ExpressionUnchecked
   sliceTerm env _ (ExprField _) = Typing.notYet env ExpressionUnchecked
   sliceTerm env _ (ExprRow _) = Typing.notYet env ExpressionUnchecked
@@ -2476,7 +2477,74 @@ slotItems hq = concatMap item (attributes hq)
         ColMissing => []
       Positional _ _ => []
 
-||| Sets of one heading as their union: one set itself; several their set union, sound only where `=` is value identity.
+||| A constant value-identity discriminator fixed on every row of a union arm's projection: a sum arm's tag, or a
+||| canonical boolean, integer, text or enumeration literal. Two arms whose discriminators differ at some output column
+||| are provably disjoint under both value identity and PostgreSQL's `=`.
+data ArmDisc = DiscSumTag String | DiscBool Bool | DiscInt Integer | DiscText String
+
+discDiffers : ArmDisc -> ArmDisc -> Bool
+discDiffers (DiscSumTag a) (DiscSumTag b) = a /= b
+discDiffers (DiscBool a) (DiscBool b) = a /= b
+discDiffers (DiscInt a) (DiscInt b) = a /= b
+discDiffers (DiscText a) (DiscText b) = a /= b
+discDiffers _ _ = False
+
+exprDisc : Expr {r} ctx t -> Lookup ArmDisc
+exprDisc (ESumMake _ tag _) = Found (DiscSumTag tag.text)
+exprDisc (ELit t lit) = case (t, lit) of
+  (TyBool, LitBool b) => Found (DiscBool b)
+  (TyInt2, LitInteger n) => Found (DiscInt n)
+  (TyInt4, LitInteger n) => Found (DiscInt n)
+  (TyInt8, LitInteger n) => Found (DiscInt n)
+  (TyNatural, LitInteger n) => Found (DiscInt n)
+  (TyText, LitText s) => Found (DiscText s)
+  (TyEnum _, LitText s) => Found (DiscText s)
+  (TyEnum _, LitTyped s) => Found (DiscText s)
+  _ => Missing
+exprDisc _ = Missing
+
+projDiscs : Nat -> Proj {r} ctx fs -> List (Nat, ArmDisc)
+projDiscs _ ProjNil = []
+projDiscs k (ProjCons e rest) = case exprDisc e of
+  Found d => (k, d) :: projDiscs (S k) rest
+  Missing => projDiscs (S k) rest
+
+mutual
+  unionLeafArms : Rel {r} renv cenv h -> List (Rel {r} renv cenv h)
+  unionLeafArms (FacetUnion a b rest _) = unionLeafArms a ++ unionLeafArms b ++ unionLeafArmsList rest
+  unionLeafArms q = [q]
+
+  unionLeafArmsList : List (Rel {r} renv cenv h) -> List (Rel {r} renv cenv h)
+  unionLeafArmsList [] = []
+  unionLeafArmsList (x :: xs) = unionLeafArms x ++ unionLeafArmsList xs
+
+armDiscs : Rel {r} renv cenv h -> List (Nat, ArmDisc)
+armDiscs (Join _ _ _ p _ _) = projDiscs Z p
+armDiscs (Let _ body _) = armDiscs body
+armDiscs (OrderLimit input _ _) = armDiscs input
+armDiscs (DJoin _ left _ SemiOut _) = armDiscs left
+armDiscs (DJoin _ left _ AntiOut _) = armDiscs left
+armDiscs _ = []
+
+disjointDiscs : List (Nat, ArmDisc) -> List (Nat, ArmDisc) -> Bool
+disjointDiscs xs ys = any (\(k, a) => any (\(j, b) => andB (k == j) (discDiffers a b)) ys) xs
+
+pairwiseDisjointDiscs : List (List (Nat, ArmDisc)) -> Bool
+pairwiseDisjointDiscs [] = True
+pairwiseDisjointDiscs (x :: xs) = andB (all (disjointDiscs x) xs) (pairwiseDisjointDiscs xs)
+
+||| Whether a set union of `a`, `b` and `bs` at heading `hd` is sound under PostgreSQL's `=`: either every attribute has
+||| value-identity equality, or every attribute supports PostgreSQL UNION `=` and every pair of leaf arms is provably
+||| disjoint by a constant sum tag or value-identity literal in the output (so no two arms' rows ever meet in UNION
+||| deduplication).
+unionIdentitySafe : TypeResolver r -> Heading r -> Rel {r} renv cenv h -> Rel {r} renv cenv h -> List (Rel {r} renv cenv h) -> Bool
+unionIdentitySafe res hd a b bs =
+  if all (\attr => eqIdentity res (attributeTy attr)) (attributes hd) then True
+  else andB (all (\attr => pgUnionEq res (attributeTy attr)) (attributes hd))
+            (pairwiseDisjointDiscs (map armDiscs (unionLeafArmsList (a :: b :: bs))))
+
+||| Sets of one heading as their union: one set itself; several their set union, sound where `=` is value identity or
+||| where pairwise-disjoint output discriminators guarantee no two arms ever meet under `=`.
 unionOfSets : {s : CheckedSchema} -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> Env s -> NonEmpty (SetOut {r = rosterOf (envOf s)} renv cenv) -> Outcome (SetOut renv cenv)
 unionOfSets env (MkNonEmpty first rest) =
   andThen (gatherAll (\o => case atHeading first.setHeading (asRelOut o) of
@@ -2484,7 +2552,7 @@ unionOfSets env (MkNonEmpty first rest) =
                                Missing => notYet (under env [AtKey "projection"]) RulesOfDifferentHeadings) rest) (\more => case more of
     [] => Done first
     (b :: bs) =>
-      if all (\a => eqIdentity env.term.resolver (attributeTy a)) (attributes first.setHeading)
+      if unionIdentitySafe env.term.resolver first.setHeading first.setOut.setRel b bs
         then Done (MkSetOut first.setHeading (MkSetRel (mkFacetUnion first.setOut.setRel b bs) Refl))
         else notYet env UnionBeyondValueIdentity)
 
@@ -2724,7 +2792,7 @@ mutual
       andThen (others first.setHeading rs) (\more => case firsts ++ more of
         [] => Done first
         (b :: bs) =>
-          if all (\a => eqIdentity env.term.resolver (attributeTy a)) (attributes first.setHeading)
+          if unionIdentitySafe env.term.resolver first.setHeading first.setOut.setRel b bs
             then Done (MkSetOut first.setHeading (MkSetRel (mkFacetUnion first.setOut.setRel b bs) Refl))
             else notYet env UnionBeyondValueIdentity))))
     where
@@ -2771,18 +2839,25 @@ mutual
       andThen (case (corr, marks) of
         ([], []) => mapOutcome (\(_, ((bs, cs), items)) => MkTypedRegion out atoms bs cs (OverRegion items))
                 (both names (both region (declaredHead envH target ps (headItems envH target out Z ps))))
-        (_, []) => andThen (bindingRowOver env cenv out atoms) (\(MkBindingRowOf b pb _) =>
+        (_, []) => andThen (bindingRowOver env cenv out atoms) (\(MkBindingRowOf b pb fromRow) =>
+              let envBH = { term.below := case region of
+                    Done (_, cs) => belowFactsAll (refinedBase envR.term.resolver) (map (substExpr fromRow) cs)
+                    _ => [] } (shiftLet envB) in
               mapOutcome (\(_, ((bs, cs), (djs, items))) => MkTypedRegion out atoms bs cs (OverRow b pb djs NoMarks items))
-                (both names (both region (both (correlations fuel envB renv cenv b corr) (declaredHead (shiftLet envB) target ps (headItems (shiftLet envB) target (b :: cenv) Z ps))))))
-        (_, m :: ms) => andThen (bindingRowOver env cenv out atoms) (\(MkBindingRowOf b pb _) =>
+                (both names (both region (both (correlations fuel envB renv cenv b corr) (declaredHead envBH target ps (headItems envBH target (b :: cenv) Z ps))))))
+        (_, m :: ms) => andThen (bindingRowOver env cenv out atoms) (\(MkBindingRowOf b pb fromRow) =>
               andThen (markedRow (OfLocal (MkSchemaName (envLayer env)) "binding") b n (length (m :: ms))) (\b' =>
+              andThen (rowByName {cenv} b b') (\toM =>
               -- the head's terms read its marks from the marked row: mark j at the node of the j-th
-              let envF = shiftLet ({ term.atoms := BindingRow 0 hs (map (\x => env.term.at ++ x.siteAt) (m :: ms)) (shiftRows 1 env).term.atoms } (shiftRows 1 env))
+              let envF = { term.below := case region of
+                    Done (_, cs) => belowFactsAll (refinedBase envR.term.resolver) (map (substExpr toM . substExpr fromRow) cs)
+                    _ => [] }
+                    (shiftLet ({ term.atoms := BindingRow 0 hs (map (\x => env.term.at ++ x.siteAt) (m :: ms)) (shiftRows 1 env).term.atoms } (shiftRows 1 env)))
                   markOf : MarkSite -> Outcome (Mark {r = rosterOf (envOf s)} renv cenv b)
                   markOf x = mapOutcome (\(MkRelOut h inner) => MkMark h inner) (innerAt fuel (under envB x.siteAt) renv cenv b x.markSource x.markBindings) in
               mapOutcome (\(_, ((bs, cs), (djs, ((mk, mks), items)))) => MkTypedRegion out atoms bs cs (OverRow b pb djs (SomeMarks n (mk ::: mks) b') items))
                 (both names (both region (both (correlations fuel envB renv cenv b corr)
-                  (both (both (markOf m) (gatherAll markOf ms)) (declaredHead envF target ps (headItems envF target (b' :: cenv) Z ps)))))))))
+                  (both (both (markOf m) (gatherAll markOf ms)) (declaredHead envF target ps (headItems envF target (b' :: cenv) Z ps))))))))))
         (expandAll env cenv slots))
 
   ||| Every atom of a rule, each refused at its own `source` node, every refusal of an atom built on its own gathered; then
@@ -3984,20 +4059,42 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
     contradict : RuleDesc -> RuleDesc -> Bool
     contradict x y = any (\t => any (sameJson t) (absent y)) (present x) || any (\t => any (sameJson t) (absent x)) (present y)
 
+    -- Two rules that cannot write two distinct rows for one primary key of `d`: every projected attribute outside the
+    -- primary key is projected by both rules as the exact same closed term (a literal, parameter or claim), so any key
+    -- both rules produce carries identical non-key values and the branches' set union deduplicates it to one row.
+    agreeBeyondKey : Decl (envOf c) KRelation -> RuleDesc -> RuleDesc -> Bool
+    agreeBeyondKey d x y =
+      let key = map (identNameText . columnName c) (neToList (primaryKey c d))
+          nonKeyX = filter (\p => not (elem p.name.text key)) (neToList x.projection)
+          nonKeyY = filter (\p => not (elem p.name.text key)) (neToList y.projection) in
+      all (matchesIn nonKeyY) nonKeyX && all (matchesIn nonKeyX) nonKeyY
+      where
+        closedHead : HeadDesc -> Lookup Json
+        closedHead (HeadTerm e) = if closedTerm e then Found (encodeKnot KExpr e) else Missing
+        closedHead _ = Missing
+
+        matchesIn : List ProjectedDesc -> ProjectedDesc -> Bool
+        matchesIn ys px = case (closedHead px.head, findFirst (\py => py.name.text == px.name.text) ys) of
+          (Found jx, Found py) => case closedHead py.head of
+            Found jy => sameJson jx jy
+            Missing => False
+          _ => False
+
     -- A branch of several as rules: an expression's rules and no guards, else not planned yet (at the branch).
     branchRules : (Nat, BranchDesc) -> Either Refusal (Nat, NonEmpty RuleDesc)
     branchRules (j, MkBranchDesc (TuplesExpr (RelRules arms)) []) = Right (j, arms)
     branchRules (j, _) = Left (notYetAt (branchAtOf j) ChangeBranches)
 
-    disjoint : NonEmpty RuleDesc -> NonEmpty RuleDesc -> Bool
-    disjoint xs ys = all (\x => all (contradict x) (neToList ys)) (neToList xs)
+    disjoint : Decl (envOf c) KRelation -> NonEmpty RuleDesc -> NonEmpty RuleDesc -> Bool
+    disjoint d xs ys = all (\x => all (\y => contradict x y || agreeBeyondKey d x y) (neToList ys)) (neToList xs)
 
-    -- Every two branches whose rules are not pairwise contradictory, refused at the change, naming both.
-    overlaps : QualName -> List (Nat, NonEmpty RuleDesc) -> List Refusal
+    -- Every two branches whose rules are neither pairwise contradictory nor provably identical beyond the key, refused
+    -- at the change, naming both.
+    overlaps : Decl (envOf c) KRelation -> List (Nat, NonEmpty RuleDesc) -> List Refusal
     overlaps _ [] = []
-    overlaps q ((i, ai) :: rest) =
-      concatMap (\(j, aj) => if disjoint ai aj then [] else [refuseAt at (BranchesMayOverlap q i j)]) rest
-      ++ overlaps q rest
+    overlaps d ((i, ai) :: rest) =
+      concatMap (\(j, aj) => if disjoint d ai aj then [] else [refuseAt at (BranchesMayOverlap (declName (envOf c) d) i j)]) rest
+      ++ overlaps d rest
 
     refusedOf : Either Refusal (Nat, NonEmpty RuleDesc) -> List Refusal
     refusedOf (Left r) = [r]
@@ -4009,7 +4106,8 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
 
     -- The change's input: its one branch's tuples; or, for several branches (each an expression's rules, no guards),
     -- the union of their rules, one relation of one statement, each branch first checked at its own node and every
-    -- two proved disjoint by their selections, so no two branches write one key in one call.
+    -- two proved disjoint by their selections (or identical beyond the primary key), so no two branches write
+    -- conflicting rows for one key in one call.
     inputFor : Decl (envOf c) KRelation -> ChangeKind -> Outcome (RelOut {r = rosterOf (envOf c)} ls [])
     inputFor d kind = case branches of
       MkNonEmpty (MkBranchDesc t _) [] => inputOf env ls tuplesAt (heading (envOf c) d) kind t
@@ -4019,7 +4117,7 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
             ruled = concatMap ruledOf shaped in
         closeWith (refusing (concatMap refusedOf shaped)) (
           andThen (gatherAll (\(j, b) => inputOf env ls (branchAtOf j ++ [AtKey "tuples"]) (heading (envOf c) d) kind b.tuples) numbered) (\_ =>
-            closeWith (refusing (overlaps (declName (envOf c) d) ruled)) (case concatMap (neToList . snd) ruled of
+            closeWith (refusing (overlaps d ruled)) (case concatMap (neToList . snd) ruled of
               (x :: xs) => inputOf env ls tuplesAt (heading (envOf c) d) kind (TuplesExpr (RelRules (MkNonEmpty x xs)))
               [] => notYet env ChangeBranches)))
 
@@ -4042,12 +4140,19 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
 
     -- the operation's own gates, decided before its input and assignments; an imported relation is written by its
     -- publisher alone
-    -- Whether an inclusion into `d` lands on a column outside its primary key (a set-wise one is not decided here).
+    -- Whether an inclusion into `d` lands on a column outside its primary key (or selects rows on one): a put keeps
+    -- every primary key column and removes no row, so an inclusion (native or set-wise) reading only `d`'s primary key
+    -- columns holds across a put.
     overNonKey : Decl (envOf c) KRelation -> CheckedInclusion c -> Bool
     overNonKey d (NativeInclusion i) =
       let key = map (columnName c) (neToList (primaryKey c d)) in
       not (all (\pr => elem (columnName c pr.parentColumn) key) (neToList (nativePairs i)))
-    overNonKey _ (SetWise _) = True
+    overNonKey d (SetWise sw) =
+      let key = map (identNameText . columnName c) (neToList (primaryKey c d)) in
+      case sw.parentRows of
+        EveryRowOf => not (all (\pr => elem pr.parentAttribute key) (neToList sw.columns))
+        Filtered _ reads => not (all (\pr => elem pr.parentAttribute key) (neToList sw.columns)
+                                 && all (\(attr, _) => elem attr key) (neToList reads))
 
     gates : Decl (envOf c) KRelation -> Outcome ChangeKind
     gates d = case definition c d of
@@ -4088,9 +4193,10 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
 
 -- Changes in statement order: inserts and puts with every relation before the relations that include it, then
 -- updates, then deletes with every relation after the relations that include it.
-||| Every relation an inclusion dependency the checker admitted makes wait for another (its child for its parent): a
-||| native one's (resolvedInclusions) and a set-wise one's, a selected side's included (setWiseInclusions), by name.
-||| Read off the checked schema, never off the description's constraints.
+||| Every relation an immediate native FOREIGN KEY the checker admitted makes wait for another (its child for its
+||| parent): set-wise and commit-time inclusions are checked at commit, not per-statement, so excluding them keeps
+||| mutual commit-time cycles from jamming Kahn's statement order for NOT DEFERRABLE foreign keys. Read off the checked
+||| schema, never off the description's constraints.
 export
 record InclusionOrder where
   constructor MkInclusionOrder
@@ -4125,11 +4231,13 @@ setWiseOf s = concatMap one (allInclusionsOf s)
 
 export
 inclusionOrderOf : (s : CheckedSchema) -> InclusionOrder
-inclusionOrderOf s = MkInclusionOrder (map pair (allInclusionsOf s))
+inclusionOrderOf s = MkInclusionOrder (concatMap pair (allInclusionsOf s))
   where
-    pair : CheckedInclusion s -> (QualName, QualName)
-    pair (NativeInclusion i) = (declName (envOf s) (nativeChild i), declName (envOf s) (nativeParent i))
-    pair (SetWise {child} {parent} _) = (declName (envOf s) child, declName (envOf s) parent)
+    pair : CheckedInclusion s -> List (QualName, QualName)
+    pair (NativeInclusion i) = case nativeEnforcement i of
+      Immediate _ => [(declName (envOf s) (nativeChild i), declName (envOf s) (nativeParent i))]
+      AtCommit => []
+    pair (SetWise _) = []
 
 orderChanges : InclusionOrder -> List (Change r ls) -> List (Change r ls)
 orderChanges (MkInclusionOrder incl) cs =
@@ -4651,15 +4759,53 @@ admitPrograms c dens adm sp =
   let nt = admissionNames adm
       order = inclusionOrderOf c
       called = programQueries c adm sp
+      readIn = readByPrograms nt
+      servedQ = servedQueries
+      reachableQ = reachableQueries nt servedQ
+      -- a query no principal serves that an active program (a served query, snapshot, derived relation or update
+      -- program) transitively reads is a definition whose rules are checked and built into its callers (checkedCallee),
+      -- never emitted as a standalone program (Logical.Build.programs)
+      standAlone = filter (\d => let p = declPath (envOf c) d in elem p servedQ || not (elem p reachableQ))
+                          (declarations (envOf c) KQuery)
       qs = gatherAll (\d => let (p, q) = queryNode adm d in mapOutcome (\b => MkAdmittedQuery d b (programClaimsRead c nt (q.gates ++ exprClaims q.body ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (exprSources q.body)) (ReadLogical b.program))))) (queryProgram c nt called (declPath (envOf c) d) p q))
-                     (declarations (envOf c) KQuery)
+                     standAlone
       ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** f) => MkAdmittedWrite d x f (programClaimsRead c nt (w.gates ++ updateClaims w ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (updateSources w)) (WriteLogical x))))) (writeProgram c nt called order (writerAt dens p) (declPath (envOf c) d) p w))
                      (declarations (envOf c) KUpdate)
       ss = gatherAll (\d => let (p, x) = snapshotNode adm d in mapOutcome (MkAdmittedSnapshot d) (snapshotProgram c nt called (declPath (envOf c) d) p x))
                      (declarations (envOf c) KSnapshot) in
   closeWith (refusing (releaseClaimRefusals c nt))
-    (mapOutcome (\(a, (b, sn)) => MkAdmittedPrograms a b sn (readByPrograms nt)) (both qs (both ws ss)))
+    (mapOutcome (\(a, (b, sn)) => MkAdmittedPrograms a b sn readIn) (both qs (both ws ss)))
   where
+    servedQueries : List DeclPath
+    servedQueries = concatMap (\p => concatMap (\t => case t of { ReadsQuery q => [declPath (envOf c) q]; _ => [] })
+                                               (principalReads c p))
+                              (declarations (envOf c) KPrincipal)
+
+    resolveQueries : NameTable (envOf c) -> List Name -> List (Decl (envOf c) KQuery)
+    resolveQueries nt = concatMap (\n => case lookupName nt KQuery n of { Found q => [q]; Missing => [] })
+
+    -- Every query transitively read by a served query, a snapshot, a derived relation or an update program.
+    reachableQueries : NameTable (envOf c) -> List DeclPath -> List DeclPath
+    reachableQueries nt servedQ =
+      let seeds = resolveQueries nt
+                    (concatMap (\d => if elem (declPath (envOf c) d) servedQ then exprQueries (snd (queryNode adm d)).body else [])
+                               (declarations (envOf c) KQuery)
+                     ++ concatMap (\d => concatMap (exprQueries . (.body)) (neToList (snd (snapshotNode adm d)).bodies))
+                                  (declarations (envOf c) KSnapshot)
+                     ++ concatMap (\d => case definition c d of { DerivedBody dr => exprQueries dr.body; _ => [] })
+                                  (declarations (envOf c) KRelation)
+                     ++ concatMap (\d => updateQueries (snd (updateNode adm d))) (declarations (envOf c) KUpdate)) in
+      map (declPath (envOf c)) (close (declarationCount (envOf c) KQuery) [] seeds)
+      where
+        close : Nat -> List (Decl (envOf c) KQuery) -> List (Decl (envOf c) KQuery) -> List (Decl (envOf c) KQuery)
+        close _ seen [] = seen
+        close Z seen _ = seen
+        close (S k) seen frontier =
+          let fresh = nubBy (\a, b => case decEqDecl a b of { Yes _ => True; No _ => False })
+                            (filter (\q => not (any (\x => case decEqDecl q x of { Yes _ => True; No _ => False }) seen)) frontier)
+              next = resolveQueries nt (concatMap (\d => exprQueries (snd (queryNode adm d)).body) fresh) in
+          close k (fresh ++ seen) next
+
     readByPrograms : NameTable (envOf c) -> List DeclPath
     readByPrograms nt = concatMap (\n => case lookupName nt KQuery n of
                                          Found q => [declPath (envOf c) q]

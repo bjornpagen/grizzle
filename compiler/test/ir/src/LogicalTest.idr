@@ -594,11 +594,21 @@ typingSafetyCases =
       typeCheck (ExprCompute Desc.Ast.FnRangeOf [ExprParam (nameOf "i4"), ExprParam (nameOf "i8")]) == "refused:GZ0205@args.1")
   , ("FnRangeOf admits successor int8 bounds (i8, i8 + 1)",
       checkIntLit "1" (\one => ExprCompute Desc.Ast.FnRangeOf [ExprParam (nameOf "i8"), ExprCompute Desc.Ast.FnAdd [ExprParam (nameOf "i8"), ExprLiteral one]]) == "ok")
-  -- S2 F20c: ExprIn eqIdentity gate
+  -- S2 F20c + Gate-4 #2: ExprIn / eqIdentity gate (discrete ranges have value-identity =; continuous ranges do not)
   , ("ExprIn on float8 is refused GZ0090 EqualityOfType",
       typeCheck (ExprIn (ExprParam (nameOf "f8")) (MkNonEmpty (ValueTyped (TypeScalar ScalarFloat8) "0") [])) == "refused:GZ0090@")
-  , ("ExprIn on range is refused GZ0090 EqualityOfType",
-      typeCheck (ExprIn (ExprParam (nameOf "rng")) (MkNonEmpty (ValueTyped (TypeRange (TypeScalar ScalarInt4)) "[1,2)") [])) == "refused:GZ0090@")
+  , ("ExprIn on continuous numrange is refused GZ0090 EqualityOfType",
+      typeCheck (ExprIn (ExprParam (nameOf "nrng")) (MkNonEmpty (ValueTyped (TypeRange (TypeNumeric PrecisionAny)) "[1,2)") [])) == "refused:GZ0090@")
+  , ("ExprIn on continuous tstzrange is refused GZ0090 EqualityOfType",
+      typeCheck (ExprIn (ExprParam (nameOf "trng")) (MkNonEmpty (ValueTyped (TypeRange (TypeScalar ScalarTimestamp)) "[2026-01-01T00:00:00Z,2026-01-02T00:00:00Z)") [])) == "refused:GZ0090@")
+  , ("ExprIn on discrete int4range is admitted",
+      typeCheck (ExprIn (ExprParam (nameOf "rng")) (MkNonEmpty (ValueTyped (TypeRange (TypeScalar ScalarInt4)) "[1,2)") [])) == "ok")
+  , ("ExprCompare eq on discrete refined int8range (Moment) is admitted",
+      typeCheck (ExprCompare CompareEq (ExprParam (nameOf "mrng")) (ExprParam (nameOf "mrng"))) == "ok")
+  , ("ExprCompare eq on discrete daterange is admitted",
+      typeCheck (ExprCompare CompareEq (ExprParam (nameOf "drng")) (ExprParam (nameOf "drng"))) == "ok")
+  , ("ExprCompare eq on continuous numrange is refused GZ0090 EqualityOfType",
+      typeCheck (ExprCompare CompareEq (ExprParam (nameOf "nrng")) (ExprParam (nameOf "nrng"))) == "refused:GZ0090@")
   , ("ExprIn on vector is refused GZ0090 EqualityOfType",
       typeCheck (ExprIn (ExprParam (nameOf "vec")) (MkNonEmpty (ValueTyped (TypeVector (MkSafeInt 2 Refl)) "[1,2]") [])) == "refused:GZ0090@")
   , ("ExprIn on int4 with valid integer is admitted",
@@ -688,6 +698,8 @@ typingSafetyCases =
         scalar (TypeText _ _) = Done TyText
         scalar (TypeRange (TypeScalar ScalarInt4)) = Done (TyRange (RangeBuiltin RangeInt4))
         scalar (TypeRange (TypeScalar ScalarDate)) = Done (TyRange (RangeBuiltin RangeDate))
+        scalar (TypeRange (TypeNumeric _)) = Done (TyRange (RangeBuiltin RangeNumeric))
+        scalar (TypeRange (TypeScalar ScalarTimestamp)) = Done (TyRange (RangeBuiltin RangeTimestamp))
         scalar (TypeVector _) = Done (TyVector 2 Refl)
         scalar (TypeEnum _ _) = Done (TyEnum tagSlot)
         scalar (TypeRefinement _) = Done (TyRefinement momentSlot)
@@ -705,6 +717,10 @@ typingSafetyCases =
       , (nameOf "i8", TyInt8)
       , (nameOf "f8", TyFloat8)
       , (nameOf "rng", TyRange (RangeBuiltin RangeInt4))
+      , (nameOf "drng", TyRange (RangeBuiltin RangeDate))
+      , (nameOf "mrng", TyRange momentTy)
+      , (nameOf "nrng", TyRange (RangeBuiltin RangeNumeric))
+      , (nameOf "trng", TyRange (RangeBuiltin RangeTimestamp))
       , (nameOf "vec", TyVector 2 Refl)
       , (nameOf "tag", TyEnum tagSlot)
       , (nameOf "mom", TyRefinement momentSlot) ]

@@ -28,6 +28,9 @@ import Grizzle.Logical.Build
 import Grizzle.Check.Installation
 import Grizzle.Desc.History
 import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
+import Grizzle.Logical.Write
+import Grizzle.Logical.Program
 import Grizzle.Logical.Tuple
 import Grizzle.Logical.Typing
 import Grizzle.Schema.Env
@@ -364,8 +367,44 @@ sideChecks = do
            case (logicalOf pg) [inclusion (MkName "BothBad" Refl) (side child [pid] [bad]) (side parent [key] [isTrue flag, bad])] of
              Refused rs => length (neToList rs) == 2
              _ => False)
+  s18 <- check "a set-wise inclusion adds no per-statement wait edge to inclusionOrderOf (checked at commit)"
+          (case (checkSchema pg) (inputOf (describe [inclusion (MkName "ChildWhere" Refl) (side child [pid] [eqText kind "a"]) (side parent [key] [])])) of
+             Done (c ** _) => isNil (waitsFor (inclusionOrderOf c))
+             _ => False)
+  s19 <- check "a mutual set-wise cycle never jams Kahn's order for a NOT DEFERRABLE native FK (Parent before Child)"
+          (let cs = [ inclusion (MkName "ChildFk" Refl) (side child [pid] []) (side parent [key] [])
+                    , inclusion (MkName "ParentInTyped" Refl) (side parent [key] [isTrue flag]) (side typed [key] [])
+                    , inclusion (MkName "TypedInParent" Refl) (side typed [key] [eqText kind "a"]) (side parent [key] []) ]
+               pName = MkName "id" Refl
+               paramId = ExprParam pName
+               ruleOf : List (Name, ExprDesc) -> TuplesDesc
+               ruleOf ps = case ps of
+                 ((n0, e0) :: more) => TuplesExpr (RelRules (MkNonEmpty (MkRule [] [] (MkNonEmpty (MkProjected n0 (HeadTerm e0)) (map (\(n, e) => MkProjected n (HeadTerm e)) more))) []))
+                 [] => TuplesExpr (RelRules (MkNonEmpty (MkRule [] [] (MkNonEmpty (MkProjected key (HeadTerm paramId)) [])) []))
+               ins : Name -> List (Name, ExprDesc) -> ChangeDesc
+               ins r ps = MkChange ChangeInsert (TargetRelation r) (MkNonEmpty (MkBranchDesc (ruleOf ps) []) [])
+               litA = ExprLiteral (ValueText (pgText "a"))
+               litT = ExprLiteral (ValueBoolean True)
+               prog = MkUpdateProgram (MkName "loadAll" Refl) ModeCall [MkParam pName (ParamScalar text)]
+                        (MkNonEmpty (MkStratumDesc [] (MkNonEmpty
+                          (ins child [(key, paramId), (pid, paramId), (kind, litA), (flag, litT)])
+                          [ ins parent [(key, paramId), (kind, litA), (flag, litT)]
+                          , ins typed [(key, paramId), (kind, litA)] ])) [])
+                        [] [] [] []
+               sem = oneLayer (MkSchema layer noNames [] [MkEnumeration k (ValuesUnordered [a, b])] [] relations cs
+                                        [] [] [] [] [] [] [prog] [] [] [] [] [] [] []) in
+           case checkInstallation pg Fresh authorsOnly (inputOf sem) of
+             Done ci => case logicalPrograms (installationLogical ci) of
+               [WriteLogical w] =>
+                 let order = map (\ch => (relRefName ch.target).name.userNameText) (writeChanges w) in
+                 indexOf "Parent" order < indexOf "Child" order
+               _ => False
+             _ => False)
   ty <- traverse (\(what, ok) => check what ok) typingChecks
-  pure (all id ([s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17] ++ ty))
+  pure (all id ([s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19] ++ ty))
   where
     logicalOf : (0 pg : Pg19Assumed) -> List ConstraintDesc -> Outcome LogicalSet
     logicalOf pg cs = mapOutcome installationLogical (checkInstallation pg Fresh authorsOnly (inputOf (describe cs)))
+    indexOf : String -> List String -> Nat
+    indexOf _ [] = 999
+    indexOf target (x :: xs) = if x == target then Z else S (indexOf target xs)
