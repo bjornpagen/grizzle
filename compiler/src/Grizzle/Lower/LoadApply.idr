@@ -321,21 +321,27 @@ survivingIn tbl =
       ::: [Holds (col (v 0) settledCol)]))
     [] NoHaving
 
--- True iff at least one staged row of this transaction survived prepass and fixpoint, gating `w__` (and any
--- OnceALoad change inside it) so a batch with zero surviving documents performs zero write-function effects.
+-- True when no document was refused (covers an empty batch `rows: []` where zero rows entered staging and zero failed).
+noneRefused : SelectCore 0
+noneRefused =
+  MkSelectCore SelectAll (SelectExpr (int 1) DerivedLabel ::: []) []
+    (WhereExpr (Holds (EBinOp OpEq (EFnCall (Catalog FnCardinality) [var oDocs]) (int 0)) ::: []))
+    [] NoHaving
+
+-- True iff zero documents were refused or at least one staged row of this transaction survived prepass and fixpoint,
+-- gating `w__` (and any OnceALoad change inside it): an empty batch (`rows: []`) runs `w__` because nothing failed
+-- validation, while a non-empty batch whose staged rows were all refused skips `w__` and performs zero write-function
+-- effects.
 survivingQuery : List1 (AdvisedDelete ev) -> SelectStmt 0
 survivingQuery (d ::: ds) =
-  let first = survivingIn (stageTableOf d) in
   MkSelectStmt []
-    (case map (survivingIn . stageTableOf) ds of
-       [] => BodySingle first
-       (c :: cs) => BodyUnion UnionAll first (c ::: cs))
+    (BodyUnion UnionAll noneRefused (survivingIn (stageTableOf d) ::: map (survivingIn . stageTableOf) ds))
     [] (LimitExpr (int 1)) NoOffset
 
 ||| A load's apply function's body: its gates, the program's lock statement over the stages, the prepass and the passes
 ||| (`pass`, built over `applyVars`), the pass count, the one call of the program's write function `write` with the
-||| stages' arguments (`args`, LoadStage's argsOf) gated on at least one surviving staged row, and the refusals returned
-||| (resultColumns).
+||| stages' arguments (`args`, LoadStage's argsOf) gated on zero refused documents or at least one surviving staged row,
+||| and the refusals returned (resultColumns).
 export
 applyBody : (gates : List (SqlExpr 0 NotNull)) -> (lock : LockStatement ev dp) -> (fill : ParamsFill) -> (pass : AdvisedPass ev) -> (write : FnRef)
          -> (args : List (SqlExpr 0 NotNull)) -> Outcome (FnBody ev dp 0)
