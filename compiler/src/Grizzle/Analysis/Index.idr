@@ -876,8 +876,9 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                                      [] => RangedAt c
                   -- what the atom's own bound classes fix, then what each other atom's row fixes besides
                   alone = sortedBits (fixedColumns f [] a)
-                  byOthers = map (\o => (atomPosition o, sortedBits (fixedColumns f (columnClasses f o) a),
-                                          rangedColumns f (columnClasses f o) a)) (filter (/= a) (atomsOf f))
+                  byOthers = map (\o => let given = atomProbeClasses f o in
+                                        (atomPosition o, sortedBits (fixedColumns f given a),
+                                         rangedColumns f given a)) (filter (/= a) (atomsOf f))
                   aloneSeek = filter (not . isText) alone
                   aloneRange = rangeOf aloneSeek (rangedColumns f [] a)
                   probe : ProbeOuter -> List Bits32 -> RangeAt -> (List Bits32, RangeAt, ReadProbe)
@@ -956,7 +957,7 @@ wholeReads deps f = go (length (atomsOf f)) (close (length (atomsOf f)) (filter 
     close : Nat -> List (AtomAt {r} q at) -> List (AtomAt q at)
     close Z reached = reached
     close (S k) reached =
-      case filter (\a => andB (not (elem a reached)) (any (\b => bindsFrom (columnClasses f b) a) reached)) (atomsOf f) of
+      case filter (\a => andB (not (elem a reached)) (any (\b => bindsFrom (atomProbeClasses f b) a) reached)) (atomsOf f) of
         [] => reached
         more => close k (reached ++ more)
 
@@ -971,7 +972,7 @@ wholeReads deps f = go (length (atomsOf f)) (close (length (atomsOf f)) (filter 
     includedIn b a = case ((atomOf b).atomSource, (atomOf a).atomSource) of
       (Table rb, Table ra) => case lookupMap rb deps.relations of
         Found rd =>
-          andB (bindsFrom (columnClasses f b) a)
+          andB (bindsFrom (atomProbeClasses f b) a)
                (any (\inc => andB (inc.incDep.from == rb) (andB (inc.incDep.to == ra)
                        (andB (any (\k => all (\c => elem c (fromCols inc.incDep)) (neToList k)) (neToList rd.relKeys))
                              (all (\(cb, ca) => case (classAt b cb, classAt a ca) of

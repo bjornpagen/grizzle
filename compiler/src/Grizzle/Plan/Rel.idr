@@ -2279,7 +2279,7 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
               byAtoms : (List Bits32 -> Bool) -> List (Nat, List Bits32)
               byAtoms bound = case atomAt f i of
                 Found ai => filter (\(_, cs) => bound cs)
-                              (map (\o => (toNat (atomPosition o), fixedColumns f (columnClasses f o) ai)) (filter (/= ai) (atomsOf f)))
+                              (map (\o => (toNat (atomPosition o), fixedColumns f (atomProbeClasses f o) ai)) (filter (/= ai) (atomsOf f)))
                 Missing => []
               probed : ImportRead rel -> List (Nat, List Bits32) -> Either PlanRefusal (DraftRel {r} ip fv)
               probed rd ((b, cs) :: more) =

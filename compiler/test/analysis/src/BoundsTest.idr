@@ -451,12 +451,70 @@ falseDerivedKey =
                 _ => ["false derived key: not proved"]
         _ => ["false derived key: not built"]
 
+||| A congruent immutable function application establishes a one-way functional dependency from its arguments' classes to
+||| its result's class: `Input(id = $1, script) join Spoken(text = sha256(Input.script))` is Proved atMost 1 (and
+||| `oneRowPer` holds for Spoken given Input's columns), whereas `Spoken(text = $1)` does not fix `Input` (`sha256` is
+||| not inverted).
+fnFunctionalDep : List String
+fnFunctionalDep =
+  let hIn : Heading EmptyRoster
+      hIn = MkHeading [MkAttribute (Authored (identLit (userNameLit "id"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "script"))) TyText] Refl
+      hSpoken : Heading EmptyRoster
+      hSpoken = MkHeading [MkAttribute (Authored (identLit (userNameLit "recording"))) TySha256, MkAttribute (Authored (identLit (userNameLit "text"))) TySha256] Refl
+      aIn = AtomRel (MkRelRef (MkQualName schema (userNameLit "Input")) hIn (MkNonEmpty (MkNonEmpty 0 []) []) [])
+      aSpoken = AtomRel (MkRelRef (MkQualName schema (userNameLit "Spoken")) hSpoken (MkNonEmpty (MkNonEmpty 1 []) []) [])
+      eqTy : (t : ScalarTy EmptyRoster) -> Expr {r = EmptyRoster} ctx t -> Expr ctx t -> Lookup (Expr ctx TyBool)
+      eqTy t x y = case applyFn (FnCompare CmpEq t) [MkAnyExpr t x, MkAnyExpr t y] of
+        Found e => case asTyped TyBool e of
+          IsTyped b => Found b
+          NotTyped _ => Missing
+        Missing => Missing
+      sha : Expr {r = EmptyRoster} [hSpoken, hIn] TyText -> Lookup (Expr [hSpoken, hIn] TySha256)
+      sha e = case applyFn (FnText Sha256Text) [MkAnyExpr TyText e] of
+        Found x => case asTyped TySha256 x of
+          IsTyped d => Found d
+          NotTyped _ => Missing
+        Missing => Missing
+      projSpoken : Proj {r = EmptyRoster} [hSpoken, hIn] (attributes hSpoken)
+      projSpoken = ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 0 TySha256 Refl))
+                            (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 1 TySha256 Refl)) ProjNil)
+   in case ( sha (ECol (MkRowIx 1 Refl) (MkColIx 1 TyText Refl))
+           , eqTy TyInt8 (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl)) (EParam "id" TyInt8)
+           , eqTy TySha256 (ECol (MkRowIx 0 Refl) (MkColIx 1 TySha256 Refl)) (EParam "text" TySha256) ) of
+        (Found sh, Found idEq, Found textEq) => case eqTy TySha256 (ECol (MkRowIx 0 Refl) (MkColIx 1 TySha256 Refl)) sh of
+          Missing => ["fnFunctionalDep: hash eq did not apply"]
+          Found hashEq =>
+            let fwd : Rel {r = EmptyRoster} [] [] hSpoken
+                fwd = mkJoin hSpoken (AtomsSnoc (AtomsSnoc AtomsNil aIn) aSpoken) [idEq, hashEq] projSpoken SetHead
+                rev : Rel {r = EmptyRoster} [] [] hSpoken
+                rev = mkJoin hSpoken (AtomsSnoc (AtomsSnoc AtomsNil aIn) aSpoken) [textEq, hashEq] projSpoken SetHead
+                fwdCheck : List String
+                fwdCheck = expectProvedConstant "fnFunctionalDep forward" (relSize noCalls NoBindings fwd) 1
+                revCheck : List String
+                revCheck = case relSize noCalls NoBindings rev of
+                  Proved c => case constantCap (certifiedValue c) of
+                    Found _ => ["fnFunctionalDep reverse: sha256 must not be inverted to fix Input"]
+                    Missing => []
+                  _ => ["fnFunctionalDep reverse: not proved"]
+                edgeCheck : List String
+                edgeCheck = case fwd of
+                  Join _ as sel p sb m => case closureAt hSpoken as sel p sb m (AtRoot {q = whole (Join hSpoken as sel p sb m)}) of
+                    Done (Consistent f) => case atomsOf f of
+                      [ai, asp] => case oneRowPer (MkAtomSizes (const (Unknown NotComputed)) noCalls.callRows noCalls.relationRows) f [asp] (classesOf (columnClasses f ai)) of
+                        IsOneRowPer _ => []
+                        NotOneRowPer _ => ["fnFunctionalDep: Spoken must be oneRowPer Input"]
+                      _ => ["fnFunctionalDep: expected 2 atoms"]
+                    _ => ["fnFunctionalDep: region not closed"]
+                  _ => ["fnFunctionalDep: not a join"]
+             in fwdCheck ++ revCheck ++ edgeCheck
+        _ => ["fnFunctionalDep: expressions did not apply"]
+
 main : IO ()
 main = do
   let qs = family 1 [KeyBoth, Key0, Key1, Param] ++ family 2 [KeyBoth, Key0, Key1, Param, Lit]
            ++ family 3 [KeyBoth, Key0, Param] ++ selfJoins ++ withConstants
       t = foldl checkQuery emptyTally qs
-      fixed = arms ++ triangle ++ keyEdges ++ setParams ++ derived ++ falseDerivedKey
+      fixed = arms ++ triangle ++ keyEdges ++ setParams ++ derived ++ falseDerivedKey ++ fnFunctionalDep
   traverse_ putStrLn (take 20 (reverse t.violations))
   traverse_ putStrLn fixed
   putStrLn ("bounds: " ++ show t.queries ++ " queries (" ++ show t.proved ++ " proved, " ++ show t.estimated

@@ -237,9 +237,167 @@ parameters (fx : Fixture)
      in if sortBy compare held == sortBy compare [(True, [0]), (True, [1]), (False, [1])] then []
           else [MkFailure "the key indexes are not exactly Item's (id), Item's (sku) and Tag's (tid)"]
 
+  -- A functional equality onto an unbounded text with no key beside it is still refused UndigestedText.
+  fnUndigestedRefused : List Failure
+  fnUndigestedRefused =
+    let r = rosterOf (envOf fx.schema)
+        lowerSku : Lookup (Expr {r} [HeadItem, HeadItem] TyText)
+        lowerSku = case applyFn (FnText LowerAscii) [MkAnyExpr TyText (ECol (MkRowIx 1 Refl) (MkColIx 1 TyText Refl))] of
+          Found x => case asTyped TyText x of
+            IsTyped e => Found e
+            NotTyped _ => Missing
+          Missing => Missing
+     in case lowerSku of
+          Missing => [MkFailure "lowerAscii did not apply"]
+          Found ls =>
+            let q : Rel {r} [] [] HeadItem
+                q = mkJoin HeadItem (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefItem)) (AtomRel RefItem))
+                      [ eqOf TyInt8 (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl)) (EParam "id" TyInt8)
+                      , eqOf TyText itemTitle ls ]
+                      itemHead SetHead
+             in case demandsOfRel fx.schema fx.deps noScans origin nodeAt q of
+                  Refused rs => if all isUndigested (neToList rs) then [] else [MkFailure "Item.title = lowerAscii(Item0.sku) was refused, but not as UndigestedText title"]
+                  _ => [MkFailure "Item.title = lowerAscii(Item0.sku) with no key on Item must be refused UndigestedText"]
+
   allChecks : List Failure
   allChecks = undigestedRefused fx ++ keyedTextPlanned fx ++ orderedTextRefused fx ++ regionUndigestedRefused ++ joinPlanned
-           ++ probesCarried ++ selfJoinRefused ++ emptyWalked ++ boundedPlanned fx ++ keyIndexesHeld
+           ++ probesCarried ++ selfJoinRefused ++ emptyWalked ++ boundedPlanned fx ++ keyIndexesHeld ++ fnUndigestedRefused
+
+-- Speech-shaped fixture: Input(id int8, script text unbounded) keyed by id; Other(oid int8, script text unbounded) keyed
+-- by oid; Spoken(recording sha256, text sha256) keyed by text (attributes ascend by name: Input id 0, script 1; Other oid
+-- 0, script 1; Spoken recording 0, text 1).
+speechDesc : String
+speechDesc =
+  "{\"description\":{\"root\":\"Speech\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Speech\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
+    ++ relation "Input" [("id", int8), ("script", unboundedText)] "id" ++ ","
+    ++ relation "Other" [("oid", int8), ("script", unboundedText)] "oid" ++ ","
+    ++ relation "Spoken" [("recording", sha256Ty), ("text", sha256Ty)] "text"
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+  where
+    int8 : String
+    int8 = "{\"kind\":\"int8\"}"
+    sha256Ty : String
+    sha256Ty = "{\"kind\":\"sha256\"}"
+    unboundedText : String
+    unboundedText = "{\"bytes\":{\"kind\":\"unbounded\"},\"kind\":\"text\",\"patterns\":[]}"
+    attribute : (String, String) -> String
+    attribute (n, t) = "{\"name\":\"" ++ n ++ "\",\"type\":" ++ t ++ ",\"writing\":{\"kind\":\"caller\"}}"
+    relation : String -> List (String, String) -> String -> String
+    relation n as k =
+      "{\"definition\":{\"attributes\":[" ++ joinBy "," (map attribute as) ++ "],\"key\":[\"" ++ k
+        ++ "\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"" ++ n ++ "\"}"
+
+speechInputRel, speechOtherRel, speechSpokenRel : QualName
+speechInputRel = MkQualName (MkSchemaName "Speech") (userNameLit "Input")
+speechOtherRel = MkQualName (MkSchemaName "Speech") (userNameLit "Other")
+speechSpokenRel = MkQualName (MkSchemaName "Speech") (userNameLit "Spoken")
+
+speechChecks : (0 pg : Pg19Assumed) -> List Failure
+speechChecks pg = case decodeInputBytes (bytesFromUtf8 speechDesc) of
+  NotDecoded _ => [MkFailure "speechDesc does not decode"]
+  Decoded i => case mapOutcome fst ((checkSchema pg) i) of
+    Done s => case (dependenciesOf s, relationNamed s speechSpokenRel) of
+      (Done deps, Found spokenDecl) => runChecks s deps spokenDecl
+      _ => [MkFailure "speech fixture dependencies or Spoken relation missing"]
+    _ => [MkFailure "speechDesc is not admitted"]
+  where
+    runChecks : (s : CheckedSchema) -> Dependencies -> Decl (envOf s) KRelation -> List Failure
+    runChecks s deps spokenDecl =
+      let r = rosterOf (envOf s)
+          hIn : Heading r
+          hIn = MkHeading [MkAttribute (Authored (identLit (userNameLit "id"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "script"))) TyText] Refl
+          hOther : Heading r
+          hOther = MkHeading [MkAttribute (Authored (identLit (userNameLit "oid"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "script"))) TyText] Refl
+          hSpoken : Heading r
+          hSpoken = MkHeading [MkAttribute (Authored (identLit (userNameLit "recording"))) TySha256, MkAttribute (Authored (identLit (userNameLit "text"))) TySha256] Refl
+          refIn = MkRelRef speechInputRel hIn (MkNonEmpty (MkNonEmpty 0 []) []) []
+          refOther = MkRelRef speechOtherRel hOther (MkNonEmpty (MkNonEmpty 0 []) []) []
+          refSpoken = MkRelRef speechSpokenRel hSpoken (MkNonEmpty (MkNonEmpty 1 []) []) []
+          sha256Expr : {ctx : List (Heading r)} -> Expr {r} ctx TyText -> Lookup (Expr {r} ctx TySha256)
+          sha256Expr e = case applyFn (FnText Sha256Text) [MkAnyExpr TyText e] of
+            Found x => case asTyped TySha256 x of
+              IsTyped d => Found d
+              NotTyped _ => Missing
+            Missing => Missing
+          concatExpr : {ctx : List (Heading r)} -> Expr {r} ctx TyText -> Expr {r} ctx TyText -> Lookup (Expr {r} ctx TyText)
+          concatExpr a b = case applyFn (FnText Concat) [MkAnyExpr TyText a, MkAnyExpr TyText b] of
+            Found x => case asTyped TyText x of
+              IsTyped d => Found d
+              NotTyped _ => Missing
+            Missing => Missing
+          spokenHead : {ctx : List (Heading r)} -> Proj {r} (hSpoken :: ctx) (attributes hSpoken)
+          spokenHead = ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 0 TySha256 Refl))
+                                (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 1 TySha256 Refl)) ProjNil)
+          spokenText0 : {ctx : List (Heading r)} -> Expr {r} (hSpoken :: ctx) TySha256
+          spokenText0 = ECol (MkRowIx 0 Refl) (MkColIx 1 TySha256 Refl)
+          -- Positive: Input(id = $1) join Spoken(text = sha256(Input.script)).
+          -- Spoken must be probed by BoundByAtom 0 on text (col 1), NOT BoundAlone, and with 0 GZ0307.
+          posCheck : List Failure
+          posCheck = case sha256Expr (ECol (MkRowIx 1 Refl) (MkColIx 1 TyText Refl)) of
+            Missing => [MkFailure "sha256Expr did not apply"]
+            Found sh =>
+              let posQ : Rel {r} [] [] hSpoken
+                  posQ = mkJoin hSpoken (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel refIn)) (AtomRel refSpoken))
+                           [ eqOf TyInt8 (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl)) (EParam "id" TyInt8)
+                           , eqOf TySha256 spokenText0 sh ]
+                           spokenHead SetHead
+               in case demandsOfRel s deps noScans origin nodeAt posQ of
+                    Done ds =>
+                      let spProbes = concatMap (\d => case d.fetch of
+                                                        ReadsColumns p _ => if d.demandRel == spokenDecl then [(map columnAt d.eqCols, p.outer)] else []
+                                                        TargetRow => []) ds
+                          aloneUnbound = any (\(eqs, o) => case o of { BoundAlone => isNil eqs; _ => False }) spProbes
+                          fromInput = any (\(eqs, o) => case o of { BoundByAtom 0 => eqs == [1]; _ => False }) spProbes
+                       in (if aloneUnbound then [] else [MkFailure "Spoken must not be bound BoundAlone through Input.script"])
+                          ++ (if fromInput then [] else [MkFailure "Spoken must be probed by BoundByAtom 0 via sha256(Input.script)"])
+                          ++ (case planIndexes s deps ds of
+                                Done _ => []
+                                _ => [MkFailure "planIndexes must plan Spoken's sha256 key seek"])
+                    _ => [MkFailure "Input join Spoken on text = sha256(Input.script) must not be refused (GZ0307)"]
+          -- Negative control: Input(id = $1) join Other(oid = $2, script = Input.script) join Spoken(text = sha256(Input.script)).
+          -- Spoken must be probed ONLY by BoundByAtom 0 (Input), NEVER by BoundByAtom 1 (Other), because PostgreSQL
+          -- does not rewrite sha256(Input.script) into sha256(Other.script).
+          wrongOuterCheck : List Failure
+          wrongOuterCheck = case sha256Expr (ECol (MkRowIx 2 Refl) (MkColIx 1 TyText Refl)) of
+            Missing => [MkFailure "wrongOuter: sha256Expr did not apply"]
+            Found sh =>
+              let wrongOuterQ : Rel {r} [] [] hSpoken
+                  wrongOuterQ = mkJoin hSpoken (AtomsSnoc (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel refIn)) (AtomRel refOther)) (AtomRel refSpoken))
+                                  [ eqOf TyInt8 (ECol (MkRowIx 2 Refl) (MkColIx 0 TyInt8 Refl)) (EParam "id" TyInt8)
+                                  , eqOf TyInt8 (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl)) (EParam "oid" TyInt8)
+                                  , eqOf TyText (ECol (MkRowIx 1 Refl) (MkColIx 1 TyText Refl)) (ECol (MkRowIx 2 Refl) (MkColIx 1 TyText Refl))
+                                  , eqOf TySha256 spokenText0 sh ]
+                                  spokenHead SetHead
+               in case demandsOfRel s deps noScans origin nodeAt wrongOuterQ of
+                    Done ds =>
+                      let spProbes = concatMap (\d => case d.fetch of
+                                                        ReadsColumns p _ => if d.demandRel == spokenDecl then [(map columnAt d.eqCols, p.outer)] else []
+                                                        TargetRow => []) ds
+                          fromInput = any (\(eqs, o) => case o of { BoundByAtom 0 => eqs == [1]; _ => False }) spProbes
+                          fromOther = any (\(_, o) => case o of { BoundByAtom 1 => True; _ => False }) spProbes
+                       in (if fromInput then [] else [MkFailure "wrongOuter: Spoken must still be probed by BoundByAtom 0 (Input)"])
+                          ++ (if not fromOther then [] else [MkFailure "wrongOuter: Spoken must NOT be probed by BoundByAtom 1 (Other)"])
+                    _ => [MkFailure "wrongOuter: query must be planned via Input"]
+          -- Negative control: two-atom expression sha256(Input.script || Other.script) cannot bind Spoken from a
+          -- single outer atom, so without declared scans it must still be refused UndeclaredScan (GZ0307).
+          twoAtomCheck : List Failure
+          twoAtomCheck = case concatExpr (ECol (MkRowIx 2 Refl) (MkColIx 1 TyText Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 1 TyText Refl)) of
+            Missing => [MkFailure "twoAtom: concatExpr did not apply"]
+            Found cat => case sha256Expr cat of
+              Missing => [MkFailure "twoAtom: sha256Expr did not apply"]
+              Found sh =>
+                let twoAtomQ : Rel {r} [] [] hSpoken
+                    twoAtomQ = mkJoin hSpoken (AtomsSnoc (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel refIn)) (AtomRel refOther)) (AtomRel refSpoken))
+                                 [ eqOf TyInt8 (ECol (MkRowIx 2 Refl) (MkColIx 0 TyInt8 Refl)) (EParam "id" TyInt8)
+                                 , eqOf TyInt8 (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl)) (EParam "oid" TyInt8)
+                                 , eqOf TySha256 spokenText0 sh ]
+                                 spokenHead SetHead
+                 in case demandsOfRel s deps noScans origin nodeAt twoAtomQ of
+                      Refused (MkNonEmpty rg []) => case rg.kind of
+                        UndeclaredScan _ rel => if rel == speechSpokenRel then [] else [MkFailure "twoAtom: UndeclaredScan named wrong relation"]
+                        _ => [MkFailure "twoAtom: refused, but not UndeclaredScan"]
+                      _ => [MkFailure "twoAtom: sha256(Input.script || Other.script) must still be refused UndeclaredScan"]
+       in posCheck ++ wrongOuterCheck ++ twoAtomCheck
 
 main : IO ()
 main = do
@@ -248,7 +406,7 @@ main = do
     Left why => do
       putStrLn ("IndexTest: " ++ why)
       exitWith (ExitFailure 1)
-    Right fx => case allChecks fx of
+    Right fx => case allChecks fx ++ speechChecks pg of
       [] => putStrLn "IndexTest: every check held"
       fs => do
         putStrLn ("IndexTest: " ++ show (length fs) ++ " checks failed")

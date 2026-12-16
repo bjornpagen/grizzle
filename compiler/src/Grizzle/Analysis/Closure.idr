@@ -451,11 +451,15 @@ mutual
 -- ---------------------------------------------------------------------------------------------------------------
 -- (Region r) facts
 
-||| A determination rule over classes: a key of atom `ruleAtom` fixes the atom's row, so when every class of `ruleDeps` is
-||| determined, every class of `ruleYields` (the atom's columns) is.
+||| What backs a determination rule: a key of atom `a` (which fires only when `a` lies in the joined atoms),
+||| or a pure congruent immutable function application (which holds in every tuple, independent of any table's keys).
+data RuleSource = KeyOfAtom Bits32 | PureFn
+
+||| A determination rule over classes: a key of an atom fixes the atom's row, and a congruent immutable application's
+||| arguments fix its value, so when every class of `ruleDeps` is determined, every class of `ruleYields` is.
 record Rule where
   constructor MkRule
-  ruleAtom : Bits32
+  ruleSource : RuleSource
   ruleDeps : List Bits32
   ruleYields : List Bits32
 
@@ -472,6 +476,8 @@ record RegionFacts (0 r : Roster) where
   closed : DisjointSet
   nodeCount : Bits32
   bounds : TotalMap Bits32 (Fixed r)
+  ||| For each atom, the classes of congruent immutable applications reading slots of that atom alone (plus fixed terms).
+  atomApps : TotalMap Bits32 (List ClassId)
   rules : List (Nat, Rule)
   rulesOn : TotalMap Bits32 (List (Nat, Rule))
 
@@ -512,7 +518,87 @@ rulesOf root infos = concatMap keyRules infos
     keyRules : (AtomInfo r) -> List Rule
     keyRules info =
       let cols = distinct (map (\c => root (info.offset + c)) (range32 0 info.infoArity))
-       in map (\k => MkRule info.atomPos (distinct (map (\c => root (info.offset + c)) k)) cols) info.infoKeys
+       in map (\k => MkRule (KeyOfAtom info.atomPos) (distinct (map (\c => root (info.offset + c)) k)) cols) info.infoKeys
+
+-- The interned node of column `c` of atom `a`, when `a` is an atom of the region and `c` lies within its arity.
+slotNodeOf : List (AtomInfo r) -> Bits32 -> Bits32 -> Lookup Bits32
+slotNodeOf [] _ _ = Missing
+slotNodeOf (info :: rest) a c =
+  if info.atomPos == a
+    then if c < info.infoArity then Found (info.offset + c) else Missing
+    else slotNodeOf rest a c
+
+mutual
+  -- The (atom, col) slots a congruent immutable application reads, or Missing when any subterm is opaque.
+  viewSlots : (ViewTerm r) -> Lookup (List (Nat, Nat))
+  viewSlots (ViewSlot a c) = Found [(a, c)]
+  viewSlots (ViewOuter _ _) = Found []
+  viewSlots (ViewConst _ _ _) = Found []
+  viewSlots (ViewParam _ _) = Found []
+  viewSlots (ViewClaim _) = Found []
+  viewSlots (ViewApp _ _ _ as) = viewsSlots as
+  viewSlots (ViewOpaque _) = Missing
+
+  viewsSlots : List (ViewTerm r) -> Lookup (List (Nat, Nat))
+  viewsSlots [] = Found []
+  viewsSlots (v :: vs) = case (viewSlots v, viewsSlots vs) of
+    (Found xs, Found ys) => Found (xs ++ ys)
+    _ => Missing
+
+lookupAll : (a -> Lookup b) -> List a -> Lookup (List b)
+lookupAll _ [] = Found []
+lookupAll f (x :: xs) = case (f x, lookupAll f xs) of
+  (Found y, Found ys) => Found (y :: ys)
+  _ => Missing
+
+||| Pure functional-dependency rules from congruent immutable applications (`TOpaque (ViewApp ...)`): once every slot
+||| class an application reads is determined, the application's own class is determined too.
+appRules : (Bits32 -> Bits32) -> List (AtomInfo r) -> List (Bits32, (Term r)) -> List Rule
+appRules root infos nodes = concatMap one nodes
+  where
+    one : (Bits32, (Term r)) -> List Rule
+    one (n, TOpaque v@(ViewApp _ _ _ _)) = case viewSlots v of
+      Found ss => case lookupAll (\(a, c) => slotNodeOf infos (cast a) (cast c)) ss of
+        Found sns => case distinct (map root sns) of
+          [] => []
+          deps@(_ :: _) => [MkRule PureFn deps [root n]]
+        Missing => []
+      Missing => []
+    one _ = []
+
+data SlotAtoms = NoSlots | OneAtom Bits32 | MultipleOrOpaque
+
+combineSlotAtoms : SlotAtoms -> SlotAtoms -> SlotAtoms
+combineSlotAtoms NoSlots x = x
+combineSlotAtoms x NoSlots = x
+combineSlotAtoms (OneAtom a) (OneAtom b) = if a == b then OneAtom a else MultipleOrOpaque
+combineSlotAtoms _ _ = MultipleOrOpaque
+
+mutual
+  viewSlotAtoms : (ViewTerm r) -> SlotAtoms
+  viewSlotAtoms (ViewSlot a _) = OneAtom (cast a)
+  viewSlotAtoms (ViewOuter _ _) = NoSlots
+  viewSlotAtoms (ViewConst _ _ _) = NoSlots
+  viewSlotAtoms (ViewParam _ _) = NoSlots
+  viewSlotAtoms (ViewClaim _) = NoSlots
+  viewSlotAtoms (ViewApp _ _ _ as) = viewsSlotAtoms as
+  viewSlotAtoms (ViewOpaque _) = MultipleOrOpaque
+
+  viewsSlotAtoms : List (ViewTerm r) -> SlotAtoms
+  viewsSlotAtoms [] = NoSlots
+  viewsSlotAtoms (v :: vs) = combineSlotAtoms (viewSlotAtoms v) (viewsSlotAtoms vs)
+
+||| For each atom `outer`, the classes of congruent immutable applications reading slots of `outer` alone (plus fixed
+||| terms, no opaque subterms and no slots of any other atom): PostgreSQL evaluates each as a parameterized index
+||| condition on any inner atom when `outer` drives a nested loop.
+atomAppClasses : (Bits32 -> Bits32) -> List (Bits32, (Term r)) -> TotalMap Bits32 (List ClassId)
+atomAppClasses root nodes = foldl add emptyMap nodes
+  where
+    add : TotalMap Bits32 (List ClassId) -> (Bits32, (Term r)) -> TotalMap Bits32 (List ClassId)
+    add m (n, TOpaque v@(ViewApp _ _ _ _)) = case viewSlotAtoms v of
+      OneAtom outer => insertMap outer (MkClassId (root n) :: entriesAt outer m) m
+      _ => m
+    add m _ = m
 
 ||| The rules numbered, and each class's rules waiting on it (the rule beside its number, so no rule is looked up again).
 indexRules : List Rule -> (List (Nat, Rule), TotalMap Bits32 (List (Nat, Rule)))
@@ -562,8 +648,9 @@ closeInterned reg infos heads pairs ranges it =
    in case classBounds root nodes of
         BoundsClash l rgt => ClosedEmpty l rgt
         BoundsOk bs =>
-          let (byIx, on) = indexRules (rulesOf root infos)
-           in ClosedFacts (MkRegionFacts reg it.nodeOf infos heads ranges cc.forest it.nextNode bs byIx on)
+          let (byIx, on) = indexRules (rulesOf root infos ++ appRules root infos nodes)
+              apps = atomAppClasses root nodes
+           in ClosedFacts (MkRegionFacts reg it.nodeOf infos heads ranges cc.forest it.nextNode bs apps byIx on)
 
 ||| Closes a region (see the module header).
 closeRegion : (Region r) -> (Closed r)
@@ -629,7 +716,9 @@ data Firing : Type where
 
 fires : Firing -> Rule -> Bool
 fires AllRules _ = True
-fires (KeysOf atoms) ru = memberMap ru.ruleAtom atoms
+fires (KeysOf atoms) ru = case ru.ruleSource of
+  KeyOfAtom a => memberMap a atoms
+  PureFn => True
 
 mutual
   -- `remaining` bounds the classes not yet known. A pass that learns classes spends one of it, so it never runs out
@@ -1404,6 +1493,14 @@ termClassOf (MkFacts f _ _) (MkRegionTerm _ n) = MkClassAt (classOfNode f n)
 export
 columnClasses : Facts {r} q at -> AtomAt {r} q at -> List (ClassAt {r} q at)
 columnClasses fs a = map (termClassOf fs) (atomColumns a)
+
+||| Every class available directly from atom `a`'s row when `a` drives a nested loop: `a`'s own columns, and every
+||| congruent immutable application (`ViewApp`) reading no slots outside `a` (for example `sha256(a.script)`), which
+||| PostgreSQL evaluates over `a`'s row as a parameterized index condition on any inner atom.
+export
+atomProbeClasses : Facts {r} q at -> AtomAt {r} q at -> List (ClassAt {r} q at)
+atomProbeClasses fs@(MkFacts f _ _) a =
+  columnClasses fs a ++ map MkClassAt (entriesAt (atomPosition a) f.atomApps)
 
 ||| Every class the given classes (and the region's bound ones) determine, under its keys.
 export
