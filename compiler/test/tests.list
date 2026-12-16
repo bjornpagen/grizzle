@@ -63,6 +63,7 @@ lower proved - PlainReadTest
 migrate run grizzle-migrate-replaceview ReplaceViewTest
 oracle run grizzle-oracle-test SemanticsTest Grizzle.Oracle.Semantics
 oracle built grizzle-oracle-audit Audit
+plan run grizzle-derived-tuple-gains-test DerivedTupleGainsTest
 plan run grizzle-plan-search-test PlanSearchTest
 plan run grizzle-plan-test OptTest BagTheory CatalogueTest DerivedReadControl FallbackControl ForgeControl RegionControl ScopeControl SeekControl SortControl SublinkControl
 plan proved - OwnRowUnwritable

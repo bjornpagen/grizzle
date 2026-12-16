@@ -3216,6 +3216,179 @@ groupColumns [] GroupNil = []
 groupColumns (f :: fs) (GroupKey e rest) = ByKey (MkAnyExpr (attributeTy f) e) :: groupColumns fs rest
 groupColumns (_ :: fs) (GroupAgg _ _ _ rest) = Aggregated :: groupColumns fs rest
 
+-- The plain columns a selection's column equalities make equal to a cell (row, column), the cell among them: closed by
+-- as many rounds as there are equalities, each round adding every cell one equality joins to the class.
+equalClass : List ((Nat, Nat), (Nat, Nat)) -> (Nat, Nat) -> List (Nat, Nat)
+equalClass eqs start = go (S (length eqs)) [start]
+  where
+    step : List (Nat, Nat) -> List (Nat, Nat)
+    step cls = nub (cls ++ concatMap (\(a, b) => if elem a cls then [b] else if elem b cls then [a] else []) eqs)
+    go : Nat -> List (Nat, Nat) -> List (Nat, Nat)
+    go Z cls = cls
+    go (S f) cls = let next = step cls in if length next == length cls then cls else go f next
+
+-- Every atom of `Atoms` with its row index in `out` (outermost atom = row 0).
+data ProbeAtomKind = KindTable QualName | KindDerived QualName | KindLet Nat | KindOther
+
+atomsIndexed : Atoms {r} renv c out -> List (Nat, ProbeAtomKind)
+atomsIndexed AtomsNil = []
+atomsIndexed (AtomsSnoc rest a) =
+  let k = case a of
+            AtomRel (MkRelRef q _ _ _) => KindTable q
+            AtomDerived (MkDerivedRef q _ _) => KindDerived q
+            AtomLet _ ix => KindLet (letPos ix)
+            _ => KindOther
+  in (0, k) :: map (\(i, x) => (S i, x)) (atomsIndexed rest)
+atomsIndexed (AtomsBuiltin rest _ _) = (0, KindOther) :: map (\(i, x) => (S i, x)) (atomsIndexed rest)
+
+-- Independent closed let bindings peeled from a term, innermost last-peeled at index 0 of `renv`.
+data ClosedLets : {0 r : Roster} -> List (Heading r) -> Type where
+  NoClosedLets : ClosedLets {r} []
+  ConsClosedLet : ClosedLets {r} renv -> (l : Heading r) -> Rel {r} [] [] l -> ClosedLets {r} (l :: renv)
+
+-- Strengthen a term reading no enclosing let to a closed term (`renv = []`).
+closeRelLets : {renv : List (Heading r)} -> Rel {r} renv [] h -> Lookup (Rel {r} [] [] h)
+closeRelLets {renv = []} t = Found t
+closeRelLets {renv = _ :: _} t = case dropLet t of
+  Dropped t' => closeRelLets t'
+  ReadsLet => Missing
+
+record PeeledClosed {0 r : Roster} (qh : Heading r) where
+  constructor MkPeeledClosed
+  {peeledEnv : List (Heading r)}
+  peeledLets : ClosedLets {r} peeledEnv
+  peeledCore : Rel {r} peeledEnv [] qh
+
+peelClosedLets : {renv : List (Heading r)} -> ClosedLets {r} renv -> Rel {r} renv [] qh -> PeeledClosed {r} qh
+peelClosedLets acc t@(Let bound body _) = case headingOfRel bound of
+  MkHeadingOf l => case closeRelLets bound of
+    Found closedBound => peelClosedLets (ConsClosedLet acc l closedBound) body
+    Missing => MkPeeledClosed acc t
+peelClosedLets acc core = MkPeeledClosed acc core
+
+closedLetsThin : ClosedLets {r} renv -> Thin [] renv
+closedLetsThin NoClosedLets = ThinId
+closedLetsThin (ConsClosedLet rest _ _) = Drop (closedLetsThin rest)
+
+wrapClosedLets : ClosedLets {r} renv -> Rel {r} renv [] kh -> Rel {r} [] [] kh
+wrapClosedLets NoClosedLets body = body
+wrapClosedLets (ConsClosedLet rest _ bound) body =
+  wrapClosedLets rest (mkLet (thinLets (closedLetsThin rest) bound) body)
+
+-- Restrict a match region `Join` (or a semijoin/antijoin chain over one) by joining `AtomLet kh (MkLetIx 0 Refl)`
+-- into its base region with equalities equating each bound expression over the region's heading `b` to the
+-- corresponding column of `kh`.
+restrictBaseByKeys : {0 renv : List (Heading r)} -> (ch : Heading r) -> (kh : Heading r) -> (b : Heading r)
+                  -> List (Nat, AnyExpr {r} [b]) -> Rel {r} renv [] b -> Lookup (Rel {r} (kh :: renv) [] b)
+restrictBaseByKeys ch kh b bound (Join _ atoms sel p sb _) =
+  let atoms' = AtomsSnoc (letsAtoms (Drop ThinId) atoms) (AtomLet kh (MkLetIx 0 Refl))
+      p' = substProj (SubstThin (Drop ThinId)) p
+      sel' = map (substExpr (SubstThin (Drop ThinId))) sel
+  in mapLookup (\eqs => mkJoin b atoms' (sel' ++ eqs) p' sb)
+               (everyFound (keyEquality p' (Drop (atomsThin atoms))) bound)
+  where
+    keyEquality : {0 o : List (Heading r)} -> Proj {r} (kh :: o) (attributes b) -> Thin [] (kh :: o)
+               -> (Nat, AnyExpr {r} [b]) -> Lookup (Expr {r} (kh :: o) TyBool)
+    keyEquality p' t (c, MkAnyExpr tp e) = case mapLookup (.attributeName) (indexList c (attributes ch)) of
+      Found u => case lookupColNamed kh u of
+        ColFound tk ck => compareMet CmpEq (MkAnyExpr tp (substExpr (SubstRow p' (SubstThin t)) e)) (MkAnyExpr tk (ECol (MkRowIx 0 Refl) ck))
+        ColMissing => Missing
+      Missing => Missing
+restrictBaseByKeys ch kh b bound (DJoin DSemi left right SemiOut _) =
+  mapLookup (\l' => mkDJoin DSemi l' (thinLets (Drop ThinId) right) SemiOut) (restrictBaseByKeys ch kh b bound left)
+restrictBaseByKeys ch kh b bound (DJoin DAnti left right AntiOut _) =
+  mapLookup (\l' => mkDJoin DAnti l' (thinLets (Drop ThinId) right) AntiOut) (restrictBaseByKeys ch kh b bound left)
+restrictBaseByKeys _ _ _ _ _ = Missing
+
+-- Restrict a closed region term (a Join, a semijoin/antijoin chain, or a correlated rule's `Let cur (Join [AtomLet 0])`)
+-- to rows whose paired output columns lie in `k = π_keys(a)` (a set).
+restrictTermByKeys : (ch : Heading r) -> (h : Heading r) -> (pairs : List (Nat, Nat)) -> Rel {r} [] [] ch -> Rel {r} [] [] h -> Lookup (Rel {r} [] [] h)
+restrictTermByKeys ch h pairs a term = case pairs of
+  [] => Missing
+  (_ :: _) => case keyHeadOf ch (nub (map fst pairs)) of
+    Missing => Missing
+    Found (kh ** kp) =>
+      let keys = probeOn a (mkJoin kh (AtomsSnoc AtomsNil (AtomLet ch (MkLetIx 0 Refl))) [] kp SetHead) in
+      mapLookup (mkLet keys) (pushKeys h kh pairs term)
+  where
+    colOf : (th : Heading r) -> (Nat, Nat) -> Lookup (Nat, AnyExpr {r} [th])
+    colOf th (c, o) = case lookupColAt th o of
+      ColFound tp col => Found (c, MkAnyExpr tp (ECol (MkRowIx 0 Refl) col))
+      ColMissing => Missing
+
+    pushKeys : (th : Heading r) -> (kh : Heading r) -> List (Nat, Nat) -> Rel {r} [] [] th -> Lookup (Rel {r} [kh] [] th)
+    pushKeys th kh ps t@(Join _ _ _ _ _ _) = case everyFound (colOf th) ps of
+      Found bound => restrictBaseByKeys ch kh th bound t
+      Missing => Missing
+    pushKeys th kh ps t@(DJoin DSemi _ _ SemiOut _) = case everyFound (colOf th) ps of
+      Found bound => restrictBaseByKeys ch kh th bound t
+      Missing => Missing
+    pushKeys th kh ps t@(DJoin DAnti _ _ AntiOut _) = case everyFound (colOf th) ps of
+      Found bound => restrictBaseByKeys ch kh th bound t
+      Missing => Missing
+    pushKeys th kh ps (Let bound body@(Join _ (AtomsSnoc AtomsNil (AtomLet b (MkLetIx Z Refl))) _ p _ _) _) =
+      case everyFound (\(c, o) => mapLookup (\j => (c, j)) (plainColumn th p o)) ps of
+        Found bps => mapLookup (\bound' => mkLet bound' (thinLets (Keep (Drop ThinId)) body)) (pushKeys b kh bps bound)
+        Missing => Missing
+    pushKeys _ _ _ _ = Missing
+
+-- Restrict an aggregation `γ_g(R)` (optionally under closed `SetLet` bindings of its inputs, such as `throughCounts`
+-- over `testParts` and `memberPlaces`, or `partSizes` over `memberPlaces`) to the groups whose paired key columns lie
+-- in the distinct projection `k = π_keys(a)` of `a`. Sound for any non-empty subset S ⊆ G of the group keys: because
+-- `k` is a set, every row belonging to a group whose S-projection lies in `k` joins once (keeping the group whole),
+-- while every other group drops out entirely.
+keyedGroupsOn : (ch : Heading r) -> (ph : Heading r) -> (pairs : List (Nat, Nat)) -> Rel {r} [] [] ch -> Rel {r} [] [] ph -> Lookup (Rel {r} [] [] ph)
+keyedGroupsOn {r} ch ph pairs a agg = case peelClosedLets NoClosedLets agg of
+  MkPeeledClosed {peeledEnv = aggEnv} aggLets (GroupBy _ input@(Join inner atoms sel p sb _) g _) =>
+    let cols = indexed (groupColumns (attributes ph) g)
+        keyCols = filterMapLookup (\(o, c) => case c of { ByKey e => Found (o, e); Aggregated => Missing }) cols
+        bound = filterMapLookup (\(o, e) => mapLookup (\(c, _) => (c, e)) (findFirst (\(_, p') => p' == o) pairs)) keyCols
+    in case bound of
+         [] => Missing
+         (_ :: _) =>
+           let indexedAtoms = atomsIndexed atoms
+               hasTables = any (\(_, k) => case k of { KindTable _ => True; _ => False }) indexedAtoms
+               eqs = filterMapLookup columnEquality (concatMap conjuncts sel)
+               boundClasses = filterMapLookup (\(o, MkAnyExpr _ e) =>
+                                case findFirst (\(_, p') => p' == o) pairs of
+                                  Found (c, _) => case plainCols (substExpr (SubstRow p (SubstThin (atomsThin atoms))) e) of
+                                    [cell] => Found (c, equalClass eqs cell)
+                                    _ => Missing
+                                  Missing => Missing) keyCols
+               restrictLets : {0 env : List (Heading r)} -> Nat -> ClosedLets {r} env -> Lookup (ClosedLets {r} env, Bool)
+               restrictLets _ NoClosedLets = Found (NoClosedLets, False)
+               restrictLets idx (ConsClosedLet rest lh lb) =
+                 case restrictLets (S idx) rest of
+                   Missing => Missing
+                   Found (rest', prevAny) =>
+                     let rows = map fst (filter (\(_, k) => case k of { KindLet j => j == idx; _ => False }) indexedAtoms)
+                         pairsForRow : Nat -> List (Nat, Nat)
+                         pairsForRow rw = nub (filterMapLookup (\(c, cls) =>
+                                            mapLookup (\(_, lCol) => (c, lCol)) (findFirst (\(r', _) => r' == rw) cls)) boundClasses)
+                         sharedPairs : List (Nat, Nat)
+                         sharedPairs = case rows of
+                           [] => []
+                           (r0 :: rs) => filter (\pr => all (\rj => elem pr (pairsForRow rj)) rs) (pairsForRow r0)
+                     in case sharedPairs of
+                          [] => Found (ConsClosedLet rest' lh lb, prevAny)
+                          (_ :: _) => case restrictTermByKeys ch lh sharedPairs a lb of
+                            Found lb' => Found (ConsClosedLet rest' lh lb', True)
+                            Missing => Missing
+           in case restrictLets 0 aggLets of
+                Missing => Missing
+                Found (aggLets', anyLetRestricted) =>
+                  if hasTables
+                    then case keyHeadOf ch (nub (map fst bound)) of
+                           Missing => Missing
+                           Found (kh ** kp) =>
+                             let keys = probeOn a (mkJoin kh (AtomsSnoc AtomsNil (AtomLet ch (MkLetIx 0 Refl))) [] kp SetHead) in
+                             mapLookup (\input' => wrapClosedLets aggLets' (mkLet (thinLets (thinFromNil aggEnv) keys) (mkGroupBy ph input' g)))
+                                       (restrictBaseByKeys ch kh inner bound input)
+                    else if anyLetRestricted
+                           then Found (wrapClosedLets aggLets' (mkGroupBy ph input g))
+                           else Missing
+  _ => Missing
+
 ||| An aggregating arm of a derived parent read at a probe's arrivals: its groups at the arrivals' keys, a closed term of
 ||| the arm's heading; or a group key column no pair binds (the probe would read every group of the part it binds), each
 ||| named; or an aggregation over no one match region.
@@ -3235,31 +3408,14 @@ data KeyedGroups : {0 r : Roster} -> Heading r -> Type where
 ||| must be paired (else GroupKeyUnbound, naming those no pair binds); R must be one match region (else GroupsUnplanned).
 export
 keyedGroups : (ch : Heading r) -> (ph : Heading r) -> (pairs : List (Nat, Nat)) -> Rel {r} [] [] ch -> Rel {r} [] [] ph -> KeyedGroups {r} ph
-keyedGroups {r} ch ph pairs a (GroupBy _ (Join inner atoms sel p sb _) g _) =
+keyedGroups {r} ch ph pairs a arm@(GroupBy _ (Join _ _ _ _ _ _) g _) =
   let cols = indexed (groupColumns (attributes ph) g)
       keyCols = filterMapLookup (\(o, c) => case c of { ByKey e => Found (o, e); Aggregated => Missing }) cols
-      bound = filterMapLookup (\(o, e) => mapLookup (\(c, _) => (c, e)) (findFirst (\(_, p') => p' == o) pairs)) keyCols
   in case filterMapLookup (\(o, _) => if any (\(_, p') => p' == o) pairs then Missing else attrAt ph o) keyCols of
        (u :: us) => GroupKeyUnbound (MkNonEmpty u us)
-       [] => case keyHeadOf ch (nub (map fst bound)) of
+       [] => case keyedGroupsOn ch ph pairs a arm of
+         Found g' => GroupsAtKeys g'
          Missing => GroupsUnplanned
-         Found (kh ** kp) =>
-           let keys = probeOn a (mkJoin kh (AtomsSnoc AtomsNil (AtomLet ch (MkLetIx 0 Refl))) [] kp SetHead)
-               atoms' = AtomsSnoc (letsAtoms (Drop ThinId) atoms) (AtomLet kh (MkLetIx 0 Refl))
-               p' = substProj (SubstThin (Drop ThinId)) p
-               sel' = map (substExpr (SubstThin (Drop ThinId))) sel
-           in case everyFound (keyEquality kh p' (Drop (atomsThin atoms))) bound of
-                Found eqs => GroupsAtKeys (mkLet keys (mkGroupBy ph (mkJoin inner atoms' (sel' ++ eqs) p' sb) g))
-                Missing => GroupsUnplanned
-  where
-    -- the group key's term over R's row, read through R's head, equal to k's column of the paired child column
-    keyEquality : {0 o : List (Heading r)} -> {0 inn : Heading r} -> (kh : Heading r) -> Proj {r} (kh :: o) (attributes inn) -> Thin [] (kh :: o)
-               -> (Nat, AnyExpr {r} [inn]) -> Lookup (Expr {r} (kh :: o) TyBool)
-    keyEquality kh p' t (c, MkAnyExpr tp e) = case mapLookup (.attributeName) (indexList c (attributes ch)) of
-      Found u => case lookupColNamed kh u of
-        ColFound tk ck => compareMet CmpEq (MkAnyExpr tp (substExpr (SubstRow p' (SubstThin t)) e)) (MkAnyExpr tk (ECol (MkRowIx 0 Refl) ck))
-        ColMissing => Missing
-      Missing => Missing
 keyedGroups _ _ _ _ _ = GroupsUnplanned
 
 -- A term restricted by a side's selection predicates over its output heading: into a match region via Opt's restrict,
@@ -3779,6 +3935,386 @@ lockedLeavers deps ls facts w closed k lock =
         findIndexOf _ [] = Missing
         findIndexOf f (x :: xs) = if f x then Found 0 else mapLookup S (findIndexOf f xs)
 
+-- How a term reads let index `k` (same sign rules as Logical.Definitions.letReads, with single positive let-binding
+-- propagation matching Logical.Definitions.boundHow).
+boundSign : ReadHow -> List ReadHow -> ReadHow
+boundSign s [] = s
+boundSign s [ReadsPositively] = s
+boundSign s uses = if all (== ReadsNegatively) uses then negated s else ReadsOpaquely
+
+mutual
+  letUses : Nat -> ReadHow -> Rel {r} renv c h -> List ReadHow
+  letUses k s (Join _ atoms _ _ _ _) = letUsesAtoms k s atoms
+  letUses k _ (GroupBy _ input _ _) = letUses k ReadsOpaquely input
+  letUses k _ (OrderLimit input _ _) = letUses k ReadsOpaquely input
+  letUses k s (FacetUnion a b rest _) = letUses k s a ++ letUses k s b ++ letUsesAll k s rest
+  letUses k _ (Fix base arm _) = letUses k ReadsOpaquely base ++ letUses (S k) ReadsOpaquely arm
+  letUses k s (Let bound body _) = letUses k (boundSign s (letUses 0 ReadsPositively body)) bound ++ letUses (S k) s body
+  letUses k s (DJoin DAnti left right _ _) = letUses k s left ++ letUses k (negated s) right
+  letUses k s (DJoin DSemi left right _ _) = letUses k s left ++ letUses k s right
+  letUses k s (DJoin DInner left right _ _) = letUses k s left ++ letUses k s right
+  letUses k s (DJoin DMark left right _ _) = letUses k s left ++ letUses k ReadsOpaquely right
+
+  letUsesAll : Nat -> ReadHow -> List (Rel {r} renv c h) -> List ReadHow
+  letUsesAll _ _ [] = []
+  letUsesAll k s (x :: xs) = letUses k s x ++ letUsesAll k s xs
+
+  letUsesAtoms : Nat -> ReadHow -> Atoms {r} renv c out -> List ReadHow
+  letUsesAtoms _ _ AtomsNil = []
+  letUsesAtoms k s (AtomsSnoc rest (AtomLet _ ix)) = (if letPos ix == k then [s] else []) ++ letUsesAtoms k s rest
+  letUsesAtoms k s (AtomsSnoc rest _) = letUsesAtoms k s rest
+  letUsesAtoms k s (AtomsBuiltin rest _ _) = letUsesAtoms k s rest
+
+-- Output column positions of an aggregation (directly or under closed `SetLet` bindings) that are group-key columns.
+aggKeyPositions : (ph : Heading r) -> Rel {r} [] [] ph -> Lookup (List Nat)
+aggKeyPositions ph agg = case peelClosedLets NoClosedLets agg of
+  MkPeeledClosed _ (GroupBy _ (Join _ _ _ _ _ _) g _) =>
+    Found (filterMapLookup (\(o, c) => case c of { ByKey _ => Found o; Aggregated => Missing }) (indexed (groupColumns (attributes ph) g)))
+  _ => Missing
+
+-- Look up the closed let binding at index `idx` of `ClosedLets`, returning its heading and closed body.
+lookupClosedLet : Nat -> ClosedLets {r} env -> Lookup (lh : Heading r ** Rel {r} [] [] lh)
+lookupClosedLet _ NoClosedLets = Missing
+lookupClosedLet Z (ConsClosedLet _ lh lb) = Found (lh ** lb)
+lookupClosedLet (S k) (ConsClosedLet rest _ _) = lookupClosedLet k rest
+
+-- For every occurrence of base table `t` inside an aggregation `agg` (heading `ph`), the non-empty list of
+-- `(tCol, phOutKeyCol)` pairs equated transitively by column equalities. Missing if `agg` is not a supported
+-- aggregation shape or if any occurrence of `t` inside `agg` fails to bind at least one group-key column.
+aggTargetKeyPairs : Definitions r -> QualName -> (ph : Heading r) -> Rel {r} [] [] ph -> Lookup (List (List (Nat, Nat)))
+aggTargetKeyPairs {r} d t ph agg = case peelClosedLets NoClosedLets agg of
+  MkPeeledClosed aggLets (GroupBy _ (Join inner atoms sel p _ _) g _) =>
+    let cols = indexed (groupColumns (attributes ph) g)
+        keyCells = filterMapLookup (\(o, c) => case c of
+                     ByKey (MkAnyExpr _ e) => case plainCols (substExpr (SubstRow p (SubstThin (atomsThin atoms))) e) of
+                       [cell] => Found (cell, o)
+                       _ => Missing
+                     Aggregated => Missing) cols
+        eqs = filterMapLookup columnEquality (concatMap conjuncts sel)
+        keyClasses = map (\(cell, o) => (equalClass eqs cell, o)) keyCells
+    in case mapLookup (\xss => nub (concat xss)) (everyFound (checkAggAtom aggLets keyClasses) (atomsIndexed atoms)) of
+         Found ps@(_ :: _) => Found ps
+         _ => Missing
+  _ => Missing
+  where
+    readsTarget : Rel {r} rv cv hd -> Bool
+    readsTarget term = any (\(q', _) => q' == t) (readsOf d term)
+
+    pairsInJoin : List ((Nat, Nat), Nat) -> Atoms {r} rv cv out -> List (Expr {r} out TyBool) -> Lookup (List (List (Nat, Nat)))
+    pairsInJoin keyCells atoms sel =
+      let eqs = filterMapLookup columnEquality (concatMap conjuncts sel)
+          keyClasses = map (\(cell, o) => (equalClass eqs cell, o)) keyCells
+      in mapLookup concat (everyFound (checkAtom keyClasses) (atomsIndexed atoms))
+      where
+        checkAtom : List (List (Nat, Nat), Nat) -> (Nat, ProbeAtomKind) -> Lookup (List (List (Nat, Nat)))
+        checkAtom kcs (rw, KindTable q) =
+          if q /= t then Found []
+          else case nub (filterMapLookup (\(cls, o) => mapLookup (\(_, tc) => (tc, o)) (findFirst (\(r', _) => r' == rw) cls)) kcs) of
+            [] => Missing
+            ps => Found [ps]
+        checkAtom _ (_, KindDerived q) = if any (\(q', _) => q' == t) (sideReadsOf d q) then Missing else Found []
+        checkAtom _ (_, KindLet _) = Found []
+        checkAtom _ (_, KindOther) = Found []
+
+    mutual
+      pairsInRight : Nat -> List (Nat, Nat) -> Rel {r} [] cv rh -> Lookup (List (List (Nat, Nat)))
+      pairsInRight bDepth bKeyCols rg@(Join _ atoms sel _ _ _) =
+        if not (readsTarget rg) then Found []
+        else let bRow = atomsCount atoms + bDepth
+                 kcs = map (\(bCol, o) => ((bRow, bCol), o)) bKeyCols
+             in pairsInJoin kcs atoms sel
+      pairsInRight bDepth bKeyCols rg@(FacetUnion a b rest _) =
+        if not (readsTarget rg) then Found []
+        else case (pairsInRight bDepth bKeyCols a, pairsInRight bDepth bKeyCols b, pairsInRightAll bDepth bKeyCols rest) of
+          (Found as, Found bs, Found rs) => Found (as ++ bs ++ rs)
+          _ => Missing
+      pairsInRight bDepth bKeyCols rg@(DJoin DSemi l r SemiOut _) =
+        if not (readsTarget rg) then Found []
+        else case (pairsInRight bDepth bKeyCols l, pairsInRight (S bDepth) bKeyCols r) of
+          (Found ls, Found rs) => Found (ls ++ rs)
+          _ => Missing
+      pairsInRight bDepth bKeyCols rg@(DJoin DAnti l r AntiOut _) =
+        if not (readsTarget rg) then Found []
+        else case (pairsInRight bDepth bKeyCols l, pairsInRight (S bDepth) bKeyCols r) of
+          (Found ls, Found rs) => Found (ls ++ rs)
+          _ => Missing
+      pairsInRight _ _ rg = if not (readsTarget rg) then Found [] else Missing
+
+      pairsInRightAll : Nat -> List (Nat, Nat) -> List (Rel {r} [] cv rh) -> Lookup (List (List (Nat, Nat)))
+      pairsInRightAll _ _ [] = Found []
+      pairsInRightAll bDepth bKeyCols (x :: xs) = case (pairsInRight bDepth bKeyCols x, pairsInRightAll bDepth bKeyCols xs) of
+        (Found y, Found ys) => Found (y ++ ys)
+        _ => Missing
+
+    mutual
+      termTargetKeyPairs : (lh : Heading r) -> List (Nat, Nat) -> Rel {r} [] [] lh -> Lookup (List (List (Nat, Nat)))
+      termTargetKeyPairs lh keyCols term@(Join _ atoms sel proj _ _) =
+        if not (readsTarget term) then Found []
+        else let kcs = filterMapLookup (\(lCol, o) => case lookupColAt lh lCol of
+                         ColFound _ (MkColIx pos _ prf) => case plainCols (projAt proj pos prf) of
+                           [cell] => Found (cell, o)
+                           _ => Missing
+                         ColMissing => Missing) keyCols
+             in pairsInJoin kcs atoms sel
+      termTargetKeyPairs lh keyCols term@(DJoin DSemi l rg SemiOut _) =
+        if not (readsTarget term) then Found []
+        else case (termTargetKeyPairs lh keyCols l, pairsInRight 0 keyCols rg) of
+          (Found ls, Found rs) => Found (ls ++ rs)
+          _ => Missing
+      termTargetKeyPairs lh keyCols term@(DJoin DAnti l rg AntiOut _) =
+        if not (readsTarget term) then Found []
+        else case (termTargetKeyPairs lh keyCols l, pairsInRight 0 keyCols rg) of
+          (Found ls, Found rs) => Found (ls ++ rs)
+          _ => Missing
+      termTargetKeyPairs lh keyCols term@(Let bound (Join _ (AtomsSnoc AtomsNil (AtomLet b (MkLetIx Z Refl))) _ proj _ _) _) =
+        if not (readsTarget term) then Found []
+        else let bKeyCols = filterMapLookup (\(lCol, o) => mapLookup (\bCol => (bCol, o)) (plainColumn lh proj lCol)) keyCols in
+             termTargetKeyPairs b bKeyCols bound
+      termTargetKeyPairs lh keyCols term@(FacetUnion a b rest _) =
+        if not (readsTarget term) then Found []
+        else case (termTargetKeyPairs lh keyCols a, termTargetKeyPairs lh keyCols b, termTargetKeyPairsAll lh keyCols rest) of
+          (Found as, Found bs, Found rs) => Found (as ++ bs ++ rs)
+          _ => Missing
+      termTargetKeyPairs _ _ term = if not (readsTarget term) then Found [] else Missing
+
+      termTargetKeyPairsAll : (lh : Heading r) -> List (Nat, Nat) -> List (Rel {r} [] [] lh) -> Lookup (List (List (Nat, Nat)))
+      termTargetKeyPairsAll _ _ [] = Found []
+      termTargetKeyPairsAll lh keyCols (x :: xs) = case (termTargetKeyPairs lh keyCols x, termTargetKeyPairsAll lh keyCols xs) of
+        (Found y, Found ys) => Found (y ++ ys)
+        _ => Missing
+
+    checkAggAtom : ClosedLets {r} aggEnv -> List (List (Nat, Nat), Nat) -> (Nat, ProbeAtomKind) -> Lookup (List (List (Nat, Nat)))
+    checkAggAtom _ kcs (rw, KindTable q) =
+      if q /= t then Found []
+      else case nub (filterMapLookup (\(cls, o) => mapLookup (\(_, tc) => (tc, o)) (findFirst (\(r', _) => r' == rw) cls)) kcs) of
+        [] => Missing
+        ps => Found [ps]
+    checkAggAtom _ _ (_, KindDerived q) = if any (\(q', _) => q' == t) (sideReadsOf d q) then Missing else Found []
+    checkAggAtom lets kcs (rw, KindLet j) = case lookupClosedLet j lets of
+      Found (lh ** lb) =>
+        if not (readsTarget lb) then Found []
+        else let letKeyCols = nub (filterMapLookup (\(cls, o) => mapLookup (\(_, lCol) => (lCol, o)) (findFirst (\(r', _) => r' == rw) cls)) kcs) in
+             termTargetKeyPairs lh letKeyCols lb
+      Missing => Missing
+    checkAggAtom _ _ (_, KindOther) = Found []
+
+-- A core region's indexed atoms and column equalities (directly, under semijoins/antijoins, or under a correlated rule's let).
+coreRegionInfo : Rel {r} renv [] h -> Lookup (List (Nat, ProbeAtomKind), List ((Nat, Nat), (Nat, Nat)))
+coreRegionInfo (Join _ atoms sel _ _ _) = Found (atomsIndexed atoms, filterMapLookup columnEquality (concatMap conjuncts sel))
+coreRegionInfo (DJoin DSemi left _ SemiOut _) = coreRegionInfo left
+coreRegionInfo (DJoin DAnti left _ AntiOut _) = coreRegionInfo left
+coreRegionInfo (Let bound (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = coreRegionInfo bound
+coreRegionInfo _ = Missing
+
+-- Apply a tuple check's negated predicate and key projection to a restricted arm without stripping `SetHead` from
+-- enclosing `Let` bindings (in particular `keyedGroupsOn`'s distinct key sets `k`).
+applyTupleRejects : {0 renv : List (Heading r)} -> (qh : Heading r) -> (kh : Heading r) -> Proj {r} [qh] (attributes kh) -> Expr {r} [qh] TyBool
+                 -> Rel {r} renv [] qh -> Rel {r} renv [] kh
+applyTupleRejects qh kh proj rejects (Join _ atoms sel p _ _) =
+  probeOn (mkJoin qh atoms sel p BagHead)
+          (mkJoin kh (AtomsSnoc AtomsNil (AtomLet qh (MkLetIx 0 Refl))) [rejects] proj BagHead)
+applyTupleRejects qh kh proj rejects (Let bound body _) =
+  mkLet bound (applyTupleRejects qh kh proj rejects body)
+applyTupleRejects qh kh proj rejects term =
+  probeOn term (mkJoin kh (AtomsSnoc AtomsNil (AtomLet qh (MkLetIx 0 Refl))) [rejects] proj BagHead)
+
+-- Family owners whose accumulator a change to `member` advances (mirrors Analysis.Catalogue.effectsOf).
+advancedOwnersOf : (s : CheckedSchema) -> QualName -> List QualName
+advancedOwnersOf s member = concatMap (\k => case constraintRole s k of
+  SequenceOf sq => if declName (envOf s) sq.member == member then [declName (envOf s) sq.owner] else []
+  FoldOf fl => if declName (envOf s) fl.member == member then [declName (envOf s) fl.owner] else []
+  HierarchyOf hq => if declName (envOf s) hq.relation == member then [member] else []
+  _ => []) (declarations (envOf s) KConstraint)
+
+||| Keyed group-scoped probes for a derived tuple constraint gaining rows otherwise than by a plain positive insert
+||| (`DerivedTupleProbe c RowsGainedOtherwise _`). When every change touching relations read by `q` is an insert (no
+||| updates, puts, relevant deletes, or family-owner accumulator advances), each arm reading an inserted relation
+||| opaquely through aggregations has its aggregations restricted to the affected group keys via `keyedGroupsOn` (and
+||| propagated across joined aggregations in the arm by column equalities), checked against `¬predicate` under `noScans`.
+||| Any unkeyed aggregation, non-monotone use, or non-insert gain is refused `ProbeDerivedGainsOtherwise`.
+tupleGainsAtKeys : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (SetRoster ls)
+                -> List (InsertReady {r = SetRoster ls} (schemaOf ls)) -> List (Change (rosterOf (envOf (schemaOf ls))) [])
+                -> DerivedTupleCheck (schemaOf ls) -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
+tupleGainsAtKeys deps ls facts w irs closed c =
+  let d = definitionsOf ls
+      q = declName (envOf (schemaOf ls)) (tupleCheckRelation c)
+      MkNonEmpty key _ = keyPositions (schemaOf ls) (tupleCheckRelation c)
+      ref = ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c))
+      rejects = exprNot (tupleCheckPred (tupleCheckOf c))
+      reads = sideReadsOf d q
+      readNames = nub (map fst reads)
+      activeClosed = filter (\ch => not (elem (relRefName ch.target) (emptyRelations (schemaOf ls)))) closed
+  in if any (nonInsertGain (schemaOf ls) reads readNames) activeClosed
+       then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+       else andThen (definitionAt d q QH) $ \body =>
+            case keyHeadOf QH (neToList key) of
+              Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation q)))
+              Found (kh ** proj) =>
+                andThen (gatherAll (armProbes d QH kh proj rejects) (map (bindDerivedReads d) (unionArms body))) $ \termss =>
+                case flatten termss of
+                  [] => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+                  terms@(_ :: _) => gatherAll (\term => mapOutcome (\query => MkProbeReady ref q kh query ReadsPlainly)
+                                                                   (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)) terms
+  where
+    0 R : Roster
+    R = SetRoster ls
+
+    QH : Heading R
+    QH = heading (envOf (schemaOf ls)) (tupleCheckRelation c)
+
+    flatten : List (List a) -> List a
+    flatten [] = []
+    flatten (xs :: xss) = xs ++ flatten xss
+
+    movesMembers : Grizzle.Logical.Write.ChangeOp -> Bool
+    movesMembers (InsertOp _) = True
+    movesMembers PutOp = True
+    movesMembers DeleteOp = True
+    movesMembers DeleteUnderOp = True
+    movesMembers UpdateOp = False
+
+    nonInsertGain : (s : CheckedSchema) -> List (QualName, ReadHow) -> List QualName -> Change R [] -> Bool
+    nonInsertGain s reads readNames ch =
+      let t = relRefName ch.target
+          advancesRead = andB (movesMembers ch.op) (any (\o => elem o readNames) (advancedOwnersOf s t))
+          directNonInsert = case ch.op of
+            InsertOp _ => False
+            DeleteOp => any (\(r', how) => andB (r' == t) (how /= ReadsPositively)) reads
+            DeleteUnderOp => any (\(r', how) => andB (r' == t) (how /= ReadsPositively)) reads
+            UpdateOp => elem t readNames
+            PutOp => elem t readNames
+      in orB advancesRead directNonInsert
+
+    -- Whether every `KindLet j` row in `coreAtoms` is mutually equated on every `outCol` in `sourcePairs`.
+    selfJoinEquated : Nat -> List (Nat, Nat) -> List (Nat, ProbeAtomKind) -> List ((Nat, Nat), (Nat, Nat)) -> Bool
+    selfJoinEquated j sourcePairs coreAtoms coreEqs =
+      let rows = map fst (filter (\(_, k) => case k of { KindLet i => i == j; _ => False }) coreAtoms) in
+      case rows of
+        [] => False
+        (r0 :: rs) => all (\(_, o) => let cls = equalClass coreEqs (r0, o) in all (\rj => elem (rj, o) cls) rs) sourcePairs
+
+    -- Restrict the let bindings of an outer arm around source binding `srcIdx` (at `sourcePairs`) and propagate key
+    -- equalities through `coreRegionInfo` to other singly-read positive aggregation bindings in the arm, returning
+    -- both the per-binding key restriction specs (for subsumption pruning) and the restricted bindings.
+    restrictArmLets : {0 env : List (Heading R)} -> InsertReady {r = R} (schemaOf ls) -> Nat -> List (Nat, Nat)
+                   -> Rel {r = R} env [] qh -> Lookup (List (Nat, ProbeAtomKind), List ((Nat, Nat), (Nat, Nat)))
+                   -> ClosedLets {r = R} env -> Lookup (List (Nat, List (Nat, Nat)), ClosedLets {r = R} env)
+    restrictArmLets ir srcIdx sourcePairs armCore coreInfo lets = go 0 lets
+      where
+        srcRow : Lookup Nat
+        srcRow = case coreInfo of
+          Found (coreAtoms, _) => case map fst (filter (\(_, k) => case k of { KindLet i => i == srcIdx; _ => False }) coreAtoms) of
+            [rw] => Found rw
+            _ => Missing
+          Missing => Missing
+
+        propagated : Nat -> (lh : Heading R) -> Rel {r = R} [] [] lh -> List (Nat, Nat)
+        propagated k lh lb = case (srcRow, coreInfo, aggKeyPositions lh lb, letUses k ReadsPositively armCore) of
+          (Found sr, Found (coreAtoms, coreEqs), Found aggKeys, [ReadsPositively]) =>
+            case map fst (filter (\(_, ak) => case ak of { KindLet i => i == k; _ => False }) coreAtoms) of
+              [kr] => nub (concatMap (\(tCol, sOut) =>
+                             let cls = equalClass coreEqs (sr, sOut) in
+                             filterMapLookup (\(rw, kCol) => if andB (rw == kr) (elem kCol aggKeys) then Found (tCol, kCol) else Missing) cls)
+                           sourcePairs)
+              _ => []
+          _ => []
+
+        go : {0 sub : List (Heading R)} -> Nat -> ClosedLets {r = R} sub -> Lookup (List (Nat, List (Nat, Nat)), ClosedLets {r = R} sub)
+        go _ NoClosedLets = Found ([], NoClosedLets)
+        go k (ConsClosedLet rest lh lb) = case go (S k) rest of
+          Missing => Missing
+          Found (specs, rest') =>
+            if k == srcIdx
+              then mapLookup (\lb' => ((k, sourcePairs) :: specs, ConsClosedLet rest' lh lb'))
+                             (keyedGroupsOn ir.head lh sourcePairs ir.arrivals lb)
+              else case propagated k lh lb of
+                [] => Found (specs, ConsClosedLet rest' lh lb)
+                propPairs => case keyedGroupsOn ir.head lh propPairs ir.arrivals lb of
+                  Found lb' => Found ((k, propPairs) :: specs, ConsClosedLet rest' lh lb')
+                  Missing => Found (specs, ConsClosedLet rest' lh lb)
+
+    -- Candidate A's per-binding key restrictions subsume B's when they restrict the exact same bindings and A's
+    -- key pairs on each binding are a subset of B's (so A's rows ⊇ B's rows while still restricting every binding).
+    subsumesSpecs : List (Nat, List (Nat, Nat)) -> List (Nat, List (Nat, Nat)) -> Bool
+    subsumesSpecs a b =
+      andB (length a == length b)
+           (all (\(idx, pa) => case findFirst (\(j, _) => j == idx) b of
+                                 Found (_, pb) => all (\pr => elem pr pb) pa
+                                 Missing => False) a)
+
+    pruneSubsumed : List (List (Nat, List (Nat, Nat)), a) -> List a
+    pruneSubsumed xs = go [] xs
+      where
+        go : List (List (Nat, List (Nat, Nat))) -> List (List (Nat, List (Nat, Nat)), a) -> List a
+        go _ [] = []
+        go kept ((sp, val) :: rest) =
+          let droppedByKept = any (\k => subsumesSpecs k sp) kept
+              droppedByLater = any (\(sp', _) => andB (subsumesSpecs sp' sp) (not (subsumesSpecs sp sp'))) rest
+          in if orB droppedByKept droppedByLater
+               then go kept rest
+               else val :: go (sp :: kept) rest
+
+    -- Collect all (letIndex, pairsLists) for bindings in `armLets` that read `t` opaquely inside `arm`.
+    opaqueLetSources : {0 env : List (Heading R)} -> Definitions R -> QualName -> Rel {r = R} env [] qh
+                    -> Lookup (List (Nat, ProbeAtomKind), List ((Nat, Nat), (Nat, Nat)))
+                    -> ClosedLets {r = R} env -> Lookup (List (Nat, List (List (Nat, Nat))))
+    opaqueLetSources d t armCore coreInfo lets = go 0 lets
+      where
+        go : {0 sub : List (Heading R)} -> Nat -> ClosedLets {r = R} sub -> Lookup (List (Nat, List (List (Nat, Nat))))
+        go _ NoClosedLets = Found []
+        go k (ConsClosedLet rest lh lb) = case go (S k) rest of
+          Missing => Missing
+          Found more =>
+            let uses = letUses k ReadsPositively armCore
+                bHow = boundSign ReadsPositively uses
+                bReads = readsOf d lb
+                isOpaque = orB (any (\(q', how) => andB (q' == t) (how == ReadsOpaquely)) bReads)
+                               (andB (bHow == ReadsOpaquely) (any (\(q', _) => q' == t) bReads))
+            in if not isOpaque then Found more
+               else if orB (isNil uses) (not (all (== ReadsPositively) uses)) then Missing
+               else case aggTargetKeyPairs d t lh lb of
+                 Missing => Missing
+                 Found [] => Missing
+                 Found pairLists =>
+                   let selfOk = case uses of
+                         [_] => True
+                         _ => case coreInfo of
+                           Found (coreAtoms, coreEqs) => all (\ps => selfJoinEquated k ps coreAtoms coreEqs) pairLists
+                           Missing => False
+                   in if selfOk then Found ((k, pairLists) :: more) else Missing
+
+    armForInsert : Definitions R -> (qh : Heading R) -> (kh : Heading R) -> Proj {r = R} [qh] (attributes kh) -> Expr {r = R} [qh] TyBool
+                -> Rel {r = R} [] [] qh -> InsertReady {r = R} (schemaOf ls) -> Outcome (List (Rel {r = R} [] [] kh))
+    armForInsert d qh kh proj rejects arm ir =
+      case peelClosedLets NoClosedLets arm of
+        MkPeeledClosed _ (GroupBy _ _ _ _) =>
+          case aggTargetKeyPairs d ir.target qh arm of
+            Found pairLists@(_ :: _) =>
+              case everyFound (\ps => mapLookup (applyTupleRejects qh kh proj rejects) (keyedGroupsOn ir.head qh ps ir.arrivals arm)) pairLists of
+                Found ts => Done ts
+                Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+            _ => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+        MkPeeledClosed armLets armCore =>
+          if any (\(q', how) => andB (q' == ir.target) (how == ReadsOpaquely)) (readsOf d armCore)
+            then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+            else let coreInfo = coreRegionInfo armCore in
+                 case opaqueLetSources d ir.target armCore coreInfo armLets of
+                   Found sources@(_ :: _) =>
+                     let built = concatMap (\(srcIdx, pairLists) => map (\ps => (srcIdx, ps)) pairLists) sources in
+                     case everyFound (\(srcIdx, ps) =>
+                            mapLookup (\(specs, lets') => (specs, wrapClosedLets lets' (applyTupleRejects qh kh proj rejects armCore)))
+                                      (restrictArmLets ir srcIdx ps armCore coreInfo armLets)) built of
+                       Found ts@(_ :: _) => Done (pruneSubsumed ts)
+                       _ => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+                   _ => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+
+    armProbes : Definitions R -> (qh : Heading R) -> (kh : Heading R) -> Proj {r = R} [qh] (attributes kh) -> Expr {r = R} [qh] TyBool
+             -> Rel {r = R} [] [] qh -> Outcome (List (Rel {r = R} [] [] kh))
+    armProbes d qh kh proj rejects arm =
+      let armReads = readsOf d arm
+          armOpaque = filter (\ir => any (\(q', how) => andB (q' == ir.target) (how == ReadsOpaquely)) armReads) irs
+      in mapOutcome concat (gatherAll (armForInsert d qh kh proj rejects arm) armOpaque)
+
 probeReady : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) ->  (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
           -> (closed : List (Change (rosterOf (envOf (schemaOf ls))) [])) -> CommitProbe (schemaOf ls)
           -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
@@ -3797,7 +4333,7 @@ probeReady deps ls facts w irs closed (MkCommitProbe k SeekChildrenOfLeavers) = 
   ProbeArrivals => refuseAt w.at (NotImplemented PlanChildrenProbe)
 probeReady deps ls facts w irs _ (DerivedLeavers k inserted) = derivedLeavers deps ls facts w irs k inserted
 probeReady deps ls facts w irs _ (DerivedTupleProbe c RowsArrive _) = tupleArrivals deps ls facts w irs c
-probeReady _ _ _ w _ _ (DerivedTupleProbe _ RowsGainedOtherwise _) = refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+probeReady deps ls facts w irs closed (DerivedTupleProbe c RowsGainedOtherwise _) = tupleGainsAtKeys deps ls facts w irs closed c
 probeReady deps ls facts w irs _ (DerivedKeyProbe c RowsArrive _) = keyArrivals deps ls facts w irs c
 probeReady _ _ _ w _ _ (DerivedKeyProbe _ RowsGainedOtherwise _) = refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
 
@@ -3813,17 +4349,6 @@ probeReady _ _ _ w _ _ (DerivedKeyProbe _ RowsGainedOtherwise _) = refuseAt w.at
 -- That is the consolidated delta applied by key: a reached key whose rows did not change cancels (no statement writes
 -- it). Every read is bound by the reached keys, so a write of k rows costs O(k log n), never a scan of D or of a
 -- relation its definition reads.
-
--- The plain columns a selection's column equalities make equal to a cell (row, column), the cell among them: closed by
--- as many rounds as there are equalities, each round adding every cell one equality joins to the class.
-equalClass : List ((Nat, Nat), (Nat, Nat)) -> (Nat, Nat) -> List (Nat, Nat)
-equalClass eqs start = go (S (length eqs)) [start]
-  where
-    step : List (Nat, Nat) -> List (Nat, Nat)
-    step cls = nub (cls ++ concatMap (\(a, b) => if elem a cls then [b] else if elem b cls then [a] else []) eqs)
-    go : Nat -> List (Nat, Nat) -> List (Nat, Nat)
-    go Z cls = cls
-    go (S f) cls = let next = step cls in if length next == length cls then cls else go f next
 
 ||| How one key column of a stored relation's arm is read off a changed relation's row: an attribute of that row, or a
 ||| literal the arm projects (every row of the arm holds it, as each rule of a union states its own constant).
