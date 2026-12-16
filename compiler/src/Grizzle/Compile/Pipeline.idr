@@ -267,15 +267,16 @@ denNodesOf o = MkDenNodes (map fst (originEntries o))
 
 -- The installation's description with its den flows lowered (expandFlows: each flow's relations, constraints and
 -- programs added beside the author's), checked: refusals of a node the lowering added stand at its flow, and the
--- flows' programs are kept for the emitter. A lowering that refuses hides none of the description's own refusals: the
--- author's description is checked beside it. The expanded description is checked unspanned: its nodes are not the
--- author's, and every refusal is carried back to an author's node (fromOrigin) and answered by the request's spans.
+-- flows' programs are kept for the emitter. Checking follows expansion alone (`andThen`), since checkInstallation
+-- reads relations alone and expects every request source and target already lowered. The expanded description is
+-- checked unspanned: its nodes are not the author's, and every refusal is carried back to an author's node
+-- (fromOrigin) and answered by the request's spans.
 expandedOf : (0 pg : Pg19Assumed) -> History Codebook -> Installation
           -> Outcome (CheckedInstallation, List FlowManifest, Origin)
-expandedOf pg h i = case expandFlows i.input.description of
-  Done e => mapOutcome (\c => (c, e.den, e.origin))
-              (fromOrigin e.origin (checkInstallation pg h (denNodesOf e.origin) (unspanned e.description i.input.emit)))
-  unlowered => mapOutcome (\(e, c) => (c, e.den, e.origin)) (both unlowered (checkInstallation pg h authorsOnly i.input))
+expandedOf pg h i =
+  andThen (expandFlows i.input.description) (\e =>
+    mapOutcome (\c => (c, e.den, e.origin))
+      (fromOrigin e.origin (checkInstallation pg h (denNodesOf e.origin) (unspanned e.description i.input.emit))))
 
 -- The installation's one check (expandedOf), under the codebook its history holds, with that history. A history that
 -- does not read hides none of the description's refusals: the check runs beside it, under no codes, and both are

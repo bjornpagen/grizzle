@@ -178,9 +178,17 @@ mutual
   rq_rowsArguments _ [] = Done []
   rq_rowsArguments s (MkRowsArgument n v :: rest) = lift2 (\w, ws => MkRowsArgument n w :: ws) (rq_relation s v) (rq_rowsArguments s rest)
 
+  rq_builtin : Walk -> BuiltinDesc -> Outcome BuiltinDesc
+  rq_builtin s (BuiltinRest t p) = lift2 BuiltinRest (rq_expr s t) (rq_expr s p)
+  rq_builtin s (BuiltinSplit t sep) = mapOutcome (\t' => BuiltinSplit t' sep) (rq_expr s t)
+  rq_builtin s (BuiltinSplitLast t sep) = mapOutcome (\t' => BuiltinSplitLast t' sep) (rq_expr s t)
+  rq_builtin s (BuiltinTokens t) = mapOutcome BuiltinTokens (rq_expr s t)
+  rq_builtin s (BuiltinSeries l h) = lift2 BuiltinSeries (rq_expr s l) (rq_expr s h)
+
   rq_source : Walk -> SourceDesc -> Outcome SourceDesc
   rq_source s (SourceQuery n bs rs) = lift2 (SourceQuery n) (rq_arguments s bs) (rq_rowsArguments s rs) `andThen` s.source
   rq_source s (SourceCall f args) = mapOutcome (SourceCall f) (rq_arguments s args) `andThen` s.source
+  rq_source s (SourceBuiltin b) = mapOutcome SourceBuiltin (rq_builtin s b) `andThen` s.source
   rq_source s (SourceSumArm c t) = mapOutcome (\c' => SourceSumArm c' t) (rq_expr s c) `andThen` s.source
   -- every other source holds no term: the walk's own answer alone
   rq_source s src = s.source src
@@ -243,35 +251,86 @@ rq_stratum : Walk -> StratumDesc -> Outcome StratumDesc
 rq_stratum s (MkStratumDesc ls cs) =
   lift2 MkStratumDesc (gatherAll (\(MkLetDesc n b) => mapOutcome (MkLetDesc n) (rq_relation s b)) ls) (gatherNE (rq_change s) cs)
 
+rq_check : Walk -> CheckDesc -> Outcome CheckDesc
+rq_check _ CheckNone = Done CheckNone
+rq_check s (CheckPredicate e) = mapOutcome CheckPredicate (rq_expr s e)
+
+rq_refinement : Walk -> RefinementDesc -> Outcome RefinementDesc
+rq_refinement s r = mapOutcome (\c => { check := c } r) (rq_check s r.check)
+
+rq_sum : Walk -> SumTypeDesc -> Outcome SumTypeDesc
+rq_sum s st = mapOutcome (\as => { arms := as } st)
+  (gatherNE (\a => mapOutcome (\c => { check := c } a) (rq_check s a.check)) st.arms)
+
+rq_writing : Walk -> WritingDesc -> Outcome WritingDesc
+rq_writing s (WritingComputed e) = mapOutcome WritingComputed (rq_expr s e)
+rq_writing _ w = Done w
+
+rq_relationDecl : Walk -> RelationDesc -> Outcome RelationDesc
+rq_relationDecl s r = case r.definition of
+  DefinitionBase k wm attrs =>
+    mapOutcome (\as => { definition := DefinitionBase k wm as } r)
+      (gatherNE (\a => mapOutcome (\w => { writing := w } a) (rq_writing s a.writing)) attrs)
+  DefinitionDerived k h b gs =>
+    lift2 (\b', gs' => { definition := DefinitionDerived k h b' gs' } r) (rq_relation s b) (rq_exprs s gs)
+  DefinitionImported _ _ _ => Done r
+
+rq_side : Walk -> SideDesc -> Outcome SideDesc
+rq_side s side = mapOutcome (\ws => { whereConjuncts := ws } side) (rq_exprs s side.whereConjuncts)
+
+rq_constraint : Walk -> ConstraintDesc -> Outcome ConstraintDesc
+rq_constraint s c = mapOutcome (\ru => { rule := ru } c) (rule c.rule)
+  where
+    rule : ConstraintRuleDesc -> Outcome ConstraintRuleDesc
+    rule (RuleKey side) = mapOutcome RuleKey (rq_side s side)
+    rule (RuleInclusion from to) = lift2 RuleInclusion (rq_side s from) (rq_side s to)
+    rule (RuleTuple rel pred) = mapOutcome (RuleTuple rel) (rq_expr s pred)
+    rule (RuleDenial vs) = mapOutcome RuleDenial (rq_relation s vs)
+    rule r@(RuleFirstWriterWinsKey _) = Done r
+    rule r@(RuleDenseSequence _ _ _) = Done r
+    rule (RuleSequence m sl w) = mapOutcome (\m' => RuleSequence m' sl w) (rq_side s m)
+    rule (RuleHierarchy m sl rt w) = mapOutcome (\m' => RuleHierarchy m' sl rt w) (rq_side s m)
+    rule (RuleFold fam mon st en) = lift2 (RuleFold fam mon) (rq_side s st) (rq_side s en)
+    rule (RuleCounted m sl) = mapOutcome (\m' => RuleCounted m' sl) (rq_side s m)
+
+rq_policy : Walk -> PolicyDesc -> Outcome PolicyDesc
+rq_policy s p = case p.rows of
+  PolicyAll => Done p
+  PolicyWhere e => mapOutcome (\e' => { rows := PolicyWhere e' } p) (rq_expr s e)
+
 rq_program : Walk -> UpdateProgramDesc -> Outcome UpdateProgramDesc
 rq_program s p =
-  lift3 (\st, rb, oc => { strata := st, reads := rb, outcome := oc } p)
-    (gatherNE (rq_stratum s) p.strata)
-    (gatherAll (\(MkReadBack n b) => mapOutcome (MkReadBack n) (rq_relation s b)) p.reads)
-    (gatherAll (\(MkOutcomeArm a b) => mapOutcome (MkOutcomeArm a) (rq_relation s b)) p.outcome)
+  lift2 (\(st, rb), (oc, gs) => { strata := st, reads := rb, outcome := oc, gates := gs } p)
+    (lift2 (,) (gatherNE (rq_stratum s) p.strata)
+               (gatherAll (\(MkReadBack n b) => mapOutcome (MkReadBack n) (rq_relation s b)) p.reads))
+    (lift2 (,) (gatherAll (\(MkOutcomeArm a b) => mapOutcome (MkOutcomeArm a) (rq_relation s b)) p.outcome)
+               (rq_exprs s p.gates))
 
 rq_query : Walk -> QueryDesc -> Outcome QueryDesc
-rq_query s q = mapOutcome (\b => { body := b } q) (rq_relation s q.body)
+rq_query s q = lift2 (\b, gs => { body := b, gates := gs } q) (rq_relation s q.body) (rq_exprs s q.gates)
 
 rq_snapshot : Walk -> SnapshotDesc -> Outcome SnapshotDesc
 rq_snapshot s n = mapOutcome (\bs => { bodies := bs } n) (gatherNE (\b => mapOutcome (\x => { body := x } b) (rq_relation s b.body)) n.bodies)
 
-rq_derived : Walk -> RelationDesc -> Outcome RelationDesc
-rq_derived s r = case r.definition of
-  DefinitionDerived k h b gs => mapOutcome (\b' => { definition := DefinitionDerived k h b' gs } r) (rq_relation s b)
-  _ => Done r
-
-||| A layer's requests resolved: each query, snapshot, derived relation and update program of layer `i`, its every
-||| request source and target named by a root of `roots` (the flows visible to the layer, its own and its transitive
-||| bases'), each to its relation.
+||| A layer's requests resolved: every expression, relation expression and change target of layer `i` (refinements,
+||| sums, relations, constraints, policies, queries, snapshots and update programs), its every request source and target
+||| named by a root of `roots` (the flows visible to the layer, its own and its transitive bases'), each to its relation.
 export
 resolveLayer : Nat -> VisibleRoots -> SchemaDesc -> Outcome SchemaDesc
 resolveLayer i roots sch =
-  lift2 (\(qs, sn), (rs, ps) => { queries := qs, snapshots := sn, relations := rs, updatePrograms := ps } sch)
-    (lift2 (,) (gatherAll (\(j, q) => rq_query (site (AtKey "queries") j q.name) q) (indexed sch.queries))
-               (gatherAll (\(j, n) => rq_snapshot (site (AtKey "snapshots") j n.name) n) (indexed sch.snapshots)))
-    (lift2 (,) (gatherAll (\(j, r) => rq_derived (site (AtKey "relations") j r.name) r) (indexed sch.relations))
-               (gatherAll (\(j, p) => rq_program (site (AtKey "updatePrograms") j p.name) p) (indexed sch.updatePrograms)))
+  lift2 (\((rfs, sms), (cs, pols)), ((qs, sn), (rs, ps)) =>
+          { refinements := rfs, sums := sms, constraints := cs, policies := pols
+          , queries := qs, snapshots := sn, relations := rs, updatePrograms := ps } sch)
+    (lift2 (,)
+      (lift2 (,) (gatherAll (\(j, r) => rq_refinement (site (AtKey "refinements") j r.name) r) (indexed sch.refinements))
+                 (gatherAll (\(j, st) => rq_sum (site (AtKey "sums") j st.name) st) (indexed sch.sums)))
+      (lift2 (,) (gatherAll (\(j, c) => rq_constraint (site (AtKey "constraints") j c.name) c) (indexed sch.constraints))
+                 (gatherAll (\(j, p) => rq_policy (site (AtKey "policies") j p.principal) p) (indexed sch.policies))))
+    (lift2 (,)
+      (lift2 (,) (gatherAll (\(j, q) => rq_query (site (AtKey "queries") j q.name) q) (indexed sch.queries))
+                 (gatherAll (\(j, n) => rq_snapshot (site (AtKey "snapshots") j n.name) n) (indexed sch.snapshots)))
+      (lift2 (,) (gatherAll (\(j, r) => rq_relationDecl (site (AtKey "relations") j r.name) r) (indexed sch.relations))
+                 (gatherAll (\(j, p) => rq_program (site (AtKey "updatePrograms") j p.name) p) (indexed sch.updatePrograms))))
   where
     site : JsonSegment -> Nat -> Name -> Walk
     site sec j n = requestWalk (MkSite roots.entries [AtKey "schemas", AtIndex i, sec, AtIndex j] n)

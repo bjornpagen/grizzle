@@ -28,6 +28,7 @@ ddl built grizzle-ddl-sqltool SqlToolDdl
 ddl run grizzle-ddl-temporal TemporalDdl TupleDdl
 ddl run grizzle-ddl-test DdlTest DraftBeside MigrateDemandTest MigrateGateTest MigrateProbes PsqlGateTest InclusionTest InstallationTest PublishedTest PublicationNameTest ViewIdentityTest VerifiedTest CoordinatedTest ConditionalKeysTest SequenceTest TestDesc
 ddl built grizzle-ddl-tuple TupleDdl
+den run grizzle-den-expand-refused ExpandRefusedTest
 den run grizzle-den-request DenRequest
 ir proved - ArmUnwritable
 ir proved - BuiltinUnwritable
