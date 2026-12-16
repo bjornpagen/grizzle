@@ -76,10 +76,55 @@ oldGeneration = MkCatalogue [writer "f" ("r1", "x") ("r2", "x"), writer "g" ("r2
 newGeneration : Catalogue
 newGeneration = MkCatalogue [writer "g" ("r2", "x") ("r1", "x")] []
 
-||| The installed generation's programs again over relations that gained a column before the one they set, so each
-||| sets the same column, now at the next ordinal: by name, the same column.
+-- Headings for the column-added ordinal-shift proof: `oldHeading` holds (id @ 0, x @ 1); `widenedHeading` inserts
+-- column `m` before `x` (id @ 0, m @ 1, x @ 2), genuinely shifting `x` from ordinal 1 to ordinal 2.
+oldHeading : Heading EmptyRoster
+oldHeading = MkHeading
+  [ MkAttribute (Authored (identLit (userNameLit "id"))) TyInt8
+  , MkAttribute (Authored (identLit (userNameLit "x"))) TyInt8 ] Refl
+
+widenedHeading : Heading EmptyRoster
+widenedHeading = MkHeading
+  [ MkAttribute (Authored (identLit (userNameLit "id"))) TyInt8
+  , MkAttribute (Authored (identLit (userNameLit "m"))) TyInt8
+  , MkAttribute (Authored (identLit (userNameLit "x"))) TyInt8 ] Refl
+
+-- A key read of relation `r` reading attribute at ordinal `ord` in heading `h`, binding lock group g.
+rdAt : Heading EmptyRoster -> String -> Nat -> Access
+rdAt h r ord = MkAccess (MkRelRef (MkQualName sch (testName r))) (KeySel (attrsAt h [ord]))
+                 [MkGroupBinding (Declared (MkQualName sch (userNameLit "g"))) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "k" :& KNil))] ProgramAccess
+
+-- An update of relation `r` setting attribute at ordinal `ord` in heading `h`, binding lock group g.
+updAt : Heading EmptyRoster -> String -> Nat -> Access
+updAt h r ord = MkAccess (MkRelRef (MkQualName sch (testName r))) (KeyUpd OneRow NonKeyColumns (attrsAt h [ord]) (attrsAt h [ord]))
+                  [MkGroupBinding (Declared (MkQualName sch (userNameLit "g"))) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "k" :& KNil))] ProgramAccess
+
+-- Write-skew program: reads `(a, ra)` then updates `(b, wb)` under heading `h`. Because `KeySel` takes no row lock,
+-- cross-generation conflicts depend strictly on attribute identity (`attrsMeet`), not row-lock cycles.
+skewWriter : Heading EmptyRoster -> String -> (String, Nat) -> (String, Nat) -> ProgramFacts
+skewWriter h n (a, ra) (b, wb) = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch (testName n)))
+  (WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty (MkStatement (MkNonEmpty (rdAt h a ra) [])) [MkStatement (MkNonEmpty (updAt h b wb) [])])) []) [])
+
+||| Committed generation on `oldHeading`: f reads r1.x (ord 1) and writes r2.x (ord 1); g reads r2.x and writes r1.x.
+skewOld : Catalogue
+skewOld = MkCatalogue [skewWriter oldHeading "f" ("r1", 1) ("r2", 1), skewWriter oldHeading "g" ("r2", 1) ("r1", 1)] []
+
+||| The installed generation's programs over `widenedHeading`, where adding column `m` shifted `x` from ordinal 1 to
+||| ordinal 2: `attrsAt widenedHeading [2]` resolves to `x` by name, so both generations serialize and run together.
 widened : Catalogue
-widened = MkCatalogue [writer "f" ("r1", "x") ("r2", "x"), writer "g" ("r2", "x") ("r1", "x")] []
+widened = MkCatalogue [skewWriter widenedHeading "f" ("r1", 2) ("r2", 2), skewWriter widenedHeading "g" ("r2", 2) ("r1", 2)] []
+
+||| Negative control (catches broken ordinal comparison): keeps only g at shifted ordinal 2 (`x`). Alone it takes no
+||| lock; beside committed `f` (ordinal 1 = `x`), `checkAcross` MUST catch the conflict by column name and refuse GZ1016.
+||| A broken ordinal-only `attrsAt` (returning ordinal 2 /= ordinal 1) would falsely admit this catalogue.
+widenedConflict : Catalogue
+widenedConflict = MkCatalogue [skewWriter widenedHeading "g" ("r2", 2) ("r1", 2)] []
+
+||| Negative control (disjoint new column at old ordinal): keeps only g at ordinal 1 of `widenedHeading` (now `m`, NOT
+||| `x`). Because `m` is disjoint from committed `f`'s `x`, `checkAcross` MUST admit it; an ordinal-only comparison
+||| (1 == 1) would falsely refuse it.
+widenedNewColumnOnly : Catalogue
+widenedNewColumnOnly = MkCatalogue [skewWriter widenedHeading "g" ("r2", 1) ("r1", 1)] []
 
 0 Ev : Evidence
 Ev = NoBodies
@@ -101,9 +146,9 @@ refusedBeside : Outcome (Draft p t) -> Bool
 refusedBeside (Refused (MkNonEmpty r _)) = isInfixOf "cannot serve beside the committed ones" (renderDoc (refusalMessage r))
 refusedBeside _ = False
 
-admitted : Outcome (Draft p t) -> Bool
-admitted (Done _) = True
-admitted _ = False
+isRestamped : Outcome (Draft p t) -> Bool
+isRestamped (Done (Restamped _)) = True
+isRestamped _ = False
 
 ||| A draft over an installed generation is refused when the target's write functions cannot serve beside the
 ||| committed ones, and drafts when they can.
@@ -119,15 +164,31 @@ besideChecks pg r =
           case draft pg (Installed s) (targetOf r oldGeneration committed) noAuthorization of { Done Unchanged => True; _ => False }) ]
     _ => [("the installed generation drafts from a fresh installation", False)]
 
-||| A migration whose relations gained a column before the ones its programs set: the same programs, setting the same
-||| columns (by name, whatever their new ordinals), run beside the committed ones and are admitted.
+||| Cross-generation concurrency checks when a heading gains column `m` before `x` (shifting `x` from ordinal 1 to
+||| ordinal 2): `attrsAt` resolves columns by name, not ordinal, so `checkAcross` (1) admits the widened generation
+||| advancing to a new contract (`Restamped`, never `Unchanged`), (2) catches an unlocked write-skew conflict at shifted
+||| ordinal 2 (`x`), and (3) admits an unlocked writer touching only newly added column `m` at old ordinal 1.
+|||
+||| Mutation kill (`compiler/src/Grizzle/Analysis/Catalogue.idr:79`): replacing `attributeName a` with `Positional 0 n`
+||| in `attrsAt` turns checks 1, 3, and 4 red. (Note: in-place `DbTable` column additions remain refused GZ0090
+||| `ChangingInstalled` by `Migrate.Draft`, verified in `test/pg/cli/upgrade-lifecycle.test.ts`.)
 export
 columnAddedChecks : (0 pg : Pg19Assumed) -> RootName -> List (String, Bool)
-columnAddedChecks pg r = case draft pg Fresh (targetOf r oldGeneration NothingCommitted) noAuthorization of
-  Done (Drafted _ _ _ s) =>
-    [ ("the committed programs over relations that gained a column are admitted beside the committed ones",
-        admitted (draft pg (Installed s) (targetOf r widened (committedOwn oldGeneration)) noAuthorization)) ]
-  _ => [("the installed generation drafts from a fresh installation", False)]
+columnAddedChecks pg r =
+  let committed = committedOwn skewOld
+      baseContract = contractOf "beside" in
+  case draft pg Fresh (targetOf r skewOld NothingCommitted) noAuthorization of
+    Done (Drafted _ _ _ s) =>
+      [ ("adding column m before x shifts x from ordinal 1 to ordinal 2 while preserving its name",
+          attrsAt oldHeading [1] == attrsAt widenedHeading [2]
+            && attrsAt oldHeading [1] /= attrsAt widenedHeading [1])
+      , ("the committed programs over relations that gained a column advance (Restamped) beside the committed ones",
+          isRestamped (draft pg (Installed s) (targetUnder r (contractOf "widened") [baseContract] widened committed) noAuthorization))
+      , ("dropping f on the widened heading still catches the cross-generation write-skew conflict at shifted ordinal 2 (x)",
+          refusedBeside (draft pg (Installed s) (targetUnder r (contractOf "widened-conflict") [baseContract] widenedConflict committed) noAuthorization))
+      , ("an unlocked writer touching only newly added column m at old ordinal 1 runs beside committed f on x",
+          isRestamped (draft pg (Installed s) (targetUnder r (contractOf "widened-newcol") [baseContract] widenedNewColumnOnly committed) noAuthorization)) ]
+    _ => [("the installed generation drafts from a fresh installation", False)]
 
 
 -- The snapshot a draft writes, when it writes one.

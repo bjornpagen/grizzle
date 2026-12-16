@@ -122,6 +122,21 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 								assert.fail(`the install creates the visitor's barrier view: ${golden}`)
 							)
 						)
+						const sourceViews = yield* Effect.promise(() =>
+							client.query<{ relname: string }>(
+								`SELECT c.relname FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname = '__grizzle__Qti__published' AND c.relkind = 'v' ORDER BY 1`
+							)
+						)
+						const sourceView = Arr.head(sourceViews.rows).pipe(
+							Option.map((r) => r.relname),
+							Option.getOrElse(() =>
+								assert.fail(`the install creates the publisher's source view: ${golden}`)
+							)
+						)
+						assert.ok(
+							sourceViews.rows.length === 1 && Str.startsWith("ps__")(sourceView),
+							`__grizzle__Qti__published holds one content-named source view (ps__…): ${sourceView}`
+						)
 						yield* q(`SET ROLE "r__Wbr__visitor"`)
 						const read = yield* Effect.promise(() =>
 							client.query<{ id: number }>(
@@ -135,7 +150,7 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 						)
 						const sourceRead = yield* stateOf(
 							client,
-							`SELECT id FROM "__grizzle__Qti__published"."items"`
+							`SELECT id FROM "__grizzle__Qti__published"."${sourceView}"`
 						)
 						assert.equal(sourceRead, "42501", "the visitor is refused the source view")
 						const relationRead = yield* stateOf(client, `SELECT id FROM "Qti"."Item"`)
@@ -169,10 +184,17 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 			{
 				file: "compiler/test/ddl/golden/published.Qti-Wbr.sql",
 				original:
-					'GRANT SELECT ("id") ON TABLE "__grizzle__Wbr__imports".pb__pijh6rmznp7hwcoh4humcshao4tf6ba6ojs5fagkmxhurpf25wea TO "r__Wbr__visitor"',
+					'GRANT SELECT ("id") ON TABLE "__grizzle__Wbr__imports".pb__njdbgiiqlqwzsquitcxtpivewqv6unljy75gfhgx7hnp5amujy7a TO "r__Wbr__visitor";',
 				replacement:
-					'GRANT SELECT ("id") ON TABLE "__grizzle__Qti__published"."items" TO "r__Wbr__visitor"',
-				why: "A principal granted the source view directly reads past its barrier view."
+					'GRANT SELECT ("id") ON TABLE "__grizzle__Wbr__imports".pb__njdbgiiqlqwzsquitcxtpivewqv6unljy75gfhgx7hnp5amujy7a TO "r__Wbr__visitor";\nGRANT USAGE ON SCHEMA "__grizzle__Qti__published" TO "r__Wbr__visitor";\nGRANT SELECT ("id") ON TABLE "__grizzle__Qti__published".ps__w3omqa2cnwu2bfqazpmvlpgx6srjvcstjq3x4vwqemymxlgutzmq TO "r__Wbr__visitor";',
+				why: "A principal granted USAGE and SELECT on the real ps__* source view reads past its barrier view."
+			},
+			{
+				file: "compiler/test/ddl/golden/published.Qti-Wbr.sql",
+				original: 'GRANT USAGE ON SCHEMA "__grizzle__Wbr__imports" TO "r__Wbr__visitor";',
+				replacement:
+					'GRANT USAGE ON SCHEMA "__grizzle__Wbr__imports" TO "r__Wbr__visitor";\nGRANT USAGE ON SCHEMA "__grizzle__Wbr__imports" TO "r__Wbr__other";\nGRANT SELECT ("id") ON TABLE "__grizzle__Wbr__imports".pb__njdbgiiqlqwzsquitcxtpivewqv6unljy75gfhgx7hnp5amujy7a TO "r__Wbr__other";',
+				why: "A principal the publication was not offered to reads through another principal's barrier view."
 			}
 		]
 	}

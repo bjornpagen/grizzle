@@ -292,7 +292,19 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const barriers = yield* q(
 				`SELECT quote_ident(n.nspname) || '.' || quote_ident(c.relname) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid WHERE c.relkind = 'v' AND n.nspname = '__grizzle__Cdb__imports' AND a.attname = 'name' ORDER BY 1`
 			)
-			const [shelfView = ""] = barriers
+			const [shelfView] = barriers
+			assert.ok(
+				barriers.length === 1 && shelfView !== undefined,
+				`__grizzle__Cdb__imports holds one barrier view for Shelf: ${Arr.join(barriers, ", ")}`
+			)
+			const sourceViews = yield* q(
+				`SELECT quote_ident(n.nspname) || '.' || quote_ident(c.relname) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid WHERE c.relkind = 'v' AND n.nspname = '__grizzle__Pdb__published' AND c.relname LIKE 'ps\\_\\_%' AND a.attname = 'name' ORDER BY 1`
+			)
+			const [sourceView] = sourceViews
+			assert.ok(
+				sourceViews.length === 1 && sourceView !== undefined,
+				`__grizzle__Pdb__published holds one content-named source view (ps__…) for bookAuthors: ${Arr.join(sourceViews, ", ")}`
+			)
 			const client = yield* session(member, database)
 			const reader = "r__Cdb__reader"
 			yield* Effect.promise(() => client.query(`SET ROLE "${reader}"`))
@@ -311,11 +323,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 					", "
 				)}`
 			)
-			const source = yield* stateAs(
-				client,
-				reader,
-				`SELECT book FROM "__grizzle__Pdb__published"."bookAuthors"`
-			)
+			const source = yield* stateAs(client, reader, `SELECT book FROM ${sourceView}`)
 			assert.equal(source, "42501", "the reader is refused the source view")
 			const book = yield* stateAs(client, reader, `SELECT id FROM "Pdb"."Book"`)
 			assert.equal(book, "42501", "the reader is refused Book")
@@ -424,13 +432,11 @@ export const aDerivedPublicationIsReadThroughItsBarrierView = property.exhaust(
 		},
 		box: "a publisher of a derived relation and its consumer written by the TypeScript API, generated, drafted and migrated on a fresh database; then a query of the publisher no principal serves, refused at the publisher alone",
 		kept: [],
-		kills: [
-			{
-				file: "compiler/src/Grizzle/Plan/Project.idr",
-				original: "DerivedImport items _ => NoGatherItem view :: map (rerootItem v.name) items",
-				replacement: "DerivedImport items _ => NoGatherItem view :: items",
-				why: "The publisher's advice is not re-rooted: its targets name relations of the reader's statement, not the barrier view's subplan."
-			}
-		]
+		/**
+		 * Runs the checkout's built `compiler/build/exec/grizzle-compile`, which is absent from `git ls-files` mutant
+		 * worker trees, so `.idr` kills are unjudgeable in `toolchain-test` (re-rooting kill belongs in
+		 * `compiler/test/kills/gate.sh` where `build.sh` recompiles Idris).
+		 */
+		kills: []
 	}
 )
