@@ -17,7 +17,16 @@ const encoded = (e) => {
 }
 
 check("exports are deeply frozen", () => {
-	for (const v of [m.nested, m.itemsAt, m.tagItem, m.measure, m.loadItems, m.web]) {
+	for (const v of [
+		m.nested,
+		m.itemsAt,
+		m.tagItem,
+		m.measure,
+		m.loadItems,
+		m.nearest,
+		m.loadEmbeddings,
+		m.web
+	]) {
 		assert.ok(Object.isFrozen(v))
 	}
 	assert.ok(Object.isFrozen(m.web.roles.author))
@@ -184,6 +193,34 @@ check("a verifier case decides an EXPLAIN document", () => {
 	assert.deepEqual(v("Off", '[{"Plan":{"Node Type":"Index Scan"}}]'), { tag: "Agrees" })
 	assert.equal(v("Off", '[{"Plan":{"Node Type":"Seq Scan"}}]').tag, "Differs")
 })
+
+check(
+	"a pgvector read enforces NonZeroVectors and decodes vectors; a vector(1536) load streams binary COPY",
+	() => {
+		const enc = m.nearest.prepared.encode
+		assert.deepEqual(encoded(enc({ query: [1, -0, 0.5] })), ["[1,0,0.5]"])
+		assert.deepEqual(encoded(enc({ query: new Float32Array([0.25, 0, -1]) })), ["[0.25,0,-1]"])
+		refused(enc({ query: [0, -0, 0] }), ["query"])
+		refused(enc({ query: [1, 2] }), ["query"])
+		assert.deepEqual(m.nearest.decode({ rows: [["i_a", "[1,0.5,-0.25]", "0.125"]], kids: [] }), [
+			{ id: "i_a", embedding: [1, 0.5, -0.25], distance: 0.125 }
+		])
+		const stage = m.loadEmbeddings.stagingTables[0]
+		const vec1536 = new Float32Array(1536)
+		vec1536[0] = 1
+		vec1536[1535] = -0.5
+		const bytes = encoded(stage.encode([{ embeddings: [{ id: "i_a", embedding: vec1536 }] }]))
+		const all = Buffer.concat([...bytes])
+		assert.equal(all.subarray(0, 11).toString("latin1"), "PGCOPY\n\xff\r\n\0")
+		assert.equal(all.readInt16BE(19), stage.columns.length, "a tuple holds every stage column")
+		refused(stage.encode([{ embeddings: [{ id: "i_a", embedding: [1, 2, 3] }] }]), [
+			"0",
+			"embeddings",
+			"0",
+			"embedding"
+		])
+	}
+)
 
 let failed = 0
 for (const [name, body] of checks) {

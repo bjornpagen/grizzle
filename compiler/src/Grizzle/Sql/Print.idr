@@ -571,7 +571,9 @@ tokChars (TOp op) = unpack (case op of
   OpInetSubEq => "<<="
   OpInetSupEq => ">>="
   OpTsMatch => "@@"
-  OpCosineDistance => "<=>")
+  OpCosineDistance => "<=>"
+  OpVectorEq => "="
+  OpVectorNeq => "<>")
 tokChars (TAgg op) = unpack (case op of
   AggSum => "sum"
   AggAvg => "avg"
@@ -851,6 +853,8 @@ data Assoc = AssocLeft | AssocNone
 
 opSym : BinOp -> Sql
 opSym OpCosineDistance = kw KOperator <+> parens (extensions <+> pu PDot <+> op OpCosineDistance)
+opSym OpVectorEq       = kw KOperator <+> parens (extensions <+> pu PDot <+> op OpVectorEq)
+opSym OpVectorNeq      = kw KOperator <+> parens (extensions <+> pu PDot <+> op OpVectorNeq)
 opSym o = op o
 
 opPrec : BinOp -> SqlPrec
@@ -882,6 +886,8 @@ opPrec OpInetSubEq = POp
 opPrec OpInetSupEq = POp
 opPrec OpTsMatch = POp
 opPrec OpCosineDistance = POp
+opPrec OpVectorEq = POp
+opPrec OpVectorNeq = POp
 
 opAssoc : BinOp -> Assoc
 opAssoc OpOr = AssocLeft
@@ -912,6 +918,8 @@ opAssoc OpInetSubEq = AssocLeft
 opAssoc OpInetSupEq = AssocLeft
 opAssoc OpTsMatch = AssocLeft
 opAssoc OpCosineDistance = AssocLeft
+opAssoc OpVectorEq = AssocNone
+opAssoc OpVectorNeq = AssocNone
 
 -- What a binary operator's left operand must bind at: as tight as the operator, or tighter where it does not group.
 leftNeed : BinOp -> SqlPrec

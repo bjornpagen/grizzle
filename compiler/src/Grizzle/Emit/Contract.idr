@@ -63,6 +63,11 @@ record DomainRef where
   decl : QualName
   pattern : DomainPattern
 
+||| Whether a vector wire must satisfy `NonZeroVectors` (at least one non-zero binary32 component, as `cosineDistance`
+||| requires) or may be any finite binary32 vector of its dimensions.
+public export
+data VectorNorm = AnyVector | NonZeroVector
+
 ||| A value's wire layout.
 public export
 data Wire : Type where
@@ -70,6 +75,8 @@ data Wire : Type where
   Text : TextFacts -> Wire
   ||| A bytea keeps its byte content contract through parameters, literals and COPY.
   Bytea : (maxBytes : Bits64) -> ByteContent -> Wire
+  ||| A pgvector `vector(dimensions)` within pgvector's bound (`1..16000`), and whether `NonZeroVectors` holds on it.
+  Vector : (dimensions : Bits32) -> (0 ok : validDims dimensions = True) -> VectorNorm -> Wire
   Domain : DomainRef -> Wire -> Wire
   ||| A composite: its fields in order.
   Record : List (PropKey, Wire) -> Wire

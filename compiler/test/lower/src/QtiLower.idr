@@ -162,7 +162,8 @@ cases =
   , MkCase "fixtures/union-literal-first.desc" "golden/union-literal-first/" "shop"
   , MkCase "fixtures/added-param.desc" "golden/added-param/" "shop"
   , MkCase "fixtures/unserved-reads.desc" "golden/unserved-reads/" "shop"
-  , MkCase "fixtures/exists-any.desc" "golden/exists-any/" "shop" ]
+  , MkCase "fixtures/exists-any.desc" "golden/exists-any/" "shop"
+  , MkCase "fixtures/vector.desc" "golden/vector/" "vector" ]
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)
@@ -523,6 +524,9 @@ main = do
   args <- getArgs
   case drop 1 args of
     ("survey" :: files) => traverse_ (survey pg) files
+    ("write-only" :: names) => do
+      bad <- traverse (runCase pg True) (filter (\c => elem c.moduleName names) cases)
+      if sum bad == 0 then putStrLn "grizzle-lower-qti: wrote selected goldens" else die (show (sum bad) ++ " selected cases failed")
     rest => do
       bad <- traverse ((runCase pg) (rest == ["write"])) cases
       refused <- traverse (runRefused pg) refusedCases

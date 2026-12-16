@@ -556,6 +556,8 @@ hmacSql kIn mIn k m = MkRendered helpersOf (\_, ns => Done (hmac (bytesOf ns kIn
 ||| A function applied to its arguments, rendered: the helpers it calls and its expression.
 export
 scalarRendered : {0 r : Roster} -> {0 ar : Nat} -> (f : ScalarFn r) -> Vect (fnArity f) (SqlExpr ar NotNull) -> Rendered r ar
+scalarRendered (FnCompare CmpEq (TyVector _ _)) [a, b] = done (EBinOp OpVectorEq a b)
+scalarRendered (FnCompare CmpNe (TyVector _ _)) [a, b] = done (EBinOp OpVectorNeq a b)
 scalarRendered (FnCompare op _) [a, b] = done (EBinOp (cmpOp op) a b)
 scalarRendered (FnLeast _) [a, b] = done (cat FnLeast [a, b])
 scalarRendered (FnGreatest _) [a, b] = done (cat FnGreatest [a, b])

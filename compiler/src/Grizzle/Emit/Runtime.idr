@@ -48,9 +48,9 @@ data FixedTag
   = TagBool | TagInt2 | TagInt4 | TagInt8 | TagNatural | TagFloat4 | TagFloat8 | TagNumeric | TagNumericIntegral
   | TagTimestamp | TagDate | TagUuid | TagInet | TagCidr | TagMoney | TagSha256
 
-||| A wire type's one name in every kit: a fixed scalar, a text, or bytes.
+||| A wire type's one name in every kit: a fixed scalar, a text, bytes, or a vector.
 public export
-data ReadTag = Fixed FixedTag | ReadText | ReadBytea
+data ReadTag = Fixed FixedTag | ReadText | ReadBytea | ReadVector
 
 export
 fixedName : FixedTag -> String
@@ -73,9 +73,10 @@ fixedName TagSha256    = "sha256"
 
 export
 readName : ReadTag -> String
-readName (Fixed t) = fixedName t
-readName ReadText  = "text"
-readName ReadBytea = "bytea"
+readName (Fixed t)  = fixedName t
+readName ReadText   = "text"
+readName ReadBytea  = "bytea"
+readName ReadVector = "vector"
 
 export
 allFixed : List FixedTag
@@ -85,7 +86,7 @@ allFixed =
 
 export
 allRead : List ReadTag
-allRead = map Fixed allFixed ++ [ReadText, ReadBytea]
+allRead = map Fixed allFixed ++ [ReadText, ReadBytea, ReadVector]
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Members of R and E
@@ -312,7 +313,11 @@ data Method : Kit -> Nat -> Type where
   ||| `c.<tag>(value, path)`, on a kit that checks it; a numeric's is `c.numericAny`, a numeric of no declared typmod.
   MScalar     : (t : FixedTag) -> (0 _ : Checks k t) -> Method k 2
   ||| `c.numeric(value, precision, scale, path)`: a numeric of a declared typmod.
-  MNumeric    : Method k 4
+  MNumeric       : Method k 4
+  ||| `c.vector(value, dimensions, path)`: a pgvector `vector(dimensions)` of finite binary32 components.
+  MVector        : Method k 3
+  ||| `c.vectorNonZero(value, dimensions, path)`: a non-zero pgvector `vector(dimensions)` (`NonZeroVectors`).
+  MVectorNonZero : Method k 3
   ||| `c.handle(value, codes, path)`: an enumeration's handle, refused unless one of `codes`' keys; an encoder answers
   ||| its code's text, a JSON reader the handle, a COPY stream its code's int2.
   MHandle     : Method k 3
@@ -365,6 +370,8 @@ methodName MBytea             = "bytea"
 methodName (MScalar TagNumeric _) = "numericAny"
 methodName (MScalar t _)      = fixedName t
 methodName MNumeric           = "numeric"
+methodName MVector            = "vector"
+methodName MVectorNonZero     = "vectorNonZero"
 methodName MHandle            = "handle"
 methodName MArmField          = "armField"
 methodName MByteaText         = "byteaText"
@@ -412,6 +419,8 @@ data RType : Nat -> Type where
   TyFlowOf    : RType 1
   ||| `R.Sha256`: a SHA-256 digest's branded 32 bytes (docs/generated-module.md).
   TySha256    : RType 0
+  ||| `R.VectorInput`: a pgvector input (`Float32Array | ReadonlyArray<number>`).
+  TyVectorInput : RType 0
 
 export
 typeRef : RType n -> (Import, String)
@@ -431,6 +440,7 @@ typeRef TyEndpoints = (Edge, "Endpoints")
 typeRef TyDenEnd    = (Runtime, "DenEnd")
 typeRef TyFlowOf    = (Runtime, "FlowOf")
 typeRef TySha256    = (Runtime, "Sha256")
+typeRef TyVectorInput = (Runtime, "VectorInput")
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The whole table
@@ -481,7 +491,7 @@ type : {n : Nat} -> RType n -> SurfaceEntry
 type t = let (i, p) = typeRef t in MkSurfaceEntry (OwnerImport i) [p] n TypeEntry
 
 bounded : (k : Kit) -> List SurfaceEntry
-bounded k = [method k MText, method k MTextNfc, method k MBytea, method k MNumeric]
+bounded k = [method k MText, method k MTextNfc, method k MBytea, method k MNumeric, method k MVector, method k MVectorNonZero]
 
 ||| Every fixed scalar a COPY stream writes, each with its writer.
 copyScalars : List SurfaceEntry
@@ -512,7 +522,7 @@ allMembers =
      , method EncodeKit MPosition, method JsonKit JAt, method JsonKit JMember, method JsonKit JRecord
      , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional, method JsonKit JFirstArm ]
   ++ [ type TyRead, type TyRoleRead, type TyPage, type TyWrite, type TyLoad, type TySnapshot, type TyLogin, type TyRole, type TyPattern, type TyNonEmpty
-     , type TyQuery, type TyAdmin, type TyEndpoints, type TyDenEnd, type TyFlowOf, type TySha256 ]
+     , type TyQuery, type TyAdmin, type TyEndpoints, type TyDenEnd, type TyFlowOf, type TySha256, type TyVectorInput ]
 
 ||| An entry's identity: where it lives and its path (a type and a value never share a path's text).
 export

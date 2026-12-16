@@ -214,8 +214,36 @@ loadItems =
       (singletonMap (userNameLit "author") apply) Ungated Open)
        (prepared [tText] refused loadInput (fieldMembers loadInput))
 
+||| A vector read with `NonZeroVectors` on its query vector (`c.vectorNonZero`) and a vector column decoded (`R.wire.vector`).
+nearest : Outcome (ProgramSpec NoBodies)
+nearest =
+  let input = [FieldInput "query" (Vector 3 Refl NonZeroVector)] in
+  mapOutcome (\st =>
+    MkProgramSpec (path DeclQuery "nearest") ir "nearest" input
+      [("id", itemIdWire), ("embedding", Vector 3 Refl AnyVector), ("distance", Scalar WFloat8)]
+      Columns 128 (ReadCase Many st []) (readers ["reader"]) Ungated Open)
+    (prepared [Sql.Ast.TyVector 3]
+       [col "id" (qtiType "ItemId"), col "embedding" (Sql.Ast.TyVector 3), col "distance" (TyBuiltin TFloat8)]
+       input (everyMember input))
+
+||| A load staging pgvector `vector(1536)` columns in binary COPY format (`CopyCheck.vector`).
+loadEmbeddingsInput : List InputMember
+loadEmbeddingsInput = [RowsInput "embeddings" [("id", itemIdWire), ("embedding", Vector 1536 Refl AnyVector)]]
+
+loadEmbeddings : Outcome (ProgramSpec NoBodies)
+loadEmbeddings =
+  let table = MkStagingTableCopy (stagingTable "embeddings")
+                ((spell (Fixed LoadOrdinal), tInt8) ::: [ (spell (Fixed LoadDocument), TyBuiltin TInt4), (spell (Fixed LoadSettled), TyBuiltin TBool)
+                , (ident "id", tText), (ident "embedding", Sql.Ast.TyVector 1536) ])
+      refused = [col "document" (TyBuiltin TInt4), col "pass" (TyBuiltin TInt4), col "sqlstate" tText, col "constraint" tText, col "detail" tText]
+  in mapOutcome (\apply => MkProgramSpec (path DeclUpdateProgram "loadEmbeddings") ir "loadEmbeddings" loadEmbeddingsInput
+    [("document", Scalar WInt4), ("pass", Scalar WInt4), ("sqlstate", text 5), ("constraint", text 63), ("detail", text 4096)]
+    Columns 16384 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)]) [])
+      (singletonMap (userNameLit "author") apply) Ungated Open)
+       (prepared [] refused loadEmbeddingsInput (fieldMembers loadEmbeddingsInput))
+
 programs : Outcome (List (ProgramSpec NoBodies))
-programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems]
+programs = gatherAll id [nested, itemsAt, tagItem, measure, byKind, loadItems, nearest, loadEmbeddings]
 
 ------------------------------------------------------------------------------------------------------------------------
 -- The login: two roles, each its own claims

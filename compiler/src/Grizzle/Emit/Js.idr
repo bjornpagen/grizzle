@@ -14,6 +14,7 @@ import Data.Fin
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Json
 import Grizzle.Emit.TsAst
@@ -160,6 +161,7 @@ programValue p logins = valueOf (shape p) (roles p)
         armField : PropKey -> PropKey -> (PropKey, Wire) -> (SqlIdent, SqlType) -> Outcome CopyCell
         armField k arm (f, EnumCodes _ hs) (_, TyArray (TyBuiltin TInt2)) = Done (CopySumField k arm f (ElementHandle hs) (builtinOid TInt2))
         armField k arm (f, w) (_, TyArray et) = case readScalar w of
+          IsScalar (VectorOf d ok _) => Internal (MkIce InEmitCodecs (Mistyping (NoBinaryForm (SpellVector d ok))))
           IsScalar sw => mapOutcome (CopySumField k arm f (ElementScalar sw)) (elementOid et)
           NotScalar what => nonScalar what k
         armField _ _ _ _ = mismatch

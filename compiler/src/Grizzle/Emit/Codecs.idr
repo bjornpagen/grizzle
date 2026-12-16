@@ -190,48 +190,75 @@ literals : List String -> TsType
 literals [] = TNever
 literals (x :: xs) = TUnion (TLitString x ::: map TLitString xs)
 
+||| Whether a wire type is printed for a caller's input (a vector accepts `R.VectorInput`, either `Float32Array` or
+||| `ReadonlyArray<number>`) or for a decoded row's output (`ReadonlyArray<number>`, what `R.wire.vector` answers).
+public export
+data WireDir = InputWire | OutputWire
+
 mutual
-  ||| The TypeScript type of a wire value. Composites and sums print inline here; Emit.Dts names the composites of
-  ||| a program's input and output (`<Prog>Input`, `<Prog>Row` and their members) and refers to them by name.
+  ||| The TypeScript type of a wire value in direction `dir`. Composites and sums print inline here; Emit.Dts names the
+  ||| composites of a program's input and output (`<Prog>Input`, `<Prog>Row` and their members) and refers to them by name.
   public export
-  wireType : Wire -> TsType
-  wireType (Scalar s)     = scalarType s
-  wireType (Text _)       = TString
-  wireType (Bytea _ _)    = TBytes
-  wireType (Domain d _)   = domainType d
-  wireType (Record fs)  = TRecord (fieldTypes fs)
-  wireType (Array w)      = TArray (wireType w)
-  wireType (Sum _ (a ::: as)) = TUnion (armType a ::: armTypes as)
-  wireType (EnumCodes _ hs)  = literals (map (keyText . snd) hs)
+  wireTypeOf : WireDir -> Wire -> TsType
+  wireTypeOf _ (Scalar s)         = scalarType s
+  wireTypeOf _ (Text _)           = TString
+  wireTypeOf _ (Bytea _ _)        = TBytes
+  wireTypeOf InputWire  (Vector _ _ _) = TRun TyVectorInput []
+  wireTypeOf OutputWire (Vector _ _ _) = TArray TNumber
+  wireTypeOf _ (Domain d _)       = domainType d
+  wireTypeOf dir (Record fs)      = TRecord (fieldTypesOf dir fs)
+  wireTypeOf dir (Array w)        = TArray (wireTypeOf dir w)
+  wireTypeOf dir (Sum _ (a ::: as)) = TUnion (armTypeOf dir a ::: armTypesOf dir as)
+  wireTypeOf _ (EnumCodes _ hs)   = literals (map (keyText . snd) hs)
 
-  export
-  fieldTypes : List (PropKey, Wire) -> List TsField
-  fieldTypes [] = []
-  fieldTypes ((k, w) :: fs) = MkTsField k (wireType w) :: fieldTypes fs
+  public export
+  fieldTypesOf : WireDir -> List (PropKey, Wire) -> List TsField
+  fieldTypesOf _ [] = []
+  fieldTypesOf dir ((k, w) :: fs) = MkTsField k (wireTypeOf dir w) :: fieldTypesOf dir fs
 
-  armType : (PropKey, List (PropKey, Wire)) -> TsType
-  armType (tag, fs) = TRecord (MkTsField "tag" (TLitString (keyText tag)) :: fieldTypes fs)
+  armTypeOf : WireDir -> (PropKey, List (PropKey, Wire)) -> TsType
+  armTypeOf dir (tag, fs) = TRecord (MkTsField "tag" (TLitString (keyText tag)) :: fieldTypesOf dir fs)
 
-  armTypes : List (PropKey, List (PropKey, Wire)) -> List TsType
-  armTypes [] = []
-  armTypes (a :: as) = armType a :: armTypes as
+  armTypesOf : WireDir -> List (PropKey, List (PropKey, Wire)) -> List TsType
+  armTypesOf _ [] = []
+  armTypesOf dir (a :: as) = armTypeOf dir a :: armTypesOf dir as
 
-||| A scalar wire: a scalar, a text, bytes, or a refinement type over one. What a key member and a COPY column are by
+||| The TypeScript type of a wire value on an input (and for a refinement alias).
+public export
+wireType : Wire -> TsType
+wireType = wireTypeOf InputWire
+
+||| The TypeScript type of a wire value decoded on an output row.
+public export
+outputWireType : Wire -> TsType
+outputWireType = wireTypeOf OutputWire
+
+export
+fieldTypes : List (PropKey, Wire) -> List TsField
+fieldTypes = fieldTypesOf InputWire
+
+export
+outputFieldTypes : List (PropKey, Wire) -> List TsField
+outputFieldTypes = fieldTypesOf OutputWire
+
+||| A scalar wire: a scalar, a text, bytes, a vector, or a refinement type over one. What a key member and a COPY column are by
 ||| type, so a composite, array or sum key or column cannot be stated.
 public export
 data ScalarWire : Type where
   ScalarOf  : WireScalar -> ScalarWire
   TextOf    : TextFacts -> ScalarWire
   ByteaOf   : (maxBytes : Bits64) -> ByteContent -> ScalarWire
+  VectorOf  : (dimensions : Bits32) -> (0 ok : validDims dimensions = True) -> VectorNorm -> ScalarWire
   DomainOf  : DomainRef -> ScalarWire -> ScalarWire
 
 ||| A scalar wire as the wire it is.
 export
 scalarWire : ScalarWire -> Wire
-scalarWire (ScalarOf s)   = Scalar s
-scalarWire (TextOf f)     = Text f
-scalarWire (ByteaOf b c)  = Bytea b c
-scalarWire (DomainOf d w) = Domain d (scalarWire w)
+scalarWire (ScalarOf s)      = Scalar s
+scalarWire (TextOf f)        = Text f
+scalarWire (ByteaOf b c)     = Bytea b c
+scalarWire (VectorOf d ok n) = Vector d ok n
+scalarWire (DomainOf d w)    = Domain d (scalarWire w)
 
 ||| A wire read as a scalar wire, or the kind it is instead (the adapter's one check, naming what it met).
 public export
@@ -241,10 +268,11 @@ data ScalarRead : Type where
 
 export
 readScalar : Wire -> ScalarRead
-readScalar (Scalar s)   = IsScalar (ScalarOf s)
-readScalar (Text f)     = IsScalar (TextOf f)
-readScalar (Bytea b c)  = IsScalar (ByteaOf b c)
-readScalar (Domain d w) = case readScalar w of
+readScalar (Scalar s)      = IsScalar (ScalarOf s)
+readScalar (Text f)        = IsScalar (TextOf f)
+readScalar (Bytea b c)     = IsScalar (ByteaOf b c)
+readScalar (Vector d ok n) = IsScalar (VectorOf d ok n)
+readScalar (Domain d w)    = case readScalar w of
   IsScalar sw => IsScalar (DomainOf d sw)
   NotScalar k => NotScalar k
 readScalar (Record _) = NotScalar WireComposite
@@ -275,10 +303,11 @@ fixedOf WSha256    = TagSha256
 ||| A scalar wire's tag in every kit.
 public export
 readTagOf : ScalarWire -> ReadTag
-readTagOf (ScalarOf s)   = Fixed (fixedOf s)
-readTagOf (TextOf _)     = ReadText
-readTagOf (ByteaOf _ _)  = ReadBytea
-readTagOf (DomainOf _ w) = readTagOf w
+readTagOf (ScalarOf s)     = Fixed (fixedOf s)
+readTagOf (TextOf _)       = ReadText
+readTagOf (ByteaOf _ _)    = ReadBytea
+readTagOf (VectorOf _ _ _) = ReadVector
+readTagOf (DomainOf _ w)   = readTagOf w
 
 ||| An enumerated type's live handles by their codes' texts (`R.kit.handleOf`'s names): `{ "0": "a", "2": "c" }`.
 export
@@ -328,6 +357,7 @@ mutual
   readCell (Scalar s)       cell = ERun (WireRead (Fixed (fixedOf s))) [cell]
   readCell (Text _)         cell = ERun (WireRead ReadText) [cell]
   readCell (Bytea _ _)      cell = ERun (WireRead ReadBytea) [cell]
+  readCell (Vector _ _ _)   cell = ERun (WireRead ReadVector) [cell]
   readCell (Record fs)    cell =
     ERun KitComposite [cell, EArrow [paramFor fs PFields] (EObject (readFields fs (local PFields)))]
   readCell (Array w)        cell =
@@ -405,13 +435,16 @@ child (Static p)  k = Static (p ++ [k])
 child (Under q p) k = Under q (p ++ [k])
 
 ||| A scalar's check on any kit: a text by its byte bound and, unless the compiler proved it NFC-closed, NFC
-||| (`c.text`; `c.textNfc` checks the bound alone), bytes by their bound and content, or a fixed scalar by its tag.
+||| (`c.text`; `c.textNfc` checks the bound alone), bytes by their bound and content, a vector by its dimensions and
+||| `NonZeroVectors` norm, or a fixed scalar by its tag.
 public export
 data ScalarCall : Kit -> Type where
   Bounded     : Method k 3 -> Bits64 -> ScalarCall k
   BytesCall   : Bits64 -> ByteContent -> ScalarCall k
   ||| A numeric of a declared typmod: `c.numeric(value, precision, scale, path)`.
   NumericCall : (precision : Bits32) -> (scale : Int32) -> ScalarCall k
+  ||| A pgvector `vector(dimensions)`: `c.vector(value, dims, path)` or `c.vectorNonZero(value, dims, path)`.
+  VectorCall  : Method k 3 -> (dimensions : Bits32) -> ScalarCall k
   FixedCall   : FixedTag -> ScalarCall k
 
 public export
@@ -419,6 +452,8 @@ scalarCall : ScalarWire -> ScalarCall k
 scalarCall (TextOf (MkTextFacts bytes CheckNfc _))  = Bounded MText bytes
 scalarCall (TextOf (MkTextFacts bytes ProvedNfc _)) = Bounded MTextNfc bytes
 scalarCall (ByteaOf bytes content) = BytesCall bytes content
+scalarCall (VectorOf dims _ AnyVector)     = VectorCall MVector dims
+scalarCall (VectorOf dims _ NonZeroVector) = VectorCall MVectorNonZero dims
 scalarCall (ScalarOf (WNumeric (NumericFixed p sc _))) = NumericCall p sc
 scalarCall (ScalarOf s)    = FixedCall (fixedOf s)
 scalarCall (DomainOf _ w)  = scalarCall w
@@ -436,20 +471,22 @@ byteCall method bytes content v p = EKit method [v, bits64Expr bytes, kind conte
 public export
 writeScalar : (k : Kit) -> (0 _ : NotCopy k) -> ScalarWire -> TsExpr -> MemberPath -> TsExpr
 writeScalar k nc w v p = case scalarCall {k} w of
-  Bounded m bytes  => EKit m [v, bits64Expr bytes, pathExpr p]
-  BytesCall b c    => byteCall (MBytea {k}) b c v p
+  Bounded m bytes   => EKit m [v, bits64Expr bytes, pathExpr p]
+  BytesCall b c     => byteCall (MBytea {k}) b c v p
   NumericCall pr sc => EKit {k} MNumeric [v, EInteger (cast pr), EInteger (cast sc), pathExpr p]
-  FixedCall t      => EKit (MScalar t (EveryScalar nc)) [v, pathExpr p]
+  VectorCall m dims => EKit m [v, EInteger (cast dims), pathExpr p]
+  FixedCall t       => EKit (MScalar t (EveryScalar nc)) [v, pathExpr p]
 
 ||| A COPY column's check and binary form (`c.<tag>(value, path)` on CopyCheck), under the budget `R.kit.copy` holds; a
 ||| fixed scalar the runtime writes in no binary form is an ICE naming it (inet, cidr, money).
 public export
 copyScalar : ScalarWire -> TsExpr -> MemberPath -> Outcome TsExpr
 copyScalar w v p = case scalarCall {k = CopyKit} w of
-  Bounded m bytes  => Done (EKit m [v, bits64Expr bytes, pathExpr p])
-  BytesCall b c    => Done (byteCall (MBytea {k = CopyKit}) b c v p)
+  Bounded m bytes   => Done (EKit m [v, bits64Expr bytes, pathExpr p])
+  BytesCall b c     => Done (byteCall (MBytea {k = CopyKit}) b c v p)
   NumericCall pr sc => Done (EKit {k = CopyKit} MNumeric [v, EInteger (cast pr), EInteger (cast sc), pathExpr p])
-  FixedCall t      => case binaryWriter t of
+  VectorCall m dims => Done (EKit m [v, EInteger (cast dims), pathExpr p])
+  FixedCall t       => case binaryWriter t of
     Writes b     => Done (EKit (MScalar t (Binary b)) [v, pathExpr p])
     NoBinary     => Internal (MkIce InEmitCodecs (Mistyping (NoBinaryForm (fixedSpelling t))))
   where
@@ -481,9 +518,10 @@ mutual
   writeParam : ValueSite -> Wire -> TsExpr -> MemberPath -> TsExpr
   writeParam InLiteral (Bytea b c)      v p = byteCall MByteaText b c v p
   writeParam InLiteral (Scalar WSha256) v p = EKit MSha256Text [v, pathExpr p]
-  writeParam _ (Text f)         v p = writeScalar EncodeKit EncodeNotCopy (TextOf f) v p
+  writeParam _ (Text f)          v p = writeScalar EncodeKit EncodeNotCopy (TextOf f) v p
   writeParam AsParam (Bytea b c) v p = writeScalar EncodeKit EncodeNotCopy (ByteaOf b c) v p
-  writeParam _ (Scalar s)       v p = writeScalar EncodeKit EncodeNotCopy (ScalarOf s) v p
+  writeParam _ (Vector d ok n)   v p = writeScalar EncodeKit EncodeNotCopy (VectorOf d ok n) v p
+  writeParam _ (Scalar s)        v p = writeScalar EncodeKit EncodeNotCopy (ScalarOf s) v p
   writeParam pl (Domain _ w)    v p = writeParam pl w v p
   writeParam _ (Record fs)    v p = EKit MRecord [EArray (writeFields p fs v)]
   writeParam _ (Array w)        v p =
@@ -602,10 +640,11 @@ fieldMembers ms = map FromInput (fieldsOf ms)
     fieldsOf (RowsInput _ _ :: xs) = map FS (fieldsOf xs)
 
 wireOfScalar : ScalarWire -> Wire
-wireOfScalar (ScalarOf s)   = Scalar s
-wireOfScalar (TextOf f)     = Text f
-wireOfScalar (ByteaOf b c)  = Bytea b c
-wireOfScalar (DomainOf _ w) = wireOfScalar w
+wireOfScalar (ScalarOf s)      = Scalar s
+wireOfScalar (TextOf f)        = Text f
+wireOfScalar (ByteaOf b c)     = Bytea b c
+wireOfScalar (VectorOf d ok n) = Vector d ok n
+wireOfScalar (DomainOf _ w)    = wireOfScalar w
 
 ||| A parameter's writers (`c.rows`, a relation input's one array of its row type; `c.limit`,
 ||| `c.after`, `c.position`): the server resolves each one's type from the statement's or function's signature.
@@ -807,6 +846,7 @@ mutual
   jsonRead : Wire -> TsExpr -> List PropKey -> TsExpr
   jsonRead (Text f) v p = writeScalar JsonKit JsonNotCopy (TextOf f) v (Static p)
   jsonRead (Bytea b c)    v p = writeScalar JsonKit JsonNotCopy (ByteaOf b c) v (Static p)
+  jsonRead (Vector d ok n) v p = writeScalar JsonKit JsonNotCopy (VectorOf d ok n) v (Static p)
   jsonRead (Domain d w) v p = case pattern d of
     Pattern _ => ERun KitNarrow [jsonRead w v p, EName (guardName d)]
     NoPattern => jsonRead w v p
@@ -845,6 +885,7 @@ mutual
   jsonWrite (Scalar s)     v = ERun (JsonOf (Fixed (fixedOf s))) [v]
   jsonWrite (Text _)       v = ERun (JsonOf ReadText) [v]
   jsonWrite (Bytea _ _)    v = ERun (JsonOf ReadBytea) [v]
+  jsonWrite (Vector _ _ _) v = ERun (JsonOf ReadVector) [v]
   jsonWrite (EnumCodes _ _)   v = ERun (JsonOf ReadText) [v]
 
   export
@@ -869,8 +910,9 @@ claimRead (TextOf (MkTextFacts bytes _ _)) v p = EKit {k = JsonKit} MText [v, bi
 claimRead (DomainOf d w) v p = case pattern d of
   Pattern _ => ERun KitNarrow [claimRead w v p, EName (guardName d)]
   NoPattern => claimRead w v p
-claimRead w@(ScalarOf _)  v p = writeScalar JsonKit JsonNotCopy w v (Static p)
-claimRead w@(ByteaOf _ _) v p = writeScalar JsonKit JsonNotCopy w v (Static p)
+claimRead w@(ScalarOf _)     v p = writeScalar JsonKit JsonNotCopy w v (Static p)
+claimRead w@(ByteaOf _ _)    v p = writeScalar JsonKit JsonNotCopy w v (Static p)
+claimRead w@(VectorOf _ _ _) v p = writeScalar JsonKit JsonNotCopy w v (Static p)
 
 ||| A claim's reader: its scalar wire's, or an enumeration's handle (`c.handle`, one of its live handles).
 claimWireRead : ClaimWire -> TsExpr -> List PropKey -> TsExpr
@@ -1229,9 +1271,9 @@ mutual
   ||| read's its row, each row its fields and its children's (a nested read's child, a snapshot's body).
   export
   deliveredType : Cardinality -> List (PropKey, Wire) -> List (ChildSpec ev k) -> TsType
-  deliveredType One out kids = TRecord (fieldTypes out ++ childFieldTypes kids)
-  deliveredType Many out kids = TArray (TRecord (fieldTypes out ++ childFieldTypes kids))
-  deliveredType AtLeastOne out kids = TRun TyNonEmpty [TRecord (fieldTypes out ++ childFieldTypes kids)]
+  deliveredType One out kids = TRecord (outputFieldTypes out ++ childFieldTypes kids)
+  deliveredType Many out kids = TArray (TRecord (outputFieldTypes out ++ childFieldTypes kids))
+  deliveredType AtLeastOne out kids = TRun TyNonEmpty [TRecord (outputFieldTypes out ++ childFieldTypes kids)]
 
   ||| A nested read's child fields as its row type states them: each child at its field, its rows delivered by its
   ||| cardinality.
@@ -1460,7 +1502,7 @@ programType p logins =
   where
     -- Each refusal's constraint id with its key's type: `{ readonly "<id>": { readonly <column>: <type>; ... }; ... }`.
     refusalKeys : List (RefusalSpec ev k) -> TsType
-    refusalKeys rs = TRecord (map (\r => MkTsField (propKey r.constraintId) (TRecord (map (\(c, w) => MkTsField c (wireType w)) (forget r.key)))) rs)
+    refusalKeys rs = TRecord (map (\r => MkTsField (propKey r.constraintId) (TRecord (map (\(c, w) => MkTsField c (outputWireType w)) (forget r.key)))) rs)
     -- Each expected arm's answer, `{ readonly tag: "<arm>" }`, a union; `never` for a load answering none.
     armAnswers : List ExpectedArmSpec -> TsType
     armAnswers [] = TNever
@@ -1510,6 +1552,7 @@ mutual
   refinementsOf acc (Scalar _)     = acc
   refinementsOf acc (Text _)       = acc
   refinementsOf acc (Bytea _ _)    = acc
+  refinementsOf acc (Vector _ _ _) = acc
   refinementsOf acc (EnumCodes _ _)   = acc
 
   export
@@ -1553,6 +1596,7 @@ mutual
   paramTextBytes : Wire -> Nat
   paramTextBytes (Text f)       = cast (maxBytes f)
   paramTextBytes (Bytea b _)    = 2 + 2 * cast b
+  paramTextBytes (Vector d _ _) = 2 + 24 * cast d
   paramTextBytes (Domain _ w)   = paramTextBytes w
   paramTextBytes (Scalar WBool)      = 1
   paramTextBytes (Scalar WInt2)      = 6
@@ -1650,6 +1694,7 @@ mutual
   armShadowsTag (Scalar _)    = False
   armShadowsTag (Text _)      = False
   armShadowsTag (Bytea _ _)   = False
+  armShadowsTag (Vector _ _ _) = False
   armShadowsTag (EnumCodes _ _)  = False
 
   export

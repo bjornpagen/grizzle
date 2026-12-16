@@ -10,6 +10,7 @@ import Grizzle.Emit.Codecs
 import Grizzle.Emit.Runtime
 import Data.Vect
 import Grizzle.Program
+import Grizzle.Refusal
 import Grizzle.Base.Collections
 
 %default total
@@ -54,6 +55,40 @@ numericAnyUnbounded = Refl
   ( wireType (Scalar WSha256) = TRun TySha256 []
   , wireType (Bytea 32 ContentOpaque) = TBytes )
 sha256TypeDistinctFromBytea = (Refl, Refl)
+
+||| A pgvector `vector(dimensions)` emits `R.VectorInput` and checks dimensions on every kit (`c.vector`), upgrading to
+||| `c.vectorNonZero` where `NonZeroVectors` holds (`cosineDistance` operands).
+0 vectorTypeAndTag :
+  ( wireType (Vector 1536 Refl AnyVector) = TRun TyVectorInput []
+  , outputWireType (Vector 1536 Refl AnyVector) = TArray TNumber
+  , readTagOf (VectorOf 1536 Refl AnyVector) = ReadVector )
+vectorTypeAndTag = (Refl, Refl, Refl)
+
+0 vectorWriteParam :
+  ( writeParam AsParam (Vector 1536 Refl AnyVector) (local PValue) (Static ["e"])
+      = EKit {k = EncodeKit} MVector [local PValue, EInteger 1536, EArray [EString "e"]]
+  , writeParam InLiteral (Vector 1536 Refl AnyVector) (local PValue) (Static ["e"])
+      = EKit {k = EncodeKit} MVector [local PValue, EInteger 1536, EArray [EString "e"]] )
+vectorWriteParam = (Refl, Refl)
+
+0 vectorNonZeroParam :
+  writeParam AsParam (Vector 1536 Refl NonZeroVector) (local PValue) (Static ["q"])
+    = EKit {k = EncodeKit} MVectorNonZero [local PValue, EInteger 1536, EArray [EString "q"]]
+vectorNonZeroParam = Refl
+
+0 vectorCopyScalar :
+  ( copyScalar (VectorOf 1536 Refl AnyVector) (local PValue) (Static ["e"])
+      = Done (EKit {k = CopyKit} MVector [local PValue, EInteger 1536, EArray [EString "e"]])
+  , copyScalar (VectorOf 1536 Refl NonZeroVector) (local PValue) (Static ["e"])
+      = Done (EKit {k = CopyKit} MVectorNonZero [local PValue, EInteger 1536, EArray [EString "e"]]) )
+vectorCopyScalar = (Refl, Refl)
+
+0 vectorJsonCheck :
+  ( writeScalar JsonKit JsonNotCopy (VectorOf 1536 Refl AnyVector) (local PValue) (Static ["e"])
+      = EKit {k = JsonKit} MVector [local PValue, EInteger 1536, EArray [EString "e"]]
+  , writeScalar JsonKit JsonNotCopy (VectorOf 1536 Refl NonZeroVector) (local PValue) (Static ["q"])
+      = EKit {k = JsonKit} MVectorNonZero [local PValue, EInteger 1536, EArray [EString "q"]] )
+vectorJsonCheck = (Refl, Refl)
 
 -- A login's claims are its roles', one per role in the roles' order (Emit.Codecs' LoginSpec), so claims are never looked
 -- up by a role's name and silently missed: claims for a role the login lacks do not type-check.

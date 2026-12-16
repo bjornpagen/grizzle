@@ -268,6 +268,7 @@ plainWire _ _ (MkWireType TySha256 _ _) = Done (Scalar WSha256)
 plainWire _ _ (MkWireType TyInet _ _) = Done (Scalar WInet)
 plainWire _ _ (MkWireType TyCidr _ _) = Done (Scalar WCidr)
 plainWire _ _ (MkWireType (TyNumeric pr) _ _) = Done (Scalar (WNumeric pr))
+plainWire _ _ (MkWireType (TyVector d ok) _ _) = Done (Vector d ok NonZeroVector)
 plainWire _ _ (MkWireType TyText b _) = Done (Text (MkTextFacts (boundOfBytes b) CheckNfc PlainText))
 plainWire _ _ (MkWireType TyBytea b ContentOpaque) = Done (Bytea (boundOfBytes b) ContentOpaque)
 plainWire _ p (MkWireType TyBytea b ContentUtf8) = case b of

@@ -541,6 +541,36 @@ notE = EUnOp OpNot
 rowOf : NonEmpty (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
 rowOf (MkNonEmpty e es) = ERow (e ::: es)
 
+baseScalar : (cs : CheckedSchema) -> ScalarTy (rosterOf (envOf cs)) -> ScalarTy (rosterOf (envOf cs))
+baseScalar cs (TyRefinement d) = refinementBaseTy cs (MkDecl d)
+baseScalar _ t = t
+
+-- Whether two tuples of columns at positions `ps` of heading `h` differ: column-wise with
+-- `OPERATOR(__grizzle__shared__extensions.<>)` when any column is a vector (whose `<>` lives in
+-- `__grizzle__shared__extensions`, so `ROW(...) <> ROW(...)` under `search_path = pg_catalog` fails 42883),
+-- else `ROW(a_1, ...) <> ROW(b_1, ...)`.
+rowDiffers : (cs : CheckedSchema) -> Heading (rosterOf (envOf cs)) -> NonEmpty Nat -> NonEmpty (SqlExpr 0 NotNull) -> NonEmpty (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
+rowDiffers cs h ps as bs =
+  let ts = neMap (\p => case indexList p h.attributes of { Found a => baseScalar cs a.attributeTy; Missing => TyBool }) ps in
+  if any isVec (neToList ts)
+    then disj (zipWith3 cmp (neToList ts) (neToList as) (neToList bs))
+    else ne (rowOf as) (rowOf bs)
+  where
+    isVec : ScalarTy (rosterOf (envOf cs)) -> Bool
+    isVec (TyVector _ _) = True
+    isVec _ = False
+    cmp : ScalarTy (rosterOf (envOf cs)) -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
+    cmp (TyVector _ _) a b = EBinOp OpVectorNeq a b
+    cmp _ a b = ne a b
+    disj : List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
+    disj [] = ELit (LitBool False)
+    disj (x :: xs) = foldl (EBinOp OpOr) x xs
+
+targetHeading : (cs : CheckedSchema) -> QualName -> Heading (rosterOf (envOf cs))
+targetHeading cs q = case relationNamed cs q of
+  Found r => heading (envOf cs) r
+  Missing => MkHeading [] Refl
+
 int4 : Nat -> SqlExpr 0 NotNull
 int4 k = ECast (ELit (LitInt (natToInteger k))) (TyBuiltin TInt4)
 
@@ -772,18 +802,18 @@ holdingNeed cs sts path k dx among ps vals src =
 
 -- A source's rows at `path` holding `ks` at the key with another row at `others` (x's there: `qs`): a table's whatever
 -- the documents, a staged one's among x's.
-otherNeed : (cs : CheckedSchema) -> {0 h : Heading (rosterOf (envOf cs))} -> Stages (rosterOf (envOf cs)) -> List Nat -> SqlExpr 0 NotNull -> Among -> NonEmpty Nat -> NonEmpty Nat
+otherNeed : (cs : CheckedSchema) -> {h : Heading (rosterOf (envOf cs))} -> Stages (rosterOf (envOf cs)) -> List Nat -> SqlExpr 0 NotNull -> Among -> NonEmpty Nat -> NonEmpty Nat
          -> NonEmpty (SqlExpr 0 NotNull) -> NonEmpty (SqlExpr 0 NotNull) -> Source (rosterOf (envOf cs)) h -> Outcome (Need cs)
-otherNeed cs sts path dx among key others ks qs src =
+otherNeed cs {h} sts path dx among key others ks qs src =
   let a = aliasAt path in
   andThen (sourceAt sts a src) $ \s => case s of
     TableAt q t keep cols plain =>
       andThen (plain key) $ \pk => andThen (atEach WholeInstallation cols others) $ \tq =>
-      tableNeed cs Holding q t a pk ks (keep ++ [ne (rowOf tq) (rowOf qs)])
+      tableNeed cs Holding q t a pk ks (keep ++ [rowDiffers cs h others tq qs])
     StagedAt st keeps cols y =>
       andThen (guardNeeds cs sts path a y) $ \gs =>
       andThen (atEach WholeInstallation cols key) $ \yk => mapOutcome (\yq =>
-        StageNeed Holding st a (keeps ++ eqAll yk ks ++ [ne (rowOf yq) (rowOf qs)] ++ amongOf sts a dx among) gs)
+        StageNeed Holding st a (keeps ++ eqAll yk ks ++ [rowDiffers cs h others yq qs] ++ amongOf sts a dx among) gs)
         (atEach WholeInstallation cols others)
   where
     eqAll : NonEmpty (SqlExpr 0 NotNull) -> NonEmpty (SqlExpr 0 NotNull) -> List (SqlExpr 0 NotNull)
@@ -797,11 +827,12 @@ eqs (MkNonEmpty a as) (MkNonEmpty b bs) = eq a b :: zipWith eq as bs
 differingNeed : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> List Nat -> SqlExpr 0 NotNull -> NonEmpty Nat -> NonEmpty (SqlExpr 0 NotNull)
              -> NonEmpty (SqlExpr 0 NotNull) -> Among -> Ins (rosterOf (envOf cs)) -> Outcome (Need cs)
 differingNeed cs sts path dx qps ks qs among y =
-  let a = aliasAt path in
+  let a = aliasAt path
+      th = targetHeading cs (insTarget y) in
   andThen (stagedRows sts a y) $ \sy =>
   andThen (guardNeeds cs sts path a y) $ \gs =>
   andThen (rowAt sts sy.stage a y Stored (insKey y)) $ \yk =>
-  mapOutcome (\yq => StageNeed Holding sy.stage a (map holdsOf sy.keeps ++ eqs yk ks ++ [ne (rowOf yq) (rowOf qs)] ++ amongOf sts a dx among) gs)
+  mapOutcome (\yq => StageNeed Holding sy.stage a (map holdsOf sy.keeps ++ eqs yk ks ++ [rowDiffers cs th qps yq qs] ++ amongOf sts a dx among) gs)
     (rowAt sts sy.stage a y Stored qps)
   where
     holdsOf : Conjunct 0 -> SqlExpr 0 NotNull
@@ -875,14 +906,15 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
   Rejected dh arrivals key rejects => mapOutcome concat (gatherAll (\c => andThen (rejected dh key rejects c) (guardedBy c)) arrivals)
   -- each arriving row another row of the relation agrees with on the key and differs from elsewhere: certain against a
   -- table's row, a settled earlier document's or its own document's; lower against an unsettled earlier one's
-  KeyHeld _ rows key others => mapOutcome concat (gatherAll (\c => andThen (keyHeld rows key others c) (guardedBy c)) (arrivalsOf rows))
+  KeyHeld dh rows key others => mapOutcome concat (gatherAll (\c => andThen (keyHeld dh rows key others c) (guardedBy c)) (arrivalsOf rows))
   KeyReplay ins replayed table kcols qcols writers => andThen (guardsOf ins) $ \gs => mapOutcome (map (withNeeds gs)) $
     andThen (xOf sts ins) $ \(st, keeps) =>
     andThen (rowAt sts st aliasX ins Stored (insKey ins)) $ \ks =>
     andThen (rowAt sts st aliasX ins Stored replayed) $ \qs =>
     let dx = col aliasX sts.document
-        q = insTarget ins in
-    andThen (tableNeed cs Holding q table (aliasAt [1]) (insKey ins) ks [ne (rowOf (neMap (col (aliasAt [1])) qcols)) (rowOf qs)]) $ \tDiffers =>
+        q = insTarget ins
+        th = targetHeading cs q in
+    andThen (tableNeed cs Holding q table (aliasAt [1]) (insKey ins) ks [rowDiffers cs th replayed (neMap (col (aliasAt [1])) qcols) qs]) $ \tDiffers =>
     andThen (tableNeed cs Lacking q table (aliasAt [2]) (insKey ins) ks []) $ \tNone =>
     andThen (gatherAll (\(i, y) => differingNeed cs sts [3, i] dx replayed ks qs OwnDocument y) (numberedFrom 0 writers)) $ \own =>
     andThen (gatherAll (\(i, y) => differingNeed cs sts [4, i] dx replayed ks qs SettledEarlier y) (numberedFrom 0 writers)) $ \settledBefore =>
@@ -973,18 +1005,18 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
               (exprSql (render sts st aliasX) (substExpr (SubstRow cols (SubstThin (Drop ThinId))) rejects))
           TableAt _ _ _ _ _ => Done []
     rejected _ _ _ (FromTable _ _ _ _ _) = Done []
-    keyHeld : List (Source (rosterOf (envOf cs)) dh) -> NonEmpty Nat -> NonEmpty Nat -> Source (rosterOf (envOf cs)) dh -> Outcome (List (Core cs))
-    keyHeld rows key others c =
+    keyHeld : (dh : Heading (rosterOf (envOf cs))) -> List (Source (rosterOf (envOf cs)) dh) -> NonEmpty Nat -> NonEmpty Nat -> Source (rosterOf (envOf cs)) dh -> Outcome (List (Core cs))
+    keyHeld dh rows key others c =
       andThen (sourceAt sts aliasX c) $ \s => case s of
         TableAt _ _ _ _ _ => Done []
         StagedAt st keeps cols _ =>
           andThen (atEach WholeInstallation cols key) $ \ks =>
           andThen (atEach WholeInstallation cols others) $ \qs =>
           let dx = col aliasX sts.document in
-          andThen (gatherAll (\(i, src) => otherNeed cs sts [1, i] dx OwnDocument key others ks qs src) (numberedFrom 0 (filter (not . isWriter) rows))) $ \inTables =>
-          andThen (gatherAll (\(i, src) => otherNeed cs sts [2, i] dx OwnDocument key others ks qs src) (numberedFrom 0 (filter isWriter rows))) $ \own =>
-          andThen (gatherAll (\(i, src) => otherNeed cs sts [3, i] dx SettledEarlier key others ks qs src) (numberedFrom 0 (filter isWriter rows))) $ \settledBefore =>
-          andThen (gatherAll (\(i, src) => otherNeed cs sts [4, i] dx UnsettledEarlier key others ks qs src) (numberedFrom 0 (filter isWriter rows))) $ \awaited =>
+          andThen (gatherAll (\(i, src) => otherNeed cs {h = dh} sts [1, i] dx OwnDocument key others ks qs src) (numberedFrom 0 (filter (not . isWriter) rows))) $ \inTables =>
+          andThen (gatherAll (\(i, src) => otherNeed cs {h = dh} sts [2, i] dx OwnDocument key others ks qs src) (numberedFrom 0 (filter isWriter rows))) $ \own =>
+          andThen (gatherAll (\(i, src) => otherNeed cs {h = dh} sts [3, i] dx SettledEarlier key others ks qs src) (numberedFrom 0 (filter isWriter rows))) $ \settledBefore =>
+          andThen (gatherAll (\(i, src) => otherNeed cs {h = dh} sts [4, i] dx UnsettledEarlier key others ks qs src) (numberedFrom 0 (filter isWriter rows))) $ \awaited =>
           Done (map (\n => MkCore grp unranked law True (keyText key ks) st keeps [n]) (inTables ++ own ++ settledBefore)
                 ++ map (\n => MkCore grp unranked law False (keyText key ks) st keeps [n]) awaited)
     -- writer y's staged rows (at `path`) holding the key's value `us` under another primary key than x's (`ks`), kept

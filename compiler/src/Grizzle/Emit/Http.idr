@@ -68,6 +68,9 @@ mutual
     JObject [("type", JString "string"), ("contentEncoding", JString "base64"), ("minLength", JInt 44), ("maxLength", JInt 44)]
   jsonSchema (Bytea bytes _)     =
     JObject [("type", JString "string"), ("contentEncoding", JString "base64"), ("maxLength", JInt (4 * ((cast bytes + 2) `div` 3)))]
+  jsonSchema (Vector d _ _)      =
+    JObject [ ("type", JString "array"), ("items", JObject [("type", JString "number")])
+            , ("minItems", JInt (cast d)), ("maxItems", JInt (cast d)) ]
   jsonSchema (Text f)            = JObject [("type", JString "string"), ("maxLength", JInt (cast (maxBytes f)))]
   jsonSchema (Domain d w)        = case pattern d of
     Pattern src => withPattern src (jsonSchema w)
@@ -333,6 +336,7 @@ segmentJson (ScalarOf (WNumeric _)) = EString "number"
 segmentJson (ScalarOf _) = EString "string"
 segmentJson (TextOf _) = EString "string"
 segmentJson (ByteaOf _ _) = EString "string"
+segmentJson (VectorOf _ _ _) = EString "string"
 segmentJson (DomainOf _ w) = segmentJson w
 
 ||| A route's segments as the edge matches them: each a literal, or a member the path binds, with how its text reads.

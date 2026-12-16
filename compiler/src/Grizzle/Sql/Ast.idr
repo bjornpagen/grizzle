@@ -330,7 +330,7 @@ data BinOp
   | OpAdd | OpSub | OpMul | OpDiv | OpMod | OpPow
   | OpConcat | OpRegexMatch
   | OpContains | OpContainedBy | OpOverlaps | OpStrictLeft | OpStrictRight | OpNotExtendRight | OpNotExtendLeft
-  | OpAdjacent | OpInetSubEq | OpInetSupEq | OpTsMatch | OpCosineDistance
+  | OpAdjacent | OpInetSubEq | OpInetSupEq | OpTsMatch | OpCosineDistance | OpVectorEq | OpVectorNeq
 
 ||| Sort direction. No NULLS FIRST / NULLS LAST: nothing that sorts is NULL.
 public export
