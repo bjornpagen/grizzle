@@ -205,7 +205,7 @@ domainChecks pg web =
     nested n = domains (text n ++ "," ++ replaceFirst "\"none\"},\"name\":\"ItemId\"}" "\"none\"},\"name\":\"Source\"}" (base named))
                        (replaceFirst "ItemId" "Source" named)
     rangeOver : String -> String
-    rangeOver n = domains (base ("{\"kind\":\"" ++ n ++ "\"}")) ("{\"endpoint\":" ++ named ++ ",\"extent\":\"any\",\"kind\":\"range\"}")
+    rangeOver n = domains (base ("{\"kind\":\"" ++ n ++ "\"}")) ("{\"endpoint\":" ++ named ++ ",\"kind\":\"range\"}")
     enum : String
     enum = "{\"kind\":\"enum\",\"name\":\"Mode\",\"only\":{\"kind\":\"every\"}}"
     handles : String

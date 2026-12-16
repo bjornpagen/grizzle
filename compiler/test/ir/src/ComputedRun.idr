@@ -95,18 +95,16 @@ main = do
     | Left e => do putStrLn ("FAIL computed/prior-sub.desc is unreadable: " ++ show e); exitFailure
   Right stretch <- readFile "computed/stretch.desc"
     | Left e => do putStrLn ("FAIL computed/stretch.desc is unreadable: " ++ show e); exitFailure
-  Right ranged <- readFile "../../lower/test/fixtures/range-of.desc"
+  Right ranged <- readFile "../lower/fixtures/range-of.desc"
     | Left e => do putStrLn ("FAIL range-of.desc is unreadable: " ++ show e); exitFailure
   let minus = \n => "{\"args\":[" ++ position ++ "," ++ natural n ++ "],\"fn\":\"sub\",\"kind\":\"compute\"}"
       condOf = \p, t, f => "{\"kind\":\"cond\",\"pred\":" ++ p ++ ",\"whenFalse\":" ++ f ++ ",\"whenTrue\":" ++ t ++ "}"
       between = \x, lo, hi => "{\"arg\":" ++ x ++ ",\"high\":" ++ hi ++ ",\"kind\":\"between\",\"low\":" ++ lo ++ "}"
       cmp = \l, op, r => "{\"kind\":\"compare\",\"left\":" ++ l ++ ",\"op\":\"" ++ op ++ "\",\"right\":" ++ r ++ "}"
       theCond = condOf (cmp position "eq" (natural "0")) (natural "0") (minus "1")
-      castAt = \a => "{\"arg\":{\"atom\":0,\"attribute\":\"" ++ a ++ "\",\"kind\":\"attribute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}}"
+      castAt = \a => "{\"arg\":{\"atom\":1,\"attribute\":\"" ++ a ++ "\",\"kind\":\"attribute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}}"
       guardOf = \l, op, r => "\"selection\":[" ++ cmp (castAt l) op (castAt r) ++ "]"
       theGuard = guardOf "at" "lt" "end"
-      momentBounded = "{\"endpoint\":{\"kind\":\"refinement\",\"name\":\"Moment\"},\"extent\":\"bounded\",\"kind\":\"range\"}"
-      momentAny = "{\"endpoint\":{\"kind\":\"refinement\",\"name\":\"Moment\"},\"extent\":\"any\",\"kind\":\"range\"}"
       int8Lit = \t => "{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"" ++ t ++ "\",\"type\":{\"kind\":\"int8\"}}}"
       cases =
         [ ("rangeOf(at, end) where the selection states lt(cast(int8, at), cast(int8, end)), and rangeOf(at, at + 1): admitted",
@@ -121,8 +119,6 @@ main = do
             (answer pg) (replaceFirst theGuard (guardOf "end" "gt" "at") (trim ranged)), "admitted")
         , ("rangeOf(at, at + 0) is empty: refused GZ0520",
             (answer pg) (replaceFirst (int8Lit "1") (int8Lit "0") (trim ranged)), "GZ0520")
-        , ("lower and upper of a bounded range are values: Window's computed from and till admitted (above); of any range of Moments, each is refused, its bounds unproved",
-            (answer pg) (replaceFirst momentBounded momentAny (trim ranged)), "GZ0090; GZ0090")
         , ("position - 1 where position is not 0 is a natural: cond(position = 0, 0, position - 1) is admitted",
             (answer pg) (trim cond), "admitted")
         , ("position - 1 unguarded may be -1: refused GZ0205, not admitted", (answer pg) (trim sub), "GZ0205")
