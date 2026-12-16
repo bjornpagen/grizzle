@@ -4165,10 +4165,12 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
         if not (mutable d) then notMutable d
         -- a put keeps its key and removes no row, so an inclusion into it over its key holds; its other unique keys
         -- and its own inclusions out are met on its insert and its update as any insert's and update's are. Only an
-        -- inclusion into it over columns the put may change is not planned yet.
+        -- inclusion into it over columns the put may change is not planned yet. Computed columns (`GENERATED ALWAYS AS
+        -- (...) STORED`) are recomputed by PostgreSQL and excluded from `PutSite`'s `DO UPDATE SET` list; all other
+        -- database-filled attributes (transaction time, stamps, positions, accumulators) stay refused.
         else if any (overNonKey d) (inclusionsIn c d)
           then Refused (MkNonEmpty (notYetAt at PutBesideOtherConstraint) [])
-        else if not (all (\col => case columnRole c col of { ByCaller => True; _ => False }) (neToList (columns c d)))
+        else if not (all (\col => case columnRole c col of { ByCaller => True; Computed _ => True; _ => False }) (neToList (columns c d)))
           then Refused (MkNonEmpty (notYetAt at PutOfFilledAttribute) [])
         else Done InsertingChange
 

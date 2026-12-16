@@ -38,6 +38,7 @@ import Grizzle.PgText
 import Grizzle.Logical.Typing
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+import Grizzle.Logical.Write
 import Data.Vect
 import Data.Fin
 import Grizzle.Schema.Names
@@ -574,6 +575,40 @@ sumReprCases =
       Yes p => typeCheck (mk (ValueDecimal (MkDecimalText s p)))
       No _ => "invalid-dec-lit"
 
+hClock : Heading R
+hClock = MkHeading
+  [ MkAttribute (Authored (identLit (userNameLit "chk"))) TyInt8
+  , MkAttribute (Authored (identLit (userNameLit "id"))) TyInt4
+  , MkAttribute (Authored (identLit (userNameLit "n"))) TyInt4
+  , MkAttribute (Authored (identLit (userNameLit "prior"))) TyInt8 ] Refl
+
+hClockIn : Heading R
+hClockIn = MkHeading
+  [ MkAttribute (Authored (identLit (userNameLit "chk"))) TyInt8
+  , MkAttribute (Authored (identLit (userNameLit "id"))) TyInt4
+  , MkAttribute (Authored (identLit (userNameLit "n"))) TyInt4 ] Refl
+
+putSiteExcludesComputed : Bool
+putSiteExcludesComputed =
+  let idAttr = Authored (identLit (userNameLit "id"))
+      nAttr = Authored (identLit (userNameLit "n"))
+      ref : RelRef LogicalTest.hClock
+      ref = MkRelRef (qual "Clock") hClock (MkNonEmpty (MkNonEmpty 1 []) []) []
+      inRef : RelRef LogicalTest.hClockIn
+      inRef = MkRelRef (qual "ClockIn") hClockIn (MkNonEmpty (MkNonEmpty 1 []) []) []
+      inp : Rel {r = R} [] [] LogicalTest.hClockIn
+      inp = mkJoin hClockIn (AtomsSnoc AtomsNil (AtomRel inRef)) [] (identityProj {ctx = []} hClockIn) BagHead
+      asg : Assignment {r = R} [LogicalTest.hClockIn] (attributes LogicalTest.hClock)
+      asg = AssignChecked (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl))
+              (AssignFrom (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt4 Refl))
+                (AssignFrom (ECol (MkRowIx 0 Refl) (MkColIx 2 TyInt4 Refl))
+                  (AssignFilled AssignNil)))
+      ch : Change R []
+      ch = MkChange PutOp hClock ref hClockIn inp [] asg in
+  case siteOf ch of
+    PutSite _ [k] [s] => k == idAttr && s == nAttr
+    _ => False
+
 typingSafetyCases : List (String, Bool)
 typingSafetyCases =
   -- Bonus 8x GZ0249: constant pattern literals (g.pattern(...).of(...))
@@ -670,7 +705,10 @@ typingSafetyCases =
       typeCheck (ExprLiteral (ValueTyped (TypeScalar ScalarFloat8) "-Infinity")) == "ok"
       && typeCheck (ExprLiteral (ValueTyped (TypeScalar ScalarFloat8) "Infinity")) == "ok")
   , ("ValueTyped text containing NUL is refused GZ0207 (never ICE)",
-      typeCheck (ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) "a\0b")) == "refused:GZ0207@") ]
+      typeCheck (ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) "a\0b")) == "refused:GZ0207@")
+  -- PutSite setCols excludes AssignFilled and AssignChecked (GENERATED ALWAYS computed columns), keeping stored non-key AssignFrom
+  , ("PutOp siteOf excludes AssignFilled and AssignChecked computed columns from PutSite setCols",
+      putSiteExcludesComputed) ]
   where
     segText : JsonSegment -> String
     segText (AtKey k) = k

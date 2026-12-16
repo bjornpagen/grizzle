@@ -394,6 +394,24 @@ setNames fs asg key = go Z fs asg
     go i (f :: gs) (AssignNow _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
     go i (_ :: gs) (AssignKept rest) = go (S i) gs rest
 
+-- The stored non-key attributes a put updates on key conflict (`ON CONFLICT (key) DO UPDATE SET col = excluded.col`):
+-- every non-key attribute written directly to the stored row, excluding generated/computed columns (`AssignFilled`,
+-- `AssignChecked`, which PostgreSQL recomputes as `GENERATED ALWAYS AS (...) STORED` and refuses in a `SET` clause)
+-- and kept columns (`AssignKept`).
+putSetNames : (fs : List (Attribute r)) -> Assignment {r} ctx fs -> List Nat -> List AttrName
+putSetNames fs asg key = go Z fs asg
+  where
+    keySet : TotalMap Nat ()
+    keySet = mapFromList (map (\k => (k, ())) key)
+    go : Nat -> (gs : List (Attribute r)) -> Assignment {r} ctx gs -> List AttrName
+    go _ [] AssignNil = []
+    go i (f :: gs) (AssignFrom _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
+    go i (_ :: gs) (AssignFilled rest) = go (S i) gs rest
+    go i (f :: gs) (AssignStamped _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
+    go i (_ :: gs) (AssignChecked _ rest) = go (S i) gs rest
+    go i (f :: gs) (AssignNow _ rest) = if memberMap i keySet then go (S i) gs rest else attributeName f :: go (S i) gs rest
+    go i (_ :: gs) (AssignKept rest) = go (S i) gs rest
+
 primaryPositions : RelRef {r} h -> List Nat
 primaryPositions ref = case relRefKeys ref of
   MkNonEmpty pk _ => neToList pk
@@ -404,7 +422,7 @@ siteOf : (Change r ls) -> WriteSite
 siteOf (MkChange op th tref _ _ _ asg) = case op of
   InsertOp RefuseConflict => InsertSite (relRefName tref)
   InsertOp FirstWriterWins => InsertOrSelectSite (relRefName tref) (keyNames th tref)
-  PutOp => PutSite (relRefName tref) (keyNames th tref) (setNames (attributes th) asg (primaryPositions tref))
+  PutOp => PutSite (relRefName tref) (keyNames th tref) (putSetNames (attributes th) asg (primaryPositions tref))
   UpdateOp => UpdateSite (relRefName tref) (setNames (attributes th) asg (primaryPositions tref)) CountUnused
   DeleteOp => DeleteSite (relRefName tref) CountUnused
   DeleteUnderOp => DeleteSite (relRefName tref) CountUnused
