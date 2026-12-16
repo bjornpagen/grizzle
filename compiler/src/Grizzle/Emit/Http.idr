@@ -336,6 +336,7 @@ segmentJson (ScalarOf (WNumeric _)) = EString "number"
 segmentJson (ScalarOf _) = EString "string"
 segmentJson (TextOf _) = EString "string"
 segmentJson (ByteaOf _ _) = EString "string"
+-- Lower.Endpoints.segmentOf refuses vector path segments before any route reaches Emit.Http.
 segmentJson (VectorOf _ _ _) = EString "string"
 segmentJson (DomainOf _ w) = segmentJson w
 

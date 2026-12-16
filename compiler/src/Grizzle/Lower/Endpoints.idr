@@ -99,12 +99,22 @@ segmentsOf (PostPath segs _) = segs
 gatherNE : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
 gatherNE f (MkNonEmpty x xs) = mapOutcome (\(y, ys) => MkNonEmpty y ys) (both (f x) (gatherAll f xs))
 
+-- Whether a scalar wire is a pgvector (bare or refined), which cannot be bound as a URL path segment (the edge reads
+-- path segments as JSON string/number/boolean, while JsonCheck.vector requires a JSON array).
+isVectorScalar : ScalarWire -> Bool
+isVectorScalar (VectorOf _ _ _) = True
+isVectorScalar (DomainOf _ inner) = isVectorScalar inner
+isVectorScalar _ = False
+
 -- A checked segment over the program's parameters as a route segment over its input members.
-segmentOf : (ps : List (ParamSpec r)) -> (ms : List InputMember) -> DeclPath -> PathSegment ps -> Outcome (RouteSegment (length ms))
-segmentOf _ _ _ (PathText t) = Done (SegLiteral t)
-segmentOf ps ms prog (PathBinds i _) = case memberFor ms (index' ps i) of
+segmentOf : RefusalAt -> (ps : List (ParamSpec r)) -> (ms : List InputMember) -> DeclPath -> PathSegment ps -> Outcome (RouteSegment (length ms))
+segmentOf _ _ _ _ (PathText t) = Done (SegLiteral t)
+segmentOf at ps ms prog (PathBinds i _) = case memberFor ms (index' ps i) of
   Found j => case readScalar (memberWire (index' ms j)) of
-    IsScalar w => Done (SegMember j w)
+    IsScalar w =>
+      if isVectorScalar w
+        then Refused (neSingleton (MkRefusal at (NotImplemented TypeWireUnlowered)))
+        else Done (SegMember j w)
     NotScalar _ => ice (Unproduced ShapeNestedRead (SubjectDecl prog))
   Missing => ice (Missed (LookupMember MParameter (SubjectDecl prog)))
 
@@ -120,7 +130,7 @@ routeOf s specs r =
     (IsRoute _, MethodGet, WriteCase _ _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
     (IsRoute ok, m, _) =>
       mapOutcome (\segs => MkRoute spec ok (Declared m segs))
-        (gatherNE (segmentOf (routeParams r) (input spec) prog) (segmentsOf (routeCheckedPath r)))
+        (gatherNE (segmentOf at (routeParams r) (input spec) prog) (segmentsOf (routeCheckedPath r)))
 
 -- An HTTP endpoint's routes under its proof: one route per proved program, in the proof's order.
 httpRoutesOf : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> List (ProgramSpec ev) -> ProvedEndpoint -> List (CheckedRoute s pol progs) -> Outcome (EndpointRoutes lg)

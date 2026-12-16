@@ -33,7 +33,7 @@ refinementAlias : (DomainRef, Wire) -> Outcome TsDecl
 refinementAlias (d, base) = case (pattern d, textBase base) of
   (Pattern src, True)  => Done (DTypeAlias (tsIdent d.decl.name.userNameText) (TRun TyPattern [TLitString src]))
   (Pattern _,   False) => Internal (MkIce InEmitDts (Mistyping (PatternNotText WholeInstallation)))
-  (NoPattern,   _)     => Done (DTypeAlias (tsIdent d.decl.name.userNameText) (wireType base))
+  (NoPattern,   _)     => Done (DTypeAlias (tsIdent d.decl.name.userNameText) (outputWireType base))
   where
     textBase : Wire -> Bool
     textBase (Text _)     = True
