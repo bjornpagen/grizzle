@@ -725,8 +725,14 @@ keptOf h ps p = case filter (\(r, _) => r == p.root) h.crossing of
   where
     retains : Prepared -> Bool
     retains q = not (null q.retaining)
+    stillServingCommitted : Prepared -> Bool
+    stillServingCommitted q = retains q || (case snapshotsOf q.checked.history of
+      Installed s => contractId (snapshotCurrent s) == contractId q.contract
+      Fresh => False)
     readsAndRetains : Prepared -> Bool
-    readsAndRetains q = retains q && (case filter (\(r, _) => r == q.root) h.crossing of
+    -- Keep the publisher's committed grants and RLS policies while any consumer either retains its predecessor
+    -- contract or remains stationary on its committed generation (whose barrier view still reads the committed source view).
+    readsAndRetains q = stillServingCommitted q && (case filter (\(r, _) => r == q.root) h.crossing of
       (_, (publishers, _)) :: _ => elem p.root publishers
       [] => False)
 

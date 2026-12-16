@@ -1140,7 +1140,7 @@ verifyOf c =
         ++ on ++ " WHERE n." ++ firstKey ++ " IS NULL OR v." ++ firstKey ++ " IS NULL OR " ++ row "n" ++ " IS DISTINCT FROM " ++ row "v" ++ ") THEN "
         ++ "SELECT pg_catalog.string_agg(d, E'\\n') INTO differs FROM (SELECT 'only in Next: ' || r::text FROM ((" ++ nextSide ++ ") EXCEPT ALL (" ++ v1Side
         ++ ")) AS r UNION ALL SELECT 'only in v1: ' || r::text FROM ((" ++ v1Side ++ ") EXCEPT ALL (" ++ nextSide ++ ")) AS r LIMIT 20) AS ds(d); "
-        ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = " ++ sqlLiteral (what ++ ", first differing rows:") ++ " || E'\\n' || differs;"
+        ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = " ++ sqlLiteral (what ++ ", first differing rows:") ++ " || E'\\n' || coalesce(differs, '(none)');"
         ++ " END IF;"
       keptArr = "ARRAY[" ++ commas (map (sqlLiteral . catalogText) (carriedV1Cols c.moves)) ++ "]::text[]"
       undeclared = "FROM pg_catalog.pg_attribute a WHERE a.attrelid = " ++ sqlLiteral (sqlQual c.source.table)
@@ -1274,6 +1274,10 @@ loginsEnded x = case x.carries of
       ++ "  IF (EXISTS (" ++ writing ++ ") OR NOT EXISTS (" ++ reading ++ ")) AND EXISTS (SELECT " ++ liveOfLogin ++ ") THEN "
       ++ "SELECT pg_catalog.string_agg(sa.pid::text, ', ' ORDER BY sa.pid) INTO active " ++ liveOfLogin ++ "; "
       ++ "reached := reached || E'\\n' || " ++ sqlLiteral ("live session(s) of " ++ what ++ " still connected (pids: ")
+      ++ " || coalesce(active, '(ended concurrently)') || " ++ sqlLiteral "); disconnect or terminate them before crossing" ++ "; END IF;\n"
+      ++ "  IF EXISTS (" ++ reading ++ ") AND NOT EXISTS (" ++ writing ++ ") AND EXISTS (SELECT " ++ liveOfLogin ++ " AND sa.backend_xid IS NOT NULL) THEN "
+      ++ "SELECT pg_catalog.string_agg(sa.pid::text, ', ' ORDER BY sa.pid) INTO active " ++ liveOfLogin ++ " AND sa.backend_xid IS NOT NULL; "
+      ++ "reached := reached || E'\\n' || " ++ sqlLiteral ("live write-XID session(s) of read-retaining " ++ what ++ " still active (pids: ")
       ++ " || coalesce(active, '(ended concurrently)') || " ++ sqlLiteral "); disconnect or terminate them before crossing" ++ "; END IF;"
     liveWritersCheck : String
     liveWritersCheck =
