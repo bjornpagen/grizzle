@@ -2012,8 +2012,8 @@ foundedBy s w = concatMap one (writeChanges w)
       _ => []
 
 -- An atom of a region as a key-freshness proof reads it, by its row (row 0 the region's last atom): a table, a derived
--- relation, or another source.
-data RowAtom = RowTable QualName | RowDerived QualName | RowOther
+-- relation, a let reference, or another source.
+data RowAtom = RowTable QualName | RowDerived QualName | RowLet Nat | RowOther
 
 rowAtoms : Atoms {r} renv c out -> List RowAtom
 rowAtoms AtomsNil = []
@@ -2022,6 +2022,7 @@ rowAtoms (AtomsSnoc rest a) = kind a :: rowAtoms rest
     kind : Atom {r} renv c h -> RowAtom
     kind (AtomRel (MkRelRef q _ _ _)) = RowTable q
     kind (AtomDerived (MkDerivedRef q _ _)) = RowDerived q
+    kind (AtomLet _ ix) = RowLet (letPos ix)
     kind _ = RowOther
 rowAtoms (AtomsBuiltin rest _ _) = RowOther :: rowAtoms rest
 
@@ -2030,55 +2031,446 @@ colRef : Expr {r} ctx t -> Lookup (Nat, Nat)
 colRef (ECol (MkRowIx ri _) (MkColIx pos _ _)) = Found (ri, pos)
 colRef _ = Missing
 
--- The column of row `j` a conjunct of the selection equates with column `p` of row `i`.
-equated : List (Expr {r} ctx TyBool) -> (i : Nat) -> (j : Nat) -> (p : Nat) -> Lookup Nat
-equated sel i j p = firstFound one sel
+-- Every plain column-to-column equality `(row1, col1) = (row2, col2)` in a selection.
+selectionEqs : List (Expr {r} ctx TyBool) -> List ((Nat, Nat), (Nat, Nat))
+selectionEqs = concatMap one
   where
-    one : Expr {r} ctx TyBool -> Lookup Nat
+    one : Expr {r} ctx TyBool -> List ((Nat, Nat), (Nat, Nat))
     one e = case equalityRead e of
       EqualityOf a b => case (colRef a, colRef b) of
-        (Found x, Found y) =>
-          if x == (i, p) && fst y == j then Found (snd y)
-          else if y == (i, p) && fst x == j then Found (snd x) else Missing
-        _ => Missing
-      NotAnEquality => Missing
+        (Found x, Found y) => [(x, y)]
+        _ => []
+      NotAnEquality => []
+
+-- All `(row, col)` cells transitively equated with `start` by `eqs` (`start` included).
+colClass : List ((Nat, Nat), (Nat, Nat)) -> (Nat, Nat) -> List (Nat, Nat)
+colClass eqs start = go (S (length eqs)) [start]
+  where
+    step : List (Nat, Nat) -> List (Nat, Nat)
+    step cls = nub (cls ++ concatMap (\(a, b) => if elem a cls then [b] else if elem b cls then [a] else []) eqs)
+    go : Nat -> List (Nat, Nat) -> List (Nat, Nat)
+    go Z cls = cls
+    go (S f) cls = let next = step cls in if length next == length cls then cls else go f next
+
+-- A column of row `j` transitively equated with column `p` of row `i` in `sel`.
+equated : List (Expr {r} ctx TyBool) -> (i : Nat) -> (j : Nat) -> (p : Nat) -> Lookup Nat
+equated sel i j p = firstFound (\rc => if fst rc == j then Found (snd rc) else Missing) (colClass (selectionEqs sel) (i, p))
+
+-- The lead of a member of a lock group `g` (a base relation clocked under `g`), in `g`'s key order.
+groupLeadOf : (s : CheckedSchema) -> Decl (envOf s) KLockGroup -> Decl (envOf s) KRelation -> Lookup (List Nat)
+groupLeadOf s g p = case definition s p of
+  BaseInsertOnly (ClockedUnder g' lead) =>
+    if declName (envOf s) g' == declName (envOf s) g then Found (map columnPos (neToList lead)) else Missing
+  _ => Missing
 
 -- The lead of a member of a founded relation's group (a relation clocked under it), in the group key's order.
 memberLead : (s : CheckedSchema) -> Founded s -> Decl (envOf s) KRelation -> Lookup (List Nat)
-memberLead s f p = case definition s p of
-  BaseInsertOnly (ClockedUnder g lead) =>
-    if declName (envOf s) g == declName (envOf s) f.group then Found (map columnPos (neToList lead)) else Missing
-  _ => Missing
+memberLead s f = groupLeadOf s f.group
 
 -- Each of `cs` paired, in order, with the lead position beside it.
 lands : List (Nat, Nat) -> NonEmpty Nat -> List Nat -> Bool
 lands pairs cs leadF = andB (length leadF == length (neToList cs)) (all (\pr => elem pr pairs) (zip (neToList cs) leadF))
 
-||| Whether the base relation `l` held no row at a key of `f`'s group the call founds, at its columns `cs` (in the group
-||| key's order), before the call: `l` a member of the group at its lead, or an inclusion of every row of `l` (native, or
-||| a set-wise check of an unselected child) landing `cs` on a member's lead. Before the call no member held a row at the
-||| key (another transaction's founding of it refuses the call), and the inclusion held at the last commit.
-heldEmpty : (s : CheckedSchema) -> List (SetWiseCheck s) -> Founded s -> QualName -> NonEmpty Nat -> Bool
-heldEmpty s checks f l cs = case relationNamed s l of
-    Found lr => andB (base lr) (orB (memberLead s f lr == Found (neToList cs)) (orB (any native (inclusionsOut s lr)) (any setWise checks)))
-    Missing => False
-  where
-    base : Decl (envOf s) KRelation -> Bool
-    base r = case definition s r of
-      BaseInsertOnly _ => True
-      BaseMutable _ _ => True
-      DerivedBody _ => False
-      ImportedFrom _ => False
-    native : CheckedInclusion s -> Bool
-    native (NativeInclusion i) = case memberLead s f (nativeParent i) of
-      Found leadF => lands (map (\pr => (columnPos pr.childColumn, columnPos pr.parentColumn)) (neToList (nativePairs i))) cs leadF
-      Missing => False
-    native (SetWise _) = False
-    setWise : SetWiseCheck s -> Bool
-    setWise k = andB (declName (envOf s) (checkChild k) == l) $ andB (isNil (sideReads (checkChildRows k))) $
-      case memberLead s f (checkParent k) of
-        Found leadF => lands (neToList (pairedPositions k)) cs leadF
-        Missing => False
+-- Each element's lookup, where every one is found.
+foundAll : (a -> Lookup b) -> List a -> Lookup (List b)
+foundAll _ [] = Found []
+foundAll f (x :: xs) = case (f x, foundAll f xs) of
+  (Found y, Found ys) => Found (y :: ys)
+  _ => Missing
+
+-- Filter-map a Lookup function over a list.
+keepFound : (a -> Lookup b) -> List a -> List b
+keepFound _ [] = []
+keepFound f (x :: xs) = case f x of
+  Found y => y :: keepFound f xs
+  Missing => keepFound f xs
+
+-- The column of a projection's `p`th term, where that term reads a column plainly: (row, column).
+projCol : Proj {r} ctx fs -> Nat -> Lookup (Nat, Nat)
+projCol ProjNil _ = Missing
+projCol (ProjCons e _) Z = colRef e
+projCol (ProjCons _ rest) (S k) = projCol rest k
+
+-- Number of projected columns.
+projLen : Proj {r} ctx fs -> Nat
+projLen ProjNil = Z
+projLen (ProjCons _ rest) = S (projLen rest)
+
+-- Output positions `(outPos, inCol)` for each plain `GroupKey (ECol 0 inCol)` in a Grouping.
+groupKeyPairs : Nat -> Grouping {r} ctx fs -> List (Nat, Nat)
+groupKeyPairs _ GroupNil = []
+groupKeyPairs o (GroupKey e rest) =
+  (case colRef e of { Found (Z, c) => [(o, c)]; _ => [] }) ++ groupKeyPairs (S o) rest
+groupKeyPairs o (GroupAgg _ _ _ rest) = groupKeyPairs (S o) rest
+
+-- Pull a parent's column tuple `pCols` back through `(childPos, parentPos)` inclusion pairs onto the child's columns.
+pullBackCols : List (Nat, Nat) -> List Nat -> Lookup (List Nat)
+pullBackCols pairs = foundAll (\p => mapLookup fst (findFirst (\(_, p') => p' == p) pairs))
+
+-- All output column tuples of `proj` carrying row `i`'s columns `cols` (plainly or via transitive equality `eqs`).
+-- A binding heading under a DJoin can project equated columns from several atoms (e.g. TestSession.package and
+-- TestPart.package), so returning every matching tuple ensures correlation checks match whichever copy `right` reads.
+projAllColsOf : List ((Nat, Nat), (Nat, Nat)) -> Proj {r} ctx fs -> Nat -> List Nat -> List (List Nat)
+projAllColsOf _ _ _ [] = []
+projAllColsOf eqs p i cols =
+  let width = projLen p
+      positions = take width [0 .. width]
+      hits : Nat -> List Nat
+      hits c = filter (\h => case projCol p h of
+                        Found rc => elem rc (colClass eqs (i, c))
+                        Missing => False) positions
+      cart : List (List Nat) -> List (List Nat)
+      cart [] = [[]]
+      cart (hs :: rest) = concatMap (\h => map (h ::) (cart rest)) hs
+   in cart (map hits cols)
+
+-- Structural equality on TermImpact so fixpoint iteration detects convergence.
+-- `outEqs` holds pairs `(h1, h2)` of output column positions guaranteed equal on every row of the term (e.g., when a
+-- binding heading under DJoin projects `package` from two equated atoms), so testing `r[lCols] ∉ K_new` in DJoin
+-- propagates emptiness to every output copy equated with `lCols`.
+record TermImpact where
+  constructor MkTermImpact
+  unchanged : Bool
+  localizedAt : List (List Nat)
+  emptyOnFresh : List (List Nat)
+  outEqs : List (Nat, Nat)
+
+Eq TermImpact where
+  MkTermImpact u1 l1 e1 q1 == MkTermImpact u2 l2 e2 q2 =
+    andB (u1 == u2) (andB (l1 == l2) (andB (e1 == e2) (q1 == q2)))
+
+opaqueImpact : TermImpact
+opaqueImpact = MkTermImpact False [] [] []
+
+-- All output column tuples equivalent to `cols` under output column equalities `outEqs`.
+equivTuples : List (Nat, Nat) -> List Nat -> List (List Nat)
+equivTuples _ [] = []
+equivTuples outEqs cols =
+  let pairEqs : List ((Nat, Nat), (Nat, Nat))
+      pairEqs = map (\(a, b) => ((Z, a), (Z, b))) outEqs
+      alts : Nat -> List Nat
+      alts c = map snd (colClass pairEqs (Z, c))
+      cart : List (List Nat) -> List (List Nat)
+      cart [] = [[]]
+      cart (hs :: rest) = concatMap (\h => map (h ::) (cart rest)) hs
+   in nub (cart (map alts cols))
+
+-- Pairs `(h1, h2)` (h1 < h2) of output columns of `proj` whose projected cells lie in the same `colClass eqs`.
+projOutEqs : List ((Nat, Nat), (Nat, Nat)) -> Proj {r} ctx fs -> List (Nat, Nat)
+projOutEqs eqs p =
+  let width = projLen p
+      pos = take width [0 .. width]
+      cells = keepFound (\h => mapLookup (\rc => (h, rc)) (projCol p h)) pos
+   in concatMap (\(h1, rc1) =>
+        let cls = colClass eqs rc1 in
+        concatMap (\(h2, rc2) => if andB (h1 < h2) (elem rc2 cls) then [(h1, h2)] else []) cells) cells
+
+-- Whether every (c_i, c_j) pair of two equal-length column lists is equated by `eqs` between row `i` and row `j`.
+colsEquated : List ((Nat, Nat), (Nat, Nat)) -> Nat -> List Nat -> Nat -> List Nat -> Bool
+colsEquated eqs i cis j cjs =
+  andB (length cis == length cjs) (all (\(ci, cj) => elem (j, cj) (colClass eqs (i, ci))) (zip cis cjs))
+
+findOr : Ord k => v -> k -> TotalMap k v -> v
+findOr def k m = case lookupMap k m of
+  Found v => v
+  Missing => def
+
+-- Single-pass term pre-call emptiness using memoized `empMap : TotalMap QualName (List (List Nat))`.
+-- Structurally total on `Rel` (zero cross-definition recursion!).
+mutual
+  termHeldEmptyStep : TotalMap QualName (List (List Nat)) -> List (List (List Nat))
+                   -> Rel {r} renv c h -> List (List Nat)
+  termHeldEmptyStep empMap letHeld (Join _ atoms sel proj _ _) =
+    let eqs = selectionEqs sel
+        rows = rowAtoms atoms
+        fromAtom : (Nat, RowAtom) -> List (List Nat)
+        fromAtom (i, RowTable l) = concatMap (projAllColsOf eqs proj i) (findOr [] l empMap)
+        fromAtom (i, RowDerived x) = concatMap (projAllColsOf eqs proj i) (findOr [] x empMap)
+        fromAtom (i, RowLet ix) = case indexList ix letHeld of
+          Found css => concatMap (projAllColsOf eqs proj i) css
+          Missing => []
+        fromAtom (_, RowOther) = []
+     in nub (concatMap fromAtom (zip [0 .. length rows] rows))
+  termHeldEmptyStep empMap letHeld (FacetUnion a b rest _) =
+    let ea = termHeldEmptyStep empMap letHeld a
+        eb = termHeldEmptyStep empMap letHeld b
+        er = termHeldEmptyArmsStep empMap letHeld rest
+     in filter (\cs => andB (elem cs eb) (all (elem cs) er)) ea
+  termHeldEmptyStep empMap letHeld (DJoin DSemi left _ SemiOut _) =
+    termHeldEmptyStep empMap letHeld left
+  termHeldEmptyStep empMap letHeld (DJoin DAnti left _ AntiOut _) =
+    termHeldEmptyStep empMap letHeld left
+  termHeldEmptyStep empMap letHeld (Let bound body _) =
+    let eb = termHeldEmptyStep empMap letHeld bound in
+    termHeldEmptyStep empMap (eb :: letHeld) body
+  termHeldEmptyStep empMap letHeld (GroupBy _ input grp _) =
+    let ein = termHeldEmptyStep empMap letHeld input
+        gMap = groupKeyPairs 0 grp
+     in keepFound (foundAll (\c => mapLookup fst (findFirst (\(_, ic) => ic == c) gMap))) ein
+  termHeldEmptyStep empMap letHeld (OrderLimit input _ _) =
+    termHeldEmptyStep empMap letHeld input
+  termHeldEmptyStep _ _ _ = []
+
+  termHeldEmptyArmsStep : TotalMap QualName (List (List Nat)) -> List (List (List Nat))
+                       -> List (Rel {r} renv c h) -> List (List (List Nat))
+  termHeldEmptyArmsStep _ _ [] = []
+  termHeldEmptyArmsStep empMap letHeld (a :: as) =
+    termHeldEmptyStep empMap letHeld a :: termHeldEmptyArmsStep empMap letHeld as
+
+-- Bottom-up fixpoint pre-call emptiness map for write-once lock group `g`: maps every relation (base or derived)
+-- to all column tuples `cs` (in `g`'s key order) at which that relation provably held ZERO rows at any fresh key of `g`
+-- before the call. Converges in O(depth) rounds (~5 rounds) with zero exponential re-traversal or cycle loops.
+computeHeldEmptyMap : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> Decl (envOf s) KLockGroup
+                   -> TotalMap QualName (List (List Nat))
+computeHeldEmptyMap s d checks g =
+  let rels = declarations (envOf s) KRelation
+      defs = mapToList d
+      -- Seed: base members clocked under g
+      seed : TotalMap QualName (List (List Nat))
+      seed = foldl (\m, r => case groupLeadOf s g r of
+                               Found lead => insertMap (declName (envOf s) r) [lead] m
+                               Missing => m) emptyMap rels
+      -- One fixpoint step over all relations and derived definitions; returns (changed, updatedMap)
+      stepRel : (Bool, TotalMap QualName (List (List Nat))) -> Decl (envOf s) KRelation -> (Bool, TotalMap QualName (List (List Nat)))
+      stepRel (chg, m) lr =
+        let q = declName (envOf s) lr
+            cur = findOr [] q m
+            viaNative = concatMap (\inc => case inc of
+                          NativeInclusion i =>
+                            let pairs = map (\pr => (columnPos pr.childColumn, columnPos pr.parentColumn)) (neToList (nativePairs i))
+                                pEmps = findOr [] (declName (envOf s) (nativeParent i)) m
+                             in keepFound (pullBackCols pairs) pEmps
+                          SetWise _ => []) (inclusionsOut s lr)
+            viaSetWise = concatMap (\chk =>
+                           if andB (declName (envOf s) (checkChild chk) == q) (isNil (sideReads (checkChildRows chk)))
+                             then let pairs = neToList (pairedPositions chk)
+                                      pEmps = findOr [] (declName (envOf s) (checkParent chk)) m
+                                   in keepFound (pullBackCols pairs) pEmps
+                             else []) checks
+            extra = case definition s lr of
+                      BaseInsertOnly _ => viaNative ++ viaSetWise
+                      BaseMutable _ _ => viaNative ++ viaSetWise
+                      DerivedBody _ => viaSetWise
+                      ImportedFrom _ => []
+            next = nub (cur ++ extra)
+         in if length next == length cur then (chg, m) else (True, insertMap q next m)
+      stepDef : (Bool, TotalMap QualName (List (List Nat))) -> (QualName, DefinitionOf (rosterOf (envOf s))) -> (Bool, TotalMap QualName (List (List Nat)))
+      stepDef (chg, m) (q, def) =
+        let cur = findOr [] q m
+            extra = termHeldEmptyStep m [] def.defBody
+            next = nub (cur ++ extra)
+         in if length next == length cur then (chg, m) else (True, insertMap q next m)
+      go : Nat -> TotalMap QualName (List (List Nat)) -> TotalMap QualName (List (List Nat))
+      go Z m = m
+      go (S k) m =
+        let (chg1, m1) = foldl stepRel (False, m) rels
+            (chg2, m2) = foldl stepDef (chg1, m1) defs
+         in if chg2 then go k m2 else m2
+   in go (S (declarationCount (envOf s) KRelation + mapSize d)) seed
+
+||| Whether relation `l` (base or derived) held no row at a key of `f`'s group the call founds, at its columns `cs`
+||| (in the group key's order), before the call: transitively following clocked group members, native inclusions,
+||| unselected set-wise checks, and derived definitions.
+heldEmpty : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> Founded s -> QualName -> NonEmpty Nat -> Bool
+heldEmpty s d checks f l cs =
+  elem (neToList cs) (findOr [] l (computeHeldEmptyMap s d checks f.group))
+
+-- ===========================================================================================================
+-- Fresh-key invariance (memoized bottom-up fixpoint over write-once lock group `g`)
+-- ===========================================================================================================
+
+-- Single-pass inductive impact of any IR term with respect to write-once group `g` under the ENTIRE write's `effects`,
+-- looking up referenced derived relations in `impMap` and pre-call emptiness in `empMap` (zero cross-definition recursion!).
+mutual
+  termImpactStep : (s : CheckedSchema) -> {0 renv, c : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+                -> Definitions (rosterOf (envOf s)) -> Effects -> Decl (envOf s) KLockGroup
+                -> TotalMap QualName (List (List Nat)) -> TotalMap QualName TermImpact
+                -> List TermImpact -> List TermImpact -> Rel {r = rosterOf (envOf s)} renv c h -> TermImpact
+  termImpactStep s d effects g empMap impMap letEnv corrEnv (Join _ atoms sel proj _ _) =
+    let eqs = selectionEqs sel
+        rAtoms = rowAtoms atoms
+        n = length rAtoms
+        atomImps = atomImpactsStep s d effects g empMap impMap letEnv atoms
+        preAtomEmps : Nat -> List (List Nat)
+        preAtomEmps i = case indexList i rAtoms of
+          Found (RowTable q) => findOr [] q empMap
+          Found (RowDerived q) => findOr [] q empMap
+          _ => []
+        corrRows = zip (map (n +) [0 .. length corrEnv]) corrEnv
+        indexedAtoms = zip [0 .. n] atomImps
+        -- Fixpoint within this Join: whenever an atom is proved stable (every surviving row is pre-call, e.g.,
+        -- TestMember stable at [package]), its pre-call emptiness (e.g., [itemPackage] via TestMember ⊆ Document)
+        -- becomes available to cancel other atoms equated to it (e.g., cross-package ItemTrait / RecordedApplication).
+        -- Also incorporate output column equalities of every atom (e.g. a Let-bound DJoin carrying equated copies).
+        atomOutEqs : List ((Nat, Nat), (Nat, Nat))
+        atomOutEqs = concatMap (\(i, impI) => map (\(c1, c2) => ((i, c1), (i, c2))) impI.outEqs) indexedAtoms
+                     ++ concatMap (\(j, impJ) => map (\(c1, c2) => ((j, c1), (j, c2))) impJ.outEqs) corrRows
+        allEqs = eqs ++ atomOutEqs
+        effRows : List Bool -> List (Nat, List (List Nat))
+        effRows stables =
+          zipWith (\(i, impI), st => (i, if st then nub (impI.emptyOnFresh ++ preAtomEmps i) else impI.emptyOnFresh)) indexedAtoms stables
+            ++ map (\(j, impJ) => (j, impJ.emptyOnFresh)) corrRows
+        stepStables : List Bool -> List Bool
+        stepStables stables =
+          let er = effRows stables
+              rowEmpty : Nat -> List Nat -> Bool
+              rowEmpty i lc = any (\(j, ecs) => any (colsEquated allEqs i lc j) ecs) er
+           in zipWith (\(i, impI), st => orB st (orB impI.unchanged (any (rowEmpty i) impI.localizedAt))) indexedAtoms stables
+        closeStables : Nat -> List Bool -> List Bool
+        closeStables Z st = st
+        closeStables (S fuel) st = let st' = stepStables st in if st' == st then st else closeStables fuel st'
+        finalStables = closeStables (S n) (map (.unchanged) atomImps)
+        finalEff = effRows finalStables
+        joinUnch = all id finalStables
+        changedAtoms = concatMap (\((i, impI), st) => if st then [] else [(i, impI)]) (zip indexedAtoms finalStables)
+        joinLoc =
+          if joinUnch then []
+          else case map (\(i, impI) => nub (concatMap (projAllColsOf allEqs proj i) impI.localizedAt)) changedAtoms of
+                 [] => []
+                 (c0 :: cs) => filter (\lc => all (elem lc) cs) c0
+        joinEmp = nub (concatMap (\(j, ecs) => concatMap (projAllColsOf allEqs proj j) ecs) finalEff)
+     in MkTermImpact joinUnch joinLoc joinEmp (projOutEqs allEqs proj)
+  termImpactStep s d effects g empMap impMap letEnv corrEnv (GroupBy _ input grp _) =
+    let inImp = termImpactStep s d effects g empMap impMap letEnv corrEnv input
+        gMap = groupKeyPairs 0 grp
+        lift : List Nat -> Lookup (List Nat)
+        lift = foundAll (\c => mapLookup fst (findFirst (\(_, ic) => ic == c) gMap))
+        gOutEqs = concatMap (\(o1, i1) => concatMap (\(o2, i2) =>
+                    if andB (o1 < o2) (orB (i1 == i2) (orB (elem (i1, i2) inImp.outEqs) (elem (i2, i1) inImp.outEqs)))
+                      then [(o1, o2)] else []) gMap) gMap
+     in MkTermImpact inImp.unchanged (nub (keepFound lift inImp.localizedAt)) (nub (keepFound lift inImp.emptyOnFresh)) gOutEqs
+  termImpactStep s d effects g empMap impMap letEnv corrEnv (DJoin DSemi left right SemiOut _) =
+    let li = termImpactStep s d effects g empMap impMap letEnv corrEnv left
+        ri = termImpactStep s d effects g empMap impMap letEnv (li :: corrEnv) right
+        unch = andB li.unchanged ri.unchanged
+        loc = if unch then []
+              else if li.unchanged then []
+              else filter (\lCols => (termImpactStep s d effects g empMap impMap letEnv
+                                       (MkTermImpact True [] (nub (equivTuples li.outEqs lCols ++ li.emptyOnFresh)) li.outEqs :: corrEnv) right).unchanged)
+                          li.localizedAt
+     in MkTermImpact unch loc li.emptyOnFresh li.outEqs
+  termImpactStep s d effects g empMap impMap letEnv corrEnv (DJoin DAnti left right AntiOut _) =
+    let li = termImpactStep s d effects g empMap impMap letEnv corrEnv left
+        ri = termImpactStep s d effects g empMap impMap letEnv (li :: corrEnv) right
+        unch = andB li.unchanged ri.unchanged
+        loc = if unch then []
+              else if li.unchanged then []
+              else filter (\lCols => (termImpactStep s d effects g empMap impMap letEnv
+                                       (MkTermImpact True [] (nub (equivTuples li.outEqs lCols ++ li.emptyOnFresh)) li.outEqs :: corrEnv) right).unchanged)
+                          li.localizedAt
+     in MkTermImpact unch loc li.emptyOnFresh li.outEqs
+  termImpactStep s d effects g empMap impMap letEnv corrEnv (DJoin _ left right _ _) =
+    let li = termImpactStep s d effects g empMap impMap letEnv corrEnv left
+        ri = termImpactStep s d effects g empMap impMap letEnv (li :: corrEnv) right
+     in MkTermImpact (andB li.unchanged ri.unchanged) [] [] []
+  termImpactStep s d effects g empMap impMap letEnv corrEnv (FacetUnion a b rest _) =
+    let ia = termImpactStep s d effects g empMap impMap letEnv corrEnv a
+        ib = termImpactStep s d effects g empMap impMap letEnv corrEnv b
+        ir = impactArmsStep s d effects g empMap impMap letEnv corrEnv rest
+        allImps = ia :: ib :: ir
+        unch = all (.unchanged) allImps
+        loc = case filter (not . (.unchanged)) allImps of
+                [] => []
+                (c0 :: cs) => filter (\lc => all (\ci => elem lc ci.localizedAt) cs) c0.localizedAt
+        emp = filter (\ec => andB (elem ec ib.emptyOnFresh) (all (\ii => elem ec ii.emptyOnFresh) ir)) ia.emptyOnFresh
+        eqs = filter (\pr => andB (elem pr ib.outEqs) (all (\ii => elem pr ii.outEqs) ir)) ia.outEqs
+     in MkTermImpact unch loc emp eqs
+  termImpactStep s d effects g empMap impMap letEnv corrEnv (Let bound body _) =
+    let bi = termImpactStep s d effects g empMap impMap letEnv corrEnv bound in
+    termImpactStep s d effects g empMap impMap (bi :: letEnv) corrEnv body
+  termImpactStep s d effects g empMap impMap letEnv corrEnv (OrderLimit input _ _) =
+    let inImp = termImpactStep s d effects g empMap impMap letEnv corrEnv input in
+    if inImp.unchanged then MkTermImpact True [] inImp.emptyOnFresh inImp.outEqs else opaqueImpact
+  termImpactStep _ _ _ _ _ _ _ _ (Fix _ _ _) = opaqueImpact
+
+  impactArmsStep : (s : CheckedSchema) -> {0 renv, c : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+                -> Definitions (rosterOf (envOf s)) -> Effects -> Decl (envOf s) KLockGroup
+                -> TotalMap QualName (List (List Nat)) -> TotalMap QualName TermImpact
+                -> List TermImpact -> List TermImpact -> List (Rel {r = rosterOf (envOf s)} renv c h) -> List TermImpact
+  impactArmsStep _ _ _ _ _ _ _ _ [] = []
+  impactArmsStep s d effects g empMap impMap letEnv corrEnv (a :: as) =
+    termImpactStep s d effects g empMap impMap letEnv corrEnv a :: impactArmsStep s d effects g empMap impMap letEnv corrEnv as
+
+  atomImpactsStep : (s : CheckedSchema) -> {0 renv, c, out : List (Heading (rosterOf (envOf s)))}
+                 -> Definitions (rosterOf (envOf s)) -> Effects -> Decl (envOf s) KLockGroup
+                 -> TotalMap QualName (List (List Nat)) -> TotalMap QualName TermImpact
+                 -> List TermImpact -> Atoms {r = rosterOf (envOf s)} renv c out -> List TermImpact
+  atomImpactsStep _ _ _ _ _ _ _ AtomsNil = []
+  atomImpactsStep s d effects g empMap impMap letEnv (AtomsSnoc rest a) =
+    oneAtom a :: atomImpactsStep s d effects g empMap impMap letEnv rest
+    where
+      isInsertOnly : List WriteEffect -> Bool
+      isInsertOnly [] = False
+      isInsertOnly es = all (\e => case e of { Inserts => True; _ => False }) es
+      oneAtom : Atom {r = rosterOf (envOf s)} renv c ah -> TermImpact
+      oneAtom (AtomRel (MkRelRef q _ _ _)) = case lookupMap q d of
+        -- Stored derived relation (including constant VALUES tables like OperatorOperand): read memoized impact.
+        Found _ => findOr opaqueImpact q impMap
+        Missing =>
+          let es = effectsAt effects q in
+          if isNil es then MkTermImpact True [] (findOr [] q empMap) []
+          else if isInsertOnly es then case relationNamed s q of
+            Found lr => case groupLeadOf s g lr of
+              Found lead => MkTermImpact False [lead] [] []
+              Missing => opaqueImpact
+            Missing => opaqueImpact
+          else opaqueImpact
+      oneAtom (AtomDerived (MkDerivedRef q _ _)) = findOr opaqueImpact q impMap
+      oneAtom (AtomLet _ ix) = case indexList (letPos ix) letEnv of
+        Found imp => imp
+        Missing => opaqueImpact
+      oneAtom (AtomValues _ _) = MkTermImpact True [] [] []
+      oneAtom (AtomRows _ _) = MkTermImpact True [] [] []
+      oneAtom (AtomCall _ _ _) = MkTermImpact True [] [] []
+  atomImpactsStep s d effects g empMap impMap letEnv (AtomsBuiltin rest _ _) =
+    MkTermImpact True [] [] [] :: atomImpactsStep s d effects g empMap impMap letEnv rest
+
+-- Distinct write-once lock groups founded by a write.
+foundedGroups : (s : CheckedSchema) -> List (Founded s) -> List (Decl (envOf s) KLockGroup)
+foundedGroups _ [] = []
+foundedGroups s (f :: fs) =
+  let rest = foundedGroups s fs in
+  if any (\g => declName (envOf s) g == declName (envOf s) f.group) rest then rest else f.group :: rest
+
+-- Memoized fresh-key invariance tables computed ONCE per write (per founded write-once lock group `g`).
+record GroupInvariance where
+  constructor MkGroupInvariance
+  groupName : QualName
+  empMap : TotalMap QualName (List (List Nat))
+  impMap : TotalMap QualName TermImpact
+
+computeGroupInvariance : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> Effects -> Decl (envOf s) KLockGroup
+                      -> GroupInvariance
+computeGroupInvariance s d checks effects g =
+  let em = computeHeldEmptyMap s d checks g
+      defs = mapToList d
+      stepDef : (Bool, TotalMap QualName TermImpact) -> (QualName, DefinitionOf (rosterOf (envOf s))) -> (Bool, TotalMap QualName TermImpact)
+      stepDef (chg, m) (q, def) =
+        let cur = findOr opaqueImpact q m
+            next = termImpactStep s d effects g em m [] [] def.defBody
+         in if next == cur then (chg, m) else (True, insertMap q next m)
+      go : Nat -> TotalMap QualName TermImpact -> TotalMap QualName TermImpact
+      go Z m = m
+      go (S k) m = let (chg, m') = foldl stepDef (False, m) defs in if chg then go k m' else m'
+   in MkGroupInvariance (declName (envOf s) g) em (go (S (length defs)) emptyMap)
+
+computeInvariances : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> Effects -> List (Founded s)
+                  -> List GroupInvariance
+computeInvariances s d checks effects founded =
+  map (computeGroupInvariance s d checks effects) (foundedGroups s founded)
+
+unchangedIn : List GroupInvariance -> QualName -> Bool
+unchangedIn invs q = any (\gi => (findOr opaqueImpact q gi.impMap).unchanged) invs
+
+noLeaversIn : List GroupInvariance -> QualName -> Bool
+noLeaversIn invs q =
+  any (\gi => let imp = findOr opaqueImpact q gi.impMap
+                  preEmp = findOr [] q gi.empMap in
+              orB imp.unchanged (any (\lc => elem lc preEmp) imp.localizedAt)) invs
+
+unchangedByWrite : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> Effects -> List (Founded s)
+                -> QualName -> Bool
+unchangedByWrite s d checks effects founded = unchangedIn (computeInvariances s d checks effects founded)
 
 ||| Whether the rows a write inserts into `t` provably make no row arrive in the derived relation `q` (its definition
 ||| read through every derived relation it reads): the write founds `t`'s keys (`Founded`), and every positive read of
@@ -2087,19 +2479,22 @@ heldEmpty s checks f l cs = case relationNamed s l of
 ||| (heldEmpty), so the call adds none. Bjorn's rule, provable checks emit nothing: the probe of those arrivals is not
 ||| emitted. A read of `t` below an aggregation, an order, a recursion, a let's bound term or an antijoin's right side
 ||| has no such proof.
-export
-arrivalsNone : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> Effects -> List (Founded s)
-            -> (t : QualName) -> (q : QualName) -> Bool
-arrivalsNone s d checks effects founded t q = case (findFirst (\f => f.relation == t) founded, lookupMap q d) of
-    (Found f, Found def) => emptyRel f (S (mapSize d)) def.defBody
-    _ => False
+arrivalsNoneWith : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> Effects -> List (Founded s)
+                -> List GroupInvariance -> (t : QualName) -> (q : QualName) -> Bool
+arrivalsNoneWith s d checks effects founded invs t q =
+  orB (unchangedIn invs q) $
+    case (findFirst (\f => f.relation == t) founded, lookupMap q d) of
+      (Found f, Found def) => emptyRel f (S (mapSize d)) def.defBody
+      _ => False
   where
     occurs : Rel {r = rosterOf (envOf s)} renv c h -> Bool
     occurs term = any (\(x, _) => x == t) (readsOf d term)
 
     -- `l` holds no row at a fresh key of `f`'s group, at its columns `cs`
     freshEmpty : Founded s -> QualName -> NonEmpty Nat -> Bool
-    freshEmpty f l cs = andB (isNil (effectsAt effects l)) (heldEmpty s checks f l cs)
+    freshEmpty f l cs =
+      andB (isNil (effectsAt effects l))
+           (any (\gi => andB (gi.groupName == declName (envOf s) f.group) (elem (neToList cs) (findOr [] l gi.empMap))) invs)
 
     -- row `i` (a read of `t`) is joined to a table holding no row at the fresh key
     partnered : Founded s -> List (Expr {r = rosterOf (envOf s)} ctx TyBool) -> List RowAtom -> Nat -> Bool
@@ -2136,20 +2531,14 @@ arrivalsNone s d checks effects founded t q = case (findFirst (\f => f.relation 
       row f (S k) _ _ _ (RowDerived x) = orB (not (any (\(y, _) => y == t) (sideReadsOf d x))) $ case lookupMap x d of
         Found def => emptyRel f k def.defBody
         Missing => False
+      row _ _ _ _ _ (RowLet _) = True
       row _ _ _ _ _ RowOther = True
 
--- Each element's lookup, where every one is found.
-foundAll : (a -> Lookup b) -> List a -> Lookup (List b)
-foundAll _ [] = Found []
-foundAll f (x :: xs) = case (f x, foundAll f xs) of
-  (Found y, Found ys) => Found (y :: ys)
-  _ => Missing
-
--- The column of a projection's `p`th term, where that term reads a column plainly: (row, column).
-projCol : Proj {r} ctx fs -> Nat -> Lookup (Nat, Nat)
-projCol ProjNil _ = Missing
-projCol (ProjCons e _) Z = colRef e
-projCol (ProjCons _ rest) (S k) = projCol rest k
+export
+arrivalsNone : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> Effects -> List (Founded s)
+            -> (t : QualName) -> (q : QualName) -> Bool
+arrivalsNone s d checks effects founded =
+  arrivalsNoneWith s d checks effects founded (computeInvariances s d checks effects founded)
 
 ||| Whether the rows a write inserts into `t` provably remove no row the derived relation `q` held before the call (its
 ||| definition read through every derived relation it reads), the dual of arrivalsNone: the write founds `t`'s keys
@@ -2161,13 +2550,16 @@ projCol (ProjCons _ rest) (S k) = projCol rest k
 ||| the call: the rows `q` loses are its own call's, whose children are the call's arrivals, probed against `q` at
 ||| commit. Bjorn's rule, provable checks emit nothing: the leavers' probe is not emitted. A read of `t` below an
 ||| aggregation, an order, a recursion or a mark, or right of an antijoin unanchored, has no such proof.
-export
-leaversNone : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> List (Founded s)
-           -> (t : QualName) -> (q : QualName) -> Bool
-leaversNone s d checks founded t q = case (findFirst (\f => f.relation == t) founded, lookupMap q d) of
+leaversNoneWith : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> List (Founded s)
+               -> List GroupInvariance -> (t : QualName) -> (q : QualName) -> Bool
+leaversNoneWith s d checks founded invs t q = case (findFirst (\f => f.relation == t) founded, lookupMap q d) of
     (Found f, Found def) => keeps f (S (mapSize d)) def.defBody
     _ => False
   where
+    heldIn : Founded s -> QualName -> NonEmpty Nat -> Bool
+    heldIn f l cs = case invs of
+      (_ :: _) => any (\gi => andB (gi.groupName == declName (envOf s) f.group) (elem (neToList cs) (findOr [] l gi.empMap))) invs
+      [] => heldEmpty s d checks f l cs
     occurs : Rel {r = rosterOf (envOf s)} renv c h -> Bool
     occurs term = any (\(x, _) => x == t) (readsOf d term)
 
@@ -2178,6 +2570,7 @@ leaversNone s d checks founded t q = case (findFirst (\f => f.relation == t) fou
     rowReads : RowAtom -> Bool
     rowReads (RowTable x) = x == t
     rowReads (RowDerived x) = readsT x
+    rowReads (RowLet _) = False
     rowReads RowOther = False
 
     -- every read's columns, where all agree; none where none reads or two differ
@@ -2216,9 +2609,9 @@ leaversNone s d checks founded t q = case (findFirst (\f => f.relation == t) fou
           rows = rowAtoms atoms
           heldAt : NonEmpty Nat -> Nat -> (Nat, RowAtom) -> Bool
           heldAt cs ri (j, RowTable l) =
-            if j == ri then heldEmpty s checks f l cs
+            if j == ri then heldIn f l cs
             else case neFound (equated sel ri j) cs of
-                   Found cs' => heldEmpty s checks f l cs'
+                   Found cs' => heldIn f l cs'
                    Missing => False
           heldAt _ _ _ = False
       leftHeldEmpty f (FacetUnion a b rest _) ps = andB (leftHeldEmpty f a ps) (andB (leftHeldEmpty f b ps) (leftArms f rest ps))
@@ -2267,6 +2660,7 @@ leaversNone s d checks founded t q = case (findFirst (\f => f.relation == t) fou
       rowCarries : Founded s -> Nat -> RowAtom -> Lookup (List Nat)
       rowCarries f _ (RowTable x) = if x == t then Found (neToList f.lead) else Missing
       rowCarries f fuel (RowDerived x) = leadOf f fuel x
+      rowCarries _ _ (RowLet _) = Missing
       rowCarries _ _ RowOther = Missing
 
     -- every read of `t` in an antijoin's right side carries `t`'s lead at columns it equates with the left row's
@@ -2317,6 +2711,11 @@ leaversNone s d checks founded t q = case (findFirst (\f => f.relation == t) fou
         Found def => keeps f k def.defBody
         Missing => False
 
+export
+leaversNone : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> List (Founded s)
+           -> (t : QualName) -> (q : QualName) -> Bool
+leaversNone s d checks founded = leaversNoneWith s d checks founded []
+
 ||| How a write makes a relation (a table, or a derived relation through its definition, Logical.Definitions.sideReadsOf)
 ||| gain rows: they arrive by an insert into a relation it reads positively (but where `none` proves those inserts make
 ||| no row arrive, arrivalsNone); it gains them otherwise by an update of one, a deletion under its antijoin, or any
@@ -2326,37 +2725,39 @@ record Gains where
   arrive : Bool
   otherwise : Bool
 
-gainsOf : Definitions r -> Effects -> (none : QualName -> QualName -> Bool) -> QualName -> Gains
-gainsOf d effects none q =
-  let reads = sideReadsOf d q in
-  MkGains (any (\(t, how) => andB (how == ReadsPositively) (andB (inserts (effectsAt effects t)) (not (none t q)))) reads)
-          (any (\(t, how) => let es = effectsAt effects t in case how of
-                  ReadsPositively => any (\e => case e of { Updates _ => True; _ => False }) es
-                  ReadsNegatively => removes es
-                  ReadsOpaquely => not (isNil es)) reads)
+gainsOfWith : Definitions r -> Effects -> (unchanged : QualName -> Bool) -> (none : QualName -> QualName -> Bool) -> QualName -> Gains
+gainsOfWith d effects unchanged none q =
+  if unchanged q then MkGains False False
+  else
+    let reads = sideReadsOf d q in
+    MkGains (any (\(t, how) => andB (how == ReadsPositively) (andB (inserts (effectsAt effects t)) (not (none t q)))) reads)
+            (any (\(t, how) => let es = effectsAt effects t in case how of
+                    ReadsPositively => any (\e => case e of { Updates _ => True; _ => False }) es
+                    ReadsNegatively => removes es
+                    ReadsOpaquely => not (isNil es)) reads)
 
-||| The probes a write needs of a set-wise check whose side is derived, read off how each side reads the relations the
-||| write changes (Logical.Definitions.sideReadsOf): an insert into a relation the child reads positively makes child
-||| rows arrive, sought in the parent (`SeekParentOfArrivals`), unless `none` proves they make none arrive. The parent
-||| loses rows by an insert into a relation its definition reads under an antijoin, unless `kept` proves it removes no
-||| row the parent held before the call (leaversNone): where those inserts are all that can add a violation, the
-||| children of the rows they remove are probed (`DerivedLeavers`, naming them); any other change that can (the child
-||| gaining rows otherwise, by an update, a deletion under its antijoin or below an aggregation; the parent losing rows
-||| by a removal or an update of a relation it reads, or any change of one it reads opaquely) asks
-||| `SeekChildrenOfLeavers`. A write changing neither side's relations probes nothing.
-export
-definedProbes : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> Effects -> (none : QualName -> QualName -> Bool)
-             -> (kept : QualName -> QualName -> Bool) -> SetWiseCheck s -> List (CommitProbe s)
-definedProbes d effects none kept k =
+gainsOf : Definitions r -> Effects -> (none : QualName -> QualName -> Bool) -> QualName -> Gains
+gainsOf d effects none = gainsOfWith d effects (\_ => False) none
+
+definedProbesWith : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> Effects
+                 -> (unchanged : QualName -> Bool) -> (parentNoLeavers : QualName -> Bool)
+                 -> (none : QualName -> QualName -> Bool) -> (kept : QualName -> QualName -> Bool)
+                 -> SetWiseCheck s -> List (CommitProbe s)
+definedProbesWith d effects unchanged parentNoLeavers none kept k =
   let child = declName (envOf s) (checkChild k)
       parent = declName (envOf s) (checkParent k)
       parentReads = sideReadsOf d parent
-      gains = gainsOf d effects none child
-      losesOtherwise = any (\(q, how) => let es = effectsAt effects q in case how of
-                              ReadsPositively => removes es
-                              ReadsNegatively => any (\e => case e of { Updates _ => True; _ => False }) es
-                              ReadsOpaquely => not (isNil es)) parentReads
-      inserted = nub (map fst (filter (\(q, how) => andB (how == ReadsNegatively) (andB (inserts (effectsAt effects q)) (not (kept q parent)))) parentReads))
+      gains = gainsOfWith d effects unchanged none child
+      parentSafe = parentNoLeavers parent
+      losesOtherwise =
+        if parentSafe then False
+        else any (\(q, how) => let es = effectsAt effects q in case how of
+                    ReadsPositively => removes es
+                    ReadsNegatively => any (\e => case e of { Updates _ => True; _ => False }) es
+                    ReadsOpaquely => not (isNil es)) parentReads
+      inserted =
+        if parentSafe then []
+        else nub (map fst (filter (\(q, how) => andB (how == ReadsNegatively) (andB (inserts (effectsAt effects q)) (not (kept q parent)))) parentReads))
   in (if gains.arrive then [MkCommitProbe k SeekParentOfArrivals] else [])
        ++ (if orB gains.otherwise losesOtherwise
              then [MkCommitProbe k SeekChildrenOfLeavers]
@@ -2364,24 +2765,30 @@ definedProbes d effects none kept k =
                     [] => []
                     (q :: qs) => [DerivedLeavers k (MkNonEmpty q qs)])
 
+export
+definedProbes : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> Effects -> (none : QualName -> QualName -> Bool)
+             -> (kept : QualName -> QualName -> Bool) -> SetWiseCheck s -> List (CommitProbe s)
+definedProbes d effects = definedProbesWith d effects (\_ => False) (\_ => False)
+
 -- Every probe a program's writes need, in statement order: per set-wise check, one per probe its violation delta needs;
 -- then per probed tuple constraint over a derived relation and probed derived key, one per way the write makes the
--- relation gain rows. Arrivals the write's founded keys prove empty (arrivalsNone), and leavers they prove none of
--- (leaversNone), are probed by none.
+-- relation gain rows. Arrivals the write's founded keys prove empty (arrivalsNone), leavers they prove none of
+-- (leaversNone), and derived relations proved unchanged or leaver-free by FreshKeyInvariance are probed by none.
 probesFor : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> Effects -> List (Founded s) -> List (SetWiseCheck s)
          -> List (DerivedTupleCheck s) -> List (DerivedKeyCheck s) -> List (CommitProbe s)
 probesFor s d effects founded checks tuples keys =
-  concatMap probesOf checks
-    ++ concatMap (\c => gained (tupleCheckRelation c) (DerivedTupleProbe c)) tuples
-    ++ concatMap (\c => gained (keyCheckRelation c) (DerivedKeyProbe c)) keys
+  let invs = computeInvariances s d checks effects founded in
+  concatMap (probesOf invs) checks
+    ++ concatMap (\c => gained invs (tupleCheckRelation c) (DerivedTupleProbe c)) tuples
+    ++ concatMap (\c => gained invs (keyCheckRelation c) (DerivedKeyProbe c)) keys
   where
-    none : QualName -> QualName -> Bool
-    none = arrivalsNone s d checks effects founded
+    none : List GroupInvariance -> QualName -> QualName -> Bool
+    none invs t q = arrivalsNoneWith s d checks effects founded invs t q
     -- one probe per way the write makes the derived relation gain rows, each with the relations its definition reads
-    gained : Decl (envOf s) KRelation -> (DerivedGain -> NonEmpty QualName -> CommitProbe s) -> List (CommitProbe s)
-    gained r probe =
+    gained : List GroupInvariance -> Decl (envOf s) KRelation -> (DerivedGain -> NonEmpty QualName -> CommitProbe s) -> List (CommitProbe s)
+    gained invs r probe =
       let q = declName (envOf s) r
-          gains = gainsOf d effects none q
+          gains = gainsOfWith d effects (unchangedIn invs) (none invs) q
       in case nub (map fst (sideReadsOf d q)) of
            [] => []
            (t :: ts) => map (\p => probe p (MkNonEmpty t ts))
@@ -2390,9 +2797,9 @@ probesFor s d effects founded checks tuples keys =
     shapeOf k = setWiseViolation (declName (envOf s) (checkChild k)) (keyPositions s (checkChild k)) (shapeRows (checkChildRows k))
                                  (declName (envOf s) (checkParent k)) (keyPositions s (checkParent k)) (shapeRows (checkParentRows k))
                                  (pairedPositions k)
-    probesOf : SetWiseCheck s -> List (CommitProbe s)
-    probesOf k = case checkObligation k of
-      ProbeThroughDefinitions => definedProbes d effects none (leaversNone s d checks founded) k
+    probesOf : List GroupInvariance -> SetWiseCheck s -> List (CommitProbe s)
+    probesOf invs k = case checkObligation k of
+      ProbeThroughDefinitions => definedProbesWith d effects (unchangedIn invs) (noLeaversIn invs) (none invs) (leaversNoneWith s d checks founded invs) k
       _ => map (MkCommitProbe k) (setWiseProbes effects (shapeOf k))
 
 ||| A write's commit-time probes in its catalogue statements' order (catalogueOf's last statements of the write): each
@@ -2420,15 +2827,25 @@ commitProbesOf d checks founded w =
 definedStatement : ConstraintRef -> (bound : QualName -> List GroupBinding) -> NonEmpty QualName -> Statement
 definedStatement ref bound reads = MkStatement (neMap (\q => MkAccess (MkRelRef q) (PredSel AllAttrs AllAttrs) (bound q) (CheckAccess ref ViolationRead)) reads)
 
--- A side's read a concurrent write can undo a probe's find through: any read but a positive one of an insert-only
--- relation, whose rows only arrive, so the rows it gives only arrive (provable checks emit nothing: it conflicts with no
--- writer).
-undoableRead : (s : CheckedSchema) -> (QualName, ReadHow) -> Bool
-undoableRead s (q, how) = case (how, relationNamed s q) of
-  (ReadsPositively, Found r) => case definition s r of
-    BaseInsertOnly _ => False
-    _ => True
-  _ => True
+-- Whether a relation's rows only ever arrive (never removed): a BaseInsertOnly table, or a stored derived relation
+-- (such as a materialized constant VALUES table like registry_roster.OperatorOperand) whose definition reads only
+-- arrivesOnlyRel relations positively.
+arrivesOnlyRel : Nat -> (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> QualName -> Bool
+arrivesOnlyRel Z _ _ _ = False
+arrivesOnlyRel (S fuel) s d q = case relationNamed s q of
+  Found r => case definition s r of
+    BaseInsertOnly _ => True
+    DerivedBody _ => case lookupMap q d of
+      Found def => all (\(r', how) => andB (how == ReadsPositively) (arrivesOnlyRel fuel s d r')) (readsOf d def.defBody)
+      Missing => False
+    _ => False
+  Missing => False
+
+-- A side's read a concurrent write can undo a probe's find through: any read but a positive one of a relation whose
+-- rows only arrive (provable checks emit nothing: it conflicts with no writer).
+undoableRead : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> (QualName, ReadHow) -> Bool
+undoableRead s d (q, ReadsPositively) = not (arrivesOnlyRel (S (mapSize d)) s d q)
+undoableRead _ _ _ = True
 
 -- A derived parent's leavers' children's probe statement: the child's positive reads (a row they gain is a child the
 -- leaving values may hold) and the parent's reads a write can undo its find through, each bound where `leaving` keys
@@ -2437,7 +2854,7 @@ undoableRead s (q, how) = case (how, relationNamed s q) of
 derivedLeaversStatement : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> (leaving : List GroupBinding) -> SetWiseCheck s -> List Statement
 derivedLeaversStatement d leaving k =
   case nub (map fst (filter (\(_, how) => how == ReadsPositively) (sideReadsOf d (declName (envOf s) (checkChild k)))
-                       ++ filter (undoableRead s) (sideReadsOf d (declName (envOf s) (checkParent k))))) of
+                       ++ filter (undoableRead s d) (sideReadsOf d (declName (envOf s) (checkParent k))))) of
     (q :: qs) => [definedStatement (setWiseRef k) (\_ => leaving) (MkNonEmpty q qs)]
     [] => []
 
@@ -2458,7 +2875,7 @@ probeStatement d bound _ locked (MkCommitProbe k p) = case (checkObligation k, p
         childReads = case lookupMap child d of
           Found _ => sideReadsOf d child
           Missing => []
-    in defined (setWiseRef k) (bound (setWiseRef k)) (childReads ++ filter (undoableRead s) (sideReadsOf d (declName (envOf s) (checkParent k))))
+    in defined (setWiseRef k) (bound (setWiseRef k)) (childReads ++ filter (undoableRead s d) (sideReadsOf d (declName (envOf s) (checkParent k))))
   (ProbeThroughDefinitions, SeekChildrenOfLeavers) => derivedLeaversStatement d [] k
   (_, SeekParentOfArrivals) =>
     [MkStatement (MkNonEmpty (boundBy (locked SeekParentOfArrivals (setWiseRef k)) (parentProbe (parentReadOf (checkObligation k)) k)) [])]

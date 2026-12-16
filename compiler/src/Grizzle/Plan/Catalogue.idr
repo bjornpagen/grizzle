@@ -3274,18 +3274,23 @@ childProbes deps ls facts w k rows =
                                                                  (identityProj {ctx = [ch]} PH) BagHead))
         Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl (declPath (envOf (schemaOf ls)) (checkPath k)))))
       Found _ =>
-        -- read plainly only where no relation the definition reads ever loses a row (each insert-only): a parent row
-        -- the probe sees then stays; a definition reading a relation whose rows leave takes the parents' lock
-        case filter (not . arrivesOnly) (nub (map fst (sideReadsOf d (declName (envOf (schemaOf ls)) (checkParent k))))) of
+        -- read plainly only where no relation the definition reads ever loses a row (each insert-only, or a stored
+        -- constant/insert-only derived table like registry_roster.OperatorOperand): a parent row the probe sees then
+        -- stays; a definition reading a relation whose rows leave takes the parents' lock
+        case filter (not . arrivesOnly (S (mapSize d))) (nub (map fst (sideReadsOf d (declName (envOf (schemaOf ls)) (checkParent k))))) of
           (_ :: _) => refuseAt w.at (NotImplemented PlanLockingProbe)
           [] =>
             andThen (definitionAt d (declName (envOf (schemaOf ls)) (checkParent k)) PH) $ \body =>
             foldOutcome (\acc, arm => armTest acc arm) (testsOver a) (unionArms body)
       where
-        arrivesOnly : QualName -> Bool
-        arrivesOnly q = case relationNamed (schemaOf ls) q of
+        arrivesOnly : Nat -> QualName -> Bool
+        arrivesOnly Z _ = False
+        arrivesOnly (S fuel) q = case relationNamed (schemaOf ls) q of
           Found rg => case definition (schemaOf ls) rg of
             BaseInsertOnly _ => True
+            DerivedBody _ => case lookupMap q d of
+              Found def => all (\(r', how) => andB (how == ReadsPositively) (arrivesOnly fuel r')) (readsOf d def.defBody)
+              Missing => False
             _ => False
           Missing => False
         armTest : ParentTests {r = R} ch PH -> Rel {r = R} [] [] PH -> Outcome (ParentTests {r = R} ch PH)
