@@ -18,6 +18,7 @@ import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Schema.Names
 import Grizzle.Logical.Build
+import Grizzle.Logical.Claim
 import Grizzle.Refusal
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
@@ -107,9 +108,11 @@ relationObjects cat principal (readRole, writerRole) rows (rel, pv) =
 ||| The installation's authority objects: for each principal and relation its served programs touch, the privileges
 ||| those programs need (Access.Privileges, derived from their proved touches: least privilege by construction, no grant
 ||| no program uses) under one row security policy per operation, of the rows its view reaches (Access.Views: its
-||| policy, scope rule or opened layer); USAGE on each schema those relations live in to each role holding a grant
-||| there; and row security enabled on every relation a policy governs. The roles themselves and their memberships are
-||| the installation DDL's (N-EMIT's), named by Ddl.Role.
+||| policy, scope rule or opened layer); USAGE on each user schema holding a table the role holds a grant on or a type
+||| its parameters, held claims (gates, accessors, policies), touched columns or policy bindings reference (never on the
+||| shared extensions schema, which is database-shared and not owned by the installation); and row security enabled on
+||| every relation a policy governs. The roles themselves and their memberships are the installation DDL's (N-EMIT's),
+||| named by Ddl.Role.
 export
 authorityObjects : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))) -> DdlRoles -> (PolicyViews (rosterOf (envOf sch)))
                 -> DerivedPrivileges -> Outcome (List (DbObject ev))
@@ -119,6 +122,33 @@ authorityObjects cat roles views privileges =
       tables = nubTables [] (concatMap tableOf objs) in
   Done (map DbRlsEnable tables ++ usage (explicitUsage objs) objs ++ objs)
   where
+    held : List (ClaimSpec (rosterOf (envOf sch)), DeclPath)
+    held = heldBy sch
+
+    typeFuel : Nat
+    typeFuel = S (declarationCount (envOf sch) KSum + declarationCount (envOf sch) KRefinement)
+
+    -- Every declared user layer schema hosting a named type (enumeration, set, refinement, refined range, or sum with
+    -- its tag enumeration and arm fields) reachable from a scalar type. Built-ins (pg_catalog) and extension types
+    -- (TyVector in __grizzle__shared__extensions) name no user schema.
+    tySchemas : Nat -> ScalarTy (rosterOf (envOf sch)) -> List SchemaName
+    tySchemas Z _ = []
+    tySchemas (S k) (TyRefinement d) =
+      (cat.catSpell.slotName d).schema :: tySchemas k (refinementBaseTy sch (MkDecl d))
+    tySchemas (S _) (TyEnum d) = [(cat.catSpell.slotName d).schema]
+    tySchemas (S _) (TySet d) = [(cat.catSpell.slotName d).schema]
+    tySchemas (S k) (TySum d) =
+      (cat.catSpell.slotName d).schema
+        :: (declName (envOf sch) (sumTags sch (MkDecl d))).schema
+        :: concatMap (\(_, fs) => concatMap (\(_, t) => tySchemas k t) fs) (neToList (sumArms (envOf sch) (MkDecl d)))
+    tySchemas (S k) (TyRange (RangeRefined d _ _)) =
+      (cat.catSpell.slotName d).schema :: tySchemas k (refinementBaseTy sch (MkDecl d))
+    tySchemas _ _ = []
+
+    claimSchemas : DeclPath -> List SchemaName
+    claimSchemas p =
+      concatMap (\(c, holder) => if holder == p then tySchemas typeFuel (claimType c) ++ tySchemas typeFuel (claimBase c) else []) held
+
     -- a family's members a principal inserts (a sequence's, or a hierarchy's, its relation its own members' owner): its
     -- writer's functions advance their owners, each owner's key and
     -- accumulators read and its accumulators updated, and read the members' keys (the new members), under policies of
@@ -127,6 +157,62 @@ authorityObjects cat roles views privileges =
     -- it (a table owning several families, or an owner that is another family's member): its name is its identity.
     changesMembers : Privileges -> Bool
     changesMembers pv = pv.deletes || not (null pv.inserts)
+
+    -- User type schemas referenced by columns a role touches (read role: pv.reads; writer role: writerReads, inserts,
+    -- updates, deletes, and sequence/hierarchy owner keys and accumulators).
+    columnSchemas : Bool -> List (QualName, Privileges) -> List SchemaName
+    columnSchemas isReader = concatMap one
+      where
+        touchedCol : Privileges -> AttrName -> Bool
+        touchedCol pv a =
+          if isReader then elem a pv.reads
+          else pv.deletes || elem a pv.writerReads || elem a pv.inserts || elem a pv.updates
+        familySchemas : Decl (envOf sch) KRelation -> Privileges -> List SchemaName
+        familySchemas r pv =
+          if isReader || not (changesMembers pv) then []
+          else (case sequenceOf sch r of
+                  Missing => []
+                  Found sq =>
+                    concatMap (\c => tySchemas typeFuel (columnType sch c)) (sq.count :: neToList (primaryKey sch sq.owner))
+                      ++ concatMap (\f => tySchemas typeFuel (columnType sch f.end)) (foldsOver sch sq))
+               ++ (case hierarchyOf sch r of
+                     Missing => []
+                     Found (q ** _) =>
+                       tySchemas typeFuel (columnType sch q.count)
+                         ++ concatMap (\c => tySchemas typeFuel (columnType sch c)) (neToList (primaryKey sch r)))
+        one : (QualName, Privileges) -> List SchemaName
+        one (rel, pv) = case relationNamed sch rel of
+          Missing => []
+          Found r =>
+            concatMap (\c => if touchedCol pv (Authored (columnName sch c)) then tySchemas typeFuel (columnType sch c) else [])
+                      (neToList (columns sch r))
+            ++ familySchemas r pv
+
+    -- User schemas referenced by active claim-bound policies (bound types, claim types, and mapping tables).
+    policySchemas : Bool -> List (QualName, RelationPolicy (rosterOf (envOf sch))) -> List (QualName, Privileges) -> List SchemaName
+    policySchemas isReader pols = concatMap one
+      where
+        active : Privileges -> Bool
+        active pv = if isReader then not (null pv.reads)
+                    else pv.deletes || not (null pv.writerReads) || not (null pv.inserts) || not (null pv.updates)
+        viaSchema : ClaimVia -> List SchemaName
+        viaSchema ViaClaim = []
+        viaSchema (ViaMapping m _ _) = [m.schema]
+        bindingSchemas : ClaimBinding (rosterOf (envOf sch)) -> List SchemaName
+        bindingSchemas x =
+          tySchemas typeFuel x.ty ++ tySchemas typeFuel (claimType x.claim) ++ tySchemas typeFuel (claimBase x.claim) ++ viaSchema x.via
+        one : (QualName, Privileges) -> List SchemaName
+        one (rel, pv) = if not (active pv) then [] else case mapLookup policyRows (lookupAssoc rel pols) of
+          Found (Found (ClaimBound (MkNonEmpty b bs))) => concatMap bindingSchemas (b :: bs)
+          _ => []
+
+    nubSchemas : List SchemaName -> List SchemaName -> List SchemaName
+    nubSchemas _ [] = []
+    nubSchemas seen (s :: ss) = if elem s seen then nubSchemas seen ss else s :: nubSchemas (s :: seen) ss
+
+    usageGrant : (k : RoleKind) -> RoleRef k -> SchemaName -> Outcome (DbObject ev)
+    usageGrant k role sc = mapOutcome (\u => DbGrant k (GrantUsage (spell (UserSchema u)) role)) (user (schemaText sc))
+
     -- one family a principal's inserts reach: its owner's and member's tables and the columns each is read or updated at
     familyOf : (QualName, Privileges) -> Outcome (List ((QualName, QualIdent), (QualName, QualIdent), List SqlIdent, List SqlIdent, List SqlIdent))
     familyOf (rel, pv) = case changesMembers pv of
@@ -179,12 +265,14 @@ authorityObjects cat roles views privileges =
     principalObjects (p, pols) = case rolesOf roles p of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupMember MPrincipal (SubjectDecl p))))
       Found (readRole, writerRole) =>
-        let pvs = privilegesOf privileges p in
+        let pvs = privilegesOf privileges p
+            shared = usageOf privileges p ++ claimSchemas p
+            readSchemas = nubSchemas [] (shared ++ columnSchemas True pvs ++ policySchemas True pols pvs)
+            writerSchemas = nubSchemas [] (shared ++ columnSchemas False pvs ++ policySchemas False pols pvs) in
         andThen (gatherAll (oneRelation p (readRole, writerRole) pols) pvs) (\objs =>
-        andThen (gatherAll (\sc => mapOutcome (\u => let i = spell (UserSchema u) in
-                                     [DbGrant ReadRole (GrantUsage i readRole), DbGrant WriterRole (GrantUsage i writerRole)])
-                                   (user (schemaText sc))) (usageOf privileges p)) (\typeUsage =>
-          mapOutcome (\appends => concat objs ++ appends ++ concat typeUsage) (appendObjects p writerRole pvs)))
+        andThen (gatherAll (usageGrant ReadRole readRole) readSchemas) (\readUsage =>
+        andThen (gatherAll (usageGrant WriterRole writerRole) writerSchemas) (\writerUsage =>
+          mapOutcome (\appends => concat objs ++ appends ++ readUsage ++ writerUsage) (appendObjects p writerRole pvs))))
     tableOf : DbObject ev -> List QualIdent
     tableOf (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = [t]
     tableOf _ = []
@@ -192,13 +280,13 @@ authorityObjects cat roles views privileges =
     nubTables _ [] = []
     nubTables seen (t :: ts) =
       if any (\u => u.schema == t.schema && u.name == t.name) seen then nubTables seen ts else t :: nubTables (t :: seen) ts
-    -- The USAGE grants a principal's call parameters' types already state, each (schema, role) once.
+    -- The USAGE grants a principal's parameters, claims, touched columns and policies already state, each (schema, role) once.
     explicitUsage : List (DbObject ev) -> List (SqlIdent, SqlIdent)
     explicitUsage [] = []
     explicitUsage (DbGrant _ (GrantUsage sch role) :: rest) = (sch, roleIdent role) :: explicitUsage rest
     explicitUsage (_ :: rest) = explicitUsage rest
-    -- USAGE on a schema to exactly the roles holding a grant on one of its tables, once each (none a parameter's type
-    -- already granted).
+    -- USAGE on a schema to exactly the roles holding a grant on one of its tables, once each (none already granted
+    -- by a parameter, claim, column or policy type).
     usage : List (SqlIdent, SqlIdent) -> List (DbObject ev) -> List (DbObject ev)
     usage _ [] = []
     usage seen (DbGrant k g :: rest) = case grantOn g of

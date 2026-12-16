@@ -6,6 +6,8 @@ module AclDraft
 
 import Grizzle.Check.Codebook
 import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.PgAxiom
@@ -14,11 +16,29 @@ import Grizzle.Refusal.Format
 import Grizzle.Encoding.Sha256
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
+import Grizzle.Sql.Print
+import Grizzle.Desc.History
+import Grizzle.Desc.Located
+import Grizzle.Desc.Decode
+import Grizzle.Check.Catalogue
+import Grizzle.Schema.Env
+import Grizzle.Check.Installation
+import Grizzle.Logical.Build
+import Grizzle.Logical.Sql
+import Grizzle.Scalar.Sql
+import Grizzle.Analysis.Index
+import Grizzle.Analysis.Entails
+import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
+import Grizzle.Access.Endpoint
 import DraftBeside
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
+import Grizzle.Ddl.Objects
+import Grizzle.Ddl.Access
+import Grizzle.Ddl.Claims
+import Grizzle.Ddl.Print
 import Grizzle.Ddl.Snapshot
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Draft
@@ -153,6 +173,158 @@ checks cols dropRefused dup [(_, _, narrow), (_, _, widen)] =
   , ("a stored USAGE grant on a table class is refused", not (reads (storedGrant ["r__aclproof__reader", "USAGE", "3", "aclproof"] "REVOKE USAGE ON SCHEMA \"aclproof\" FROM y"))) ]
 checks _ _ _ _ = [("two cases", False)]
 
+-- Multi-layer authority regression (FAN-2 P0 Bug #2 + D-LC6-2):
+-- Vocab (enum Status, refinement Code; no tables), Flow (enum StaffRole, claim StaffMembership, private table FlowJob),
+-- Facts (Item using Vocab.Status & Vocab.Code; Embedding using vector(3)), and root App (principals staffReader,
+-- flowAdmin, publicReader). staffReader and flowAdmin hold StaffMembership (StaffRole in Flow) while their read roles
+-- touch only Facts tables; publicReader reads only Facts.Embedding.
+schemaUsageFixture : String
+schemaUsageFixture =
+  "{\"description\":{\"root\":\"App\",\"schemas\":["
+    -- Layer 0: Flow (claim enum StaffRole + claim StaffMembership + private table FlowJob)
+    ++ "{\"bases\":[],\"claims\":[{\"attributes\":[{\"name\":\"role\",\"type\":{\"kind\":\"enum\",\"name\":\"StaffRole\",\"only\":{\"kind\":\"every\"}}}],\"name\":\"StaffMembership\",\"shape\":{\"kind\":\"product\"},\"source\":{\"kind\":\"attested\"}}],"
+    ++ "\"constraints\":[],\"endpoints\":[],"
+    ++ "\"enumerations\":[{\"name\":\"StaffRole\",\"values\":{\"kind\":\"unordered\",\"values\":[\"admin\",\"member\"]}}],"
+    ++ "\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Flow\",\"policies\":[],\"principals\":[],"
+    ++ "\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],"
+    ++ "\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"FlowJob\"}],"
+    ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]},"
+    -- Layer 1: Vocab (types only, zero tables)
+    ++ "{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],"
+    ++ "\"enumerations\":[{\"name\":\"Status\",\"values\":{\"kind\":\"unordered\",\"values\":[\"draft\",\"live\"]}}],"
+    ++ "\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Vocab\",\"policies\":[],\"principals\":[],"
+    ++ "\"psqlLogins\":[],\"publications\":[],\"queries\":[],"
+    ++ "\"refinements\":[{\"base\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"check\":{\"kind\":\"none\"},\"name\":\"Code\"}],"
+    ++ "\"relations\":[],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]},"
+    -- Layer 2: Facts (Item referencing Vocab types, Embedding referencing vector(3))
+    ++ "{\"bases\":[\"Vocab\"],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],"
+    ++ "\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Facts\",\"policies\":[],\"principals\":[],"
+    ++ "\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],"
+    ++ "\"relations\":["
+    ++ "{\"definition\":{\"attributes\":[{\"name\":\"code\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"status\",\"type\":{\"kind\":\"enum\",\"name\":\"Status\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},"
+    ++ "{\"definition\":{\"attributes\":[{\"name\":\"embedding\",\"type\":{\"dimensions\":3,\"kind\":\"vector\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Embedding\"}"
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]},"
+    -- Layer 3: App (root: principals, queries, updateProgram)
+    ++ "{\"bases\":[\"Facts\",\"Flow\",\"Vocab\"],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],"
+    ++ "\"flows\":[],\"functions\":[],\"lockGroups\":[],"
+    ++ "\"loginRoles\":[{\"connections\":4,\"name\":\"web\",\"principals\":[\"flowAdmin\",\"publicReader\",\"staffReader\"],\"slaMillis\":1000}],"
+    ++ "\"name\":\"App\","
+    ++ "\"policies\":[{\"principal\":\"publicReader\",\"relation\":\"Embedding\",\"rows\":{\"kind\":\"all\"}}],"
+    ++ "\"principals\":["
+    ++ "{\"claims\":[\"StaffMembership\"],\"hiddenReads\":[],\"name\":\"flowAdmin\",\"opens\":[\"Facts\",\"Flow\"],\"reads\":[\"liveItems\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[\"addJob\"]},"
+    ++ "{\"claims\":[\"StaffMembership\"],\"hiddenReads\":[],\"name\":\"staffReader\",\"opens\":[\"Facts\"],\"reads\":[\"allEmbeddings\",\"liveItems\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]},"
+    ++ "{\"claims\":[],\"hiddenReads\":[],\"name\":\"publicReader\",\"opens\":[],\"reads\":[\"allEmbeddings\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}"
+    ++ "],\"psqlLogins\":[],\"publications\":[],"
+    ++ "\"queries\":["
+    ++ "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Embedding\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"embedding\",\"kind\":\"attribute\"}},\"name\":\"embedding\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"allEmbeddings\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Embedding\"]},"
+    ++ "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"code\",\"kind\":\"attribute\"}},\"name\":\"code\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"status\",\"kind\":\"attribute\"}},\"name\":\"status\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"status\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"live\",\"type\":{\"kind\":\"enum\",\"name\":\"Status\",\"only\":{\"kind\":\"every\"}}}}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[{\"arg\":{\"attribute\":\"role\",\"claims\":\"StaffMembership\",\"kind\":\"claim\"},\"kind\":\"in\",\"values\":[{\"kind\":\"typed\",\"text\":\"admin\",\"type\":{\"kind\":\"enum\",\"name\":\"StaffRole\",\"only\":{\"kind\":\"every\"}}},{\"kind\":\"typed\",\"text\":\"member\",\"type\":{\"kind\":\"enum\",\"name\":\"StaffRole\",\"only\":{\"kind\":\"every\"}}}]}],\"name\":\"liveItems\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Item\"]}"
+    ++ "],\"refinements\":[],\"relations\":[],\"snapshots\":[],\"sums\":[],"
+    ++ "\"updatePrograms\":[{\"expected\":[],\"gates\":[{\"arg\":{\"attribute\":\"role\",\"claims\":\"StaffMembership\",\"kind\":\"claim\"},\"kind\":\"in\",\"values\":[{\"kind\":\"typed\",\"text\":\"admin\",\"type\":{\"kind\":\"enum\",\"name\":\"StaffRole\",\"only\":{\"kind\":\"every\"}}}]}],\"mode\":\"call\",\"name\":\"addJob\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"FlowJob\"}}],\"lets\":[]}]}],"
+    ++ "\"watches\":[]}]},"
+    ++ "\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+fixtureSqlNames : RootName -> Codebook -> SqlNames
+fixtureSqlNames r book = MkSqlNames r named (enumCodeOf book) InStatement
+  where
+    named : QualName -> QualIdent
+    named q = case (identName q.schema.schemaText, userIdent q.name) of
+      (IsIdentName s, IsIdentName n) => spellIn (UserSchema s) (UserRelation n)
+      _ => spellIn (UserSchema r) (UserRelation r)
+
+fixtureRoles : (s : CheckedSchema) -> Outcome (List GrizzleRole)
+fixtureRoles s = gatherAll one (declarations (envOf s) KPrincipal)
+  where
+    one : Decl (envOf s) KPrincipal -> Outcome GrizzleRole
+    one p = case userIdent (declName (envOf s) p).name of
+      IsIdentName u => Done (MkGrizzleRole (declPath (envOf s) p) (spell (ReadRole (schemaRoot (envOf s)) u)) (spell (WriterRole (schemaRoot (envOf s)) u)))
+      NotIdentName _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName (SubjectDecl (declPath (envOf s) p)))))
+
+schemaUsageResult : (0 pg : Pg19Assumed) -> Outcome (List (DbObject NoLocks), List (DbObject NoLocks))
+schemaUsageResult pg = case decodeInputBytes (bytesFromUtf8 schemaUsageFixture) of
+  NotDecoded u => Internal (MkIce InTestDriver (Unproduced ShapePassOrder (SubjectNode u.path)))
+  Decoded i =>
+    andThen (checkInstallation pg Fresh authorsOnly i) (\c =>
+    let ls = installationLogical c
+        r = schemaRoot (envOf (schemaOf ls)) in
+    andThen (nextCodebook emptyCodebook (schemaOf ls)) (\book =>
+    andThen (baseRender (schemaOf ls) (fixtureSqlNames r book)) (\render =>
+    andThen (entailConstraints (schemaOf ls) ls) (\plans =>
+    andThen (Done (storagePlanOf ls)) (\sp =>
+    andThen (schemaObjects (schemaOf ls) book render (MkIndexPlan []) sp []) (\os =>
+    andThen (proveAccess plans sp ls) (\proofs =>
+    andThen (fixtureRoles (schemaOf ls)) (\gs =>
+    let roles = ddlRoles gs in
+    andThen (claimAccessors (schemaOf ls) (fixtureSqlNames r book) roles SomeReadGated) (\accessors =>
+    andThen (authorityObjects {ev = NoLocks} render roles (proofViews proofs) (proofPrivileges proofs)) (\authority =>
+      let allObjs : List (DbObject NoLocks)
+          allObjs = map DbSchema os.schemas ++ [DbSchema (spell (InternalsSchema r))]
+                      ++ map DbDomain os.domains ++ map DbTable os.tables ++ map DbForeignKey os.foreignKeys
+                      ++ concatMap (\g => [DbRole (readRoleObj g), DbRole (writerRoleObj g)]) gs
+                      ++ accessors ++ authority in
+      Done (authority, allObjs)))))))))))
+
+usagePairs : List (DbObject NoLocks) -> List (String, String)
+usagePairs [] = []
+usagePairs (DbGrant _ (GrantUsage sc r) :: rest) = (identText sc, identText (roleIdent r)) :: usagePairs rest
+usagePairs (_ :: rest) = usagePairs rest
+
+tableGrantOnSchemaFor : String -> String -> List (DbObject NoLocks) -> Bool
+tableGrantOnSchemaFor sc role = any match
+  where
+    match : DbObject NoLocks -> Bool
+    match (DbGrant _ (GrantSelect t _ r)) = identText t.schema == sc && identText (roleIdent r) == role
+    match (DbGrant _ (GrantInsert _ t _ r)) = identText t.schema == sc && identText (roleIdent r) == role
+    match (DbGrant _ (GrantUpdate _ t _ r)) = identText t.schema == sc && identText (roleIdent r) == role
+    match (DbGrant _ (GrantDelete _ t r)) = identText t.schema == sc && identText (roleIdent r) == role
+    match _ = False
+
+allUniquePairs : List (String, String) -> Bool
+allUniquePairs = go []
+  where
+    go : List (String, String) -> List (String, String) -> Bool
+    go _ [] = True
+    go seen (x :: xs) = if elem x seen then False else go (x :: seen) xs
+
+schemaUsageChecks : (0 pg : Pg19Assumed) -> List (String, Bool)
+schemaUsageChecks pg = case schemaUsageResult pg of
+  Done (authority, allObjs) =>
+    let pairs = usagePairs authority
+        hasUsage : String -> String -> Bool
+        hasUsage sc role = elem (sc, role) pairs
+        countUsage : String -> String -> Nat
+        countUsage sc role = length (filter (== (sc, role)) pairs)
+        draftsClean : Bool
+        draftsClean = case identName "App" of
+          IsIdentName r =>
+            let cat = MkCatalogue [] []
+                goal = MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__App__web") (sha256Utf8 "schema-usage"))) [] allObjs cat (plannedOf cat) (committedOwn cat) emptyCodebook [] [] in
+            case draft pg Fresh goal noAuthorization of
+              Done (Drafted _ _ _ _) => True
+              _ => False
+          NotIdentName _ => False in
+    [ ("staffReader read role receives USAGE on claim enum schema Flow (FAN-2 Bug #2)",
+        hasUsage "Flow" "r__App__staffReader")
+    , ("flowAdmin read role receives USAGE on claim enum schema Flow even though only its writer touches Flow tables",
+        hasUsage "Flow" "r__App__flowAdmin")
+    , ("staffReader read role has zero table privileges on Flow tables (least privilege)",
+        not (tableGrantOnSchemaFor "Flow" "r__App__staffReader" authority))
+    , ("staffReader read role receives USAGE on Vocab (cross-layer column enum/refinement schema with zero tables)",
+        hasUsage "Vocab" "r__App__staffReader")
+    , ("staffReader writer role does not receive USAGE on Vocab (it has no writes touching Vocab columns)",
+        not (hasUsage "Vocab" "w__App__staffReader"))
+    , ("publicReader read role receives USAGE on Facts only, never Flow or Vocab",
+        hasUsage "Facts" "r__App__publicReader" && not (hasUsage "Flow" "r__App__publicReader") && not (hasUsage "Vocab" "r__App__publicReader"))
+    , ("flowAdmin writer role receives USAGE on Flow exactly once (claim enum + table grant deduplicated)",
+        countUsage "Flow" "w__App__flowAdmin" == 1)
+    , ("every emitted (schema, role) USAGE grant in authorityObjects is unique",
+        allUniquePairs pairs)
+    , ("D-LC6-2: roles reading TyVector columns receive zero USAGE grants on __grizzle__shared__extensions",
+        not (any (\(sc, _) => sc == "__grizzle__shared__extensions") pairs))
+    , ("full multi-layer authority + claim/column USAGE grants draft cleanly through Migrate.Draft",
+        draftsClean) ]
+  Internal err => [("schema usage fixture compiled without ICE: " ++ renderDoc (iceDoc err), False)]
+  Refused errs => [("schema usage fixture compiled without refusal: " ++ joinBy "; " (map (renderDoc . refusalMessage) (neToList errs)), False)]
+
 covering
 main : IO ()
 main = do
@@ -169,8 +341,9 @@ main = do
                         putStrLn "ROLLBACK;") cs
           [] => let dup = twice pg (target root rel reader key title)
                     dr = columnDropRefused pg (target root rel reader key title)
-                    cols = columnChanges root rel title headline (target root rel reader key title IdAndTitle) in case filter (not . snd) (checks cols dr dup cs) of
-            [] => putStrLn ("grizzle-ddl-acl: every check holds (" ++ show (length (checks cols dr dup cs)) ++ ")")
+                    cols = columnChanges root rel title headline (target root rel reader key title IdAndTitle)
+                    all = checks cols dr dup cs ++ schemaUsageChecks pg in case filter (not . snd) all of
+            [] => putStrLn ("grizzle-ddl-acl: every check holds (" ++ show (length all) ++ ")")
             fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
           _ => exitFailure
     _ => exitFailure
