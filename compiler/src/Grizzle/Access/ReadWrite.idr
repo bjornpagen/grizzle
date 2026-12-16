@@ -133,6 +133,18 @@ authoredOf q t = case identName t of
   IsIdentName u => Done (Authored u)
   NotIdentName _ => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclRelation q)))))
 
+-- A parent's columns read by an inclusion probe out of `r`.
+parentReadsOf : (cs : CheckedSchema) -> CheckedInclusion cs -> Outcome (QualName, List AttrName)
+parentReadsOf cs (NativeInclusion i) =
+  Done (declName (envOf cs) (nativeParent i), map (\pr => Authored (columnName cs pr.parentColumn)) (neToList (nativePairs i)))
+parentReadsOf _ (SetWise sw) =
+  andThen (gatherAll (authoredOf sw.parent . (.parentAttribute)) (neToList sw.columns)) $ \paired =>
+  mapOutcome (\sel => (sw.parent, nub (paired ++ sel))) (sideReads sw.parent sw.parentRows)
+  where
+    sideReads : QualName -> SideFilter -> Outcome (List AttrName)
+    sideReads _ EveryRowOf = Done []
+    sideReads q (Filtered _ rs) = gatherAll (authoredOf q . fst) (neToList rs)
+
 ||| What an insert's statements read beside the rows it writes (Plan.Catalogue): its relation whole (ON CONFLICT on its
 ||| key, and the replay probe comparing the stored row of a submitted key), and each parent's columns a probe of an
 ||| inclusion out of it reads (a native foreign key's paired columns; a set-wise check's, with the parent's
@@ -140,19 +152,32 @@ authoredOf q t = case identName t of
 ||| (Lower.Program's maintenanceObjects grants it the row mark's UPDATE), so the writer touches no lock.
 insertReads : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Decl (envOf cs) KRelation -> List AttrName -> Outcome (List Touch)
 insertReads s cs v r heading =
-  andThen (gatherAll parentReads (inclusionsOut cs r)) $ \parents =>
+  andThen (gatherAll (parentReadsOf cs) (inclusionsOut cs r)) $ \parents =>
+  let reads = (declName (envOf cs) r, heading) :: parents in
+  mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads))
+    (allOf (map (\(q, _) => readsColumns s v q) reads))
+
+||| What an update's statements read beside the rows it writes: its relation whole, and each outgoing inclusion's parent
+||| columns whose child side (paired columns or child selection) intersects the columns the update sets (`set`), matching
+||| the commit-time arrivals probes Plan.Catalogue emits for UpdateOp.
+updateReads : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> Decl (envOf cs) KRelation -> List AttrName -> List AttrName -> Outcome (List Touch)
+updateReads s cs v r heading set =
+  andThen (gatherAll (parentReadsOf cs) (filter (touches set) (inclusionsOut cs r))) $ \parents =>
   let reads = (declName (envOf cs) r, heading) :: parents in
   mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads))
     (allOf (map (\(q, _) => readsColumns s v q) reads))
   where
-    sideReads : QualName -> SideFilter -> Outcome (List AttrName)
-    sideReads _ EveryRowOf = Done []
-    sideReads q (Filtered _ rs) = gatherAll (authoredOf q . fst) (neToList rs)
-    parentReads : CheckedInclusion cs -> Outcome (QualName, List AttrName)
-    parentReads (NativeInclusion i) = Done (declName (envOf cs) (nativeParent i), map (\pr => Authored (columnName cs pr.parentColumn)) (neToList (nativePairs i)))
-    parentReads (SetWise sw) =
-      andThen (gatherAll (authoredOf sw.parent . (.parentAttribute)) (neToList sw.columns)) $ \paired =>
-      mapOutcome (\sel => (sw.parent, nub (paired ++ sel))) (sideReads sw.parent sw.parentRows)
+    touchesName : List AttrName -> String -> Bool
+    touchesName cols nm = any (\a => attrNameText a == nm) cols
+    touchesFilter : List AttrName -> SideFilter -> Bool
+    touchesFilter _ EveryRowOf = False
+    touchesFilter cols (Filtered _ rs) = any (\(nm, _) => touchesName cols nm) (neToList rs)
+    touches : List AttrName -> CheckedInclusion cs -> Bool
+    touches cols (NativeInclusion i) =
+      any (\pr => elem (Authored (columnName cs pr.childColumn)) cols) (neToList (nativePairs i))
+    touches cols (SetWise sw) =
+      any (\pr => touchesName cols pr.childAttribute) (neToList sw.columns)
+        || touchesFilter cols sw.childRows
 
 ||| What a delete's commit-time probes read and lock beside its own relation, for each set-wise check into it whose probes
 ||| lock it (Plan.Catalogue's leavers' probe): the child's paired and key columns, its rows at the values the delete
@@ -255,8 +280,9 @@ changeWithin s cs v c = case relationNamed cs rel of
     bySite r (PutSite _ _ set) = mapOutcome (\(_, reads) => TouchInsert rel heading :: TouchUpdate rel set :: reads)
       (both (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
             (insertReads s cs v r heading))
-    bySite _ (UpdateSite _ set _) = mapOutcome (const [TouchUpdate rel set, TouchRead rel heading])
-      (allOf [updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
+    bySite r (UpdateSite _ set _) = mapOutcome (\(_, reads) => TouchUpdate rel set :: reads)
+      (both (allOf [updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
+            (updateReads s cs v r heading set))
     bySite r (DeleteSite _ _) = mapOutcome (\(_, leavers) => [TouchDelete rel, TouchRead rel heading] ++ leavers)
       (both (allOf [deleteWithin s v rel (keyPins c), readsWhole s v rel (keyPins c)]) (leaverTouches s cs v r))
 

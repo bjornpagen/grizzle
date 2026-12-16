@@ -3156,17 +3156,18 @@ writeFacts s defs storage checks keyings lockeds w =
     leaverBinds found ref = map (\(_, key) => MkGroupBinding (ConstraintKey ref) key) (filter (\(x, _) => x == ref) found)
 
     -- a locked check's probes' bindings (LockedKeying), each kind read off the change bringing its values: the arrivals'
-    -- off the write's one insert or put into the child (the parent's declared group the paired values key); the leavers'
-    -- off its one delete or put of the parent (the parent's declared group at its key, and the child's declared group
-    -- where its group key is paired with unchanged columns — every paired column for a delete, and primary key columns
-    -- alone for a put, which preserves its key and may change non-key columns). A kind with no such change, or several,
-    -- binds nothing. No probe binds the check's own key: the row lock its probe takes holds the law (Confluence's
-    -- RowLockEPQ), so an advisory lock of it would lock a second time what the row lock holds.
+    -- off the write's one insert, put, or update into the child (the parent's declared group the paired values key,
+    -- where the change supplies them); the leavers' off its one delete or put of the parent (the parent's declared group
+    -- at its key, and the child's declared group where its group key is paired with unchanged columns — every paired
+    -- column for a delete, and primary key columns alone for a put, which preserves its key and may change non-key
+    -- columns). A kind with no such change, or several, binds nothing. No probe binds the check's own key: the row lock
+    -- its probe takes holds the law (Confluence's RowLockEPQ), so an advisory lock of it would lock a second time what
+    -- the row lock holds.
     probeBinds : List (InputRows, Write.Change (rosterOf (envOf s)) w.letEnv) -> LockedKeying
               -> Outcome (ConstraintRef, List GroupBinding, (List GroupBinding, List GroupBinding))
     probeBinds cs k = case (relationNamed s k.child, relationNamed s k.parent) of
       (Found child, Found parent) =>
-        andThen (case filter (\(_, c) => andB (relRefName c.target == k.child) (inserts (changeEffects c))) cs of
+        andThen (case filter (\(_, c) => andB (relRefName c.target == k.child) (mayArrive c.op)) cs of
                    [(rows, c)] => pairedGroupOf s rows c parent (pairedWith snd fst)
                    _ => Done []) (\arrive =>
         mapOutcome (\leave => (k.ref, arrive, leave))
@@ -3180,6 +3181,11 @@ writeFacts s defs storage checks keyings lockeds w =
         -- the position a pair lands a position of one side on, on the other
         pairedWith : ((Nat, Nat) -> Nat) -> ((Nat, Nat) -> Nat) -> Nat -> Lookup Nat
         pairedWith from to pos = mapLookup to (findFirst (\pr => from pr == pos) (neToList k.pairs))
+        mayArrive : Write.ChangeOp -> Bool
+        mayArrive (InsertOp _) = True
+        mayArrive PutOp = True
+        mayArrive UpdateOp = True
+        mayArrive _ = False
         mayLeave : Write.ChangeOp -> Bool
         mayLeave DeleteOp = True
         mayLeave DeleteUnderOp = True
