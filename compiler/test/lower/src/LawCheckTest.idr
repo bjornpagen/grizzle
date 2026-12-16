@@ -22,7 +22,9 @@ import Grizzle.Schema.Env
 import Grizzle.Logical.Build
 import Grizzle.Logical.Sql
 import Grizzle.Sql.Print
+import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Law
+import Grizzle.Ddl.Alter
 import Grizzle.Lower.Program
 import Grizzle.Lower.LawCheck
 
@@ -50,16 +52,25 @@ docCountRel = MkName "DocCount" Refl
 maxSeqRel = MkName "MaxSeq" Refl
 sumAmtRel = MkName "SumAmt" Refl
 
+workOrderRel, scoredOrdersRel, liveScoredOrdersRel, ownerScoreRel : Name
+workOrderRel = MkName "WorkOrder" Refl
+scoredOrdersRel = MkName "ScoredOrders" Refl
+liveScoredOrdersRel = MkName "LiveScoredOrders" Refl
+ownerScoreRel = MkName "OwnerScore" Refl
+
 amtRef : Name
 amtRef = MkName "Amount" Refl
 
-idCol, seqCol, amtCol, cntCol, topCol, totalCol : Name
+idCol, seqCol, amtCol, cntCol, topCol, totalCol, codeCol, ownerCol, scoreCol : Name
 idCol = MkName "id" Refl
 seqCol = MkName "seq" Refl
 amtCol = MkName "amt" Refl
 cntCol = MkName "cnt" Refl
 topCol = MkName "top" Refl
 totalCol = MkName "total" Refl
+codeCol = MkName "code" Refl
+ownerCol = MkName "owner" Refl
+scoreCol = MkName "score" Refl
 
 shortText : TypeDesc
 shortText = TypeText [] (BytesAtMost (MkSafeInt 64 Refl))
@@ -77,6 +88,9 @@ baseRel n ks as = MkRelation n (DefinitionBase ks (WriteInsertOnly ClockOwnRows)
 derivedRel : Name -> NonEmpty AttributeDesc -> NonEmpty RuleDesc -> RelationDesc
 derivedRel n hd arms = MkRelation n (DefinitionDerived DerivedKeyInferred hd (RelRules arms) [])
 
+derivedKeyedRel : Name -> NonEmpty Name -> NonEmpty AttributeDesc -> NonEmpty RuleDesc -> RelationDesc
+derivedKeyedRel n ks hd arms = MkRelation n (DefinitionDerived (DerivedKeyDeclared ks) hd (RelRules arms) [])
+
 incl : Name -> Name -> Name -> Name -> Name -> ConstraintDesc
 incl cname cRel cCol pRel pCol =
   MkConstraint cname Hidden
@@ -87,10 +101,16 @@ incl cname cRel cCol pRel pCol =
 a0 : Name -> ExprDesc
 a0 col = ExprAttribute (safeNat 0) col
 
-zeroInt : ExprDesc
-zeroInt = case checkBool (isIntegerText "0") of
-  IsTrue p => ExprLiteral (ValueInteger (MkIntegerText "0" p))
+intLit : String -> ExprDesc
+intLit s = case checkBool (isIntegerText s) of
+  IsTrue p => ExprLiteral (ValueInteger (MkIntegerText s p))
   IsFalse _ => ExprLiteral (ValueBoolean False)
+
+zeroInt : ExprDesc
+zeroInt = intLit "0"
+
+fiveHundredInt : ExprDesc
+fiveHundredInt = intLit "500"
 
 -- Schema exercising every 0-column and ungrouped-aggregate shape in Lower.LawCheck.relToSelect.
 fixtureDesc : SemanticDesc
@@ -171,6 +191,34 @@ fixtureDesc = oneLayer (MkSchema
         [ MkAtom (SourceRelation docRel) [] ]
         []
         (MkNonEmpty (MkProjected totalCol (HeadAggregate AggregateSum (a0 amtCol))) [])) [])
+  -- 8. PGL-10 F2 repro: base WorkOrder + derivedRelationKeyed ScoredOrders (with ProbedTupleOf HighScoreOnly &
+  --    ProbedKeyOf UniqueScoreKey), LiveScoredOrders (with antijoin & ProbedTupleOf LiveHighScoreOnly), and
+  --    OwnerScore (with KeyedByProbe OwnKey on owner).
+  , baseRel workOrderRel (MkNonEmpty codeCol [])
+      (MkNonEmpty (MkBaseAttribute codeCol shortText WritingCaller)
+        [ MkBaseAttribute ownerCol shortText WritingCaller
+        , MkBaseAttribute scoreCol int4Ty WritingCaller ])
+  , derivedKeyedRel scoredOrdersRel (MkNonEmpty codeCol [])
+      (MkNonEmpty (MkAttribute codeCol shortText) [ MkAttribute scoreCol int4Ty ])
+      (MkNonEmpty (MkRule
+        [ MkAtom (SourceRelation workOrderRel) [] ]
+        []
+        (MkNonEmpty (MkProjected codeCol (HeadTerm (a0 codeCol)))
+          [ MkProjected scoreCol (HeadTerm (a0 scoreCol)) ])) [])
+  , derivedKeyedRel liveScoredOrdersRel (MkNonEmpty codeCol [])
+      (MkNonEmpty (MkAttribute codeCol shortText) [ MkAttribute scoreCol int4Ty ])
+      (MkNonEmpty (MkRule
+        [ MkAtom (SourceRelation workOrderRel) [] ]
+        [ ExprAntijoin (SourceRelation excludedRel) [ MkBinding idCol (a0 codeCol) ] ]
+        (MkNonEmpty (MkProjected codeCol (HeadTerm (a0 codeCol)))
+          [ MkProjected scoreCol (HeadTerm (a0 scoreCol)) ])) [])
+  , derivedKeyedRel ownerScoreRel (MkNonEmpty ownerCol [])
+      (MkNonEmpty (MkAttribute ownerCol shortText) [ MkAttribute scoreCol int4Ty ])
+      (MkNonEmpty (MkRule
+        [ MkAtom (SourceRelation workOrderRel) [] ]
+        []
+        (MkNonEmpty (MkProjected ownerCol (HeadTerm (a0 ownerCol)))
+          [ MkProjected scoreCol (HeadTerm (a0 scoreCol)) ])) [])
   ]
   [ incl (MkName "refInLiveDoc" Refl) refRel idCol liveDocRel idCol
   , incl (MkName "liveDocInRef" Refl) liveDocRel idCol refRel idCol
@@ -180,6 +228,13 @@ fixtureDesc = oneLayer (MkSchema
   , incl (MkName "refCountInDocCount" Refl) refCountRel cntCol docCountRel cntCol
   , incl (MkName "refNatInMaxSeq" Refl) refNatRel topCol maxSeqRel topCol
   , incl (MkName "refSumInSumAmt" Refl) refSumRel totalCol sumAmtRel totalCol
+  -- PGL-10 F2: derived-relation tuple constraints & derived-relation probed key
+  , MkConstraint (MkName "HighScoreOnly" Refl) Hidden
+      (RuleTuple scoredOrdersRel (ExprCompare CompareGe (ExprField scoreCol) fiveHundredInt))
+  , MkConstraint (MkName "LiveHighScoreOnly" Refl) Hidden
+      (RuleTuple liveScoredOrdersRel (ExprCompare CompareGe (ExprField scoreCol) fiveHundredInt))
+  , MkConstraint (MkName "UniqueScoreKey" Refl) Hidden
+      (RuleKey (MkSide scoredOrdersRel (MkNonEmpty (TermAttribute scoreCol) []) []))
   ]
   [] [] [] [] [] [] [] [] [] [] [] [] [] [])
 
@@ -203,7 +258,7 @@ isDerivedNamed want (DerivedSide r _) = identText r.name == want
 isDerivedNamed _ (PhysicalSide _) = False
 
 findLaw : String -> List LawCheck -> Lookup LawCheck
-findLaw suffix = findFirst (\c => isSuffixOf suffix (identText c.name))
+findLaw want = findFirst (\c => identText c.name == want)
 
 checkLaw : String -> (LawCheck -> Bool) -> List LawCheck -> (String, Bool)
 checkLaw label ok cs = case findLaw label cs of
@@ -225,7 +280,7 @@ runChecks pg =
 
 assertions : List LawCheck -> List (String, Bool)
 assertions cs =
-  [ ("all 8 derived inclusion laws lowered", length cs == 8)
+  [ ("all 12 derived laws lowered (8 inclusions + 2 probed tuples + 2 probed keys)", length cs == 12)
   , checkLaw "refInLiveDoc" (\c =>
       isDerivedNamed "LiveDoc" c.parent
       && elem "Doc" (sideReads c.parent)
@@ -273,6 +328,37 @@ assertions cs =
       isDerivedNamed "SumAmt" c.parent
       && elem "Doc" (sideReads c.parent)
       && containsSub "coalesce(sum(" (render c.exists)) cs
+  , checkLaw "HighScoreOnly" (\c =>
+      let doSql = joinBy ";\n" (neToList (printChange {ev = NoBodies} (CheckLaw c))) in
+      isDerivedNamed "ScoredOrders" c.child
+      && elem "WorkOrder" (sideReads c.child)
+      && containsSub "WHERE NOT (" (render c.exists)
+      && containsSub "500" (render c.exists)
+      && containsSub "23514" doSql
+      && containsSub "HighScoreOnly" doSql) cs
+  , checkLaw "LiveHighScoreOnly" (\c =>
+      let doSql = joinBy ";\n" (neToList (printChange {ev = NoBodies} (CheckLaw c))) in
+      isDerivedNamed "LiveScoredOrders" c.child
+      && elem "WorkOrder" (sideReads c.child)
+      && elem "Excluded" (sideReads c.child)
+      && containsSub "NOT EXISTS" (render c.exists)
+      && containsSub "WHERE NOT (" (render c.exists)
+      && containsSub "23514" doSql
+      && containsSub "LiveHighScoreOnly" doSql) cs
+  , checkLaw "OwnerScore__pkey" (\c =>
+      let doSql = joinBy ";\n" (neToList (printChange {ev = NoBodies} (CheckLaw c))) in
+      isDerivedNamed "OwnerScore" c.child
+      && elem "WorkOrder" (sideReads c.child)
+      && containsSub "<>" (render c.exists)
+      && containsSub "23514" doSql
+      && containsSub "OwnerScore__pkey" doSql) cs
+  , checkLaw "ScoredOrders__UniqueScoreKey__key" (\c =>
+      let doSql = joinBy ";\n" (neToList (printChange {ev = NoBodies} (CheckLaw c))) in
+      isDerivedNamed "ScoredOrders" c.child
+      && elem "WorkOrder" (sideReads c.child)
+      && containsSub "<>" (render c.exists)
+      && containsSub "23514" doSql
+      && containsSub "ScoredOrders__UniqueScoreKey__key" doSql) cs
   ]
 
 report : (String, Bool) -> IO ()
@@ -285,6 +371,11 @@ printLaw c = do
   putStrLn (render c.exists ++ ";")
   putStrLn (render c.violations ++ ";")
 
+printDoLaw : LawCheck -> IO ()
+printDoLaw c = do
+  putStrLn ("-- DO_LAW: " ++ identText c.name)
+  traverse_ (\s => putStrLn (s ++ ";")) (neToList (printChange {ev = NoBodies} (CheckLaw c)))
+
 main : IO ()
 main = do
   pg <- assumePg19
@@ -293,6 +384,7 @@ main = do
     Done cs =>
       case args of
         [_, "sql"] => traverse_ printLaw cs
+        [_, "do-sql"] => traverse_ printDoLaw cs
         _ => do
           let results = assertions cs
               bad = filter (\p => not (snd p)) results

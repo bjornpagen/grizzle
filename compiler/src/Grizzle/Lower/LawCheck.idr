@@ -37,6 +37,7 @@ import Grizzle.Logical.Tuple
 import Grizzle.Logical.Build
 import Grizzle.Logical.Definitions
 import Grizzle.Logical.SetWiseCheck
+import Grizzle.Logical.DerivedCheck
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Check.Schema.Predecessor
 import Grizzle.Check.Schema.SetWise
@@ -52,6 +53,18 @@ sideSql render alias h (SelectedIR tc) = mapOutcome (\e => [e]) (tupleCheckSqlOv
 conjoined : SqlExpr 0 NotNull -> List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
 conjoined e [] = e
 conjoined e (x :: xs) = conjoined (EBinOp OpAnd e x) xs
+
+disjoined : SqlExpr 0 NotNull -> List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
+disjoined e [] = e
+disjoined e (x :: xs) = disjoined (EBinOp OpOr e x) xs
+
+isVectorBase : ScalarTy r -> Bool
+isVectorBase (TyVector _ _) = True
+isVectorBase _ = False
+
+isVectorCol : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> Bool
+isVectorCol s (TyRefinement d) = isVectorBase (refinementBaseTy s (MkDecl d))
+isVectorCol _ t = isVectorBase t
 
 -- Conditions joined by AND.
 andAll : List Sql -> Sql
@@ -547,10 +560,84 @@ checkOf ls defs render k =
             anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> lc.fromSql <~> kw KWhere <~> broken) in
         Done (MkLawCheck name lc.side lp.side anyBroken rows)))))))
 
-||| Every law of the installation no FOREIGN KEY checks, each as its check: one per Logical.SetWiseCheck.setWiseChecks,
-||| with any Computed or Elided derived side expanded from its logical definition over the physical tables it reads.
+-- One probed tuple constraint over a derived relation (Check.Catalogue's ProbedTupleOf, Logical.DerivedCheck's
+-- derivedTupleChecks): neither Computed/Elided nor Stored derived relations carry a PostgreSQL table CHECK for it,
+-- so migrations over populated tables and crossings check that no row of the derived relation breaks its predicate.
+derivedTupleCheckOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls)
+                   -> DerivedTupleCheck (schemaOf ls) -> Outcome LawCheck
+derivedTupleCheckOf ls defs render dc =
+  let k = tupleCheckPath dc
+      at = declAt (envOf (schemaOf ls)) k
+      ca = render.catAlias 0 in
+  andThen (lowerSide ls defs render at (tupleCheckRelation dc) ca 1) (\lc =>
+  andThen (constraintIdent (schemaOf ls) k) (\name =>
+  mapOutcome (\pred =>
+    let broken = kw KNot <~> parens (exprOf {p = 0} pred)
+        rows = kw KSelect <~> ident ca <+> pu PDot <+> pu PStar <~> kw KFrom <~> lc.fromSql <~> kw KWhere <~> broken
+        anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> lc.fromSql <~> kw KWhere <~> broken) in
+    MkLawCheck name lc.side lc.side anyBroken rows)
+    (tupleCheckSqlOver render (heading (envOf (schemaOf ls)) (tupleCheckRelation dc)) (\i => Done (Grizzle.Sql.Ast.ECol ca i)) (tupleCheckOf dc))))
+
+-- One probed key over a derived relation (OwnKey KeyedByProbe or DeclaredKey ProbedKeyOf, Logical.DerivedCheck's
+-- derivedKeyChecks): two rows of the derived relation agreeing on every key column and differing on at least one
+-- non-key column break the key. A key covering every attribute of the heading cannot be broken by a set.
+derivedKeyCheckOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls)
+                 -> DerivedKeyCheck (schemaOf ls) -> Outcome (List LawCheck)
+derivedKeyCheckOf ls defs render dk =
+  let kpos = neToList (keyCheckPositions dk)
+      nonKeys = filter (\c => not (elem (columnPos c) kpos)) (neToList (columns (schemaOf ls) (keyCheckRelation dk)))
+      at = case keyCheckKey dk of
+             OwnKey => declAt (envOf (schemaOf ls)) (keyCheckRelation dk)
+             DeclaredKey k _ => declAt (envOf (schemaOf ls)) k
+      ca = render.catAlias 0
+      pa = render.catAlias 1 in
+  case nonKeys of
+    [] => Done []
+    (nk0 :: nks) =>
+      andThen (lowerSide ls defs render at (keyCheckRelation dk) ca 2) (\lc =>
+      andThen (lowerSide ls defs render at (keyCheckRelation dk) pa lc.nextAlias) (\lp =>
+      andThen (case keyCheckKey dk of
+                 OwnKey => primaryKeyOf (schemaOf ls) (keyCheckRelation dk)
+                 DeclaredKey k _ => constraintIdent (schemaOf ls) k) (\name =>
+      andThen (gatherAll (columnAt (schemaOf ls) (keyCheckRelation dk)) kpos) (\kcs =>
+        case map (eqCol ca pa) kcs of
+          [] => Internal (MkIce InLowerProgram (PastItsEnd MColumn (SubjectRelation (declName (envOf (schemaOf ls)) (keyCheckRelation dk)))))
+          (e0 :: es) =>
+            let keyEq = conjoined e0 es
+                anyDiff = disjoined (neqCol ca pa nk0) (map (neqCol ca pa) nks)
+                clash = EBinOp OpAnd keyEq anyDiff
+                other = kws [KSelect, KFrom] <~> lp.fromSql <~> kw KWhere <~> exprOf clash
+                broken = kw KExists <~> parens other
+                rows = kw KSelect <~> ident ca <+> pu PDot <+> pu PStar <~> kw KFrom <~> lc.fromSql <~> kw KWhere <~> broken
+                anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> lc.fromSql <~> kw KWhere <~> broken) in
+            Done [MkLawCheck name lc.side lp.side anyBroken rows]))))
+  where
+    colIdentOf : Column (schemaOf ls) (keyCheckRelation dk) -> SqlIdent
+    colIdentOf c = render.catAttribute (Authored (columnName (schemaOf ls) c))
+
+    eqCol : SqlIdent -> SqlIdent -> Column (schemaOf ls) (keyCheckRelation dk) -> SqlExpr 0 NotNull
+    eqCol a b c =
+      let cn = colIdentOf c
+          op = if isVectorCol (schemaOf ls) (columnType (schemaOf ls) c) then OpVectorEq else OpEq in
+      EBinOp op (Grizzle.Sql.Ast.ECol a cn) (Grizzle.Sql.Ast.ECol b cn)
+
+    neqCol : SqlIdent -> SqlIdent -> Column (schemaOf ls) (keyCheckRelation dk) -> SqlExpr 0 NotNull
+    neqCol a b c =
+      let cn = colIdentOf c
+          op = if isVectorCol (schemaOf ls) (columnType (schemaOf ls) c) then OpVectorNeq else OpNeq in
+      EBinOp op (Grizzle.Sql.Ast.ECol a cn) (Grizzle.Sql.Ast.ECol b cn)
+
+||| Every law of the installation no native FOREIGN KEY, table CHECK, or unique index holds, each as its check:
+||| every set-wise / at-commit inclusion (Logical.SetWiseCheck.setWiseChecks), every probed tuple constraint over a
+||| derived relation (Logical.DerivedCheck.derivedTupleChecks), and every probed key over a derived relation
+||| (Logical.DerivedCheck.derivedKeyChecks), with any Computed or Elided derived side expanded from its logical
+||| definition over the physical tables it reads.
 export
 lawChecks : (ls : LogicalSet) -> CatalogRender (SetRoster ls) -> Outcome (List LawCheck)
 lawChecks ls render =
   let defs = definitionsOf ls in
-  andThen (setWiseChecks (schemaOf ls)) (\ks => gatherAll (checkOf ls defs render) ks)
+  andThen (setWiseChecks (schemaOf ls)) (\ks =>
+  andThen (gatherAll (checkOf ls defs render) ks) (\swLaws =>
+  andThen (gatherAll (derivedTupleCheckOf ls defs render) (derivedTupleChecks (schemaOf ls))) (\dtLaws =>
+  mapOutcome (\dkLaws => swLaws ++ dtLaws ++ concat dkLaws)
+    (gatherAll (derivedKeyCheckOf ls defs render) (derivedKeyChecks (schemaOf ls))))))
