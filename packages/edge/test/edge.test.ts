@@ -83,6 +83,12 @@ export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = pro
 				why: "A pending session, which Clerk treats as signed out, is mounted."
 			},
 			{
+				file: "packages/edge/src/clerk.ts",
+				original: 'if (payload.members.has("act")) {',
+				replacement: "if (false) {",
+				why: "A Clerk impersonation session token carrying an act claim is mounted on HTTP endpoints."
+			},
+			{
 				file: "packages/edge/src/body.ts",
 				original: "if (length > maxBytes) {",
 				replacement: "if (length > maxBytes * 4) {",

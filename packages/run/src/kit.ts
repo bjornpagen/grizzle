@@ -582,9 +582,9 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 			const rounded = Math.fround(value)
 			return (Number.isFinite(value) && !Number.isFinite(rounded)) || (value !== 0 && rounded === 0)
 				? refuse(path, "a float4 in IEEE-754 binary32 range")
-				: spend(rounded, 4, path)
+				: spend(rounded === 0 ? 0 : rounded, 4, path)
 		},
-		float8: (value, path) => spend(value, 8, path),
+		float8: (value, path) => spend(value === 0 ? 0 : value, 8, path),
 		numeric: (value, precision, scale, path) => {
 			const decimal = finiteDecimal(value, path)
 			return fitsNumeric(decimal, precision, scale)

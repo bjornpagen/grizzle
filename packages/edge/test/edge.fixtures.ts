@@ -315,6 +315,7 @@ interface SessionClaims {
 	readonly iat: number
 	readonly nbf: number
 	readonly exp: number
+	readonly act: boolean
 }
 
 const activeSession: SessionClaims = {
@@ -324,12 +325,14 @@ const activeSession: SessionClaims = {
 	sts: "active",
 	iat: 0,
 	nbf: 0,
-	exp: farFuture
+	exp: farFuture,
+	act: false
 }
 
 const sessionPayload = (session: SessionClaims): string =>
 	writeJson(
 		jsonObject([
+			...(session.act ? ([["act", jsonObject([["sub", "user_admin"]])]] as const) : []),
 			["azp", session.azp],
 			["exp", jsonNumber(String(session.exp))],
 			["iat", jsonNumber(String(session.iat))],
@@ -741,6 +744,13 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		situation: "refused at the MCP endpoint",
 		...plain,
 		request: call(list, empty, { ...activeSession, sts: "pending" }),
+		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
+	},
+	{
+		name: "an impersonation session token (act)",
+		situation: "refused at the MCP endpoint",
+		...plain,
+		request: call(list, empty, { ...activeSession, act: true }),
 		expected: { status: 401, body: refusal("unauthenticated"), holds: "unauthenticated" }
 	},
 	{

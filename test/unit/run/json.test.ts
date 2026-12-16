@@ -8,8 +8,8 @@
  * Features: an int8 past 2^53, a negative timestamp, empty bytes, an empty array, each arm of a sum, a refused member.
  */
 
-import { json } from "@bjornpagen/grizzle-run"
-import { readJson, writeJson, type Json } from "@bjornpagen/grizzle-text/json"
+import { json, kit, wire } from "@bjornpagen/grizzle-run"
+import { jsonNumber, readJson, writeJson, type Json } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import {
@@ -273,3 +273,157 @@ export const aClaimsSumReadsItsFirstArmWhoseEveryMemberReads = property.exhaust(
 	kept: [],
 	kills: []
 })
+
+const badBase64s = ["!!!not-base64", "abc", "Zg="] as const
+const protoTags = ["toString", "constructor", "__proto__", "valueOf"] as const
+const badHexCells = ["\\xZZ", "\\x0", "\\x123g"] as const
+const overflowNums = ["1e400", "-1e400"] as const
+const nonFiniteFloats = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY] as const
+
+/**
+ * Untrusted JSON and cursor inputs fail closed with `InputRefused` / `WireUnreadable` instead of uncaught
+ * `SyntaxError`/`TypeError`, JSON floats refuse overflow and print valid RFC 8259 JSON, and `-0` canonicalizes to `0`
+ * across binary and text codecs.
+ */
+export const untrustedInputsNeverCrashCodecsAndFloatsStayRfc8259AndCanonical = property.exhaust(
+	finite((source) => ({
+		badB64: source.draw(element(badBase64s)),
+		protoTag: source.draw(element(protoTags)),
+		badHex: source.draw(element(badHexCells)),
+		overflow: source.draw(element(overflowNums)),
+		special: source.draw(element(nonFiniteFloats))
+	})),
+	{
+		needs: {},
+		situations: [],
+		check:
+			() =>
+			({ badB64, protoTag, badHex, overflow, special }) =>
+				Effect.sync(() => {
+					const b64Refused = json.decode(4096, (c) => c.bytea(badB64, 64, "opaque", ["blob"]))
+					assert.deepEqual(b64Refused, {
+						tag: "InputRefused",
+						fault: { path: ["blob"], fault: "base64 in its one spelling" }
+					})
+					const armPayloadObj = json.object([
+						["digest", badB64],
+						["sub", "u1"]
+					])
+					const armFallback = json.decode(4096, (c) =>
+						c.record(armPayloadObj, [], (o, k) =>
+							k.firstArm([
+								[
+									"WithDigest",
+									(kk) => ({ digest: kk.sha256(kk.member(o, "digest", []), ["digest"]) })
+								],
+								["Fallback", (kk) => ({ sub: kk.text(kk.member(o, "sub", []), 64, ["sub"]) })]
+							])
+						)
+					)
+					assert.deepEqual(armFallback, {
+						tag: "Encoded",
+						value: { tag: "Fallback", sub: "u1" }
+					})
+
+					const sumObj = json.object([["tag", protoTag]])
+					const sumRefused = json.decode(4096, (c) =>
+						c.sum(sumObj, ["plan"], {
+							free: () => ({ tag: "free" as const })
+						})
+					)
+					assert.deepEqual(sumRefused, {
+						tag: "InputRefused",
+						fault: { path: ["plan", "tag"], fault: "one of free" }
+					})
+
+					assert.throws(() => wire.bytea(badHex), wire.WireUnreadable)
+					const badCursor = kit.cursor([badHex])
+					const cursorRefused = kit.encode(4096, (c) =>
+						c.after({ tag: "After", cursor: badCursor }, 0, wire.bytea, ["cursor"])
+					)
+					assert.equal(cursorRefused.tag, "InputRefused", "crafted bytea cursor is InputRefused")
+
+					assert.equal(
+						json.decode(4096, (c) => c.float4(jsonNumber(overflow), ["f4"])).tag,
+						"InputRefused",
+						"float4 refuses JSON overflow"
+					)
+					assert.equal(
+						json.decode(4096, (c) => c.float8(jsonNumber(overflow), ["f8"])).tag,
+						"InputRefused",
+						"float8 refuses JSON overflow"
+					)
+
+					const printedF4 = writeJson(json.of.float4(special))
+					const printedF8 = writeJson(json.of.float8(special))
+					assert.equal(readJson(printedF4).tag, "Read", "float4 special prints valid RFC 8259 JSON")
+					assert.equal(readJson(printedF8).tag, "Read", "float8 special prints valid RFC 8259 JSON")
+					assert.equal(writeJson(json.of.float4(-0)), "0", "float4 -0 prints 0")
+					assert.equal(writeJson(json.of.float8(-0)), "0", "float8 -0 prints 0")
+
+					assert.deepEqual(
+						wire.writeFloat4(-0),
+						wire.writeFloat4(0),
+						"writeFloat4 canonicalizes -0"
+					)
+					assert.deepEqual(
+						wire.writeFloat8(-0),
+						wire.writeFloat8(0),
+						"writeFloat8 canonicalizes -0"
+					)
+					const dupCopy = kit.copy(
+						[[-0, 0]],
+						(doc) => doc,
+						["vals"],
+						4096,
+						(v, c, p) => [c.float8(v, p)]
+					)
+					assert.equal(
+						dupCopy.tag,
+						"InputRefused",
+						"COPY deduplication treats -0 and 0 as the same float8 row"
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "fail-closed codec boundary (base64, sum own-property, bytea hex cursor, float overflow, RFC 8259 JSON, -0 canonicalization)"
+		},
+		box: "malformed base64, Object.prototype sum tags, malformed bytea hex cursors, float overflow, non-finite floats, and -0",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/json.ts",
+				original: "return Option.match(Rec.get(arms, tag), {",
+				replacement: "return Option.match(Option.fromUndefinedOr(arms[tag]), {",
+				why: "Prototype tag lookup invokes Object.prototype methods instead of refusing InputRefused."
+			},
+			{
+				file: "packages/run/src/json.ts",
+				original:
+					'let bytes: Uint8Array\n\ttry {\n\t\tbytes = Uint8Array.fromBase64(text)\n\t} catch (thrown) {\n\t\tif (thrown instanceof SyntaxError) {\n\t\t\treturn refuse(path, "base64 in its one spelling")\n\t\t}\n\t\tthrow thrown\n\t}',
+				replacement: "const bytes = Uint8Array.fromBase64(text)",
+				why: "Uncaught SyntaxError from fromBase64 turns malformed JSON base64 into an HTTP 500 crash."
+			},
+			{
+				file: "packages/run/src/wire.ts",
+				original:
+					'try {\n\t\treturn Uint8Array.fromHex(Str.slice(2)(cell))\n\t} catch (thrown) {\n\t\tif (thrown instanceof SyntaxError) {\n\t\t\tthrow unreadable("bytea is in hex output, \\\\x and even hex digits")\n\t\t}\n\t\tthrow thrown\n\t}',
+				replacement: "return Uint8Array.fromHex(Str.slice(2)(cell))",
+				why: "Uncaught SyntaxError from fromHex turns a crafted bytea pagination cursor into an HTTP 500 crash."
+			},
+			{
+				file: "packages/run/src/json.ts",
+				original:
+					'float8: (json, path) => {\n\t\t\tconst value = Number(numberText(json, path))\n\t\t\treturn Number.isFinite(value) ? v.float8(value, path) : refuse(path, "a finite float8")\n\t\t},',
+				replacement: "float8: (json, path) => v.float8(Number(numberText(json, path)), path),",
+				why: "JSON float overflow (1e400 -> Infinity) bypasses float8 validation instead of refusing InputRefused."
+			},
+			{
+				file: "packages/run/src/wire.ts",
+				original: "fixed(8, (v) => v.setFloat64(0, value === 0 ? 0 : value))",
+				replacement: "fixed(8, (v) => v.setFloat64(0, value))",
+				why: "Preserving -0 in writeFloat8 breaks COPY row deduplication parity with PG float8 equality (-0 = 0)."
+			}
+		]
+	}
+)

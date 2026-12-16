@@ -171,7 +171,8 @@ export const textClaim = (payload: JsonObject, claim: string): string | undefine
 /**
  * Checks a verified payload's claims (clerk.com/docs/backend-requests/manual-jwt): `iss` the instance's; `azp` one of
  * the authorized parties; `sts` `active` (a `pending` session, an organization still to choose, Clerk's
- * authenticateRequest treats as signed out); `sub` a text; `exp`, `nbf` and `iat` safe integers, now inside
+ * authenticateRequest treats as signed out); no `act` claim (RFC 8693 impersonation/delegation refused); `sub` a text;
+ * `exp`, `nbf` and `iat` safe integers, now inside
  * [nbf − skew, exp + skew), `exp − iat` at most the instance's token lifetime and `iat` not past now + skew, so no
  * token, however minted, is good for longer than one lifetime from now. An expired or not yet valid token is
  * `tokenExpired`, a fresh one may pass; every other failure is `unauthenticated`.
@@ -190,6 +191,9 @@ const checkClaims = (
 	}
 	if (textClaim(payload, "sts") !== "active") {
 		return Result.fail(unauthenticated("the session is not active"))
+	}
+	if (payload.members.has("act")) {
+		return Result.fail(unauthenticated("the session token acts for another party (act)"))
 	}
 	const subject = textClaim(payload, "sub")
 	if (subject === undefined) {

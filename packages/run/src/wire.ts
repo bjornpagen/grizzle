@@ -233,7 +233,14 @@ export const bytea = (cell: string): Uint8Array => {
 	if (!Str.startsWith("\\x")(cell)) {
 		throw unreadable("bytea is in hex output, \\x and its digits")
 	}
-	return Uint8Array.fromHex(Str.slice(2)(cell))
+	try {
+		return Uint8Array.fromHex(Str.slice(2)(cell))
+	} catch (thrown) {
+		if (thrown instanceof SyntaxError) {
+			throw unreadable("bytea is in hex output, \\x and even hex digits")
+		}
+		throw thrown
+	}
 }
 
 /** A SHA-256 digest's `bytea` text: exactly 32 bytes. */
@@ -359,7 +366,7 @@ export const writeFloat4 = (value: number): Uint8Array => {
 	if ((Number.isFinite(value) && !Number.isFinite(rounded)) || (value !== 0 && rounded === 0)) {
 		throw unreadable(`float4 out of binary32 range: ${value}`)
 	}
-	return fixed(4, (v) => v.setFloat32(0, rounded))
+	return fixed(4, (v) => v.setFloat32(0, rounded === 0 ? 0 : rounded))
 }
 
 /** A `date`'s binary form from days since the Unix epoch. */
@@ -367,7 +374,8 @@ export const writeDate = (days: number): Uint8Array =>
 	fixed(4, (v) => v.setInt32(0, days - pgEpochDays))
 
 /** A `float8`'s binary form. */
-export const writeFloat8 = (value: number): Uint8Array => fixed(8, (v) => v.setFloat64(0, value))
+export const writeFloat8 = (value: number): Uint8Array =>
+	fixed(8, (v) => v.setFloat64(0, value === 0 ? 0 : value))
 
 /**
  * A one-dimensional array's binary form (`array_send`): its dimension count (0 for the empty array, else 1), its flags

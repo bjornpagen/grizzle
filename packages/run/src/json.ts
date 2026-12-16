@@ -125,7 +125,15 @@ const integerOf = (json: Json, path: Path): number => {
 
 const base64Of = (json: Json, path: Path): Uint8Array => {
 	const text = stringOf(json, path)
-	const bytes = Uint8Array.fromBase64(text)
+	let bytes: Uint8Array
+	try {
+		bytes = Uint8Array.fromBase64(text)
+	} catch (thrown) {
+		if (thrown instanceof SyntaxError) {
+			return refuse(path, "base64 in its one spelling")
+		}
+		throw thrown
+	}
 	return bytes.toBase64() === text ? bytes : refuse(path, "base64 in its one spelling")
 }
 
@@ -160,8 +168,16 @@ const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck =>
 		int4: (json, path) => v.int4(integerOf(json, path), path),
 		int8: (json, path) => v.int8(exactInteger(json, path), path),
 		natural: (json, path) => v.natural(exactInteger(json, path), path),
-		float4: (json, path) => v.float4(Number(numberText(json, path)), path),
-		float8: (json, path) => v.float8(Number(numberText(json, path)), path),
+		float4: (json, path) => {
+			const value = Number(numberText(json, path))
+			return Number.isFinite(value)
+				? v.float4(value, path)
+				: refuse(path, "a float4 in IEEE-754 binary32 range")
+		},
+		float8: (json, path) => {
+			const value = Number(numberText(json, path))
+			return Number.isFinite(value) ? v.float8(value, path) : refuse(path, "a finite float8")
+		},
 		numeric: (json, precision, scale, path) =>
 			v.numeric(numberText(json, path), precision, scale, path),
 		numericAny: (json, path) => v.numericAny(numberText(json, path), path),
@@ -203,7 +219,7 @@ const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck =>
 		sum: (json, path, arms) => {
 			const object = objectOf(json, path)
 			const tag = stringOf(memberOf(object, "tag", path), Arr.append(path, "tag"))
-			return Option.match(Option.fromUndefinedOr(arms[tag]), {
+			return Option.match(Rec.get(arms, tag), {
 				onNone: () => refuse(Arr.append(path, "tag"), `one of ${Arr.join(Rec.keys(arms), ", ")}`),
 				onSome: (arm) => arm(object, c)
 			})
@@ -284,8 +300,10 @@ export const of = Object.freeze({
 	int4: (value: number): Json => jsonNumber(String(value)),
 	int8: (value: bigint): Json => jsonNumber(value.toString()),
 	natural: (value: bigint): Json => jsonNumber(value.toString()),
-	float4: (value: number): Json => jsonNumber(String(value)),
-	float8: (value: number): Json => jsonNumber(String(value)),
+	float4: (value: number): Json =>
+		Number.isFinite(value) ? jsonNumber(String(value === 0 ? 0 : value)) : String(value),
+	float8: (value: number): Json =>
+		Number.isFinite(value) ? jsonNumber(String(value === 0 ? 0 : value)) : String(value),
 	numeric: (value: string): Json => jsonNumber(value),
 	numericIntegral: (value: bigint): Json => jsonNumber(value.toString()),
 	bool: (value: boolean): Json => value,
