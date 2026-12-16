@@ -17,6 +17,14 @@
 #      interpreter that is not there, is not used.
 #   8. Retention: the keys read out of a commit are exactly the keys its build takes, and unretained names exactly the
 #      entries outside the working set no retained commit builds.
+#   9. Byte-bounded admission on consecutive unrelated edits (A -> B -> edit B only for C) with budget for two entries.
+#  10. Exact-fit (used + incoming == max) vs one-byte-short (used + incoming == max + 1) budget boundary.
+#  11. Concurrent writer races with room for only one entry (same key recheck + distinct keys serialization).
+#  12. Protected hit and held-reader lease prevent eviction under byte-budget pressure (skip insert, private build intact).
+#  13. Failure/crash recovery (dead-PID .tmp.* reclamation, live-PID residual block charging, cold refusal, invalid/
+#      overflow GRIZZLE_SNAPSHOT_MAX_BYTES refusal, corrupted seal replacement under tight budget, hard exit-75 floor).
+#  14. Immutable zstd compressed seed reuse (compiler/test/seed-ttc.sh): pack/unpack/verify, private-lane inode
+#      isolation (nlink == 1, distinct inodes, zero cross-lane mutation), truncated/tampered rejection, backward warm hit.
 set -euo pipefail
 shopt -s inherit_errexit
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -94,9 +102,9 @@ built() {
 # recorded sources, and each module's binary is its recorded source's bytes.
 whole() {
 	local entries e k m
-	entries=$(cd "$cache" && ls -A)
-	if [ "$(echo "$entries" | wc -l)" != 1 ] || [[ "$entries" == .* ]]; then
-		fail "$1: the store holds $(echo "$entries" | tr '\n' ' '), not one entry"
+	entries=$(find "$cache" -mindepth 1 -maxdepth 1 ! -name '.writer.lock' -printf '%f\n' | LC_ALL=C sort)
+	if [ -z "$entries" ] || [ "$(printf '%s\n' "$entries" | wc -l)" != 1 ] || [[ "$entries" == .* ]]; then
+		fail "$1: the store holds $(printf '%s' "$entries" | tr '\n' ' '), not one entry"
 		return
 	fi
 	e="$cache/$entries"
@@ -200,9 +208,11 @@ aged() {
 }
 # kept <case>: the store holds nothing half-written or evicted, and every entry is its key's.
 kept() {
-	local e
-	[ -z "$(cd "$cache" && ls -A | grep '^\.')" ] || fail "$1: the store holds $(cd "$cache" && ls -A | grep '^\.' | tr '\n' ' ')"
+	local e stray
+	stray=$(find "$cache" -mindepth 1 -maxdepth 1 -name '.*' ! -name '.writer.lock' -printf '%f\n')
+	[ -z "$stray" ] || fail "$1: the store holds $(printf '%s' "$stray" | tr '\n' ' ')"
 	for e in "$cache"/*; do
+		[ -e "$e" ] || continue
 		[ "$(cat "$e/.key")" = "$(basename "$e")" ] || fail "$1: $(basename "$e") is not its key's"
 	done
 }
@@ -363,6 +373,375 @@ retained_commits() {
 	echo "$repo/.git 0000000000000000000000000000000000000000"
 }
 unretained > /dev/null 2>&1 && fail "retain: an unreadable retained commit still named entries"
+
+# --- Byte-budget admission, writer serialization, crash recovery & immutable compressed seeds (Cases 9..14) ---
+# Isolate byte-budget cases from the host file system's live idris2 count; Case 13f re-verifies the hard exit-75 floor.
+floor_bytes() {
+	echo 0
+}
+free_bytes() {
+	echo 1000000000
+}
+# entry_count: number of hex-keyed entries standing in $cache.
+entry_count() {
+	find "$cache" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9a-f]+' | wc -l
+}
+# holding_pairs: each stored entry's "A:B" pair, sorted, on one line.
+holding_pairs() {
+	local d
+	for d in "$cache"/*; do
+		[ -d "$d" ] || continue
+		printf '%s:%s\n' "$(cat "$d/ttc/v/A.ttc")" "$(cat "$d/ttc/v/B.ttc")"
+	done | LC_ALL=C sort | tr '\n' ' '
+}
+# Calibrate the exact block-allocated on-disk byte size of one sealed stub entry.
+fresh calibrate
+workspace cal0 ca0 cb0
+build cal0
+whole calibrate
+entry_sz=$(store_used_bytes)
+[ "$entry_sz" -gt 0 ] || fail "calibrate: measured entry size was $entry_sz"
+[ "$(store_max_bytes)" = "$storeMaxBytesDefault" ] || fail "calibrate: default max bytes was $(store_max_bytes), not $storeMaxBytesDefault"
+
+# 9. Consecutive unrelated edits (A -> B -> edit B only for C) with injected budget for exactly two entries.
+fresh budget-seq
+export GRIZZLE_SNAPSHOT_MAX_BYTES=$((2 * entry_sz))
+workspace seq-a sa1 sb0
+build seq-a
+workspace seq-b sa2 sb0
+build seq-b
+[ "$(entry_count)" = 2 ] || fail "seq: expected 2 entries after A and B, got $(entry_count)"
+[ "$(store_used_bytes)" -le "$GRIZZLE_SNAPSHOT_MAX_BYTES" ] || fail "seq: used $(store_used_bytes) > max $GRIZZLE_SNAPSHOT_MAX_BYTES"
+# Warm hits for both A and B.
+: > "$STUB_LOG"
+workspace seq-a-hit sa1 sb0
+build seq-a-hit
+grep -q "(cached " "$t/seq-a-hit.out" || fail "seq: A was not a warm hit"
+[ "$(built seq-a-hit)" = 0 ] || fail "seq: warm hit on A rebuilt $(built seq-a-hit) modules"
+workspace seq-b-hit sa2 sb0
+build seq-b-hit
+grep -q "(cached " "$t/seq-b-hit.out" || fail "seq: B was not a warm hit"
+[ "$(built seq-b-hit)" = 0 ] || fail "seq: warm hit on B rebuilt $(built seq-b-hit) modules"
+# Unrelated edit to B only (C = sa2/sb1) while A and B are both fresh: budget enforced by skipping insert,
+# A & B remain intact, and C's private build output holds sb1.
+workspace seq-c-fresh sa2 sb1
+build seq-c-fresh
+grep -q "skipping cache insert" "$t/seq-c-fresh.out" || fail "seq: C under protected full budget did not skip insert"
+[ "$(entry_count)" = 2 ] || fail "seq: fresh C changed entry count to $(entry_count)"
+[ "$(store_used_bytes)" -le "$GRIZZLE_SNAPSHOT_MAX_BYTES" ] || fail "seq: used $(store_used_bytes) > max after fresh C"
+[ "$(holding_pairs)" = "sa1:sb0 sa2:sb0 " ] || fail "seq: fresh C disturbed protected working set: $(holding_pairs)"
+[ "$(cat "$t/seq-c-fresh/compiler/build/ttc/v/B.ttc")" = sb1 ] || fail "seq: C's private output lost edit sb1"
+kept "seq, fresh skip"
+# Age A (oldest) and B (newer) outside storeWindowSeconds: adding C evicts A before copying and admits C.
+touch -d '3 hours ago' "$(entry sa1)"
+touch -d '2 hours ago' "$(entry sa2)"
+workspace seq-c-aged sa2 sb1
+build seq-c-aged
+[ "$(entry_count)" = 2 ] || fail "seq: aged C left $(entry_count) entries, not 2"
+[ "$(store_used_bytes)" -le "$GRIZZLE_SNAPSHOT_MAX_BYTES" ] || fail "seq: used $(store_used_bytes) > max after aged C"
+[ "$(holding_pairs)" = "sa2:sb0 sa2:sb1 " ] || fail "seq: aged C did not evict oldest A alone: $(holding_pairs)"
+kept "seq, aged admit"
+: > "$STUB_LOG"
+workspace seq-c-hit sa2 sb1
+build seq-c-hit
+grep -q "(cached " "$t/seq-c-hit.out" || fail "seq: admitted C was not a warm hit"
+[ "$(built seq-c-hit)" = 0 ] || fail "seq: warm hit on C rebuilt $(built seq-c-hit) modules"
+
+# 10. Exact-fit (used + incoming == max) vs one-byte-short (used + incoming == max + 1) boundary.
+fresh boundary-exact
+export GRIZZLE_SNAPSHOT_MAX_BYTES=$((2 * entry_sz))
+workspace bx1 ba1 x
+build bx1
+workspace bx2 ba2 x
+build bx2
+[ "$(entry_count)" = 2 ] || fail "boundary exact: expected 2 entries at exact fit, got $(entry_count)"
+[ "$(store_used_bytes)" = "$GRIZZLE_SNAPSHOT_MAX_BYTES" ] || fail "boundary exact: used $(store_used_bytes) != max $GRIZZLE_SNAPSHOT_MAX_BYTES"
+kept "boundary exact"
+
+fresh boundary-short-evict
+export GRIZZLE_SNAPSHOT_MAX_BYTES=$((2 * entry_sz - 1))
+workspace bs1 bs1a x
+build bs1
+aged bs1a
+workspace bs2 bs2a x
+build bs2
+[ "$(entry_count)" = 1 ] || fail "boundary short evict: expected 1 entry after eviction, got $(entry_count)"
+[ "$(holding)" = "bs2a " ] || fail "boundary short evict: expected bs2a alone, got $(holding)"
+[ "$(store_used_bytes)" -le "$GRIZZLE_SNAPSHOT_MAX_BYTES" ] || fail "boundary short evict: used $(store_used_bytes) > max $GRIZZLE_SNAPSHOT_MAX_BYTES"
+kept "boundary short evict"
+
+fresh boundary-short-skip
+export GRIZZLE_SNAPSHOT_MAX_BYTES=$((2 * entry_sz - 1))
+workspace bsk1 bsk1a x
+build bsk1
+workspace bsk2 bsk2a x
+build bsk2
+grep -q "skipping cache insert" "$t/bsk2.out" || fail "boundary short skip: did not skip insert at max + 1 with protected entry"
+[ "$(entry_count)" = 1 ] || fail "boundary short skip: expected 1 entry, got $(entry_count)"
+[ "$(holding)" = "bsk1a " ] || fail "boundary short skip: protected entry changed: $(holding)"
+[ "$(cat "$t/bsk2/compiler/build/ttc/v/A.ttc")" = bsk2a ] || fail "boundary short skip: skipped build lost private output"
+kept "boundary short skip"
+
+# 11. Concurrent writer races with room for only one entry (max_bytes == entry_sz).
+fresh race-same
+export GRIZZLE_SNAPSHOT_MAX_BYTES=$entry_sz
+workspace rs1 rsame0 x
+workspace rs2 rsame0 x
+coproc race_same_w {
+	prepare rs1
+	echo ready
+	read -r _
+	finish rs1
+}
+rs_pid=$race_same_w_PID
+prepare rs2
+read -r _ <&"${race_same_w[0]}"
+echo ready >&"${race_same_w[1]}"
+finish rs2
+wait "$rs_pid" || fail "race-same: rs1 failed: $(cat "$t/rs1.out")"
+whole race-same
+[ "$(store_used_bytes)" -le "$GRIZZLE_SNAPSHOT_MAX_BYTES" ] || fail "race-same: used $(store_used_bytes) > max $GRIZZLE_SNAPSHOT_MAX_BYTES"
+kept "race-same"
+
+fresh race-distinct
+export GRIZZLE_SNAPSHOT_MAX_BYTES=$entry_sz
+workspace rd1 rdist1 x
+workspace rd2 rdist2 x
+coproc race_dist_w {
+	prepare rd1
+	echo ready
+	read -r _
+	finish rd1
+}
+rd_pid=$race_dist_w_PID
+prepare rd2
+read -r _ <&"${race_dist_w[0]}"
+echo ready >&"${race_dist_w[1]}"
+finish rd2
+wait "$rd_pid" || fail "race-distinct: rd1 failed: $(cat "$t/rd1.out")"
+whole race-distinct
+[ "$(store_used_bytes)" -le "$GRIZZLE_SNAPSHOT_MAX_BYTES" ] || fail "race-distinct: used $(store_used_bytes) > max $GRIZZLE_SNAPSHOT_MAX_BYTES"
+[ "$(cat "$t/rd1/compiler/build/ttc/v/A.ttc")" = rdist1 ] || fail "race-distinct: rd1 lost its private build"
+[ "$(cat "$t/rd2/compiler/build/ttc/v/A.ttc")" = rdist2 ] || fail "race-distinct: rd2 lost its private build"
+kept "race-distinct"
+
+# 12. Protected hit and held-reader lease protection under byte-budget pressure (room for 1 entry).
+fresh protect-hit
+export GRIZZLE_SNAPSHOT_MAX_BYTES=$entry_sz
+workspace ph1 pha x
+build ph1
+aged pha
+# Warm hit refreshes pha into the working set.
+workspace ph1-hit pha x
+build ph1-hit
+grep -q "(cached " "$t/ph1-hit.out" || fail "protect-hit: pha was not restored"
+workspace ph2 phb x
+build ph2
+grep -q "skipping cache insert" "$t/ph2.out" || fail "protect-hit: phb did not skip when protected hit filled budget"
+[ "$(holding)" = "pha " ] || fail "protect-hit: protected hit was evicted: $(holding)"
+[ "$(cat "$t/ph2/compiler/build/ttc/v/A.ttc")" = phb ] || fail "protect-hit: skipped build lost private output"
+kept "protect-hit"
+
+fresh reader-lease
+export GRIZZLE_SNAPSHOT_MAX_BYTES=$entry_sz
+workspace rl1 rla x
+build rl1
+aged rla
+# Even though rla is outside the working set, an active shared reader lock protects it from eviction.
+exec {lease_fd}< "$(entry rla)/.lock"
+flock -s "$lease_fd"
+workspace rl2 rlb x
+build rl2
+exec {lease_fd}<&-
+grep -q "skipping cache insert" "$t/rl2.out" || fail "reader-lease: rlb did not skip while reader held rla"
+whole "reader-lease, held"
+[ "$(holding)" = "rla " ] || fail "reader-lease: held entry was evicted: $(holding)"
+[ "$(cat "$t/rl2/compiler/build/ttc/v/A.ttc")" = rlb ] || fail "reader-lease: skipped build lost private output"
+# Once the reader releases its lock, the aged entry is evicted and rlb is admitted cleanly.
+workspace rl2-after rlb x
+build rl2-after
+whole "reader-lease, released"
+[ "$(holding)" = "rlb " ] || fail "reader-lease: released aged entry was not evicted: $(holding)"
+[ "$(store_used_bytes)" -le "$GRIZZLE_SNAPSHOT_MAX_BYTES" ] || fail "reader-lease: used $(store_used_bytes) > max"
+
+# 13. Failure/crash recovery, residual charging, cold refusal, invalid/overflow budget, seal repair, & hard exit 75.
+# 13a. Stale dead-PID .tmp.* residual + simulated SIGKILL writer crash are reclaimed cleanly under writer lock.
+fresh crash-reclaim
+export GRIZZLE_SNAPSHOT_MAX_BYTES=$entry_sz
+mkdir -p "$cache/.tmp.999999.dead"
+dd if=/dev/zero of="$cache/.tmp.999999.dead/junk" bs=4096 count=16 2> /dev/null
+# Spawn a real subshell holding .writer.lock and creating its own .tmp.<BASHPID>.killed, then SIGKILL it.
+(
+	exec {klock}>> "$cache/.writer.lock"
+	flock -x "$klock"
+	mkdir -p "$cache/.tmp.${BASHPID}.killed"
+	dd if=/dev/zero of="$cache/.tmp.${BASHPID}.killed/junk" bs=4096 count=16 2> /dev/null
+	printf '%s\n' "$BASHPID" > "$t/killed.pid"
+	sleep 60
+) &
+kill_sub=$!
+for _ in $(seq 1 50); do
+	[ -s "$t/killed.pid" ] && break
+	sleep 0.05
+done
+[ -s "$t/killed.pid" ] || fail "crash-reclaim: helper did not create residual"
+kill -9 "$kill_sub" 2> /dev/null || true
+wait "$kill_sub" 2> /dev/null || true
+[ "$(entry_count)" = 0 ] || fail "crash-reclaim: killed writer left broken hex entry"
+workspace cr1 cra x
+build cr1
+whole crash-reclaim
+[ "$(store_used_bytes)" = "$entry_sz" ] || fail "crash-reclaim: stale residuals were not reclaimed (used=$(store_used_bytes))"
+kept "crash-reclaim"
+
+# 13b. Live-PID residual blocks are NOT deleted and ARE charged honestly against the byte budget.
+fresh live-residual
+export GRIZZLE_SNAPSHOT_MAX_BYTES=$entry_sz
+mkdir -p "$cache/.tmp.$$.live"
+dd if=/dev/zero of="$cache/.tmp.$$.live/busy" bs=4096 count=2 2> /dev/null
+workspace lr1 lra x
+build lr1
+grep -q "skipping cache insert" "$t/lr1.out" || fail "live-residual: live temp blocks were not charged to budget"
+[ -d "$cache/.tmp.$$.live" ] || fail "live-residual: live-PID temp dir was wrongly deleted"
+[ "$(entry_count)" = 0 ] || fail "live-residual: entry admitted despite live residual consuming budget"
+rm -rf "$cache/.tmp.$$.live"
+
+# 13c. Cold refusal when single build exceeds max_bytes (entry_sz - 1 and 0).
+for cold_max in $((entry_sz - 1)) 0; do
+	fresh "cold-$cold_max"
+	export GRIZZLE_SNAPSHOT_MAX_BYTES=$cold_max
+	workspace "cm-$cold_max" cma x
+	build "cm-$cold_max"
+	grep -q "exceeds store budget" "$t/cm-$cold_max.out" || fail "cold-$cold_max: refusal not logged"
+	[ "$(entry_count)" = 0 ] || fail "cold-$cold_max: entry admitted when incoming > max"
+	[ "$(cat "$t/cm-$cold_max/compiler/build/ttc/v/A.ttc")" = cma ] || fail "cold-$cold_max: private build corrupted"
+	kept "cold-$cold_max"
+done
+
+# 13d. Overflow and invalid GRIZZLE_SNAPSHOT_MAX_BYTES values are refused cleanly.
+for bad_budget in "" "-1" "abc" "4611686018427387904" "99999999999999999999999999999"; do
+	fresh "bad-budget-${#bad_budget}"
+	export GRIZZLE_SNAPSHOT_MAX_BYTES=$bad_budget
+	if store_max_bytes > /dev/null 2>&1; then
+		fail "bad-budget '$bad_budget': store_max_bytes accepted invalid/overflow budget"
+	fi
+	workspace "bb-${#bad_budget}" bba x
+	build "bb-${#bad_budget}"
+	grep -q "invalid GRIZZLE_SNAPSHOT_MAX_BYTES" "$t/bb-${#bad_budget}.out" || fail "bad-budget '$bad_budget': refusal not reported"
+	[ "$(entry_count)" = 0 ] || fail "bad-budget '$bad_budget': admitted entry under invalid budget"
+	[ "$(cat "$t/bb-${#bad_budget}/compiler/build/ttc/v/A.ttc")" = bba ] || fail "bad-budget '$bad_budget': private build lost"
+	kept "bad-budget-${#bad_budget}"
+done
+
+# 13e. Invalid seal / corrupted proof replacement under tight 1-entry budget (old bad entry removed before budget check).
+fresh seal-tight
+export GRIZZLE_SNAPSHOT_MAX_BYTES=$entry_sz
+workspace st0 sta x
+build st0
+echo corrupt >> "$(entry sta)/ttc/v/A.ttc"
+workspace st1 sta x
+build st1
+grep -q "not used" "$t/st1.out" || fail "seal-tight: corrupted seal was not rejected"
+whole seal-tight
+[ "$(store_used_bytes)" = "$entry_sz" ] || fail "seal-tight: used $(store_used_bytes) != $entry_sz after replacement"
+
+# 13f. Hard exit-75 filesystem floor remains independent of byte budget.
+fresh floor-preserved
+export GRIZZLE_SNAPSHOT_MAX_BYTES=$((10 * entry_sz))
+floor_bytes() {
+	echo 3000
+}
+free_bytes() {
+	echo 1000
+}
+workspace fp1 fpa x
+fp_rc=0
+build_in fp1 || fp_rc=$?
+[ "$fp_rc" = 75 ] || fail "floor-preserved: expected exit 75 under hard filesystem floor, got $fp_rc"
+grep -q "DISK PRESSURE" "$t/fp1.out" || fail "floor-preserved: missing DISK PRESSURE message"
+# Restore normal free_bytes and verify tight byte budget skips with exit 0 (never 75).
+free_bytes() {
+	echo 1000000000
+}
+export GRIZZLE_SNAPSHOT_MAX_BYTES=$((entry_sz - 1))
+workspace fp2 fpb x
+fp2_rc=0
+build_in fp2 || fp2_rc=$?
+[ "$fp2_rc" = 0 ] || fail "floor-preserved: byte-budget skip exited $fp2_rc, not 0"
+unset GRIZZLE_SNAPSHOT_MAX_BYTES
+
+# 14. Immutable zstd compressed seed reuse (seed-ttc.sh): pack, unpack, verify, lane isolation & corruption rejection.
+seed_helper="$here/seed-ttc.sh"
+seed_src="$t/seed-src"
+seed_pkg="$t/seed-pkg"
+lane1="$t/lane1-build"
+lane2="$t/lane2-build"
+mkdir -p "$seed_src/ttc/2025081600/Grizzle/Desc" "$seed_src/.sources/src"
+printf 'canonical-ttc-payload-0123456789\n' > "$seed_src/ttc/2025081600/Grizzle/Desc/Canonical.ttc"
+printf 'canonical-ttm-payload-abcdef\n' > "$seed_src/ttc/2025081600/Grizzle/Desc/Canonical.ttm"
+printf 'module Main\n' > "$seed_src/.sources/src/Main.idr"
+"$seed_helper" pack "$seed_src" "$seed_pkg" || fail "seed: pack failed"
+"$seed_helper" verify "$seed_pkg" || fail "seed: verify seed failed"
+[ "$(stat -c %a "$seed_pkg/seed.tar.zst")" = 444 ] || fail "seed: archive is not read-only 444"
+"$seed_helper" unpack "$seed_pkg" "$lane1" || fail "seed: unpack lane1 failed"
+"$seed_helper" unpack "$seed_pkg" "$lane2" || fail "seed: unpack lane2 failed"
+"$seed_helper" verify "$seed_pkg" "$lane1" || fail "seed: verify lane1 failed"
+"$seed_helper" verify "$seed_pkg" "$lane2" || fail "seed: verify lane2 failed"
+# Verify zero shared hardlinks (nlink == 1) and distinct inodes across source, lane1 and lane2.
+src_ino=$(stat -c %i "$seed_src/ttc/2025081600/Grizzle/Desc/Canonical.ttc")
+l1_ino=$(stat -c %i "$lane1/ttc/2025081600/Grizzle/Desc/Canonical.ttc")
+l2_ino=$(stat -c %i "$lane2/ttc/2025081600/Grizzle/Desc/Canonical.ttc")
+l1_nlink=$(stat -c %h "$lane1/ttc/2025081600/Grizzle/Desc/Canonical.ttc")
+l2_nlink=$(stat -c %h "$lane2/ttc/2025081600/Grizzle/Desc/Canonical.ttc")
+[ "$l1_nlink" = 1 ] && [ "$l2_nlink" = 1 ] || fail "seed: unpacked files have nlink > 1 ($l1_nlink, $l2_nlink)"
+[ "$src_ino" != "$l1_ino" ] && [ "$src_ino" != "$l2_ino" ] && [ "$l1_ino" != "$l2_ino" ] ||
+	fail "seed: lanes share inodes ($src_ino, $l1_ino, $l2_ino)"
+# Mutating lane1 must never alter lane2 or the immutable seed.
+printf 'mutated-in-lane1\n' > "$lane1/ttc/2025081600/Grizzle/Desc/Canonical.ttc"
+"$seed_helper" verify "$seed_pkg" "$lane2" || fail "seed: mutating lane1 altered lane2"
+if "$seed_helper" verify "$seed_pkg" "$lane1" 2> /dev/null; then
+	fail "seed: verify failed to detect mutation in lane1"
+fi
+# Truncated zstd stream (even with recomputed archive.sha256) must be refused leaving zero partial target.
+bad_trunc="$t/seed-trunc"
+mkdir -p "$bad_trunc"
+cp "$seed_pkg/seed.tar.zst" "$seed_pkg/files.sha256" "$bad_trunc/"
+chmod 0644 "$bad_trunc/seed.tar.zst" "$bad_trunc/files.sha256"
+truncate -s 12 "$bad_trunc/seed.tar.zst"
+(cd "$bad_trunc" && sha256sum seed.tar.zst files.sha256 > archive.sha256)
+if "$seed_helper" unpack "$bad_trunc" "$t/lane-trunc" 2> /dev/null; then
+	fail "seed: truncated zstd stream was accepted"
+fi
+[ ! -e "$t/lane-trunc" ] || fail "seed: truncated unpack left partial target"
+[ -z "$(find "$t" -maxdepth 1 -name '.seed-unpack.*')" ] || fail "seed: truncated unpack left residual staging dir"
+# Manifest mismatch (tampered files.sha256 with recomputed archive.sha256) must be refused leaving zero partial target.
+bad_manifest="$t/seed-manifest"
+mkdir -p "$bad_manifest"
+cp "$seed_pkg/seed.tar.zst" "$seed_pkg/files.sha256" "$bad_manifest/"
+chmod 0644 "$bad_manifest/seed.tar.zst" "$bad_manifest/files.sha256"
+sed -i '1s/^[0-9a-f]/f/' "$bad_manifest/files.sha256"
+# Ensure line 1 really changed even if original hash started with f.
+if cmp -s "$seed_pkg/files.sha256" "$bad_manifest/files.sha256"; then
+	sed -i '1s/^[0-9a-f]/0/' "$bad_manifest/files.sha256"
+fi
+(cd "$bad_manifest" && sha256sum seed.tar.zst files.sha256 > archive.sha256)
+if "$seed_helper" unpack "$bad_manifest" "$t/lane-manifest" 2> /dev/null; then
+	fail "seed: manifest mismatch was accepted"
+fi
+[ ! -e "$t/lane-manifest" ] || fail "seed: manifest mismatch left partial target"
+[ -z "$(find "$t" -maxdepth 1 -name '.seed-unpack.*')" ] || fail "seed: manifest mismatch left residual staging dir"
+# Backward compatibility: a sealed entry restored via restore() never requires or creates .writer.lock.
+fresh compat-warm
+workspace cw0 cwa x
+build cw0
+rm -f "$cache/.writer.lock"
+: > "$STUB_LOG"
+workspace cw1 cwa x
+snapshot_root=$(mktemp -d "$t/cw1/snapshots.XXXXXX")
+take_snapshot "$t/cw1/compiler" "$t/cw1/compiler/grizzle.ipkg" > "$t/cw1.out" 2>&1
+[ "$snap_cached" = 1 ] || fail "compat-warm: sealed entry was not restored"
+[ ! -e "$cache/.writer.lock" ] || fail "compat-warm: warm restore touched .writer.lock"
+give_back
 
 [ "$failed" = 0 ] && echo "snapshot-store: the store holds each key's own build"
 exit "$failed"

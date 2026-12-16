@@ -28,10 +28,14 @@
 # checkout. A reader takes an entry only when its copy is exactly what it sealed and its executables' interpreter is
 # there; a copy that is not what it sealed is replaced by the next publish of its key, and only of its key.
 #
-# Bounded: every publish evicts the entries outside the working set (stamped, by publish or restore, longer than
-# storeWindowSeconds ago), least recently used first, until the builds in flight have their floor of free space; an
-# entry a reader holds (its shared lock) is never evicted, and an evicted one is renamed to a tombstone under its
-# exclusive lock before it is removed.
+# Bounded: every publish enforces a byte budget over the store (storeMaxBytesDefault, overridable via
+# GRIZZLE_SNAPSHOT_MAX_BYTES) under an exclusive store writer lock (.writer.lock, never blocking warm reads): dead-PID
+# staging residuals are reclaimed, entries outside the working set (stamped longer than storeWindowSeconds ago) are
+# evicted least-recently-used first BEFORE copying until used + incoming fits within the budget, and if the build
+# exceeds the budget or protected/held entries prevent freeing enough bytes, cache insertion is skipped cleanly without
+# copying or failing the caller's private build. Independently, every publish preserves the hard file-system free-space
+# floor (evict, exit 75); an entry a reader holds (its shared lock) is never evicted, and an evicted one is renamed to
+# a tombstone under its exclusive lock before it is removed.
 
 # The modules a manifest lists.
 modules_of() {
@@ -92,12 +96,12 @@ inventory() {
 		find . -type f ! -path ./.key ! -path ./.lock ! -path ./.seal -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
 	)
 }
-# seal <build>: the build sealed under $snap_key: its key, then its inventory, as .seal; 1, said, when a binary or
-# launcher names a path into a snapshot (take_snapshot's snap.XXXXXX, in any checkout) or into the checkout it was
-# built from, so no build that would not run from another checkout is ever stored. (A Chez program in an executable's
-# _app keeps its source's snapshot path as debugging information, which nothing reads to run it.)
-seal() {
-	local b=$1 exe launchers=()
+# seal_to <build> <out>: write $snap_key and <build>'s inventory into <out>; 1, said, when a binary or launcher names
+# a path into a snapshot (take_snapshot's snap.XXXXXX, in any checkout) or into the checkout it was built from, so no
+# build that would not run from another checkout is ever stored. (A Chez program in an executable's _app keeps its
+# source's snapshot path as debugging information, which nothing reads to run it.)
+seal_to() {
+	local b=$1 out=$2 exe launchers=()
 	for exe in $(executables_of "$snap/$snap_name"); do launchers+=("$b/exec/$exe"); done
 	if grep -rlaE -e '/snap\.[[:alnum:]]{6}([^[:alnum:]]|$)' "$b/ttc" "${launchers[@]}" > "$snap/placed" 2> /dev/null ||
 		grep -rlaF -e "$snap_from" "$b/ttc" "${launchers[@]}" > "$snap/placed" 2> /dev/null; then
@@ -107,8 +111,12 @@ seal() {
 	{
 		echo "$snap_key"
 		inventory "$b"
-	} > "$snap/seal"
-	mv "$snap/seal" "$b/.seal"
+	} > "$out"
+}
+# seal <build>: seal_to into <build>/.seal atomically.
+seal() {
+	seal_to "$1" "$snap/seal" || return 1
+	mv "$snap/seal" "$1/.seal"
 }
 # runnable <build>: every executable's program names an interpreter that is there (each launcher finds its _app beside
 # itself; the program's first line names the pinned Chez by its absolute path).
@@ -236,39 +244,6 @@ prune() {
 		[[ "$listed" == *" $m "* ]] || rm -f "$f"
 	done < <(find "$snap/build/ttc" -name '*.tt[cm]')
 }
-# publish: $snap/build sealed and stored under $snap_key, unless a whole entry already stands there (other than one
-# restore found was not the build it sealed: replaced, under its own key alone), then the store evicted down to its
-# floor. A build that cannot be sealed is not stored (said), and the build goes on.
-publish() {
-	local e="$cache/$snap_key" tmp bad
-	if [ -e "$e" ]; then
-		if entry_is "$e" "$snap_key" "$snap/$snap_name" && [ "$(stat -c %i "$e" 2> /dev/null || true)" != "$snap_unsealed" ]; then
-			evict
-			return 0
-		fi
-		# Not its key's, not sealed, or not whole: set aside by one rename (no reader takes it meanwhile), then removed.
-		bad=$(mktemp -u "$cache/.bad.XXXXXX")
-		if mv -T "$e" "$bad" 2> /dev/null; then rm -rf "$bad"; fi
-	fi
-	tmp=$(mktemp -d "$cache/.tmp.XXXXXX")
-	cp -a "$snap/build/." "$tmp/"
-	rm -f "$tmp/.key" "$tmp/.lock" "$tmp/.seal"
-	if ! complete "$tmp" "$snap/$snap_name"; then
-		rm -rf "$tmp"
-		echo "idris: $snap_name: its build is not whole, so it is not stored" >&2
-		return 1
-	fi
-	if ! seal "$tmp"; then
-		rm -rf "$tmp"
-		return 0
-	fi
-	: > "$tmp/.lock"
-	# Written last: the entry's claim to its key.
-	echo "$snap_key" > "$tmp/.key"
-	# One rename: the first complete writer's entry stands; a rename onto it fails and this copy is discarded.
-	mv -T "$tmp" "$e" 2> /dev/null || rm -rf "$tmp"
-	evict
-}
 # The bytes one build in flight writes to the store's file system before its build's next eviction, at most: the
 # largest package's build twice, once as it builds in its snapshot and once as its entry's copy.
 #
@@ -284,6 +259,32 @@ publish() {
 # @decision reserve twice the measured size for the snapshot and the entry published together
 # @revalidate when the compiler grows or the toolchain or snapshot layout changes
 readonly buildBytesInFlight=$((2 * 1950164 * 1024))
+# The bytes the build store holds across all entries and temporary residuals, at most: sixteen measured unified engine
+# builds (16 * 1,950,164 KiB = 31,951,486,976 bytes), overridable via GRIZZLE_SNAPSHOT_MAX_BYTES for deterministic
+# tests and operator tuning.
+#
+# @limitKind provisional
+# @owner the Idris build store (compiler/test/snapshot.sh, publish)
+# @unit bytes
+# @scope all entries and temporary residuals under $cache, measured by block-allocated bytes on disk
+# @guards unbounded store growth while the file system remains above floor_bytes: under unified grizzle.ipkg every
+#   compiler edit writes ~2 GiB (79% Grizzle/Desc/Canonical.{ttc,ttm}), so without a store byte budget evict() never
+#   reclaims old keys until /nvme runs out of free space
+# @measure log daily cache hit rate and distinct unified compiler keys over a week of lanes on metis-box, and tune to
+#   the smallest multiple keeping >=95% warm hits without evicting active branches
+# @origin G-CACHE-AUDIT and Disk Dog forensic audit, 2026-12-15 (16 * 1,950,164 * 1024 = 31,951,486,976)
+# @recorded 2026-12-15
+readonly storeMaxBytesDefault=$((16 * 1950164 * 1024))
+# Largest accepted GRIZZLE_SNAPSHOT_MAX_BYTES value: 2^62 - 1, leaving headroom below signed 64-bit integer overflow
+# when subtracting or adding byte counts in bash arithmetic.
+#
+# @limitKind derived
+# @owner the Idris build store (compiler/test/snapshot.sh, store_max_bytes)
+# @unit bytes
+# @scope GRIZZLE_SNAPSHOT_MAX_BYTES validation
+# @derivation bash arithmetic uses signed 64-bit integers (max 2^63 - 1 = 9,223,372,036,854,775,807); bounding budgets
+#   at 2^62 - 1 = 4,611,686,018,427,387,903 prevents wraparound in budget checks
+readonly maxSafeStoreBytes=4611686018427387903
 # How long an entry stays in the store's working set after it was published or last restored: an entry stamped this
 # recently is never evicted, whatever the free space, so eviction cannot empty the store under the builds using it.
 #
@@ -299,6 +300,223 @@ readonly buildBytesInFlight=$((2 * 1950164 * 1024))
 #   last hour"
 # @recorded 2026-12-14
 readonly storeWindowSeconds=3600
+# store_max_bytes: validated store byte budget (GRIZZLE_SNAPSHOT_MAX_BYTES when set, else storeMaxBytesDefault).
+# Rejects empty, negative, non-numeric or overflowing inputs without octal interpretation or 64-bit wraparound.
+store_max_bytes() {
+	if [ -z "${GRIZZLE_SNAPSHOT_MAX_BYTES+x}" ]; then
+		echo "$storeMaxBytesDefault"
+		return 0
+	fi
+	local raw=$GRIZZLE_SNAPSHOT_MAX_BYTES norm
+	if [[ ! "$raw" =~ ^[0-9]+$ ]]; then
+		echo "idris: invalid GRIZZLE_SNAPSHOT_MAX_BYTES='$raw': must be an integer 0..$maxSafeStoreBytes" >&2
+		return 1
+	fi
+	norm=${raw#"${raw%%[!0]*}"}
+	norm=${norm:-0}
+	if [ "${#norm}" -gt "${#maxSafeStoreBytes}" ] ||
+		{ [ "${#norm}" -eq "${#maxSafeStoreBytes}" ] && [[ "x$norm" > "x$maxSafeStoreBytes" ]]; }; then
+		echo "idris: invalid GRIZZLE_SNAPSHOT_MAX_BYTES='$raw': exceeds safe bound $maxSafeStoreBytes" >&2
+		return 1
+	fi
+	echo "$norm"
+}
+# du_bytes <path>: block-allocated bytes on disk (accounts honestly for ext4/tmpfs block granularity).
+du_bytes() {
+	du -s -B1 -- "$1" | cut -f1
+}
+# store_used_bytes: total block-allocated bytes currently held under $cache (all entries plus any temporary or
+# residual directories/files, excluding the 0-byte store writer lock).
+store_used_bytes() {
+	local sum=0 sz
+	while IFS=$'\t' read -r sz _; do
+		[ -n "$sz" ] || continue
+		sum=$((sum + sz))
+	done < <(find "$cache" -mindepth 1 -maxdepth 1 ! -name '.writer.lock' -print0 2> /dev/null |
+		xargs -0 -r du -s -B1 -- 2> /dev/null || true)
+	echo "$sum"
+}
+# incoming_entry_bytes <build> <seal_file> <key_file> <lock_file>: block-allocated bytes the entry will occupy once
+# copied into $cache with its .seal, .key and .lock metadata.
+incoming_entry_bytes() {
+	local b=$1 seal_f=$2 key_f=$3 lock_f=$4 total meta_old=0 f
+	total=$(du_bytes "$b")
+	for f in "$b/.key" "$b/.lock" "$b/.seal"; do
+		[ -e "$f" ] && meta_old=$((meta_old + $(du_bytes "$f")))
+	done
+	echo $((total - meta_old + $(du_bytes "$seal_f") + $(du_bytes "$key_f") + $(du_bytes "$lock_f")))
+}
+# budget_exceeded <used> <incoming> <max>: 0 when used + incoming > max (overflow-safe), else 1.
+budget_exceeded() {
+	local used=$1 incoming=$2 max=$3
+	[ "$incoming" -gt "$max" ] || [ "$used" -gt $((max - incoming)) ]
+}
+# pid_dead <pid>: 0 when <pid> (> 1) does not refer to any running process, 1 when alive or uncheckable.
+pid_dead() {
+	local pid=$1 err
+	[ "$pid" -gt 1 ] || return 1
+	if err=$(kill -0 "$pid" 2>&1); then
+		return 1
+	fi
+	[[ "$err" != *"Operation not permitted"* ]]
+}
+# reclaim_stale_temps: called under the store writer lock to remove dead-PID .tmp/.bad/.evicted residuals left behind
+# by a crashed or SIGKILL'd writer. Live-PID residuals are never deleted (and their blocks remain charged).
+reclaim_stale_temps() {
+	local p base pid
+	while IFS= read -r -d '' p; do
+		base=$(basename -- "$p")
+		if [[ "$base" =~ ^\.(tmp|bad|evicted)\.([0-9]+)\..+$ ]]; then
+			pid=${BASH_REMATCH[2]}
+			if pid_dead "$pid"; then
+				rm -rf -- "$p"
+			fi
+		fi
+	done < <(find "$cache" -mindepth 1 -maxdepth 1 \( -name '.tmp.*' -o -name '.bad.*' -o -name '.evicted.*' \) -print0 2> /dev/null)
+}
+# aged_entries: entries outside the working set (stamped at least storeWindowSeconds ago), oldest first.
+aged_entries() {
+	local now cutoff
+	now=$(date +%s)
+	cutoff=$((now - storeWindowSeconds))
+	find "$cache" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9a-f]+' -printf '%T@\t%p\n' 2> /dev/null |
+		LC_ALL=C sort -n -k1,1 |
+		awk -F '\t' -v cutoff="$cutoff" '$1 + 0 <= cutoff { print $2 }'
+}
+# evict_one <entry>: evict a single entry atomically under its exclusive lock (or directly when lockless).
+# Returns 0 when removed, 1 when held by a reader or already gone.
+evict_one() {
+	local e=$1 locked=0 tomb moved=0
+	if [ -e "$e/.lock" ]; then
+		hold "$e" -xn || return 1
+		locked=1
+	fi
+	tomb=$(mktemp -u "$cache/.evicted.${BASHPID}.XXXXXX")
+	mv -T "$e" "$tomb" 2> /dev/null && moved=1
+	[ "$locked" = 0 ] || release
+	if [ "$moved" = 1 ]; then
+		rm -rf -- "$tomb"
+		return 0
+	fi
+	return 1
+}
+# publish: $snap/build sealed and admitted into $cache/$snap_key under the store writer lock (.writer.lock, blocking
+# concurrent writers only — never warm reads), enforcing the byte budget before copying. If an entry already stands
+# whole and sealed under $snap_key (other than one restore marked $snap_unsealed), copying is skipped. If the build
+# exceeds the budget or protected/held entries prevent freeing enough bytes, cache insertion is skipped cleanly
+# (return 0, zero copy, caller's private build intact). Finally, evict preserves the hard file-system floor (exit 75).
+publish() {
+	local e="$cache/$snap_key" max incoming pub_status=0
+	if [ -e "$e" ]; then
+		if entry_is "$e" "$snap_key" "$snap/$snap_name" && [ "$(stat -c %i "$e" 2> /dev/null || true)" != "$snap_unsealed" ]; then
+			evict
+			return 0
+		fi
+	fi
+	if ! complete "$snap/build" "$snap/$snap_name"; then
+		echo "idris: $snap_name: its build is not whole, so it is not stored" >&2
+		return 1
+	fi
+	if ! seal_to "$snap/build" "$snap/.pub.seal"; then
+		rm -f "$snap/.pub.seal"
+		return 0
+	fi
+	if ! max=$(store_max_bytes); then
+		rm -f "$snap/.pub.seal"
+		echo "idris: $snap_name: refusing store admission under invalid budget; private build kept" >&2
+		evict
+		return 0
+	fi
+	echo "$snap_key" > "$snap/.pub.key"
+	: > "$snap/.pub.lock"
+	incoming=$(incoming_entry_bytes "$snap/build" "$snap/.pub.seal" "$snap/.pub.key" "$snap/.pub.lock")
+	(
+		set -euo pipefail
+		pub_tmp=
+		trap '[ -z "$pub_tmp" ] || rm -rf -- "$pub_tmp"' EXIT
+		trap 'exit 143' HUP INT TERM
+
+		mkdir -p -- "$cache"
+		exec {wlock}>> "$cache/.writer.lock"
+		flock -x "$wlock"
+
+		reclaim_stale_temps
+
+		# Recheck the winning key under writer lock: if another writer admitted it while we waited, skip copying.
+		if [ -e "$e" ]; then
+			if entry_is "$e" "$snap_key" "$snap/$snap_name" && [ "$(stat -c %i "$e" 2> /dev/null || true)" != "$snap_unsealed" ]; then
+				exit 0
+			fi
+			# Not its key's, not sealed, or not whole: detach under exclusive lock (if lock exists), then remove.
+			local bad locked=0
+			if [ -e "$e/.lock" ]; then
+				if ! hold "$e" -xn; then
+					echo "idris: $snap_name: unusable stored build $snap_key is held by a reader; skipping replace" >&2
+					exit 0
+				fi
+				locked=1
+			fi
+			bad=$(mktemp -u "$cache/.bad.${BASHPID}.XXXXXX")
+			if mv -T "$e" "$bad" 2> /dev/null; then
+				[ "$locked" = 0 ] || release
+				rm -rf -- "$bad"
+			else
+				[ "$locked" = 0 ] || release
+			fi
+		fi
+
+		if [ "$incoming" -gt "$max" ]; then
+			echo "idris: $snap_name: build (${incoming} B) exceeds store budget (${max} B); skipping cache insert" >&2
+			exit 0
+		fi
+
+		local used cand
+		used=$(store_used_bytes)
+		if budget_exceeded "$used" "$incoming" "$max"; then
+			while IFS= read -r cand; do
+				[ -n "$cand" ] || continue
+				evict_one "$cand" || continue
+				used=$(store_used_bytes)
+				budget_exceeded "$used" "$incoming" "$max" || break
+			done < <(aged_entries)
+		fi
+		if budget_exceeded "$used" "$incoming" "$max"; then
+			echo "idris: $snap_name: store budget (${max} B) full (used ${used} B, need ${incoming} B; protected or held entries kept); skipping cache insert" >&2
+			exit 0
+		fi
+
+		pub_tmp=$(mktemp -d "$cache/.tmp.${BASHPID}.XXXXXX")
+		cp -a "$snap/build/." "$pub_tmp/"
+		rm -f "$pub_tmp/.key" "$pub_tmp/.lock" "$pub_tmp/.seal"
+		cp -p "$snap/.pub.seal" "$pub_tmp/.seal"
+		cp -p "$snap/.pub.lock" "$pub_tmp/.lock"
+		# Written last: the entry's claim to its key.
+		cp -p "$snap/.pub.key" "$pub_tmp/.key"
+
+		# Post-copy block verification guards cross-filesystem block rounding differences.
+		used=$(store_used_bytes)
+		if [ "$used" -gt "$max" ]; then
+			while IFS= read -r cand; do
+				[ -n "$cand" ] || continue
+				evict_one "$cand" || continue
+				used=$(store_used_bytes)
+				[ "$used" -le "$max" ] && break
+			done < <(aged_entries)
+		fi
+		if [ "$used" -gt "$max" ]; then
+			echo "idris: $snap_name: prepared build pushes store (${used} B) past budget (${max} B); skipping cache insert" >&2
+			exit 0
+		fi
+
+		# One atomic rename: clear pub_tmp only after the rename succeeds.
+		if mv -T "$pub_tmp" "$e" 2> /dev/null; then
+			pub_tmp=
+		fi
+	) || pub_status=$?
+	rm -f "$snap/.pub.seal" "$snap/.pub.key" "$snap/.pub.lock"
+	[ "$pub_status" = 0 ] || return "$pub_status"
+	evict
+}
 # free_bytes: the store's file system's free space, in bytes (as df reports it to this user).
 free_bytes() {
 	df -B1 --output=avail "$cache" | tail -1 | tr -d ' '
@@ -318,23 +536,14 @@ floor_bytes() {
 # failed (exit 75, EX_TEMPFAIL), never a silent 0: a gate or a lane reading only its exit status must not take a build
 # whose store could not keep its floor for a pass.
 evict() {
-	local floor e tomb locked moved
+	local floor e
 	floor=$(floor_bytes)
 	[ "$(free_bytes)" -lt "$floor" ] || return 0
 	while IFS= read -r e; do
-		# An entry without its lock is no entry (never restored, and no reader can hold it): removed by the same rename.
-		locked=0
-		if [ -e "$e/.lock" ]; then
-			hold "$e" -xn || continue
-			locked=1
-		fi
-		tomb=$(mktemp -u "$cache/.evicted.XXXXXX")
-		moved=0
-		mv -T "$e" "$tomb" 2> /dev/null && moved=1
-		[ "$locked" = 0 ] || release
-		[ "$moved" = 0 ] || rm -rf "$tomb"
+		[ -n "$e" ] || continue
+		evict_one "$e" || continue
 		[ "$(free_bytes)" -lt "$floor" ] || return 0
-	done < <(find "$cache" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9a-f]+' -mmin "+$((storeWindowSeconds / 60))" -printf '%T@ %p\n' | sort -n | cut -d' ' -f2-)
+	done < <(aged_entries)
 	echo "idris: DISK PRESSURE: $cache's file system has $(free_bytes) bytes free, under the $floor the builds in flight need, with every entry outside the working set evicted: the rest is outside the store (free space on it; the working set stays). Failing: the build store cannot keep its floor." | tee /dev/stderr
 	exit 75
 }
