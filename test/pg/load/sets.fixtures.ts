@@ -144,15 +144,6 @@ export const setsSequential = (batch: SetsBatch): SetsOutcome => {
 		if (yClash.length > 0) {
 			return refused("23505", "Part__yName__key", keysDetail(Arr.map(yClash, (p) => [p.id])))
 		}
-		const partClash = clashing(
-			doc.parts,
-			(p) => p.id,
-			(p) => `${p.kind}|${p.name}`,
-			new Map(Arr.map(Array.from(parts.values()), (p) => [p.id, `${p.kind}|${p.name}`] as const))
-		)
-		if (partClash.length > 0) {
-			return refused("23505", primaryKeyName("Part"), keysDetail(Arr.map(partClash, (k) => [k])))
-		}
 		const cardClash = clashing(
 			doc.cards,
 			(c) => c.person,
@@ -161,6 +152,15 @@ export const setsSequential = (batch: SetsBatch): SetsOutcome => {
 		)
 		if (cardClash.length > 0) {
 			return refused("23505", primaryKeyName("Card"), keysDetail(Arr.map(cardClash, (k) => [k])))
+		}
+		const partClash = clashing(
+			doc.parts,
+			(p) => p.id,
+			(p) => `${p.kind}|${p.name}`,
+			new Map(Arr.map(Array.from(parts.values()), (p) => [p.id, `${p.kind}|${p.name}`] as const))
+		)
+		if (partClash.length > 0) {
+			return refused("23505", primaryKeyName("Part"), keysDetail(Arr.map(partClash, (k) => [k])))
 		}
 		const personed = (id: string) => persons.has(id) || Arr.some(doc.persons, (p) => p.id === id)
 		const cardMiss = Arr.filter(doc.cards, (c) => !personed(c.person))

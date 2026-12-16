@@ -3,9 +3,10 @@
 ||| by hand. What a login holds beside its declaration:
 |||
 ||| - its contract id, the content address of what it serves: SHA-256 (domain "grizzle.contract.v1") of its programs'
-|||   printed module (Emit.Js, the code its runtime executes) and its members but the contract id and fingerprint
-|||   themselves; its fingerprint is that digest's hex (one binding is one contract). N-MIGRATE's apply stores exactly
-|||   this id for each login it serves.
+|||   printed module (Emit.Js, the code its runtime executes), its members but the contract id and fingerprint
+|||   themselves, and every served principal's contract (Check.Contract.principalContract: claims, policies, scopes and
+|||   opened layers); its fingerprint is that digest's hex (one binding is one contract). N-MIGRATE's apply stores
+|||   exactly this id for each login it serves.
 ||| - its domains: every CHECK of every domain the installation creates (each refinement type's and each enumerated type's), with
 |||   the domain's name, the pair the runtime answers DomainRefused by (a 23514's DATATYPE and CONSTRAINT).
 ||| - its load connections: none unless a principal it serves runs a load, whose count the declaration does not state yet
@@ -42,7 +43,9 @@ import Grizzle.Emit.Js
 import Grizzle.Check.Catalogue
 import Grizzle.Roster
 import Grizzle.Schema.Env
+import Grizzle.Check.Access
 import Grizzle.Check.Claims
+import Grizzle.Check.Contract
 import Grizzle.Logical.Claim
 
 %default total
@@ -68,14 +71,15 @@ verifierLockKeyOf root =
 domainChecksOf : List DomainObj -> List DomainCheck
 domainChecksOf = concatMap (\d => map (\c => MkDomainCheck d.name.schema c.name d.name.name) d.checks)
 
-||| A login's contract id: the SHA-256 (domain "grizzle.contract.v1") of its programs' printed module and its whole data
-||| JSON (its name, members, verifier and roles) but the contract id and fingerprint themselves (Neon, login finding 1).
-contractIdOf : List TsDecl -> Login -> Digest
-contractIdOf decls l =
+||| A login's contract id: the SHA-256 (domain "grizzle.contract.v1") of its programs' printed module, its whole data
+||| JSON (its name, members, verifier and roles) minus the contract id and fingerprint themselves, and every served
+||| principal's contract (claims, RLS policies, scopes and opened layers, Check.Contract.principalContract).
+contractIdOf : List TsDecl -> Login -> List Json -> Digest
+contractIdOf decls l contracts =
   let members = case loginJson l of
         JObject ms => filter (\(k, _) => k /= "contractId" && k /= "fingerprint") ms
         other => [("login", other)]
-      text = printTs Js (MkTsModule decls) ++ "\n" ++ printJson (JObject members) in
+      text = printTs Js (MkTsModule decls) ++ "\n" ++ printJson (JObject members) ++ "\n" ++ printJson (JArray contracts) in
   sha256Domain (digestDomain "grizzle.contract.v1" Refl) (bytesFromUtf8 text)
 
 ||| The programs a login serves: each whose roles include one of its principals.
@@ -240,7 +244,11 @@ isByteLenOrTrivial c = isTrivialCheck c
 dummyTextOf : List DomainObj -> Nat -> SqlType -> Maybe String
 dummyTextOf _ _ (TyBuiltin b) = dummyTextForBuiltin b
 dummyTextOf _ _ (TyNumeric _ _) = Just "0"
-dummyTextOf _ _ (TyVector d) = Just ("[" ++ joinBy "," (Data.List.replicate (cast {to = Nat} d) "0") ++ "]")
+-- Non-zero unit basis vector `[1,0,...]` so the verifier's dummy literal satisfies `NonZeroVectors`
+-- (`CHECK ((v <=> v) < 1::float8)`) and never evaluates cosine distance on a zero vector.
+dummyTextOf _ _ (TyVector d) = case cast {to = Nat} d of
+  Z => Nothing
+  S n => Just ("[" ++ joinBy "," ("1" :: Data.List.replicate n "0") ++ "]")
 dummyTextOf _ _ (TyArray _) = Just "{}"
 dummyTextOf _ Z (TyNamed _) = Nothing
 dummyTextOf doms (S fuel) (TyNamed q) = case findFirst (\d => d.name == q) doms of
@@ -317,9 +325,9 @@ verifyCasesOf doms ps = keepJust one (dedupStmts (concatMap programStmts ps))
 ||| `admissionOf` a role's admission of the programs it serves, by its principal's name (Lower.Program.roleAdmissionOf),
 ||| carried beside each role likewise.
 export
-loginSpecsOf : AdviceMode -> (cs : CheckedSchema) -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ClaimWire) -> List DomainObj -> List (ProgramSpec ev)
+loginSpecsOf : AdviceMode -> (cs : CheckedSchema) -> CheckedPolicies cs -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ClaimWire) -> List DomainObj -> List (ProgramSpec ev)
             -> (IdentName -> Outcome RoleAdmission) -> Outcome (List LoginSpec)
-loginSpecsOf advice cs wireOfClaim domains programs admissionOf = traverseO login (declarations (envOf cs) KLogin)
+loginSpecsOf advice cs cp wireOfClaim domains programs admissionOf = traverseO login (declarations (envOf cs) KLogin)
   where
     root : RootName
     root = schemaRoot (envOf cs)
@@ -346,11 +354,12 @@ loginSpecsOf advice cs wireOfClaim domains programs admissionOf = traverseO logi
           programs' = programsOfPrincipals names programs in
         let u = declIdent (envOf cs) l in
         andThen (traverseO (held at) principals) (\hs =>
-        let draft = mkLogin advice root (declOf l programs' u (sha256 emptyBytes) (map fst hs)) in
+        let draft = mkLogin advice root (declOf l programs' u (sha256 emptyBytes) (map fst hs))
+            contracts = map (principalContract cp) principals in
         -- A login's contract states its programs as it serves them (its own name their logins), so another login
         -- coming to serve one of them leaves this login's contract as it was.
         andThen (moduleValues (\p => Done (MkServed p (identText draft.name ::: []))) programs' []) (\decls =>
-          let cid = contractIdOf decls draft in
+          let cid = contractIdOf decls draft contracts in
           andThen (admissionsAlong hs) (\as =>
           Done (MkLoginSpec (mkLogin advice root (declOf l programs' u cid (map fst hs)))
                   (alongRoles advice root (declOf l programs' u cid (map fst hs)) (seconds hs))

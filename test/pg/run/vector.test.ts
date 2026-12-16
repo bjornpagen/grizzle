@@ -285,6 +285,14 @@ export const pgvectorRoundTripsAcrossLoadWriteReadAndHttpOnPg19 = property.exhau
 									"HTTP endpoint accepts non-zero vector JSON"
 								)
 							}
+
+							assert.ok(app.verifier.cases.length > 0, "verifier cases emitted")
+							for (const vc of app.verifier.cases) {
+								assert.ok(
+									!Str.includes("E'[0,0")(vc.explain.Off) && !Str.includes("E'[0,0")(vc.explain.On),
+									"verifier dummy vector is non-zero"
+								)
+							}
 						})
 						yield* Effect.provide(scenario, services)
 					})
@@ -309,6 +317,14 @@ export const pgvectorRoundTripsAcrossLoadWriteReadAndHttpOnPg19 = property.exhau
 				replacement:
 					'R.kit.copy(documents, (i) => i.rows, ["rows"], 1073741823, (e, c, q) => [c.vectorNonZero(e.embedding, 3, q.concat(["embedding"]))',
 				why: "Checking the wrong dimension count refuses valid 1536-dim embeddings in loadEmbeddings."
+			},
+			{
+				file: "compiler/test/lower/golden/vector/vector.schema.g.ts",
+				original:
+					"EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE v__qt63hgku5xvfnzlffgpcvwvlxmengszudnqeilogwi7gndwbl62q(E'[1,0,0]'::__grizzle__shared__extensions.vector(3))",
+				replacement:
+					"EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE v__qt63hgku5xvfnzlffgpcvwvlxmengszudnqeilogwi7gndwbl62q(E'[0,0,0]'::__grizzle__shared__extensions.vector(3))",
+				why: "Regressing the verifier dummy vector literal to [0,0,0] violates NonZeroVectors."
 			}
 		]
 	}

@@ -517,6 +517,130 @@ denTransitiveChecks = do
          ++ "]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}")
         [AtKey "schemas", AtIndex 1, AtKey "flows", AtIndex 0]
 
+-- PGL-01 P0-3 + P1-9 login contract & verifier checks:
+-- (1) A login's contractId digests Check.Contract.principalContract for every principal it serves (RLS policies,
+--     claim origins/paths, scopes, opened layers), so changing any of them changes contractId even when generated
+--     SQL statements stay byte-identical, while leaving unrelated logins' contractIds unchanged.
+-- (2) Verifier dummy literals for pgvector parameters use non-zero unit basis vectors `[1,0,...]` satisfying
+--     `NonZeroVectors` (`CHECK ((v <=> v) < 1::float8)`), never all-zero `[0,0,...]`.
+replaceOnce : String -> String -> String -> Maybe String
+replaceOnce needle repl hay = map pack (go (unpack needle) (unpack repl) (unpack hay))
+  where
+    strip : List Char -> List Char -> Maybe (List Char)
+    strip [] rest = Just rest
+    strip (n :: ns) (h :: hs) = if n == h then strip ns hs else Nothing
+    strip (_ :: _) [] = Nothing
+
+    go : List Char -> List Char -> List Char -> Maybe (List Char)
+    go [] _ _ = Nothing
+    go _ _ [] = Nothing
+    go ns rs (h :: hs) = case strip ns (h :: hs) of
+      Just tail => Just (rs ++ tail)
+      Nothing => map (h ::) (go ns rs hs)
+
+covering
+loginContractChecks : (0 pg : Pg19Assumed) -> IO Nat
+loginContractChecks pg = do
+  Right claimIn <- readFile "fixtures/claim-in.desc"
+    | Left e => do putStrLn ("LOGIN CONTRACT FAIL (read claim-in.desc): " ++ show e); pure 1
+  Right claimsArms <- readFile "fixtures/claims-arms.desc"
+    | Left e => do putStrLn ("LOGIN CONTRACT FAIL (read claims-arms.desc): " ++ show e); pure 1
+  Right gated <- readFile "fixtures/gated.desc"
+    | Left e => do putStrLn ("LOGIN CONTRACT FAIL (read gated.desc): " ++ show e); pure 1
+  Right vec <- readFile "fixtures/vector.desc"
+    | Left e => do putStrLn ("LOGIN CONTRACT FAIL (read vector.desc): " ++ show e); pure 1
+  let foldedPred = "{\"kind\":\"compare\",\"left\":{\"attribute\":\"folded\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"args\":[{\"attribute\":\"email\",\"claims\":\"Session\",\"kind\":\"claim\"}],\"fn\":\"lowerAscii\",\"kind\":\"compute\"}}"
+      whereFolded = "\"rows\":{\"kind\":\"where\",\"predicate\":" ++ foldedPred ++ "}"
+      noteBodySel = "{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"body\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"attribute\":\"sub\",\"claims\":\"Session\",\"kind\":\"claim\"}}"
+      noteIdSel = "{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"attribute\":\"sub\",\"claims\":\"Session\",\"kind\":\"claim\"}}"
+      noteBodyPred = "{\"kind\":\"compare\",\"left\":{\"attribute\":\"body\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"attribute\":\"sub\",\"claims\":\"Session\",\"kind\":\"claim\"}}"
+      noteIdPred = "{\"kind\":\"compare\",\"left\":{\"attribute\":\"id\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"attribute\":\"sub\",\"claims\":\"Session\",\"kind\":\"claim\"}}"
+      whereNoteBody = "\"rows\":{\"kind\":\"where\",\"predicate\":" ++ noteBodyPred ++ "}"
+      whereNoteId = "\"rows\":{\"kind\":\"where\",\"predicate\":" ++ noteIdPred ++ "}"
+      checks : List (String, Either String ())
+      checks =
+        [ ("policy where->all changes staff contractId even when prepared SQL is byte-identical",
+            do (l0, s0) <- lowerLoginsAndSql (trim claimsArms)
+               edited <- maybeToEither "needle missing" (replaceOnce whereFolded "\"rows\":{\"kind\":\"all\"}" (trim claimsArms))
+               (l1, s1) <- lowerLoginsAndSql edited
+               c0 <- loginCid "staff" l0
+               c1 <- loginCid "staff" l1
+               if s0 == s1 && c0 /= c1
+                 then Right ()
+                 else Left ("sqlSame=" ++ show (s0 == s1) ++ " cidDiff=" ++ show (c0 /= c1)))
+        , ("policy predicate change (body=Session.sub vs id=Session.sub) changes builderApp contractId with byte-identical SQL",
+            do scoped0 <- maybeToEither "query needle missing" (replaceOnce "\"selection\":[{\"arg\":{\"attribute\":\"role\",\"claims\":\"ClerkRole\",\"kind\":\"claim\"},\"kind\":\"in\",\"values\":[{\"kind\":\"typed\",\"text\":\"admin\",\"type\":{\"kind\":\"enum\",\"name\":\"StaffRole\",\"only\":{\"kind\":\"every\"}}},{\"kind\":\"typed\",\"text\":\"editor\",\"type\":{\"kind\":\"enum\",\"name\":\"StaffRole\",\"only\":{\"kind\":\"every\"}}}]}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"staffNotes\""
+                           ("\"selection\":[{\"arg\":{\"attribute\":\"role\",\"claims\":\"ClerkRole\",\"kind\":\"claim\"},\"kind\":\"in\",\"values\":[{\"kind\":\"typed\",\"text\":\"admin\",\"type\":{\"kind\":\"enum\",\"name\":\"StaffRole\",\"only\":{\"kind\":\"every\"}}},{\"kind\":\"typed\",\"text\":\"editor\",\"type\":{\"kind\":\"enum\",\"name\":\"StaffRole\",\"only\":{\"kind\":\"every\"}}}]}," ++ noteBodySel ++ "," ++ noteIdSel ++ "]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"staffNotes\"") (trim claimIn))
+               scoped <- maybeToEither "scans needle missing" (replaceOnce "\"scans\":[\"Note\"]" "\"scans\":[]" scoped0)
+               p1 <- maybeToEither "policy1 needle missing" (replaceOnce "\"rows\":{\"kind\":\"all\"}" whereNoteBody scoped)
+               p2 <- maybeToEither "policy2 needle missing" (replaceOnce "\"rows\":{\"kind\":\"all\"}" whereNoteId scoped)
+               (l1, s1) <- lowerLoginsAndSql p1
+               (l2, s2) <- lowerLoginsAndSql p2
+               c1 <- loginCid "builderApp" l1
+               c2 <- loginCid "builderApp" l2
+               if s1 == s2 && c1 /= c2
+                 then Right ()
+                 else Left ("sqlSame=" ++ show (s1 == s2) ++ " cidDiff=" ++ show (c1 /= c2)))
+        , ("claim origin change changes builderApp contractId",
+            do (base, _) <- lowerLoginsAndSql (trim claimIn)
+               edited <- maybeToEither "needle missing" (replaceOnce "\"source\":{\"at\":{\"kind\":\"payload\"},\"kind\":\"token\"}" "\"source\":{\"at\":{\"claim\":\"session\",\"kind\":\"claim\"},\"kind\":\"token\"}" (trim claimIn))
+               (alt, _) <- lowerLoginsAndSql edited
+               b0 <- loginCid "builderApp" base
+               b1 <- loginCid "builderApp" alt
+               if b0 /= b1 then Right () else Left "contractId unchanged after claim origin change")
+        , ("opened layer vs policy changes builderApp contractId with byte-identical SQL",
+            do (base, s0) <- lowerLoginsAndSql (trim claimIn)
+               s1 <- maybeToEither "needle1 missing" (replaceOnce "\"policies\":[{\"principal\":\"builder\",\"relation\":\"Note\",\"rows\":{\"kind\":\"all\"}}]" "\"policies\":[]" (trim claimIn))
+               s2 <- maybeToEither "needle2 missing" (replaceOnce "\"opens\":[]" "\"opens\":[\"Roles\"]" s1)
+               (alt, sAlt) <- lowerLoginsAndSql s2
+               b0 <- loginCid "builderApp" base
+               b1 <- loginCid "builderApp" alt
+               if s0 == sAlt && b0 /= b1
+                 then Right ()
+                 else Left ("sqlSame=" ++ show (s0 == sAlt) ++ " cidDiff=" ++ show (b0 /= b1)))
+        , ("claim edit changes serving login (staff) without changing unrelated login (site)",
+            do (base, _) <- lowerLoginsAndSql (trim gated)
+               edited <- maybeToEither "needle missing" (replaceOnce "\"claim\":\"org\"" "\"claim\":\"tenant\"" (trim gated))
+               (alt, _) <- lowerLoginsAndSql edited
+               st0 <- loginCid "staff" base
+               st1 <- loginCid "staff" alt
+               si0 <- loginCid "site" base
+               si1 <- loginCid "site" alt
+               if st0 /= st1 && si0 == si1 then Right () else Left "unexpected contractId delta across staff/site")
+        , ("vector verifier cases emit non-zero basis dummy vectors [1,0,...], never [0,0,...]",
+            do (ls, _) <- lowerLoginsAndSql (trim vec)
+               appSpec <- maybeToEither "app login missing" (find (\l => loginExport l == "app") ls)
+               let cs = appSpec.login.cases
+                   allExplain = concatMap (\c => [c.explainOff, c.explainOn]) cs
+                   hasZero = any (isInfixOf "E'[0,0") allExplain
+                   hasNonZero3 = any (isInfixOf "E'[1,0,0]'") allExplain
+                   hasNonZero1536 = any (isInfixOf "E'[1,0,0,0,") allExplain
+               if not hasZero && hasNonZero3 && hasNonZero1536
+                 then Right ()
+                 else Left ("zero=" ++ show hasZero ++ " nz3=" ++ show hasNonZero3 ++ " nz1536=" ++ show hasNonZero1536)) ]
+  bad <- traverse (\(label, res) => case res of
+    Right () => pure Z
+    Left err => do putStrLn ("LOGIN CONTRACT FAIL (" ++ label ++ "): " ++ err); pure (S Z)) checks
+  pure (sum bad)
+  where
+    maybeToEither : String -> Maybe a -> Either String a
+    maybeToEither msg Nothing = Left msg
+    maybeToEither _ (Just x) = Right x
+
+    lowerLoginsAndSql : String -> Either String (List LoginSpec, List String)
+    lowerLoginsAndSql text = case decodeInputBytes (bytesFromUtf8 text) of
+      NotDecoded u => Left ("decode: " ++ printJsonPath u.path ++ " " ++ u.message)
+      Decoded inp => case (checkInstallation pg) Fresh authorsOnly inp of
+        Done ci => case lower BootstrapSuperuser AdviceOn ci noBundleImports of
+          Done lp => Right (loweredLogins lp, prepares (loweredPrograms lp))
+          other => Left (joinBy "; " (failure other))
+        other => Left (joinBy "; " (failure other))
+
+    loginCid : String -> List LoginSpec -> Either String String
+    loginCid n ls = case find (\l => loginExport l == n) ls of
+      Just l => Right l.login.fingerprint
+      Nothing => Left ("login " ++ n ++ " not found")
+
 covering
 main : IO ()
 main = do
@@ -534,5 +658,6 @@ main = do
       pinned <- traverse (runArityPin pg) arityPins
       whole <- traverse (runLowered pg) loweredWhole
       denBad <- denTransitiveChecks
-      let failed = sum bad + sum refused + sum kept + sum pinned + sum whole + denBad
+      loginBad <- loginContractChecks pg
+      let failed = sum bad + sum refused + sum kept + sum pinned + sum whole + denBad + loginBad
       if failed == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show failed ++ " QTI lowering checks failed")

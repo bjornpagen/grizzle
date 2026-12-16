@@ -164,7 +164,6 @@ ALTER TABLE "checks_core"."Refusal" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "checks_core"."RefusedRecord" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "checks_core"."Subject" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "checks_core"."SubjectGate" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "checks_core" TO "r__checks__reader";
 GRANT SELECT ("store") ON TABLE "checks_core"."Pull" TO "w__checks__loader";
 GRANT SELECT ("source") ON TABLE "checks_core"."Pull" TO "w__checks__loader";
 GRANT SELECT ("refused") ON TABLE "checks_core"."Pull" TO "w__checks__loader";
@@ -318,6 +317,7 @@ CREATE POLICY "reader__select__policy" ON "checks_core"."Ran" AS PERMISSIVE FOR 
 GRANT SELECT ("check") ON TABLE "checks_core"."Refusal" TO "r__checks__reader";
 GRANT SELECT ("digest") ON TABLE "checks_core"."Refusal" TO "r__checks__reader";
 CREATE POLICY "reader__select__policy" ON "checks_core"."Refusal" AS PERMISSIVE FOR SELECT TO "r__checks__reader" USING (true);
+GRANT USAGE ON SCHEMA "checks_core" TO "r__checks__reader";
 CREATE TYPE "__grizzle__checks".t__o5a34dxt2s2cvynfno3mql3dwamkytstdaonohydugwnxvxhua5q AS ("refused" int8, "source" int8, "store" text, "tests" int8);
 CREATE TYPE "__grizzle__checks".t__zmqodnb2xlpvwggohs4spardy4qom27qj2c3tgup2h3nz2fd6nla AS ("digest" bytea, "registry" bytea, "source" int8, "store" text, "test" text);
 CREATE TYPE "__grizzle__checks".t__qhpo7erbd44ecpzlhj3ce2ph4rrumppuxs4rps475uwrbc7wdktq AS ("check" "checks_core"."Check", "digest" bytea);

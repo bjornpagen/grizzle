@@ -134,7 +134,8 @@ CREATE FUNCTION "__grizzle__Web"."cw__Session__sub"() RETURNS "__grizzle__Web"."
 REVOKE ALL ON FUNCTION "__grizzle__Web"."cw__Session__sub"() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Web"."cw__Session__sub"() TO "w__Web__member";
 ALTER TABLE "Web"."EmailHolder" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Web" TO "r__Web__member";
 GRANT SELECT ("folded") ON TABLE "Web"."EmailHolder" TO "r__Web__member";
 GRANT SELECT ("person") ON TABLE "Web"."EmailHolder" TO "r__Web__member";
 CREATE POLICY "member__select__policy" ON "Web"."EmailHolder" AS PERMISSIVE FOR SELECT TO "r__Web__member" USING ("folded" = pg_catalog.translate("__grizzle__Web"."cr__Session__email"(), E'ABCDEFGHIJKLMNOPQRSTUVWXYZ', E'abcdefghijklmnopqrstuvwxyz'));
+GRANT USAGE ON SCHEMA "Web" TO "r__Web__member";
+GRANT USAGE ON SCHEMA "Web" TO "w__Web__member";

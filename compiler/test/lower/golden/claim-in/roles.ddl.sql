@@ -126,7 +126,8 @@ CREATE FUNCTION "__grizzle__Roles"."cw__Session__sub"() RETURNS "__grizzle__Role
 REVOKE ALL ON FUNCTION "__grizzle__Roles"."cw__Session__sub"() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Roles"."cw__Session__sub"() TO "w__Roles__builder";
 ALTER TABLE "Roles"."Note" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Roles" TO "r__Roles__builder";
 GRANT SELECT ("body") ON TABLE "Roles"."Note" TO "r__Roles__builder";
 GRANT SELECT ("id") ON TABLE "Roles"."Note" TO "r__Roles__builder";
 CREATE POLICY "builder__select__policy" ON "Roles"."Note" AS PERMISSIVE FOR SELECT TO "r__Roles__builder" USING (true);
+GRANT USAGE ON SCHEMA "Roles" TO "r__Roles__builder";
+GRANT USAGE ON SCHEMA "Roles" TO "w__Roles__builder";

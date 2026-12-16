@@ -133,7 +133,6 @@ ALTER TABLE "Checks"."Ran" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Checks"."Refusal" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Checks"."Subject" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Checks"."SubjectGate" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Checks" TO "r__CheckPulls__check_reader_reader";
 GRANT SELECT ("kind") ON TABLE "Checks"."Pull" TO "r__CheckPulls__check_reader_reader";
 GRANT SELECT ("registry") ON TABLE "Checks"."Pull" TO "r__CheckPulls__check_reader_reader";
 GRANT SELECT ("source") ON TABLE "Checks"."Pull" TO "r__CheckPulls__check_reader_reader";
@@ -166,3 +165,4 @@ CREATE POLICY "check_reader_reader__select__policy" ON "Checks"."Subject" AS PER
 GRANT SELECT ("digest") ON TABLE "Checks"."SubjectGate" TO "r__CheckPulls__check_reader_reader";
 GRANT SELECT ("grade") ON TABLE "Checks"."SubjectGate" TO "r__CheckPulls__check_reader_reader";
 CREATE POLICY "check_reader_reader__select__policy" ON "Checks"."SubjectGate" AS PERMISSIVE FOR SELECT TO "r__CheckPulls__check_reader_reader" USING (true);
+GRANT USAGE ON SCHEMA "Checks" TO "r__CheckPulls__check_reader_reader";

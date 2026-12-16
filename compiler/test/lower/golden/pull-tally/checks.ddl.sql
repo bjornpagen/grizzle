@@ -155,7 +155,6 @@ ALTER TABLE "Checks"."Ran" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Checks"."Refusal" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Checks"."Subject" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Checks"."SubjectGate" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Checks" TO "r__CheckPulls__check_reader_reader";
 GRANT SELECT ("kind") ON TABLE "Checks"."Pull" TO "r__CheckPulls__check_loader_loader";
 GRANT SELECT ("registry") ON TABLE "Checks"."Pull" TO "r__CheckPulls__check_loader_loader";
 GRANT SELECT ("source") ON TABLE "Checks"."Pull" TO "r__CheckPulls__check_loader_loader";
@@ -245,6 +244,7 @@ CREATE POLICY "check_reader_reader__select__policy" ON "Checks"."Subject" AS PER
 GRANT SELECT ("digest") ON TABLE "Checks"."SubjectGate" TO "r__CheckPulls__check_reader_reader";
 GRANT SELECT ("grade") ON TABLE "Checks"."SubjectGate" TO "r__CheckPulls__check_reader_reader";
 CREATE POLICY "check_reader_reader__select__policy" ON "Checks"."SubjectGate" AS PERMISSIVE FOR SELECT TO "r__CheckPulls__check_reader_reader" USING (true);
+GRANT USAGE ON SCHEMA "Checks" TO "r__CheckPulls__check_reader_reader";
 CREATE TYPE "__grizzle__CheckPulls".t__o5a34dxt2s2cvynfno3mql3dwamkytstdaonohydugwnxvxhua5q AS ("refused" int8, "source" int8, "store" text, "tests" int8);
 CREATE TYPE "__grizzle__CheckPulls".t__wcwfw24usmf6cl3trlkuiskhhmz4yqft5uekzt7gyeckfplfk7tq AS ("kind" "Checks"."PullKind", "registry" bytea, "source" int8, "store" text);
 GRANT "CheckPulls__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;

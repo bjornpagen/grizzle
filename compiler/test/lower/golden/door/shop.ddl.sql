@@ -135,10 +135,10 @@ CREATE TABLE "Shop"."Product" ("name" text CONSTRAINT "name__not_null" NOT NULL,
 ALTER TABLE "Shop"."Review" ADD CONSTRAINT "reviewedProduct" FOREIGN KEY ("sku", "productName") REFERENCES "Shop"."Product" ("sku", "name");
 ALTER TABLE "Shop"."Product" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Shop"."Review" ENABLE ROW LEVEL SECURITY;
-GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__auditor";
 GRANT SELECT ("name") ON TABLE "Shop"."Product" TO "r__Shop__auditor";
 GRANT SELECT ("sku") ON TABLE "Shop"."Product" TO "r__Shop__auditor";
 CREATE POLICY "auditor__select__policy" ON "Shop"."Product" AS PERMISSIVE FOR SELECT TO "r__Shop__auditor" USING (true);
+GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__auditor";
 GRANT SELECT ("name") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
 GRANT SELECT ("sku") ON TABLE "Shop"."Product" TO "r__Shop__clerk";
 CREATE POLICY "clerk__select__policy" ON "Shop"."Product" AS PERMISSIVE FOR SELECT TO "r__Shop__clerk" USING (true);
