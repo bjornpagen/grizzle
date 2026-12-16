@@ -161,17 +161,189 @@ record NativeRefusal (0 ev : Evidence) (ar : Nat) where
   probe : SelectStmt ar
   advice : Advised ev (BodySelect probe)
 
-||| A WITH entry that only reads and locks nothing: a SELECT (no SELECT takes a row lock), never a lock entry (MkLockCte).
+-- Eager boolean conjunction kept local to PlPgSql so `isPlainRead` reduces in callers' types without extra imports.
 public export
-plainCte : Cte p -> Bool
-plainCte (MkCte _ _ _ (BodySelect (MkSelectStmt [] _ _ _ _))) = True
-plainCte _ = False
+plainAnd : Bool -> Bool -> Bool
+plainAnd True b = b
+plainAnd False _ = False
 
-||| A SELECT whose WITH entries only read (PostgreSQL runs a data-changing WITH entry only
-||| in the outermost statement, so no deeper one exists).
-public export
-isPlainRead : SelectStmt p -> Bool
-isPlainRead (MkSelectStmt cs _ _ _ _) = all plainCte cs
+mutual
+  public export
+  plainExpr : SqlExpr p n -> Bool
+  plainExpr (ELit _) = True
+  plainExpr (EParam _) = True
+  plainExpr (ECol _ _) = True
+  plainExpr (EUnqualCol _) = True
+  plainExpr (EVar _) = True
+  plainExpr EDomainValue = True
+  plainExpr ESessionUser = True
+  plainExpr (EExcluded _) = True
+  plainExpr (EFieldAccess e _) = plainExpr e
+  plainExpr (ESumArm e _) = plainExpr e
+  plainExpr (EUnOp _ e) = plainExpr e
+  plainExpr (EBinOp _ a b) = plainAnd (plainExpr a) (plainExpr b)
+  plainExpr (ECast e _) = plainExpr e
+  plainExpr (EFnCall _ as) = plainExprs as
+  plainExpr (ESetConfig _ _ v) = plainExpr v
+  plainExpr (ECurrentSetting _) = True
+  plainExpr (ECurrentSettingMissingOk _) = True
+  plainExpr EAggCountStar = True
+  plainExpr (EAggNullable c) = plainAgg c
+  plainExpr (EAggOfGroup c) = plainAgg c
+  plainExpr (ECoalesce a b) = plainAnd (plainExpr a) (plainExpr b)
+  plainExpr (ECase ((c, v) ::: ws) e) = plainAnd (plainAnd (plainExpr c) (plainExpr v)) (plainAnd (plainPairs ws) (plainExpr e))
+  plainExpr (ECaseSimple x ((c, v) ::: ws) e) =
+    plainAnd (plainExpr x) (plainAnd (plainAnd (plainExpr c) (plainExpr v)) (plainAnd (plainPairs ws) (plainExpr e)))
+  plainExpr (EArray _ es) = plainExprs es
+  plainExpr (ERow (f ::: fs)) = plainAnd (plainExpr f) (plainExprs fs)
+  plainExpr (EArraySubquery q) = isPlainRead q
+  plainExpr (EEqAny a b) = plainAnd (plainExpr a) (plainExpr b)
+  plainExpr (EInList a (b ::: bs)) = plainAnd (plainExpr a) (plainAnd (plainExpr b) (plainExprs bs))
+  plainExpr (EBetween a b c) = plainAnd (plainExpr a) (plainAnd (plainExpr b) (plainExpr c))
+  plainExpr (EIsNfc e) = plainExpr e
+  plainExpr (ERunning a ps (MkOrderItem e _ ::: os)) =
+    plainAnd (plainRunning a) (plainAnd (plainExprs ps) (plainAnd (plainExpr e) (plainOrders os)))
+  plainExpr (ERunningBefore a ps (MkOrderItem e _ ::: os)) =
+    plainAnd (plainRunning a) (plainAnd (plainExprs ps) (plainAnd (plainExpr e) (plainOrders os)))
+
+  public export
+  plainRunning : RunningAgg p -> Bool
+  plainRunning RunCount = True
+  plainRunning (RunSum e) = plainExpr e
+  plainRunning (RunMax e) = plainExpr e
+
+  public export
+  plainExprs : List (SqlExpr p NotNull) -> Bool
+  plainExprs [] = True
+  plainExprs (e :: es) = plainAnd (plainExpr e) (plainExprs es)
+
+  public export
+  plainExprsV : Vect n (SqlExpr p NotNull) -> Bool
+  plainExprsV [] = True
+  plainExprsV (e :: es) = plainAnd (plainExpr e) (plainExprsV es)
+
+  public export
+  plainPairs : List (SqlExpr p NotNull, SqlExpr p NotNull) -> Bool
+  plainPairs [] = True
+  plainPairs ((a, b) :: rest) = plainAnd (plainAnd (plainExpr a) (plainExpr b)) (plainPairs rest)
+
+  public export
+  plainOrders : List (OrderItem p) -> Bool
+  plainOrders [] = True
+  plainOrders (MkOrderItem e _ :: rest) = plainAnd (plainExpr e) (plainOrders rest)
+
+  public export
+  plainAgg : AggCall p -> Bool
+  plainAgg (AggUnary _ _ a os) = plainAnd (plainExpr a) (plainOrders os)
+
+  public export
+  plainWhere : WhereClause p -> Bool
+  plainWhere NoWhere = True
+  plainWhere (WhereExpr (c ::: cs)) = plainAnd (plainConj c) (plainConjs cs)
+
+  public export
+  plainConj : Conjunct p -> Bool
+  plainConj (Holds e) = plainExpr e
+  plainConj (ExistsIn q) = isPlainRead q
+  plainConj (NotExistsIn q) = isPlainRead q
+  plainConj (AtOrPast _ (c ::: cs) q) = plainAnd (plainExpr c) (plainAnd (plainExprs cs) (isPlainRead q))
+
+  public export
+  plainConjs : List (Conjunct p) -> Bool
+  plainConjs [] = True
+  plainConjs (c :: cs) = plainAnd (plainConj c) (plainConjs cs)
+
+  public export
+  plainItemExpr : ItemExpr p -> Bool
+  plainItemExpr (ItemPlain e) = plainExpr e
+  plainItemExpr (ItemMark q) = isPlainRead q
+  plainItemExpr (ItemNot x) = plainItemExpr x
+  plainItemExpr (ItemAnd a b) = plainAnd (plainItemExpr a) (plainItemExpr b)
+  plainItemExpr (ItemOr a b) = plainAnd (plainItemExpr a) (plainItemExpr b)
+  plainItemExpr (ItemCase ((c, v) ::: ws) e) =
+    plainAnd (plainAnd (plainItemExpr c) (plainItemExpr v)) (plainAnd (plainItemWhens ws) (plainItemExpr e))
+
+  public export
+  plainItemWhens : List (ItemExpr p, ItemExpr p) -> Bool
+  plainItemWhens [] = True
+  plainItemWhens ((c, v) :: rest) = plainAnd (plainAnd (plainItemExpr c) (plainItemExpr v)) (plainItemWhens rest)
+
+  public export
+  plainItem : SelectItem p -> Bool
+  plainItem (SelectExpr e _) = plainExpr e
+  plainItem (SelectTerm i _) = plainItemExpr i
+  plainItem SelectStar = True
+
+  public export
+  plainItems : List (SelectItem p) -> Bool
+  plainItems [] = True
+  plainItems (i :: rest) = plainAnd (plainItem i) (plainItems rest)
+
+  public export
+  plainFrom : FromItem p -> Bool
+  plainFrom (FromTable _ _) = True
+  plainFrom (FromCte _ _) = True
+  plainFrom (FromSubquery _ q _) = isPlainRead q
+  plainFrom (FromUnnest (a ::: as) _ _) = plainAnd (plainExpr a) (plainExprs as)
+  plainFrom (FromSnapshotXip s _ _) = plainExpr s
+  plainFrom (FromOwnedOutside _ _ _) = True
+  plainFrom (FromLargeObjects _ _ _) = True
+  plainFrom (FromInstallerRole _ _ _) = True
+  plainFrom (FromUnadministered ns _ _) = plainExpr ns
+  plainFrom (FromExtensionsAbsent _ _ _ _) = True
+  plainFrom (FromInstalled _ as _ _) = plainExprs as
+  plainFrom (FromRowsFrom _ as _) = plainExprsV as
+  plainFrom (FromJoin (InnerJoin on) a b) = plainAnd (plainExpr on) (plainAnd (plainFrom a) (plainFrom b))
+  plainFrom (FromJoin CrossJoin a b) = plainAnd (plainFrom a) (plainFrom b)
+
+  public export
+  plainFroms : List (FromItem p) -> Bool
+  plainFroms [] = True
+  plainFroms (f :: fs) = plainAnd (plainFrom f) (plainFroms fs)
+
+  public export
+  plainHaving : HavingClause p -> Bool
+  plainHaving NoHaving = True
+  plainHaving (HavingExpr e) = plainExpr e
+
+  public export
+  plainCore : SelectCore p -> Bool
+  plainCore (MkSelectCore _ (i ::: is) fr wh gb hv) =
+    plainAnd (plainItem i) (plainAnd (plainItems is) (plainAnd (plainFroms fr) (plainAnd (plainWhere wh) (plainAnd (plainExprs gb) (plainHaving hv)))))
+
+  public export
+  plainCores : List (SelectCore p) -> Bool
+  plainCores [] = True
+  plainCores (c :: cs) = plainAnd (plainCore c) (plainCores cs)
+
+  public export
+  plainSelectBody : SelectBody p -> Bool
+  plainSelectBody (BodySingle c) = plainCore c
+  plainSelectBody (BodyUnion _ c (d ::: ds)) = plainAnd (plainCore c) (plainAnd (plainCore d) (plainCores ds))
+
+  public export
+  plainLimit : LimitClause p -> Bool
+  plainLimit NoLimit = True
+  plainLimit (LimitExpr e) = plainExpr e
+
+  ||| A WITH entry that only reads and locks nothing: a plain-read SELECT (including one with nested plain-read CTEs
+  ||| or subqueries), never a data-changing CTE and never a lock entry (MkLockCte).
+  public export
+  plainCte : Cte p -> Bool
+  plainCte (MkCte _ _ _ (BodySelect q)) = isPlainRead q
+  plainCte _ = False
+
+  public export
+  plainCtes : List (Cte p) -> Bool
+  plainCtes [] = True
+  plainCtes (c :: cs) = plainAnd (plainCte c) (plainCtes cs)
+
+  ||| A SELECT whose WITH entries and nested subqueries only read and take no row lock: every CTE at any depth is a
+  ||| plain-read SELECT, never a data-changing CTE and never a lock entry (MkLockCte).
+  public export
+  isPlainRead : SelectStmt p -> Bool
+  isPlainRead (MkSelectStmt cs b os l _) =
+    plainAnd (plainCtes cs) (plainAnd (plainSelectBody b) (plainAnd (plainOrders os) (plainLimit l)))
 
 ||| A split read's fill: its SELECT (one column a local, in its select list's order) run once, every column's values
 ||| gathered into its local, the body parameter `into` names, in one statement, so the locals' arrays stand row for row

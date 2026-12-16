@@ -59,6 +59,7 @@ lower run grizzle-lower-lawcheck LawCheckTest
 lower run grizzle-lower-locks LockSwapTest ProgramControl AdviceControl
 lower run grizzle-lower-qti QtiLower
 lower proved - CodecsTest McpTest
+lower proved - PlainReadTest
 migrate run grizzle-migrate-replaceview ReplaceViewTest
 oracle run grizzle-oracle-test SemanticsTest Grizzle.Oracle.Semantics
 oracle built grizzle-oracle-audit Audit
