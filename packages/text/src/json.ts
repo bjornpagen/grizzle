@@ -371,7 +371,10 @@ export const compareCodePoints = (a: string, b: string): number => {
 	return a.length - b.length
 }
 
-/** The JSON text of a value: strings escaped as JSON.stringify escapes them, numbers as their text. */
+/**
+ * The JSON text of a value: strings escaped as JSON.stringify escapes them, numbers as their text. Iterative, so
+ * nesting depth costs heap, never stack.
+ */
 export const writeJson = (value: Json): string => written(value, "built")
 
 /**
@@ -384,52 +387,71 @@ export const canonicalJson = (value: Json): string => written(value, "codePoint"
 /** The order a written object's members take: as the object holds them, or by their keys' code points. */
 type MemberOrder = "built" | "codePoint"
 
+type WriteStep =
+	| { readonly kind: "value"; readonly value: Json }
+	| { readonly kind: "token"; readonly token: string }
+
 const written = (value: Json, order: MemberOrder): string => {
 	const parts: Array<string> = []
-	const write = (v: Json): void => {
+	const stack: Array<WriteStep> = [{ kind: "value", value }]
+	while (stack.length > 0) {
+		const step = stack.pop()
+		if (step === undefined) {
+			break
+		}
+		if (step.kind === "token") {
+			parts.push(step.token)
+			continue
+		}
+		const v = step.value
 		if (typeof v === "boolean") {
 			parts.push(v ? "true" : "false")
-			return
+			continue
 		}
 		if (typeof v === "string") {
 			parts.push(quote(v))
-			return
+			continue
 		}
 		switch (v.tag) {
 			case "JsonNull":
 				parts.push("null")
-				return
+				break
 			case "JsonNumber":
 				parts.push(v.text)
-				return
+				break
 			case "JsonArray":
 				parts.push("[")
-				v.items.forEach((item, i) => {
-					if (i > 0) {
-						parts.push(",")
+				stack.push({ kind: "token", token: "]" })
+				for (let i = v.items.length - 1; i >= 0; i -= 1) {
+					const item = v.items[i]
+					if (item !== undefined) {
+						stack.push({ kind: "value", value: item })
 					}
-					write(item)
-				})
-				parts.push("]")
-				return
+					if (i > 0) {
+						stack.push({ kind: "token", token: "," })
+					}
+				}
+				break
 			case "JsonObject": {
 				parts.push("{")
-				let first = true
+				stack.push({ kind: "token", token: "}" })
 				const members =
 					order === "built" ? v.members : [...v.members].sort(([a], [b]) => compareCodePoints(a, b))
-				for (const [key, member] of members) {
-					if (!first) {
-						parts.push(",")
+				const entries = Array.isArray(members) ? members : Array.from(members)
+				for (let i = entries.length - 1; i >= 0; i -= 1) {
+					const entry = entries[i]
+					if (entry !== undefined) {
+						stack.push({ kind: "value", value: entry[1] })
+						stack.push({ kind: "token", token: `${quote(entry[0])}:` })
 					}
-					first = false
-					parts.push(quote(key), ":")
-					write(member)
+					if (i > 0) {
+						stack.push({ kind: "token", token: "," })
+					}
 				}
-				parts.push("}")
+				break
 			}
 		}
 	}
-	write(value)
 	return parts.join("")
 }
 
