@@ -24,7 +24,7 @@ import {
 	type Codes,
 	codeOf,
 	dropNext,
-	dropRolesSince,
+	dropOwnedRoles,
 	exec,
 	imageOf,
 	installerIn,
@@ -45,7 +45,7 @@ import {
 	transact,
 	v1Codes
 } from "#test/pg/adopt/adopt.fixtures.ts"
-import { dropRoles, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { dropRoles } from "#test/pg/cli/cli.fixtures.ts"
 
 const root = "TimebackLists"
 
@@ -287,9 +287,11 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 						fs.makeTempDirectoryScoped({ directory: `${t1Dir}/test`, prefix: ".fuzz-" })
 					)
 					yield* Effect.orDie(fs.writeFileString(`${workspace}/v1.mjs`, t1Driver))
-					const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
 					yield* Effect.addFinalizer(() =>
-						dropRolesSince(a.member, [a.name, b.name], new Set(roles))
+						dropOwnedRoles(a.member, [a.name, b.name], {
+							prefixes: [prefixOf(a.name)],
+							roots: [root]
+						})
 					)
 					const installed = yield* exec(
 						workspace,

@@ -50,7 +50,7 @@ import {
 	codeOf,
 	crossingFiles,
 	dropNext,
-	dropRolesSince,
+	dropOwnedRoles,
 	inBracket,
 	installerOf,
 	installNext,
@@ -168,7 +168,10 @@ const v1Tables = Arr.map(
 const checksShape: Shape = {
 	stored,
 	rowsOf: checksRowsOf,
-	rewritten: Arr.map(["Pull", "PullTest", "PullDone", "Subject", "Ran", "SubjectGate"], (t) => `"${stored}"."${t}"`)
+	rewritten: Arr.map(
+		["Pull", "PullTest", "PullDone", "Subject", "Ran", "SubjectGate"],
+		(t) => `"${stored}"."${t}"`
+	)
 }
 
 /** The phases the folder's statements fall in, in the order 01-cross.sql and 02-verify.sql run them. */
@@ -311,15 +314,26 @@ const verifySteps = (shape: Shape, text: string, n: number): ReadonlyArray<Step>
 		body,
 		(l) => Str.includes("the clock head ")(l) || Str.includes("the founding table ")(l)
 	)
-	const rest = Arr.filter(body, (l) => !joins.includes(l) && !laws.includes(l) && !heads.includes(l))
+	const rest = Arr.filter(
+		body,
+		(l) => !joins.includes(l) && !laws.includes(l) && !heads.includes(l)
+	)
 	return [
 		...Arr.map(joins, (l): Step => ({
 			phase: "keyJoin",
 			sql: wrap([l]),
 			units: rowsNamed(shape, n, l) * (2 + accumulatorsOf(l))
 		})),
-		...Arr.map(laws, (l): Step => ({ phase: "law", sql: wrap([l]), units: lawChildRows(shape, n, l) })),
-		...Arr.map(heads, (l): Step => ({ phase: "seed", sql: wrap([l]), units: rowsNamed(shape, n, l) })),
+		...Arr.map(laws, (l): Step => ({
+			phase: "law",
+			sql: wrap([l]),
+			units: lawChildRows(shape, n, l)
+		})),
+		...Arr.map(heads, (l): Step => ({
+			phase: "seed",
+			sql: wrap([l]),
+			units: rowsNamed(shape, n, l)
+		})),
 		{ phase: "verifyRest", sql: wrap(rest), units: 0 },
 		...Arr.map(after, (ls): Step => ({ phase: "access", sql: Arr.join(ls, "\n"), units: 0 }))
 	]
@@ -637,7 +651,9 @@ const heldToBudgets = (
 ): void => {
 	for (const phase of m.large.keys()) {
 		assert.ok(
-			unbounded.includes(phase) || heldElsewhere.includes(phase) || Arr.some(held, (b) => b === phase),
+			unbounded.includes(phase) ||
+				heldElsewhere.includes(phase) ||
+				Arr.some(held, (b) => b === phase),
 			`the crossing runs a ${phase} phase, which no measured budget bounds: measure its constant\n${m.readings}`
 		)
 	}
@@ -678,8 +694,12 @@ export const theCrossingCostsItsBound = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
-						const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
-						yield* Effect.addFinalizer(() => dropRolesSince(a.member, [a.name], new Set(roles)))
+						yield* Effect.addFinalizer(() =>
+							dropOwnedRoles(a.member, [a.name], {
+								prefixes: [prefixOf(a.name), "checks__"],
+								roots: [root]
+							})
+						)
 						const scratch = yield* Effect.orDie(
 							fs.makeTempDirectoryScoped({ prefix: "grizzle-budget-checks-v1-" })
 						)
@@ -752,8 +772,12 @@ export const theClockSeedCostsItsBound = property.exhaust(
 						const a = yield* db
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
-						const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
-						yield* Effect.addFinalizer(() => dropRolesSince(a.member, [a.name], new Set(roles)))
+						yield* Effect.addFinalizer(() =>
+							dropOwnedRoles(a.member, [a.name], {
+								prefixes: [prefixOf(a.name), "qti__"],
+								roots: [historyRoot]
+							})
+						)
 						const q: QtiV1 = {
 							member: a.member,
 							database: a.name,
@@ -779,7 +803,9 @@ export const theClockSeedCostsItsBound = property.exhaust(
 						yield* grown(0, smaller)
 						const run = yield* crossHistory(
 							checkoutRoot,
-							yield* Effect.orDie(fs.makeTempDirectoryScoped({ prefix: "grizzle-budget-history-next-" })),
+							yield* Effect.orDie(
+								fs.makeTempDirectoryScoped({ prefix: "grizzle-budget-history-next-" })
+							),
 							a.member,
 							a.name
 						)

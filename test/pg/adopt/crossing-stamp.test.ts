@@ -24,7 +24,7 @@ import { Database } from "@bjornpagen/testing/resources"
 import { Array as Arr, Config, Effect, FileSystem, String as Str } from "effect"
 import {
 	codeOf,
-	dropRolesSince,
+	dropOwnedRoles,
 	jsonFile,
 	migrate,
 	nextCodes,
@@ -83,7 +83,11 @@ const appended = (seq: number, codes: (enumeration: string, handle: string) => s
 
 /** A stamp carried by the crossing lands before each later write of its key: each write stamps past the key's head. */
 export const aCarriedStampPrecedesEveryLaterWrite = property.exhaust(
-	finite((s) => s.draw(element(["QTI's DocumentChange at C4, stamped past and future, crossed and written"] as const))),
+	finite((s) =>
+		s.draw(
+			element(["QTI's DocumentChange at C4, stamped past and future, crossed and written"] as const)
+		)
+	),
 	{
 		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
 		situations: [],
@@ -96,15 +100,21 @@ export const aCarriedStampPrecedesEveryLaterWrite = property.exhaust(
 						const a = yield* db
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
-						const before = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
-						yield* Effect.addFinalizer(() => dropRolesSince(a.member, [a.name], new Set(before)))
+						yield* Effect.addFinalizer(() =>
+							dropOwnedRoles(a.member, [a.name], {
+								prefixes: [prefixOf(a.name), "qti__"],
+								roots: [historyRoot]
+							})
+						)
 						const q: QtiV1 = {
 							member: a.member,
 							database: a.name,
 							timeback: yield* timebackDir,
 							t1Workspace: yield* t1WorkspaceOf(home),
 							prefix: prefixOf(a.name),
-							scratch: yield* Effect.orDie(fs.makeTempDirectoryScoped({ prefix: "grizzle-stamp-v1-" })),
+							scratch: yield* Effect.orDie(
+								fs.makeTempDirectoryScoped({ prefix: "grizzle-stamp-v1-" })
+							),
 							home
 						}
 						const v1 = yield* installQtiC4(q)
@@ -140,7 +150,11 @@ export const aCarriedStampPrecedesEveryLaterWrite = property.exhaust(
 								}
 							)
 						)
-						assert.equal(carried.size, pastDocuments + futureDocuments, "v1 holds every seeded document")
+						assert.equal(
+							carried.size,
+							pastDocuments + futureDocuments,
+							"v1 holds every seeded document"
+						)
 						const [head = assert.fail("next-history's clock has one head table")] = yield* rows(
 							a.member,
 							a.name,
@@ -208,13 +222,17 @@ export const aCarriedStampPrecedesEveryLaterWrite = property.exhaust(
 							const [now = ""] = yield* query(c, `SELECT ${seedNow}`)
 							yield* query(c, `SELECT ${write}(${rowArray})`)
 							yield* query(c, "COMMIT")
-							const [stamped = assert.fail(`${identifier}'s write stored no change`)] = yield* query(
-								admin,
-								`SELECT at FROM "${historyStored}"."DocumentChange" WHERE identifier = ${sqlText(identifier)} AND seq = ${String(changesPerDocument)}`
-							)
+							const [stamped = assert.fail(`${identifier}'s write stored no change`)] =
+								yield* query(
+									admin,
+									`SELECT at FROM "${historyStored}"."DocumentChange" WHERE identifier = ${sqlText(identifier)} AND seq = ${String(changesPerDocument)}`
+								)
 							const at = BigInt(stamped)
 							const last = defined(carried.get(identifier), identifier)
-							assert.ok(at > last, `${identifier}: the write's stamp ${String(at)} is past every carried one, ${String(last)}`)
+							assert.ok(
+								at > last,
+								`${identifier}: the write's stamp ${String(at)} is past every carried one, ${String(last)}`
+							)
 							assert.equal(
 								at,
 								i > pastDocuments ? last + 1n : BigInt(now),

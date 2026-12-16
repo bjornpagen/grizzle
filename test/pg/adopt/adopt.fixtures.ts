@@ -9,7 +9,16 @@ import { regex } from "arkregex"
  * pins built into the pin cache and driven through their own deployment entry points, each side's codebook, Next's
  * command line run as a Next installer of the case's own, and taking either installation down after a case.
  */
-import { Array as Arr, Config, Effect, FileSystem, Option, Redacted, Stream, String as Str } from "effect"
+import {
+	Array as Arr,
+	Config,
+	Effect,
+	FileSystem,
+	Option,
+	Redacted,
+	Stream,
+	String as Str
+} from "effect"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
 import { copied, rows } from "#test/pg/cli/cli.fixtures.ts"
@@ -198,7 +207,9 @@ export const c4 = (r: C4Run, command: "migrate" | "drift") =>
 	)
 
 /** What one step of a case observed: it held, or it failed with what it saw. */
-export type Observed = { readonly kind: "held" } | { readonly kind: "failed"; readonly detail: string }
+export type Observed =
+	| { readonly kind: "held" }
+	| { readonly kind: "failed"; readonly detail: string }
 
 export const held: Observed = { kind: "held" }
 export const failed = (detail: string): Observed => ({ kind: "failed", detail })
@@ -275,7 +286,9 @@ export const c4QtiLayout = (q: QtiV1): Effect.Effect<Observed, never, Services> 
 		const qti = `${c4QtiMigrations(q)}/qti`
 		yield* fs.copy(`${bundle.value}/packages/qti-history/migrations/qti`, qti).pipe(Effect.orDie)
 		for (const folder of ["1_init", "2_f"]) {
-			yield* fs.copy(`${q.timeback}/migrations/qti/${folder}`, `${qti}/${folder}`).pipe(Effect.orDie)
+			yield* fs
+				.copy(`${q.timeback}/migrations/qti/${folder}`, `${qti}/${folder}`)
+				.pipe(Effect.orDie)
 		}
 		yield* fs.writeFileString(`${q.scratch}/c4.mjs`, c4Driver).pipe(Effect.orDie)
 		yield* rows(q.member, q.database, `GRANT pg_signal_backend TO "${q.member.owner}"`)
@@ -604,27 +617,67 @@ export const dropNext = (member: PgMember, database: string, root: string, insta
 		}
 	})
 
+/** Which cluster-wide roles a crossing case owns and may clean up at teardown without touching sibling workers. */
+export interface OwnedRoles {
+	readonly prefixes: ReadonlyArray<string>
+	readonly roots: ReadonlyArray<string>
+}
+
+const matchesOwned = (scope: OwnedRoles, role: string): boolean =>
+	Arr.some(scope.prefixes, (p) => Str.startsWith(p)(role)) ||
+	Arr.some(scope.roots, (r) => Str.includes(r)(role))
+
 /**
- * The roles a case made since `before` (each the cluster's, while its databases are dropped with their clones), each
- * dropped after what it owns in every one of `databases`.
+ * Drops the cluster-wide roles owned by this case's `scope` that hold no dependencies outside `databases`.
+ *
+ * Cluster members are shared across concurrent test workers, and PostgreSQL's `DROP OWNED BY` strips shared
+ * `pg_database` ACLs (`dbid = 0`) cluster-wide (`pg_shdepend.c:shdepDropOwned`). Filtering by both `scope` and
+ * `pg_shdepend` keeps teardown from revoking or dropping another worker's roles, and running each statement through
+ * `transact` (rather than `Effect.ignore(rows(...))`, which does not catch defects) absorbs any concurrent race.
  */
-export const dropRolesSince = (
+export const dropOwnedRoles = (
 	member: PgMember,
 	databases: Arr.NonEmptyReadonlyArray<string>,
-	before: ReadonlySet<string>
+	scope: OwnedRoles
 ): Effect.Effect<void> =>
 	Effect.gen(function* () {
 		const first = Arr.headNonEmpty(databases)
-		const now = yield* rows(member, first, "SELECT rolname FROM pg_roles ORDER BY rolname")
-		const made = Arr.filter(now, (role) => !before.has(role))
+		const dbs = Arr.join(Arr.map(databases, sqlText), ", ")
+		const unshared = yield* rows(
+			member,
+			first,
+			`SELECT r.rolname
+  FROM pg_catalog.pg_roles r
+ WHERE NOT EXISTS (
+   SELECT FROM pg_catalog.pg_shdepend s
+    WHERE s.refclassid = 'pg_catalog.pg_authid'::pg_catalog.regclass
+      AND s.refobjid = r.oid
+      AND (
+        (s.dbid <> 0 AND s.dbid NOT IN (SELECT oid FROM pg_catalog.pg_database WHERE datname IN (${dbs})))
+        OR (s.dbid = 0 AND s.classid = 'pg_catalog.pg_database'::pg_catalog.regclass AND s.objid NOT IN (SELECT oid FROM pg_catalog.pg_database WHERE datname IN (${dbs})))
+      )
+ )
+ ORDER BY r.rolname`
+		)
+		const owned = Arr.filter(unshared, (role) => matchesOwned(scope, role))
 		const quoted = (role: string): string => `"${Str.replaceAll('"', '""')(role)}"`
-		for (const role of made) {
+		for (const role of owned) {
 			for (const database of databases) {
-				yield* Effect.ignore(rows(member, database, `DROP OWNED BY ${quoted(role)} CASCADE`))
+				yield* transact(member, database, "superuser", `DROP OWNED BY ${quoted(role)} CASCADE`)
 			}
 		}
-		for (const role of made) {
-			yield* Effect.ignore(rows(member, first, `DROP ROLE ${quoted(role)}`))
+		if (Arr.isReadonlyArrayNonEmpty(owned)) {
+			const batch = yield* transact(
+				member,
+				first,
+				"superuser",
+				`DROP ROLE ${Arr.join(Arr.map(owned, quoted), ", ")}`
+			)
+			if (Option.isSome(batch)) {
+				for (const role of owned) {
+					yield* transact(member, first, "superuser", `DROP ROLE ${quoted(role)}`)
+				}
+			}
 		}
 	})
 

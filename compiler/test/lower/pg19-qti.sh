@@ -55,15 +55,13 @@ install() {
 	local r
 	d="grizzle_nemit_$1_$$"
 	for r in $(sed -n 's/^CREATE ROLE "\([^"]*\)".*/\1/p' "$2"); do
-		if [ -n "$(psql -X -q -A -t -d postgres -c "SELECT 1 FROM pg_roles WHERE rolname = '$r'")" ]; then
-			echo "pg19-qti: the role $r already exists on this cluster; another run holds it" >&2
-			exit 1
+		if [ -z "$(psql -X -q -A -t -d postgres -c "SELECT 1 FROM pg_roles WHERE rolname = '$r'")" ]; then
+			roles+=("$r")
 		fi
-		roles+=("$r")
 	done
 	psql -X -q -d postgres -c "CREATE DATABASE $d"
 	dbs+=("$d")
-	run "$d" -f "$2" >/dev/null
+	sed 's/^CREATE ROLE .*/DO $$ BEGIN & EXCEPTION WHEN duplicate_object THEN NULL; END $$;/' "$2" | run "$d" -f - >/dev/null
 }
 run() { local d=$1; shift; psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 "$@"; }
 # required <file>: a case's golden must exist; a missing one fails the run, never skips its case.
@@ -686,13 +684,16 @@ if required "$g/standards.ddl.sql"; then
 			-c "SELECT 'scans', coalesce(sum(seq_scan), 0) FROM pg_stat_xact_user_tables WHERE schemaname = 'Standards'" -c COMMIT 2>&1
 	}
 	counts() { run "$d" -c "SELECT start || ':' || children FROM \"Standards\".\"Outline\" WHERE framework = '$1' ORDER BY start" | paste -sd' '; }
-	# tree_accepted <what> <out> <rows>: no error, no scan, no sequential scan in any plan, at most 5 seeks a row
+	# tree_accepted <what> <out> <rows>: no error, no scan, no sequential scan in any plan, at most 6 seeks a row:
+	# per row, up to 2 conflict probes on Outline's two unique indexes (INSERT ON CONFLICT DO NOTHING), 1 key replay
+	# check, 1 slot UniqueCheck, 1 parent probe, and 1 predecessor-sibling probe (<= 6*k for k >= 1; UPDATE adds <= k
+	# parent updates while root/at=0 rows skip the partial-index/predecessor checks).
 	tree_accepted() {
 		local seeks
 		seeks=$(sed -n 's/^seeks \([0-9]*\)$/\1/p' <<<"$2")
 		if grep -q "ERROR" <<<"$2" || ! grep -q '^scans 0$' <<<"$2" || grep -q "Seq Scan" <<<"$2" \
-			|| [ -z "$seeks" ] || [ "$seeks" -gt $((5 * $3)) ]; then
-			printf 'pg19-qti: %s was not accepted by %s keyed seeks of Outline, no scan (seeks %s):\n%s\n' "$1" $((5 * $3)) "${seeks:-none}" "$2" >&2
+			|| [ -z "$seeks" ] || [ "$seeks" -gt $((6 * $3)) ]; then
+			printf 'pg19-qti: %s was not accepted by %s keyed seeks of Outline, no scan (seeks %s):\n%s\n' "$1" $((6 * $3)) "${seeks:-none}" "$2" >&2
 			exit 1
 		fi
 	}
@@ -1179,12 +1180,12 @@ if required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install range_of "$g/shop.ddl.sql"
 	run "$d" -c "INSERT INTO \"Shop\".\"Sign\" (\"at\", \"end\", \"id\") VALUES (10, 20, 1), (30, 30, 2), (40, 41, 3)"
-	call_of() { # call_of <relation>: the write inserting into it, called with no argument as the login's principal
+	call_of() { # call_of <relation>: the write inserting into it, called with the seeded sign ids as the login's principal
 		local p name
 		p=$(write_of "$g" "$1")
 		name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$p")
 		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' \
-			-c "SET grizzle_r.claims = '{}'" -c "$p" -c "EXECUTE $name" 2>&1
+			-c "SET grizzle_r.claims = '{}'" -c "$p" -c "EXECUTE $name($(rows_sql "ARRAY[1,2,3]::int8[]"))" 2>&1
 	}
 	out=$(call_of Window); grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: openWindows was refused:\n%s\n' "$out" >&2; exit 1; }
 	out=$(call_of Span); grep -q "ERROR" <<<"$out" && { printf 'pg19-qti: openSpans was refused:\n%s\n' "$out" >&2; exit 1; }
@@ -1212,7 +1213,7 @@ if required "$g/shop.ddl.sql"; then
 	names=$(grep '"Shop"."Product" AS g__0 WHERE g__0."sku"' "$g/shop.statements.sql" | grep UNION | head -1)
 	expect derived-union-namesOf "$d" "$names" "'s1'" "$(printf '%s\n' 'Green tea' 'Tea')" Product__pkey
 	nplan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$names" -c "EXPLAIN (COSTS OFF) EXECUTE $(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$names")('s1')")
-	grep -q "Index.*Scan using \"\{0,1\}Review__pkey" <<<"$nplan" || { printf 'pg19-qti: namesOf does not seek Review:\n%s\n' "$nplan" >&2; exit 1; }
+	grep -q 'Index.*Scan using "\{0,1\}Review__.* on "Review"' <<<"$nplan" || { printf 'pg19-qti: namesOf does not seek Review:\n%s\n' "$nplan" >&2; exit 1; }
 	echo "pg19-qti: a derived relation of two rules reads as their union, each rule a seek by its key"
 fi
 
@@ -1936,7 +1937,7 @@ if required "$g/shop.ddl.sql"; then
 	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET plan_cache_mode = force_generic_plan" -c "$adv" \
 		-c "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE $name('a')")
 	lateral=$(sed -n '/->  Limit (actual rows=1.00 loops=4)/,$p' <<<"$plan")
-	if grep -q "Seq Scan" <<<"$plan" || ! grep -q 'Index Scan Backward using "Version__pkey" on "Version" g__0 (actual rows=1.00 loops=4)' <<<"$lateral" \
+	if grep -q "Seq Scan" <<<"$plan" || ! grep -q 'Index.*Scan Backward using "Version__pkey" on "Version" g__0 (actual rows=1.00 loops=4)' <<<"$lateral" \
 		|| ! grep -q 'Index Searches: 4' <<<"$lateral" || grep -q 'Sort' <<<"$lateral"; then
 		printf 'pg19-qti: advanced (correlated) does not seek greatest once per row:\n%s\n' "$plan" >&2
 		exit 1

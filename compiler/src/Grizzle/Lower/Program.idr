@@ -901,8 +901,11 @@ plStmtOf _ _ (AppendCheck _ v st) =
   mapOutcome (\pk => [PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))]) (probeKeys "a family's positions' check" st)
 -- a call of a stored relation's maintenance: run for its effect, after every change, under its plan's advice
 plStmtOf _ _ (MaintainCall _ st) = Done [PlRun st.sql (byPlan st.advice st.advised) NoCapture]
--- a unique index's check of an insert is one of the body's checks (checksOf), run after every statement
-plStmtOf _ _ (UniqueCheck _ _) = Done []
+-- a unique index's check of an insert runs right after its insert (in planInsert's order: before later inserts' foreign
+-- keys, which would otherwise see a silently skipped parent row and raise 23503 instead of 23505 on the unique index)
+plStmtOf _ _ (UniqueCheck _ pr) =
+  mapOutcome (\pk => [PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
+    (probeKeys "a unique index's check" pr.probe)
 
 ||| The body's checks the function runs itself, after every statement, each raising when its SELECT answers any row,
 ||| every violating row's key (its select list's columns, named by the planner) in DETAIL: each replayed insert's probe
@@ -915,8 +918,6 @@ checksOf sts = mapOutcome concat (traverseO one sts)
     one : PlannedStmt {r} p ar -> Outcome (List (CheckSpec (installationEvidence rp) ar))
     one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr) _ _) _ _) =
       mapOutcome (\pk => [MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)]) (probeKeys "a replayed insert's probe" pr.probe)
-    one (UniqueCheck _ pr) =
-      mapOutcome (\pk => [MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)]) (probeKeys "a unique index's check" pr.probe)
     one _ = Done []
 
 stmtOfPlanned : PlannedStmt {r} p ar -> Grizzle.Plan.Statement.Stmt {r} p ar

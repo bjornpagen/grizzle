@@ -97,7 +97,7 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: a hierarchy: a tree in one call out of order, an append onto a stored leaf and 64 children at once are accepted with their counts",
 	"pg19-qti: den's Due walks each stored Ready relation for its limit's rows, two key probes a row, scanning no table and sorting nothing whole",
 	"pg19-qti: den's writes keep the stored ReadyFirst and ReadyAgain equal to their definitions, every maintenance statement a seek",
-	"pg19-qti: den's Due over paused roots walks no more than its limit's rows",
+	"pg19-qti: den's pause deletes every ready row of the paused root kind by Ready's (kind, due) index and its resume refills exactly the definition, Due walking within its bound while paused",
 	"pg19-qti: stated-equals-stored counts: a close at its pull's count and a subject with its stated runs are accepted",
 	"pg19-qti: nextVersion adds one version above the greatest, read through a bound ordered take",
 	"pg19-qti: locking probes over a mutable parent: a review and its product's delete serialize on the product's row in either order",
@@ -184,8 +184,8 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 		kills: [
 			{
 				file: "compiler/test/lower/golden/den-due/jobs.statements.sql",
-				original: 'INDEX_SCAN(g__0@q__3 "Jobs"."SweepsReadyAgain__kind__due__idx")',
-				replacement: 'INDEX_SCAN(g__0@q__3 "Jobs"."SweepsReadyAgain__pkey")',
+				original: 'INDEX_SCAN(g__0@q__1 "Jobs"."SweepsReadyAgain__kind__due__idx")',
+				replacement: 'INDEX_SCAN(g__0@q__1 "Jobs"."SweepsReadyAgain__pkey")',
 				why: "Due's ReadyAgain arm is walked by an index that does not serve its (kind, due) order: it reads every ready row and sorts them whole, past its limit plus one due's ties."
 			},
 			{
@@ -204,7 +204,8 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 			},
 			{
 				file: "compiler/test/lower/golden/founded/shelves.ddl.sql",
-				original: '(SELECT DISTINCT g__0."shelf" AS "shelf" FROM unnest(p__2) AS g__0("shelf")) AS g__2',
+				original:
+					'(SELECT DISTINCT g__0."shelf" AS "shelf" FROM unnest(p__2) AS g__0("shelf")) AS g__2',
 				replacement:
 					'(SELECT DISTINCT g__0."shelf" AS "shelf" FROM unnest(p__1) AS g__0("shelf", "sku")) AS g__2',
 				why: "A founding check over the keys a call was sent, not the rows it added, refuses an exact replay that adds nothing (23503), so a commit-unknown retry of a committed call fails."

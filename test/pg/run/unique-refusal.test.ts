@@ -3,7 +3,7 @@
  * (compiler/test/lower/golden/hierarchy: Outline, Blueprint's outline tree, whose slots' partial unique index
  * Outline__Outline_tree__key holds no two siblings at one position). The insert skips every conflict and checks each
  * unique index beside the key after it, so a second child at a stored child's position is Refused for
- * "constraint Standards.Outline_tree", its violating row the second child's key, never an unclassified fault;
+ * "unique constraint Standards.Outline_tree", its violating row the second child's key, never an unclassified fault;
  * the call writes nothing.
  *
  * @unit the runtime's refusal of a write (packages/run/src/run.ts) against the generated module's refusals, which
@@ -137,7 +137,7 @@ export const aSiblingAtAStoredSiblingsPositionIsRefusedByItsUniqueIndex = proper
 							if (e._tag === "Refused") {
 								assert.equal(
 									e.constraint,
-									"constraint Standards.Outline_tree",
+									"unique constraint Standards.Outline_tree",
 									"by the slots' unique index"
 								)
 								assert.equal(e.violating.tag, "Confirmed", "its violating rows are confirmed")

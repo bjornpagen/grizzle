@@ -123,16 +123,26 @@ export const setsSequential = (batch: SetsBatch): SetsOutcome => {
 			doc.parts,
 			Order.mapInput(Order.String, (x: PartRow) => x.id)
 		)) {
-			if (live.has(p.id)) {
+			if (
+				live.has(p.id) ||
+				(p.kind === "y" &&
+					Arr.some(Array.from(live.values()), (q) => q.kind === "y" && q.name === p.name))
+			) {
 				continue
 			}
-			if (
-				p.kind === "y" &&
-				Arr.some(Array.from(live.values()), (q) => q.kind === "y" && q.name === p.name)
-			) {
-				return refused("23505", "Part__yName__key", "")
-			}
 			live.set(p.id, p)
+		}
+		const yClash = Arr.filter(
+			doc.parts,
+			(p) =>
+				p.kind === "y" &&
+				Arr.some(
+					Array.from(live.values()),
+					(q) => q.kind === "y" && q.name === p.name && q.id !== p.id
+				)
+		)
+		if (yClash.length > 0) {
+			return refused("23505", "Part__yName__key", keysDetail(Arr.map(yClash, (p) => [p.id])))
 		}
 		const partClash = clashing(
 			doc.parts,
@@ -212,24 +222,28 @@ export const setsContentsOf = (client: Pg.Client) =>
 		return contents
 	})
 
-/** addSets' write function: its name, and each argument's relation and column (read off its insert's unnest). */
-export type SetsWrite = Readonly<{ name: string; args: ReadonlyArray<readonly [string, string]> }>
+/** One ROW-ABI composite-array parameter of addSets: its relation, columns in attribute order, and row element type. */
+type SetsRowParam = Readonly<{
+	relation: string
+	columns: ReadonlyArray<string>
+	elemType: string
+}>
+
+/** addSets' write function: its name, and each ROW-ABI composite-array parameter (read off its insert's unnest). */
+export type SetsWrite = Readonly<{ name: string; args: ReadonlyArray<SetsRowParam> }>
 
 /** The write function a call statement calls. */
 const SETS_CALLED = regex("\\.(w__[a-z0-9]+)\\(")
 
-/** An insert of the write function: its relation, the unnest it reads its rows through and the columns it names. */
+/** An insert of the write function: its relation, the ROW-ABI placeholder it reads through and the columns it names. */
 const SETS_INSERT = regex(
-	'INSERT INTO "Sets"\\."(\\w+)" AS g__1 \\([^)]*\\) SELECT .*? FROM unnest\\(([^)]*)\\) AS g__0\\(([^)]*)\\)',
+	'INSERT INTO "Sets"\\."(\\w+)" AS g__1 \\([^)]*\\) SELECT .*? FROM unnest\\(\\$(\\d+)\\) AS g__0\\(([^)]*)\\)',
 	"g"
 )
 
-/** A statement's placeholder, by its number. */
-const SETS_PLACEHOLDER = regex("\\$(\\d+)")
-
 /**
  * addSets' write function, as its binding calls it: the function its clerk's call statement names and that statement's
- * parameter list, the one the compiler derives for the function and its callers (its OUT parameters are no argument).
+ * ROW-ABI composite-array parameter list (its OUT parameters are no argument).
  */
 export const setsWriteOf = (ddl: string): SetsWrite => {
 	const statement = addSets.calls.clerk.statement
@@ -237,20 +251,18 @@ export const setsWriteOf = (ddl: string): SetsWrite => {
 	if (name === undefined) {
 		throw new Error("addSets' call statement calls no write function")
 	}
-	const bound = new Map<number, readonly [string, string]>()
+	const bound = new Map<number, Readonly<{ relation: string; columns: ReadonlyArray<string> }>>()
 	for (const m of Str.matchAll(SETS_INSERT)(ddl)) {
-		const args = Arr.map(Str.split(m[2] ?? "", ","), (a) => Number(SETS_PLACEHOLDER.exec(a)?.[1]))
+		const idx = Number(m[2])
 		const names = Arr.map(Str.split(m[3] ?? "", ","), (n) => Str.replaceAll('"', "")(Str.trim(n)))
-		for (const [k, a] of args.entries()) {
-			bound.set(a, [m[1] ?? "", names[k] ?? ""])
-		}
+		bound.set(idx, { relation: m[1] ?? "", columns: names })
 	}
-	const args = Arr.map(statement.params, (_, k) => {
+	const args = Arr.map(statement.params, (type, k): SetsRowParam => {
 		const b = bound.get(k + 1)
 		if (b === undefined) {
-			throw new Error(`sets.ddl.sql binds no column to $${String(k + 1)}`)
+			throw new Error(`sets.ddl.sql binds no row columns to $${String(k + 1)}`)
 		}
-		return b
+		return { relation: b.relation, columns: b.columns, elemType: Str.slice(0, -2)(type) }
 	})
 	return { name, args }
 }
@@ -303,17 +315,26 @@ export const setsSeeded = (client: Pg.Client, seed: SetsDoc) =>
 		yield* query(client, "COMMIT", [])
 	})
 
-/** The per-call oracle over addSets: each document its own call in its own transaction, as the clerk. */
+/** The per-call oracle over addSets: each document its own ROW-ABI call in its own transaction, as the clerk. */
 export const setsPerCall = (client: Pg.Client, w: SetsWrite, docs: ReadonlyArray<SetsDoc>) =>
 	Effect.forEach(docs, (doc) =>
 		Effect.gen(function* () {
-			const values = Arr.map(w.args, ([relation, column]) =>
-				Arr.map(rowsOf(doc, relation), (r) => r[column] ?? "")
-			)
-			const text = `SELECT "__grizzle__Sets".${w.name}(${Arr.join(
-				Arr.map(w.args, (_, k) => `$${String(k + 1)}::text[]`),
-				", "
-			)})`
+			const values: Array<ReadonlyArray<string>> = []
+			const argSql = Arr.map(w.args, (param) => {
+				const rows = rowsOf(doc, param.relation)
+				const unnestArgs: Array<string> = []
+				const aliases: Array<string> = []
+				for (const [j, col] of param.columns.entries()) {
+					values.push(Arr.map(rows, (r) => r[col] ?? ""))
+					unnestArgs.push(`$${String(values.length)}::text[]`)
+					aliases.push(`c${String(j)}`)
+				}
+				return `(SELECT coalesce(array_agg(ROW(${Arr.join(
+					Arr.map(aliases, (a) => `u.${a}`),
+					", "
+				)})::${param.elemType} ORDER BY u.o), '{}') FROM unnest(${Arr.join(unnestArgs, ", ")}) WITH ORDINALITY AS u(${Arr.join([...aliases, "o"], ", ")}))`
+			})
+			const text = `SELECT "__grizzle__Sets".${w.name}(${Arr.join(argSql, ", ")})`
 			yield* query(client, "BEGIN ISOLATION LEVEL READ COMMITTED", [])
 			yield* query(client, `SET LOCAL ROLE "r__Sets__clerk"`, [])
 			yield* query(client, `SET LOCAL grizzle_r.claims = '{}'`, [])

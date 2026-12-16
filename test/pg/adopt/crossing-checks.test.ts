@@ -35,14 +35,23 @@ import { regex } from "arkregex"
  * ANALYZE emitted before 02-verify.sql populating pg_statistic (F6b), a retired v1 enum slot refused instead of silently
  * reinterpreted (F18a), and a write-once founding table tamper caught by 02-verify.sql (F27).
  */
-import { Array as Arr, Cause, Config, Effect, Exit, FileSystem, Option, String as Str } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Config,
+	Effect,
+	Exit,
+	FileSystem,
+	Option,
+	String as Str
+} from "effect"
 import {
 	bytea,
 	codeOf,
 	type Codes,
 	crossingFiles,
 	dropNext,
-	dropRolesSince,
+	dropOwnedRoles,
 	imageOf,
 	inBracket,
 	installerIn,
@@ -58,6 +67,7 @@ import {
 	nextHeld,
 	nextOf,
 	type NextRun,
+	prefixOf,
 	shaOfText,
 	snake,
 	sqlText
@@ -329,9 +339,11 @@ export const checksCrossedEqualsFresh = property.explore(factsGen, {
 					const fs = yield* FileSystem.FileSystem
 					const home = yield* Config.String("HOME").pipe(Effect.orDie)
 					const bundle = yield* bundleDir
-					const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
 					yield* Effect.addFinalizer(() =>
-						dropRolesSince(a.member, [a.name, b.name], new Set(roles))
+						dropOwnedRoles(a.member, [a.name, b.name], {
+							prefixes: [prefixOf(a.name), "checks__"],
+							roots: [root]
+						})
 					)
 					const scratch = yield* Effect.orDie(
 						fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-checks-v1-" })
@@ -431,8 +443,12 @@ export const checksMiscountRefused = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
-						const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
-						yield* Effect.addFinalizer(() => dropRolesSince(a.member, [a.name], new Set(roles)))
+						yield* Effect.addFinalizer(() =>
+							dropOwnedRoles(a.member, [a.name], {
+								prefixes: [prefixOf(a.name), "checks__"],
+								roots: [root]
+							})
+						)
 						const scratch = yield* Effect.orDie(
 							fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-checks-v1-" })
 						)
@@ -483,7 +499,10 @@ export const checksMiscountRefused = property.exhaust(
 )
 
 /** Matches v1's live PullKind slot `whole-reading` regardless of JSON whitespace formatting. */
-const V1_LIVE_WHOLE_READING = regex('"handle"\\s*:\\s*"whole-reading"\\s*,\\s*"kind"\\s*:\\s*"live"', "u")
+const V1_LIVE_WHOLE_READING = regex(
+	'"handle"\\s*:\\s*"whole-reading"\\s*,\\s*"kind"\\s*:\\s*"live"',
+	"u"
+)
 
 /**
  * Installs a customized copy of `next-checks` into `run.project`, applying `edit` to the copied project files before
@@ -508,7 +527,11 @@ const installEditedNext = (
  */
 export const checksAnalyzePopulatesPgStatistic = property.exhaust(
 	finite((s) =>
-		s.draw(element(["01-cross.sql analyzes carried tables before 02-verify.sql and populates pg_stats"] as const))
+		s.draw(
+			element([
+				"01-cross.sql analyzes carried tables before 02-verify.sql and populates pg_stats"
+			] as const)
+		)
 	),
 	{
 		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
@@ -523,8 +546,12 @@ export const checksAnalyzePopulatesPgStatistic = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
-						const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
-						yield* Effect.addFinalizer(() => dropRolesSince(a.member, [a.name], new Set(roles)))
+						yield* Effect.addFinalizer(() =>
+							dropOwnedRoles(a.member, [a.name], {
+								prefixes: [prefixOf(a.name), "checks__"],
+								roots: [root]
+							})
+						)
 						const scratch = yield* Effect.orDie(
 							fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-analyze-v1-" })
 						)
@@ -587,7 +614,11 @@ export const checksAnalyzePopulatesPgStatistic = property.exhaust(
  */
 export const checksComputedDerivedLawRefused = property.exhaust(
 	finite((s) =>
-		s.draw(element(["a Computed derived relation law catches a forged PullDone violation in 02-verify.sql"] as const))
+		s.draw(
+			element([
+				"a Computed derived relation law catches a forged PullDone violation in 02-verify.sql"
+			] as const)
+		)
 	),
 	{
 		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
@@ -602,8 +633,12 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
-						const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
-						yield* Effect.addFinalizer(() => dropRolesSince(a.member, [a.name], new Set(roles)))
+						yield* Effect.addFinalizer(() =>
+							dropOwnedRoles(a.member, [a.name], {
+								prefixes: [prefixOf(a.name), "checks__"],
+								roots: [root]
+							})
+						)
 						const scratch = yield* Effect.orDie(
 							fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-computed-law-v1-" })
 						)
@@ -685,7 +720,11 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 							"02-verify.sql retains the Computed derived law ClosedPullCheck_tests_held"
 						)
 						const refusal = yield* nextOf(run, migrate)
-						const leftAfterRefusal = yield* rows(a.member, a.name, `SELECT count(*) FROM "${stored}"."Pull"`)
+						const leftAfterRefusal = yield* rows(
+							a.member,
+							a.name,
+							`SELECT count(*) FROM "${stored}"."Pull"`
+						)
 						assert.ok(
 							refusal.status !== 0 &&
 								Arr.some(refusal.lines, Str.includes("the carried rows break the law")) &&
@@ -743,8 +782,12 @@ export const checksRetiredEnumSlotRefused = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
-						const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
-						yield* Effect.addFinalizer(() => dropRolesSince(a.member, [a.name], new Set(roles)))
+						yield* Effect.addFinalizer(() =>
+							dropOwnedRoles(a.member, [a.name], {
+								prefixes: [prefixOf(a.name), "checks__"],
+								roots: [root]
+							})
+						)
 						const scratch = yield* Effect.orDie(
 							fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-retired-enum-v1-" })
 						)
@@ -752,13 +795,21 @@ export const checksRetiredEnumSlotRefused = property.exhaust(
 						const retiredFacts: Facts = {
 							subjects: [],
 							pulls: [
-								{ store: "alpha", source: 0, kind: "whole-reading", registry: 0, tests: [], closed: false }
+								{
+									store: "alpha",
+									source: 0,
+									kind: "whole-reading",
+									registry: 0,
+									tests: [],
+									closed: false
+								}
 							]
 						}
 						yield* installV1Holding(v1, retiredFacts)
 						/**
 						 * Mark v1's PullKind slot 2 (`whole-reading`) as retired in v1's snapshot while slots 0 and 1
-						 * stay live and identical in Next (which reuses code 2 for `brand-new`).
+						 * stay live and identical in Next (which reuses code 2 for `whole-other`, sorted after
+						 * `subset-reading` under unorderedEnumeration's lexicographical codebook order).
 						 */
 						const v1SnapPath = `${v1Migrations(v1)}/${v1Key}/snapshot.json`
 						const v1Snap = yield* Effect.orDie(fs.readFileString(v1SnapPath))
@@ -790,9 +841,9 @@ export const checksRetiredEnumSlotRefused = property.exhaust(
 								const src = yield* Effect.orDie(fileSys.readFileString(checksPath))
 								const edited = Str.replace(
 									`const PullKind = g.unorderedEnumeration("PullKind", ["plan", "subset-reading", "whole-reading"])`,
-									`const PullKind = g.unorderedEnumeration("PullKind", ["plan", "subset-reading", "brand-new"])`
+									`const PullKind = g.unorderedEnumeration("PullKind", ["plan", "subset-reading", "whole-other"])`
 								)(src)
-								assert.notEqual(edited, src, "Next PullKind replaced slot 2 with `brand-new`")
+								assert.notEqual(edited, src, "Next PullKind replaced slot 2 with `whole-other`")
 								yield* Effect.orDie(fileSys.writeFileString(checksPath, edited))
 							})
 						)
@@ -817,7 +868,7 @@ export const checksRetiredEnumSlotRefused = property.exhaust(
 			kind: "specification",
 			name: "F18a: CodeRecode emits explicit CASE whenever v1's roster contains any V1Retired slot so retired codes yield NULL and fail NOT NULL (23502)"
 		},
-		box: "v1 checks Pull holding retired PullKind slot 2 (`whole-reading`) crossed into Next PullKind where slots 0..1 agree and slot 2 is `brand-new`",
+		box: "v1 checks Pull holding retired PullKind slot 2 (`whole-reading`) crossed into Next PullKind where slots 0..1 agree and slot 2 is `whole-other`",
 		kept: [],
 		kills: []
 	}
@@ -830,7 +881,9 @@ export const checksRetiredEnumSlotRefused = property.exhaust(
  */
 export const checksFoundingTamperRefused = property.exhaust(
 	finite((s) =>
-		s.draw(element(["deleting a seeded write-once founding row is caught by 02-verify.sql"] as const))
+		s.draw(
+			element(["deleting a seeded write-once founding row is caught by 02-verify.sql"] as const)
+		)
 	),
 	{
 		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
@@ -845,8 +898,12 @@ export const checksFoundingTamperRefused = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
-						const roles = yield* rows(a.member, a.name, "SELECT rolname FROM pg_roles")
-						yield* Effect.addFinalizer(() => dropRolesSince(a.member, [a.name], new Set(roles)))
+						yield* Effect.addFinalizer(() =>
+							dropOwnedRoles(a.member, [a.name], {
+								prefixes: [prefixOf(a.name), "checks__"],
+								roots: [root]
+							})
+						)
 						const scratch = yield* Effect.orDie(
 							fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-founding-v1-" })
 						)
@@ -900,14 +957,20 @@ export const checksFoundingTamperRefused = property.exhaust(
 								`${folder.cross}\nDELETE FROM ${foundingTable};\n${folder.verify}\nDO $$ BEGIN RAISE EXCEPTION 'founding tamper was not refused'; END $$`
 							)
 						)
-						const tamperText = Exit.isFailure(tampered) ? Cause.pretty(tampered.cause) : "(no error)"
+						const tamperText = Exit.isFailure(tampered)
+							? Cause.pretty(tampered.cause)
+							: "(no error)"
 						assert.ok(
 							Str.includes("the founding table")(tamperText) &&
 								Str.includes("does not hold exactly the carried write-once keys")(tamperText),
 							`tampered founding table refusal: ${tamperText}`
 						)
 						yield* nextHeld(run, migrate)
-						const seededCount = yield* rows(a.member, a.name, `SELECT count(*) FROM ${foundingTable}`)
+						const seededCount = yield* rows(
+							a.member,
+							a.name,
+							`SELECT count(*) FROM ${foundingTable}`
+						)
 						yield* dropNext(a.member, a.name, root, installer)
 						assert.equal(
 							Arr.join(seededCount, ""),

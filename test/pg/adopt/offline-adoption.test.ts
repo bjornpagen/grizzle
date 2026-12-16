@@ -47,7 +47,7 @@ import {
 	c4QtiLayout,
 	c4QtiMigrations,
 	c4QtiRun,
-	dropRolesSince,
+	dropOwnedRoles,
 	failed,
 	held,
 	inBracket,
@@ -308,7 +308,12 @@ const inOrder = (r: Run, steps: ReadonlyArray<Step>): Effect.Effect<Option.Optio
 /** The exact REVOKE line expected in the crossing's refusal for one reach. */
 type ExpectedRevoke =
 	| { readonly kind: "membership"; readonly group: string }
-	| { readonly kind: "function"; readonly schema: string; readonly fn: string; readonly from: "reader" | "public" }
+	| {
+			readonly kind: "function"
+			readonly schema: string
+			readonly fn: string
+			readonly from: "reader" | "public"
+	  }
 
 /**
  * A write of a moved table the reader login gains through a role it can act as, or directly/via PUBLIC on a definer
@@ -342,7 +347,7 @@ const reaches = (r: Run, group: string): ReadonlyArray<Reach> => {
 	})
 	const definerPublic: Step = {
 		as: "owner",
-		sql: `CREATE FUNCTION ${writer} RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER AS $f$ BEGIN INSERT INTO ${table} SELECT * FROM ${table} WHERE false; END $f$`
+		sql: `CREATE FUNCTION ${writer} RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER AS $f$ BEGIN INSERT INTO ${table} SELECT * FROM ${table} WHERE false; END $f$; GRANT EXECUTE ON FUNCTION ${writer} TO PUBLIC`
 	}
 	const dropDefiner: Step = { as: "owner", sql: `DROP FUNCTION ${writer}` }
 	const hops: Step = {
@@ -467,7 +472,9 @@ const phases: ReadonlyArray<Phase> = [
 						  ORDER BY 1`
 					)
 					if (nonGenerated.length > 0) {
-						return failed(`C4 internal columns without attgenerated='s': ${Arr.join(nonGenerated, ", ")}`)
+						return failed(
+							`C4 internal columns without attgenerated='s': ${Arr.join(nonGenerated, ", ")}`
+						)
 					}
 				}
 				return drift.exit === 0 && (r.source.name !== "T1" || Str.includes(t1Head)(drift.stdout))
@@ -573,7 +580,9 @@ const phases: ReadonlyArray<Phase> = [
 					Str.includes("already holds rows")(text) &&
 					Arr.join(left, "") === "0"
 					? held
-					: failed(`empty-destination refusal: ${text}; MediaFile rows after: ${Arr.join(left, "")}`)
+					: failed(
+							`empty-destination refusal: ${text}; MediaFile rows after: ${Arr.join(left, "")}`
+						)
 			})
 	},
 	{
@@ -602,14 +611,20 @@ const phases: ReadonlyArray<Phase> = [
 				const url = `"TimebackStored"."MediaUrl"`
 				const one = `(SELECT ctid FROM ${url} ORDER BY "urlDigest" LIMIT 1)`
 				/**
-				 * The revokes, crossing, `sql` and verification as one simple query: one implicit transaction, which
-				 * its first error rolls back whole (including the revokes), and an error of its own where the
+				 * The revokes (run as v1's owner, who granted v1's role memberships, per PostgreSQL's GRANTED BY rules and
+				 * Crossing.idr's instruction), crossing, `sql` and verification as one simple query: one implicit transaction,
+				 * which its first error rolls back whole (including the revokes), and an error of its own where the
 				 * verification refused nothing.
 				 */
 				const tampered = (sql: string): string =>
-					`${revokes}\n${cross}\n${sql};\n${verify}\nDO $$ BEGIN RAISE EXCEPTION 'the tamper was not refused'; END $$`
+					`SET LOCAL ROLE "${r.member.owner}";\n${revokes}\nRESET ROLE;\n${cross}\n${sql};\n${verify}\nDO $$ BEGIN RAISE EXCEPTION 'the tamper was not refused'; END $$`
 				const tampers: ReadonlyArray<readonly [string, string, string, string]> = [
-					["a lost row", `DELETE FROM ${url} WHERE ctid = ${one}`, "MediaUrl", "does not hold exactly the rows"],
+					[
+						"a lost row",
+						`DELETE FROM ${url} WHERE ctid = ${one}`,
+						"MediaUrl",
+						"does not hold exactly the rows"
+					],
 					[
 						"an invented row",
 						`INSERT INTO ${url} ("extension", "mediaDigest", "urlDigest") SELECT "extension", "mediaDigest", pg_catalog.sha256("urlDigest") FROM ${url} WHERE ctid = ${one}`,
@@ -747,7 +762,10 @@ const phases: ReadonlyArray<Phase> = [
 				)
 				if (
 					liveRefused.status === 0 ||
-					!Arr.some(liveRefused.lines, Str.includes("live session(s) able to write moved v1 tables"))
+					!Arr.some(
+						liveRefused.lines,
+						Str.includes("live session(s) able to write moved v1 tables")
+					)
 				) {
 					return failed(`migrate with a live v1 writer session open: ${linesText(liveRefused)}`)
 				}
@@ -941,7 +959,7 @@ const crossesIntoNext = (source: Source) =>
 							const project = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-cross-" })
 							const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-cross-v1-" })
 							yield* managedProjectAt(checkoutRoot, "next-gate", project)
-							const before = yield* rows(clone.member, clone.name, "SELECT rolname FROM pg_roles")
+							const prefix = prefixOf(clone.name)
 							const run: Run = {
 								member: clone.member,
 								database: clone.name,
@@ -949,7 +967,7 @@ const crossesIntoNext = (source: Source) =>
 								timeback,
 								t1Workspace,
 								project,
-								prefix: prefixOf(clone.name),
+								prefix,
 								source,
 								v1Drift: { value: "" },
 								scratch,
@@ -957,7 +975,10 @@ const crossesIntoNext = (source: Source) =>
 							}
 							yield* dropRoles(clone.member, clone.name, root)
 							yield* Effect.addFinalizer(() =>
-								dropRolesSince(clone.member, [clone.name], new Set(before))
+								dropOwnedRoles(clone.member, [clone.name], {
+									prefixes: source.name === "C4" ? [prefix, "qti__"] : [prefix],
+									roots: [root]
+								})
 							)
 							for (const phase of phases) {
 								const observed = yield* phase.run(run)

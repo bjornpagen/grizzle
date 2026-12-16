@@ -33,12 +33,12 @@ done
 psql -X -q -d postgres -c "CREATE DATABASE $d"
 run -f "$g/lets.ddl.sql" >/dev/null
 
-# The writes' calls, each by its signature: release (its holder), stock (holdings' holder and item, then items' item and
-# shelf) and holdThenReceive (its holder, then holdings' holder and item).
+# The writes' calls, each by its signature (ROW-ABI): release (its holder), stock (holdings and items composite arrays)
+# and holdThenReceive (its holder and holdings composite array).
 name() { sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1"; }
 releaseCall=$(grep -F '(int8) AS SELECT * FROM "__grizzle__Lets".w__' "$g/lets.statements.sql")
-stockCall=$(grep -F '(int8[], int8[], int8[], int8[]) AS SELECT' "$g/lets.statements.sql")
-holdCall=$(grep -F '(int8, int8[], int8[]) AS SELECT' "$g/lets.statements.sql")
+stockCall=$(grep -E 'PREPARE [^(]+\("__grizzle__Lets"\."t__[^"]+"\[\], "__grizzle__Lets"\."t__[^"]+"\[\]\) AS SELECT' "$g/lets.statements.sql")
+holdCall=$(grep -E 'PREPARE [^(]+\(int8, "__grizzle__Lets"\."t__[^"]+"\[\]\) AS SELECT' "$g/lets.statements.sql")
 rn=$(name "$releaseCall"); sn=$(name "$stockCall"); hn=$(name "$holdCall")
 as=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Lets__desk"' -c 'SET ROLE "r__Lets__clerk"' -c "SET grizzle_r.claims = '{}'"
 	-c "SET plan_cache_mode = force_generic_plan" -c "$releaseCall" -c "$stockCall" -c "$holdCall")
@@ -47,7 +47,7 @@ expect() {
 	echo "pg19-lets: $1"
 }
 
-run "${as[@]}" -c "EXECUTE $sn('{1,1,2}', '{10,11,10}', '{10,11,12}', '{100,110,120}')" >/dev/null
+run "${as[@]}" -c "EXECUTE $sn('{\"(1,10)\",\"(1,11)\",\"(2,10)\"}', '{\"(10,100)\",\"(11,110)\",\"(12,120)\"}')" >/dev/null
 
 # One call, in one transaction: the scans of Holding it made, of its table and its indexes (pg_stat_get_xact_numscans
 # counts this transaction's own).
@@ -65,7 +65,7 @@ expect "each held item is received" "$(run -c 'SELECT holder, item FROM "Lets"."
 run "${as[@]}" -c "EXECUTE $rn(3)" >/dev/null
 expect "a holder holding nothing changes nothing" "$(run -c 'SELECT count(*) FROM "Lets"."Release"'),$(run -c 'SELECT count(*) FROM "Lets"."Receipt"')" "2,2"
 
-run "${as[@]}" -c "EXECUTE $hn(5, '{5,5}', '{20,21}')" >/dev/null
+run "${as[@]}" -c "EXECUTE $hn(5, '{\"(5,20)\",\"(5,21)\"}')" >/dev/null
 expect "a later stratum's let reads what the strata before it wrote" "$(run -c 'SELECT holder, item FROM "Lets"."Receipt" WHERE holder = 5 ORDER BY item')" \
 	"$(printf '5|20\n5|21')"
 

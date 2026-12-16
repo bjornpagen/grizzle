@@ -146,9 +146,8 @@ const labelChecks: ReadonlyArray<readonly [string, (label: string) => boolean]> 
 ]
 
 /**
- * The witness a document's call raises as it binds its arguments, in their order: Label's array (its first element
- * failing a check, and of that element the first check by name), then Validity's (arms__check); none when every
- * element holds.
+ * The witness a document's call raises as it binds its ROW-ABI composite-array arguments, row by row in ordinal order:
+ * each Node row's Label checks (by name), then its Validity cell's checks (arms__check); none when every row holds.
  */
 const boundWitness = (doc: Doc): Option.Option<Witness> => {
 	for (const n of doc.nodes) {
@@ -157,10 +156,11 @@ const boundWitness = (doc: Doc): Option.Option<Witness> => {
 				return Option.some({ sqlstate: "23514", constraint: name, detail: "" })
 			}
 		}
+		if (!cellHolds(n.validity)) {
+			return Option.some({ ...laws.cell, detail: "" })
+		}
 	}
-	return Arr.every(doc.nodes, (n) => cellHolds(n.validity))
-		? Option.none()
-		: Option.some({ ...laws.cell, detail: "" })
+	return Option.none()
 }
 
 const byEdgeKey = Order.combine(
@@ -168,16 +168,16 @@ const byEdgeKey = Order.combine(
 	Order.mapInput(Order.String, (e: EdgeRow) => e.dst)
 )
 
-/** Node's UNIQUE keys beside its primary key, in the order their indexes are created (the golden's DDL). */
+/** Node's UNIQUE keys beside its primary key, in the order their UniqueChecks run (the golden's DDL). */
 const uniques: ReadonlyArray<readonly [string, "slug" | "code"]> = [
 	["Node__nodeCode__key", "code"],
 	["Node__nodeSlug__key", "slug"]
 ]
 
 /**
- * The UNIQUE a document's Node insert breaks first: its rows in primary-key order, a row whose id a stored or
- * earlier-inserted row holds skipped (ON CONFLICT DO NOTHING), any other checked against every stored and
- * earlier-inserted row in index order; none when every row inserts.
+ * The UNIQUE check a document's Node insert breaks first: after INSERT ... ORDER BY id ON CONFLICT DO NOTHING (skipping
+ * conflicts on id, code or slug), each UniqueCheck in index order reports every submitted row whose unique column is
+ * held by a stored row under another id, 23505 with those rows' keys in DETAIL.
  */
 const uniqueWitness = (stored: ReadonlyMap<string, NodeRow>, doc: Doc): Option.Option<Witness> => {
 	const live = new Map(stored)
@@ -185,15 +185,25 @@ const uniqueWitness = (stored: ReadonlyMap<string, NodeRow>, doc: Doc): Option.O
 		doc.nodes,
 		Order.mapInput(Order.String, (x: NodeRow) => x.id)
 	)) {
-		if (live.has(n.id)) {
+		if (
+			live.has(n.id) ||
+			Arr.some(Array.from(live.values()), (r) => r.code === n.code || r.slug === n.slug)
+		) {
 			continue
 		}
-		for (const [name, column] of uniques) {
-			if (Arr.some(Array.from(live.values()), (r) => r[column] === n[column])) {
-				return Option.some({ sqlstate: "23505", constraint: name, detail: "" })
-			}
-		}
 		live.set(n.id, n)
+	}
+	for (const [name, column] of uniques) {
+		const violating = Arr.filter(doc.nodes, (n) =>
+			Arr.some(Array.from(live.values()), (r) => r[column] === n[column] && r.id !== n.id)
+		)
+		if (violating.length > 0) {
+			return Option.some({
+				sqlstate: "23505",
+				constraint: name,
+				detail: keysDetail(Arr.map(violating, (n) => [n.id]))
+			})
+		}
 	}
 	return Option.none()
 }
@@ -875,24 +885,27 @@ export const installable = (ddl: string): string =>
 const columns = ["dst", "src", "code", "id", "label", "slug", "validity"] as const
 type Column = (typeof columns)[number]
 
+/** One ROW-ABI composite-array parameter of addGraph: its heading's columns in attribute order and its row element type. */
+type RowParam = Readonly<{
+	columns: ReadonlyArray<Column>
+	elemType: string
+}>
+
 /**
- * addGraph's write function as the golden states it: its name, each argument's column (read off the unnest each
- * relation parameter is read through) and the Validity arm's composite type.
+ * addGraph's write function as the golden states it: its name, each ROW-ABI composite-array parameter (its columns read
+ * off the unnest in the golden and its element type off the call statement) and the Validity arm's composite type.
  */
 export type WriteFunction = Readonly<{
 	name: string
-	args: ReadonlyArray<Readonly<{ column: Column; type: string }>>
+	args: ReadonlyArray<RowParam>
 	arm: string
 }>
 
 /** The write function a call statement calls. */
 const CALLED = regex("\\.(w__[a-z0-9]+)\\(")
 
-/** An unnest a relation parameter is read through: its arguments and the columns it names them. */
-const UNNEST = regex("unnest\\(([^)]*)\\) AS g__\\d+\\(([^)]*)\\)", "g")
-
-/** A statement's placeholder, by its number. */
-const PLACEHOLDER = regex("\\$(\\d+)")
+/** An unnest a ROW-ABI relation parameter is read through: its placeholder number and the columns it names. */
+const UNNEST = regex("unnest\\(\\$(\\d+)\\) AS g__\\d+\\(([^)]*)\\)", "g")
 
 /** The composite type Validity's domain is over. */
 const VALIDITY_DOMAIN = regex('CREATE DOMAIN "Load"\\."Validity" AS ([^ ]+) ')
@@ -902,9 +915,8 @@ const CELL_TYPE = regex("CREATE TYPE ([^ ]+) AS \\(c__0 [^,]+, c__1 ([^ ]+)\\[\\
 
 /**
  * addGraph's own write function, as its binding calls it: the function its clerk's call statement names and that
- * statement's parameter types, the one parameter list the compiler derives for the function and its callers (a write
- * function's OUT parameters, its answer, are no argument). Each argument's column is read off the unnest its golden reads
- * it through.
+ * statement's ROW-ABI composite-array parameter types (its OUT parameters are no argument). Each parameter's columns
+ * are read off the unnest its golden reads it through.
  */
 export const writeFunctionOf = (ddl: string): WriteFunction => {
 	const statement = addGraph.calls.clerk.statement
@@ -913,22 +925,21 @@ export const writeFunctionOf = (ddl: string): WriteFunction => {
 		throw new Error("addGraph's call statement calls no write function")
 	}
 	const types = statement.params
-	const bound = new Map<number, Column>()
+	const bound = new Map<number, ReadonlyArray<Column>>()
 	for (const m of Str.matchAll(UNNEST)(ddl)) {
-		const args = Arr.map(Str.split(m[1] ?? "", ","), (a) => Number(PLACEHOLDER.exec(a)?.[1]))
+		const idx = Number(m[1])
 		const names = Arr.map(Str.split(m[2] ?? "", ","), (n) => Str.replaceAll('"', "")(Str.trim(n)))
-		for (const [k, a] of args.entries()) {
-			for (const column of Arr.filter(columns, (c) => c === names[k])) {
-				bound.set(a, column)
-			}
+		const cols = Arr.flatMap(names, (n) => Arr.filter(columns, (c) => c === n))
+		if (cols.length > 0) {
+			bound.set(idx, cols)
 		}
 	}
-	const args = Arr.map(types, (type, k) => {
-		const column = bound.get(k + 1)
-		if (column === undefined) {
-			throw new Error(`load.ddl.sql binds no column to $${String(k + 1)}`)
+	const args = Arr.map(types, (type, k): RowParam => {
+		const cols = bound.get(k + 1)
+		if (cols === undefined) {
+			throw new Error(`load.ddl.sql binds no row columns to $${String(k + 1)}`)
 		}
-		return { column, type }
+		return { columns: cols, elemType: Str.slice(0, -2)(type) }
 	})
 	const cell = VALIDITY_DOMAIN.exec(ddl)?.[1]
 	const arm = Arr.findFirst(Array.from(Str.matchAll(CELL_TYPE)(ddl)), (m) => m[1] === cell)
@@ -946,11 +957,7 @@ const cellArrays = (cells: ReadonlyArray<Cell>): ReadonlyArray<ReadonlyArray<unk
 	Arr.map(cells, (c) => c.arm[0]?.note ?? "")
 ]
 
-/** The Validity cells $from..$from+3 state (cellArrays), in their order, as one array of the domain. */
-const cellsSql = (w: WriteFunction, from: number): string =>
-	`(SELECT coalesce(array_agg(ROW(u.t::"Load"."ValidityTag", CASE WHEN u.k THEN ARRAY[ROW(u.c, u.n)::${w.arm}] ELSE '{}'::${w.arm}[] END)::"Load"."Validity" ORDER BY u.o), '{}') FROM unnest($${String(from)}::int2[], $${String(from + 1)}::bool[], $${String(from + 2)}::int8[], $${String(from + 3)}::text[]) WITH ORDINALITY AS u(t, k, c, n, o))`
-
-/** One call of addGraph over `doc`, as the caller binds it: the statement and its values. */
+/** One call of addGraph over `doc`, as its ROW-ABI caller binds it: composite arrays built row-by-row from typed arrays. */
 const callOf = (
 	w: WriteFunction,
 	doc: Doc
@@ -964,18 +971,35 @@ const callOf = (
 		code: Arr.map(doc.nodes, (n) => n.code)
 	}
 	const values: Array<unknown> = []
-	const args = Arr.map(w.args, ({ column, type }) => {
-		if (column === "validity") {
-			const at = values.length + 1
-			for (const cells of cellArrays(Arr.map(doc.nodes, (n) => n.validity))) {
-				values.push(cells)
+	const args = Arr.map(w.args, (param) => {
+		const unnestArgs: Array<string> = []
+		const aliases: Array<string> = []
+		const rowFields: Array<string> = []
+		for (const column of param.columns) {
+			if (column === "validity") {
+				const at = values.length + 1
+				for (const cells of cellArrays(Arr.map(doc.nodes, (n) => n.validity))) {
+					values.push(cells)
+				}
+				unnestArgs.push(
+					`$${String(at)}::int2[]`,
+					`$${String(at + 1)}::bool[]`,
+					`$${String(at + 2)}::int8[]`,
+					`$${String(at + 3)}::text[]`
+				)
+				aliases.push("vt", "vk", "vc", "vn")
+				rowFields.push(
+					`ROW(u.vt::"Load"."ValidityTag", CASE WHEN u.vk THEN ARRAY[ROW(u.vc, u.vn)::${w.arm}] ELSE '{}'::${w.arm}[] END)::"Load"."Validity"`
+				)
+			} else {
+				values.push(plain[column])
+				const alias = `c_${column}`
+				unnestArgs.push(`$${String(values.length)}::text[]`)
+				aliases.push(alias)
+				rowFields.push(column === "label" ? `u.${alias}::"Load"."Label"` : `u.${alias}`)
 			}
-			return cellsSql(w, at)
 		}
-		values.push(plain[column])
-		return type === "text[]"
-			? `$${String(values.length)}::text[]`
-			: `$${String(values.length)}::text[]::${type}`
+		return `(SELECT coalesce(array_agg(ROW(${Arr.join(rowFields, ", ")})::${param.elemType} ORDER BY u.o), '{}') FROM unnest(${Arr.join(unnestArgs, ", ")}) WITH ORDINALITY AS u(${Arr.join([...aliases, "o"], ", ")}))`
 	})
 	return { text: `SELECT "__grizzle__Load".${w.name}(${Arr.join(args, ", ")})`, values }
 }
@@ -1257,9 +1281,9 @@ export const loaded = (client: Pg.Client, l: LoadFunction, docs: ReadonlyArray<D
 		const edgeRows = stagedJson(l.edges, docs, (d) => d.edges)
 		yield* query(client, stagingOf(l.nodes), [nodeRows])
 		yield* query(client, stagingOf(l.edges), [edgeRows])
-		/** The apply function's refusals, its columns positional: document, pass, SQLSTATE, constraint, DETAIL. */
+		/** The apply function's refusals, its 7 columns positional: document, pass, SQLSTATE, domainSchema, domainName, constraint, DETAIL. */
 		const refused = yield* Effect.promise(() =>
-			client.query<[number, number, string, string, string]>({
+			client.query<[number, number, string, string, string, string, string]>({
 				text: `SELECT * FROM "__grizzle__Load".${l.name}()`,
 				rowMode: "array"
 			})
@@ -1277,7 +1301,7 @@ export const loaded = (client: Pg.Client, l: LoadFunction, docs: ReadonlyArray<D
 				? { kind: "Applied" }
 				: {
 						kind: "Refused",
-						witness: { sqlstate: r[2], constraint: r[3], detail: r[4] }
+						witness: { sqlstate: r[2], constraint: r[5], detail: r[6] }
 					}
 		})
 		const out: Loaded = { verdicts, passes: Number(passes.rows[0]?.passes) }
