@@ -270,7 +270,6 @@ modules = Grizzle.Base.Ascii
         , Den.Emit
 -- layer compile
         , Grizzle.Compile.Cli
-        , Grizzle.Compile.Order
         , Grizzle.Compile.Answer
         , Grizzle.Compile.Pipeline
         , Main
