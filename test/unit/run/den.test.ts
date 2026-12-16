@@ -7,8 +7,11 @@
  * Oracle: den's attempt contract (Den.Lower.Programs), over an in-memory flow that records each call.
  */
 
-import { element, finite } from "@bjornpagen/testing/gen"
+import { den } from "@bjornpagen/grizzle-run"
+import { assert } from "@bjornpagen/testing/assert"
+import { boolean, element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
+import { Cause, Effect, Exit } from "effect"
 import {
 	drainDeadlines,
 	drainEndsAtItsDeadline,
@@ -22,9 +25,7 @@ import {
 /** Every claim answer, every ending, every end answer: den.work keeps den's contract. */
 export const aPassKeepsDensAttemptContract = property.exhaust(
 	finite((source) => ({
-		claim: source.draw(
-			element(["claimed", "held", "resulted", "due", "resourceBusy"] as const)
-		),
+		claim: source.draw(element(["claimed", "held", "resulted", "due", "resourceBusy"] as const)),
 		run: source.draw(
 			element(["done", "failed", "later", "transient", "dies", "overruns"] as const)
 		),
@@ -107,6 +108,132 @@ export const aDrainEndsAtItsCallersDeadline = property.exhaust(
 				original: "if (Duration.toMillis(left) < handler.leaseMillis) return worked",
 				replacement: "if (Duration.toMillis(left) < 0) return worked",
 				why: "A worker would claim a task whose lease outlives its caller's deadline, so the task is held by a run cut off."
+			}
+		]
+	}
+)
+
+const claimShapes = [
+	"claimed",
+	"held",
+	"resulted",
+	"starved",
+	"starvedAndDue",
+	"expectedResourceBusy",
+	"due",
+	"unknown"
+] as const
+
+type ClaimShape = (typeof claimShapes)[number]
+
+const sampleTask: den.TaskRef = {
+	root: new Uint8Array(32).fill(1),
+	task: new Uint8Array(32).fill(2)
+}
+
+const sampleAttempt = new Uint8Array(32).fill(3)
+
+const buildClaimAnswer = (shape: ClaimShape, wrapped: boolean): den.ClaimAnswer => {
+	if (shape === "expectedResourceBusy") {
+		return { tag: "resourceBusy" }
+	}
+	const base: den.ClaimRow = {
+		claimed: shape === "claimed" ? [{ attempt: sampleAttempt, until: 90_000_000n }] : [],
+		held: shape === "held" ? [{}] : [],
+		resulted: shape === "resulted" ? [{}] : [],
+		due: shape === "due" || shape === "starvedAndDue" ? [{ due: 45_000_000n }] : []
+	}
+	const row: den.ClaimRow | den.BoundedClaimRow =
+		shape === "starved" || shape === "starvedAndDue"
+			? { ...base, starved: [{}] }
+			: wrapped
+				? { ...base, starved: [] }
+				: base
+	return wrapped ? { tag: "committed", row } : row
+}
+
+/**
+ * Claim read-back classification (`den.answerOf`): distinguishes claimed, held, resulted, seat-starved (`starved`
+ * channel -> `resourceBusy`, taking precedence over `due`), expected conflict (`{ tag: "resourceBusy" }`), genuinely
+ * future-due (`due` -> `{ tag: "due", dueMillis }`), and unknown task (all channels empty -> defect).
+ */
+export const aClaimAnswerMapsEachChannelToItsClaimOutcome = property.exhaust(
+	finite((source) => ({
+		shape: source.draw(element(claimShapes)),
+		wrapped: source.draw(boolean)
+	})),
+	{
+		needs: {},
+		situations: [],
+		check:
+			() =>
+			({ shape, wrapped }) =>
+				Effect.gen(function* () {
+					const answer = buildClaimAnswer(shape, wrapped)
+					const exit = yield* Effect.exit(den.answerOf(sampleTask)(answer))
+					if (shape === "unknown") {
+						assert.ok(Exit.isFailure(exit), "empty channels die as UnknownTask")
+						if (Exit.isFailure(exit)) {
+							const died = Cause.squash(exit.cause)
+							assert.ok(died instanceof den.UnknownTask, "defect is UnknownTask")
+						}
+						return
+					}
+					assert.ok(Exit.isSuccess(exit), `${shape} succeeds`)
+					if (!Exit.isSuccess(exit)) {
+						return
+					}
+					switch (shape) {
+						case "claimed":
+							assert.deepEqual(exit.value, {
+								tag: "claimed",
+								attempt: sampleAttempt,
+								untilMillis: 90_000
+							})
+							return
+						case "held":
+							assert.deepEqual(exit.value, { tag: "held" })
+							return
+						case "resulted":
+							assert.deepEqual(exit.value, { tag: "resulted" })
+							return
+						case "starved":
+						case "starvedAndDue":
+						case "expectedResourceBusy":
+							assert.deepEqual(exit.value, { tag: "resourceBusy" })
+							return
+						case "due":
+							assert.deepEqual(exit.value, { tag: "due", dueMillis: 45_000 })
+							return
+					}
+				}),
+		oracle: {
+			kind: "specification",
+			name: "Den.Lower.Programs claim read-backs: claimed > held > resulted > starved (resourceBusy) > due > UnknownTask, plus expected resourceBusy"
+		},
+		box: "every claim channel outcome (claimed, held, resulted, starved, starved+due, expected resourceBusy, future due, empty) across bounded wrapped and unbounded bare rows",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/den.ts",
+				original: ': "starved" in row && row.starved.length > 0',
+				replacement: ": false",
+				why: "A starved resource-bounded claim would fall through to due or UnknownTask instead of resourceBusy."
+			},
+			{
+				file: "packages/run/src/den.ts",
+				original:
+					'? claimOutcome(task, answer.row)\n\t\t\t\t: Effect.succeed<ClaimOutcome>({ tag: "resourceBusy" })',
+				replacement:
+					'? claimOutcome(task, answer.row)\n\t\t\t\t: Effect.succeed<ClaimOutcome>({ tag: "held" })',
+				why: "An expected WorksHoldTurn conflict arm would misreport held instead of resourceBusy."
+			},
+			{
+				file: "packages/run/src/den.ts",
+				original:
+					'onSome: (d) =>\n\t\t\t\t\t\t\t\t\tEffect.succeed<ClaimOutcome>({ tag: "due", dueMillis: millisOf(d.due) }),',
+				replacement: 'onSome: () => Effect.succeed<ClaimOutcome>({ tag: "resourceBusy" }),',
+				why: "A genuinely future-due task would misreport resourceBusy instead of due with its dueMillis."
 			}
 		]
 	}

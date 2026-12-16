@@ -669,7 +669,7 @@ export interface LapseRow {
 	readonly ended: ReadonlyArray<{ readonly how: EndHow }>
 }
 
-/** What a claim reads back, one channel an outcome (Den.Lower.Programs). */
+/** What an unbounded flow's claim reads back, one channel an outcome (Den.Lower.Programs). */
 export interface ClaimRow {
 	readonly claimed: ReadonlyArray<{ readonly attempt: Uint8Array; readonly until: bigint }>
 	readonly held: ReadonlyArray<unknown>
@@ -677,10 +677,16 @@ export interface ClaimRow {
 	readonly due: ReadonlyArray<{ readonly due: bigint }>
 }
 
+/** What a resource-bounded flow's claim reads back: adds the explicit `starved` channel (Den.Lower.Programs). */
+export interface BoundedClaimRow extends ClaimRow {
+	readonly starved: ReadonlyArray<unknown>
+}
+
 /** A claim's answer: its read-backs, or, where its kind holds a resource, committed or the expected `resourceBusy`. */
 export type ClaimAnswer =
 	| ClaimRow
-	| { readonly tag: "committed"; readonly row: ClaimRow }
+	| BoundedClaimRow
+	| { readonly tag: "committed"; readonly row: ClaimRow | BoundedClaimRow }
 	| { readonly tag: "resourceBusy" }
 
 /** A due task's row: its task and when it was due; its other members are its input. */
@@ -788,10 +794,14 @@ const holderEnded = (row: HolderEndRow): EndOutcome =>
 	})
 
 /**
- * A claim's answer as den reads it: claimed, held, resulted or due, one channel each; a claim whose channels are all
- * empty read a task that does not exist, which no caller of den's (it claims only what a walk answered) can name.
+ * A claim's answer as den reads it: claimed, held, resulted, starved (`resourceBusy`) or due, one channel each; a claim
+ * whose channels are all empty read a task that does not exist, which no caller of den's (it claims only what a walk
+ * answered) can name.
  */
-const claimOutcome = (task: TaskRef, row: ClaimRow): Effect.Effect<ClaimOutcome> =>
+const claimOutcome = (
+	task: TaskRef,
+	row: ClaimRow | BoundedClaimRow
+): Effect.Effect<ClaimOutcome> =>
 	Option.match(Arr.head(row.claimed), {
 		onSome: (c) =>
 			Effect.succeed<ClaimOutcome>({
@@ -804,18 +814,20 @@ const claimOutcome = (task: TaskRef, row: ClaimRow): Effect.Effect<ClaimOutcome>
 				? Effect.succeed<ClaimOutcome>({ tag: "held" })
 				: row.resulted.length > 0
 					? Effect.succeed<ClaimOutcome>({ tag: "resulted" })
-					: Option.match(Arr.head(row.due), {
-							onSome: (d) =>
-								Effect.succeed<ClaimOutcome>({ tag: "due", dueMillis: millisOf(d.due) }),
-							onNone: () => Effect.die(new UnknownTask({ task }))
-						})
+					: "starved" in row && row.starved.length > 0
+						? Effect.succeed<ClaimOutcome>({ tag: "resourceBusy" })
+						: Option.match(Arr.head(row.due), {
+								onSome: (d) =>
+									Effect.succeed<ClaimOutcome>({ tag: "due", dueMillis: millisOf(d.due) }),
+								onNone: () => Effect.die(new UnknownTask({ task }))
+							})
 	})
 
 /** A claim of a task no row of den's holds: den's caller named a task no walk answered. */
 export class UnknownTask extends Data.TaggedError("UnknownTask")<{ readonly task: TaskRef }> {}
 
 /** A claim's answer of `task` as den reads it. */
-const answerOf =
+export const answerOf =
 	(task: TaskRef) =>
 	(answer: ClaimAnswer): Effect.Effect<ClaimOutcome> =>
 		"tag" in answer
