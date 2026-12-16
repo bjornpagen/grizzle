@@ -499,8 +499,8 @@ record DraftCol where
   occurrence : OccId
   col : SqlIdent
 
-||| A key of the region's wanted order: a column of one of its relations, or an output column by its label.
-data DraftKey = DraftColumn DraftCol | DraftOutput SqlIdent
+||| A key of the region's wanted order: a column of one of its relations with its output label, or an output column by its label.
+data DraftKey = DraftColumn DraftCol SqlIdent | DraftOutput SqlIdent
 
 ||| A planned access, the relations its probes read and the order it delivers by position.
 record DraftAccess {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 fv : Nat) (0 source : RelSource {r} fv) where
@@ -598,7 +598,7 @@ atWidth {r} {fv} ds es testedEdges fixed ls ks =
     key (c, d) = map (\x => MkSortKey (SortColumn x) d) (col c)
 
     wantKey : (DraftKey, SortDir) -> Either PlanRefusal (SortKey (length ds))
-    wantKey (DraftColumn c, d) = key (c, d)
+    wantKey (DraftColumn c l, d) = map (\x => MkSortKey (SortColumnAs x l) d) (col c)
     wantKey (DraftOutput l, d) = Right (MkSortKey (SortOutput l) d)
 
     edge : DraftEdge {r} -> Either PlanRefusal (Edge {r} (length ds))
@@ -2231,9 +2231,10 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
         sortDir Asc = SortAsc
         sortDir Desc = SortDesc
         draftKey : WantedKey -> Either PlanRefusal (DraftKey, SortDir)
-        draftKey (ColumnKey a c _ d) = case colRefAt rels (toNat a) (toNat c) of
-          Found col => Right (DraftColumn col, sortDir d)
-          Missing => Left (FormNotPlanned OrderKeyPastColumns)
+        draftKey (ColumnKey a c o d) = case (colRefAt rels (toNat a) (toNat c), indexList o hd.attributes) of
+          (Found col, Found at) => Right (DraftColumn col (columnIdent at.attributeName), sortDir d)
+          (Missing, _) => Left (FormNotPlanned OrderKeyPastColumns)
+          (_, Missing) => Left (TermBroken (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation)))
         draftKey (ComputedKey _ o d) = case indexList o hd.attributes of
           Found at => Right (DraftOutput (columnIdent at.attributeName), sortDir d)
           Missing => Left (TermBroken (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation)))

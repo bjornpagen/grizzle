@@ -821,6 +821,7 @@ reCol f c = map (\rg => MkColRef rg c.occurrence c.col) (f c.rel)
 reKey : Renumber n m -> SortKey n -> Either FenceRefusal (SortKey m)
 reKey f k = case k.term of
   SortColumn c => map (\c' => MkSortKey (SortColumn c') k.dir) (reCol f c)
+  SortColumnAs c l => map (\c' => MkSortKey (SortColumnAs c' l) k.dir) (reCol f c)
   SortOutput l => Right (MkSortKey (SortOutput l) k.dir)
 
 reSide : Renumber n m -> (RelSet n -> RelSet m) -> Side n -> Either FenceRefusal (Side m)

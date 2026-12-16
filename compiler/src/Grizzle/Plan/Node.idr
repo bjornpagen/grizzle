@@ -293,16 +293,22 @@ sortDirEq SortAsc SortAsc = True
 sortDirEq SortDesc SortDesc = True
 sortDirEq _ _ = False
 
-||| What a key of order sorts by: a column of a region's relation (which an index scan can deliver), or an output column
-||| of the statement by its label (a term the statement computes, which no scan delivers).
+||| What a key of order sorts by: a column of a region's relation (which an index scan can deliver), a column of a
+||| region's relation paired with its output column label (delivered by an index scan on the column, and spelled by its
+||| output label under `SELECT DISTINCT` so PostgreSQL's 42P10 select-list rule holds even when `unifyWant` rewrites the
+||| column to an equivalent atom), or an output column of the statement by its label (a computed term no scan delivers).
 public export
 data SortTerm : Nat -> Type where
   SortColumn : ColRef n -> SortTerm n
+  SortColumnAs : ColRef n -> SqlIdent -> SortTerm n
   SortOutput : SqlIdent -> SortTerm n
 
 export
 Eq (SortTerm n) where
   SortColumn a == SortColumn b = a == b
+  SortColumn a == SortColumnAs b _ = a == b
+  SortColumnAs a _ == SortColumn b = a == b
+  SortColumnAs a _ == SortColumnAs b _ = a == b
   SortOutput a == SortOutput b = a == b
   _ == _ = False
 

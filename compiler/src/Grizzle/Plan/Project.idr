@@ -406,6 +406,11 @@ sortExpr : {0 ar : Nat} -> {n : Nat} -> (rg : JoinRegion {r} ip fv n) -> (held :
 sortExpr rg held (SortColumn c) = case memberOf held c.rel of
   Found m => colExpr (MkScope rg held) m c.occurrence c.col
   Missing => Left (ColumnOutOfScope c.occurrence)
+sortExpr rg held (SortColumnAs c l) = case rg.rowsKind of
+  DedupedRows => Right (EUnqualCol l)
+  _ => case memberOf held c.rel of
+    Found m => colExpr (MkScope rg held) m c.occurrence c.col
+    Missing => Left (ColumnOutOfScope c.occurrence)
 sortExpr _ _ (SortOutput l) = Right (EUnqualCol l)
 
 -- ---------------------------------------------------------------------------------------------------------------
