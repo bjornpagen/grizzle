@@ -533,13 +533,14 @@ export
 paramWordsDistinct : Names.distinctWords (map (\p => (Names.paramName p).text) Names.denParams) = True
 paramWordsDistinct = Refl
 
-||| The read-backs of the claim program: the holder's unended claim, another's, the task's result, its next due.
+||| The read-backs of the claim program: the holder's unended claim, another's, the task's result, its next due, and
+||| (for a flow bounding a resource) whether its kind is starved for a free slot.
 public export
-data ClaimChannel = RbClaimed | RbHeld | RbResulted | RbDue
+data ClaimChannel = RbClaimed | RbHeld | RbResulted | RbDue | RbStarved
 
 public export
 claimChannels : List ClaimChannel
-claimChannels = [RbClaimed, RbHeld, RbResulted, RbDue]
+claimChannels = [RbClaimed, RbHeld, RbResulted, RbDue, RbStarved]
 
 public export
 claimChannelName : ClaimChannel -> Name
@@ -547,6 +548,7 @@ claimChannelName RbClaimed = MkName "claimed" Refl
 claimChannelName RbHeld = MkName "held" Refl
 claimChannelName RbResulted = MkName "resulted" Refl
 claimChannelName RbDue = MkName "due" Refl
+claimChannelName RbStarved = MkName "starved" Refl
 
 export
 inClaimChannels : (c : ClaimChannel) -> Elem c Names.claimChannels
@@ -554,6 +556,7 @@ inClaimChannels RbClaimed = Here
 inClaimChannels RbHeld = There Here
 inClaimChannels RbResulted = There (There Here)
 inClaimChannels RbDue = There (There (There Here))
+inClaimChannels RbStarved = There (There (There (There Here)))
 
 export
 claimChannelWordsDistinct : Names.distinctWords (map (\c => (Names.claimChannelName c).text) Names.claimChannels) = True

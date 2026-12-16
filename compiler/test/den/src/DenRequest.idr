@@ -31,6 +31,8 @@ import Grizzle.Lower.Locks
 import Grizzle.Analysis.LockId
 
 import Den.Flow
+import Den.Lower.Names
+import Den.Lower.Schema
 import Den.Lower.Programs
 import Den.Lower.Manifest
 import Den.Lower.Due
@@ -127,6 +129,73 @@ keyedControl = MkKeyedRead (MkName "Expired" Refl) [] (RelRules (MkNonEmpty (MkR
 failing "Record type Den.Lower.Due.KeyedRead has no field scans"
   keyedScanning : KeyedRead
   keyedScanning = { scans := [MkName "Claim" Refl] } keyedControl
+
+-- B-DEN-BUSY Option B1: the `starved` claim read-back channel is named in Den.Lower.Names's closed sum.
+starvedChannelIsStarved : (claimChannelName RbStarved).text = "starved"
+starvedChannelIsStarved = Refl
+
+-- B-DEN-BUSY Option B1 contract check (100% total):
+--   - Unbounded flows keep the exact 4 read-back channels (`claimed`, `held`, `resulted`, `due`), no `starved` channel,
+--     no `RStarved` antijoin in `due`, and no expected conflict.
+--   - Bounded flows add the explicit `starved` read-back channel projecting `(kind)` guarded by `absent RClaim` and
+--     `present RStarved` on both first-attempt (`RTask`) and requeued (`RRequeue`) arms, exclude `RStarved` from both
+--     `firstDue` and `againDue`, and retain the expected `HoldTurn -> resourceBusy` conflict as defense-in-depth.
+claimContractFailures : List String
+claimContractFailures = case mintNames [] (MkName "Works" Refl) of
+  Refused _ => ["mintNames Works refused"]
+  Internal _ => ["mintNames Works ICE"]
+  Done ns =>
+    let check : String -> Bool -> List String
+        check msg ok = if ok then [] else [msg]
+        rulesOf : RelationExprDesc -> List RuleDesc
+        rulesOf (RelRules rs) = neToList rs
+        rulesOf _ = []
+        hasAnti : Name -> RuleDesc -> Bool
+        hasAnti target r = any (\e => case e of
+          ExprAntijoin (SourceRelation n) _ => n == target
+          _ => False) r.selection
+        hasSemi : Name -> RuleDesc -> Bool
+        hasSemi target r = any (\e => case e of
+          ExprSemijoin (SourceRelation n) _ => n == target
+          _ => False) r.selection
+        projNames : RuleDesc -> List String
+        projNames r = map (\p => p.name.text) (neToList r.projection)
+        findChannel : String -> List ReadBackDesc -> List RuleDesc
+        findChannel nm [] = []
+        findChannel nm (rb :: rest) = if rb.name.text == nm then rulesOf rb.body else findChannel nm rest
+        expectedPairs : UpdateProgramDesc -> List (Name, String)
+        expectedPairs p = map (\e => (e.constraint, e.arm.text)) p.expected
+        checkUnbounded : String -> Awaiting -> List String
+        checkUnbounded lbl aw =
+          let p = claimProgram ns aw Unbounded
+              dueRules = findChannel "due" p.reads
+              starvedRel = ns.relation RStarved in
+          check (lbl ++ ": unbounded channels") (map (\rb => rb.name.text) p.reads == ["claimed", "held", "resulted", "due"])
+            ++ check (lbl ++ ": unbounded due arm count") (length dueRules == 2)
+            ++ check (lbl ++ ": unbounded due does not mention Starved") (all (\r => not (hasAnti starvedRel r)) dueRules)
+            ++ check (lbl ++ ": unbounded expected empty") (isNil p.expected)
+        checkBounded : String -> Awaiting -> List String
+        checkBounded lbl aw =
+          let p = claimProgram ns aw Bounded
+              dueRules = findChannel "due" p.reads
+              starvedRules = findChannel "starved" p.reads
+              claimRel = ns.relation RClaim
+              starvedRel = ns.relation RStarved in
+          check (lbl ++ ": bounded channels") (map (\rb => rb.name.text) p.reads == ["claimed", "held", "resulted", "due", "starved"])
+            ++ check (lbl ++ ": bounded due arm count") (length dueRules == 2)
+            ++ check (lbl ++ ": bounded due guards absent Claim") (all (hasAnti claimRel) dueRules)
+            ++ check (lbl ++ ": bounded due excludes Starved") (all (hasAnti starvedRel) dueRules)
+            ++ check (lbl ++ ": bounded due projects due") (all (\r => projNames r == ["due"]) dueRules)
+            ++ check (lbl ++ ": bounded starved arm count") (length starvedRules == 2)
+            ++ check (lbl ++ ": bounded starved guards absent Claim") (all (hasAnti claimRel) starvedRules)
+            ++ check (lbl ++ ": bounded starved requires present Starved") (all (hasSemi starvedRel) starvedRules)
+            ++ check (lbl ++ ": bounded starved projects kind") (all (\r => projNames r == ["kind"]) starvedRules)
+            ++ check (lbl ++ ": bounded expected retains HoldTurn -> resourceBusy")
+                 (expectedPairs p == [(ns.constraint CHoldTurn, "resourceBusy")]) in
+    checkUnbounded "unawaited" Unawaited
+      ++ checkUnbounded "awaits" Awaits
+      ++ checkBounded "unawaited" Unawaited
+      ++ checkBounded "awaits" Awaits
 
 -- A refusal's line: its code, where it lands (an author's node: where a refusal at a node den inserted is relocated
 -- to, with the inserted node it was raised at), and its message. Every location constructor is spelled.
@@ -330,8 +399,13 @@ main = do
     ["write"] => runAll pg True
     ["check", file] => checkOne pg file
     ["reads", file, dir] => readsOnly pg file dir
-    _ => do putStrLn "usage: grizzle-den-request [write | check <file> | reads <file> <dir>]"; exitWith (ExitFailure 2)
+    ["claim-contract"] => runClaimContract
+    _ => do putStrLn "usage: grizzle-den-request [write | check <file> | reads <file> <dir> | claim-contract]"; exitWith (ExitFailure 2)
   where
+    runClaimContract : IO ()
+    runClaimContract = case claimContractFailures of
+      [] => putStrLn "grizzle-den-request: claim contract holds"
+      fs => do traverse_ putStrLn fs; exitWith (ExitFailure 1)
     -- `check <file>`: one description's verdict, printed (den's refusals or the check's, or what it admitted), for a
     -- repro sent to another lane; exit 1 unless the description is read and given a verdict.
     checkOne : (0 pg : Pg19Assumed) -> String -> IO ()

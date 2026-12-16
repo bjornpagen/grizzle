@@ -8,7 +8,8 @@
 |||   ClaimAttempt(root, task, holder,  a Claim, only of a task with no Result, due (its Task's due for attempt 0, else
 |||     lease)                          the due of the Requeue that queued it) and not claimed at that attempt; `holder`
 |||                                     is a digest the caller mints per claim, the claim's to end. Reads back the
-|||                                     holder's unended claim, another's, the task's Result, or when it is next due.
+|||                                     holder's unended claim, another's, the task's Result, when it is next due, or
+|||                                     (for a flow bounding a resource) whether its kind is starved for a free slot.
 |||   CommitAttempt / FailAttempt       AttemptEnd(done | failed) and the task's Result, only for a claim whose lease
 |||     (root, task, attempt, holder)   holds (until >= now), held by `holder`, not ended, of a task with no Result.
 |||   RequeueAttempt(root, task,        AttemptEnd(how) and its Requeue, likewise only while the lease holds.
@@ -99,19 +100,26 @@ ofTheTask cs = MkNonEmpty (Out ColRoot (param PRoot)) (Out ColTask (param PTask)
 
 -- Claim -------------------------------------------------------------------------------------------------------------
 
+export
 claimProgram : FlowNames -> Awaiting -> Bounding -> UpdateProgramDesc
 claimProgram ns awaiting bounding =
   oneStratumProgram (ns.program PClaim) ModeCall
     [typed sha256 PRoot, typed sha256 PTask, typed sha256 PHolder, typed natural PLease]
     (MkNonEmpty (insert ns RClaim (MkNonEmpty first [again])) (insert ns RLease (MkNonEmpty firstLease [againLease]) :: holdChanges))
-    [ MkReadBack (claimChannelName RbClaimed) (RelRules (one mine))
-    , MkReadBack (claimChannelName RbHeld) (RelRules (one held))
-    , MkReadBack (claimChannelName RbResulted) (RelRules (one resulted))
-    , MkReadBack (claimChannelName RbDue) (RelRules (MkNonEmpty firstDue [againDue])) ]
+    ([ MkReadBack (claimChannelName RbClaimed) (RelRules (one mine))
+     , MkReadBack (claimChannelName RbHeld) (RelRules (one held))
+     , MkReadBack (claimChannelName RbResulted) (RelRules (one resulted))
+     , MkReadBack (claimChannelName RbDue) (RelRules (MkNonEmpty firstDue [againDue])) ]
+     ++ starvedBack)
     (case bounding of { Unbounded => []; Bounded => [expected ns CHoldTurn] }) []
   where
     until : ExprDesc
     until = plusMillis now (param PLease)
+    -- a kind one of whose resources has no free slot is starved: not claimed, not reported due, reported on `starved`
+    unstarved : ExprDesc -> List ExprDesc
+    unstarved kind = case bounding of
+      Unbounded => []
+      Bounded => [absent ns RStarved [Bind ColKind kind]]
     -- a kind using a paused target is not claimed, nor a task of a root whose kind is paused (claims already held run on)
     unpaused : ExprDesc -> List ExprDesc
     unpaused kind = [absent ns RPausedKind [Bind ColKind kind], absent ns RPausedRoot [Bind ColRoot (param PRoot)]]
@@ -120,9 +128,7 @@ claimProgram ns awaiting bounding =
         Unawaited => []
         Awaits => [absent ns RAwaiting theTask])
       -- nor a task of a kind one of whose resources has no free slot: a claim takes every slot it needs or none
-      ++ (case bounding of
-        Unbounded => []
-        Bounded => [absent ns RStarved [Bind ColKind kind]])
+      ++ unstarved kind
     firstGuards : List ExprDesc
     firstGuards = [cmp CompareLe (own RTask ColDue) now, absent ns RClaim theTask, unresulted ns] ++ unpaused (own RTask ColKind)
     againGuards : List ExprDesc
@@ -173,10 +179,25 @@ claimProgram ns awaiting bounding =
              [cmp CompareNe (own RClaim ColHolder) (param PHolder), absent ns RAttemptEnd (withTask [Bind ColAttempt (own RClaim ColAttempt)])]
              (MkNonEmpty (back ColAttempt (own RClaim ColAttempt)) [back ColUntil (own RClaim ColUntil)])
     firstDue : RuleDesc
-    firstDue = MkRule [atom ns RTask theTask] [absent ns RClaim theTask] (one (back ColDue (own RTask ColDue)))
+    firstDue = MkRule [atom ns RTask theTask] (absent ns RClaim theTask :: unstarved (own RTask ColKind))
+                 (one (back ColDue (own RTask ColDue)))
     againDue : RuleDesc
-    againDue = MkRule [atom ns RRequeue theTask] [absent ns RClaim (withTask [Bind ColAttempt (own RRequeue ColNext)])]
+    againDue = MkRule [atom ns RRequeue theTask]
+                 (absent ns RClaim (withTask [Bind ColAttempt (own RRequeue ColNext)]) :: unstarved (own RRequeue ColKind))
                  (one (back ColDue (own RRequeue ColDue)))
+    firstStarved : RuleDesc
+    firstStarved = MkRule [atom ns RTask theTask]
+                     [absent ns RClaim theTask, present ns RStarved [Bind ColKind (own RTask ColKind)]]
+                     (one (back ColKind (own RTask ColKind)))
+    againStarved : RuleDesc
+    againStarved = MkRule [atom ns RRequeue theTask]
+                     [ absent ns RClaim (withTask [Bind ColAttempt (own RRequeue ColNext)])
+                     , present ns RStarved [Bind ColKind (own RRequeue ColKind)] ]
+                     (one (back ColKind (own RRequeue ColKind)))
+    starvedBack : List ReadBackDesc
+    starvedBack = case bounding of
+      Unbounded => []
+      Bounded => [MkReadBack (claimChannelName RbStarved) (RelRules (MkNonEmpty firstStarved [againStarved]))]
     resulted : RuleDesc
     resulted = MkRule [atom ns RResult theTask] []
                  (MkNonEmpty (back ColAttempt (own RResult ColAttempt)) [back ColOutcome (own RResult ColOutcome)])
