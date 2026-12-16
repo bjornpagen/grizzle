@@ -13,6 +13,7 @@
 module CoordinatedTest
 
 import Data.List
+import Data.List1
 import Grizzle.Check.Codebook
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
@@ -169,18 +170,20 @@ checks pg q a who =
             [ request Fresh (MkGeneration (Initial q) (idOf "q") [offer a who wide] [Reads a (wholeRead (offer q who wide))]) (target q "q")
             , request Fresh (MkGeneration (Initial a) (idOf "a") [offer q who wide] [Reads q (wholeRead (offer a who wide))]) (target a "a") ])) ]
 
--- Codex's 64-case overlap matrix (results953): qti publishes ItemRevision to analytics' analyst, analytics v0 reads it
--- whole (revision, title), metis publishes the same; every combination of analytics keeping its old contract, qti
--- still offering title, qti's policy unchanged, analytics' new read using title, its old read also declared, and its
--- new read switched to metis. The oracle: the next world must check (current), and a kept old contract must have its
--- old read among the next reads (covers). 23 accepted, 41 refused.
+-- 64-case overlap matrix (v4 read identity + skew window): qti publishes ItemRevision to analytics' analyst,
+-- analytics v0 reads it whole (revision, title), metis publishes the same; every combination of analytics keeping its
+-- immediate predecessor in its skew window (t.retained = [a0], whose committed barrier and source views stay installed
+-- via Pipeline.keptOf as proved in test/pg/cli/bundle-skew.test.ts), qti still offering title, qti's definition digest
+-- unchanged (samePolicy: omitted from v4 PublishedRead), analytics' new read using title, its old read also declared,
+-- and its new read switched to metis. The oracle: the next world must check (current); when it does not, the refusal
+-- is Incompatible. 44 accepted, 20 refused.
 overlapMatrix : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> IdentName -> List (String, Bool)
 overlapMatrix pg q a m who =
   let verdicts = [ (keeps, title, samePolicy, usesTitle, alsoOld, switch)
                  | keeps <- bools, title <- bools, samePolicy <- bools, usesTitle <- bools, alsoOld <- bools, switch <- bools ]
       results = map (\c => (c, verdict c, expectedOf c)) verdicts in
-  map (\(c, got, want) => ("overlap " ++ bitsOf c, got == want)) results
-    ++ [("the overlap matrix accepts 23 of 64", length (filter (\(_, got, _) => got) results) == 23)]
+  map (\(c, got, want) => ("overlap " ++ bitsOf c, agrees want got)) results
+    ++ [("the overlap matrix accepts 44 of 64", length (filter (\(_, got, _) => ok got) results) == 44)]
   where
     bools : List Bool
     bools = [False, True]
@@ -207,12 +210,15 @@ overlapMatrix pg q a m who =
     serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
 
     expectedOf : (Bool, Bool, Bool, Bool, Bool, Bool) -> Bool
-    expectedOf (keeps, title, samePolicy, usesTitle, alsoOld, switch) =
-      let current = (switch || title || not usesTitle) && (not alsoOld || (title && samePolicy))
-          covers = alsoOld || (not switch && usesTitle && samePolicy) in
-      current && (not keeps || covers)
+    expectedOf (_, title, _, usesTitle, alsoOld, switch) =
+      (switch || title || not usesTitle) && (not alsoOld || title)
 
-    verdict : (Bool, Bool, Bool, Bool, Bool, Bool) -> Bool
+    agrees : Bool -> Either CoordinationError (Coordinated inv Ev) -> Bool
+    agrees True (Right _) = True
+    agrees False (Left (Installations (Incompatible _ _ _ _))) = True
+    agrees _ _ = False
+
+    verdict : (Bool, Bool, Bool, Bool, Bool, Bool) -> Either CoordinationError (Coordinated (MkInventory [q, a, m] []) Ev)
     verdict (keeps, title, samePolicy, usesTitle, alsoOld, switch) =
       let wide = projection a True True
           q0 = MkGeneration (Initial q) (contractId (service q "q0")) [wide] []
@@ -222,12 +228,87 @@ overlapMatrix pg q a m who =
           need = if switch then Reads m (wholeRead (projection a usesTitle True)) else Reads q (wholeRead (projection a usesTitle samePolicy))
           a1 = MkGeneration (Following (versionOf a0)) (contractId (service a "a1")) [] (need :: if alsoOld then [Reads q (wholeRead wide)] else [])
           held = if keeps then [service a "a0"] else [] in
-      case coordinate pg (MkInventory [q, a, m] []) [q0, a0, m0]
-             [ request (committedOf pg (serve q (service q "q0") [])) q1 (serve q (service q "q1") [])
-             , request (committedOf pg (serve a (service a "a0") [])) a1 (serve a (service a "a1") held)
-             , request (committedOf pg (serve m (service m "m0") [])) m0 (serve m (service m "m0") []) ] of
-        Right _ => True
-        Left _ => False
+      coordinate pg (MkInventory [q, a, m] []) [q0, a0, m0]
+        [ request (committedOf pg (serve q (service q "q0") [])) q1 (serve q (service q "q1") [])
+        , request (committedOf pg (serve a (service a "a0") [])) a1 (serve a (service a "a1") held)
+        , request (committedOf pg (serve m (service m "m0") [])) m0 (serve m (service m "m0") []) ]
+
+-- Unretained surviving login member (32 cases): analytics has two logins (analyst and auditor), advances without
+-- retaining its predecessor contract (t.retained = [], so Pipeline.keptOf keeps no committed crossing view/grant),
+-- changes auditor's contract ("u0" -> "u1") while analyst keeps its committed binding ("a0"). Migrate.Coordinated's
+-- `readers` must require every committed read to stand in the next generation's reads under v4 read identity (omitting
+-- the publisher's definition digest): 10 accepted, 12 refused RetainedReads, 10 refused Incompatible.
+survivingMemberMatrix : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> IdentName -> IdentName -> List (String, Bool)
+survivingMemberMatrix pg q a m who other =
+  case (pairContract "a0" "u0", pairContract "a0" "u1") of
+    (ContractIs c0, ContractIs c1) =>
+      let verdicts = [ (title, samePolicy, usesTitle, alsoOld, switch)
+                     | title <- bools, samePolicy <- bools, usesTitle <- bools, alsoOld <- bools, switch <- bools ]
+          results = map (\c => (c, verdict c0 c1 c, expectedOf c)) verdicts in
+      map (\(c, got, want) => ("surviving " ++ bitsOf c, agrees want got)) results
+        ++ [ ("the surviving-member matrix accepts 10 of 32", length (filter (\(_, got, _) => ok got) results) == 10)
+           , ("the surviving-member matrix refuses 12 of 32 as RetainedReads", length (filter (\(_, got, _) => isRetained got) results) == 12) ]
+    _ => [("two distinct login names build a pair contract", False)]
+  where
+    bools : List Bool
+    bools = [False, True]
+
+    bit : Bool -> String
+    bit b = if b then "1" else "0"
+
+    bitsOf : (Bool, Bool, Bool, Bool, Bool) -> String
+    bitsOf (t, s, u, o, w) = concatMap bit [t, s, u, o, w]
+
+    revision : QualName
+    revision = MkQualName (MkSchemaName "questions") (userNameLit "ItemRevision")
+
+    projection : RootName -> Bool -> Bool -> PublishedRelation
+    projection r withTitle policy =
+      Publish r who (sha256Utf8 (show policy))
+        (MkPublishedRef revision (if withTitle then [col "revision" SpellInt4, col "title" SpellText] else [col "revision" SpellInt4])
+          (neSingleton (neSingleton 0)))
+
+    service : RootName -> String -> InstallationContract
+    service r label = singleContract (MkMember (catalogName (spell (LoginRole r who))) (sha256Utf8 label))
+
+    pairContract : String -> String -> ContractBuild
+    pairContract l1 l2 =
+      mkContract (MkMember (catalogName (spell (LoginRole a who))) (sha256Utf8 l1)
+                  ::: [MkMember (catalogName (spell (LoginRole a other))) (sha256Utf8 l2)])
+
+    serve : RootName -> InstallationContract -> Target Ev
+    serve r c = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
+
+    expectedOf : (Bool, Bool, Bool, Bool, Bool) -> (Bool, Bool)
+    expectedOf (title, _, usesTitle, alsoOld, switch) =
+      let current = (switch || title || not usesTitle) && (not alsoOld || title)
+          covers = alsoOld || (not switch && usesTitle) in
+      (current, covers)
+
+    isRetained : Either CoordinationError (Coordinated inv Ev) -> Bool
+    isRetained (Left (RetainedReads r)) = r == a
+    isRetained _ = False
+
+    agrees : (Bool, Bool) -> Either CoordinationError (Coordinated inv Ev) -> Bool
+    agrees (False, _) (Left (Installations (Incompatible _ _ _ _))) = True
+    agrees (True, False) (Left (RetainedReads r)) = r == a
+    agrees (True, True) (Right _) = True
+    agrees _ _ = False
+
+    verdict : InstallationContract -> InstallationContract -> (Bool, Bool, Bool, Bool, Bool)
+           -> Either CoordinationError (Coordinated (MkInventory [q, a, m] []) Ev)
+    verdict c0 c1 (title, samePolicy, usesTitle, alsoOld, switch) =
+      let wide = projection a True True
+          q0 = MkGeneration (Initial q) (contractId (service q "q0")) [wide] []
+          a0 = MkGeneration (Initial a) (contractId c0) [] [Reads q (wholeRead wide)]
+          m0 = MkGeneration (Initial m) (contractId (service m "m0")) [wide] []
+          q1 = MkGeneration (Following (versionOf q0)) (contractId (service q "q1")) [projection a title samePolicy] []
+          need = if switch then Reads m (wholeRead (projection a usesTitle True)) else Reads q (wholeRead (projection a usesTitle samePolicy))
+          a1 = MkGeneration (Following (versionOf a0)) (contractId c1) [] (need :: if alsoOld then [Reads q (wholeRead wide)] else []) in
+      coordinate pg (MkInventory [q, a, m] []) [q0, a0, m0]
+        [ request (committedOf pg (serve q (service q "q0"))) q1 (serve q (service q "q1"))
+        , request (committedOf pg (serve a c0)) a1 (serve a c1)
+        , request (committedOf pg (serve m (service m "m0"))) m0 (serve m (service m "m0")) ]
 
 -- One window per installation. Hold analytics at its second generation or advance it while any
 -- subset of qti and metis advances. Its reader still needs qti's projection in every case.
@@ -301,8 +382,11 @@ checkCoordinated = do
   pg <- assumePg19
   case (identName "qti", identName "analytics", identName "read", identName "metis", identName "analyst") of
     (IsIdentName q, IsIdentName a, IsIdentName who, IsIdentName m, IsIdentName analyst) =>
-      let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ windowChecks pg q a m analyst ++ besideChecks pg q ++ columnAddedChecks pg q ++ retireChecks pg q in
-      case filter (not . snd) all of
-        [] => putStrLn ("grizzle-ddl: a coordinated migration is one transaction, partial plans refused (" ++ show (length all) ++ " checks)")
-        fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
+      case identName "auditor" of
+        IsIdentName auditor =>
+          let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ survivingMemberMatrix pg q a m analyst auditor ++ windowChecks pg q a m analyst ++ besideChecks pg q ++ columnAddedChecks pg q ++ retireChecks pg q in
+          case filter (not . snd) all of
+            [] => putStrLn ("grizzle-ddl: a coordinated migration is one transaction, partial plans refused (" ++ show (length all) ++ " checks)")
+            fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
+        NotIdentName _ => do putStrLn "FAILED: the test's names"; exitFailure
     _ => do putStrLn "FAILED: the test's names"; exitFailure

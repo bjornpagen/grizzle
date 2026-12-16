@@ -5,7 +5,8 @@
 |||   underlying source view moved (`ps__<old> -> ps__<new>`) drafts `ReplaceView` (`CREATE OR REPLACE VIEW` as the
 |||   importer role) instead of refusing `GZ0090`, ordered after the new source grant and before the old source revoke,
 |||   with no `DROP VIEW` of the barrier view;
-||| - an InvokerView or SourceBarrierView changed under its own key is still refused `GZ0090` (fail-closed control);
+||| - an InvokerView changed under its own key is still refused `GZ0090`, and a content-addressed SourceBarrierView
+|||   changed under its own key fails closed (`Migrate.Graph.ContentDiffers` -> `SnapshotsDoNotDiff` ICE);
 ||| - a publisher's previous source view (`__grizzle__<pub>__published.ps__*`) named in `readByOthers` is kept installed
 |||   alongside its publisher support grants while committed readers depend on it, refuses `--drop` of its base table
 |||   (`GZ0090 DroppingRetainedDependency`) while kept, and is dropped once no reader depends on it;
@@ -23,6 +24,7 @@ import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.PgAxiom
+import Grizzle.Ice
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Encoding.Sha256
@@ -43,6 +45,7 @@ import Grizzle.Ddl.Alter
 import Grizzle.Ddl.Snapshot
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
+import Grizzle.Migrate.Graph
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Installation
 import Grizzle.Migrate.Draft
@@ -168,7 +171,8 @@ invokerObjects flag =
       q = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (item ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset in
   [DbSchema (spell (UserSchema ask)), DbView (MkViewObj vName InvokerView InstallerOwns q)]
 
--- SourceBarrierView control: changing a source view's query under the same key must still be refused GZ0090.
+-- SourceBarrierView control: ps__* is content-addressed (Migrate.Graph.ownContent), so changing its query under the
+-- same key must fail closed (`ContentDiffers` -> `SnapshotsDoNotDiff` ICE), never emitting `ReplaceView`.
 sourceChangedObjects : Bool -> List (DbObject Ev)
 sourceChangedObjects flag =
   let owner = publisherRole qsk
@@ -198,6 +202,14 @@ isDropBarrier _ = False
 refusedCode : String -> Outcome a -> Bool
 refusedCode code (Refused rs) = any (\r => codeText (refusalCodeNumber r.kind) == code) (neToList rs)
 refusedCode _ _ = False
+
+rejectedSnapshotsDoNotDiff : Outcome a -> Bool
+rejectedSnapshotsDoNotDiff (Internal (MkIce InMigrateDraft (Rejected SnapshotsDoNotDiff WholeInstallation))) = True
+rejectedSnapshotsDoNotDiff _ = False
+
+contentDiffersAt : ObjKey -> GraphDiff -> Bool
+contentDiffersAt k (Malformed (MkNonEmpty (ContentDiffers c) [])) = c == k
+contentDiffersAt _ _ = False
 
 dropAuth : String -> MigrationAuth
 dropAuth s = case parseTarget s of
@@ -241,11 +253,14 @@ checksWith pg cat rp =
             refusedCode "GZ0090" (draft pg (Installed s0) (mkTarget cat rp ask "inv-0" (invokerObjects False) []) noAuthorization))
         _ => ("fresh InvokerView installation drafts", False)
 
-      -- 3. SourceBarrierView changed under its own key is still refused GZ0090
+      -- 3. SourceBarrierView changed under its own key fails closed (content-addressed ContentDiffers -> SnapshotsDoNotDiff)
       sourceControlCheck = case draft pg Fresh (freshTarget cat rp qsk "src-0" (sourceChangedObjects True)) noAuthorization of
         Done (Drafted _ _ _ s0) =>
-          ("changed SourceBarrierView under its own key is still refused GZ0090",
-            refusedCode "GZ0090" (draft pg (Installed s0) (mkTarget cat rp qsk "src-0" (sourceChangedObjects False) []) noAuthorization))
+          let nextTarget = mkTarget cat rp qsk "src-0" (sourceChangedObjects False) []
+              fixedKey = typeRelKey (sourceViewIdent "fixed") in
+          ("changed SourceBarrierView under its own key fails closed (ContentDiffers -> SnapshotsDoNotDiff)",
+            contentDiffersAt fixedKey (diffStored (snapshotObjects s0) (nextObjects (Installed s0) nextTarget))
+              && rejectedSnapshotsDoNotDiff (draft pg (Installed s0) nextTarget noAuthorization))
         _ => ("fresh SourceBarrierView installation drafts", False)
 
       -- 4. Publisher readByOthers retains ps__v0 + support grants, blocks --drop Qsk.Item, then drops ps__v0 once unread
