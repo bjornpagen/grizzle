@@ -877,7 +877,8 @@ holdRelations ns f =
         [absent ns RHold [Bind ColResource (slot ColResource), Bind ColSlot (slot ColSlot), Bind ColTurn firstTurn]]
         (MkNonEmpty (Out ColResource (slot ColResource)) [Out ColSlot (slot ColSlot)])) [])
   , derived ns RFreeAgain (MkNonEmpty (MkCol ColResource) [MkCol ColSlot, MkCol ColTurn]) (MkHeading resourceTy (turnType :+ turnType :+ turnType :+ HNil))
-      (MkNonEmpty (rule [MkAtom (SourceRelation (ns.relation RHoldRelease)) []]
+      (MkNonEmpty (rule [ MkAtom (SourceRelation (ns.relation RHoldRelease)) []
+                        , atom ns RSlot [Bind ColResource (release ColResource), Bind ColSlot (release ColSlot)] ]
         [absent ns RHold [Bind ColResource (release ColResource), Bind ColSlot (release ColSlot), Bind ColTurn (release ColNext)]]
         (MkNonEmpty (Out ColResource (release ColResource)) [Out ColSlot (release ColSlot), Out ColTurn (release ColTurn), Out ColNext (release ColNext)])) [])
   , MkRelation (ns.relation RKindNeeds) (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (colName ColKind) [colName ColResource]))

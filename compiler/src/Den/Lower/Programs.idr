@@ -302,7 +302,7 @@ releaseChange ns g =
     [ atom ns RClaim heldAttempt, atom ns RTask theTask
     , atom ns RGroup [Bind ColRoot (param PRoot), Bind ColGroup (param PRoot), Bind ColFinish (param PTask)]
     , atom ns RSeat [Bind ColRoot (param PRoot)] ]
-    ([holds, unresulted ns] ++ kindSelection ns g)
+    ([holds, absent ns RAttemptEnd theAttempt, unresulted ns] ++ kindSelection ns g)
     (MkNonEmpty (Out ColKind (seat ColKind)) [Out ColSeat (seat ColSeat), Out ColTurn (seat ColTurn), Out ColNext (turnAfter (seat ColTurn))])))
 
 ||| The release of every resource slot the ended attempt holds, written by the statement that ends it, under the end's
@@ -340,14 +340,14 @@ openEnds ns (Closes fv finishes) claim lease g ending =
     then [oneBranch ChangeDelete (ns.relation ROpen) (TuplesExpr (RelRules (one (ruleDesc (into ROpen
             [ claim, atom ns RTask theTask
             , atom ns RGroup [Bind ColRoot (param PRoot), Bind ColGroup (param PRoot), Bind ColFinish (param PTask)] ]
-            ([lease, unresulted ns] ++ kindSelection ns g)
+            ([lease, absent ns RAttemptEnd theAttempt, unresulted ns] ++ kindSelection ns g)
             (MkNonEmpty (Out ColRoot (param PRoot)) [Out ColFlow fv])))))) []]
     else []
 
 resultChanges : FlowNames -> Bounding -> Closing -> (ending : List Name) -> KindGuard -> Releasing -> OutcomeHow -> NonEmpty ChangeDesc
 resultChanges ns b cl ending g rel h =
   let outcome = ExprLiteral (howValue ns (Resulted h))
-      result = into RResult [atom ns RClaim heldAttempt, atom ns RTask theTask] ([holds, unresulted ns] ++ kindSelection ns g)
+      result = into RResult [atom ns RClaim heldAttempt, atom ns RTask theTask] ([holds, absent ns RAttemptEnd theAttempt, unresulted ns] ++ kindSelection ns g)
                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome outcome, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)]) in
   MkNonEmpty (insert ns RAttemptEnd (one (endRule ns ByHolder holds outcome g)))
     (leaseEnd ns ByHolder holds g :: insert ns RResult (one result) :: release rel ++ holdReleases ns b ByHolder holds g
@@ -461,7 +461,7 @@ commitProgram at ns cl f app inputs end output ix arms =
   let armPs = concat armPss
       outFields = lookupElim [] (.fields) output
       claim = atom ns RClaim heldAttempt
-      guards = [holds, unresulted ns]
+      guards = [holds, absent ns RAttemptEnd theAttempt, unresulted ns]
       rows = lookupElim [] (outputChanges armPs claim guards) output ++ map (seqChange claim guards) (lookupElim [] (.sequences) output)
       (atoms, group) = locusOf claim
       site = MkSite atoms guards (param PRoot)
@@ -516,15 +516,16 @@ commitProgram at ns cl f app inputs end output ix arms =
     -- was lost writes none of the app's rows either. A change of the call's rows (a relation parameter) becomes one
     -- rule over them; a change of another form, which no claim can guard, is refused by name.
     guardApp : Name -> List ParamDesc -> ChangeDesc -> Outcome ChangeDesc
-    guardApp u ps (MkChange ChangeInsert (TargetRelation rel) (MkNonEmpty (MkBranchDesc (TuplesExpr (RelRules rules)) gs) [])) =
-      Done (oneBranch ChangeInsert rel (TuplesExpr (RelRules (neMap guardRule rules))) gs)
+    guardApp u ps (MkChange ChangeInsert (TargetRelation rel) (MkNonEmpty (MkBranchDesc (TuplesExpr (RelRules (MkNonEmpty r rs))) gs) [])) =
+      both (guardRule r) (gatherAll guardRule rs) `andThen` \(r', rs') =>
+      Done (oneBranch ChangeInsert rel (TuplesExpr (RelRules (MkNonEmpty r' rs'))) gs)
       where
-        guardRule : RuleDesc -> RuleDesc
+        guardRule : RuleDesc -> Outcome RuleDesc
         guardRule (MkRule as sel proj) = case mkSafeNat (length as) of
-          IsSafeNat i => MkRule (as ++ [atom ns RClaim heldAttempt])
+          IsSafeNat i => Done (MkRule (as ++ [atom ns RClaim heldAttempt])
             (sel ++ [ cmp CompareGe (attrOf (Fixed RClaim) i ColUntil) now, absent ns RAttemptEnd theAttempt, unresulted ns ])
-            proj
-          TooLarge => MkRule as sel proj
+            proj)
+          TooLarge => Internal (MkIce InDenLower (Unadmitted (AdmittedRange (SubjectNode at))))
     guardApp u ps (MkChange ChangeInsert (TargetRelation rel) (MkNonEmpty (MkBranchDesc (TuplesParam q) gs) [])) =
       case findFirst (\p => p.name == q) ps of
         Found (MkParam _ (ParamRelation h)) =>
@@ -788,7 +789,7 @@ retryEnds ns b _ EveryKindRetries e lease how requeues =
 retryEnds ns b cl (SomeOnce os rest) e lease how requeues =
   let once = OfKinds os
       failed = ExprLiteral (howValue ns (Resulted Failed_))
-      result = into RResult [atom ns RClaim (claimOf e), atom ns RTask theTask] ([lease, unresulted ns] ++ kindSelection ns once)
+      result = into RResult [atom ns RClaim (claimOf e), atom ns RTask theTask] ([lease, absent ns RAttemptEnd theAttempt, unresulted ns] ++ kindSelection ns once)
                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome failed, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)])
       onceEnd = endRule ns e lease failed once
       common = leaseEnd ns e lease AnyKind :: insert ns RResult (one result) :: holdReleases ns b e lease AnyKind

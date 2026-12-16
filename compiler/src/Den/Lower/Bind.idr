@@ -97,8 +97,6 @@ mutual
   renameSource _ (SourceLet n) = Done (SourceLet n)
   renameSource _ (SourceAdded n) = Done (SourceAdded n)
   renameSource _ SourceSelf = Done SourceSelf
-  renameSource _ (SourceLet n) = Done (SourceLet n)
-  renameSource _ (SourceAdded n) = Done (SourceAdded n)
 
   ||| A bound query's relation arguments read under a renaming: each value stands in the scope `r` maps, so its own atoms
   ||| stand where they are and its parameters and relation parameters are mapped.
