@@ -11,7 +11,6 @@ packages/*/types/
 packages/*/out/
 # A test's report (test/pg/run/den-lease.test.ts writes out/den-load.json): output, never source.
 /out/
-packages/cli-generator/work/
 test/*/.layering/
 
 # Idris build outputs
