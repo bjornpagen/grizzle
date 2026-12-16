@@ -447,11 +447,11 @@ allOf ds = case concatMap (either id (const [])) ds of
 -- Snapshot tables matching either base relations (`wantBase = True`) or filled stored derived relations (`wantBase =
 -- False`), each resolved against CarryFacts.keys: a missing primary key, a key column absent from the table's stored
 -- columns, or an unparseable relation name refuses at the snapshot instead of silently dropping the relation.
-snapshotRelationsOf : (wantBase : Bool) -> Snapshot -> List (QualCatalog, NonEmpty CatalogName) -> CrossDecided (List NextRelation)
-snapshotRelationsOf wantBase s keys = map concat (allOf (map one (snapshotObjects s)))
+snapshotRelationsOf : (wantBase : Bool) -> SemanticDesc -> Snapshot -> List (QualCatalog, NonEmpty CatalogName) -> CrossDecided (List NextRelation)
+snapshotRelationsOf wantBase desc s keys = map concat (allOf (map one (snapshotObjects s)))
   where
     rels : List (Name, Name, Bool)
-    rels = relationsOf (snapshotDesc s)
+    rels = relationsOf desc
     matches : QualCatalog -> StoredTableFill -> Bool
     matches q fill =
       let l = catalogText q.schema
@@ -478,13 +478,13 @@ snapshotRelationsOf wantBase s keys = map concat (allOf (map one (snapshotObject
 ||| the table the snapshot installs for it), with stored derived tables apart; refuses if a table lacks its key.
 export
 nextRelationsOf : Snapshot -> List (QualCatalog, NonEmpty CatalogName) -> CrossDecided (List NextRelation)
-nextRelationsOf = snapshotRelationsOf True
+nextRelationsOf s = snapshotRelationsOf True (snapshotDesc s) s
 
 ||| The snapshot's stored derived relations that are filled tables, each with its primary key from CarryFacts.keys;
 ||| refuses if a filled table lacks its key.
 export
 storedDerivedOf : Snapshot -> List (QualCatalog, NonEmpty CatalogName) -> CrossDecided (List NextRelation)
-storedDerivedOf = snapshotRelationsOf False
+storedDerivedOf s = snapshotRelationsOf False (snapshotDesc s) s
 
 -- The moves ----------------------------------------------------------------------------------------------------------
 
@@ -872,12 +872,13 @@ orderedFills fs =
     Cyclic _ => Left [MkRefusal (InSnapshot [AtKey "objects"]) (SnapshotUnreadable "acyclic stored derived fill dependencies")]
 
 ||| The crossing of the source into the installation the snapshot holds, or every refusal.
+||| Accepts the expanded description (`desc`, with den flows lowered) so den base and derived tables are accounted for.
 export
-crossingOf : Snapshot -> CarryFacts -> List LawCheck -> SourceRead -> CrossDecided Crossing
-crossingOf s facts laws src = case src.format of
+crossingOfDesc : SemanticDesc -> Snapshot -> CarryFacts -> List LawCheck -> SourceRead -> CrossDecided Crossing
+crossingOfDesc desc s facts laws src = case src.format of
   FormatUndeclared => Left [cross [AtKey "format"] CrossSourceUndeclared]
   FormatOf layout =>
-    case (nextRelationsOf s facts.keys, storedDerivedOf s facts.keys) of
+    case (snapshotRelationsOf True desc s facts.keys, snapshotRelationsOf False desc s facts.keys) of
       (Right next, Right storedDerived) => decide layout next storedDerived
       (nRes, dRes) => Left (either id (const []) nRes ++ either id (const []) dRes)
   where
@@ -920,7 +921,7 @@ crossingOf s facts laws src = case src.format of
                             (map (\o => MkFilledTable o (indexesOf o)) fs))
           (orderedFills (filter filled (snapshotObjects s)))
     relations : List (Name, Name, Bool)
-    relations = relationsOf (snapshotDesc s)
+    relations = relationsOf desc
     -- The Next relation a v1 relation of a layer lands on (its layer renamed); one of the internals lands on none.
     target : V1Relation -> Lookup (Name, Name)
     target v = case v.placement of
@@ -937,7 +938,7 @@ crossingOf s facts laws src = case src.format of
     renameFaults : List Refusal
     renameFaults =
       concatMap (\r => (if any (\l => r.from == l.name) src.layers then [] else [cross r.at (CrossRenameUnheld r.from)])
-                       ++ (if elem r.to (layerNames (snapshotDesc s)) then [] else [cross r.at (CrossRenameUnheld r.to)]))
+                       ++ (if elem r.to (layerNames desc) then [] else [cross r.at (CrossRenameUnheld r.to)]))
                 src.renames
     -- A replacement login must belong to the contract that survives this crossing.
     contractLogins : List CatalogName
@@ -1038,6 +1039,10 @@ crossingOf s facts laws src = case src.format of
         mustBeEmpty v = case v.placement of
           InInternals => False
           InLayer _ => not (computed v) && not (any (\n => Found (named n) == target v) next)
+
+export
+crossingOf : Snapshot -> CarryFacts -> List LawCheck -> SourceRead -> CrossDecided Crossing
+crossingOf s = crossingOfDesc (snapshotDesc s) s
 
 -- The folder's statements --------------------------------------------------------------------------------------------
 

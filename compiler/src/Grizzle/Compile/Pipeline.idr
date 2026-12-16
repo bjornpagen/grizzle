@@ -384,8 +384,12 @@ changeOf d@(Drafted _ _ _ next) =
 
 -- An installation's committed snapshot's description checked again under its own codebook, its flows expanded as the
 -- request's are: the generation still serving, read from the committed folder's own snapshot, never from the request.
+-- A refusal of the committed snapshot stands at the snapshot's description, never at a path of the current request's.
 recheck : (0 pg : Pg19Assumed) -> Snapshot -> Outcome CheckedInstallation
-recheck pg s = expandFlows (snapshotDesc s) `andThen` (\e => checkInstallation pg (Installed (snapshotCodebook s)) (denNodesOf e.origin) (unspanned e.description (MkEmitMap [])))
+recheck pg s = case expandFlows (snapshotDesc s) `andThen` (\e => checkInstallation pg (Installed (snapshotCodebook s)) (denNodesOf e.origin) (unspanned e.description (MkEmitMap []))) of
+  Done c => Done c
+  Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"]) (SnapshotUnreadable "a description this compiler checks, to plan the generation still serving")) [])
+  Internal ice => Internal ice
 
 -- The contract a generation may keep beside its own: the committed generation's, when it serves another one. Whether
 -- it does is the draft's (Migrate.Draft.place: adjacent, or alone when the generations cannot serve together and the
@@ -932,14 +936,15 @@ crossed pg x = case readSnapshot x.snapshot of
     -- carried rows bind), then the crossing with their seeds.
     seedsAndCrossing : Snapshot -> Outcome (CrossDecided Crossing)
     seedsAndCrossing s =
-      andThen (checkInstallation pg (Installed (snapshotCodebook s)) authorsOnly (unspanned (snapshotDesc s) (MkEmitMap []))) (\c =>
+      andThen (expandFlows (snapshotDesc s)) (\e =>
+      andThen (checkInstallation pg (Installed (snapshotCodebook s)) (denNodesOf e.origin) (unspanned e.description (MkEmitMap []))) (\c =>
       let ls = installationLogical c in
       andThen (checkStamps (schemaOf ls)) (\stamps =>
       andThen (baseRender (schemaOf ls) (sqlNamesOf (snapshotRoot s) (snapshotCodebook s))) (\render =>
       andThen (lawChecks ls render) (\laws =>
       Done (case seedsOf (snapshotRoot s) (schemaOf ls) stamps of
               Left rs => Left rs
-              Right seeds => crossingOf s seeds laws x.source)))))
+              Right seeds => crossingOfDesc e.description s seeds laws x.source))))))
 
 ||| The answer to one request: every installation checked once (Check.Installation.checkInstallation), the request's
 ||| installations checked together (Check.Published.checkBundle), and each installation's CheckedInstallation carried
