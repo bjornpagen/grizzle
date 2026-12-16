@@ -594,6 +594,7 @@ export const standardsLoader = g.principal(
 		g.policy(OutlineMember, g.allTuples),
 		g.policy(Placement, g.allTuples),
 		g.policy(FrameworkStandard, g.allTuples),
+		g.policy(LoadRequested, g.allTuples),
 		g.policy(ReleaseLoaded, g.allTuples)
 	],
 	[],
@@ -628,7 +629,7 @@ export const Load = den.task("Load", {
 	}),
 	reads: () => [],
 	due: () => den.dueWhenSpawned,
-	commit: den.commitsThrough(commitRelease, () => [], {}),
+	commit: den.commitsThrough(commitRelease, () => [], { loadedTwice: den.conflictDone }),
 	...settled
 })
 
@@ -669,7 +670,7 @@ const requested = g
 	.params({ release })
 	.changes((u) => [
 		u.insert(Release.requests, (r, p) =>
-			r.select(isAdmin).project({ key: p.release, release: p.release })
+			r.select(isAdmin).project({ key: g.cast(g.str.any, p.release), release: p.release })
 		)
 	])
 export const loadRelease = g.updateProgram(
@@ -703,21 +704,27 @@ export const cutOver = g.updateProgram(
 	() => []
 )
 /** metis standards src (logins module) line 152: every loaded release with its load's timestamp. */
-export const releases = g.query("releases", LearningCommons).rule((r) => {
-	const { l } = r.vars({ l: ReleaseLoaded })
-	return r
-		.atom(ReleaseLoaded, { release: l.release, at: l.at })
-		.select(isAdmin)
-		.project({ release: l.release, loadedAt: l.at })
-})
+export const releases = g
+	.query("releases", LearningCommons)
+	.scans(ReleaseLoaded)
+	.rule((r) => {
+		const { l } = r.vars({ l: ReleaseLoaded })
+		return r
+			.atom(ReleaseLoaded, { release: l.release, at: l.at })
+			.select(isAdmin)
+			.project({ release: l.release, loadedAt: l.at })
+	})
 /** metis standards src (logins module) line 163 */
-export const activations = g.query("activations", LearningCommons).rule((r) => {
-	const { a } = r.vars({ a: ReleaseActivation })
-	return r
-		.atom(ReleaseActivation, { release: a.release, at: a.at })
-		.select(isAdmin)
-		.project({ release: a.release, activatedAt: a.at })
-})
+export const activations = g
+	.query("activations", LearningCommons)
+	.scans(ReleaseActivation)
+	.rule((r) => {
+		const { a } = r.vars({ a: ReleaseActivation })
+		return r
+			.atom(ReleaseActivation, { release: a.release, at: a.at })
+			.select(isAdmin)
+			.project({ release: a.release, activatedAt: a.at })
+	})
 
 export const releaseAdmin = g.principal(
 	"releaseAdmin",
